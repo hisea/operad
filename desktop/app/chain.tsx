@@ -3,11 +3,14 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, effect, Image, type JSX, linkedSignal, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { Button as BaseButton } from "nsh/base";
-import type { ViewRef } from "nsh/types";
+import { cleanup, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { Button as BaseButton, Tab, Tabs } from "nsh/base";
+import type { ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill } from "../src/logic/chain";
+import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill, RUNS_SHOWN } from "../src/logic/chain";
+import { formatMessageTime } from "../src/logic/chatpage";
+import type { StateIcon } from "../src/logic/stateicon";
+import { WORDS } from "../src/logic/words";
 import { messageOf } from "../src/logic/host";
 import { iconSource } from "../src/logic/icons";
 import { Markdown } from "./chat";
@@ -68,38 +71,37 @@ const STRIP_FADE = 28;
  */
 export function LinkPills(props: {
   readonly pills: () => readonly LinkPill[];
-  readonly shown: () => number | undefined;
+  /** The kind of the shown step. */
+  readonly shown: () => string | undefined;
   readonly onChoose: (number: number) => void;
   readonly strip?: boolean;
   /** The well's size, as it is laid out. */
   readonly onSize?: (size: { readonly width: number; readonly height: number }) => void;
 }) {
   const strip = props.strip === true;
-  // The pill that is the tab stop: the shown one, until an arrow moves it.
-  const stop = linkedSignal((): number | undefined => props.shown());
+  // After a press the shown pill is made again; the keyboard focus goes back to it, so the arrows go on.
   let wantFocus = false;
-  const move = (key: string): void => {
-    const numbers = untracked(props.pills).flatMap((pill) => (pill.number === undefined ? [] : [pill.number]));
-    if (numbers.length === 0) return;
-    const at = numbers.indexOf(untracked(stop) ?? -1);
-    const next = key === "ArrowLeft" ? numbers[Math.max(0, at - 1)] : key === "ArrowRight" ? numbers[Math.min(numbers.length - 1, at + 1)] : key === "Home" ? numbers[0] : numbers.at(-1);
-    if (next === undefined || next === untracked(stop)) return;
-    wantFocus = true;
-    stop.set(next);
-  };
+  // The shown pill stays in view: where it stands in the well, how wide the view is, how far it is scrolled.
+  let scrollRef: ScrollRef | undefined;
+  let offsetX = 0;
+  const shownAt = signal<{ readonly x: number; readonly width: number } | undefined>(undefined);
+  const viewWidth = signal(0);
+  effect(() => {
+    const at = shownAt();
+    const view = viewWidth();
+    if (at === undefined || view === 0) return;
+    const target = at.x < offsetX ? at.x : at.x + at.width > offsetX + view ? at.x + at.width - view : offsetX;
+    if (target !== offsetX) scrollRef?.scrollTo({ x: Math.max(0, target), animated: false });
+  });
   const well = (
-    <View
+    <Tabs
       testID={strip ? "links:strip" : "links"}
-      role="tablist"
+      orientation="horizontal"
       onLayout={({ bounds }) => props.onSize?.({ width: bounds.size.width, height: bounds.size.height })}
-      onKeyDown={({ key }) => {
-        if (key === "ArrowLeft" || key === "ArrowRight" || key === "Home" || key === "End") move(key);
-      }}
-      class={`flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)] ${strip ? "shrink-0" : "flex-wrap"}`}
+      class="shrink-0 flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]"
     >
       {() => {
         const shown = props.shown();
-        const tabStop = stop() ?? shown;
         return props.pills().map((pill) => {
           const { number } = pill;
           if (number === undefined) {
@@ -109,42 +111,125 @@ export function LinkPills(props: {
               </View>
             );
           }
-          const on = shown === number;
+          const on = shown === pill.kind;
           return (
-            <BaseButton
-              role="tab"
+            <Tab
               testID={`link:${number}`}
-              accessibilityLabel={`${number} ${pill.kind}`}
+              accessibilityLabel={pill.count === undefined ? pill.kind : `${pill.kind} ${pill.count}`}
               selected={on}
-              focusable={tabStop === number}
+              onLayout={({ bounds }) => {
+                if (on) shownAt.set({ x: bounds.origin.x, width: bounds.size.width });
+              }}
               ref={(el: ViewRef) => {
-                if (strip && on) el.reveal({ horizontal: "nearest", animated: false });
-                if (wantFocus && tabStop === number) {
+                if (wantFocus && on) {
                   wantFocus = false;
                   el.focus();
-                  if (strip) el.reveal({ horizontal: "nearest", animated: false });
                 }
               }}
-              onPress={() => props.onChoose(number)}
+              onPress={() => {
+                wantFocus = true;
+                props.onChoose(number);
+              }}
               style={on ? { boxShadow: shadow("lift") } : undefined}
               class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "bg-lift" : "hover:bg-ink/3"}`}
             >
-              <Text class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(number)}</Text>
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{pill.kind}</Text>
+              {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}
               {pill.dot === "now" ? <View testID={`link-dot:${number}:now`} class={`size-1.5 rounded-full ${DOT.now}`} /> : null}
               {pill.dot === "failed" ? <Image testID={`link-dot:${number}:failed`} src={iconSource("x", token("err"))} class="size-[calc(var(--u)*10)]" /> : null}
-            </BaseButton>
+            </Tab>
           );
         });
       }}
-    </View>
+    </Tabs>
   );
-  return strip ? (
-    <Scroll testID="link-strip-scroll" horizontal fadingEdgeLength={{ start: STRIP_FADE, end: STRIP_FADE }} class="min-w-0 shrink">
+  return (
+    <Scroll
+      ref={(el) => {
+        scrollRef = el;
+      }}
+      testID={strip ? "link-strip-scroll" : "links-scroll"}
+      horizontal
+      fadingEdgeLength={{ start: STRIP_FADE, end: STRIP_FADE }}
+      onScroll={({ offset }) => {
+        offsetX = offset.x;
+      }}
+      onLayout={({ bounds }) => viewWidth.set(bounds.size.width)}
+      class="min-w-0 max-w-full shrink self-start"
+    >
       {well}
     </Scroll>
-  ) : (
-    well
+  );
+}
+
+/** One row of the runs of a step. */
+export interface StepRunLine {
+  readonly key: string;
+  readonly icon: StateIcon;
+  /** The id of the run, as a pill; a round has none. */
+  readonly id?: string;
+  readonly result?: string;
+  readonly failed: boolean;
+  readonly took?: string;
+  readonly at: number;
+  /** The shown run, or the latest round: ink at weight 500, and the row that opens and closes the list. */
+  readonly current: boolean;
+  readonly press: () => void;
+}
+
+/**
+ * The runs of the shown step under the pills, newest first, each 30 high. Closed: only the shown run, a chevron at its left that opens
+ * the others; the latest five stand open, with the line that says how many there are in all.
+ */
+export function StepRuns(props: {
+  readonly lines: () => readonly StepRunLine[];
+  readonly open: () => boolean;
+  readonly onToggle: () => void;
+  readonly agent?: string | undefined;
+}) {
+  return (
+    <View testID="runs" class="flex-col">
+      {() => {
+        const lines = props.lines();
+        const open = props.open();
+        const current = lines.find((line) => line.current) ?? lines[0];
+        const shown = open ? lines.slice(0, RUNS_SHOWN) : current === undefined ? [] : [current];
+        return (
+          <>
+            {shown.map((line) => {
+              const toggles = line === current;
+              return (
+                <BaseButton
+                  testID={`run:${line.key}`}
+                  accessibilityLabel={line.id ?? line.key}
+                  {...(toggles ? { accessibilityState: { expanded: open } } : {})}
+                  onPress={toggles ? props.onToggle : line.press}
+                  class="h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3"
+                >
+                  <View class="size-4 shrink-0 items-center justify-center">
+                    {toggles ? <Image testID="runs-chevron" src={iconSource(open ? "down" : "right", token("weak"))} class="size-[calc(var(--u)*14)]" /> : null}
+                  </View>
+                  <StateMark icon={line.icon} />
+                  {line.id === undefined ? null : <TaskId id={line.id} inRow slot={`run:${line.id}`} />}
+                  {line.result === undefined ? null : (
+                    <Text testID={`run-result:${line.key}`} class={`text-(length:--fs-ui-13) ${line.failed ? "text-err" : line.current ? "text-ink" : "text-mid"} ${line.current ? "font-medium" : ""}`}>{line.result}</Text>
+                  )}
+                  <View class="flex-1" />
+                  {props.agent === undefined ? null : <Text class="min-w-0 shrink text-(length:--fs-ui-13) text-weak line-clamp-1">{props.agent}</Text>}
+                  <Text class="w-[calc(var(--u)*64)] shrink-0 text-right text-(length:--fs-ui-13) tabular-nums text-weak">{line.took ?? ""}</Text>
+                  <Text class="w-[calc(var(--u)*40)] shrink-0 text-right text-(length:--fs-ui-13) tabular-nums text-weak">{formatMessageTime(line.at)}</Text>
+                </BaseButton>
+              );
+            })}
+            {open && lines.length > RUNS_SHOWN ? (
+              <View testID="runs-all" class="h-[calc(var(--u)*30)] justify-center pl-[calc(var(--u)*26)]">
+                <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.allRuns(lines.length)}</Text>
+              </View>
+            ) : null}
+          </>
+        );
+      }}
+    </View>
   );
 }
 

@@ -14,6 +14,9 @@ import {
   imageType,
   linkCommand,
   linkPills,
+  runRows,
+  runsOfStep,
+  stepRounds,
   linkRecord,
   linkRunTime,
   linkView,
@@ -273,13 +276,12 @@ describe("an opened chain", () => {
     expect(shownLink(detail(code), 7)?.number).toBe(1);
   });
 
-  test("lists each run of a link with its number, what failed, what runs, and the kinds to come", () => {
+  test("lists each step once, with its count and the mark of its latest run, then the steps to come", () => {
     const progress = [step("code", "passed"), exec("test", "running"), step("review", "later")];
     const links = detail(link(1, "code"), link(2, "test", "returned", { returnedBy: "failure" }), link(3, "test", "open"));
     expect(linkPills({ state: "working", progress }, links)).toEqual([
       { number: 1, kind: "code" },
-      { number: 2, kind: "test", dot: "failed" },
-      { number: 3, kind: "test", dot: "now" },
+      { number: 3, kind: "test", count: 2, dot: "now" },
       { kind: "review" },
     ]);
     // A link the person sent back did not fail; a chain that ended has none to come.
@@ -287,6 +289,70 @@ describe("an opened chain", () => {
     expect(linkPills({ state: "closed", progress }, back)).toEqual([{ number: 1, kind: "code" }, { number: 2, kind: "look" }]);
     const queued = [step("code", "later"), exec("test", "later")];
     expect(linkPills({ state: "queued", progress: queued }, detail(link(1, "code"))).map((pill) => pill.kind)).toEqual(["code", "test"]);
+  });
+
+  test("a step that fails, passes and fails again is one pill with the failure of its latest run and a count of three", () => {
+    const runs = detail(
+      link(1, "test", "returned", { returnedBy: "failure" }),
+      link(2, "test", "passed"),
+      link(3, "test", "failed"),
+    );
+    expect(linkPills({ state: "pending", progress: [exec("test", "failed")] }, runs)).toEqual([{ number: 3, kind: "test", count: 3, dot: "failed" }]);
+    // Its latest run passing, the earlier failures leave no mark on the pill.
+    const mended = detail(link(1, "test", "returned", { returnedBy: "failure" }), link(2, "test", "passed"));
+    expect(linkPills({ state: "pending", progress: [exec("test", "passed")] }, mended)).toEqual([{ number: 2, kind: "test", count: 2 }]);
+    expect(runRows(runs, "test", 0).map((row) => [row.number, row.result, row.failed])).toEqual([
+      [3, "failed", true],
+      [2, "passed", false],
+      [1, "failed", true],
+    ]);
+  });
+
+  test("a task sent back three times has four pills, not twelve; its runs are the rows, newest first", () => {
+    const kinds = ["code", "test", "review"];
+    const runs: TaskLink[] = [];
+    for (let round = 0; round < 4; round += 1) {
+      kinds.forEach((kind) => runs.push(link(runs.length + 1, kind, "passed", { startedAt: round * 1000 + runs.length })));
+    }
+    const progress = [...kinds.map((kind) => step(kind, "passed")), step("merge", "later")];
+    const pills = linkPills({ state: "pending", progress }, detail(...runs));
+    expect(pills).toEqual([
+      { number: 10, kind: "code", count: 4 },
+      { number: 11, kind: "test", count: 4 },
+      { number: 12, kind: "review", count: 4 },
+      { kind: "merge" },
+    ]);
+    expect(runRows(detail(...runs), "code", 0).map((row) => row.number)).toEqual([10, 7, 4, 1]);
+    expect(runsOfStep(detail(...runs), "code").map((run) => run.number)).toEqual([1, 4, 7, 10]);
+  });
+
+  test("a chain with a person's approval: the approval is a step of its own, passed by the person, and a review's rows say its findings", () => {
+    const runs = detail(
+      link(1, "code"),
+      link(2, "look", "returned", { returnedBy: "person" }),
+      link(3, "code"),
+      link(4, "look", "open"),
+      link(5, "review", "passed", { findings: [] }),
+      link(6, "review", "returned", { returnedBy: "failure", findings: [{ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" }] }),
+    );
+    expect(linkPills({ state: "pending", progress: [step("code", "passed"), person("look", "waiting"), step("review", "later")] }, runs)).toEqual([
+      { number: 3, kind: "code", count: 2 },
+      { number: 4, kind: "look", count: 2, dot: "now" },
+      { number: 6, kind: "review", count: 2, dot: "failed" },
+    ]);
+    expect(runRows(runs, "review", 0).map((row) => [row.number, row.result, row.failed])).toEqual([
+      [6, "1", false],
+      [5, "no findings", false],
+    ]);
+    expect(runRows(runs, "review", 0).map((row) => row.findings)).toEqual([1, 0]);
+    // A run that is sent back or still going says nothing of a result.
+    expect(runRows(runs, "look", 0).map((row) => row.result)).toEqual([undefined, undefined]);
+  });
+
+  test("the rounds of a step that works in one chat are its first run and each return to it", () => {
+    const one = detail(link(1, "code", "passed", { startedAt: 10, reenteredAt: [50, 90] }));
+    expect(stepRounds(one, "code")).toEqual([10, 50, 90]);
+    expect(stepRounds(detail(link(1, "code"), link(2, "code")), "code")).toEqual([]);
   });
 
   test("gives a link its commands, the time of its last run, its review and what it asks", () => {

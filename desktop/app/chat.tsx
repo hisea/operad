@@ -16,7 +16,7 @@ import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base"
 import type { InputRef, JSX, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { asksSomething, chainFailed, currentLink, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
+import { asksSomething, chainFailed, currentLink, recordIcon, runRows, runsOfStep, stepRounds, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   agentMark,
   chatFootKind,
@@ -46,7 +46,8 @@ import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { barPulses, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
+import { namedStateIcon } from "../src/logic/stateicon";
+import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine, stepElapsedChangeIn } from "../src/logic/working";
@@ -70,7 +71,7 @@ import {
   type Route,
 } from "./pages";
 import { scale } from "./scale";
-import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
+import { StepRuns, type StepRunLine, Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { liveClock } from "./liveclock";
@@ -1436,10 +1437,11 @@ export function ChatPage(props: ChatPageProps) {
       <View testID="chain" onLayout={({ bounds }) => chainTop.set(bounds.origin.y)} class="mt-[calc(var(--u)*7)] gap-[calc(var(--u)*12)]">
         <LinkPills
           pills={pillsOf}
-          shown={() => linkNow()?.number}
+          shown={() => linkNow()?.kind}
           onChoose={chooseLink}
           onSize={({ height }) => pillsHeight.set(height)}
         />
+        {() => (stepRan() ? runsView() : null)}
         {() => {
           const now = chain();
           const link = linkNow();
@@ -1470,6 +1472,80 @@ export function ChatPage(props: ChatPageProps) {
     const task = taskNow();
     return now === undefined || task === undefined ? [] : linkPills(task, now);
   };
+  // The steps whose runs are open, kept while the task is open on the page.
+  const runsOpen = signal<ReadonlySet<string>>(new Set());
+  const shownKind = computed(() => linkNow()?.kind);
+  /** Whether the shown step has runs to list: it ran more than once, or it works in one chat over several rounds. */
+  const stepRan = computed(() => {
+    const now = chain();
+    const kind = shownKind();
+    return now !== undefined && kind !== undefined && (runsOfStep(now, kind).length > 1 || stepRounds(now, kind).length > 1);
+  });
+  /** To the first message of a round of the step that works in the chat. */
+  const goToRound = (start: number): void => {
+    // The list runs from the newest message: the round starts at the oldest one that is not before it.
+    const at = untracked(rows).findLastIndex((row) => row.kind === "message" && row.message.time >= start);
+    if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 1, animated: false });
+  };
+  const runsView = (): JSX.Element => (
+    <StepRuns
+      agent={shortModel(untracked(taskNow)?.model)}
+      open={() => {
+        const kind = shownKind();
+        return kind !== undefined && runsOpen().has(kind);
+      }}
+      onToggle={() => {
+        const kind = untracked(shownKind);
+        if (kind === undefined) return;
+        runsOpen.update((now) => {
+          const next = new Set(now);
+          if (next.has(kind)) next.delete(kind);
+          else next.add(kind);
+          return next;
+        });
+      }}
+      lines={() => {
+        const now = chain();
+        const task = taskNow();
+        const kind = shownKind();
+        const shown = linkNow();
+        if (now === undefined || task === undefined || kind === undefined || shown === undefined) return [];
+        const rounds = stepRounds(now, kind);
+        const clock = shown.state === "open" ? runningNow() : 0;
+        if (rounds.length > 1) {
+          const link = runsOfStep(now, kind)[0];
+          if (link === undefined) return [];
+          return rounds
+            .map((start, index): StepRunLine => {
+              const last = index === rounds.length - 1;
+              const until = rounds[index + 1] ?? (link.state === "open" ? clock : link.endedAt);
+              return {
+                key: `round:${index + 1}`,
+                icon: last ? recordIcon(now, link) : namedStateIcon("state-done"),
+                failed: false,
+                ...(until === undefined || until < start ? {} : { took: formatDuration(until - start) }),
+                at: start,
+                current: last,
+                press: () => goToRound(start),
+              };
+            })
+            .reverse();
+        }
+        return runRows(now, kind, clock).map((row): StepRunLine => ({
+          key: String(row.number),
+          icon: row.icon,
+          id: `${task.id}-${row.number}`,
+          ...(row.result === undefined ? {} : { result: row.result }),
+          // A failed run is said in err; the findings of the run shown are too.
+          failed: row.failed || (row.number === shown.number && (row.findings ?? 0) > 0),
+          ...(row.took === undefined ? {} : { took: row.took }),
+          at: row.startedAt,
+          current: row.number === shown.number,
+          press: () => chooseLink(row.number),
+        }));
+      }}
+    />
+  );
   /** A press on a link: its page starts at its top; the chat's own list keeps the place it was left at. */
   const chooseLink = (number: number): void => {
     const apply = (): void => {
@@ -1685,7 +1761,7 @@ export function ChatPage(props: ChatPageProps) {
           <View testID="link-strip" class="absolute top-(--size-toolbar) right-0 left-0 z-10 border-b border-edge bg-sheet px-[calc(var(--u)*32)] pb-[calc(var(--u)*12)]">
             <View class={`w-full flex-row items-center gap-[calc(var(--u)*12)] self-center ${columnClass}`} onLayout={({ bounds }) => stripWidth.set(bounds.size.width)}>
               <View class="min-w-0 flex-1 flex-row">
-                <LinkPills pills={pillsOf} shown={() => linkNow()?.number} onChoose={chooseLink} onSize={({ width }) => stripPills.set(width)} strip />
+                <LinkPills pills={pillsOf} shown={() => linkNow()?.kind} onChoose={chooseLink} onSize={({ width }) => stripPills.set(width)} strip />
               </View>
               {stripState()}
             </View>

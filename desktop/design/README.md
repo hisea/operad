@@ -257,3 +257,12 @@ word in the toolbar of `TaskScroll`, for a task with a chain.
   that run below, on the same page. One run: no chevron.
 - Pills that do not fit scroll sideways in one line; the edge that hides some
   fades over 28px.
+
+The strip is the owner's wish (2026-12-20). It differs from the board
+`TaskScroll`, whose toolbar shows four small bars and the state word that
+cannot be pressed: for a task with a chain the toolbar keeps the id only, and
+the strip holds the pills and the state. A task without a chain keeps the
+bars and the word. A bot's and a project's own chat have no strip. The
+runs of a step have a count in the pill but no number; their accessible name
+is the step's name and the count ("review 4"), as there is no word for "runs"
+in the list of words.
