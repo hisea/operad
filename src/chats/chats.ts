@@ -483,7 +483,7 @@ class ChatService implements Chats {
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
       ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
-      ...(meta.session === undefined ? {} : { session: meta.session }),
+      ...(sessionStartOf(meta) === undefined ? {} : { session: sessionStartOf(meta) }),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };
@@ -862,11 +862,12 @@ class ChatService implements Chats {
       const given = this.settingsFor?.(chatId);
       const skills = [...(given?.skills ?? [])];
       // A session of another agent cannot be resumed, nor one that read other skills when it started.
+      const earlier = currentSessionId(meta, messages);
       const sessionId =
         pending.some((message) => message.newSession === true) ||
-        !sessionFits(meta.session, adapter.name, skills)
+        (earlier !== undefined && !sessionFits(sessionStartOf(meta), adapter.name, skills))
           ? undefined
-          : currentSessionId(meta, messages);
+          : earlier;
       const inputPrompt = promptFor(pending);
       const memory =
         sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
@@ -1214,6 +1215,15 @@ function requireText(value: unknown, label: string): string {
     throw new ChatInputError(`${label} must be a non-empty string`);
   }
   return value;
+}
+
+/**
+ * What the chat's latest session was started with. A chat stored before this
+ * was kept had its agent as it is stored and no skills, since none were sent.
+ */
+function sessionStartOf(meta: ChatMeta): SessionStart | undefined {
+  if (meta.session !== undefined) return meta.session;
+  return meta.sessionId === undefined ? undefined : { agent: meta.agent, skills: [] };
 }
 
 /**

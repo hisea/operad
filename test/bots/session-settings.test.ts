@@ -6,6 +6,7 @@ import {
   botAccessProfile,
   botChatInput,
   botsSettingsPath,
+  CHAT_OBJECT_TYPE,
   changeBotInHome,
   createBotInHome,
   match,
@@ -218,6 +219,53 @@ describe("a skills change", () => {
   });
 });
 
+/** The chat as an earlier version stored it: no record of what its session was started with. */
+function forgetSessionStart(h: Home, chat: string): void {
+  const stored = h.store.get(CHAT_OBJECT_TYPE, chat);
+  if (stored === undefined) throw new Error("no chat");
+  const { session: _kept, ...data } = stored.data;
+  h.store.put(CHAT_OBJECT_TYPE, chat, data, "chats:configure");
+  expect(h.store.get(CHAT_OBJECT_TYPE, chat)?.data["session"]).toBeUndefined();
+}
+
+describe("a chat stored without a session start", () => {
+  test("goes on in its old session when nothing changed", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Old", agent: "claude" });
+    await say(h, made, "claude", "one");
+    forgetSessionStart(h, `bot-${made.id}`);
+    await say(h, made, "claude", "two");
+    expect(h.adapters["claude"]?.starts).toHaveLength(1);
+    expect(h.adapters["claude"]?.resumes).toHaveLength(1);
+  });
+
+  test("starts a new session, with the memory snapshot, when the agent changed", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Oldmover", agent: "claude" });
+    mkdirSync(join(made.folder, "memory"), { recursive: true });
+    writeFileSync(join(made.folder, "memory", "index.md"), "OLD_MEMORY_MARK\n");
+    await say(h, made, "claude", "one");
+    forgetSessionStart(h, `bot-${made.id}`);
+    const changed = await changeBotInHome(h.ctx, made.id, { agent: "pi" });
+    await say(h, changed, "pi", "two");
+    expect(h.adapters["pi"]?.resumes).toHaveLength(0);
+    expect(h.adapters["pi"]?.starts).toHaveLength(1);
+    expect(h.adapters["pi"]?.starts[0]?.prompt).toContain("OLD_MEMORY_MARK");
+  });
+
+  test("starts a new session when the bot's skills differ from the none the chat had", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Oldskill", agent: "claude" });
+    await say(h, made, "claude", "one");
+    forgetSessionStart(h, `bot-${made.id}`);
+    const own = ownSkill(made, "later");
+    await say(h, made, "claude", "two");
+    expect(h.adapters["claude"]?.resumes).toHaveLength(0);
+    expect(h.adapters["claude"]?.starts).toHaveLength(2);
+    expect(h.adapters["claude"]?.starts[1]?.skills).toEqual([own]);
+  });
+});
+
 describe("a change of agent", () => {
   test("starts a new session on the new agent, with the memory snapshot as any new session has", async () => {
     const h = await openHome();
@@ -300,6 +348,22 @@ describe("a bot's access level", () => {
     await until(h.store, () => h.runner.tasks.get(second.id), (t) => t.state === "working");
     const later = await h.adapters["claude"]?.session();
     expect(later?.request.access.level).toBe("full");
+  });
+});
+
+describe("the line about skills an agent cannot take", () => {
+  test("counts the skills of the bot's own folder too, also one added later, once", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Quiet", agent: "codex", access: "full" });
+    await say(h, made, "codex", "one");
+    const mentions = (): string[] => h.logged.filter((line) => line.includes("cannot take skills"));
+    expect(mentions()).toEqual([]);
+    ownSkill(made, "later");
+    await say(h, made, "codex", "two");
+    expect(mentions()).toEqual(["bot quiet: codex cannot take skills, so the skills of this bot are not used"]);
+    ownSkill(made, "another");
+    await say(h, made, "codex", "three");
+    expect(mentions()).toHaveLength(1);
   });
 });
 

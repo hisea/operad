@@ -23,6 +23,7 @@ import {
   botAccessProfile,
   botChatInput,
   botSessionSettings,
+  botSkills,
   botsSettingsPath,
   botsSignature,
   findBot,
@@ -528,7 +529,9 @@ class TaskRunner implements Runner {
       memoryFor: (chatId, text) => this.memoryFor(chatId, text),
       settingsFor: (chatId) => {
         const bot = this.botOfChat(chatId);
-        return bot === undefined ? undefined : botSessionSettings(bot);
+        if (bot === undefined) return undefined;
+        this.noteSkillsUnused(bot);
+        return botSessionSettings(bot);
       },
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
@@ -639,7 +642,7 @@ class TaskRunner implements Runner {
 
   /** Says once that a bot's agent cannot take the skills it has, so they do nothing. */
   private noteSkillsUnused(bot: Bot): void {
-    if (bot.skillPaths.length === 0 || agentCapabilities(bot.agent).skills) return;
+    if (agentCapabilities(bot.agent).skills || botSkills(bot).length === 0) return;
     const key = `${bot.id}:${bot.agent}`;
     if (this.skillsNoted.has(key)) return;
     this.skillsNoted.add(key);

@@ -2661,3 +2661,7 @@ merge.
 | 261220-u47b-M21 | src/tasks/runner.ts | a bot task's driver kept the bot as it was when the driver started | session-settings.test.ts > a task that is already running > gets the bot's new level and effort when its work starts again |
 | 261220-u47b-M22 | src/agents/pi/index.ts | the request's effort did not become pi's thinking level | pi adapter.test.ts > a request's effort wins over the adapter's thinking level |
 | 261220-u47b-M23 | src/agents/capabilities.ts | pi was said to have no efforts | manage.test.ts and bot-admin.test.ts > what a form needs |
+| 261220-u47b-M24 | src/chats/chats.ts | a chat stored without a session start was taken as fitting whatever agent or skills it now has | session-settings.test.ts > a chat stored without a session start > starts a new session, with the memory snapshot, when the agent changed; starts a new session when the bot's skills differ |
+| 261220-u47b-M25 | src/chats/chats.ts | a chat stored without a session start never resumed its old session | session-settings.test.ts > a chat stored without a session start > goes on in its old session when nothing changed |
+| 261220-u47b-M26 | src/tasks/runner.ts | the line about skills an agent cannot take counted only the given skill folders | session-settings.test.ts > the line about skills an agent cannot take |
+| 261220-u47b-M27 | src/tasks/runner.ts | the line about skills was written only when the bot's settings changed, not when a session starts | session-settings.test.ts > the line about skills an agent cannot take |
