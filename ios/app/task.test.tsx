@@ -471,6 +471,230 @@ test("the message field has the text and the send button, sends the person's wor
   expect(app.value("id:draft")).toBe("One more");
 });
 
+/** A chat of `count` messages, the person's and an agent's by turns. */
+function longChat(count: number): unknown[] {
+  return Array.from({ length: count }, (_, index) =>
+    index % 2 === 0 ? person(`m${index}`, `Message number ${index}`, NOW - (count - index) * MINUTE) : agent(`m${index}`, `Message number ${index}`, { time: NOW - (count - index) * MINUTE }),
+  );
+}
+
+const numbersShown = (app: App): number[] =>
+  app
+    .texts()
+    .filter((line) => line.startsWith("Message number "))
+    .map((line) => Number(line.slice("Message number ".length)));
+
+test("a long chat opens at its end and draws only what is near the screen", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: longChat(400) });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:m399");
+  const shown = numbersShown(app);
+  expect(shown).toContain(399);
+  expect(shown.length).toBeLessThan(40);
+  expect(shown).not.toContain(0);
+  // Further up there are rows nobody has drawn yet.
+  await app.scroll("id:messages", -3_000);
+  await app.waitUntil(() => numbersShown(app).every((number) => number < 395));
+  expect(numbersShown(app).length).toBeLessThan(40);
+});
+
+test("a new message does not move a person who reads further up, and shows at the end for one who is there", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: longChat(200) });
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [
+      { delay: 1_000, body: event(6, { type: "message", message: agent("m200", "Message number 200", { time: NOW }) }) },
+      { delay: 2_000, body: event(7, { type: "message", message: agent("m201", "Message number 201", { time: NOW }) }) },
+    ],
+  };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:m199");
+  // At the end: the new message shows.
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:message:m200");
+  await app.waitUntil(() => numbersShown(app).includes(200));
+  // Reading further up: what is on screen stays where it is when another arrives.
+  await app.scroll("id:messages", -1_500);
+  const anchor = numbersShown(app).find((number) => app.shows(`id:message:m${number}`));
+  expect(anchor).toBeDefined();
+  const before = app.layout(`id:message:m${anchor ?? 0}`);
+  expect(before).not.toBeNull();
+  await clockOf(app).runFor(1_000);
+  await app.wait(0);
+  const after = app.layout(`id:message:m${anchor ?? 0}`);
+  expect(after?.y).toBe(before?.y);
+  expect(numbersShown(app)).not.toContain(201);
+  // The message did arrive: it is at the end.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:message:m201");
+});
+
+test("a read that ends after the page was left is dropped: no stream opens and nothing shows", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Do the work")] });
+  w.chatDelay = 5_000;
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:task-page");
+  await app.press("id:back");
+  await app.waitFor("id:inbox-list");
+  await clockOf(app).runFor(10_000);
+  expect(w.chatReads).toBe(1);
+  expect(w.chatOpened).toEqual([]);
+  expect(app.shows("id:task-page")).toBe(false);
+  expect(app.shows("id:inbox-list")).toBe(true);
+});
+
+test("a read of a chat that ends after the server changed is dropped: only the new page's stream opens", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Do the work")] });
+  w.chatDelay = 20_000;
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t1", owner: { type: "project", id: "p1" } }), delay: 1_000 }] });
+  const app = await openTask(w, "t1");
+  // The server refuses the token meanwhile: the app returns to Pair and pairs again.
+  w.refuse = true;
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:pair");
+  w.refuse = false;
+  w.chatDelay = 0;
+  await app.type("id:address", SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:row:task:t1");
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:message:m1");
+  expect(w.chatOpened.length).toBe(1);
+  // The first page's read ends now; it opens no stream and shows nothing.
+  await clockOf(app).runFor(20_000);
+  expect(w.chatOpened.length).toBe(1);
+  expect(w.chatReads).toBe(2);
+});
+
+test("a chat that cannot be read says so in the server's words and reads again when asked", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Do the work")] });
+  const chat = w.chats["chat-t1"];
+  delete w.chats["chat-t1"];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:chat-error");
+  expect(app.texts()).toContain("no such chat");
+  // The title and the way back are there; the message field is not.
+  expect(app.texts()).toContain("Task t1");
+  expect(app.shows("id:message-field")).toBe(false);
+  w.chats["chat-t1"] = chat;
+  await app.press("id:retry-chat");
+  await app.waitFor("id:message:m1");
+  expect(app.shows("id:chat-error")).toBe(false);
+});
+
+test("a stream that ends shows Reconnecting… under the title and reads on from the last event", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Do the work")] });
+  w.chatStreams["chat-t1"] = { body: event(6, { type: "message", message: agent("m2", "Hello.", { time: NOW }) }), end: true };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:reconnecting");
+  await app.waitFor("id:message:m2");
+  expect(app.texts()).toContain("Reconnecting…");
+  w.chatStreams["chat-t1"] = { body: "" };
+  await clockOf(app).runFor(500);
+  await app.waitUntil(() => !app.shows("id:reconnecting"));
+  expect(w.chatOpened).toEqual(["5", "6"]);
+});
+
+test("a task that runs a chain shows its state and the server's plain task; its links are not drawn", async () => {
+  const w = makeStandIn();
+  const progress = [
+    { kind: "work", doer: "agent", state: "passed" },
+    { kind: "check", doer: "exec", state: "running" },
+    { kind: "review", doer: "agent", state: "later" },
+  ];
+  withTask(w, "t1", { state: "working", summary: { progress }, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:m2");
+  // One bar of three segments, the chain's, and the state of the link it stands at.
+  expect(app.count("id:steps:t1")).toBe(1);
+  expect(app.shows("id:state-text:t1")).toBe(true);
+  expect(app.shows("id:chain")).toBe(false);
+  expect(app.shows("id:link-pills")).toBe(false);
+  expect(app.texts()).toContain("Built it.");
+});
+
+test("a queued task that has no chat of its own yet shows its instructions as the chat will", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { state: "queued", messages: [] });
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "queued", instructions: ["Write the module"], createdAt: NOW - MINUTE });
+  const app = await openTask(w, "t1");
+  await app.waitFor("text:Write the module");
+  expect(app.texts()).toContain("Queued");
+  expect(app.shows("id:more:moveToFront")).toBe(false);
+  await app.press("id:more");
+  expect(app.shows("id:more:moveToFront")).toBe(true);
+});
+
+test("a reply to a done task opens the new task's chat", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { state: "done", messages: [person("m1", "Do the work"), agent("m2", "Done.")] });
+  withTask(w, "t2", { state: "working", messages: [person("m9", "A follow-up")] });
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: task("t1", { title: "Task t1", state: "done" }) }] } });
+  w.answers["/v1/chats/chat-t1/messages"] = () => ({ body: { chat: "chat-t2", delivered: true, task: task("t2", { title: "Task t2", state: "working" }) } });
+  const app = await openTask(w, "t1");
+  await app.type("id:draft", "A follow-up");
+  await app.press("id:send");
+  await app.waitFor("id:message:m9");
+  expect(app.texts()).toContain("t2");
+  expect(app.value("id:draft")).toBe("");
+});
+
+for (const [id, ground] of [
+  ["light", "#ffffff"],
+  ["dark", "#1c1c21"],
+  ["paper", "#fbf8f2"],
+  ["paper-dark", "#231e19"],
+] as const) {
+  test(`the task page, its card and its question are drawn on the ${id} theme`, async () => {
+    const w = makeStandIn();
+    pending(w);
+    const app = await openTask(w, "t1", { theme: id });
+    await app.waitFor("id:task-card");
+    expect(JSON.stringify(app.viewStyle("id:task-page")).toLowerCase()).toContain(ground);
+    // The card and the field are raised: they carry a shadow and the theme's lift.
+    expect(app.viewStyle("id:task-card")?.boxShadow).toBeDefined();
+    expect(app.viewStyle("id:message-field")?.boxShadow).toBeDefined();
+    const asked = makeStandIn();
+    asking(asked);
+    const second = await openAsking(asked, { theme: id });
+    expect(JSON.stringify(second.viewStyle("id:task-page")).toLowerCase()).toContain(ground);
+    expect(second.viewStyle("id:question-card:q1")?.boxShadow).toBeDefined();
+  });
+}
+
+test("the task page in Chinese follows the phone's language: the buttons, the card, the field and the question", async () => {
+  const w = makeStandIn();
+  pending(w);
+  const app = await openTask(w, "t1", { languages: ["zh-Hans-CN"] });
+  await app.waitFor("id:meta-after");
+  expect(app.texts()).toContain("测试");
+  expect(app.texts()).toContain("通过");
+  expect(app.texts()).toContain("没有发现问题");
+  expect(app.texts()).toContain("之后");
+  expect(app.texts()).toContain("重新测试");
+  expect(app.texts()).toContain("完成");
+  expect(app.texts()).toContain("待处理");
+  expect(app.shows("label:发送")).toBe(true);
+
+  const asked = makeStandIn();
+  asking(asked);
+  const second = await openAsking(asked, { languages: ["zh-Hans-CN"] });
+  expect(second.shows("id:submit-answer:q1")).toBe(true);
+  expect(second.texts()).toContain("回答");
+});
+
 test("the keyboard lifts the message field and the question above it", async () => {
   const w = makeStandIn();
   withTask(w, "t1", { messages: [person("m1", "Do the work")] });
@@ -482,8 +706,10 @@ test("the keyboard lifts the message field and the question above it", async () 
   const raised = app.layout("id:message-field");
   expect(rest !== null && raised !== null).toBe(true);
   if (rest === null || raised === null) return;
-  expect(raised.y + raised.height).toBeLessThanOrEqual(rest.y + rest.height - 300 + 40);
-  expect(app.layout("id:foot")?.height ?? 0).toBeGreaterThanOrEqual(height);
+  const page = app.layout("id:task-page")?.height ?? 0;
+  expect(raised.y + raised.height).toBeLessThanOrEqual(page - 300);
+  expect(rest.y + rest.height).toBeGreaterThan(page - 300);
+  expect(app.layout("id:foot")?.height ?? 0).toBeGreaterThan(height);
   await app.setKeyboardHeight(0);
   expect(app.layout("id:message-field")?.y).toBe(rest.y);
 
@@ -495,5 +721,7 @@ test("the keyboard lifts the message field and the question above it", async () 
   const lifted = second.layout("id:question-card:q1");
   expect(card !== null && lifted !== null).toBe(true);
   if (card === null || lifted === null) return;
-  expect(lifted.y + lifted.height).toBeLessThanOrEqual(card.y + card.height - 300 + 40);
+  const screen = second.layout("id:task-page")?.height ?? 0;
+  expect(lifted.y + lifted.height).toBeLessThanOrEqual(screen - 300);
+  expect(card.y + card.height).toBeGreaterThan(screen - 300);
 });

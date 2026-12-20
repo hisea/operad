@@ -22,6 +22,9 @@ export interface StandIn {
   details: Record<string, unknown>;
   /** Chats by id, as a read of a chat answers them. */
   chats: Record<string, unknown>;
+  /** How long the read of a chat takes, in milliseconds, and how many reads were made. */
+  chatDelay: number;
+  chatReads: number;
   /** What each open of a chat's stream sends, by chat id; it then stays open unless `end`. */
   chatStreams: Record<string, { body: string; parts?: { body: string; delay: number }[]; end?: boolean }>;
   /** The `Last-Event-ID` of each open of a chat's stream. */
@@ -57,6 +60,8 @@ export function makeStandIn(): StandIn {
     queued: [],
     details: {},
     chats: {},
+    chatDelay: 0,
+    chatReads: 0,
     chatStreams: {},
     chatOpened: [],
     posts: [],
@@ -109,7 +114,8 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     [`GET ${server}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const chat = w.chats[id];
-      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { body: chat };
+      w.chatReads += 1;
+      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, body: chat };
     }),
     [`POST ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/tasks/*`]: guard((request) => called(w, request)),
