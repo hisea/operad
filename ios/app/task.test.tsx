@@ -777,3 +777,49 @@ test("a half-written answer is dropped when its question ends: the question aske
   await app.waitFor("id:answer:q1");
   expect(app.value("id:answer:q1")).toBe("");
 });
+
+test("an answer that was sent leaves no draft: the question asked again starts with an empty field", async () => {
+  const w = makeStandIn();
+  asking(w);
+  w.chatStreams["chat-t1"] = { body: "", parts: [{ delay: 3_000, body: event(6, { type: "question", question: { ...question } }) }] };
+  const app = await openAsking(w);
+  await app.type("id:answer:q1", "half-written");
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.posts.length === 1);
+  await app.waitFor("id:message-field");
+  await clockOf(app).runFor(3_000);
+  await app.waitFor("id:answer:q1");
+  expect(app.value("id:answer:q1")).toBe("");
+});
+
+test("a reply to a pending task says the task is working again, and the send button stays quiet beside a filled Done", async () => {
+  const w = makeStandIn();
+  pending(w);
+  w.answers["/v1/chats/chat-t1/messages"] = (body) => ({
+    body: { chat: "chat-t1", delivered: true, message: { id: "m-sent", from: "person", text: JSON.parse(body).text, attachments: [], time: NOW } },
+  });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "One more thing");
+  const quiet = app.viewStyle("id:send")?.backgroundColor;
+  await app.press("id:send");
+  await app.waitFor("id:status");
+  expect(app.texts()).toContain("Sent to claude. The task is working again.");
+  const working = makeStandIn();
+  withTask(working, "t1", { messages: [person("m1", "Do the work")] });
+  const other = await openTask(working, "t1");
+  await other.waitFor("id:draft");
+  await other.type("id:draft", "One more thing");
+  expect(other.viewStyle("id:send")?.backgroundColor).not.toEqual(quiet);
+});
+
+test("a failed check shows the last twelve lines of its log; Copy puts a reply's words on the clipboard", async () => {
+  const w = makeStandIn();
+  const lines = Array.from({ length: 20 }, (_, i) => `log line ${i + 1}`);
+  pending(w, { check: { passed: false, current: true, reason: "2 tests failed", logTail: lines.join("\n") } });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:check-log");
+  expect(app.texts().some((text) => text.includes("log line 20") && text.includes("log line 9") && !text.includes("log line 8\n"))).toBe(true);
+  await app.press("id:copy:m2");
+  expect(app.clipboard()).toBe("Done, the checks pass.");
+});

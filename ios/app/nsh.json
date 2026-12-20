@@ -24,6 +24,7 @@
       ]
     },
     "statusBar": true,
+    "clipboard": true,
     "openUrl": {
       "schemes": [
         "https"
