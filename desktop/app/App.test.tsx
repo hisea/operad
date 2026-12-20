@@ -4242,3 +4242,112 @@ test("an answer of the Inbox page that comes after the page is gone is shown now
   expect(w.trays.at(-1)).toBe("1");
   expect(app.shows("id:nav:inbox >> text:5")).toBe(false);
 });
+
+// A read of the inbox that answers late with what was true when it began; the next ones answer at once.
+function lateInbox(w: World, items: () => unknown[], when: { late: boolean }) {
+  w.inboxResponse = () => {
+    const body = { items: items() };
+    if (!when.late) return { body };
+    when.late = false;
+    return { body: "", parts: [{ delay: 5_000, body: JSON.stringify(body) }] };
+  };
+}
+
+async function openAskedChat(app: Awaited<ReturnType<typeof openApp>>) {
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t2");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+}
+
+test("a held read that finishes after an answer does not bring the question back", async () => {
+  const w = askedWorld();
+  const when = { late: false };
+  lateInbox(w, () => w.inbox, when);
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "question", chat: "chat-t2" } })];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await openAskedChat(app);
+  when.late = true;
+  await app.clock?.runFor(10_000);
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitUntil(() => w.trays.at(-1) === "");
+  await app.clock?.runFor(6_000);
+  expect(w.trays.at(-1)).toBe("");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+});
+
+test("a menu bar read that finishes after an answer does not bring the question back", async () => {
+  const w = askedWorld();
+  const when = { late: false };
+  lateInbox(w, () => w.inbox, when);
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await openAskedChat(app);
+  // With no stream the menu bar reads every 30 seconds; this one is slow.
+  when.late = true;
+  await app.clock?.runFor(30_000);
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.waitUntil(() => w.trays.at(-1) === "");
+  await app.clock?.runFor(6_000);
+  expect(w.trays.at(-1)).toBe("");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+});
+
+test("the first read that finishes after an answer does not bring the question back", async () => {
+  const w = askedWorld();
+  const when = { late: true };
+  w.inboxResponse = () => (when.late ? { body: "", parts: [{ delay: 5_000, body: JSON.stringify({ items: w.inbox }) }] } : { body: { items: w.inbox } });
+  const app = await openApp(w);
+  await openAskedChat(app);
+  await app.press("id:yes:q1");
+  await app.waitUntil(() => w.answers.length === 1);
+  await app.clock?.runFor(6_000);
+  when.late = false;
+  await app.clock?.runFor(1_000);
+  expect(w.trays.at(-1)).not.toBe("1");
+  expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
+});
+
+test("a held read that finishes after the Inbox page's newer read is dropped", async () => {
+  const w = running();
+  const both = [{ kind: "task", task: task("t1", "pending") }, { kind: "task", task: task("t2", "pending") }];
+  w.inbox = both;
+  const when = { late: false };
+  lateInbox(w, () => w.inbox, when);
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") })];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "2");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:filter:active");
+  when.late = true;
+  await app.clock?.runFor(10_000);
+  // The held read is on its way with both; the inbox changes and the Inbox page reads it.
+  w.inbox = [both[0]];
+  await app.press("id:nav:inbox");
+  await app.waitFor("id:row:task:t2", { state: "gone" });
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.clock?.runFor(6_000);
+  expect(w.trays.at(-1)).toBe("1");
+  expect(app.shows("id:row:task:t2")).toBe(false);
+});
+
+test("a change between the first reads and the stream going live is read when it does", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.tasks = [task("t1", "pending", { title: "before" })];
+  // The stream answers only after ten seconds; nothing it says could tell of what changed before.
+  w.changeStreams = [{ body: "", open: true, delay: 10_000 }];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  await app.press("id:nav:tasks");
+  await app.waitFor("text:before");
+  w.inbox = [...w.inbox, { kind: "task", task: task("t2", "pending") }];
+  w.tasks = [task("t1", "pending", { title: "after" })];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:after");
+  await app.waitFor("id:nav:inbox >> text:2");
+  await app.waitUntil(() => w.trays.at(-1) === "2");
+});

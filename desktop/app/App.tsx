@@ -15,7 +15,8 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
-import { inboxWithout, questionItemKey, withoutReviews } from "../src/logic/tasks";
+import { questionItemKey } from "../src/logic/tasks";
+import { HeldInbox } from "../src/logic/heldinbox";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -84,10 +85,17 @@ function onToggleSidebar(): void {
     void writeSidebarClosed(next.persist);
   }
 }
+/** The one owner of the held inbox: whatever it accepts reaches the view, the sidebar's count and the menu bar at once. */
+const held = new HeldInbox((inbox) => {
+  inboxView.set(inbox);
+  waiting.set(inbox.items.length);
+  menuBar.inboxRead(inbox);
+});
+
 const menuBar = startMenuBar({
   client: () => client(),
   open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
-  onInbox: (inbox) => inboxView.set(withoutReviews(inbox)),
+  readInbox: () => held.read(() => client()?.readInbox()),
 });
 
 /**
@@ -99,10 +107,7 @@ const heldRead = new CoalescedRead(async () => {
   const now = client();
   if (now === undefined) return;
   try {
-    const visible = withoutReviews(await now.readInbox());
-    inboxView.set(visible);
-    waiting.set(visible.items.length);
-    menuBar.inboxRead(visible);
+    await held.read(() => now.readInbox());
   } catch {
     // A read that fails keeps what is shown.
   }
@@ -177,6 +182,8 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   stopChanges?.();
   stopChanges = undefined;
   menuBar.setLive(false);
+  // An answer of a read that began for the server before is never taken.
+  held.restart();
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
   void now.listProjects().then(
@@ -187,26 +194,13 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
     (list) => bots.set(list.bots),
     () => undefined,
   );
-  void now.readInbox().then(
-    (inbox) => {
-      const visible = withoutReviews(inbox);
-      inboxView.set(visible);
-      waiting.set(visible.items.length);
-    },
-    () => undefined,
-  );
+  // The menu bar's first read is the inbox's first read: it goes through the held inbox and shows everywhere.
   await menuBar.refresh();
 }
 
 /** A question of an opened chat was answered or ended: the held inbox, the count and the menu bar lose it at once. */
 function questionClosed(chat: string, question: string): void {
-  const held = inboxView();
-  if (held === undefined) return;
-  const next = inboxWithout(held, questionItemKey(chat, question));
-  if (next.items.length === held.items.length) return;
-  inboxView.set(next);
-  waiting.set(next.items.length);
-  menuBar.inboxRead(next);
+  held.without(questionItemKey(chat, question));
 }
 
 /** Opens the inbox's login link: only one the server lists now, and only https. */
@@ -436,11 +430,8 @@ function Page(props: { readonly client: OperadClient }) {
           return (
             <InboxPage
               {...common}
-              onRead={(inbox) => {
-                inboxView.set(inbox);
-                waiting.set(inbox.items.length);
-                menuBar.inboxRead(inbox);
-              }}
+              onRead={(inbox) => held.give(inbox)}
+              tickets={held}
               openLogin={openLogin}
             />
           );

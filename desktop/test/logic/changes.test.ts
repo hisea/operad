@@ -220,6 +220,7 @@ describe("following the change stream", () => {
     await settle();
     expect(opened).toEqual([undefined, "5"]);
     expect(heard).toEqual([
+      { events: [], reconnected: true },
       { events: [taskChange("t1")], reconnected: false },
       { events: [{ type: "login" }], reconnected: false },
       { events: [], reconnected: true },
@@ -229,7 +230,7 @@ describe("following the change stream", () => {
     second.end();
   });
 
-  test("the first connection is not a reconnect", async () => {
+  test("the first time the stream is live everything shown reads once, for what changed before it was live", async () => {
     const stream = fakeStream<ChangeEvent>();
     const client = fakeClient({ changeEvents: () => Promise.resolve(stream.response) });
     const hub = new ChangeHub();
@@ -238,7 +239,7 @@ describe("following the change stream", () => {
     const stop = hub.follow(client.client as OperadClient, noWait);
     await client.next("changeEvents");
     await settle();
-    expect(heard).toEqual([]);
+    expect(heard).toEqual([{ events: [], reconnected: true }]);
     stop();
     stream.end();
   });

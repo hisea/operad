@@ -17,6 +17,7 @@ import { stateIcon } from "../src/logic/stateicon";
 import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
+import type { Tickets } from "../src/logic/heldinbox";
 import { Answers, CoalescedRead, keepSame, touchesInbox, touchesTasks, type Change } from "../src/logic/changes";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
@@ -83,9 +84,11 @@ function load<T>(
   read: () => Promise<T>,
   follow?: { readonly relevant: (change: Change) => boolean; readonly same?: (before: T, next: T) => T },
   onShown?: (value: T) => void,
+  /** The order of the answers when another place shares it (the held inbox); else this list's own. */
+  tickets: Tickets = new Answers(),
 ) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
-  const answers = new Answers();
+  const answers = tickets;
   // An answer that comes after the page is gone is shown nowhere.
   let gone = false;
   cleanup(() => {
@@ -96,7 +99,12 @@ function load<T>(
     const ticket = answers.ticket();
     return read().then(
       (value) => {
-        if (gone || !answers.accept(ticket)) return;
+        if (gone) return;
+        if (!answers.accept(ticket)) {
+          // Someone else's newer answer (the held inbox's) was shown first: with nothing of this list shown yet, read again.
+          if (loaded().state !== "loaded") void run(quiet);
+          return;
+        }
         const now = loaded();
         // Only a quiet read keeps the rows that did not change; a read a person asked for shows its answer as it comes.
         const next = quiet && now.state === "loaded" && follow?.same !== undefined ? follow.same(now.value, value) : value;
@@ -1196,7 +1204,7 @@ function InboxTaskSheet(props: {
 }
 
 /** The inbox: what waits for the person in the list beside its sheet, or an empty page with working tasks. */
-export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly openLogin: () => void }) {
+export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) => void; readonly tickets: Tickets; readonly openLogin: () => void }) {
   const chosen = signal<string | undefined>(undefined);
   const opened = signal(false);
   const statusBanner = signal<{ readonly key: string; readonly text: string } | undefined>(undefined);
@@ -1230,6 +1238,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
         }
       });
     },
+    props.tickets,
   );
   const working = load(() => props.client.listTasks({ state: "working" }), followTasks());
   const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());

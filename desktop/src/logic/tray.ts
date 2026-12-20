@@ -51,7 +51,7 @@ const BAR_CELLS = 10;
 export interface MenuBarOptions {
   readonly port: TrayPort;
   /** Reads the inbox of the server in use, or undefined when there is none. */
-  readonly readInbox: () => Promise<Inbox> | undefined;
+  readonly readInbox: () => Promise<Inbox | undefined> | undefined;
   /** Reads the working tasks, for the tasks in review; undefined when there is no server. */
   readonly readWorking?: () => Promise<TaskList> | undefined;
   /** Reads the agents' usage from the server in use, or undefined when there is none. */
@@ -283,7 +283,7 @@ export class MenuBar {
       if (typeof chat === "string") this.options.open({ page: "chat", chat });
     } else if (action === "open-login") {
       // The link is read from the server again, not taken from the menu.
-      void openInboxLink(LOGIN_ITEM, this.options.readInbox, this.options.openLink);
+      void openInboxLink(LOGIN_ITEM, () => this.options.readInbox()?.then((inbox) => inbox ?? { items: [] }), this.options.openLink);
     } else if (action === "quit") this.options.quit();
   }
 

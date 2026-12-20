@@ -23,7 +23,6 @@ export const READ_GAP_MS = 250;
 export class ChangeHub {
   private readonly listeners = new Set<(change: Change) => void>();
   private following: AbortController | undefined;
-  private away = false;
   /** Called when the stream goes live or away. */
   onLive: ((live: boolean) => void) | undefined;
 
@@ -42,21 +41,18 @@ export class ChangeHub {
     this.following?.abort();
     const control = new AbortController();
     this.following = control;
-    this.away = false;
     void followStream<ChangeEvent>({
       open: (last, signal) => client.changeEvents(last, signal),
       from: "",
       onEvent: (event: StreamEvent<ChangeEvent>) => this.emit({ events: [event.data], reconnected: false }),
       onState: (state: FollowState) => {
         if (state === "reconnecting") {
-          this.away = true;
           this.onLive?.(false);
           return;
         }
         this.onLive?.(true);
-        // What changed while the stream was away is not known: everything shown reads once.
-        if (this.away) this.emit({ events: [], reconnected: true });
-        this.away = false;
+        // What changed before the stream was live, or while it was away, is not known: everything shown reads once.
+        this.emit({ events: [], reconnected: true });
       },
       signal: control.signal,
       ...(wait === undefined ? {} : { wait }),
@@ -141,6 +137,12 @@ export class Answers {
   ticket(): number {
     this.issued += 1;
     return this.issued;
+  }
+
+  /** Every read that began before now is out of date: its answer is never taken (a new server). */
+  clear(): void {
+    this.issued += 1;
+    this.shown = this.issued;
   }
 
   /** True when the answer of read `ticket` may be shown; it is then the newest shown. */
