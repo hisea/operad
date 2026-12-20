@@ -12,7 +12,7 @@ import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
 import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
-import { askedApproval, chainFailed, chainRows } from "../src/logic/chain";
+import { askedApproval, chainFailed, chainLineChangeIn, chainRowLinksChangeIn, chainRows } from "../src/logic/chain";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
 import { inboxItemKey, inboxWithout, itemChat, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
@@ -27,6 +27,7 @@ import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { interfaceScale } from "./scale";
+import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
 import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
@@ -993,15 +994,15 @@ function itemTitle(item: InboxItem): string {
   return item.task?.title ?? item.task?.id ?? WORDS.chat;
 }
 
-function itemLine(item: InboxItem): string | undefined {
+function itemLine(item: InboxItem, now: number): string | undefined {
   if (item.kind === "login") return undefined;
-  if (item.kind === "task") return item.task.state === "queued" && item.task.progress === undefined ? undefined : taskNote(item.task);
+  if (item.kind === "task") return item.task.state === "queued" && item.task.progress === undefined ? undefined : taskNote(item.task, now);
   return item.question.text;
 }
 
 /** The middle line of an Inbox row: its text, or for a queued task what it waits for. */
-function rowLine(item: InboxItem): string | undefined {
-  const line = itemLine(item);
+function rowLine(item: InboxItem, now: number): string | undefined {
+  const line = itemLine(item, now);
   if (line !== undefined) return line;
   return item.kind === "task" && item.task.state === "queued" ? item.task.reason : undefined;
 }
@@ -1048,6 +1049,26 @@ function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => 
 /** The chains whose row was opened or folded by hand; a waiting one is open until then, as the board shows it. */
 const openChains = signal<ReadonlyMap<string, boolean>>(new Map());
 
+function chainRowOpen(task: TaskSummary): boolean {
+  return task.progress !== undefined && (openChains().get(task.id) ?? task.state === "pending");
+}
+
+function soonest(delays: readonly (number | undefined)[]): number | undefined {
+  let best: number | undefined;
+  for (const delay of delays) if (delay !== undefined && (best === undefined || delay < best)) best = delay;
+  return best;
+}
+
+function tableRowChangeIn(task: TaskSummary, now: number): number | undefined {
+  const line = task.state === "done" || task.state === "closed" ? undefined : chainLineChangeIn(task, now);
+  const links = chainRowOpen(task) ? chainRowLinksChangeIn(task, now) : undefined;
+  return soonest([line, links]);
+}
+
+function tableTasksChangeIn(tasks: readonly TaskSummary[], now: number): number | undefined {
+  return soonest(tasks.map((task) => tableRowChangeIn(task, now)));
+}
+
 function TableRow(props: {
   readonly task: TaskSummary;
   readonly check?: () => CheckResult | undefined;
@@ -1063,6 +1084,7 @@ function TableRow(props: {
   readonly client: OperadClient;
   readonly go: (route: Route) => void;
   readonly onChange: (task: TaskSummary) => void;
+  readonly now: () => number;
   /** Keeps the row's own state while it is made again. */
   readonly memory?: TaskMemory;
 }) {
@@ -1083,8 +1105,8 @@ function TableRow(props: {
     ...(props.memory === undefined ? {} : { memory: props.memory }),
   });
   const subline = (): string | undefined => {
-    if (task.state === "done" || task.state === "closed") return WORDS.agoLine(ago(Date.now(), task.updatedAt));
-    const note = taskNote(task);
+    if (task.state === "done" || task.state === "closed") return WORDS.agoLine(ago(props.now(), task.updatedAt));
+    const note = taskNote(task, props.now());
     if (props.waitingText !== undefined) {
       return note === undefined || note === "" ? props.waitingText : WORDS.joined([note, props.waitingText]);
     }
@@ -1093,7 +1115,7 @@ function TableRow(props: {
   const model = shortModel(task.model);
   const selected = props.selected === true;
   const chained = task.progress !== undefined;
-  const expanded = (): boolean => chained && (openChains().get(task.id) ?? task.state === "pending");
+  const expanded = (): boolean => chainRowOpen(task);
   const fold = (): void => {
     const next = !expanded();
     openChains.update((now) => new Map(now).set(task.id, next));
@@ -1120,12 +1142,14 @@ function TableRow(props: {
                 {task.title ?? task.id}
               </Text>
               {(() => {
-                const line = subline();
-                const text =
-                  line === undefined ? null : (
-                    <IdLine testID={`subline:${task.id}`} line={line} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
-                  );
-                if (!chained) return text;
+                const lineView = () => (
+                  <View class="min-w-0 flex-1">
+                    {untracked(subline) === undefined ? null : (
+                      <IdLine testID={`subline:${task.id}`} line={() => subline() ?? ""} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
+                    )}
+                  </View>
+                );
+                if (!chained) return lineView();
                 return (
                   <View class="flex-row items-center gap-[calc(var(--u)*6)]">
                     <BaseButton
@@ -1137,7 +1161,7 @@ function TableRow(props: {
                     >
                       {() => <Icon name={expanded() ? "down" : "right"} color={token("weak")} size={12} />}
                     </BaseButton>
-                    <View class="min-w-0 flex-1">{text}</View>
+                    {lineView()}
                   </View>
                 );
               })()}
@@ -1151,7 +1175,7 @@ function TableRow(props: {
           </View>
           {props.cols.showId ? (
             <View class="w-[calc(var(--u)*108)] shrink-0 flex-row">
-              <TaskId id={task.id} testID={`col-id:${task.id}`} room inRow slot={`table:${task.id}:id`} />
+              <TaskId id={task.id} testID={`col-id:${task.id}`} inRow slot={`table:${task.id}:id`} />
             </View>
           ) : null}
           {props.cols.showModel ? (
@@ -1162,7 +1186,7 @@ function TableRow(props: {
         </BaseButton>
         {() => controls.tableActions()}
       </View>
-      {() => (expanded() ? <ChainRowLinks task={task} /> : null)}
+      {() => (expanded() ? <ChainRowLinks task={task} now={props.now} /> : null)}
       <View class="pb-[calc(var(--u)*4)]">
         {controls.notice()}
         {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}
@@ -1445,6 +1469,19 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     const now = loaded();
     return now.state === "loaded" && now.value.items.length === 0;
   });
+  const workingTasks = (): readonly TaskSummary[] => {
+    const state = working.loaded();
+    return state.state === "loaded" ? chainRows(state.value.tasks).filter((task) => !isReviewStep(task)) : [];
+  };
+  const inboxChangeIn = (at: number): number | undefined =>
+    soonest([
+      ...items().flatMap((item) => (item.kind === "task" ? [chainLineChangeIn(item.task, at)] : [])),
+      ...(empty() ? [tableTasksChangeIn(workingTasks(), at)] : []),
+    ]);
+  const liveNow = liveClock(
+    () => inboxChangeIn(Date.now()) !== undefined,
+    inboxChangeIn,
+  );
   const replace = (key: string, task: TaskSummary): void => {
     checks.ensure([task]);
     set({ items: items().map((item) => (itemKey(item) === key ? { kind: "task", task } : item)) });
@@ -1498,7 +1535,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                 testID={`row:${key}`}
                 title={itemTitle(item)}
                 {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
-                {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
+                line={() => rowLine(item, liveNow())}
                 {...(task === undefined
                   ? {}
                   : {
@@ -1621,7 +1658,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                   {() => {
                     const workState = working.loaded();
                     if (workState.state !== "loaded") return null;
-                    const tasks = chainRows(workState.value.tasks).filter((task) => !isReviewStep(task));
+                    const tasks = workingTasks();
                     if (tasks.length === 0) return null;
                     return (
                       <Group testID="inbox-working" title={STATE_WORDS.working} count={tasks.length}>
@@ -1632,6 +1669,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                             from={{ page: "inbox" }}
                             client={props.client}
                             go={props.go}
+                            now={liveNow}
                             asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
                             onChange={(changed) => working.set({ tasks: tasks.map((entry) => (entry.id === changed.id ? changed : entry)) })}
                           />
@@ -1802,6 +1840,15 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     ...(props.project === undefined ? {} : { project: props.project }),
     ...(props.bot === undefined ? {} : { bot: props.bot }),
   };
+  const shownTasks = (): readonly TaskSummary[] => {
+    const state = loaded();
+    return state.state === "loaded" ? state.value.tasks : [];
+  };
+  const tasksChangeIn = (at: number): number | undefined => tableTasksChangeIn(shownTasks(), at);
+  const liveNow = liveClock(
+    () => tasksChangeIn(Date.now()) !== undefined,
+    tasksChangeIn,
+  );
 
   return (
     <Sheet>
@@ -1882,6 +1929,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                                     from={from}
                                     client={props.client}
                                     go={props.go}
+                                    now={liveNow}
                                     memory={taskMemory}
                                     onChange={(changed) => {
                                       checks.ensure([changed]);
@@ -1971,6 +2019,14 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     const now = loaded();
     return now.state === "loaded" ? now.value.tasks.length : 0;
   });
+  const ownerChangeIn = (at: number): number | undefined => {
+    const state = loaded();
+    return state.state === "loaded" ? soonest(state.value.tasks.map((task) => chainLineChangeIn(task, at))) : undefined;
+  };
+  const liveNow = liveClock(
+    () => ownerChangeIn(Date.now()) !== undefined,
+    ownerChangeIn,
+  );
 
   const list = (): JSX.Element => (
     <ListColumn
@@ -1993,13 +2049,12 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
               const task = rowTasks.get(id)?.();
               if (task === undefined) return null;
               const queued = task.state === "queued";
-              const line = taskNote(task);
             return (
               <Row
                 testID={`row:${task.id}`}
                 title={task.title ?? task.id}
                 {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
-                {...(line === undefined ? {} : { line })}
+                line={() => taskNote(task, liveNow())}
                 foot={
                   <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                     {() => {

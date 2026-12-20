@@ -10,8 +10,8 @@
  * reached yet (a ring, `faint`), pending (an exclamation mark in a disc,
  * `warn`), checks failed (a cross in a disc, `err`), done (a check in a disc,
  * `ink`) and asks a question (a question mark in a disc, `warn`). The
- * eleventh, merging (a merge arrow, `step`), comes from the old operad's
- * "integrating"; the owner's word, no board draws it.
+ * eleventh, merging (two lines joining into one arrow pointing up, `step`), comes
+ * from the old operad's "integrating"; the owner's word, no board draws it.
  */
 import type { TaskSummary } from "../api/operad-api";
 import type { StateIconName } from "./icons";

@@ -96,6 +96,13 @@ export const openChats = { count: 0 };
 
 // The ended tasks are read once for the app, when a chat shows an id the app does not know; a task that ends later is held already.
 let endedRead: Promise<void> | undefined;
+// Moves when the ended list may be read once more, so open texts ask again after a reconnection.
+const endedAgain = signal(0);
+
+/** A value that moves each time the ended tasks may be read once more; a text reads it to ask again after a reconnection. */
+export function endedAgainOf(): number {
+  return endedAgain();
+}
 
 /** Reads the list of done and closed tasks once (until the app reconnects or meets another server); later calls do nothing. */
 export function readEnded(client: OperadClient): void {
@@ -109,6 +116,7 @@ export function readEnded(client: OperadClient): void {
 /** The list of ended tasks may be read once more, as the app has been away. */
 export function forgetEnded(): void {
   endedRead = undefined;
+  endedAgain.update((count) => count + 1);
 }
 
 /**

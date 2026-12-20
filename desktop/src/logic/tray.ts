@@ -39,6 +39,15 @@ export const systemMenuClock: MenuClock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/** Runs `run` and drops what it throws or the promise it returns rejects with, as a call to the host that is not answered; the next change calls it again. */
+export function dropFailure(run: () => unknown): void {
+  try {
+    void Promise.resolve(run()).catch(() => undefined);
+  } catch {
+    // Dropped: the next change tries again.
+  }
+}
+
 /** How often the inbox is read. The server has no stream of the inbox. */
 export const INBOX_READ_MS = 30_000;
 /** How often the agents' usage is read; each read asks every provider. */

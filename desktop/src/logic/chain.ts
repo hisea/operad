@@ -7,7 +7,7 @@
  * server) has none of this and is shown as before. Pure; the views draw it.
  */
 import type { LinkProgress, Review, TaskDetail, TaskFile, TaskLink, TaskSummary } from "../api/operad-api";
-import { ago, formatDuration, type Bar } from "./steps";
+import { ago, agoChangeDelay, durationChangeDelay, formatDuration, type Bar } from "./steps";
 import { namedStateIcon, type StateIcon } from "./stateicon";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
@@ -80,6 +80,38 @@ function linkTime(link: LinkProgress, now: number): string | undefined {
 function rowTime(link: LinkProgress, now: number): string | undefined {
   const ms = ranFor(link, now);
   return ms !== undefined && link.doer === "agent" && ms >= 60_000 ? ago(ms, 0) : linkTime(link, now);
+}
+
+function durationDelay(startedAt: number, now: number): number {
+  return now < startedAt ? startedAt - now : durationChangeDelay(now - startedAt);
+}
+
+function agoDelay(startedAt: number, now: number): number {
+  return now < startedAt ? startedAt - now : agoChangeDelay(now - startedAt);
+}
+
+/** How long until the running time in a task's row changes; undefined when no time there is ticking. */
+export function chainLineChangeIn(task: TaskSummary, now: number): number | undefined {
+  if (task.progress === undefined || task.state !== "working" || task.step === "prepare" || task.step === "merge" || waitsForPlace(task.reason)) return undefined;
+  const link = currentLink(task);
+  if (link?.state !== "running" || link.startedAt === undefined) return undefined;
+  if (link.doer === "agent") {
+    const elapsed = now - link.startedAt;
+    if (elapsed < 60_000) return Math.min(durationDelay(link.startedAt, now), Math.max(1, 60_000 - elapsed));
+    return agoDelay(link.startedAt, now);
+  }
+  return durationDelay(link.startedAt, now);
+}
+
+/** How long until any running link's time in the opened row changes; undefined when none is ticking. */
+export function chainRowLinksChangeIn(task: TaskSummary, now: number): number | undefined {
+  let best: number | undefined;
+  for (const link of task.progress ?? []) {
+    if (link.state !== "running" || link.startedAt === undefined || waitsForPlace(task.reason)) continue;
+    const delay = durationDelay(link.startedAt, now);
+    if (best === undefined || delay < best) best = delay;
+  }
+  return best;
 }
 
 /** What is said of a link that ran more than once: the number of returns to it, or of its failures. */
@@ -272,6 +304,14 @@ export function linkRunTime(detail: ChainDetail, link: TaskLink, now: number): s
   // What waits for the person has no time worth reading.
   if (doer === "person" || until === undefined || until < startedAt) return undefined;
   return formatDuration(until - startedAt);
+}
+
+/** How long until the shown link's running time changes; undefined when it is not a running time shown for the person. */
+export function linkRunTimeChangeIn(detail: ChainDetail, link: TaskLink, now: number): number | undefined {
+  if (link.state !== "open") return undefined;
+  const doer = detail.chain?.find((item) => item.kind === link.kind)?.doer ?? "agent";
+  if (doer === "person") return undefined;
+  return durationDelay(link.reenteredAt?.at(-1) ?? link.startedAt, now);
 }
 
 /** A link's review as the Review row takes it; undefined for one that stopped before it said what it found. */
