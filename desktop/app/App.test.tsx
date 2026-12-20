@@ -1173,7 +1173,7 @@ test("the Inbox with nothing waiting has no list column and shows working tasks 
   await app.press("id:back");
   await app.waitFor("id:inbox-empty");
 
-  // With nothing working either, only Inbox and Nothing here stay.
+  // With nothing working either, only Inbox and the new line of the empty Inbox ("Nothing waits for you") stay.
   const quiet = running();
   quiet.tasks = [];
   const emptyApp = await openApp(quiet);
