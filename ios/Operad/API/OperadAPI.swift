@@ -630,14 +630,35 @@ public struct ScheduledRun: Codable, Sendable, Equatable {
     public var id: String
     public var state: TaskState
     public var startedAt: Int
+    /// When the run ended; absent while it goes on.
+    public var endedAt: Int?
+    /// True when the run went wrong: its checks failed, or it stopped on a failure. A run a
+    /// person closed by hand is not one.
+    public var failed: Bool?
+    /// True when what went wrong is that the checks failed.
+    public var checksFailed: Bool?
     /// The result line of a run that ended without a merge.
     public var result: String?
 
-    public init(id: String, state: TaskState, startedAt: Int, result: String? = nil) {
+    public init(id: String, state: TaskState, startedAt: Int, endedAt: Int? = nil, failed: Bool? = nil, checksFailed: Bool? = nil, result: String? = nil) {
         self.id = id
         self.state = state
         self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.failed = failed
+        self.checksFailed = checksFailed
         self.result = result
+    }
+}
+
+public struct ScheduledRuns: Codable, Sendable, Equatable {
+    public var runs: [ScheduledRun]
+    /// The cursor of the page after; absent on the last page.
+    public var next: String?
+
+    public init(runs: [ScheduledRun], next: String? = nil) {
+        self.runs = runs
+        self.next = next
     }
 }
 
@@ -657,10 +678,14 @@ public struct Scheduled: Codable, Sendable, Equatable {
     /// The latest time skipped because the previous run had not ended, in one line.
     public var lastSkip: String?
     public var runCount: Int
+    /// The model its runs use, when one is named or resolved.
+    public var model: String?
+    /// How many of all its runs went wrong, however old.
+    public var failedCount: Int?
     /// The latest five runs, newest first.
     public var runs: [ScheduledRun]
 
-    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String? = nil, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, runs: [ScheduledRun]) {
+    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String? = nil, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, model: String? = nil, failedCount: Int? = nil, runs: [ScheduledRun]) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -671,6 +696,8 @@ public struct Scheduled: Codable, Sendable, Equatable {
         self.next = next
         self.lastSkip = lastSkip
         self.runCount = runCount
+        self.model = model
+        self.failedCount = failedCount
         self.runs = runs
     }
 }
@@ -1935,6 +1962,12 @@ public struct OperadAPI: Sendable {
     /// with how they ended.
     public func listScheduled() async throws -> ScheduledList {
         try await send("GET", path: "/v1/scheduled", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// The runs a scheduled task opened, newest first, a page at a time: ask again with the
+    /// cursor `next` gives to read the page after.
+    public func listScheduledRuns(task: String, limit: String? = nil, after: String? = nil) async throws -> ScheduledRuns {
+        try await send("GET", path: "/v1/scheduled/\(Self.segment(task))/runs", query: Self.query([("limit", limit), ("after", after)]), body: Optional<NoBody>.none)
     }
 
     /// The agent sessions' tokens, with their name, projects, creation time and last use; never

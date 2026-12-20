@@ -85,6 +85,12 @@ function managed(context: ToolContext, id: string): Managed {
   return { task, tasks: project.projects.tasks, project };
 }
 
+/** Starts what can start now: a task that starts once and has no time left to wait. */
+function startDue(context: ToolContext, found: Managed): void {
+  if (found.project !== undefined) startWaiting(context, found.project);
+  else found.tasks.startQueued(undefined, { owner: found.task.owner });
+}
+
 function receiptOf(found: Managed): unknown {
   if (found.project !== undefined) return receipt(found.project, found.task.id);
   const task = found.tasks.get(found.task.id) ?? found.task;
@@ -100,13 +106,14 @@ function pauseScheduled(args: Record<string, unknown>, context: ToolContext): un
 function resumeScheduled(args: Record<string, unknown>, context: ToolContext): unknown {
   const found = managed(context, text(args.task));
   found.tasks.resume(found.task.id);
+  startDue(context, found);
   return receiptOf(found);
 }
 
 function changeSchedule(args: Record<string, unknown>, context: ToolContext): unknown {
   const found = managed(context, text(args.task));
   found.tasks.reschedule(found.task.id, readStart(args.start));
-  if (found.project !== undefined) startWaiting(context, found.project);
+  startDue(context, found);
   return receiptOf(found);
 }
 

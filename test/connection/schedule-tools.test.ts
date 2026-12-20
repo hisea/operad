@@ -159,6 +159,73 @@ describe("a bot's own task", () => {
   });
 });
 
+describe("a scheduled task a person opened", () => {
+  test("a bot does not see it, and cannot pause, go on, change or end it, from a project's chat or from the project's page", async () => {
+    const { f } = await timed();
+    const chat = `${PROJECT_CHAT_PREFIX}alpha`;
+    const fromChat = await openDaily(f, tokenOf(f, chat));
+    // What the project's page records for a task a person opens there.
+    f.alpha.tasks.open(
+      {
+        id: "from-page",
+        owner: { type: "project", id: "alpha" },
+        opener: { type: "chat", id: chat },
+        message: "look",
+        title: "Page",
+        rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "calendar", days: [1], time: "09:00", zone: "UTC" } },
+      },
+      { confirmed: true },
+    );
+    const bot = botToken(f, "ada");
+    expect(((await ok(f, "list_scheduled", {}, bot)).scheduled as unknown[]).length).toBe(0);
+    for (const id of [fromChat, "from-page"]) {
+      for (const tool of ["pause_scheduled", "resume_scheduled", "close_task"]) {
+        expect(await refused(f, tool, { task: id }, bot)).toContain("no task");
+      }
+      expect(await refused(f, "change_schedule", { task: id, start: { days: ["tue"], time: "08:00" } }, bot)).toContain("no task");
+      const task = f.alpha.tasks.get(id);
+      expect(task?.paused).toBeUndefined();
+      expect(task?.state).toBe("queued");
+      expect(task?.rules.start).not.toMatchObject({ days: [2] });
+    }
+    // The project's own chat still sees and manages them.
+    const own = tokenOf(f, chat);
+    expect(((await ok(f, "list_scheduled", {}, own)).scheduled as unknown[]).length).toBe(2);
+    await f.stop();
+  });
+
+  test("a task that starts once is paused, gone on and given a new time by the one who opened it, and by no bot", async () => {
+    const { f, now } = await timed();
+    const at = new Date(START + DAY).toISOString();
+    const id = String((await ok(f, "open_task", { project: "alpha", title: "later", text: "later", start: { at } })).task);
+    const bot = botToken(f, "ada");
+    expect(await refused(f, "pause_scheduled", { task: id }, bot)).toContain("no task");
+    expect(await refused(f, "change_schedule", { task: id, start: { at } }, bot)).toContain("no task");
+    await ok(f, "pause_scheduled", { task: id });
+    expect(f.alpha.tasks.get(id)?.paused).toBe(true);
+    now.value = START + 2 * DAY;
+    f.alpha.tasks.tick();
+    expect(f.alpha.tasks.get(id)?.state).toBe("queued");
+    // Going on after its time has passed starts it at once.
+    expect((await ok(f, "resume_scheduled", { task: id })).state).toBe("working");
+    await f.stop();
+  });
+
+  test("a new time replaces the old one for a task that starts once", async () => {
+    const { f, now } = await timed();
+    const first = new Date(START + DAY).toISOString();
+    const second = new Date(START + 3 * DAY).toISOString();
+    const id = String((await ok(f, "open_task", { project: "alpha", title: "later", text: "later", start: { at: first } })).task);
+    await ok(f, "change_schedule", { task: id, start: { at: second } });
+    const listed = (await ok(f, "list_scheduled")).scheduled as Record<string, unknown>[];
+    expect(listed[0]).toMatchObject({ task: id, next: second });
+    now.value = START + 2 * DAY;
+    f.alpha.tasks.tick();
+    expect(f.alpha.tasks.get(id)?.state).toBe("queued");
+    await f.stop();
+  });
+});
+
 describe("the tools of a scheduled task", () => {
   test("list it with the rule, the next time and the latest runs with how they ended and their result", async () => {
     const { f, now } = await timed();

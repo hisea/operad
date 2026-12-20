@@ -92,6 +92,11 @@ export function mergeCheckDecides(task: Task): boolean {
   );
 }
 
+/** Whether the checks failed on the task's latest commits: they stay failed while the task waits for a person and after it is closed. */
+export function checksFailedOn(task: Task): boolean {
+  return task.head > 0 && task.failedRevision === task.head;
+}
+
 /** Whether a chain's work may be accepted where it stands: not before its agent link ended well. */
 export function chainMayBeAccepted(task: Task): boolean {
   return task.chainRun === undefined || !isAgent(currentLink(task));

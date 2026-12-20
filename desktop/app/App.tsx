@@ -29,6 +29,7 @@ import { startMenuBar } from "./menubar";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
+import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
 import { mayAsk, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
@@ -344,6 +345,7 @@ function sameRoute(a: Route, b: Route): boolean {
   if (a.page === "bot" && b.page === "bot") return a.bot === b.bot;
   if (a.page === "botsettings" && b.page === "botsettings") return a.bot === b.bot;
   if (a.page === "tasks" && b.page === "tasks") return a.project === b.project && a.bot === b.bot;
+  if (a.page === "scheduled" && b.page === "scheduled") return a.task === b.task;
   if (a.page === "chat" && b.page === "chat") return a.chat === b.chat && sameOrigin(a.from, b.from) && a.risk === b.risk;
   return true;
 }
@@ -373,6 +375,8 @@ function Sidebar() {
   };
   const at = (page: Route["page"], id?: string): boolean => {
     const now = effective();
+    // One scheduled task is a page of the Tasks.
+    if (page === "tasks" && now.page === "scheduled") return true;
     if (now.page !== page) return false;
     if (id === undefined) return true;
     return (now.page === "project" && now.project === id) || (now.page === "bot" && now.bot === id);
@@ -550,6 +554,9 @@ function Page(props: { readonly client: OperadClient }) {
           return (
             <TasksPage {...common} {...(scope.project === undefined ? {} : { project: scope.project })} {...(scope.bot === undefined ? {} : { bot: scope.bot })} />
           );
+        }
+        if (now.page === "scheduled") {
+          return <ScheduledTaskPage client={props.client} id={now.task} scope={{ project: now.project, bot: now.bot }} go={go} />;
         }
         if (now.page === "chat") {
           const origin = now.from;

@@ -1,6 +1,6 @@
 /**
  * The icon that starts every task row (the raised look's boards, `Tasks`,
- * `TasksDark`, `Chain`): which of the eleven drawings a task gets, and its
+ * `TasksDark`, `Chain`): which of the drawings a task gets, and its
  * color, from its state and step. Pure; the views draw the icon by name
  * (`STATE_ICONS` in ./icons.ts) in the color's theme token.
  *
@@ -9,7 +9,9 @@
  * waiting (a dashed ring, `weak`), queued (a ring, `weak`), a link not
  * reached yet (a ring, `faint`), pending (an exclamation mark in a disc,
  * `warn`), checks failed (a cross in a disc, `err`), done (a check in a disc,
- * `ink`) and asks a question (a question mark in a disc, `warn`). The
+ * `ink`) and asks a question (a question mark in a disc, `warn`). A paused
+ * scheduled task has the board's two bars (`weak`), drawn in the same grid and
+ * stroke; no task of a list is in that state. The
  * eleventh, merging (two lines joining into one arrow pointing up, `step`), comes
  * from the old operad's "integrating"; the owner's word, no board draws it.
  */
@@ -31,6 +33,7 @@ export const STATE_ICON_NAMES: readonly StateIconName[] = [
   "state-failed",
   "state-done",
   "state-asking",
+  "state-paused",
 ];
 
 /** A task's icon: the drawing and the theme color it is drawn in (its disc's cut-out glyph is always `sheet`). */
@@ -51,6 +54,7 @@ const COLOR: Readonly<Record<StateIconName, ColorToken>> = {
   "state-failed": "err",
   "state-done": "ink",
   "state-asking": "warn",
+  "state-paused": "weak",
 };
 
 const icon = (name: StateIconName): StateIcon => ({ name, color: COLOR[name] });
@@ -69,8 +73,9 @@ export const namedStateIcon = icon;
  */
 export function stateIcon(
   task: Pick<TaskSummary, "state" | "step" | "reason">,
-  options: { readonly checksFailed?: boolean; readonly asking?: boolean } = {},
+  options: { readonly checksFailed?: boolean; readonly asking?: boolean; readonly paused?: boolean } = {},
 ): StateIcon {
+  if (options.paused === true) return icon("state-paused");
   switch (task.state) {
     case "queued":
       return icon(task.reason === undefined || task.reason === "" ? "state-queued" : "state-waiting");

@@ -288,6 +288,29 @@ const en = {
   folderTaken: "Another bot uses this folder.",
   // The refusal of an agent the computer does not have; `agent` is the agent's own name.
   notInstalled: (agent: string): string => `${agent} is not installed on this computer.`,
+  // ADR 0002 D2: the scheduled tasks (owner, 2026-12-20; the words marked * are new and wait for the owner).
+  scheduled: "Scheduled",
+  paused: "Paused",
+  pause: "Pause",
+  /** *Going on after a pause. */
+  resume: "Resume",
+  earlierRuns: "Earlier runs",
+  allRuns: (count: number): string => `All ${count} runs`,
+  failedRuns: (count: number): string => `${count} failed`,
+  everyDayAt: (time: string): string => `Every day at ${time}`,
+  weekdaysAt: (time: string): string => `Weekdays at ${time}`,
+  /** `Every Monday at 08:00`, `Every Monday, Wednesday at 18:30`. */
+  everyDaysAt: (days: readonly string[], time: string): string => `Every ${days.join(", ")} at ${time}`,
+  /** *An old rule that repeats at an interval: `Every 2 hours`, `Every day`. */
+  everyUnit: (count: number, unit: "day" | "hour" | "minute" | "second"): string => (count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`),
+  /** *A rule that runs once. */
+  onceAt: (when: string): string => `Once at ${when}`,
+  nextLine: (when: string): string => `Next: ${when}`,
+  /** `tomorrow at 09:00`. */
+  dayAt: (day: string, time: string): string => `${day} at ${time}`,
+  tomorrow: "tomorrow",
+  /** *The word for the same day. */
+  today: "today",
 
   // ADR 0002 D2: the message field of a bot's chat, files and Stop (not yet approved by the owner). "Send" and "Remove" are the words above.
   addFile: "Add a file",
@@ -527,6 +550,25 @@ const zhHans: Words = {
   nameTaken: "已有同名的 Bot。",
   folderTaken: "这个文件夹已被另一个 Bot 使用。",
   notInstalled: (agent) => `这台电脑没有安装 ${agent}。`,
+  scheduled: "定时",
+  paused: "已暂停",
+  pause: "暂停",
+  resume: "继续",
+  earlierRuns: "以前的运行",
+  allRuns: (count) => `全部 ${count} 次`,
+  failedRuns: (count) => `${count} 次失败`,
+  everyDayAt: (time) => `每天 ${time}`,
+  weekdaysAt: (time) => `工作日 ${time}`,
+  everyDaysAt: (days, time) => `每${days.join("、")} ${time}`,
+  everyUnit: (count, unit) => {
+    const name = { day: "天", hour: "小时", minute: "分钟", second: "秒" }[unit];
+    return count === 1 ? `每${name}` : `每 ${count} ${name}`;
+  },
+  onceAt: (when) => `仅一次 ${when}`,
+  nextLine: (when) => `下一次：${when}`,
+  dayAt: (day, time) => `${day} ${time}`,
+  tomorrow: "明天",
+  today: "今天",
   addFile: "添加文件",
   stop: "停止",
   uploading: "正在上传…",

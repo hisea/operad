@@ -4,6 +4,7 @@
  * over task records; nothing here deletes a run.
  */
 
+import { checksFailedOn } from "./chain-run.ts";
 import { isRepeatingStart, nextStartTime } from "./rules.ts";
 import { calendarText } from "./schedule.ts";
 import type { Task, TaskStart } from "./types.ts";
@@ -16,7 +17,76 @@ export interface ScheduledRun {
   readonly id: string;
   readonly state: Task["state"];
   readonly startedAt: number;
+  /** When the run ended, once it is done or closed. */
+  readonly endedAt?: number | undefined;
+  /** True when the run went wrong: its checks failed, or it stopped on a failure. A run a person closed by hand is not one. */
+  readonly failed?: boolean | undefined;
+  /** True when what went wrong is that the checks failed; a failed run without it stopped on another failure. */
+  readonly checksFailed?: boolean | undefined;
   readonly result?: string | undefined;
+}
+
+/** How many runs one page of a scheduled task's runs holds, and at most. */
+export const RUNS_PAGE = 50;
+export const RUNS_PAGE_MAX = 200;
+
+/**
+ * Whether a run went wrong: it waits for a person, or was closed, after a
+ * failure (`lastFailure`) or with its checks failed on the latest commits
+ * (`failedRevision`, which a wait for the person leaves as it does a retry). A
+ * run closed with neither was stopped by hand: it is closed, not failed.
+ */
+export function runFailed(run: Task): boolean {
+  if (run.state !== "pending" && run.state !== "closed") return false;
+  return run.lastFailure !== undefined || checksFailedOn(run);
+}
+
+/** Whether a failed run failed in its checks. */
+export function runChecksFailed(run: Task): boolean {
+  return runFailed(run) && checksFailedOn(run);
+}
+
+function runOf(run: Task): ScheduledRun {
+  return {
+    id: run.id,
+    state: run.state,
+    startedAt: run.createdAt,
+    ...(run.state === "done" || run.state === "closed" ? { endedAt: run.updatedAt } : {}),
+    ...(runFailed(run) ? { failed: true } : {}),
+    ...(runChecksFailed(run) ? { checksFailed: true } : {}),
+    ...(run.result === undefined ? {} : { result: run.result }),
+  };
+}
+
+/** The runs a scheduled task opened, newest first. */
+function runsOf(task: Task, all: readonly Task[]): readonly Task[] {
+  return all
+    .filter((run) => run.seriesId === task.id)
+    .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
+}
+
+/** A place in the runs: the time and id of the last run a page ended with. */
+export function runsCursor(run: ScheduledRun): string {
+  return `${run.startedAt}:${run.id}`;
+}
+
+/** One page of a scheduled task's runs, newest first, after the run a cursor names; `next` is the cursor of the page after, when there is one. */
+export function scheduledRuns(
+  task: Task,
+  all: readonly Task[],
+  options: { readonly after?: string | undefined; readonly limit?: number | undefined } = {},
+): { readonly runs: readonly ScheduledRun[]; readonly next?: string } {
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? RUNS_PAGE)), RUNS_PAGE_MAX);
+  const runs = runsOf(task, all).map(runOf);
+  let from = 0;
+  if (options.after !== undefined) {
+    const at = runs.findIndex((run) => runsCursor(run) === options.after);
+    if (at < 0) throw new RangeError("the cursor names no run of this task");
+    from = at + 1;
+  }
+  const page = runs.slice(from, from + limit);
+  const last = page.at(-1);
+  return from + limit < runs.length && last !== undefined ? { runs: page, next: runsCursor(last) } : { runs: page };
 }
 
 /** A scheduled task with its rule, next time and runs. */
@@ -33,8 +103,12 @@ export interface ScheduledView {
   /** The next time a run opens; absent while paused or not confirmed. */
   readonly next?: number | undefined;
   readonly lastSkip?: string | undefined;
+  /** The model its runs use, when one is named or resolved. */
+  readonly model?: string | undefined;
   /** How many runs it opened in all. */
   readonly runCount: number;
+  /** How many of all its runs went wrong, however old. */
+  readonly failedCount: number;
   /** The latest runs, newest first. */
   readonly runs: readonly ScheduledRun[];
 }
@@ -61,16 +135,19 @@ export function isScheduled(task: Task): boolean {
 }
 
 /** One scheduled task's view, with all the tasks to read its runs from. */
-export function scheduledView(task: Task, all: readonly Task[]): ScheduledView | undefined {
+export function scheduledView(
+  task: Task,
+  all: readonly Task[],
+  modelOf: (task: Task) => string | undefined = () => undefined,
+): ScheduledView | undefined {
   const start = task.rules.start;
   if (start === undefined) return undefined;
-  const runs = all
-    .filter((run) => run.seriesId === task.id)
-    .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
+  const runs = runsOf(task, all);
   const paused = task.paused === true;
   // A task that starts once has nothing to confirm.
   const confirmed = isRepeatingStart(start) ? task.confirmed === true : true;
   const next = paused || !confirmed ? undefined : nextStartTime(task);
+  const model = modelOf(task);
   return {
     id: task.id,
     ...(task.title === undefined ? {} : { title: task.title }),
@@ -81,20 +158,20 @@ export function scheduledView(task: Task, all: readonly Task[]): ScheduledView |
     confirmed,
     ...(next === undefined ? {} : { next }),
     ...(task.lastSkip === undefined ? {} : { lastSkip: task.lastSkip }),
+    ...(model === undefined ? {} : { model }),
     runCount: runs.length,
-    runs: runs.slice(0, SCHEDULED_RUNS).map((run) => ({
-      id: run.id,
-      state: run.state,
-      startedAt: run.createdAt,
-      ...(run.result === undefined ? {} : { result: run.result }),
-    })),
+    failedCount: runs.filter(runFailed).length,
+    runs: runs.slice(0, SCHEDULED_RUNS).map(runOf),
   };
 }
 
 /** Every scheduled task that still goes on, oldest first, with its view. */
-export function listScheduled(all: readonly Task[]): readonly ScheduledView[] {
+export function listScheduled(
+  all: readonly Task[],
+  modelOf?: (task: Task) => string | undefined,
+): readonly ScheduledView[] {
   return all
     .filter(isScheduled)
     .sort((left, right) => left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1))
-    .flatMap((task) => scheduledView(task, all) ?? []);
+    .flatMap((task) => scheduledView(task, all, modelOf) ?? []);
 }

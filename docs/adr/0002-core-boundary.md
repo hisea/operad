@@ -32,7 +32,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - **Model** (模型): the model an agent runs, named in the agents' settings and a queue's settings, and by a task that needs a model its queue allows (owner, 2026-12-17).
 - **Brief** (任务说明): the standing part of every task's first message, in a project's `.operad/brief/` folder; owner, 2026-12-17.
 - **acceptByPerson** (需人验收): the project setting listing the files whose changes only the person accepts; owner, 2026-12-17.
-- The scheduled tasks' words, owner, 2026-12-20: **Scheduled** (定时), Every day at 09:00 (每天 09:00), Weekdays at 18:30 (工作日 18:30), Every Monday at 08:00 (每周一 08:00), Next: tomorrow at 09:00 (下一次:明天 09:00), Next: Monday at 18:30 (下一次:周一 18:30), Paused (已暂停), Pause (暂停), Earlier runs (以前的运行), All 128 runs (全部 128 次) and 2 failed (2 次失败). The server says a rule as "Every day at HH:MM", "Weekdays at HH:MM" or "Every <day>, <day> at HH:MM".
+- The scheduled tasks' words, owner, 2026-12-20: **Scheduled** (定时), Every day at 09:00 (每天 09:00), Weekdays at 18:30 (工作日 18:30), Every Monday at 08:00 (每周一 08:00), Next: tomorrow at 09:00 (下一次:明天 09:00), Next: Monday at 18:30 (下一次:周一 18:30), Paused (已暂停), Pause (暂停), Earlier runs (以前的运行), All 128 runs (全部 128 次) and 2 failed (2 次失败). The server says a rule as "Every day at HH:MM", "Weekdays at HH:MM" or "Every <day>, <day> at HH:MM". The apps word every rule themselves from its fields, in both languages, and write its next time in the app's language and the computer's time zone; a rule that has another zone says the zone after it, such as "Every day at 09:00 (Europe/Paris)". New words of this page, in the table below and waiting for the owner (261220-kwp9): **Resume** (继续, the button of a paused task, in place of Pause), "today" (今天, as "Next: today at 09:00"), the words of a rule that repeats at an interval ("Every 2 hours", "Every day", 每 2 小时, 每天), "Once at <time>" (仅一次 <time>), "Every Monday, Wednesday at 18:30" (每周一、周三 18:30) and the Chinese colon in 下一次：. Ending a scheduled task is Close, in the More menu, with the question of a closed task.
 - The apps' own words, as listed on 2026-12-17 in `desktop/src/logic/words.ts`, `ios/Operad/App/Words.swift` and `ios/Operad/Tailscale/TailnetWords.swift` (pairing, the chat and inbox controls, the menu bar's usage rows, the Terminal page, the tailnet node and the step names prepare, work, check and merge); owner, 2026-12-17. A word added to those lists later still needs the owner's agreement.
 - The desktop design's words, as `NEW_WORDS` in `desktop/src/logic/words.ts` listed them in task 261217-6uz7: the theme names Light, Dark, Paper and Paper dark, the first-open question and its sentence, the pairing hint and its link placeholder, Cancel, Back, and the lines that refuse a theme file, which name the theme's tokens; owner, 2026-12-17.
 - The desktop task view's words: "A closed task cannot be opened again."; the severities critical, major, minor and nit; "1 task waits for this"; "After it"; "no findings"; "Message claude…" (with the agent's name); "Or write an answer"; "Sent to claude. The task goes on."; "Sent to … The task is working again."; "Merging. When it is merged, … starts."; the labels "Hide sidebar", "Show sidebar" and "Copy"; and a reply's time and tokens in the form "3m 48s · 86k tokens"; owner, 2026-12-17.
@@ -257,6 +257,26 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | A bot with this name exists. | 已有同名的 Bot。 |
 | Another bot uses this folder. | 这个文件夹已被另一个 Bot 使用。 |
 | pi is not installed on this computer. (pi) | 这台电脑没有安装 pi。 |
+| Scheduled | 定时 |
+| Paused | 已暂停 |
+| Pause | 暂停 |
+| Resume | 继续 |
+| Earlier runs | 以前的运行 |
+| All 128 runs (128) | 全部 128 次 |
+| 2 failed (2) | 2 次失败 |
+| Every day at 09:00 (09:00) | 每天 09:00 |
+| Weekdays at 18:30 (18:30) | 工作日 18:30 |
+| Every Monday at 08:00 (one day) | 每周一 08:00 |
+| Every Monday, Wednesday at 18:30 (two days) | 每周一、周三 18:30 |
+| Every day (1 day) | 每天 |
+| Every 2 hours (2 hours) | 每 2 小时 |
+| Every 30 minutes (30 minutes) | 每 30 分钟 |
+| Every 45 seconds (45 seconds) | 每 45 秒 |
+| Once at 09:00 (09:00) | 仅一次 09:00 |
+| Next: 09:00 (a time) | 下一次：09:00 |
+| tomorrow at 09:00 (tomorrow) | 明天 09:00 |
+| tomorrow | 明天 |
+| today | 今天 |
 | Add a file | 添加文件 |
 | Stop | 停止 |
 | uploading… | 正在上传… |
