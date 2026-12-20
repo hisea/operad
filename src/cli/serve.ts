@@ -14,6 +14,7 @@ import {
   openBotFeeds,
   openBotFileGuard,
   openProposalQuestions,
+  openProjectQuestions,
   openSettingsQuestions,
   readListenSettings,
   readTailnetSettings,
@@ -363,6 +364,16 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     undo.push(() => search.close());
     const fileGuard = openBotFileGuard({ store, chats: runner.chats, log });
     undo.push(() => fileGuard.close());
+    await time("questions about the list", () =>
+      openProjectQuestions({
+        store,
+        chats: runner.chats,
+        served: () => runner.served,
+        home,
+        agentNames: defaultAgentNames(agents.settings),
+        log,
+      }).recover(),
+    );
     await time("bots' proposals", () =>
       openProposalQuestions({ store, chats: runner.chats, log, applied: (bot) => fileGuard.accept(bot) }).recover(),
     );
