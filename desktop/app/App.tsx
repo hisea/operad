@@ -22,7 +22,7 @@ import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
 import { Answers, CoalescedRead, touchesInbox } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
-import { changedHeld, forgetTasks, heldClient, shownChips } from "./taskbook";
+import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
@@ -160,7 +160,8 @@ const heldTasksRead = new CoalescedRead(async () => {
 }, readClock);
 
 changes.subscribe((change) => {
-  if (shownChips.count > 0) {
+  if (change.reconnected) forgetEnded();
+  if (openChats.count > 0) {
     for (const id of changedHeld(change)) heldTasksChanged.add(id);
     if (heldTasksChanged.size > 0) heldTasksRead.request();
   }

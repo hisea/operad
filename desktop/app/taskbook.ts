@@ -91,8 +91,25 @@ export function noteDetail(detail: TaskDetail): void {
   place.set(held(now.task));
 }
 
-/** How many chips are standing in chats: the app follows the tasks it holds only while there are some. */
-export const shownChips = { count: 0 };
+/** How many chat pages are open: the app follows the tasks it holds only while there are some, whether or not a chip is on screen. */
+export const openChats = { count: 0 };
+
+// The ended tasks are read once for the app, when a chat shows an id the app does not know; a task that ends later is held already.
+let endedRead: Promise<void> | undefined;
+
+/** Reads the list of done and closed tasks once (until the app reconnects or meets another server); later calls do nothing. */
+export function readEnded(client: OperadClient): void {
+  if (endedRead !== undefined) return;
+  endedRead = client.listTasks({ state: ["done", "closed"] }).then(
+    (list) => noteTasks(list?.tasks ?? []),
+    () => undefined,
+  );
+}
+
+/** The list of ended tasks may be read once more, as the app has been away. */
+export function forgetEnded(): void {
+  endedRead = undefined;
+}
 
 /**
  * The tasks to read again after a change of the server's: those the change names that the app holds, and
@@ -110,6 +127,7 @@ export function changedHeld(change: { readonly reconnected: boolean; readonly ev
 
 /** The tasks of another server are not these: no id is held. */
 export function forgetTasks(): void {
+  forgetEnded();
   checks.clear();
   for (const place of tasks.values()) place.set(undefined);
   for (const place of known.values()) place.set(false);

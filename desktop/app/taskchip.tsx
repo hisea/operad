@@ -11,7 +11,7 @@ import { checkMarkSource, copyId, copyMark } from "../src/logic/taskid";
 import { chipFace, chipLabel, copyMarkSource } from "../src/logic/taskchip";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
-import { heldTask, shownChips } from "./taskbook";
+import { heldTask } from "./taskbook";
 import { TIMERS } from "./taskid";
 import { codeStyle } from "./typeface";
 import { Steps } from "./ui";
@@ -22,6 +22,8 @@ export interface ChipEnv {
   readonly open: (task: TaskSummary) => void;
   /** Whether the task waits on the person (its current bar then does not pulse). */
   readonly asking?: (task: TaskSummary) => boolean;
+  /** A text has an id the app does not know: the page may have the app read its ended tasks (once). */
+  readonly unknown?: () => void;
 }
 
 /** How often chips were made, their steps drawn and a text read for chips, for a check of the page to count: an event of a reply makes no earlier chip again, and an event of a task draws the steps of its chips only. */
@@ -45,10 +47,6 @@ function ChipSteps(props: { readonly id: string; readonly env: ChipEnv }) {
 
 export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }): JSX.Element {
   chipBuilds.chips += 1;
-  shownChips.count += 1;
-  cleanup(() => {
-    shownChips.count -= 1;
-  });
   const { id } = props;
   // The pointer is on the steps; the mark of a copy stands a second.
   const over = signal(false);

@@ -6752,9 +6752,8 @@ for (const scale of [100, 125]) {
     await app.press(`id:open:${A}`);
     await app.waitFor(`id:chip:${B}`);
     expect(app.count(`id:chip:${B} >> id:bar:now`)).toBe(1);
-    // The Active list does not hold an ended task: its id stays text.
-    expect(app.count(`id:chip:${D}`)).toBe(0);
-    expect(app.texts().some((line) => line.includes(D))).toBe(true);
+    // An ended task is held after the one read of the ended tasks.
+    await app.waitFor(`id:chip:${D}`);
     // The server says B changed: the chip shows it, with no press and no page open but the chat.
     w.tasks = [first.own, task(B, "done", { title: `Task ${B}`, updatedAt: 3 }), ended];
     await app.clock?.runFor(10_000);
@@ -6800,27 +6799,114 @@ for (const scale of [100, 125]) {
     await app.waitFor(`id:chip:${D}`);
   });
 
-  test("an ended task is held once a list of ended tasks was read, and then its id is a chip", async () => {
+  test("a task that changes before its id is written in a streaming reply is a chip with the new state when the id comes", async () => {
     const w = running();
-    const first = opened(A, `Earlier ${D}.`);
-    w.tasks = [first.own, task(D, "done", { updatedAt: 2 })];
+    const first = opened(A, "Nothing here yet.");
+    w.tasks = [first.own, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
     w.chats.set(`chat-${A}`, first.chat);
+    // The reply that writes the id comes after the change.
+    const reply = { id: "m2", from: "agent", text: `Waiting for ${B}.`, attachments: [], time: 2_000_000 };
+    w.chatStreams.set(`chat-${A}`, { body: "", open: true, parts: [{ delay: 20_000, body: `id: 3\ndata: ${JSON.stringify({ type: "message", message: reply })}\n\n` }] });
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
     const app = await openApp(w);
     await app.waitFor("id:nav:tasks");
     await app.press("id:nav:tasks");
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor("id:message:m1");
-    expect(app.count(`id:chip:${D}`)).toBe(0);
-    await app.press("id:back");
-    await app.waitFor("id:filter:done");
-    await app.press("id:filter:done");
-    await app.waitFor(`id:open:${D}`);
-    await app.press("id:filter:active");
+    expect(app.count(`id:chip:${B}`)).toBe(0);
+    w.tasks = [first.own, task(B, "done", { title: `Task ${B}`, updatedAt: 3 })];
+    await app.clock?.runFor(10_000);
+    await app.clock?.runFor(10_000);
+    await app.waitFor(`id:chip:${B}`);
+    await app.waitUntil(() => app.count(`id:chip:${B} >> id:bar:done`) === 4);
+  });
+
+  test("an ended task's id is a chip after one read of the ended tasks for the app: not one per id, not one per chat, and an id still unknown stays text", async () => {
+    const w = running();
+    const Z = "261219-zzzz";
+    const first = opened(A, `Earlier ${D}, and ${Z}.`);
+    const second = opened(B, `Also ${D}, and ${Z}.`);
+    w.tasks = [first.own, second.own, task(D, "done", { updatedAt: 2 })];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.chats.set(`chat-${B}`, second.chat);
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
+    // The text is drawn first; the chip takes its place when the list has come.
+    await app.waitFor("id:message:m1");
     await app.waitFor(`id:chip:${D}`);
     expect(app.accessibility(`id:chip:${D}`)?.children[0]?.label).toBe(`${D}, Done`);
+    expect(app.count(`id:chip:${Z}`)).toBe(0);
+    expect(app.texts().some((line) => line.includes(Z))).toBe(true);
+    expect(tasksReads(app, "state=done")).toBe(1);
+    // Another chat with the same ids: no read.
+    await app.press("id:back");
+    await app.waitFor(`id:open:${B}`);
+    await app.press(`id:open:${B}`);
+    await app.waitFor(`id:chip:${D}`);
+    expect(tasksReads(app, "state=done")).toBe(1);
+  });
+
+  test("an id in a finding's summary or fix under the header, and an id in the result an approval asks about, are chips", async () => {
+    const w = running();
+    const own = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
+    w.tasks = [own, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
+    w.taskDetails.set("t1", {
+      ...own,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      review: { id: "t-rev", state: "done", commit: "abc123", findings: [{ severity: "major", file: "a.ts", line: 4, summary: `Breaks ${B}`, fix: "Wait." }] },
+    });
+    w.chats.set("chat-t1", { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }] });
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t1");
+    await app.waitFor("id:finding:0");
+    await app.waitFor(`id:chip:${B}`);
+    expect(app.shows("id:finding:0 >> text:desktop/app")).toBe(false);
+  });
+
+  test("an id in a finding of a review link's panel is a chip", async () => {
+    const findings = [{ severity: "major", file: "src/a.ts", line: 3, summary: `Breaks ${B}`, fix: "Wrap in Scroll." }];
+    const progress = [link("Page", "agent", "passed"), link("Review", "agent", "failed", { runs: 3, failures: 3 })];
+    const links = [
+      { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
+      { number: 2, kind: "Review", state: "failed", startedAt: 60_000, endedAt: 80_000, reviewTaskId: "t1-2", commit: "c1", findings },
+    ];
+    const { w, t1 } = chainWorld("pending", progress, links, { reason: "the review has findings" });
+    w.tasks = [t1, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
+    const app = await openApp(w, { time: 100_000 });
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t1");
+    await app.waitFor("id:links");
+    await app.press("id:link:2");
+    await app.waitFor("id:link-panel:review");
+    await app.waitFor(`id:chip:${B}`);
+  });
+
+  test("an id in the result of an approval's panel is a chip", async () => {
+    const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting")];
+    const asks = { result: `Drawn after ${B}.`, commit: "c1", files: ["notes.txt"] };
+    const links = [
+      { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 60_000, commit: "c1" },
+      { number: 2, kind: "Look", state: "open", startedAt: 60_000, asks },
+    ];
+    const { w, t1 } = chainWorld("pending", progress, links, { reason: "waiting for acceptance" });
+    w.tasks = [t1, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
+    const app = await openApp(w, { time: 100_000 });
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t1");
+    await app.waitFor("id:link-panel:person");
+    await app.waitFor(`id:chip:${B}`);
+    expect(app.count(`id:chip:${B} >> id:bar:now`)).toBe(1);
   });
 }
 

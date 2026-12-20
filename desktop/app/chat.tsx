@@ -70,7 +70,7 @@ import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } 
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
-import { isHeld, noteDetail, noteTasks } from "./taskbook";
+import { isHeld, noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
@@ -173,7 +173,9 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
   const chipped = computed((): TextViewDocument | undefined => {
     if (props.env === undefined) return undefined;
     const text = props.text;
-    const held = new Set(candidateIds(text).filter((id) => isHeld(id)));
+    const ids = candidateIds(text);
+    const held = new Set(ids.filter((id) => isHeld(id)));
+    if (held.size < ids.length) untracked(() => props.env?.unknown?.());
     if (held.size === 0) return undefined;
     chipBuilds.read += 1;
     return withChips(TextView.parse(text, { streaming: props.streaming === true }, []), (id) => held.has(id));
@@ -894,6 +896,10 @@ export function ChatPage(props: ChatPageProps) {
   let listRef: ListRef | undefined;
   const stop = new AbortController();
   cleanup(() => stop.abort());
+  openChats.count += 1;
+  cleanup(() => {
+    openChats.count -= 1;
+  });
 
   if (props.onBack !== undefined) {
     const goBack = props.onBack;
@@ -1072,6 +1078,7 @@ export function ChatPage(props: ChatPageProps) {
       });
     },
     asking: (task) => props.isAsking?.(task) === true,
+    unknown: () => readEnded(client),
   };
 
   const columnClass = "max-w-(--size-chat-column)";
@@ -1364,6 +1371,7 @@ export function ChatPage(props: ChatPageProps) {
                 <View class="mt-[calc(var(--u)*26)]">
                   <TaskMetadata
                     taskId={task.id}
+                    env={chipEnv}
                     {...(shownCheck === undefined ? {} : { check: shownCheck })}
                     {...(took === undefined ? {} : { checkTook: took })}
                     {...(ownReview === undefined ? {} : { review: ownReview, onOpenReview: openReview })}
@@ -1398,7 +1406,7 @@ export function ChatPage(props: ChatPageProps) {
             const { asks } = link;
             if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} env={chipEnv} />;
             const review = shows === "review" ? reviewOfLink(link) : undefined;
-            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} />;
+            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} env={chipEnv} />;
           }}
           <WorkingLineView source={workingSource} />
         </View>

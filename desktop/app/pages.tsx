@@ -22,6 +22,7 @@ import { changes, readClock } from "./changes";
 import { readInbox, type Tickets } from "../src/logic/heldinbox";
 import { Answers, CoalescedRead, keepSame, touchesInbox, touchesTasks, type Change } from "../src/logic/changes";
 import { FindingsList } from "./findings";
+import type { ChipEnv } from "./taskchip";
 import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
@@ -768,6 +769,8 @@ export function TaskMetadata(props: {
   readonly review?: Review;
   readonly onOpenReview?: (review: Review) => void;
   readonly dependents?: readonly TaskSummary[];
+  /** In a chat: the ids in the findings' summaries and fixes are chips. */
+  readonly env?: ChipEnv;
 }) {
   const check = props.check;
   const review = props.review;
@@ -805,7 +808,7 @@ export function TaskMetadata(props: {
               <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
             ) : (
               <View class="min-w-0 flex-1 pt-[calc(var(--u)*8)]">
-                <FindingsList findings={orderFindings(review.findings ?? [])} />
+                <FindingsList findings={orderFindings(review.findings ?? [])} {...(props.env === undefined ? {} : { env: props.env })} />
               </View>
             )}
           </BaseButton>
