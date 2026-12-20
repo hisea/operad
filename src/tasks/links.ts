@@ -29,7 +29,7 @@ export interface TaskLink {
   readonly startedAt: number;
   readonly endedAt?: number | undefined;
   readonly commit?: string | undefined;
-  /** The commit a link with its own task first began on; a link entered again keeps it. */
+  /** The commit an agent link first began on; a link entered again keeps it. */
   readonly startCommit?: string | undefined;
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string | undefined;
@@ -160,6 +160,19 @@ function reenterLink(task: Task, existing: TaskLink, at: number): Task {
     ...task,
     links: taskLinks(task).map((link) => (link.number === existing.number ? reopened : link)),
   };
+}
+
+/**
+ * Keep the commit the task's own open link begins on. Entered again it keeps its
+ * first one, unless the branch has no commits of its own (`fresh`): main may have
+ * moved the branch on since, and what main brought is not the link's.
+ */
+export function startOwnLink(task: Task, commit: string, fresh: boolean): Task {
+  if (!hasTaskLinks(task)) return task;
+  const own = linkChainOf(task)[ownLinkPosition(linkChainOf(task))]?.kind;
+  const open = taskLinks(task).find((link) => link.state === "open" && link.kind === own);
+  if (open === undefined || open.startCommit === commit || (open.startCommit !== undefined && !fresh)) return task;
+  return { ...task, links: taskLinks(task).map((link) => (link === open ? { ...link, startCommit: commit } : link)) };
 }
 
 /** Name the task running the open link and the commit it begins on. */

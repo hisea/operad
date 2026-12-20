@@ -38,7 +38,8 @@ import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
 import { cleanupEndedTask, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
 import { git } from "../projects/git.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
-import { commitOf, headOf } from "../projects/git.ts";
+import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
+import { resolveRemote } from "../projects/worktree.ts";
 import {
   homeProjectsPath,
   readHomeProjects,
@@ -1593,6 +1594,14 @@ class TaskRunner implements Runner {
     if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
   }
 
+  /** Keeps the commit the chain's own link begins on, before its agent runs. */
+  private recordLinkStart(id: string, path: string, projects: Projects): void {
+    const head = headOf(path);
+    if (head === undefined) return;
+    const main = baseRef(resolveRemote(projects.projectPath, projects.settings()));
+    this.tasks.ownLinkStarted(id, head, isAncestor(path, head, main));
+  }
+
   private async work(task: Task, site: Site): Promise<void> {
     const id = task.id;
     let commit: string | undefined;
@@ -1603,6 +1612,7 @@ class TaskRunner implements Runner {
         mergeMain: false,
       });
       if (worktree.kind !== "ready") throw new Error(worktree.message);
+      if (task.review === undefined && task.treeOf === undefined) this.recordLinkStart(id, worktree.path, site.projects);
       if (task.review !== undefined) {
         commit =
           headOf(worktree.path) ??

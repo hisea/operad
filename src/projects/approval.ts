@@ -27,7 +27,7 @@ export interface ApprovalAsked {
 }
 
 /** The names of the files that differ in a range, as they are on disk: git quotes none of them. */
-function changedNames(folder: string, range: readonly string[]): readonly string[] {
+export function changedNames(folder: string, range: readonly string[]): readonly string[] {
   const listed = git(folder, ["diff", "--name-only", "--no-renames", "-z", ...range], true);
   return listed.ok ? listed.out.split("\u0000").filter((name) => name.length > 0) : [];
 }

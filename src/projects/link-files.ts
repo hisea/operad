@@ -7,7 +7,7 @@
 import { linkChainOf, taskLinks, type TaskLink } from "../tasks/links.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import type { Task } from "../tasks/types.ts";
-import { filesCommitted } from "./approval.ts";
+import { changedNames, filesCommitted } from "./approval.ts";
 import { baseRef, blobBytes, commitOf, git, isAncestor } from "./git.ts";
 import { taskCommit } from "./review.ts";
 import { resolveRemote } from "./worktree.ts";
@@ -22,7 +22,7 @@ export interface LinkFiles {
 }
 
 /**
- * Main as a link's files are compared with it: main itself, and once main holds
+ * Main as the files of a link with no start are compared with it: main itself, and once main holds
  * the commit, main just before the merge that brought it in, so that a finished
  * chain shows what it showed before. A merge of a task is a commit on main's own
  * line, whose first parent is main before it.
@@ -36,7 +36,25 @@ function mainWithout(projectPath: string, main: string, commit: string): string 
   return merge === undefined ? main : `${merge}^1`;
 }
 
-/** The files an agent link changed, without what a merge of main brought in. */
+/**
+ * The files of a link's own commits: those on the branch's own line from the
+ * commit it began on to the one it ended on, and of a merge only the files it
+ * resolved itself, which differ from both sides. A file it made and took away
+ * again is none.
+ */
+function filesOfCommits(projectPath: string, start: string, end: string): readonly string[] {
+  const args = ["log", "--first-parent", "-c", "--format=", "-z", "--no-renames", "--name-only", `${start}..${end}`];
+  const listed = git(projectPath, args, true);
+  const own = new Set(listed.ok ? listed.out.split("\u0000") : []);
+  return changedNames(projectPath, [start, end]).filter((name) => own.has(name));
+}
+
+/**
+ * The files an agent link changed, without what a merge of main brought in. A
+ * link entered again keeps its first start, so after a return its list may also
+ * hold what the links between committed. One stored without a start is compared
+ * with main and with the end of the link before it.
+ */
 export function linkFiles(
   projectPath: string,
   settings: ProjectSettings,
@@ -47,11 +65,12 @@ export function linkFiles(
   const commit = link.state === "open" ? undefined : link.commit;
   if (kind?.doer !== "agent" || !kind.changes || kind.reviews || commit === undefined) return { files: [] };
   if (commitOf(projectPath, commit) === undefined) return { commit, files: [] };
-  // The link before may have been entered again since, and then ends on a newer commit: it is asked only for
-  // a link that holds no start of its own, the task's own link or one stored before starts were kept.
-  const before =
-    link.startCommit ??
-    taskLinks(task).findLast((item) => item.number < link.number && item.commit !== undefined)?.commit;
+  if (link.startCommit !== undefined) {
+    return { commit, files: [...filesOfCommits(projectPath, link.startCommit, commit)].sort() };
+  }
+  const before = taskLinks(task).findLast(
+    (item) => item.number < link.number && item.commit !== undefined,
+  )?.commit;
   const base = mainWithout(projectPath, baseRef(resolveRemote(projectPath, settings)), commit);
   return { commit, files: [...new Set(filesCommitted(projectPath, base, commit, before))].sort() };
 }

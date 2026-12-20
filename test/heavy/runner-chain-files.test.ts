@@ -3,10 +3,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { linkFiles, taskFile, type Task } from "../../src/index.ts";
-import { chainWorld, commits, says } from "../fixtures/chain-world.ts";
+import { linkFiles, taskFile, type Task, type TaskLink } from "../../src/index.ts";
+import { chainWorld, commits, makeChainProject, openChainWorld, says } from "../fixtures/chain-world.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
-import { cleanupTempRoots, waitUntil } from "../support.ts";
+import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -40,6 +40,9 @@ test("a finished chain's links list their own images and serve them, after the m
     commitFile(w.path, "after.png");
     git(w.path, ["merge-base", "--is-ancestor", done.links?.[1]?.commit ?? "", "main"]);
     expect(files(done)).toEqual(own);
+    // Stored before links kept where they began, it lists the same.
+    const stored = done.links?.map(({ startCommit: _startCommit, ...link }): TaskLink => link);
+    expect(files({ ...done, links: stored })).toEqual(own);
 
     const served = (number: number, path: string): string | undefined => {
       const file = taskFile(w.path, done, done.links?.[number - 1]?.commit ?? "", path);
@@ -64,6 +67,79 @@ test("a finished chain whose last link changed nothing lists nothing for it", as
     const done = await w.done(id);
     const settings = w.project().settings();
     expect(done.links?.map((link) => linkFiles(w.path, settings, done, link).files)).toEqual([["first.png"], []]);
+  } finally {
+    await w.close();
+  }
+});
+
+/** The names each link of a task lists. */
+const listed = (w: ReturnType<typeof openChainWorld>, id: string) =>
+  w.task(id).links?.map((link) => linkFiles(w.path, w.project().settings(), w.task(id), link).files);
+
+/** Merges main into a work tree; a file both sides changed is left as main has it. */
+const takeMain = (tree: string): void => {
+  git(tree, ["merge", "-q", "--no-ff", "--no-edit", "-X", "theirs", "main"]);
+};
+
+test("an image of an earlier link that main changed too is not the later link's, which merged main", async () => {
+  const root = await tempRoot();
+  makeChainProject(root, { chain: ["image", "code"] });
+  for (const name of ["shared.png", "both.png"]) commitFile(join(root, "p"), name, "first");
+  const w = openChainWorld(root);
+  try {
+    const { id } = w.open("one");
+    const image = await w.adapter.session();
+    commitFile(image.request.cwd, "both.png", "of the link");
+    commits(image, "shared.png", "Drawn.", "of the link");
+    const code = await w.adapter.session();
+    for (const name of ["shared.png", "both.png", "main.png"]) commitFile(w.path, name, "of main");
+    // It takes main's content of one image, and draws the other anew in the merge itself.
+    takeMain(code.request.cwd);
+    writeFileSync(join(code.request.cwd, "both.png"), "of both");
+    git(code.request.cwd, ["commit", "-qa", "--amend", "--no-edit"]);
+    commits(code, "page.png", "Written.");
+    await w.reach(id, (task) => task.state === "pending");
+    expect(listed(w, id)).toEqual([["both.png", "shared.png"], ["both.png", "page.png"]]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("the chain's own link lists all it made after a return and a merge of main, and none of main's", async () => {
+  const w = await chainWorld({ chain: ["image", "check"] });
+  try {
+    const { id } = w.open("one");
+    const first = await w.adapter.session();
+    const start = git(first.request.cwd, ["rev-parse", "HEAD"]);
+    commitFile(first.request.cwd, "first.png");
+    commits(first, "bad.txt", "Drawn.");
+    const again = await w.adapter.session();
+    expect(w.links(id)).toEqual(["1 image open", "2 check returned"]);
+    commitFile(w.path, "main.png");
+    takeMain(again.request.cwd);
+    git(again.request.cwd, ["rm", "-q", "bad.txt"]);
+    git(again.request.cwd, ["commit", "-qm", "remove bad.txt"]);
+    commits(again, "second.png", "Drawn again.");
+    await w.reach(id, (task) => task.state === "pending");
+    expect(w.task(id).links?.[0]?.startCommit).toBe(start);
+    expect(listed(w, id)?.[0]).toEqual(["first.png", "second.png"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a link that committed nothing before main moved on begins where its branch is when it is entered again", async () => {
+  const w = await chainWorld({ chain: ["image", "code"], settings: { prepare: ["true"] } });
+  try {
+    const { id } = w.open("one");
+    (await w.adapter.session()).end("failed", { message: "broken" });
+    await w.reach(id, (task) => task.state === "pending");
+    // Its branch has no commits, so the prepare step moves it on to main.
+    commitFile(w.path, "main.png");
+    await w.runner.reply(id, "Go on.");
+    commits(await w.adapter.session(), "first.png", "Drawn.");
+    await w.reach(id, (task) => task.links?.[0]?.state === "passed");
+    expect(listed(w, id)?.[0]).toEqual(["first.png"]);
   } finally {
     await w.close();
   }
