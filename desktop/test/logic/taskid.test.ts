@@ -1,6 +1,6 @@
 // A task's id pill: the second of its check mark on a clock handed in, the failed copy, the label, where an id stands in a line.
 import { describe, expect, test } from "bun:test";
-import { COPIED_MS, copyId, copyLabel, copyMark, lineParts, type CopyMark, type Timers } from "../../src/logic/taskid";
+import { COPIED_MS, copyId, checkMarkSource, copyLabel, copyMark, lineParts, type CopyMark, type Timers } from "../../src/logic/taskid";
 
 /** A clock the test moves. */
 function clock(): Timers & { advance(ms: number): void; readonly pending: () => number } {
@@ -123,3 +123,11 @@ describe("an id in a line of text", () => {
   });
 });
 
+
+describe("the check mark", () => {
+  test("is drawn in the color it is given, the theme's ok", () => {
+    const svg = decodeURIComponent(checkMarkSource("#1d7a4bff").replace("data:image/svg+xml,", ""));
+    expect(svg).toContain('stroke="#1d7a4b"');
+    expect(svg).toContain('stroke-width="2.4"');
+  });
+});

@@ -5,15 +5,9 @@
 import { cleanup, Clipboard, Image, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
-import { svgColor } from "../src/logic/icons";
-import { copyId, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
+import { checkMarkSource, copyId, copyLabel, copyMark, idFits, lineParts } from "../src/logic/taskid";
 import { WORDS } from "../src/logic/words";
 
-/** The board's check mark: 2.4 line on the 24 grid, shown at 12. */
-function checkSource(color: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${svgColor(color)}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
-}
 /**
  * The pill. `line` is the one inside a line of text (18px high, the board's
  * Project), else 20px. `inRow` is a pill inside a row that is itself a button:
@@ -42,9 +36,9 @@ export function TaskId(props: { readonly id: string; readonly testID?: string; r
         onPress={copy}
         class={`group ${high} flex-row items-center gap-1 rounded-[5px] bg-ink/6 px-1.5 hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
       >
-        {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkSource(token("ok"))} class="size-3" /> : null)}
+        {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-3" /> : null)}
         {() => (
-          <Text class={`font-mono text-xs ${props.line === true ? "leading-[18px]" : "leading-5"} ${copied() ? "text-ok" : "text-mid group-hover:text-ink"}`}>
+          <Text class={`font-mono text-xs ${props.line === true ? "leading-[18px]" : "leading-5"} ${copied() ? "text-ink" : "text-mid group-hover:text-ink"}`}>
             {props.id}
           </Text>
         )}

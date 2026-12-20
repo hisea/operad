@@ -55,48 +55,21 @@ describe("the pill's text is 4.5:1 on every surface it stands on", () => {
 });
 
 
-// `ok` in the copied state, on the pill at rest (ink 6%) and under the pointer (ink 11%: the pointer is
-// still over the pill just after the click). The pairs below 4.5:1 wait for the owner's decision on the
-// colour of the copied text: they are `todo` here, not expected failures, and no color and no limit is
-// changed. Every other pair is enforced; when the owner decides, the list goes and all of them are.
-const AWAITING_OWNER: ReadonlySet<string> = new Set([
-  "light: on sheet: ok on ink 11%",
-  "light: on sheet under a hovered row: ok on ink 6%",
-  "light: on sheet under a hovered row: ok on ink 11%",
-  "light: on ground: ok on ink 6%",
-  "light: on ground: ok on ink 11%",
-  "light: on ground under a hovered row: ok on ink 6%",
-  "light: on ground under a hovered row: ok on ink 11%",
-  "light: on well: ok on ink 6%",
-  "light: on well: ok on ink 11%",
-  "light: on well under a hovered row: ok on ink 6%",
-  "light: on well under a hovered row: ok on ink 11%",
-  "light: on lift: ok on ink 11%",
-  "dark: on lift: ok on ink 11%",
-  "paper: on sheet under a hovered row: ok on ink 11%",
-  "paper: on ground: ok on ink 6%",
-  "paper: on ground: ok on ink 11%",
-  "paper: on ground under a hovered row: ok on ink 6%",
-  "paper: on ground under a hovered row: ok on ink 11%",
-  "paper: on well: ok on ink 11%",
-  "paper: on well under a hovered row: ok on ink 6%",
-  "paper: on well under a hovered row: ok on ink 11%",
-  "paper-dark: on lift: ok on ink 11%",
-]);
-
-describe("ok in the copied state is 4.5:1 on every surface the pill stands on", () => {
+// The second after a copy (owner, 2026-12-19): the id is in `ink` and only the check mark is `ok`. The id is
+// text, 4.5:1; the mark is a graphic, 3:1 (WCAG 1.4.11). At rest the pill is ink 6%, under the pointer 11%
+// (the pointer is still over it just after the click).
+describe("the copied pill", () => {
   for (const id of IDS) {
     const theme = themeOf(id);
     const ink = color(theme.color.ink);
     for (const [label, surface] of surfaces(id)) {
       for (const [alpha, name] of [[0.06, "6%"], [0.11, "11%"]] as const) {
-        const title = `${label}: ok on ink ${name}`;
-        if (AWAITING_OWNER.has(title)) test.todo(title);
-        else {
-          test(title, () => {
-            expect(contrastRatio(color(theme.color.ok), tint(ink, alpha, surface))).toBeGreaterThanOrEqual(4.5);
-          });
-        }
+        test(`${label}: the id in ink on ink ${name} is 4.5:1`, () => {
+          expect(contrastRatio(ink, tint(ink, alpha, surface))).toBeGreaterThanOrEqual(4.5);
+        });
+        test(`${label}: the check mark in ok on ink ${name} is 3:1`, () => {
+          expect(contrastRatio(color(theme.color.ok), tint(ink, alpha, surface))).toBeGreaterThanOrEqual(3);
+        });
       }
     }
   }

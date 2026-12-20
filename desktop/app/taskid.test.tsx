@@ -34,13 +34,13 @@ test("inside a line of text the pill is 18px high", async () => {
   expect(app.layout(ROW_ID)?.width).toBe(app.layout(BAR)?.width);
 });
 
-test("a click copies the full id, a check mark stands a second and the text is ok; a second click starts the second again", async () => {
+test("a click copies the full id, a check mark stands a second and the id stays ink; a second click starts the second again", async () => {
   const app = await open("./taskid-check.tsx", options);
   expect(app.count(`id:copied:${ID}`)).toBe(0);
   await app.press(BAR);
   expect(app.clipboard()).toBe(ID);
   expect(app.count(`id:copied:${ID}`)).toBe(1);
-  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#1d7a4bff");
+  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#1a1a1eff");
   await app.wait(600);
   await app.press(BAR);
   await app.wait(600);
@@ -164,3 +164,14 @@ test("it does not flicker: the same widths give the same drawing, before and aft
   expect(shown()).toEqual(before);
   expect(before).toEqual([true, false, false]);
 });
+
+for (const [scheme, now] of [["light", "#35569eff"], ["dark", "#8faef0ff"]] as const) {
+  test(`${scheme}: the pill the keyboard reaches has its ring in now`, async () => {
+    const app = await open("./taskid-check.tsx", { ...options, colorScheme: scheme });
+    expect(app.viewStyle(BAR)?.boxShadow).toBeUndefined();
+    await app.keyboard.press("tab");
+    const ring = app.viewStyle(BAR)?.boxShadow ?? [];
+    expect(ring.length).toBeGreaterThan(0);
+    expect(ring.every((layer) => layer.color === now)).toBe(true);
+  });
+}

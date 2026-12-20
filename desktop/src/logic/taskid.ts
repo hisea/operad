@@ -3,6 +3,8 @@
 // stands (on a clock handed in, so a test moves it), whether a failed copy shows
 // it, and where an id stands in a line of text.
 
+import { svgColor } from "./icons";
+
 /** How long the check mark stands before the id after a copy. */
 export const COPIED_MS = 1000;
 
@@ -104,4 +106,10 @@ export function idFits(natural: readonly number[], width: number): readonly IdFi
     }
     return "fits";
   });
+}
+
+/** The board's check mark: 2.4 line on the 24 grid, shown at 12, drawn in `color` (the theme's `ok`; the id beside it stays `ink`). */
+export function checkMarkSource(color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${svgColor(color)}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
