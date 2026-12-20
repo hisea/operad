@@ -3315,3 +3315,18 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-2hgf-M7 | desktop/src/logic/phonesteps.ts | the shown run was also one of the earlier-run rows | desktop/test/logic/phonesteps.test.ts: the other runs are every run of the step but the shown one |
 | 261220-2hgf-M8 | ios/app/task.tsx | the chat stayed drawn under a step's panel instead of hidden | ios/app/steps.test.tsx: the server's chain "failedTwice" |
 | 261220-2hgf-M9 | ios/app/steps.tsx | a step not begun could be pressed | ios/app/steps.test.tsx: a step not begun cannot be pressed and is dimmed for a screen reader |
+| 261220-2hgf-M10 | ios/app/task.tsx | the step shown ignored what the person chose | ios/app/steps.test.tsx: an event changes the task while a step is shown |
+| 261220-2hgf-M11 | ios/app/steps.tsx | the log kept being read after its step ended (no cleanup, no check of the state) | ios/app/steps.test.tsx: the log of a running check follows what the commands write, and is not read any more once the step ends |
+| 261220-2hgf-M12 | ios/app/task.tsx | the images of the code step were never shown | ios/app/steps.test.tsx: the images the code step made are shown under the state line |
+| 261220-2hgf-M13 | ios/app/steps.tsx | a press on an earlier round passed no time, so the round could not be told | ios/app/steps.test.tsx: an earlier round of a record that was gone back into |
+| 261220-2hgf-M14 | ios/app/steps.tsx | a step's count was not drawn in its tab | ios/app/steps.test.tsx: the server's chain "failedTwice" and "goneBack" |
+| 261220-2hgf-M15 | ios/app/steps.tsx | a failed step had no cross | ios/app/steps.test.tsx: a running step has the mark of the desktop, a failed one the cross named failed |
+| 261220-2hgf-M16 | ios/app/steps.tsx | a cut name did not head the content | ios/app/steps.test.tsx: many steps and a long name |
+| 261220-2hgf-M17 | ios/app/steps.tsx | the reviewer's row did not open the review's chat | ios/app/steps.test.tsx: a review with findings that passed |
+| 261220-2hgf-M18 | ios/app/steps.tsx | an approval's result and files were not drawn | ios/app/steps.test.tsx: an approval shows what it asks |
+| 261220-2hgf-M19 | ios/app/steps.tsx | the whole log was drawn, not its end | ios/app/steps.test.tsx: a failed check that ran again |
+| 261220-2hgf-M20 | ios/app/task.tsx | the message field stood on every step | ios/app/steps.test.tsx: another tab: the chat is made still |
+| 261220-2hgf-M21 | desktop/src/logic/phonesteps.ts | a tap on an earlier round followed the latest run when it was the record's latest, whatever the round | desktop/test/logic/phonesteps.test.ts: an earlier round of a record that was gone back into |
+| 261220-2hgf-M22 | desktop/src/logic/phonesteps.ts | an earlier round kept the record's state (shown as passed) | desktop/test/logic/phonesteps.test.ts: an earlier round of a record that was gone back into |
+| 261220-2hgf-M23 | desktop/src/logic/phonesteps.ts | the round chosen was ignored and the record's last round shown | desktop/test/logic/phonesteps.test.ts: an earlier round of a record that was gone back into |
+| 261220-2hgf-M24 | desktop/src/logic/phonesteps.ts | the other runs left out the whole record's last round, not the shown round | desktop/test/logic/phonesteps.test.ts: an earlier round of a record that was gone back into |

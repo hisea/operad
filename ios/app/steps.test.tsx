@@ -189,26 +189,41 @@ test("another tab: the chat is made still, keeps its draft and its messages when
   expect(app.shows("id:step-panel")).toBe(false);
 });
 
-test("a step chosen stays when an event changes the task; the present step is followed until one is chosen", async () => {
+/** The links of the server's goneBack chain after its code step ended and a new check began (open), or ended. */
+function afterCheck(open: boolean): readonly Record<string, unknown>[] {
+  const links = sentOf("goneBack").links;
+  return [{ ...links[0], state: "passed", endedAt: 5_000 }, links[1] ?? {}, links[2] ?? {}, { number: 4, kind: "check", state: open ? "open" : "passed", startedAt: 5_100, ...(open ? {} : { endedAt: 6_000 }) }];
+}
+
+test("an event changes the task while a step is shown: the present step is followed until one is chosen, and a chosen step stays", async () => {
   const w = makeStandIn();
   chained(w, "goneBack");
-  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "passed", output: "all passed" };
+  const progress = sentOf("goneBack").progress;
+  const summary = (state: string) => task("t1", { title: "Task t1", state, step: "check", model: "anthropic/sonnet", progress });
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [
+      { delay: 1_000, body: event(6, { type: "task", task: summary("working") }) },
+      { delay: 3_000, body: event(7, { type: "task", task: summary("working") }) },
+    ],
+  };
+  w.details["t1/links/4/output"] = { number: 4, kind: "check", state: "open", output: "checking" };
   const app = await openTask(w);
   await app.waitFor("id:message:m2");
-  // The chain goes on: the code step ended, a check begins. The present step is followed.
-  const next = sentOf("failedTwice");
-  const summary = task("t1", { title: "Task t1", state: "working", step: "check", model: "anthropic/sonnet", progress: next.progress });
-  const detail = w.details["t1"] as Record<string, unknown>;
-  w.details["t1"] = { ...detail, ...summary, links: [...sentOf("goneBack").links.slice(0, 3), { number: 4, kind: "check", state: "open", startedAt: 5_000 }] };
-  w.chatStreams["chat-t1"] = { body: event(6, { type: "task", task: summary }) };
-  const stream = app;
-  await stream.clock?.runFor(100);
+  expect(shownTab(app, KINDS)).toBe("code");
+  // The chain goes on: the code step ended, a check begins. Nothing was chosen, so the present step is followed.
+  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(true) };
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => shownTab(app, KINDS) === "check");
+  await app.waitFor("id:link-log");
+  expect(app.shows("id:step-mark:check:now")).toBe(true);
+  // The person chooses the review; the next event ends the check. The chosen step stays, and the tab's mark follows the event.
   await app.press("id:step:review");
   await app.waitFor("id:step-result");
   expect(shownTab(app, KINDS)).toBe("review");
-  // Another event: the chosen step stays.
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: [...sentOf("goneBack").links.slice(0, 3), { number: 4, kind: "check", state: "passed", startedAt: 5_000, endedAt: 6_000 }] };
-  await app.press("id:step:review");
+  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(false) };
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => !app.shows("id:step-mark:check:now"));
   expect(shownTab(app, KINDS)).toBe("review");
 });
 
@@ -290,7 +305,7 @@ test("a running step has the mark of the desktop, a failed one the cross named f
   expect(third.shows("id:step-count:code")).toBe(false);
 });
 
-test("the log of a running check follows what the commands write, and stops being read when the step ends", async () => {
+test("the log of a running check follows what the commands write, and is not read any more once the step ends", async () => {
   const w = makeStandIn();
   const links = [
     { number: 1, kind: "code", state: "passed", startedAt: NOW - 5 * MINUTE, endedAt: NOW - 3 * MINUTE, commit: "c1" },
@@ -302,6 +317,8 @@ test("the log of a running check follows what the commands write, and stops bein
     { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
   ];
   chained(w, "first", { links, progress });
+  const ended = task("t1", { title: "Task t1", state: "pending", model: "anthropic/sonnet", progress: [progress[0], { ...progress[1], state: "passed" }, progress[2]] });
+  w.chatStreams["chat-t1"] = { body: "", parts: [{ delay: 6_000, body: event(6, { type: "task", task: ended }) }] };
   let output = "first line";
   w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "open", get output() { return output; } };
   const app = await openTask(w);
@@ -311,11 +328,61 @@ test("the log of a running check follows what the commands write, and stops bein
   output = "first line\nsecond line";
   await app.clock?.runFor(1_100);
   await app.waitUntil(() => app.texts().some((text) => text.includes("second line")));
-  // Still reading while it runs: one more second, one more read.
+  // Still reading while it runs: more seconds, more reads.
   const reads = (): number => app.requests().filter((request) => request.url.endsWith("/links/2/output")).length;
   const before = reads();
   await app.clock?.runFor(2_100);
   expect(reads()).toBeGreaterThan(before);
+  // The step ends by an event: the chain stands at its end, the chat is the present step again, and no read of the log is made.
+  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), state: "pending", links: [links[0], { ...links[1], state: "passed", endedAt: NOW }] };
+  output = "first line\nsecond line\nthe end";
+  await app.clock?.runFor(3_000);
+  await app.waitUntil(() => !app.shows("id:link-log"));
+  const settled = reads();
+  await app.clock?.runFor(5_000);
+  expect(reads()).toBe(settled);
+});
+
+test("the images the code step made are shown under the state line once it ended, as the desktop shows them", async () => {
+  const w = makeStandIn();
+  chained(w, "done");
+  w.details["t1/links/1/files"] = { commit: "c1", files: ["shot.png", "notes.md"] };
+  const app = await openTask(w);
+  await app.waitFor("id:message:m2");
+  await app.waitFor("id:file:shot.png");
+  expect(app.shows("id:file:notes.md")).toBe(false);
+  expect(shownTab(app, KINDS)).toBe("code");
+  // A code step that still runs has none.
+  const running = makeStandIn();
+  chained(running, "first");
+  running.details["t1/links/1/files"] = { commit: "c1", files: ["shot.png"] };
+  const second = await openTask(running);
+  await second.waitFor("id:message:m2");
+  expect(second.shows("id:file:shot.png")).toBe(false);
+});
+
+test("an earlier round of a record that was gone back into is a row of its own and can be shown", async () => {
+  const w = makeStandIn();
+  const links = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
+    { number: 2, kind: "check", state: "failed", startedAt: 2_100, endedAt: 3_000, reenteredAt: [4_100] },
+  ];
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "failed", runs: 2, failures: 2, sentBack: 0, startedAt: 4_100, endedAt: 5_000 },
+    { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
+  ];
+  chained(w, "failedTwice", { links: [links[0] ?? {}, { ...links[1], endedAt: 5_000 }], progress });
+  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "failed", output: "the log" };
+  const app = await openTask(w);
+  await app.waitFor("id:link-log");
+  expect(app.shows("id:run:2:1")).toBe(true);
+  expect(app.shows("id:run:2:2")).toBe(false);
+  await app.press("id:run:2:1");
+  await app.waitFor("id:run:2:2");
+  expect(app.shows("id:run:2:1")).toBe(false);
+  // The earlier round says nothing of how it ended: not red.
+  expect(app.spanStyle("id:step-head >> text:ended").color).toBe(INK);
 });
 
 test("eight steps and fifteen runs, at 90 and 125 percent of the Fonts setting: every tab is there and the page holds", async () => {

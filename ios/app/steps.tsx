@@ -209,7 +209,7 @@ function Approval(props: { readonly client: OperadClient; readonly task: string;
 }
 
 /** The images an ended agent step made, in place; nothing when it made none. */
-function StepImages(props: { readonly client: OperadClient; readonly task: string; readonly number: number }) {
+export function StepImages(props: { readonly client: OperadClient; readonly task: string; readonly number: number }) {
   const made = signal<{ readonly commit?: string; readonly files: readonly string[] } | undefined>(undefined);
   const stop = new AbortController();
   cleanup(() => stop.abort());
@@ -261,7 +261,7 @@ function ChatRow(props: { readonly client: OperadClient; readonly task: string; 
 }
 
 /** The earlier runs of the shown step as rows of 46 with a hairline between; a press shows that run in the same place. */
-function Runs(props: { readonly detail: () => TaskDetail | undefined; readonly link: () => TaskLink | undefined; readonly now: () => number; readonly onRun: (number: number) => void }) {
+function Runs(props: { readonly detail: () => TaskDetail | undefined; readonly link: () => TaskLink | undefined; readonly now: () => number; readonly onRun: (number: number, at: number) => void }) {
   return (
     <View testID="runs" class="-mt-[6px]">
       {() => {
@@ -273,7 +273,7 @@ function Runs(props: { readonly detail: () => TaskDetail | undefined; readonly l
           <BaseButton
             testID={`run:${row.key}`}
             accessibilityLabel={[row.result ?? "", row.took ?? ""].filter((part) => part !== "").join(", ") || row.key}
-            onPress={() => props.onRun(row.number)}
+            onPress={() => props.onRun(row.number, row.startedAt)}
             class={`min-h-[46px] w-full flex-row items-center gap-3 focus-visible:ring-2 focus-visible:ring-now ${index === rows.length - 1 ? "" : "border-b border-ink/9"}`}
           >
             <StateMark icon={row.icon} />
@@ -304,7 +304,7 @@ export function StepPanel(props: {
   /** The shown step's name was cut in its tab: it heads the content whole. */
   readonly cut: () => boolean;
   readonly now: () => number;
-  readonly onRun: (number: number) => void;
+  readonly onRun: (number: number, at: number) => void;
   readonly onOpenChat: (chat: string) => void;
 }): JSX.Element {
   return (
@@ -327,7 +327,7 @@ function StepBody(props: {
   readonly content: () => LinkView;
   readonly cut: () => boolean;
   readonly now: () => number;
-  readonly onRun: (number: number) => void;
+  readonly onRun: (number: number, at: number) => void;
   readonly onOpenChat: (chat: string) => void;
 }) {
   const { detail, link, client } = props;

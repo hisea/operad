@@ -59,8 +59,30 @@ describe("the step shown", () => {
   test("a tap on an earlier run shows it in the same place; the latest run is followed again", () => {
     const detail = sent("failedTwice");
     const shown = link("failedTwice", 2);
-    expect(chooseRun(detail, shown, 2)).toEqual({ kind: "check", run: 2 });
-    expect(chooseRun(detail, shown, 3)).toEqual({ kind: "check" });
+    expect(chooseRun(detail, shown, 2, 2_100)).toEqual({ kind: "check", run: 2, at: 2_100 });
+    expect(chooseRun(detail, shown, 3, 4_100)).toEqual({ kind: "check" });
+  });
+  test("an earlier round of a record that was gone back into can be chosen, is neutral, and is not among the other runs while shown", () => {
+    // The server's failedTwice: the code record 1 began at 1000 and was entered again at 3100.
+    const detail = sent("failedTwice");
+    const record = link("failedTwice", 0);
+    expect(chooseRun(detail, record, 1, 1_000)).toEqual({ kind: "code", run: 1, at: 1_000 });
+    expect(chooseRun(detail, record, 1, 3_100)).toEqual({ kind: "code" });
+    const first = shownStep(detail, { kind: "code", run: 1, at: 1_000 }) as TaskLink;
+    const second = shownStep(detail, { kind: "code", run: 1, at: 3_100 }) as TaskLink;
+    expect(second.state).toBe("passed");
+    expect(first.state).not.toBe("passed");
+    expect(first.reenteredAt).toBeUndefined();
+    expect(first.endedAt).toBe(3_100);
+    const line = stepLine(detail, first, 0);
+    expect([line.failed, line.text === "passed"]).toEqual([false, false]);
+    expect(otherRuns(detail, first, 0).map((row) => row.key)).toEqual(["1:2"]);
+    expect(otherRuns(detail, second, 0).map((row) => row.key)).toEqual(["1:1"]);
+    // Another round of a check record: the earlier one is chosen by its time, not by the record's number.
+    const check = { ...link("failedTwice", 2), reenteredAt: [4_600] };
+    const again: Sent = { ...detail, links: [...detail.links.slice(0, 2), check] };
+    expect(shownStep(again, { kind: "check", run: 3, at: 4_100 })?.endedAt).toBe(4_600);
+    expect(shownStep(again, { kind: "check", run: 3, at: 4_600 })?.reenteredAt).toEqual([4_600]);
   });
   test("what shows each step: the chat for the code, output for the commands, findings for the review", () => {
     const detail = sent("goneBack");

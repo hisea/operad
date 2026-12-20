@@ -11,6 +11,7 @@ import {
   linkView,
   presentLink,
   recordIcon,
+  runStarts,
   runResult,
   runRows,
   runsOfStep,
@@ -46,18 +47,45 @@ export function stepTabs(task: Pick<TaskSummary, "state" | "progress">, detail: 
   }));
 }
 
-/** What the person chose: a step, and a run of it when it is not the latest. Nothing chosen follows the present step. */
+/** What the person chose: a step, and a run of it when it is not the latest (a record's number and the time that run began). Nothing chosen follows the present step. */
 export interface Chosen {
   readonly kind?: string;
   readonly run?: number;
+  readonly at?: number;
 }
 
-/** The run shown: the chosen run of the chosen step, else its latest, else the present step's (as the desktop's `presentLink`). */
+/** When a run began: the time of its last entry. */
+export function enteredAt(link: TaskLink): number {
+  return link.reenteredAt?.at(-1) ?? link.startedAt;
+}
+
+/**
+ * One run of a record that was gone back into: the record as it stood in that round. The server tells nothing of how an earlier round
+ * ended, so it is neutral (no result, no findings, no approval) and ends where the next round began.
+ */
+function roundOf(link: TaskLink, round: number): TaskLink {
+  const starts = runStarts(link);
+  const { findings: _findings, asks: _asks, endedAt: _endedAt, reenteredAt: _reenteredAt, ...rest } = link;
+  const next = starts[round + 1];
+  return {
+    ...rest,
+    state: "stopped",
+    startedAt: starts[0] ?? link.startedAt,
+    ...(round === 0 ? {} : { reenteredAt: starts.slice(1, round + 1) }),
+    ...(next === undefined ? {} : { endedAt: next }),
+  };
+}
+
+/** The run shown: the chosen run of the chosen step (in the round chosen), else its latest, else the present step's (as the desktop's `presentLink`). */
 export function shownStep(detail: Detail, chosen: Chosen): TaskLink | undefined {
   if (chosen.kind === undefined) return presentLink(detail);
   const runs = runsOfStep(detail, chosen.kind);
   const wanted = runs.find((run) => run.number === chosen.run) ?? runs.at(-1);
-  return wanted === undefined ? presentLink(detail) : shownLink(detail, wanted.number);
+  if (wanted === undefined) return presentLink(detail);
+  const starts = runStarts(wanted);
+  const round = chosen.at === undefined ? -1 : starts.indexOf(chosen.at);
+  const link = shownLink(detail, wanted.number);
+  return round < 0 || round === starts.length - 1 || link === undefined ? link : roundOf(link, round);
 }
 
 /** A tap on a tab: the same object when it changes nothing (the tab shown, or one not begun). */
@@ -66,10 +94,10 @@ export function chooseStep(chosen: Chosen, tab: StepTab, shownKind: string | und
   return { kind: tab.id };
 }
 
-/** A tap on an earlier run: it is shown in the same place; the latest run is followed again. */
-export function chooseRun(detail: Detail, shown: TaskLink, number: number): Chosen {
+/** A tap on an earlier run (its record's number and the time its round began): it is shown in the same place; the latest run is followed again. */
+export function chooseRun(detail: Detail, shown: TaskLink, number: number, at: number): Chosen {
   const latest = runsOfStep(detail, shown.kind).at(-1);
-  return latest?.number === number ? { kind: shown.kind } : { kind: shown.kind, run: number };
+  return latest !== undefined && latest.number === number && enteredAt(latest) === at ? { kind: shown.kind } : { kind: shown.kind, run: number, at };
 }
 
 /** What shows the step; the chain's own agent step is the chat. */
@@ -109,11 +137,6 @@ export interface StepLine {
   readonly at: string;
 }
 
-/** When a run began: the time of its last entry. */
-function enteredAt(link: TaskLink): number {
-  return link.reenteredAt?.at(-1) ?? link.startedAt;
-}
-
 /** The line of a run. */
 export function stepLine(detail: Detail, link: TaskLink, now: number): StepLine {
   const result = runResult(detail, link);
@@ -129,6 +152,6 @@ export function stepLine(detail: Detail, link: TaskLink, now: number): StepLine 
 
 /** The earlier runs of the shown step, newest first: every run but the shown one. */
 export function otherRuns(detail: Detail, shown: TaskLink, now: number): readonly RunRow[] {
-  return runRows(detail, shown.kind, now).filter((row) => !(row.number === shown.number && row.round === row.rounds - 1));
+  return runRows(detail, shown.kind, now).filter((row) => !(row.number === shown.number && row.startedAt === enteredAt(shown)));
 }
 

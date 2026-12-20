@@ -30,7 +30,7 @@ import type { Connection } from "./connection";
 import { BotMessageField, WaitingStrip } from "./botfield";
 import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
-import { StepPanel, StepTabs } from "./steps";
+import { StepImages, StepPanel, StepTabs } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
 import { ActionButton, BackButton, ReconnectingLine, TextTabs } from "./ui";
@@ -234,13 +234,6 @@ function TaskBody(props: {
     const now = chainDetail();
     return now === undefined ? "own" : stepContent(now, shown());
   });
-  // A question that comes to the chat brings the person back to following the present step.
-  let askedBefore = false;
-  effect(() => {
-    const now = asking();
-    if (now && !askedBefore) chosen.set({});
-    askedBefore = now;
-  });
   const cutKinds = signal<ReadonlySet<string>>(new Set());
   const nameWidth = (kind: string, width: number): void => {
     const cut = nameCut(width);
@@ -261,10 +254,10 @@ function TaskBody(props: {
     },
   );
   const chooseTab = (tab: StepTab): void => chosen.set(chooseStep(untracked(chosen), tab, untracked(shown)?.kind));
-  const chooseEarlier = (number: number): void => {
+  const chooseEarlier = (number: number, at: number): void => {
     const now = untracked(chainDetail);
     const link = untracked(shown);
-    if (now !== undefined && link !== undefined) chosen.set(chooseRun(now, link, number));
+    if (now !== undefined && link !== undefined) chosen.set(chooseRun(now, link, number, at));
   };
 
   const keyboard = computed(() => keyboardFrame().height);
@@ -297,6 +290,13 @@ function TaskBody(props: {
             <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-detail" onPress={() => { const task = taskNow(); if (task !== undefined) session.loadDetail(task.id); }} />
           </View>
         ) : null;
+      }}
+      {() => {
+        // The images the code step made, in place under the state line, as on the desktop.
+        const link = shown();
+        const task = taskNow();
+        if (chainDetail() === undefined || link === undefined || task === undefined || content() !== "own" || link.state === "open" || link.endedAt === undefined) return null;
+        return untracked(() => <StepImages client={session.client} task={task.id} number={link.number} />);
       }}
       {() => {
         const shown = card();
