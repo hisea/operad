@@ -17,7 +17,8 @@
     "homeDir": true,
     "windows": {
       "kinds": [
-        "normal"
+        "normal",
+        "popup"
       ]
     },
     "network": {
