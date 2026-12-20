@@ -122,3 +122,26 @@ test("a downward drag on a long chat puts the keyboard away: the message field c
     await app.waitUntil(() => bottomOf(app, "id:message-field") >= rest, { timeout: 10000 });
   });
 }, 240_000);
+
+// The simulator has no camera: the real module says so, the page draws no frame, and typing the address and token pairs.
+// Nothing is scanned here (a scan is the owner's, on a real iPhone).
+test("the simulator has no camera: the module says unavailable, Pair has no frame, and the typed address and token pair", async () => {
+  await forget();
+  try {
+    const check = await open("./scanner-check.tsx", { network: {} });
+    await check.waitFor("text:camera:unavailable", { timeout: 30000 });
+    check.dispose();
+    const app = await openApp();
+    await app.waitFor("id:pair", { timeout: 30000 });
+    await app.waitFor("id:address");
+    expect(app.shows("id:scanner")).toBe(false);
+    expect(app.shows("id:scanner-frame")).toBe(false);
+    await app.type("id:address", SERVER);
+    await app.type("id:token", TOKEN);
+    await app.press("id:pair-button");
+    await app.waitFor("text:Desktop on nsh: the native module", { timeout: 30000 });
+    app.dispose();
+  } finally {
+    await forget();
+  }
+}, 240_000);

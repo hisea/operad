@@ -8,7 +8,7 @@ import type { JSX } from "nsh/types";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
-import { isHttps, nodeEnabled, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
+import { nodeEnabled, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
 
@@ -124,9 +124,7 @@ function NodeSection() {
                 <Hairline />
                 <BaseButton
                   testID="tailnet-login"
-                  onPress={() => {
-                    if (isHttps(url)) openLoginLink();
-                  }}
+                  onPress={openLoginLink}
                   class="min-h-[52px] w-full flex-row items-center gap-3 px-4 focus-visible:ring-2 focus-visible:ring-now"
                 >
                   <Text class="text-base text-ink">{WORDS.tailnetLogIn}</Text>

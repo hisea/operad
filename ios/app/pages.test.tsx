@@ -260,7 +260,9 @@ test("the tasks the app holds stay when a project's Tasks tab is opened, and go 
   withChats(w);
   w.tasks.push(row("t7", "working", "Review of a task that is done", { step: "review", reviewOf: "d1" }));
   w.projects = [{ id: "p1", name: "operad-next", chat: "chat-p1" }];
-  const app = await openApp(w);
+  const other = makeStandIn();
+  other.tasks = [row("t7", "working", "Review of a task that is done", { step: "review", reviewOf: "d1" })];
+  const app = await openApp(w, { other });
   await app.waitFor("id:inbox");
   // The review of d1 is a row while the app does not hold d1, and stops being one once the Done list has been read.
   await goTo(app, "tasks");
@@ -280,6 +282,16 @@ test("the tasks the app holds stay when a project's Tasks tab is opened, and go 
   await goTo(app, "tasks");
   expect(app.shows("id:row:t1")).toBe(true);
   expect(app.shows("id:row:t7")).toBe(false);
+  // Another server's tasks are not these: d1 is not held any more, so a review of d1 there is a row again.
+  await goTo(app, "settings");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t7");
 });
 
 test("Bots lists each bot with its agent and opens its chat, without tabs", async () => {

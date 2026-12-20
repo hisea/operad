@@ -276,5 +276,17 @@
         "u": "1px"
       }
     }
+  },
+  "ios": {
+    "infoPlist": {
+      "NSCameraUsageDescription": "operad reads the code that pairs it with your computer.",
+      "NSLocalNetworkUsageDescription": "operad connects to your computer on this network."
+    },
+    "infoPlistStrings": {
+      "zh-Hans": {
+        "NSCameraUsageDescription": "operad 读取用来与你的电脑配对的二维码。",
+        "NSLocalNetworkUsageDescription": "operad 通过本地网络连接你的电脑。"
+      }
+    }
   }
 }

@@ -42,7 +42,6 @@ export function PairPage(props: { readonly connection: Connection }) {
     if (now !== undefined) await pairWith(now);
   };
   const read = (text: string): void => {
-    if (busy()) return;
     const found = readScannedLink(text);
     refused.set(found.ok ? undefined : found.refusal);
     if (found.ok) void pairWith(found.input);
