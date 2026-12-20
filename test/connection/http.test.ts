@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
 import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
@@ -83,7 +84,18 @@ describe("bots and projects", () => {
   test("lists and reads bots and projects, with their chats", async () => {
     const f = await httpFixture();
     expect(await f.api.listBots()).toEqual({
-      bots: [{ id: "helper", name: "helper", agent: "fake", model: "small", chat: "bot-helper" }],
+      bots: [
+        {
+          id: "helper",
+          name: "helper",
+          agent: "fake",
+          model: "small",
+          folder: join(f.root, "bot", "helper"),
+          access: "edits",
+          skillPaths: [],
+          chat: "bot-helper",
+        },
+      ],
     });
     expect((await f.api.readBot("helper")).chat).toBe("bot-helper");
     expect(await f.api.listProjects()).toEqual({

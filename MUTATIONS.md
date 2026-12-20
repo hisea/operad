@@ -2596,6 +2596,39 @@ merge.
 | 261219-32f2-M23 | desktop/src/logic/words.ts | the Chinese of needs login was the English | the table of words > ADR 0002 D2 holds the table as it is built; App.test.tsx > the Chinese page: the section shows no English but Tailnet and the node's own name and address |
 | 261220-cywb-M1 | test/fixtures/waiting.ts | read the parent when waiting ended instead of when the module loaded, and stopped ending a process whose parent was already 1 | the release wait helper > it ends when its parent was already gone before it began waiting (test/agents/fixtures-exit.test.ts) |
 | 261220-eyv4-M5 | src/tasks/links.ts | a check link the person stopped took the commit of the first work link kind of the chain (`code`), not the nearest work link before it | a check the person stopped carries the commit of the nearest work link, whatever its kind |
+| 261220-hep5-M1 | src/bots/settings.ts | read the name as the key | manage.test.ts: name and access are read |
+| 261220-hep5-M2 | src/bots/settings.ts | allowed a line break in a name | manage.test.ts: name and access are read; a name that is not one line of 1 to 60 characters |
+| 261220-hep5-M3 | src/bots/manage.ts | made each non-alphanumeric character its own dash | manage.test.ts: the id comes from the name |
+| 261220-hep5-M4 | src/bots/manage.ts | did not reserve the id `options` | manage.test.ts: an id taken by another name gets a number; bot-admin.test.ts: GET /v1/bots/options |
+| 261220-hep5-M5 | src/bots/manage.ts | compared names with case | manage.test.ts: a name already used, compared without case |
+| 261220-hep5-M6 | src/bots/manage.ts | allowed a folder inside another bot's | manage.test.ts: a folder another bot uses, or inside one |
+| 261220-hep5-M7 | src/bots/manage.ts | did not ask whether the agent carries the access level | manage.test.ts: an access level the agent cannot carry |
+| 261220-hep5-M8 | src/bots/manage.ts | did not ask whether the agent knows the effort | manage.test.ts: an effort the agent does not know |
+| 261220-hep5-M9 | src/bots/manage.ts | read SKILL.md through a link out of its folder | manage.test.ts: a skill folder without SKILL.md, and one whose SKILL.md is a link out of it |
+| 261220-hep5-M10 | src/bots/manage.ts | listed a skill folder reached through a link out of the skills folder | manage.test.ts: the skills of ~/.agents/skills |
+| 261220-hep5-M11 | src/bots/manage.ts | treated a file that is not JSON as empty and wrote over it | manage.test.ts: a file that does not read is not written over |
+| 261220-hep5-M12 | src/bots/manage.ts | wrote the file in place instead of by the platform's atomic helper | manage.test.ts: the file is replaced by a rename |
+| 261220-hep5-M13 | src/bots/manage.ts | ran changes without queueing them | manage.test.ts: two requests at once |
+| 261220-hep5-M14 | src/bots/manage.ts | removed a bot with a task that has not ended through DELETE | manage.test.ts and bot-admin.test.ts: removing a bot is refused while a task has not ended |
+| 261220-hep5-M15 | src/bots/manage.ts | took a bot out of the lists although it has a task that has not ended | reload.test.ts: with a task that has not ended it stays, and the log says why |
+| 261220-hep5-M16 | src/bots/manage.ts | a null model did not clear it | manage.test.ts and bot-admin.test.ts: PATCH changes what it names, a null clears |
+| 261220-hep5-M17 | src/bots/manage.ts | a rename moved the folder | bot-admin.test.ts: PATCH ... a rename keeps id and folder |
+| 261220-hep5-M18 | src/bots/manage.ts | left the access out of the entry written | manage.test.ts: it is written whole into bots.json |
+| 261220-hep5-M19 | src/bots/manage.ts | did not offer the models the settings name | manage.test.ts: each agent with what its adapter carries |
+| 261220-hep5-M20 | src/agents/codex/index.ts | made codex carry every access level | manage.test.ts: an access level the agent cannot carry |
+| 261220-hep5-M21 | src/tasks/runner.ts | did not take a bot out of the lists when the file no longer names it | reload.test.ts: a bot taken out of bots.json by hand is taken out of the lists (new test, fails on the old code) |
+| 261220-hep5-M22 | src/tasks/runner.ts | did not give a bot made over HTTP its task queue until the watch | reload.test.ts: a bot made without the watch has its task queue |
+| 261220-hep5-M23 | src/tasks/runner.ts | did not bring an existing chat in line with a changed agent, model or folder | reload.test.ts: a change of agent, model or folder reaches the chat |
+| 261220-hep5-M24 | src/tasks/runner.ts | did not stop the running reply of a removed bot | reload.test.ts: its running reply is stopped; removing a bot stops the reply |
+| 261220-hep5-M25 | src/connection/http.ts | left the field out of a refusal | bot-admin.test.ts: refusals carry the field |
+| 261220-hep5-M26 | src/connection/resources.ts | left the access out of the bot's answer | bot-admin.test.ts: GET also answers effort, folder, access and skillPaths; http.test.ts: lists and reads bots |
+| 261220-hep5-M27 | src/connection/resources.ts | left the effort out of the bot's answer | bot-admin.test.ts: GET also answers effort, folder, access and skillPaths; the change stream says bot |
+| 261220-hep5-M28 | src/bots/bots.ts | made ask a bot's access level again | manage.test.ts: ask is not a bot's access level; name and access are read |
+| 261220-hep5-M29 | src/bots/manage.ts | offered an agent's levels with ask | manage.test.ts: ask is not a bot's access level; bot-admin.test.ts: GET /v1/bots/options |
+| 261220-hep5-M30 | src/tasks/runner.ts | the watch applied a file that equals the lists | reload.test.ts: firing it after a POST, a PATCH and a DELETE changes nothing and logs nothing |
+| 261220-hep5-M31 | src/bots/manage.ts | a failed write left the removed bot out of the lists | manage.test.ts: when the file cannot be written the bot comes back to the lists |
+| 261220-hep5-M32 | src/bots/manage.ts | cut the first line of a skill's description | manage.test.ts: the skills of ~/.agents/skills |
+| 261220-hep5-M33 | src/connection/http.ts | a refusal of the description's check named no field | bot-admin.test.ts: a body the description does not allow is refused |
 | 261219-7tv3-M25 | desktop/app/chat.tsx | an open chat page did not count as one to follow the held tasks for, so a task that changed while no chip was on screen showed its old state when its id came | the app > a task that changes before its id is written in a streaming reply is a chip with the new state when the id comes |
 | 261219-7tv3-M26 | desktop/app/pages.tsx | the task metadata gave its findings list no chip environment, so ids in a finding under a chat's header stayed text | the app > an id in a finding's summary or fix under the header, and an id in the result an approval asks about, are chips |
 | 261219-7tv3-M27 | desktop/app/chat.tsx | the link panel's review metadata was given no chip environment | the app > an id in a finding of a review link's panel is a chip |
@@ -2604,3 +2637,4 @@ merge.
 | 261219-7tv3-M30 | desktop/app/chat.tsx | a chat that showed an id the app did not know did not ask for the ended tasks, so ended tasks' ids stayed text | the app > an ended task's id is a chip after one read of the ended tasks for the app: not one per id, not one per chat, and an id still unknown stays text |
 | 261219-7tv3-M31 | desktop/app/chat.tsx | the header's task metadata was given no chip environment | the app > an id in a finding's summary or fix under the header, and an id in the result an approval asks about, are chips |
 | 261220-eyv4-M6 | src/tasks/runner.ts | a fixed-step task's finished work no longer carried `changed` from the tree, so a task that changed nothing ran its check | runner > a task done by acceptance that changed nothing is done with its last message and runs no check |
+| 261220-hep5-M34 | src/agents/agy/index.ts | did not take the plan level for the read-only run, so `{ level: "plan" }` without readOnly ran with writes | adapter.test.ts: the plan level without readOnly is the read-only run |

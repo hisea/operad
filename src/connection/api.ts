@@ -24,6 +24,8 @@ export interface Schema {
   readonly enum?: readonly string[];
   readonly minLength?: number;
   readonly maxLength?: number;
+  /** A string property that may also be null in a request body. */
+  readonly nullable?: boolean;
   readonly oneOf?: readonly Schema[];
   readonly discriminator?: { readonly propertyName: string };
 }
@@ -190,6 +192,7 @@ export function schemaProblem(
     }
     return `${where}: ${key} "${String(value[key])}" is not one of the kinds`;
   }
+  if (value === null && schema.nullable === true) return undefined;
   switch (schema.type) {
     case "string":
       if (typeof value !== "string") return `${where} must be a string`;
@@ -199,7 +202,7 @@ export function schemaProblem(
       if (schema.minLength !== undefined && value.trim().length < schema.minLength) {
         return `${where} must not be empty`;
       }
-      if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+      if (schema.maxLength !== undefined && [...value].length > schema.maxLength) {
         return `${where} must have at most ${schema.maxLength} characters`;
       }
       return undefined;

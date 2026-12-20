@@ -222,6 +222,10 @@ function docLines(text: string | undefined, indent: string, open: string, line: 
 // --- TypeScript ----------------------------------------------------------
 
 function tsType(schema: Schema): string {
+  return schema.nullable === true ? `${tsBase(schema)} | null` : tsBase(schema);
+}
+
+function tsBase(schema: Schema): string {
   if (schema.$ref !== undefined) return refName(schema.$ref);
   if (schema.enum !== undefined) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
   switch (schema.type) {
@@ -275,10 +279,13 @@ export function generateTypeScript(api: ApiDescription): string {
     "/** A refused or failed request, with the server's line for a person. */",
     "export class OperadApiError extends Error {",
     "  readonly status: number;",
-    "  constructor(status: number, message: string) {",
+    "  /** The setting the refusal is about, when it names one. */",
+    "  readonly field: string | undefined;",
+    "  constructor(status: number, message: string, field?: string) {",
     "    super(message);",
     "    this.name = \"OperadApiError\";",
     "    this.status = status;",
+    "    this.field = field;",
     "  }",
     "}",
     "",
@@ -366,13 +373,15 @@ export function generateTypeScript(api: ApiDescription): string {
     "    });",
     "    if (response.ok) return response;",
     "    let message = `the server answered ${response.status}`;",
+    "    let field: string | undefined;",
     "    try {",
-    "      const refusal = (await response.json()) as { readonly message?: unknown };",
+    "      const refusal = (await response.json()) as { readonly message?: unknown; readonly field?: unknown };",
     "      if (typeof refusal.message === \"string\") message = refusal.message;",
+    "      if (typeof refusal.field === \"string\") field = refusal.field;",
     "    } catch {",
     "      // The status line stands.",
     "    }",
-    "    throw new OperadApiError(response.status, message);",
+    "    throw new OperadApiError(response.status, message, field);",
     "  };",
     "  const json = async <T>(response: Promise<Response>): Promise<T> => (await (await response).json()) as T;",
     "  return {",
@@ -412,6 +421,9 @@ function swiftName(name: string): string {
   return SWIFT_KEYWORDS.has(name) ? `\`${name}\`` : name;
 }
 
+// `nullable` is dropped here on purpose: the Swift app in ios/Operad is being replaced by the app in
+// ios/app, which uses the TypeScript types, and no page of it changes a bot (lead, 2026-12-20). A
+// nullable property is a plain optional in Swift, so it cannot send an explicit null.
 function swiftType(schema: Schema): string {
   if (schema.$ref !== undefined) return refName(schema.$ref);
   switch (schema.type) {
@@ -513,6 +525,8 @@ export function generateSwift(api: ApiDescription): string {
     "public struct OperadAPIError: Error, Sendable, Equatable {",
     "    public let status: Int",
     "    public let message: String",
+    "    /// The setting the refusal is about, when it names one.",
+    "    public var field: String? = nil",
     "}",
     "",
     "/// The requests of the server's resources, each with the app's client token.",
@@ -612,7 +626,7 @@ export function generateSwift(api: ApiDescription): string {
     "        let status = (response as? HTTPURLResponse)?.statusCode ?? 0",
     "        guard (200..<300).contains(status) else {",
     "            let refusal = try? JSONDecoder().decode(Refusal.self, from: data)",
-    "            throw OperadAPIError(status: status, message: refusal?.message ?? \"the server answered \\(status)\")",
+    "            throw OperadAPIError(status: status, message: refusal?.message ?? \"the server answered \\(status)\", field: refusal?.field)",
     "        }",
     "        return try JSONDecoder().decode(Output.self, from: data)",
     "    }",
