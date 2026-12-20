@@ -199,8 +199,10 @@ function Picker(props: {
   readonly items: () => readonly { readonly value: string; readonly title: string }[];
   readonly value: () => string;
   readonly onChoose: (value: string) => void;
+  /** The title of a value the list does not offer: a weight chosen that the family in use lacks is still shown as chosen. */
+  readonly titleOf?: (value: string) => string;
 }) {
-  const shown = (): string => props.items().find((item) => item.value === props.value())?.title ?? props.value();
+  const shown = (): string => props.items().find((item) => item.value === props.value())?.title ?? props.titleOf?.(props.value()) ?? props.value();
   return (
     <Select
       testID={`${props.testID}:list`}
@@ -255,7 +257,7 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
   const { part } = props;
   const words = PART_WORDS[part];
   const themeFamily = (): string => firstFamily(currentTheme().font[part === "interface" ? "sans" : part === "reading" ? "read" : "mono"]);
-  const weightOf = (): FontWeight => (part === "interface" ? 400 : (appliedFonts().weight[part] ?? 400));
+  const weightOf = (): FontWeight => (part === "interface" ? 400 : (appliedFonts().chosen[part] ?? 400));
   return (
     <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)] ${props.first ? "" : "border-t border-ink/9"}`}>
       <View class="min-w-[180px] flex-1">
@@ -279,6 +281,7 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
             width="w-28"
             items={() => weightsOf(appliedFonts().family[part]).map((weight) => ({ value: String(weight), title: weightWord(weight) }))}
             value={() => String(weightOf())}
+          titleOf={(weight) => weightWord(Number(weight) as FontWeight)}
             onChoose={(weight) => chooseFontWeight(part, Number(weight) as FontWeight)}
           />
         ) : (

@@ -157,21 +157,23 @@ function withPart(choice: FontChoice, part: FontPart, change: PartChoice): FontC
 }
 
 /**
- * `family` chosen for `part`. A weight the new family does not have is dropped
- * (it follows the theme again), as the weights offered are the family's.
+ * `family` chosen for `part`. The weight chosen stays as it is, whether the new family has it or not: what is
+ * drawn is the family's nearest weight (`nearestWeight`), and the weight itself again on a family that has it.
  */
 export function chooseFamily(choice: FontChoice, part: FontPart, family: string): FontChoice {
-  const weight = choice[part]?.weight;
-  const next = withPart(choice, part, { family });
-  return weight === undefined || weightsOf(family).includes(weight) ? next : dropWeight(next, part);
+  return withPart(choice, part, { family });
 }
 
-function dropWeight(choice: FontChoice, part: FontPart): FontChoice {
-  const one = choice[part];
-  if (one === undefined || one.weight === undefined) return choice;
-  const { weight: _gone, ...rest } = one;
-  const { [part]: _part, ...others } = choice;
-  return Object.keys(rest).length === 0 ? others : { ...others, [part]: rest };
+/** The weight `family` has nearest to `chosen`: `chosen` itself when it has it; of two equally near, the heavier. */
+export function nearestWeight(family: string, chosen: FontWeight): FontWeight {
+  const has = weightsOf(family);
+  let best: FontWeight = has[0] ?? chosen;
+  for (const weight of has) {
+    const gap = Math.abs(weight - chosen);
+    const bestGap = Math.abs(best - chosen);
+    if (gap < bestGap || (gap === bestGap && weight > best)) best = weight;
+  }
+  return best;
 }
 
 /** `size` chosen for `part`, brought into its limits. */
@@ -219,8 +221,10 @@ export interface AppliedFonts {
   readonly title: number;
   readonly question: number;
   readonly readingLine: number;
-  /** The weight the person chose for a part that offers it. */
+  /** The weight drawn for a part the person chose one for: the weight chosen, or the nearest its family has. */
   readonly weight: Readonly<Partial<Record<"reading" | "code", FontWeight>>>;
+  /** The weight the person chose, as the file keeps it. */
+  readonly chosen: Readonly<Partial<Record<"reading" | "code", FontWeight>>>;
 }
 
 /** The theme's font lists and sizes, with each part the person set taken over them. */
@@ -238,9 +242,12 @@ export function applyFonts(theme: ThemeFonts, choice: FontChoice): AppliedFonts 
   const reading = choice.reading?.size ?? theme.size.reading;
   const ratio = reading / theme.size.reading;
   const weight: { reading?: FontWeight; code?: FontWeight } = {};
+  const chosenWeight: { reading?: FontWeight; code?: FontWeight } = {};
   for (const part of ["reading", "code"] as const) {
     const chosen = choice[part]?.weight;
-    if (chosen !== undefined && weightsOf(family[part]).includes(chosen)) weight[part] = chosen;
+    if (chosen === undefined) continue;
+    chosenWeight[part] = chosen;
+    weight[part] = nearestWeight(family[part], chosen);
   }
   return {
     sans: list("interface", theme.font.sans),
@@ -253,6 +260,7 @@ export function applyFonts(theme: ThemeFonts, choice: FontChoice): AppliedFonts 
     question: round(theme.size.question * ratio),
     readingLine: round(theme.size["reading-line"] * ratio),
     weight,
+    chosen: chosenWeight,
   };
 }
 

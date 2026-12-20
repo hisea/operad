@@ -3907,7 +3907,7 @@ test("fonts: Smaller and Larger step a size between its lowest and highest, appl
   expect(again.shows("id:size:code >> text:15")).toBe(true);
 });
 
-test("fonts: only the weights a family has are offered, and a weight the new family lacks is dropped", async () => {
+test("fonts: only the weights a family has are offered, and a weight the new family lacks stays chosen", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
   const offered = async (part: string): Promise<string[]> => {
@@ -3924,7 +3924,7 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { weight: 600 } }));
   expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
-  // Newsreader has Regular and Semibold: the weight stays. Medium goes with a family that lacks it.
+  // Newsreader has Regular and Semibold: the weight stays. A family with Regular only draws its nearest, and the choice stays as it was.
   await app.press("id:family:reading");
   await app.press("role:option[Newsreader]");
   expect(await offered("reading")).toEqual(["Regular", "Semibold"]);
@@ -3932,9 +3932,20 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   await app.press("id:family:reading");
   await app.press("role:option[serif]");
   expect(await offered("reading")).toEqual(["Regular"]);
-  expect(app.accessibility("id:weight:reading")?.value).toBe("Regular");
+  // The page shows the choice made, though the family does not offer it.
+  expect(app.shows("id:font-row:reading >> text:Semibold")).toBe(true);
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
-  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif" } }));
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 600 } }));
+  // Back on a family that has it: the weight chosen itself is drawn.
+  await app.press("id:family:reading");
+  await app.press("role:option[Geist]");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
+  await app.press("id:family:reading");
+  await app.press("role:option[serif]");
+  await app.press("id:weight:reading");
+  await app.press("role:option[Regular]");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 400 } }));
   // The system's sans has all four; Code takes a weight too.
   await app.press("id:family:code");
   await app.press("role:option[system-ui]");
@@ -4684,4 +4695,42 @@ test("fonts: the Reading weight is the weight of a question, and a question keep
   expect(await weightOfQuestion({ fonts: { reading: { weight: 400 } } })).toBe(400);
   expect(await weightOfQuestion({ fonts: { reading: { weight: 500 } } })).toBe(500);
   expect(await weightOfQuestion({})).toBe(600);
+});
+
+test("fonts: a weight chosen that the theme's family lacks stays chosen, is drawn as the nearest, and is drawn itself on a theme whose family has it", async () => {
+  // Light reads in Geist (which has Medium); Paper in Newsreader (Regular and Semibold: Medium is as near to both, the heavier is drawn).
+  const w = fontsFile({ theme: { light: "light", dark: "dark" }, fonts: { reading: { weight: 500 } } });
+  const app = await openFonts(w);
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(500);
+  expect(app.accessibility("id:weight:reading")?.value).toBe("Medium");
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:paper");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
+  expect(app.shows("id:font-row:reading >> text:Medium")).toBe(true);
+  expect(saved(w).fonts).toEqual({ reading: { weight: 500 } });
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:light");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(500);
+  expect(saved(w).fonts).toEqual({ reading: { weight: 500 } });
+});
+
+test("fonts: a heading in a chat message follows the Reading weight and is never lighter than semibold", async () => {
+  const headingWeight = async (file: Record<string, unknown>) => {
+    const w = fontsFile(file);
+    openedTask(w);
+    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "agent", text: "# A heading\n\nSome words below it.", attachments: [], time: 1_100_000 });
+    const app = await openApp(w);
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-one");
+    await app.waitFor("id:message:m2");
+    return { heading: app.spanStyle("id:message:m2 >> text:A heading").fontWeight, body: app.spanStyle("id:message:m2 >> text:Some words below it.").fontWeight };
+  };
+  // Regular text beside a heading that stays semibold; with no choice nothing changes.
+  expect(await headingWeight({ fonts: { reading: { weight: 400 } } })).toEqual({ heading: 600, body: 400 });
+  expect(await headingWeight({ fonts: { reading: { weight: 500 } } })).toEqual({ heading: 600, body: 500 });
+  expect((await headingWeight({})).heading).toBe(600);
 });

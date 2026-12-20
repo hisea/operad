@@ -1,0 +1,76 @@
+// What decides the terminal's columns and rows: the Code family and size, the interface scale, the width of
+// a cell in that font, the line height and the box it draws in. nsh's terminal works its cells out itself and
+// says so (`onResize`); this follows the same sum for a change the platform has not reported yet (a family
+// with another cell width), and tells the server once for each size that differs from the one it knows.
+
+/** The width of one cell, in points, of `family` at `size` points (the scale not in it); undefined when it cannot be measured. */
+export type CellMeasure = (family: string, size: number) => number | undefined;
+
+export interface TerminalBox {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface TerminalSizeInput {
+  readonly family: string;
+  /** The Code size, in points before the interface scale. */
+  readonly size: number;
+  /** The height of a row, in points before the interface scale. */
+  readonly lineHeight: number;
+  /** The interface scale in percent: nsh's font scale grows the cell and the row by it. */
+  readonly scale: number;
+  readonly box: TerminalBox;
+  readonly measure: CellMeasure;
+}
+
+export interface TerminalCells {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+/** A rounding error must not take a whole column away: 99.99999 columns are 100. */
+const EPSILON = 1e-6;
+
+/** The cells of `input`, with the platform's own cell and row scaled by `calibration` (1 when it is not known). */
+export function terminalCells(input: TerminalSizeInput, calibration: { readonly cell: number; readonly row: number } = { cell: 1, row: 1 }): TerminalCells | undefined {
+  const width = input.measure(input.family, input.size);
+  if (width === undefined || !(width > 0) || !(input.lineHeight > 0) || !(input.box.width > 0) || !(input.box.height > 0)) return undefined;
+  const grow = input.scale / 100;
+  const cell = width * calibration.cell * grow;
+  const row = input.lineHeight * calibration.row * grow;
+  return { cols: Math.max(1, Math.floor(input.box.width / cell + EPSILON)), rows: Math.max(1, Math.floor(input.box.height / row + EPSILON)) };
+}
+
+export interface TerminalSizer {
+  /** The font, the scale or the box changed: report the new cells once if they differ from the last told (after the platform has measured once). */
+  update(input: TerminalSizeInput): void;
+  /** The platform measured its own cells for `input`: they are the truth, told once if new, and the sum is made to agree with them. */
+  platform(size: TerminalCells, input: TerminalSizeInput): void;
+}
+
+/** A sizer that tells `report` each size once; nothing is told twice in a row. */
+export function terminalSizer(report: (size: TerminalCells) => void): TerminalSizer {
+  let told: TerminalCells | undefined;
+  let calibration: { readonly cell: number; readonly row: number } | undefined;
+  const tell = (size: TerminalCells): void => {
+    if (told !== undefined && told.cols === size.cols && told.rows === size.rows) return;
+    told = size;
+    report(size);
+  };
+  return {
+    update(input) {
+      // Before the platform has measured once, the sum has nothing to agree with: it tells nothing.
+      if (calibration === undefined) return;
+      const cells = terminalCells(input, calibration);
+      if (cells !== undefined) tell(cells);
+    },
+    platform(size, input) {
+      const width = input.measure(input.family, input.size);
+      if (width !== undefined && width > 0 && input.lineHeight > 0 && size.cols > 0 && size.rows > 0 && input.box.width > 0 && input.box.height > 0) {
+        const grow = input.scale / 100;
+        calibration = { cell: input.box.width / size.cols / (width * grow), row: input.box.height / size.rows / (input.lineHeight * grow) };
+      }
+      tell(size);
+    },
+  };
+}

@@ -14,6 +14,7 @@ import {
   fontChoiceFrom,
   fontTokens,
   isFamilyName,
+  nearestWeight,
   isScale,
   scaleTokens,
   SCALES,
@@ -84,16 +85,32 @@ describe("weights", () => {
     expect(fontChoiceFrom({ interface: { weight: 500 } })).toEqual({});
   });
 
-  test("a weight the new family lacks is dropped; one it has stays", () => {
+  test("a weight the new family lacks stays in the choice; the family's nearest is what is drawn", () => {
     const start: FontChoice = { reading: { family: "Geist", weight: 500 } };
-    expect(chooseFamily(start, "reading", "Newsreader")).toEqual({ reading: { family: "Newsreader" } });
+    expect(chooseFamily(start, "reading", "Newsreader")).toEqual({ reading: { family: "Newsreader", weight: 500 } });
     expect(chooseFamily(start, "reading", "system-ui")).toEqual({ reading: { family: "system-ui", weight: 500 } });
-    expect(chooseFamily({ reading: { family: "Geist", weight: 600 } }, "reading", "Newsreader")).toEqual({ reading: { family: "Newsreader", weight: 600 } });
+    // There and back: Geist has 500, Newsreader has not, Geist again: 500 itself.
+    const there = chooseFamily(start, "reading", "Newsreader");
+    expect(applyFonts(THEME, there).weight).toEqual({ reading: 600 });
+    expect(applyFonts(THEME, there).chosen).toEqual({ reading: 500 });
+    expect(applyFonts(THEME, chooseFamily(there, "reading", "Geist")).weight).toEqual({ reading: 500 });
   });
 
-  test("a stored weight its family lacks is not applied", () => {
+  test("the nearest weight a family has: the weight itself, else the nearest, of two equally near the heavier", () => {
+    expect(nearestWeight("Geist", 500)).toBe(500);
+    expect(nearestWeight("Newsreader", 500)).toBe(600);
+    expect(nearestWeight("Newsreader", 300)).toBe(400);
+    expect(nearestWeight("JetBrains Mono", 600)).toBe(400);
+    expect(nearestWeight("JetBrains Mono", 300)).toBe(400);
+    // 500 is as near 400 as it is to 600 in a family with those two: the heavier.
+    expect(nearestWeight("Newsreader", 500)).toBe(600);
+    expect(nearestWeight("system-ui", 300)).toBe(300);
+  });
+
+  test("a stored weight its family lacks is drawn as the family's nearest and kept as chosen", () => {
     const applied = applyFonts(THEME, { code: { weight: 500 }, reading: { family: "Newsreader", weight: 500 } });
-    expect(applied.weight).toEqual({});
+    expect(applied.weight).toEqual({ code: 400, reading: 600 });
+    expect(applied.chosen).toEqual({ code: 500, reading: 500 });
     expect(applyFonts(THEME, { code: { family: "system-ui", weight: 500 } }).weight).toEqual({ code: 500 });
   });
 });

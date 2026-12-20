@@ -65,7 +65,7 @@ import {
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
-import { codeStyle, readStyle } from "./typeface";
+import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
 export interface ChatPageProps {
@@ -159,7 +159,7 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
         heading: "font-(family-name:--font-read) font-semibold text-ink",
         code: "font-mono text-(length:--fs-code-13)",
       }}
-      styles={props.quiet === true ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), code: codeStyle() }}
+      styles={props.quiet === true ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), heading: headingStyle(), code: codeStyle() }}
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
