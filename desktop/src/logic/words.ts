@@ -240,7 +240,7 @@ export type Words = typeof en;
 
 const zhHans: Words = {
   states: { queued: "排队中", working: "工作中", pending: "待处理", done: "完成", closed: "已关闭" },
-  stepNames: { prepare: "准备中", work: "工作中", check: "检查中", merge: "合并中", review: "审查中" },
+  stepNames: { prepare: "准备中", work: "工作中", check: "测试中", merge: "合并中", review: "审查中" },
 
   bots: "Bot",
   bot: "Bot",
@@ -257,7 +257,7 @@ const zhHans: Words = {
   done: "完成",
   close: "关闭",
   moveToFront: "移到最前",
-  runChecksAgain: "重新检查",
+  runChecksAgain: "重新测试",
 
   agent: "Agent",
   server: "服务器",
@@ -272,7 +272,7 @@ const zhHans: Words = {
   no: "否",
   questionEnded: (answered, answer) => (answered ? (answer === undefined ? "已回答" : `已回答：${answer}`) : "已不再等待"),
   confirmDone: "仍然完成",
-  checks: "检查",
+  checks: "测试",
   passed: "通过",
   failed: "失败",
   openApp: "打开 operad",
@@ -330,7 +330,7 @@ const zhHans: Words = {
   back: "返回",
   backTo: (label) => `返回：${label}`,
   joined: (parts) => parts.join("，"),
-  checksFailed: "检查失败",
+  checksFailed: "测试失败",
 
   closeNotice: "关闭的任务不能再打开。",
   severityCritical: "严重",
