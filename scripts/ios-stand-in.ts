@@ -82,6 +82,10 @@ const chats = new Map<string, Json>([
     { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [person("pm1", "桌面端改用 nsh，拆成几个任务，按顺序来。", 40), agent("pm2", "Four tasks, each waiting for the one it needs.", 38, { tookMs: 72_000, tokens: 31_000 })], questions: [], answered: [], lastEventId: "1" },
   ],
   [
+    "chat-p2",
+    { id: "chat-p2", kind: "project", owner: "p2", agent: "claude", messages: [person("qm1", "What is left before comonad can be released?", 50), agent("qm2", "Two things: the changelog and the version bump.", 49, { tookMs: 9_000, tokens: 4_000 })], questions: [], answered: [], lastEventId: "1" },
+  ],
+  [
     "chat-b1",
     { id: "chat-b1", kind: "bot", owner: "b1", agent: "claude", messages: [person("bm1", "明天上午有什么安排？", 60), agent("bm2", "上午十点有一个评审会，十一点半之前要把 nsh 的检查跑完。", 59, { tookMs: 6_000, tokens: 3_000 })], questions: [], answered: [], lastEventId: "1" },
   ],

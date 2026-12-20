@@ -1,0 +1,40 @@
+[package]
+name = "nsh-qr"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The camera of operad's pairing page for Native Shell iOS apps: a live QR scanner shown in the page's own frame, giving the text of a code."
+keywords = ["nshm"]
+
+# A crate of its own, not part of a parent workspace.
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.0"
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+nsh-platform-ios = { version = "0.10.0", default-features = false }
+block2 = "0.6"
+dispatch2 = "0.3.1"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "dispatch2",
+  "AVCaptureDevice",
+  "AVCaptureInput",
+  "AVCaptureOutputBase",
+  "AVCaptureSession",
+  "AVCaptureVideoPreviewLayer",
+  "AVAnimation",
+  "AVMediaFormat",
+  "AVMetadataObject",
+  "AVCaptureMetadataOutput",
+  "block2",
+  "objc2-quartz-core",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSObject", "NSString"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIView", "UIResponder"] }

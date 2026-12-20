@@ -1,12 +1,14 @@
 // Settings (board Settings): the server in use, the theme as four swatches, and leaving the server. A group is a
-// `well` of radius 20 with a hairline between rows that starts at the row's text. The tailnet node's rows
-// are step 4's and go between the theme and Unpair. The theme is kept on the phone and drawn at once.
+// `well` of radius 20 with a hairline between rows that starts at the row's text. The tailnet node's group (the
+// switch, its state, the login link while Tailscale waits for one, Log out and a caption) goes between the theme and
+// Unpair. The theme is kept on the phone and drawn at once.
 import { computed, Text, token, View, Scroll, network } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { Button as BaseButton, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
+import { nodeEnabled, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
 
@@ -69,6 +71,96 @@ function Swatches() {
   );
 }
 
+// The state of the node as a word: stopped, needs login or running.
+function nodeWord(): string {
+  const state = nodeState().state;
+  return state === "running" ? WORDS.tailnetRunning : state === "needsLogin" ? WORDS.tailnetNeedsLogin : WORDS.tailnetStopped;
+}
+
+// The phone's own tailnet node (board Settings): the switch, the state with the tailnet's name, the login link (opened
+// only when it is https), Log out, and what the switch does.
+function NodeSection() {
+  const loginUrl = (): string | undefined => {
+    const state = nodeState();
+    return state.state === "needsLogin" ? state.loginUrl : undefined;
+  };
+  return (
+    <View testID="section:tailnet">
+      <GroupHeading text={WORDS.tailnetNode} />
+      <Block>
+        <View>
+          <View testID="tailnet-control" class="min-h-[52px] flex-row items-center gap-3 px-4">
+            <Text class="flex-1 text-base text-ink">{WORDS.tailnetNode}</Text>
+            {() => (
+              <Switch
+                testID="tailnet-switch"
+                accessibilityLabel={WORDS.tailnetNode}
+                checked={nodeEnabled()}
+                onChange={({ checked }) => void tailnetManager.setEnabled(checked)}
+                class="items-center justify-center focus-visible:ring-2 focus-visible:ring-now"
+                trackClass="h-[30px] w-[50px] justify-center rounded-full bg-faint p-[2px] checked:bg-ok"
+                thumbClass="size-[26px] rounded-full bg-sheet checked:translate-x-5"
+              />
+            )}
+          </View>
+          <Hairline />
+          <View testID="tailnet-state" class="min-h-[52px] flex-row items-center gap-3 px-4">
+            <Text class="flex-1 text-base text-mid">{() => nodeWord()}</Text>
+            {() => {
+              const state = nodeState();
+              const name = state.state === "running" ? state.tailnet : undefined;
+              return name === undefined ? null : (
+                <Text testID="tailnet-name" class="max-w-[200px] text-base text-weak line-clamp-1">
+                  {name}
+                </Text>
+              );
+            }}
+          </View>
+          {() => {
+            const url = loginUrl();
+            if (url === undefined) return null;
+            return (
+              <View>
+                <Hairline />
+                <BaseButton
+                  testID="tailnet-login"
+                  onPress={openLoginLink}
+                  class="min-h-[52px] w-full flex-row items-center gap-3 px-4 focus-visible:ring-2 focus-visible:ring-now"
+                >
+                  <Text class="text-base text-ink">{WORDS.tailnetLogIn}</Text>
+                  <Text testID="tailnet-url" class="min-w-0 flex-1 text-right font-mono text-sm text-weak line-clamp-1">
+                    {url}
+                  </Text>
+                </BaseButton>
+              </View>
+            );
+          }}
+          {() => {
+            const message = nodeMessage();
+            return message === undefined ? null : (
+              <View>
+                <Hairline />
+                <View class="min-h-[52px] justify-center px-4 py-2">
+                  <Text testID="tailnet-message" role="alert" class="text-sm text-err">
+                    {message}
+                  </Text>
+                </View>
+              </View>
+            );
+          }}
+          <Hairline />
+          <BaseButton testID="tailnet-logout" onPress={() => void tailnetManager.logOut()} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
+            <Text class="text-base text-ink">{WORDS.tailnetLogOut}</Text>
+          </BaseButton>
+        </View>
+      </Block>
+      <Text testID="tailnet-caption" class="mx-4 mt-2 text-sm leading-[18px] text-weak">
+        {WORDS.tailnetPhoneCaption}
+      </Text>
+    </View>
+  );
+}
+
 export function SettingsPage(props: { readonly connection: Connection }) {
   const { connection } = props;
   const away = computed(() => connection.waiting() || !connection.live() || !network().online);
@@ -96,6 +188,7 @@ export function SettingsPage(props: { readonly connection: Connection }) {
           <GroupHeading text={WORDS.theme} />
           <Swatches />
         </View>
+        <NodeSection />
         <Block>
           <BaseButton
             testID="unpair"

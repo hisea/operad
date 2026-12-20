@@ -1,0 +1,281 @@
+// Headless tests of the tailnet node in the app (`nsh test tailnet.test.tsx`): the Settings group (the switch, the
+// state, the login link opened only when it is https, Log out), a server on the tailnet reached through the node's
+// loopback forwarder with its secret while another goes over the system's network, the node's stop in the background
+// and its start on return with the connection reading again, and a change of network. Both `nsh-tailnet` and the
+// server are stand-ins; the secret and the token are made-up words.
+import { expect, open, test, type App, type StubRequest, type StubResponse } from "nsh/test";
+import { event, makeStandIn, routes, task, TOKEN, type StandIn } from "./stand-in";
+
+const SERVICE = "io.operad.ios.next";
+const PROXY = "http://127.0.0.1:49999";
+const SECRET = "test-secret";
+const TAILNET_SERVER = "https://mac.example.ts.net";
+const LOGIN = "https://login.tailscale.com/a/abc123";
+
+interface Node {
+  backend: string;
+  authUrl: string | null;
+  tailnet: string | null;
+  starts: number;
+  stops: number;
+  logOuts: number;
+  drops: number;
+  /** The loopback forwarder was asked: what it was told to reach, and with which secret. */
+  readonly via: Array<{ readonly target: string; readonly secret: string; readonly path: string }>;
+}
+
+const makeNode = (): Node => ({ backend: "Stopped", authUrl: null, tailnet: null, starts: 0, stops: 0, logOuts: 0, drops: 0, via: [] });
+
+/** The server's routes at the forwarder: the same answers, only for a request that carries the secret and names the server. */
+function proxied(w: StandIn, node: Node): Record<string, (request: StubRequest) => Promise<StubResponse>> {
+  const found: Record<string, (request: StubRequest) => Promise<StubResponse>> = {};
+  for (const [key, answer] of Object.entries(routes(w, PROXY))) {
+    found[key] = async (request) => {
+      const secret = request.headers["x-nsh-tailnet-secret"] ?? "";
+      const target = request.headers["x-nsh-tailnet-target"] ?? "";
+      node.via.push({ target, secret, path: new URL(request.url).pathname });
+      if (secret !== SECRET) return { status: 403, body: "forbidden" };
+      if (target !== TAILNET_SERVER) return { status: 400, body: "invalid target" };
+      return await answer(request);
+    };
+  }
+  return found;
+}
+
+interface Options {
+  readonly storage?: Record<string, string>;
+  readonly keychain?: Map<string, string>;
+  readonly languages?: string[];
+  readonly running?: boolean;
+  readonly login?: string;
+}
+
+function openApp(w: StandIn, node: Node, options: Options = {}): Promise<App> {
+  const keychain = options.keychain ?? new Map<string, string>();
+  return open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: Date.UTC(2026, 11, 19, 12, 0, 0) },
+    storage: options.storage ?? null,
+    network: { ...routes(w), ...proxied(w, node) },
+    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
+        "Keychain.set": (service: string, account: string, value: string) => {
+          if (service === SERVICE) keychain.set(account, value);
+        },
+        "Keychain.delete": (service: string, account: string) => {
+          if (service === SERVICE) keychain.delete(account);
+        },
+      },
+      "nsh-tailnet": {
+        "Tailnet.isLinked": () => true,
+        "Tailnet.start": () => {
+          node.starts += 1;
+          if (options.running === true) {
+            node.backend = "Running";
+            node.authUrl = null;
+            node.tailnet = "example.ts.net";
+          } else {
+            node.backend = "NeedsLogin";
+            node.authUrl = options.login ?? LOGIN;
+          }
+          return { proxyUrl: PROXY, secret: SECRET };
+        },
+        "Tailnet.status": () => ({ backendState: node.backend, authUrl: node.authUrl, tailnet: node.tailnet, error: null }),
+        "Tailnet.stop": () => {
+          node.stops += 1;
+          node.backend = "Stopped";
+          node.authUrl = null;
+          node.tailnet = null;
+        },
+        "Tailnet.logOut": () => {
+          node.logOuts += 1;
+          node.backend = "Stopped";
+          node.authUrl = null;
+          node.tailnet = null;
+        },
+        "Tailnet.dropSession": () => {
+          node.drops += 1;
+        },
+      },
+    },
+  });
+}
+
+/** A phone paired with the server on the tailnet, its node switched on. */
+const onTailnet = (): { storage: Record<string, string>; keychain: Map<string, string> } => ({
+  storage: { settings: JSON.stringify({ address: TAILNET_SERVER }), "tailnet.enabled": "1" },
+  keychain: new Map([[TAILNET_SERVER, TOKEN]]),
+});
+
+const inboxOf = (title: string) => () => ({ body: { items: [{ kind: "task", task: task("t1", { title, reason: "Waiting for acceptance" }) }] } });
+
+async function goToSettings(app: App): Promise<void> {
+  await app.waitFor("id:inbox");
+  await app.press("id:go:settings");
+  await app.waitFor("id:section:tailnet");
+}
+
+test("Settings has the node's group: the switch, the state word, the login link opened only when it is https, and Log out", async () => {
+  const node = makeNode();
+  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]) });
+  await goToSettings(app);
+  for (const line of ["Tailnet node", "stopped", "Log out", "Runs the node in this app. It stops when the app goes to the background and starts again when you return."]) expect(app.texts()).toContain(line);
+  expect(app.accessibility("id:tailnet-switch")?.checked).toBe("false");
+  expect(node.starts).toBe(0);
+  // On: the node starts, waits for a login, and the link is shown, not opened.
+  await app.press("id:tailnet-switch");
+  await app.waitFor("id:tailnet-login");
+  expect(app.texts()).toContain("needs login");
+  expect(app.texts()).toContain(LOGIN);
+  expect(app.openedUrls()).toEqual([]);
+  expect(app.storage()["tailnet.enabled"]).toBe("1");
+  // Pressing the row opens the https link.
+  await app.press("id:tailnet-login");
+  expect(app.openedUrls()).toEqual([LOGIN]);
+  // The login is done: running, with the tailnet's name, and no login row.
+  node.backend = "Running";
+  node.authUrl = null;
+  node.tailnet = "example.ts.net";
+  await app.clock?.runFor(500);
+  await app.waitFor("id:tailnet-name");
+  expect(app.texts()).toContain("running");
+  expect(app.texts()).toContain("example.ts.net");
+  expect(app.shows("id:tailnet-login")).toBe(false);
+  // Off stops the node and keeps its login; Log out forgets it.
+  await app.press("id:tailnet-switch");
+  await app.waitFor("text:stopped");
+  expect(node.backend).toBe("Stopped");
+  expect(app.storage()["tailnet.enabled"]).toBe("0");
+  await app.press("id:tailnet-logout");
+  await app.waitUntil(() => node.logOuts === 1);
+});
+
+test("a login link that is not https is shown and never opened", async () => {
+  const node = makeNode();
+  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]), login: "http://login.tailscale.test/a/abc123" });
+  await goToSettings(app);
+  await app.press("id:tailnet-switch");
+  await app.waitFor("id:tailnet-login");
+  await app.press("id:tailnet-login");
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("a server on the tailnet is reached through the node with its secret, and the app reads it after the node started", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Over the tailnet");
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.waitFor("text:Over the tailnet");
+  expect(node.starts).toBe(1);
+  expect(node.via.length).toBeGreaterThan(0);
+  for (const seen of node.via) expect(seen).toMatchObject({ target: TAILNET_SERVER, secret: SECRET });
+  expect(node.via.some((seen) => seen.path === "/v1/inbox")).toBe(true);
+  // The change stream goes through it too.
+  expect(node.via.some((seen) => seen.path.endsWith("/events"))).toBe(true);
+});
+
+test("a server on the local network does not go through the node", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("On the same network");
+  const node = makeNode();
+  const app = await openApp(w, node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }), "tailnet.enabled": "1" }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]), running: true });
+  await app.waitFor("text:On the same network");
+  expect(node.via).toEqual([]);
+});
+
+test("the node stops when the app goes to the background and starts on return, and the connection reads again and opens its stream again", async () => {
+  const w = makeStandIn();
+  let title = "Before";
+  w.inbox = () => inboxOf(title)();
+  w.streams.push({ body: "", parts: [] });
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.waitFor("text:Before");
+  const events = (): number => node.via.filter((seen) => seen.path.endsWith("/events")).length;
+  const first = events();
+  expect(first).toBeGreaterThan(0);
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("background");
+  await app.waitUntil(() => node.backend === "Stopped");
+  title = "After";
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  await app.waitUntil(() => node.starts === 2);
+  await app.waitFor("text:After");
+  await app.waitUntil(() => events() > first);
+});
+
+test("a change of network reads again and opens the stream again, without a restart of the app", async () => {
+  const w = makeStandIn();
+  let title = "Before";
+  w.inbox = () => inboxOf(title)();
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.setNetworkState({ kind: "wifi" });
+  await app.waitFor("text:Before");
+  const events = (): number => node.via.filter((seen) => seen.path.endsWith("/events")).length;
+  const first = events();
+  title = "On cellular";
+  await app.setNetworkState({ kind: "cellular" });
+  await app.waitFor("text:On cellular");
+  await app.waitUntil(() => events() > first);
+});
+
+test("a request to a tailnet address while the node is off says so in the words of the table", async () => {
+  const w = makeStandIn();
+  const node = makeNode();
+  const app = await openApp(w, node);
+  await app.waitFor("id:pair");
+  await app.type("id:address", TAILNET_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:pair-problem");
+  expect(app.texts().some((line) => line.endsWith("the tailnet node is off, so mac.example.ts.net cannot be reached"))).toBe(true);
+});
+
+test("in Chinese the group's words and the node's refusal are Chinese", async () => {
+  const w = makeStandIn();
+  const node = makeNode();
+  const app = await openApp(w, node, { languages: ["zh-Hans"] });
+  await app.waitFor("id:pair");
+  await app.type("id:address", TAILNET_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:pair-problem");
+  expect(app.texts().some((line) => line.endsWith("tailnet 节点已关闭，无法连接 mac.example.ts.net"))).toBe(true);
+});
+
+test("Settings in Chinese and in the dark theme", async () => {
+  const node = makeNode();
+  const base = { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) };
+  const keychain = new Map([["http://stand-in.test:8766", TOKEN]]);
+  const app = await openApp(makeStandIn(), node, { storage: { ...base, theme: "dark" }, keychain, languages: ["zh-Hans"] });
+  await goToSettings(app);
+  for (const line of ["Tailnet 节点", "已停止", "退出登录", "在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。"]) expect(app.texts()).toContain(line);
+  expect(JSON.stringify(app.viewStyle("id:settings")).toLowerCase()).toContain("#1c1c21");
+  await app.press("id:tailnet-switch");
+  await app.waitFor("id:tailnet-login");
+  expect(app.texts()).toContain("需要登录");
+  expect(app.texts()).toContain("登录");
+});
+
+test("the stand-in's events reach the forwarder too", async () => {
+  // A change that comes over the stream while the app is on the tailnet is read through the node.
+  const w = makeStandIn();
+  let title = "One";
+  w.inbox = () => inboxOf(title)();
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t1", owner: { type: "project", id: "p1" } }), delay: 5_000 }] });
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.waitFor("text:One");
+  title = "Two";
+  await app.clock?.runFor(5_000);
+  await app.waitFor("text:Two");
+  for (const seen of node.via) expect(seen.secret).toBe(SECRET);
+});
