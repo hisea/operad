@@ -484,4 +484,14 @@ export const THEME_REFUSAL_WORDS = {
   missing: (path: string): string => `${path} is missing`,
   contrast: (text: string, on: string, ratio: string, min: number): string => `${text} on ${on} is ${ratio}:1, below ${min}:1`,
   noSuchTheme: (id: string, suffix: string): string => `${id}${suffix}: there is no such theme`,
+  // A file chosen to import, or one to remove.
+  tooLarge: (kib: number): string => `it is larger than ${kib} KiB`,
+  unreadable: "it cannot be read",
+  notThemeFile: "it is not a .tokens file or a VS Code theme",
+  notVsCode: "it is not a VS Code theme",
+  noColors: "it has no colors",
+  noScheme: "it has no type and no background color",
+  nothingMapped: "it has no color this app uses",
+  leavesFolder: "its name leaves the folder",
+  notFileInFolder: "it is not a file in the folder",
 } as const;

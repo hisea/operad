@@ -10,6 +10,7 @@
  * `desktop.json` chooses one theme for light and one for dark.
  */
 import { applyFonts, fontTokens } from "./fonts";
+import { cleanName } from "./untrusted";
 import { THEME_REFUSAL_WORDS } from "./words";
 
 /** The 32 semantic colors: the only color names components use and a theme may set. */
@@ -296,7 +297,8 @@ export function resolveTheme(file: ThemeFile, builtIns: ReadonlyMap<string, Them
   const baseId = file.extends ?? (isBuiltIn(file.id) ? file.id : undefined);
   const theme = {
     id: file.id,
-    name: file.name ?? base?.name ?? file.id,
+    // A name from a file is shown, so it is cleaned and capped; a built-in theme's own name is plain.
+    name: file.name === undefined ? (base?.name ?? file.id) : cleanName(file.name) || file.id,
     ...(baseId === undefined ? {} : { base: baseId }),
     ...out,
   } as unknown as ResolvedTheme;
@@ -356,13 +358,13 @@ export function parseColor(text: string): Rgba | undefined {
 }
 
 /** `top` drawn over the opaque `under`. */
-function over(top: Rgba, under: Rgba): Rgba {
+export function over(top: Rgba, under: Rgba): Rgba {
   const mix = (front: number, back: number): number => front * top.a + back * (1 - top.a);
   return { r: mix(top.r, under.r), g: mix(top.g, under.g), b: mix(top.b, under.b), a: 1 };
 }
 
 /** WCAG 2.x relative luminance of an opaque color. */
-function luminance(color: Rgba): number {
+export function luminance(color: Rgba): number {
   const lin = (channel: number): number => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
   return 0.2126 * lin(color.r) + 0.7152 * lin(color.g) + 0.0722 * lin(color.b);
 }
@@ -459,7 +461,12 @@ export function builtInFiles(files: Readonly<Record<BuiltInId, unknown>>): Map<s
  * file that fails is refused with `<name>: <reason>`, and the built-in theme
  * of the same id, if any, stays.
  */
-export function loadThemes(builtIns: ReadonlyMap<string, ThemeFile>, files: ReadonlyMap<string, string>): ThemeSet {
+export function loadThemes(
+  builtIns: ReadonlyMap<string, ThemeFile>,
+  files: ReadonlyMap<string, string>,
+  /** Files that were not read (too large, unreadable), by name, each with its reason: refused like the others. */
+  skipped: ReadonlyMap<string, string> = new Map(),
+): ThemeSet {
   const themes = new Map<string, ResolvedTheme>();
   const refused: string[] = [];
   for (const file of builtIns.values()) {
@@ -474,6 +481,7 @@ export function loadThemes(builtIns: ReadonlyMap<string, ThemeFile>, files: Read
     if (theme.ok) themes.set(theme.value.id, theme.value);
     else refused.push(`${name}: ${theme.reason}`);
   }
+  for (const [name, reason] of [...skipped].sort(([a], [b]) => a.localeCompare(b))) refused.push(`${name}: ${reason}`);
   return { themes, refused };
 }
 

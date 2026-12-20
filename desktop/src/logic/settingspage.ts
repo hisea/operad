@@ -1,6 +1,7 @@
 // The settings page's logic: the sections of its list, a theme's swatch, and
 // the line for a chosen theme that is not used.
-import { hexOf, type ResolvedTheme } from "./theme";
+import { hexOf, THEME_FILE_SUFFIX, type ResolvedTheme, type ThemeSet } from "./theme";
+import { cleanLine, cleanName } from "./untrusted";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
@@ -58,6 +59,35 @@ export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly
  * reason, without the file name that starts the app's refusal line.
  */
 export function notUsedLine(problem: string): string {
+  // The refusal line may repeat what the file holds, so it is cleaned and capped before it is shown.
   const at = problem.indexOf(": ");
-  return WORDS.notUsed(at < 0 ? problem : problem.slice(at + 2));
+  return WORDS.notUsed(cleanLine(at < 0 ? problem : problem.slice(at + 2)));
+}
+
+// One file of the `themes` folder, as the Theme files list shows it.
+export interface FileRow {
+  // The file's name as the folder has it: what Remove acts on.
+  readonly file: string;
+  // The file's name as it may be shown, cleaned and capped.
+  readonly shown: string;
+  // The theme's name (the file's own, cleaned), else its id.
+  readonly name: string;
+  // The file came from a VS Code theme.
+  readonly vsCode: boolean;
+  // Why the file is not used, as one cleaned line without the file's name.
+  readonly problem?: string;
+}
+
+/** A row for each file of the folder: its theme's name, or why the file is refused. */
+export function fileRows(
+  read: { readonly names: readonly string[]; readonly fromVsCode: ReadonlySet<string> },
+  set: ThemeSet,
+): readonly FileRow[] {
+  return read.names.map((file) => {
+    const id = file.slice(0, -THEME_FILE_SUFFIX.length);
+    const line = set.refused.find((one) => one.startsWith(`${file}: `));
+    const base = { file, shown: cleanName(file), vsCode: read.fromVsCode.has(file) };
+    if (line !== undefined) return { ...base, name: cleanName(id) || id, problem: cleanLine(line.slice(file.length + 2)) };
+    return { ...base, name: set.themes.get(id)?.name ?? (cleanName(id) || id) };
+  });
 }

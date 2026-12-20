@@ -15,6 +15,7 @@
     "application": true,
     "clipboard": true,
     "homeDir": true,
+    "picker": true,
     "windows": {
       "kinds": [
         "normal",
