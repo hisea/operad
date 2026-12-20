@@ -84,6 +84,11 @@ interface World {
   readonly lastEventIds: string[];
   /** Bodies posted to answer a question. */
   readonly answers: string[];
+  /** The paths of `files` that are links (to somewhere else), as `lstat` tells. */
+  readonly links: Set<string>;
+  /** What the person picks in the system's file dialog, one for each time it opens (none: they cancel), and the options it was opened with. */
+  readonly picks: { name: string; text?: string; size?: number }[];
+  readonly pickOptions: unknown[];
 }
 
 function world(): World {
@@ -118,6 +123,9 @@ function world(): World {
     asked: 0,
     lastEventIds: [],
     answers: [],
+    links: new Set(),
+    picks: [],
+    pickOptions: [],
   };
 }
 
@@ -311,6 +319,17 @@ async function openApp(
         },
         writeFile: (path: string, text: string) => void w.files.set(path, text),
         mkdir: () => undefined,
+        stat: (path: string) => {
+          const text = w.files.get(path);
+          if (text === undefined) throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+          return { size: new TextEncoder().encode(text).length };
+        },
+        lstat: (path: string) => {
+          if (!w.files.has(path)) throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+          // The kind of entry as the `mode` of a stat tells it: a link, or a plain file.
+          return { mode: w.links.has(path) ? 0o120777 : 0o100644 };
+        },
+        unlink: (path: string) => void w.files.delete(path),
         readdir: (path: string) => {
           const names = [...w.files.keys()].filter((file) => file.startsWith(`${path}/`)).map((file) => file.slice(path.length + 1));
           if (names.length === 0) throw Object.assign(new Error("no such folder"), { code: "ENOENT" });
@@ -362,6 +381,12 @@ async function openApp(
         },
       },
     },
+  });
+  // The system's file dialog: the person picks the next of `picks`, or cancels when there is none.
+  app.onPick((request) => {
+    w.pickOptions.push(request);
+    const pick = w.picks.shift();
+    return pick === undefined ? null : [{ name: pick.name, data: pick.size === undefined ? new TextEncoder().encode(pick.text ?? "") : new Uint8Array(pick.size) }];
   });
   return app;
 }
@@ -2757,6 +2782,215 @@ test("a chosen theme that is missing or refused: the built-in one shows in use, 
   expect(app.accessibility("id:swatch:dark:dark")?.checked).toBe("true");
   expect(app.shows("id:swatch:light:dim")).toBe(false);
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
+});
+
+// --- Theme files: import and remove ------------------------------------------
+
+const DAWN = JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light", name: "Dawn" } }, color: { sheet: { $value: "#FFFDF8" } } });
+// A small light VS Code theme written for the tests: comments, trailing commas, and a description colour too faint on its sheet.
+const DAYLIGHT = `// A small light theme.
+{
+  "name": "Test Daylight",
+  "type": "light",
+  "colors": {
+    "editor.background": "#FAF6EC",
+    "editor.foreground": "#2A2A33",
+    "sideBar.background": "#EFE9DA",
+    "textLink.foreground": "#1F5FBF",
+    "descriptionForeground": "#9A9A9A", /* too faint on this sheet */
+  },
+  "tokenColors": [{ "scope": ["keyword"], "settings": { "foreground": "#8A2BE2" } },],
+}
+`;
+// A dark one, by its background alone (no type).
+const MIDNIGHT = JSON.stringify({ name: "Midnight", colors: { "editor.background": "#101820", "editor.foreground": "#D8DEE9" } });
+
+const themeFile = (name: string): string => `${THEMES}/${name}`;
+const folderNames = (w: World): string[] => [...w.files.keys()].filter((path) => path.startsWith(`${THEMES}/`)).map((path) => path.slice(THEMES.length + 1)).sort();
+
+test("Theme files: each file of the folder with its theme's name, its file and Remove; a refused file stays listed with its line; names are cleaned", async () => {
+  const w = themed(undefined);
+  w.files.set(themeFile("dawn.tokens"), JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light", name: "Da\u202Ewn\u0007  Light" } }, color: { sheet: { $value: "#FFFDF8" } } }));
+  w.files.set(themeFile("night.tokens"), JSON.stringify({ $description: "Converted from a VS Code theme", $extensions: { "io.operad.desktop": { extends: "dark", name: "Night" } }, color: { sheet: { $value: "#1E2230" } } }));
+  w.files.set(themeFile("dim.tokens"), JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }));
+  w.files.set(themeFile("huge.tokens"), " ".repeat(512 * 1024 + 1));
+  w.files.set(themeFile("old.json"), "{}");
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:theme-files");
+  expect(app.shows("text:Theme files")).toBe(true);
+  expect(app.shows("id:theme-file:old.json")).toBe(false);
+  expect(app.shows("id:theme-file:dawn.tokens >> text:Dawn Light")).toBe(true);
+  expect(app.shows("id:theme-file:dawn.tokens >> text:dawn.tokens")).toBe(true);
+  expect(app.shows("id:theme-file:dawn.tokens >> text:VS Code theme")).toBe(false);
+  expect(app.shows("id:theme-file:night.tokens >> text:Night")).toBe(true);
+  expect(app.shows("id:theme-file:night.tokens >> text:VS Code theme")).toBe(true);
+  expect(app.shows("id:theme-file:dim.tokens >> text:Not used: weak on ground is 2.10:1, below 4.5:1")).toBe(true);
+  expect(app.shows("id:theme-file:huge.tokens >> text:Not used:")).toBe(true);
+  // A refused file has no swatch, a used one has.
+  expect(app.shows("id:swatch:light:dawn")).toBe(true);
+  expect(app.shows("id:swatch:light:dim")).toBe(false);
+  expect(app.shows("id:swatch:light:huge")).toBe(false);
+  // Remove names its file; the import button and its hint are there.
+  expect(app.accessibility("id:remove:dawn.tokens")?.name).toBe("Remove Dawn Light");
+  expect(app.shows("id:remove:dim.tokens >> text:Remove")).toBe(true);
+  expect(app.shows("id:import-theme >> text:Import a theme…")).toBe(true);
+  expect(app.shows("text:A .tokens file or a VS Code theme. It is checked before it is used.")).toBe(true);
+});
+
+test("Import a theme: the system's file dialog opens for one .tokens or .json file, a .tokens file is copied in as it is under a lowercase id, and it never takes a taken name", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:import-theme");
+  expect(app.shows("id:theme-files")).toBe(false);
+  w.picks.push({ name: "Dusk Theme.tokens", text: DAWN });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:dusk-theme.tokens");
+  expect(w.pickOptions[0]).toMatchObject({ kind: "files", multiple: false, maxSize: 512 * 1024, filters: [{ name: "Theme files", extensions: ["tokens", "json"] }] });
+  expect(w.files.get(themeFile("dusk-theme.tokens"))).toBe(DAWN);
+  expect(app.shows("id:swatch:light:dusk-theme")).toBe(true);
+  expect(app.shows("id:import-refused")).toBe(false);
+  // The same name again, and a built-in theme's name: each gets a number, nothing is overwritten.
+  w.picks.push({ name: "Dusk Theme.tokens", text: JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "dark" } }, color: { sheet: { $value: "#222233" } } }) });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:dusk-theme-2.tokens");
+  w.picks.push({ name: "Light.tokens", text: DAWN });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:light-2.tokens");
+  expect(w.files.get(themeFile("dusk-theme.tokens"))).toBe(DAWN);
+  expect(folderNames(w)).toEqual(["dusk-theme-2.tokens", "dusk-theme.tokens", "light-2.tokens"]);
+  // Cancelling the dialog changes nothing.
+  await app.press("id:import-theme");
+  expect(folderNames(w).length).toBe(3);
+});
+
+test("Import a theme: a VS Code theme (comments and trailing commas allowed) is written in the app's format over the nearest built-in theme, its faint text colour moved until it passes", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:import-theme");
+  w.picks.push({ name: "Test Daylight.json", text: DAYLIGHT });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:test-daylight.tokens");
+  const written = JSON.parse(w.files.get(themeFile("test-daylight.tokens")) ?? "{}");
+  expect(written.$extensions["io.operad.desktop"]).toEqual({ name: "Test Daylight", extends: "paper" });
+  expect(written.color.sheet.$value).toBe("#faf6ec");
+  expect(written.color.ink.$value).toBe("#2a2a33");
+  expect(written.color["syn-k"].$value).toBe("#8a2be2");
+  expect(written.color.weak.$value).not.toBe("#9a9a9a");
+  expect(app.shows("id:theme-file:test-daylight.tokens >> text:Test Daylight")).toBe(true);
+  expect(app.shows("id:theme-file:test-daylight.tokens >> text:VS Code theme")).toBe(true);
+  expect(app.viewStyle("id:swatch-box:light:test-daylight")?.backgroundColor).toBe("#faf6ecff");
+  expect(app.shows("id:import-refused")).toBe(false);
+  // A dark one by its background alone: it is laid over a dark built-in theme.
+  w.picks.push({ name: "midnight.json", text: MIDNIGHT });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:midnight.tokens");
+  expect(JSON.parse(w.files.get(themeFile("midnight.tokens")) ?? "{}").$extensions["io.operad.desktop"].extends).toBe("dark");
+});
+
+test("Import a theme: a refused file writes nothing and shows its line; a file too large is refused unread", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:import-theme");
+  w.picks.push({ name: "broken.tokens", text: "{nope" });
+  await app.press("id:import-theme");
+  await app.waitFor("id:import-refused");
+  expect(app.shows("id:import-refused >> text:broken.tokens")).toBe(true);
+  expect(app.shows("id:import-refused >> text:Not used: it is not JSON")).toBe(true);
+  expect(folderNames(w)).toEqual([]);
+  w.picks.push({ name: "weak.tokens", text: JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }) });
+  await app.press("id:import-theme");
+  await app.waitUntil(() => app.shows("text:Not used: weak on ground is 2.10:1, below 4.5:1"));
+  expect(folderNames(w)).toEqual([]);
+  w.picks.push({ name: "huge.json", size: 600 * 1024 });
+  await app.press("id:import-theme");
+  await app.waitUntil(() => app.shows("id:import-refused >> text:Not used:") && app.shows("id:import-refused >> text:huge.json"));
+  w.picks.push({ name: "notes.txt", text: "hello" });
+  await app.press("id:import-theme");
+  await app.waitUntil(() => app.shows("id:import-refused >> text:notes.txt"));
+  // A VS Code theme whose grounds leave no text colour that passes on all of them is refused with the loader's line.
+  w.picks.push({ name: "clash.json", text: JSON.stringify({ type: "dark", colors: { "editor.background": "#808080", "sideBar.background": "#000000", "list.hoverBackground": "#FFFFFF" } }) });
+  await app.press("id:import-theme");
+  await app.waitUntil(() => app.texts().some((line) => /^Not used: \w+ on \w+ is \d+\.\d+:1, below /.test(line)));
+  expect(folderNames(w)).toEqual([]);
+  // The next file that works takes the line away.
+  w.picks.push({ name: "fine.tokens", text: DAWN });
+  await app.press("id:import-theme");
+  await app.waitFor("id:theme-file:fine.tokens");
+  expect(app.shows("id:import-refused")).toBe(false);
+});
+
+test("Remove deletes that file alone; the appearance that had it chosen goes back to the built-in theme and desktop.json keeps the rest", async () => {
+  const w = themed({ light: "dawn", dark: "dawn" });
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], theme: { light: "dawn", dark: "dawn" } }));
+  w.files.set(themeFile("dawn.tokens"), DAWN);
+  w.files.set(themeFile("other.tokens"), DAWN);
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:theme-file:dawn.tokens");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === "#fffdf8ff");
+  await app.press("id:remove:dawn.tokens");
+  await app.waitUntil(() => !app.shows("id:theme-file:dawn.tokens"));
+  expect(folderNames(w)).toEqual(["other.tokens"]);
+  expect(app.shows("id:theme-file:other.tokens")).toBe(true);
+  expect(app.accessibility("id:swatch:light:light")?.checked).toBe("true");
+  expect(app.accessibility("id:swatch:dark:dark")?.checked).toBe("true");
+  expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
+  expect(app.shows("id:not-used:light")).toBe(false);
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.dark === "dark");
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], theme: { light: "light", dark: "dark" } });
+});
+
+test("Import a theme and Remove are reached and used from the keyboard, each with its own accessible name", async () => {
+  const none = themed(undefined);
+  none.picks.push({ name: "kb.tokens", text: DAWN });
+  const first = await openApp(none);
+  await first.press("id:nav:settings");
+  await first.waitFor("id:import-theme");
+  expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
+  // Tab past the 8 sidebar buttons, the three list items and the eight swatches to Import a theme…
+  for (let i = 0; i < 20; i += 1) await first.keyboard.press("tab");
+  await first.keyboard.press("enter");
+  await first.waitFor("id:theme-file:kb.tokens");
+  expect(folderNames(none)).toEqual(["kb.tokens"]);
+  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches.
+  const some = themed(undefined);
+  some.files.set(themeFile("kb.tokens"), DAWN);
+  const second = await openApp(some);
+  await second.press("id:nav:settings");
+  await second.waitFor("id:remove:kb.tokens");
+  expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
+  for (let i = 0; i < 22; i += 1) await second.keyboard.press("tab");
+  await second.keyboard.press("enter");
+  await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
+  expect(folderNames(some)).toEqual([]);
+});
+
+test("the sidebar's line for a refused theme file is cleaned and capped like the others", async () => {
+  const w = themed({ light: "wild", dark: "dark" });
+  w.files.set(themeFile("wild.tokens"), JSON.stringify({ color: { ink: { $value: `${"\u202E"}${"q".repeat(400)}` } } }));
+  const app = await openApp(w);
+  await app.waitFor("id:theme-problem");
+  const line = app.texts().find((text) => text.startsWith("wild.tokens:")) ?? "";
+  expect(line.length).toBeGreaterThan(100);
+  expect(line.length).toBeLessThanOrEqual(160);
+  expect(line.includes("\u202E")).toBe(false);
+});
+
+test("Remove does not follow a link: a theme file that is a link out of the folder stays, with its line", async () => {
+  const w = themed(undefined);
+  w.files.set(themeFile("linked.tokens"), DAWN);
+  w.links.add(themeFile("linked.tokens"));
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.waitFor("id:remove:linked.tokens");
+  await app.press("id:remove:linked.tokens");
+  await app.waitFor("id:import-refused");
+  expect(app.shows("id:import-refused >> text:Not used:")).toBe(true);
+  expect(folderNames(w)).toEqual(["linked.tokens"]);
 });
 
 function speaking(language: unknown): World {
