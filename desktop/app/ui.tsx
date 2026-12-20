@@ -59,12 +59,15 @@ export function Button(props: {
   readonly sm?: boolean;
   /** It takes no press and is drawn dimmed (the theme's `opacity-disabled`, 0.45). */
   readonly disabled?: boolean;
+  /** The name a screen reader hears, when the label alone does not tell which one it is (a Remove on each row of a list). */
+  readonly accessibilityLabel?: string;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
   const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
   return (
     <BaseButton
       testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       disabled={props.disabled === true}
       style={shadowOf(kind)}
