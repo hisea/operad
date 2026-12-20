@@ -527,6 +527,27 @@
         }
       }
     },
+    "/v1/worker-nodes": {
+      "get": {
+        "operationId": "listWorkerNodes",
+        "summary": "The worker nodes that joined, by name: whether each is connected now, the version it runs and when it was last seen; never a key.",
+        "responses": {
+          "200": { "description": "The worker nodes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerNodeList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/worker-nodes/{node}/remove": {
+      "post": {
+        "operationId": "removeWorkerNode",
+        "summary": "Remove a worker node: its key is deleted and its connection drops at once. It can join again only with a new join code.",
+        "parameters": [{ "$ref": "#/components/parameters/node" }],
+        "responses": {
+          "200": { "description": "The removed worker node.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerNode" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/settings/agents": {
       "get": {
         "operationId": "readAgentSettings",
@@ -663,6 +684,7 @@
       "chat": { "name": "chat", "in": "path", "required": true, "schema": { "type": "string" } },
       "client": { "name": "client", "in": "path", "required": true, "schema": { "type": "string" } },
       "session": { "name": "session", "in": "path", "required": true, "schema": { "type": "string" } },
+      "node": { "name": "node", "in": "path", "required": true, "schema": { "type": "string" } },
       "terminal": { "name": "terminal", "in": "path", "required": true, "schema": { "type": "string" } }
     },
     "responses": {
@@ -1829,6 +1851,26 @@
           "lastUsedAt": { "type": "integer" }
         },
         "required": ["name", "projects", "createdAt"],
+        "additionalProperties": false
+      },
+      "WorkerNode": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "fingerprint": { "type": "string", "description": "The fingerprint of the node's public key, SHA256:…" },
+          "joinedAt": { "type": "integer" },
+          "online": { "type": "boolean", "description": "Whether the node's daemon is connected now." },
+          "version": { "type": "string", "description": "The commit the node's daemon runs; only while it is connected." },
+          "ready": { "type": "boolean", "description": "Whether it is connected and runs the server's version, so it may be given work." },
+          "lastSeenAt": { "type": "integer", "description": "When the server last heard from it; absent when it never connected." }
+        },
+        "required": ["name", "fingerprint", "joinedAt", "online", "ready"],
+        "additionalProperties": false
+      },
+      "WorkerNodeList": {
+        "type": "object",
+        "properties": { "nodes": { "type": "array", "items": { "$ref": "#/components/schemas/WorkerNode" } } },
+        "required": ["nodes"],
         "additionalProperties": false
       },
       "SessionTokenList": {

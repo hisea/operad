@@ -71,6 +71,8 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
+import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
+import type { NodeState } from "./node-link.ts";
 import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
 
 /** How long an upload may send nothing before it is refused and its place given back, in milliseconds. */
@@ -119,6 +121,8 @@ export interface ResourcesOptions {
   readonly streamLimitBytes?: number | undefined;
   /** The Terminal page's terminals (`terminals.ts`); without them every terminal request is refused. */
   readonly terminals?: Terminals | undefined;
+  /** The worker nodes with whether each is connected (`node-link.ts`); without it every node is listed as offline. */
+  readonly workerNodes?: (() => readonly NodeState[]) | undefined;
   /** The running tailnet node and its switch. */
   readonly tailnet?: TailnetControl | undefined;
 }
@@ -1359,7 +1363,40 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     revokeSessionToken(options.store, session);
     return sessionTokenJson(grant);
   },
+  listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options).map(workerNodeJson) }),
+  removeWorkerNode: (input, options) => {
+    const node = param(input, "node");
+    const found = workerNodesOf(options).find((item) => item.node === node);
+    if (found === undefined || removeNodeKey(options.store, node) === undefined) {
+      throw new HttpRefusal(404, `there is no worker node named "${node}"`);
+    }
+    return workerNodeJson({ ...found, online: false, ready: false });
+  },
 };
+
+function workerNodesOf(options: ResourcesOptions): readonly NodeState[] {
+  if (options.workerNodes !== undefined) return options.workerNodes();
+  return listNodeKeys(options.store).map((key) => ({
+    node: key.node,
+    fingerprint: key.fingerprint,
+    joinedAt: key.joinedAt,
+    online: false,
+    ready: false,
+    ...(key.lastSeenAt === undefined ? {} : { lastSeenAt: key.lastSeenAt }),
+  }));
+}
+
+function workerNodeJson(state: NodeState): Json {
+  return {
+    name: state.node,
+    fingerprint: state.fingerprint,
+    joinedAt: state.joinedAt,
+    online: state.online,
+    ready: state.ready,
+    ...(state.online ? optional("version", state.version) : {}),
+    ...optional("lastSeenAt", state.lastSeenAt),
+  };
+}
 
 /** Resolves a chat id to what it belongs to, for the stream; throws a 404 refusal for no chat. */
 export function chatOwner(options: ResourcesOptions, id: string): { readonly task?: FoundTask } {

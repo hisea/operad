@@ -24,6 +24,7 @@ import type { LanguageChoice } from "../src/logic/language";
 import type { OperadClient } from "../src/api/operad-api";
 import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
 import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/tailnetpage";
+import { WorkerNodes, type NodesView } from "../src/logic/workernodes";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
@@ -537,10 +538,65 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
   );
 }
 
-function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element }) {
+/**
+ * The Worker nodes section: each node that joined the paired server, online or not and when it was
+ * last seen, and Remove, which deletes its key and drops its connection at once. No board draws it:
+ * it follows the Tailnet section's rows.
+ */
+function NodesSection(props: { readonly nodes: WorkerNodes; readonly view: Signal<NodesView> }) {
+  return (
+    <View testID="section:nodes">
+      <Heading text={WORDS.workerNodes} />
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+        {() =>
+          (props.view().rows ?? []).map((row, index) => (
+            <View
+              testID={`node:${row.name}`}
+              class={`min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] ${index === 0 ? "" : "border-t border-ink/9"}`}
+            >
+              <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${row.online ? DOT.running : "bg-faint"}`} />
+              <View class="min-w-0 flex-1">
+                <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+                <Text testID={`node:${row.name}:line`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{row.line}</Text>
+              </View>
+              <Button
+                label={WORDS.remove}
+                accessibilityLabel={`${WORDS.remove} ${row.name}`}
+                kind="fill"
+                testID={`node:${row.name}:remove`}
+                disabled={props.view().removing !== undefined}
+                onPress={() => void props.nodes.remove(row.name)}
+              />
+            </View>
+          ))
+        }
+      </View>
+      {() => {
+        const refused = props.view().refusal;
+        return refused === undefined || refused === "" ? null : (
+          <Text testID="nodes-refused" class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)] text-(length:--fs-ui-13) leading-[18px] text-err">
+            {refused}
+          </Text>
+        );
+      }}
+    </View>
+  );
+}
+
+function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element; readonly nodes: () => JSX.Element }) {
   return (
     <SectionColumn>
-      {props.section === "theme" ? <ThemeSection /> : props.section === "fonts" ? <FontsSection /> : props.section === "tailnet" ? props.tailnet() : <LanguageSection />}
+      {props.section === "theme" ? (
+        <ThemeSection />
+      ) : props.section === "fonts" ? (
+        <FontsSection />
+      ) : props.section === "tailnet" ? (
+        props.tailnet()
+      ) : props.section === "nodes" ? (
+        props.nodes()
+      ) : (
+        <LanguageSection />
+      )}
     </SectionColumn>
   );
 }
@@ -585,10 +641,27 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   void node.read();
   // A read that failed for a passing reason is made again when the stream reconnects.
   cleanup(node.retryOnReconnect((listener) => changes.subscribe(listener)));
-  const sections = (): readonly Section[] => listedSections(available());
-  // The section shown: Tailnet is not shown once the server cannot give it.
-  const chosen = (): Section => (chosenSection() === "tailnet" && !available() ? "theme" : chosenSection());
+  // The worker nodes: one read when the page opens, again after a reconnect. The section is listed while a node has joined.
+  const nodesView = signal<NodesView>({ rows: undefined, removing: undefined, refusal: undefined });
+  const nodesListed = signal(false);
+  const nodes = new WorkerNodes(props.client, (next) => {
+    nodesView.set(next);
+    nodesListed.set((next.rows?.length ?? 0) > 0);
+  });
+  void nodes.read();
+  cleanup(changes.subscribe((change) => {
+    if (change.reconnected) void nodes.read();
+  }));
+  const sections = (): readonly Section[] => listedSections(available(), nodesListed());
+  // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
+  const chosen = (): Section => {
+    const wanted = chosenSection();
+    if (wanted === "tailnet" && !available()) return "theme";
+    if (wanted === "nodes" && !nodesListed()) return "theme";
+    return wanted;
+  };
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
+  const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
   const opened = signal(false);
   let lastReset = props.reset?.() ?? 0;
   effect(() => {
@@ -609,7 +682,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
                 <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} />
-                <SectionBody section={chosen()} tailnet={tailnet} />
+                <SectionBody section={chosen()} tailnet={tailnet} nodes={workerNodes} />
               </View>
             </View>
           );
@@ -638,7 +711,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
               <View class="w-2.5" />
               <Text role="header" class="text-sm font-semibold text-ink">{SECTION_WORDS[chosen()]}</Text>
             </Toolbar>
-            <SectionBody section={chosen()} tailnet={tailnet} />
+            <SectionBody section={chosen()} tailnet={tailnet} nodes={workerNodes} />
           </View>
         );
       }}
