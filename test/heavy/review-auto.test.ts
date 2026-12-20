@@ -656,10 +656,8 @@ describe("automatic review", () => {
       const task = w.open("one");
       const work = await w.adapter.session();
       work.end("done");
-      const waited = await w.reach(
-        task.id,
-        (found) => found.state === "pending" && found.reason === "waiting for acceptance",
-      );
+      // Done by acceptance and nothing changed: done at once, with no check and no review.
+      const waited = await w.reach(task.id, (found) => found.state === "done");
       expect(waited.changed).toBe(false);
       await Promise.resolve();
       await Promise.resolve();

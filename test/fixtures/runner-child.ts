@@ -6,7 +6,7 @@
 
 import { join } from "node:path";
 import { writeMarker } from "../marker.ts";
-import { openWorld } from "./runner-world.ts";
+import { commitFile, openWorld } from "./runner-world.ts";
 
 const root = process.argv[2];
 const rounds = Number(process.argv[3]);
@@ -16,7 +16,12 @@ const world = openWorld({ root });
 const task = world.open("one", { checks: ["test -f feature.txt"] });
 const extra = process.argv[4];
 if (extra !== undefined) world.runner.tasks.reply(task.id, extra);
-for (let round = 1; round < rounds; round += 1) (await world.adapter.session()).end("done");
+for (let round = 1; round < rounds; round += 1) {
+  const earlier = await world.adapter.session();
+  // The work changes a file, so the check runs and refuses it.
+  commitFile(earlier.request.cwd, `round-${round}.txt`);
+  earlier.end("done");
+}
 const session = await world.adapter.session();
 writeMarker(join(root, "working"), session.request.cwd);
 // The server would be listening; keep the process until the test kills it.
