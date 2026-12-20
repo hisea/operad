@@ -63,6 +63,7 @@ export interface GroupAdd {
 /** The button: weak, and ink on a `hov` fill under the pointer and with the keyboard focus. */
 function AddButton(props: { readonly add: GroupAdd }) {
   const near = signal(false);
+  const focused = signal(false);
   return (
     <BaseButton
       testID={props.add.testID}
@@ -70,9 +71,16 @@ function AddButton(props: { readonly add: GroupAdd }) {
       onPress={props.add.onPress}
       onMouseEnter={() => near.set(true)}
       onMouseLeave={() => near.set(false)}
+      onFocusIn={() => focused.set(true)}
+      onFocusOut={() => focused.set(false)}
       class="size-[calc(var(--u)*22)] shrink-0 items-center justify-center rounded-[calc(var(--u)*7)] hover:bg-hov focus-visible:bg-hov focus-visible:ring-2 focus-visible:ring-now"
     >
-      {() => <Icon name="plus" color={token(near() ? "ink" : "weak")} size={15} />}
+      <View class={near() || focused() ? "hidden" : ""}>
+        <Icon name="plus" color={token("weak")} size={15} />
+      </View>
+      <View testID={`${props.add.testID}:ink`} class={near() || focused() ? "" : "hidden"}>
+        <Icon name="plus" color={token("ink")} size={15} />
+      </View>
     </BaseButton>
   );
 }

@@ -224,7 +224,7 @@ function AccessSection(props: { readonly ops: Ops }) {
     <View testID="section:access">
       <Heading text={WORDS.access} />
       <Card>
-        <RadioGroup axis="vertical" accessibilityLabel={WORDS.access} accessibilityDescribedBy={alert()}>
+        <RadioGroup testID="access" axis="vertical" accessibilityLabel={WORDS.access} accessibilityDescribedBy={alert()}>
           {() =>
             accessChoices(ops.agent()).map((choice, at) => {
               const words = ACCESS_WORDS[choice.level];
@@ -407,7 +407,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
                         class="min-h-[calc(var(--u)*40)] w-full flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9 focus-visible:ring-2 focus-visible:ring-now"
                       >
                         <Text class="w-[calc(var(--u)*176)] shrink-0 text-sm font-medium text-ink line-clamp-1">{row.name}</Text>
-                        <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{row.description}</Text>
+                        {row.description === "" ? <View class="min-w-0 flex-1" /> : <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{row.description}</Text>}
                       </Checkbox>
                     </View>
                   );

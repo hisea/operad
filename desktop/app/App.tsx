@@ -6,7 +6,7 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
+import { computed, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Bot, Inbox, OperadClient, Owner, Project } from "../src/api/operad-api";
@@ -508,6 +508,11 @@ function Sidebar() {
   );
 }
 
+/** A bot's name from the present list of bots; the route's own is the one it was opened with. A change of the list moves the page only when the name is another. */
+function presentName(id: string, opened: string): string {
+  return computed(() => bots().find((bot) => bot.id === id)?.name ?? opened)();
+}
+
 function Page(props: { readonly client: OperadClient }) {
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
@@ -539,7 +544,7 @@ function Page(props: { readonly client: OperadClient }) {
           );
         }
         if (now.page === "project") return <OwnerPage {...common} kind="project" id={now.project} name={now.name} chat={now.chat} />;
-        if (now.page === "bot") return <OwnerPage {...common} kind="bot" id={now.bot} name={now.name} chat={now.chat} />;
+        if (now.page === "bot") return <OwnerPage {...common} kind="bot" id={now.bot} name={presentName(now.bot, now.name)} chat={now.chat} />;
         if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
@@ -584,9 +589,18 @@ function Page(props: { readonly client: OperadClient }) {
           const bot = now;
           return (
             <BotSettingsPage
-              client={props.client}
-              bot={{ id: bot.bot, name: bot.name }}
-              back={() => go({ page: "bot", bot: bot.bot, name: bot.name, chat: bot.chat })}
+              client={{
+                readBot: (id) => props.client.readBot(id),
+                readBotOptions: () => props.client.readBotOptions(),
+                deleteBot: (id) => props.client.deleteBot(id),
+                changeBot: async (id, body) => {
+                  const changed = await props.client.changeBot(id, body);
+                  void readBots().catch(() => undefined);
+                  return changed;
+                },
+              }}
+              bot={{ id: bot.bot, name: presentName(bot.bot, bot.name) }}
+              back={() => go({ page: "bot", bot: bot.bot, name: bots().find((one) => one.id === bot.bot)?.name ?? bot.name, chat: bot.chat })}
               removed={() => {
                 void readBots().catch(() => undefined);
                 go({ page: "inbox" });

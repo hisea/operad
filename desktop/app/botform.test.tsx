@@ -498,6 +498,9 @@ async function settingsPage(w: World, options: Launch = {}): Promise<Opened> {
   const app = await launch(w, options);
   await app.waitFor("id:nav:bot:research");
   await app.press("id:nav:bot:research");
+  // In a narrow window the page of the bot is its list first; the sheet with Settings opens from the Chat button.
+  await app.waitUntil(() => app.shows("id:settings:research") || app.shows("id:open-owner:research"));
+  if (!app.shows("id:settings:research")) await app.press("id:open-owner:research");
   await app.waitFor("id:settings:research");
   await app.press("id:settings:research");
   await app.waitFor("id:bot-fields");
@@ -881,4 +884,254 @@ test("Remove with the keyboard: the focus goes to Cancel, Cancel puts it back on
   await app.waitFor("id:remove-problem");
   expect(app.accessibility("id:remove-confirm")?.description).toBe("the bot is busy");
   expect(app.accessibility("id:remove-ask")?.description).toBe("the bot is busy");
+});
+
+// --- the review of 261220-4dy5 ------------------------------------------------------------------------------------------
+
+test("a rename in Settings: the sidebar, the bar of Settings and, after Back, the bot's page and its Back label say the new name", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.type("id:name", "2");
+  await app.submit("id:name");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({ id: "research", body: { name: "Research2" } });
+  await app.waitUntil(() => app.texts().includes("Research2") && !app.texts().includes("Research"));
+  // The bar of Settings and the sidebar have the new name; the old one is nowhere.
+  expect(app.accessibility("id:back")?.name).toBe("Back: Research2");
+  expect(app.shows("id:nav:bot:research")).toBe(true);
+  expect(app.texts().filter((text) => text === "Research2").length).toBeGreaterThanOrEqual(2);
+  await app.press("id:back");
+  await app.waitFor("id:settings:research");
+  expect(app.texts()).not.toContain("Research");
+  expect(app.texts().filter((text) => text === "Research2").length).toBeGreaterThanOrEqual(2);
+});
+
+test("a rename Back: Settings opened from the page that was opened with the old name goes back with the name of the list", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.type("id:name", "X");
+  await app.submit("id:name");
+  await app.waitUntil(() => app.texts().includes("ResearchX"));
+  await app.press("id:back");
+  await app.waitFor("id:settings:research");
+  // The bar of the bot's page: its name, from the list.
+  expect(app.texts()).toContain("ResearchX");
+  expect(app.texts()).not.toContain("Research");
+  await app.press("id:settings:research");
+  await app.waitFor("id:bot-settings");
+  expect(app.accessibility("id:back")?.name).toBe("Back: ResearchX");
+});
+
+test("the refusal of a changed agent, model, effort or access is the description of its own control", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  w.change = (_id, body) => refused(`refused ${Object.keys(body).join(",")}`, Object.keys(body)[0], 400);
+  await app.press("id:effort");
+  await app.press("text:high");
+  await app.waitFor("id:problem:effort");
+  expect(app.accessibility("id:effort")?.description).toBe("refused effort");
+  await app.press("id:model");
+  await app.press("text:opus");
+  await app.waitFor("id:problem:model");
+  expect(app.accessibility("id:model")?.description).toBe("refused model");
+  await app.press("id:access:full");
+  await app.waitFor("id:problem:access");
+  // The group gives its description to each of its choices.
+  for (const level of ["plan", "edits", "full"]) expect(app.accessibility(`id:access:${level}`)?.description).toBe("refused access");
+  await app.press("id:agent");
+  await app.press("text:pi");
+  await app.waitFor("id:problem:agent");
+  expect(app.accessibility("id:agent")?.description).toBe("refused agent");
+});
+
+test("the choice lists move by the arrow keys: Down and Up go through the items, Return chooses, Escape leaves the choice as it was", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.press("id:agent");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Enter");
+  expect(app.accessibility("id:agent")?.value).toBe("codex");
+  await app.press("id:agent");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("ArrowUp");
+  await app.keyboard.press("ArrowUp");
+  await app.keyboard.press("Enter");
+  expect(app.accessibility("id:agent")?.value).toBe("claude");
+  await app.press("id:model");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Enter");
+  expect(app.accessibility("id:model")?.value).toBe("sonnet");
+  await app.press("id:effort");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Escape");
+  expect(app.accessibility("id:effort")?.value).toBe("Default");
+});
+
+for (const theme of THEMES) {
+  test(`${theme.scheme}: Settings and its end: the rows of the page, then Remove as the last row and its question`, async () => {
+    const w = world();
+    const app = await settingsPage(w, { colorScheme: theme.scheme });
+    expect(app.shows("id:create")).toBe(false);
+    expect(app.viewStyle("id:section:identity")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:field:name")?.backgroundColor).not.toBe(theme.lift);
+    await app.scroll("id:bot-scroll", 100000);
+    const remove = frame(app, "id:section:remove");
+    expect(remove.y + remove.height).toBeLessThanOrEqual(frame(app, "id:bot-scroll").y + frame(app, "id:bot-scroll").height);
+    expect(app.spanStyle("id:remove >> text:Remove").color).toBe(theme.err);
+    await app.press("id:remove");
+    expect(app.viewStyle("id:remove-confirm")?.backgroundColor).not.toBe(theme.lift);
+    expect(app.texts()).toContain("Remove this bot? Its folder stays on this computer.");
+    // A refused change shows in the colour of an error on the field.
+    await app.scroll("id:bot-scroll", -100000);
+    w.change = () => refused('there is already a bot named "Taken"', "name");
+    await app.type("id:name", "X");
+    await app.submit("id:name");
+    await app.waitFor("id:problem:name");
+    expect(app.viewStyle("id:field:name")?.backgroundColor).toBe(theme.errbg);
+    expect(app.spanStyle("text:A bot with this name exists.").color).toBe(theme.err);
+  });
+}
+
+test("Chinese: Settings and its end state are in the owner's words", async () => {
+  const w = world();
+  const app = await settingsPage(w, { languages: ["zh-Hans"] });
+  expect(app.texts()).toContain("设置");
+  expect(app.texts()).toContain("更换 Agent 会开始新的对话，Bot 的记忆会保留。");
+  expect(app.shows("id:create")).toBe(false);
+  await app.scroll("id:bot-scroll", 100000);
+  expect(app.accessibility("id:remove")?.name).toBe("移除");
+  await app.press("id:remove");
+  expect(app.texts()).toContain("移除这个 Bot？它的文件夹会留在这台电脑上。");
+  expect(app.accessibility("id:remove-cancel")?.name).toBe("取消");
+  w.remove = () => refused("the bot is busy", undefined, 409);
+  await app.press("id:remove-confirm");
+  await app.waitFor("id:remove-problem");
+  expect(app.texts()).toContain("the bot is busy");
+});
+
+test("640px: Settings, its end and the question of Remove fit the window", async () => {
+  const w = world();
+  const app = await settingsPage(w, { width: 640 });
+  const inside = (id: string): void => {
+    const box = frame(app, `id:${id}`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(640);
+  };
+  for (const id of ["bot-column", "field:name", "agent", "access:full", "change-folder", "add-folder"]) inside(id);
+  await app.scroll("id:bot-scroll", 100000);
+  inside("remove");
+  await app.press("id:remove");
+  for (const id of ["remove-ask", "remove-cancel", "remove-confirm"]) inside(id);
+  expect(frame(app, "id:remove-confirm").x).toBeGreaterThan(frame(app, "id:remove-cancel").x);
+  w.remove = () => refused("the bot is busy and cannot be taken away right now, try again when it is done with what it is doing", undefined, 409);
+  await app.press("id:remove-confirm");
+  await app.waitFor("id:remove-problem");
+  inside("remove-problem");
+  expect(frame(app, "id:remove-problem").y).toBeGreaterThanOrEqual(frame(app, "id:remove-cancel").y + frame(app, "id:remove-cancel").height);
+});
+
+test("Add a folder… is the folder of one skill: a folder that holds several is refused at the Skills field, with the server's reason, and the path goes", async () => {
+  const w = world();
+  w.make = () => refused("the folder has more than one skill: ~/more", "skillPaths");
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:add-folder");
+  await app.type("id:skill-folder", `${HOME}/more`);
+  await app.submit("id:skill-folder");
+  // The row has the folder's name and no line of description.
+  expect(app.shows("id:skill:more")).toBe(true);
+  expect(app.texts()).not.toContain("");
+  await app.press("id:create");
+  await app.waitFor("id:problem:skills");
+  expect(app.texts()).toContain("the folder has more than one skill: ~/more");
+  expect(app.accessibility("id:add-folder")?.description).toBe("the folder has more than one skill: ~/more");
+  expect(app.value("id:name")).toBe("Scout");
+  expect(w.made[0]).toMatchObject({ skillPaths: [`${HOME}/more`] });
+});
+
+test("Settings: an added skill folder the server refuses is taken out again, with its reason under Skills", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  w.change = () => refused("the folder has more than one skill: ~/more", "skillPaths");
+  await app.press("id:add-folder");
+  await app.type("id:skill-folder", `${HOME}/more`);
+  await app.submit("id:skill-folder");
+  await app.waitFor("id:problem:skills");
+  expect(app.texts()).toContain("the folder has more than one skill: ~/more");
+  expect(app.shows("id:skill:more")).toBe(false);
+  expect(w.changed.at(-1)).toEqual({ id: "research", body: { skillPaths: [`${HOME}/more`] } });
+});
+
+test("a skill the server describes has its description, one it does not describe has no empty line under its name", async () => {
+  const w = world();
+  w.options = { ...OPTIONS, skills: [...OPTIONS.skills, { name: "bare", description: "", path: `${HOME}/.agents/skills/bare` }] };
+  const app = await newBotPage(w);
+  expect(app.texts()).toContain("Writes interface copy");
+  expect(app.shows("id:skill:bare")).toBe(true);
+  expect(app.texts().filter((text) => text.trim() === "")).toEqual([]);
+  expect(app.texts()).toContain("bare");
+});
+
+for (const scale of [100, 125]) {
+  test(`the sidebar group at ${scale}%: the heading, the plus, the line and the first item keep their places`, async () => {
+    const w = world();
+    w.bots = [{ ...BOT }];
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    const app = await launch(w);
+    await app.waitFor("id:nav:bot:research");
+    const k = scale / 100;
+    const near = (value: number, wanted: number): void => expect(Math.abs(value - wanted)).toBeLessThanOrEqual(1);
+    const heading = frame(app, "id:group-heading:bots");
+    const plus = frame(app, "id:new-bot");
+    const item = frame(app, "id:nav:bot:research");
+    const lead = frame(app, "id:branch-lead:bots");
+    const group = frame(app, "id:group:bots");
+    near(heading.height, 30 * k);
+    near(plus.width, 22 * k);
+    near(plus.height, 22 * k);
+    // The plus is centred on the heading and ends 4 short of the group's right edge.
+    near(plus.y + plus.height / 2, heading.y + heading.height / 2);
+    near(group.x + group.width - (plus.x + plus.width), 4 * k);
+    // The first item is 1 below the heading and the line starts at the heading, through that 1.
+    near(item.y - (heading.y + heading.height), 1 * k);
+    near(lead.y, heading.y + heading.height);
+    near(lead.height, 1 * k);
+    expect(plus.x).toBeGreaterThan(heading.x + heading.width * 0.5);
+  });
+}
+
+test("the plus is ink under the pointer and with the keyboard focus, weak otherwise", async () => {
+  const app = await launch(world());
+  await app.waitFor("id:new-bot");
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+  await app.hover("id:new-bot");
+  expect(app.shows("id:new-bot:ink")).toBe(true);
+  await app.hover("id:nav:tasks");
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+  for (let stop = 0; stop < 6; stop += 1) await app.keyboard.press("tab");
+  expect(app.shows("id:new-bot:ink")).toBe(true);
+  await app.keyboard.press("tab");
+  expect(app.shows("id:new-bot:ink")).toBe(false);
+});
+
+test("a bot renamed elsewhere: its page, its list and the sidebar say the name of the present list, not the one the page was opened with", async () => {
+  const w = world();
+  w.bots = [{ ...BOT }];
+  w.changeStreams = [{ body: "", open: true, parts: [{ delay: 5_000, body: `id: 1\ndata: ${JSON.stringify({ type: "bot", bot: "research" })}\n\n` }] }];
+  const app = await launch(w);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:nav:bot:research");
+  await app.waitFor("id:settings:research");
+  w.bots = [{ ...BOT, name: "Renamed" }];
+  await app.clock?.runFor(6_000);
+  await app.waitUntil(() => !app.texts().includes("Research"));
+  expect(app.texts().filter((text) => text === "Renamed").length).toBeGreaterThanOrEqual(2);
+  // Settings from that page, and Back from it, keep the name.
+  await app.press("id:settings:research");
+  await app.waitFor("id:bot-settings");
+  expect(app.accessibility("id:back")?.name).toBe("Back: Renamed");
+  await app.press("id:back");
+  await app.waitFor("id:settings:research");
+  expect(app.texts()).not.toContain("Research");
 });
