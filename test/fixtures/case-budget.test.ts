@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openStore, openWaitHandleCount } from "../../src/index.ts";
-import { caseBudget, fileExists } from "./case-budget.ts";
+import { caseBudget, fileExists, joinFailures } from "./case-budget.ts";
 import { until } from "./runner-world.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
@@ -69,4 +69,37 @@ test("a wait that never comes ends when the clock passes the deadline, names its
   } finally {
     store.close();
   }
+});
+
+test("a body wait past its deadline and a cleanup past its window end in one error: the body step first, the cleanup step after, the first error as cause", async () => {
+  const clock = manualClock();
+  const budget = caseBudget("a case", { bodyMs: 1000, cleanupMs: 500, clock });
+  let first: unknown;
+  let cleanupFailure: unknown;
+  const body = budget.step("the run starts", () => new Promise<never>(() => undefined));
+  const bodyDone = body.catch((error: unknown) => {
+    first = error;
+  });
+  clock.advance(1000);
+  await bodyDone;
+  const cleanup = budget
+    .cleanup("the runs end", () => new Promise<never>(() => undefined))
+    .catch((error: unknown) => {
+      cleanupFailure = error;
+    });
+  clock.advance(500);
+  await cleanup;
+  budget.end();
+  expect(clock.pending).toBe(0);
+
+  const ended = joinFailures(first, cleanupFailure);
+  expect(ended).toBeInstanceOf(Error);
+  if (!(ended instanceof Error)) throw new Error("no error");
+  expect(ended.message).toBe(
+    'case "a case" is stuck: the run starts; case "a case" cleanup is stuck: the runs end',
+  );
+  expect(ended.cause).toBe(first);
+  expect(joinFailures(first, undefined)).toBe(first);
+  expect(joinFailures(undefined, cleanupFailure)).toBe(cleanupFailure);
+  expect(joinFailures(undefined, undefined)).toBeUndefined();
 });

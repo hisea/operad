@@ -93,3 +93,13 @@ export async function fileExists(path: string, signal: AbortSignal): Promise<voi
     }
   }
 }
+
+// The error a case ends with: the body's first error, then the cleanup's, in
+// one message with the first as its cause; whichever exists alone; or nothing.
+export function joinFailures(first: unknown, cleanup: unknown): unknown {
+  if (first === undefined) return cleanup;
+  if (cleanup === undefined) return first;
+  const text = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
+  return new Error(`${text(first)}; ${text(cleanup)}`, { cause: first });
+}

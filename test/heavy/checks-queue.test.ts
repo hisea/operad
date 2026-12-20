@@ -15,7 +15,7 @@ import {
   releaseCheckPlace,
   type Clock,
 } from "../../src/index.ts";
-import { caseBudget, fileExists } from "../fixtures/case-budget.ts";
+import { caseBudget, fileExists, joinFailures } from "../fixtures/case-budget.ts";
 import { commitFile, hookTaskSaves, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
@@ -370,12 +370,8 @@ describe("the project's checks queue", () => {
           }
           store.close();
         }
-        if (first !== undefined && cleanupFailure !== undefined) {
-          const both = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-          throw new Error(`${both(first)}; ${both(cleanupFailure)}`, { cause: first });
-        }
-        first ??= cleanupFailure;
-        if (first !== undefined) throw first;
+        const ended = joinFailures(first, cleanupFailure);
+        if (ended !== undefined) throw ended;
       }),
     );
     const failed = results.find(
