@@ -228,9 +228,8 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
         });
         record(this.recordFile, { askReply: step.ask.toolName, answer: reply["response"] ?? reply["error"] ?? null });
       } else if ("wait" in step) {
-        const parent = process.ppid;
         while (!existsSync(step.wait)) {
-          if (waitingEnded(step.wait, parent)) {
+          if (waitingEnded(step.wait)) {
             this.#end(0, null);
             return;
           }
