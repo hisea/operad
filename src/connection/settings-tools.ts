@@ -12,7 +12,7 @@ import type { AgentAnswer } from "../agents/index.ts";
 import type { Chats, ServerQuestions } from "../chats/index.ts";
 import { isMissingFile, messageOf } from "../platform/support.ts";
 import {
-  answerSettingsChange,
+  answerSettingsChangeWith,
   finishSettingsChange,
   getSettingsChange,
   pendingSettingsChange,
@@ -20,7 +20,7 @@ import {
   recoverSettingsChanges,
   type SettingsChangeOutcome,
 } from "../projects/index.ts";
-import type { Store } from "../store/index.ts";
+import type { NewFact, Store } from "../store/index.ts";
 import {
   PROJECT_SETTINGS_FILE,
   parseEditLine,
@@ -235,11 +235,11 @@ export function openSettingsQuestions(options: SettingsQuestionsOptions): Settin
   };
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingSettingsChange(options.store, chat, question) !== undefined,
-    answer: (chat: string, question: string, answer: AgentAnswer) => {
+    answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {
       const record = pendingSettingsChange(options.store, chat, question);
-      if (record === undefined) return;
+      if (record === undefined) return false;
       const apply = answer.skipped !== true && answer.choices?.[0] === APPLY_CHOICE;
-      answerSettingsChange(deps, record, apply);
+      return answerSettingsChangeWith(deps, record, apply, [end]);
     },
     settle: (chat: string, question: string) => {
       const record = getSettingsChange(options.store, question);

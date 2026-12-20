@@ -132,12 +132,14 @@ export function actionWord(action: WorkAction): string {
  * shown from that work tree down, as the board does. A summary under the
  * project's folder (when the server sends one) is cut after it. A command, or
  * any other summary, is kept as the agent reported it, even with a path in it;
- * no path is matched by a task, project or agent name.
+ * no path is matched by a task, project or agent name. A tool that reads or
+ * edits a file (`pathTool`) reports a path whatever characters it has, a space
+ * among them; for any other tool a summary with a space or shell syntax is a
+ * command and stays whole.
  */
-export function shownPath(summary: string, projectFolder?: string): string {
+export function shownPath(summary: string, projectFolder?: string, pathTool = false): string {
   const text = summary;
-  // A whole path has no spaces or shell syntax; a command stays whole.
-  if (text === "" || /[\s;&|<>"`']/.test(text)) return text;
+  if (text === "" || (!pathTool && /[\s;&|<>"`']/.test(text))) return text;
   const worktree = /^(?:.*[\\/])?\.operad-worktrees[\\/][^\\/]+[\\/](.+)$/.exec(text);
   if (worktree?.[1] !== undefined) return worktree[1];
   if (projectFolder !== undefined && projectFolder !== "") {
@@ -212,6 +214,6 @@ export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
       ? undefined
       : action === "running"
         ? summary
-        : shownPath(summary, projectFolder);
+        : shownPath(summary, projectFolder, action === "reading" || action === "editing");
   return { word, ...(object === undefined ? {} : { object }), ...timed, announce: word };
 }

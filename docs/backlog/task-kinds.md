@@ -133,7 +133,7 @@
    - 项目聊天的 agent 现在要人手工发令牌(`serve token --session project-<项目>`),服务器还没有自动给项目聊天和 bot 聊天接上这两个工具。
    - 选项"Apply"和"Do not apply"这两个词等 owner 批准(ADR 0002 D2)。
    - 桌面和手机上多行改前改后的问题卡片还没有设计。
-   - `project.schema.json` 不由代码在运行时校验,读取器是准的;schema 只由现有的测试对照。
+   - `project.schema.json` 在运行时由代码对照:提出的设置改动若带来新的不符合 schema 之处就被拒绝(`src/tasks/settings-schema.ts`);读取器读文件时不按它校验,读取器是准的。
 6. 桌面:只做一条链一行、点开看每一环、显示图片(先出设计),不做设置页面。
 7. tkrs 搬过来(等 owner 说)。
 

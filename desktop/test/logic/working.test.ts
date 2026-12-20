@@ -120,6 +120,32 @@ describe("paths from the task's folder down", () => {
     expect(shownPath("/Users/p/web/desktop/app/App.tsx", "/Users/p/other")).toBe("/Users/p/web/desktop/app/App.tsx");
   });
 
+  test("a real path with a space is shortened when the tool reads or edits a file, and a command with a space stays whole", () => {
+    const path = "/Users/p/web/.operad-worktrees/261219-aaaa/desktop/my app/App.tsx";
+    expect(shownPath(path, undefined, true)).toBe("desktop/my app/App.tsx");
+    expect(shownPath("/Users/p/web/my docs/App.tsx", "/Users/p/web", true)).toBe("my docs/App.tsx");
+    expect(shownPath(path)).toBe(path);
+    for (const name of ["Read", "Edit"]) {
+      expect(
+        workingLine({
+          task: task("working", { step: "work" }),
+          steps: [live(tool(name, path))],
+          output: "",
+          now: 1_000,
+        }),
+      ).toMatchObject({ object: "desktop/my app/App.tsx" });
+    }
+    const command = `cat ${path}`;
+    expect(
+      workingLine({
+        task: task("working", { step: "work" }),
+        steps: [live(tool("Bash", command))],
+        output: "",
+        now: 1_000,
+      }),
+    ).toMatchObject({ object: command });
+  });
+
   test("keeps a command whole, even one with a work-tree path in it", () => {
     const command = "cat /Users/p/project/.operad-worktrees/t9/desktop/app/App.tsx";
     expect(shownPath(command)).toBe(command);
