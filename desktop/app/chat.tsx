@@ -11,9 +11,10 @@
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { FILL, fadeIn, openClose, revealed, rules, slide } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
-import type { InputRef, JSX, ListRef, ScrollRef } from "nsh/types";
+import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
@@ -234,13 +235,17 @@ function BriefFold(props: {
   readonly env?: ChipEnv;
 }) {
   const key = `brief:${props.id}`;
+  let box: ViewRef | undefined;
   return (
-    <View class="gap-[calc(var(--u)*8)]">
+    <View ref={(el: ViewRef) => (box = el)} class="gap-[calc(var(--u)*8)]">
       <BaseButton
         testID={key}
         expanded={props.open(key)}
-        onPress={() => props.toggle(key)}
-        class="mx-[calc(var(--u)*-10)] h-(--size-control) flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-8) px-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+        onPress={() => {
+          openClose(box, key, !props.open(key));
+          props.toggle(key);
+        }}
+        style={FILL} class="mx-[calc(var(--u)*-10)] h-(--size-control) flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-8) px-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name={props.open(key) ? "down" : "right"} color={token("weak")} size={14} />
         <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.brief}</Text>
@@ -248,7 +253,7 @@ function BriefFold(props: {
       </BaseButton>
       {() =>
         props.open(key) ? (
-          <View testID={`brief-body:${props.id}`} class="pl-[calc(var(--u)*20)]">
+          <View testID={`brief-body:${props.id}`} style={revealed(key)?.style} class="pl-[calc(var(--u)*20)]">
             <Markdown text={props.added} quiet {...(props.env === undefined ? {} : { env: props.env })} />
           </View>
         ) : null
@@ -318,13 +323,17 @@ function CallsRow(props: {
   const lineKey = untracked(props.line).key;
   const groupKey = `calls:${props.rowIndex}:${props.ordinal}:${lineKey}`;
   const isOpen = opened(props.open, groupKey);
+  let box: ViewRef | undefined;
   return (
-    <View class="flex-col">
+    <View ref={(el: ViewRef) => (box = el)} class="flex-col">
       <BaseButton
         testID={groupKey}
         expanded={isOpen()}
-        onPress={() => props.toggle(groupKey)}
-        class="w-full flex-row items-baseline gap-[calc(var(--u)*10)] rounded-(--radius-6) py-[calc(var(--u)*3)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+        onPress={() => {
+          openClose(box, groupKey, !isOpen());
+          props.toggle(groupKey);
+        }}
+        style={FILL} class="w-full flex-row items-baseline gap-[calc(var(--u)*10)] rounded-(--radius-6) py-[calc(var(--u)*3)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Text class="w-[calc(var(--u)*92)] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
         {() => <Text style={codeStyle()} class="min-w-0 flex-1 text-left font-mono text-(length:--fs-code-12) leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
@@ -332,7 +341,7 @@ function CallsRow(props: {
       </BaseButton>
       {() =>
         isOpen() ? (
-          <View testID={`${groupKey}:open`} class="flex-col">
+          <View testID={`${groupKey}:open`} style={revealed(groupKey)?.style} class="flex-col">
             <Each of={props.line().calls} key={(call) => call.key}>
               {(call) => <CallRow call={call} testID={`call:${props.rowIndex}:${props.ordinal}:${lineKey}:${untracked(call).key}`} />}
             </Each>
@@ -353,11 +362,16 @@ function ThinkingRow(props: {
 }) {
   const thoughtKey = `thought:${props.rowIndex}:${props.ordinal}:${untracked(props.line).key}`;
   const isOpen = opened(props.open, thoughtKey);
+  let box: ViewRef | undefined;
   return (
     <BaseButton
       testID={thoughtKey}
+      ref={(el: ViewRef) => (box = el)}
       expanded={isOpen()}
-      onPress={() => props.toggle(thoughtKey)}
+      onPress={() => {
+        openClose(box, thoughtKey, !isOpen());
+        props.toggle(thoughtKey);
+      }}
       class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[calc(var(--u)*5)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
@@ -440,14 +454,17 @@ function RunBlock(props: {
     equals: (a, b) => a.count === b.count && a.problems.join("|") === b.problems.join("|"),
   });
   const latest = computed(() => props.run().latest);
+  let box: ViewRef | undefined;
   return (
-    <View class="w-full gap-[calc(var(--u)*8)]">
+    <View ref={(el: ViewRef) => (box = el)} class="w-full gap-[calc(var(--u)*8)]">
       <BaseButton
         testID={runKey}
         expanded={isOpen()}
-        style={{ position: "sticky", top: 0, zIndex: 1 }}
+        style={[FILL, { position: "sticky", top: 0, zIndex: 1 }]}
         onPress={() => {
           const wasOpen = isOpen();
+          // Closing keeps the place by scrolling to the run (`onFold`), so it moves nothing; opening moves the height.
+          if (!(wasOpen && props.onFold !== undefined)) openClose(box, runKey, !wasOpen);
           props.toggle(runKey);
           if (wasOpen) props.onFold?.();
         }}
@@ -477,7 +494,7 @@ function RunBlock(props: {
       </Each>
       {() =>
         isOpen() ? (
-          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-[calc(var(--u)*4)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*13)]">
+          <View testID={`${runKey}:list`} style={revealed(runKey)?.style} class="-ml-px flex-col border-l border-edge py-[calc(var(--u)*4)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*13)]">
             <Each of={props.run().lines} key={(line) => `${line.kind}:${line.key}`}>
               {(line) => <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />}
             </Each>
@@ -675,7 +692,7 @@ function MessageRow(props: {
                 expanded={props.open(foldKey)}
                 accessibilityLabel={WORDS.joined([label, formatMessageTime(message.time)])}
                 onPress={() => props.toggle(foldKey)}
-                class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                style={FILL} class="size-(--size-control) shrink-0 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
               >
                 <Icon name={props.open(foldKey) ? "right" : "down"} color={token("weak")} />
               </BaseButton>
@@ -1527,6 +1544,7 @@ export function ChatPage(props: ChatPageProps) {
     <StepRuns
       agent={shortModel(untracked(taskNow)?.model)}
       open={runsAreOpen}
+      scrollOffset={() => untracked(scrollOffset)}
       onToggle={() => {
         const kind = untracked(shownKind);
         if (kind === undefined) return;
@@ -1666,6 +1684,8 @@ export function ChatPage(props: ChatPageProps) {
       }}
     </>
   );
+  // Whether the strip was left out while the page was read: only then does it come in with a fade (the person scrolled to it).
+  let stripWasHidden = false;
   // The header's pills have left the view: the strip stands under the toolbar. A value, so a scroll step that does not cross it builds nothing.
   const stripShown = computed(
     () => props.bare !== true && props.inChain === undefined && loaded() && hasChain() && scrollOffset() >= (CHAT_HEADER_TOP * scale()) / 100 + chainTop() + pillsHeight(),
@@ -1760,11 +1780,17 @@ export function ChatPage(props: ChatPageProps) {
         );
       }}
       {() => {
-        if (!stripShown()) return null;
+        if (!stripShown()) {
+          // Seen hidden with the page read: what makes it come is a person's scroll, not the page's own opening at its end.
+          if (untracked(loaded)) stripWasHidden = true;
+          return null;
+        }
         builds.strip += 1;
+        const fade = stripWasHidden ? fadeIn("strip", rules().strip.fadeMs) : undefined;
+        stripWasHidden = false;
         // Over the list, not in its place: what is under it does not move when it comes or goes.
         return (
-          <View testID="link-strip" class="absolute top-(--size-toolbar) right-0 left-0 z-10 border-b border-edge bg-sheet px-[calc(var(--u)*32)] pb-[calc(var(--u)*12)]">
+          <View testID="link-strip" style={fade?.style} class="absolute top-(--size-toolbar) right-0 left-0 z-10 border-b border-edge bg-sheet px-[calc(var(--u)*32)] pb-[calc(var(--u)*12)]">
             <View class={`w-full flex-row items-center gap-[calc(var(--u)*12)] self-center ${columnClass}`} onLayout={({ bounds }) => stripWidth.set(bounds.size.width)}>
               <View class="min-w-0 flex-1 flex-row">
                 <LinkPills pills={pillsOf} shown={() => linkNow()?.kind} onChoose={chooseLink} onSize={({ width }) => stripPills.set(width)} strip />

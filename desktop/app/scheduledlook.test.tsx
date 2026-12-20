@@ -80,6 +80,18 @@ for (const { scale, language, scheme } of MATRIX) {
     for (const radius of block?.cornerRadii ?? []) expect(Math.abs(radius - 12 * u) < 0.01).toBe(true);
     // The ring is the block's one border.
     expect(block?.boxShadow?.[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: false });
+    // The block is a card: the card's two layers, not the control's (dark: one layer, light: a ring of .13).
+    expect(block?.boxShadow).toEqual(
+      scheme === "light"
+        ? [
+            { x: 0, y: 0, blur: 0, spread: 1, color: "#14141e1a", inset: false },
+            { x: 0, y: 1, blur: 2, spread: 0, color: "#14141e0d", inset: false },
+          ]
+        : [
+            { x: 0, y: 0, blur: 0, spread: 1, color: "#ffffff12", inset: false },
+            { x: 0, y: 1, blur: 3, spread: 0, color: "#00000040", inset: false },
+          ],
+    );
     const runs = app.viewStyle("id:runs:s-packages");
     expect(runs?.backgroundColor).toBeUndefined();
     expect(runs?.boxShadow).toBeUndefined();

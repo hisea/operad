@@ -3,6 +3,7 @@
 // view, given what it shows and what a choice does; `PanelWindow` opens it in a
 // small window under the tray icon (nsh's popup window) and keeps it there.
 import { keymap, Scroll, signal, Text, View } from "nsh";
+import { FILL } from "./motion";
 import type { ViewRef } from "nsh/types";
 import { Button as BaseButton } from "nsh/base";
 import { displays, Window, type WindowRef } from "nsh/desktop";
@@ -59,7 +60,7 @@ function WaitingRow(props: { readonly item: PanelItem; readonly choose: (action:
       ref={(node: ViewRef) => props.reg(item.key, node)}
       onFocusIn={() => props.seen(item.key)}
       onPress={() => props.choose(item.action, item.chat === undefined ? undefined : { chat: item.chat })}
-      class={`${ROW} px-2.5 pt-2 pb-[9px]`}
+      style={FILL} class={`${ROW} px-2.5 pt-2 pb-[9px]`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text testID={`waiting-title:${item.key}`} class="min-w-0 flex-1 text-[13px] leading-[18px] font-semibold text-ink line-clamp-1">{item.title}</Text>
@@ -130,7 +131,7 @@ function AgentRow(props: {
         onFocusIn={() => props.seen(agent.id)}
         expanded={agent.windows.length === 0 ? null : props.open}
         onPress={props.toggle}
-        style={{ gap: USAGE_COLUMNS.gap }}
+        style={[FILL, { gap: USAGE_COLUMNS.gap }]}
         class={`${ROW} h-7 flex-row items-center`}
       >
         <Text testID={`name:${agent.id}`} class="shrink-0 text-[13px] font-medium text-ink line-clamp-1" style={{ width: USAGE_COLUMNS.name }}>
@@ -176,7 +177,7 @@ function ActionRow(props: {
       ref={(node: ViewRef) => props.reg(props.id, node)}
       onFocusIn={() => props.seen(props.id)}
       onPress={props.onPress}
-      class={`${ROW} h-7 flex-row items-center px-2.5`}
+      style={FILL} class={`${ROW} h-7 flex-row items-center px-2.5`}
     >
       <Text testID={`action-label:${props.id}`} class="min-w-0 flex-1 text-[13px] text-ink line-clamp-1">{props.label}</Text>
       <Text testID={`action-keys:${props.id}`} class="shrink-0 text-xs text-weak line-clamp-1">{keymap.label(props.keys)}</Text>

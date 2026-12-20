@@ -3,6 +3,7 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import { builds } from "./pages";
 
@@ -2614,9 +2615,13 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
 
     // Buttons: 30px tall, radius 15, 14px type; the chosen one is lift with its shadow and ink weight 500; the others transparent and weak.
     expect(app.layout("id:filter:active")?.height).toBe(30);
+    // The raised look is one pill under the chosen button (it slides to the one pressed): the same frame, lift with its shadow.
+    const mark = "id:tasks-filter >> id:pill-mark";
     expect(app.viewStyle("id:filter:active")?.cornerRadii).toEqual([15, 15, 15, 15]);
-    expect(app.viewStyle("id:filter:active")?.backgroundColor).toBe(theme.lift);
-    expect(app.viewStyle("id:filter:active")?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
+    expect(app.viewStyle(mark)?.cornerRadii).toEqual([15, 15, 15, 15]);
+    expect(app.viewStyle(mark)?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle(mark)?.boxShadow?.length).toBe(theme.scheme === "light" ? 2 : 1);
+    expect(app.layout(mark)).toEqual(app.layout("id:filter:active"));
     expect(app.spanStyle("id:filter:active >> text:Active").color).toBe(theme.ink);
     expect(app.spanStyle("id:filter:active >> text:Active").fontWeight).toBe(500);
     expect(app.spanStyle("id:filter:active >> text:Active").fontSize).toBe(14);
@@ -2894,8 +2899,8 @@ test("a person's theme file sets lift and its shadow: the chosen filter pill tak
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("id:filter:active");
-  await app.waitUntil(() => app.viewStyle("id:filter:active")?.backgroundColor === "#fafafaff");
-  expect(app.viewStyle("id:filter:active")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
+  await app.waitUntil(() => app.viewStyle("id:tasks-filter >> id:pill-mark")?.backgroundColor === "#fafafaff");
+  expect(app.viewStyle("id:tasks-filter >> id:pill-mark")?.boxShadow).toEqual([{ x: 0, y: 1, blur: 2, spread: 0, color: "#0000004d", inset: false }]);
   expect(app.viewStyle("id:more:t1")?.boxShadow).toBeUndefined();
 });
 
@@ -4411,6 +4416,8 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
     await app.press(`id:weight:${part}`);
     const options = (app.accessibility(null)?.children ?? []).flatMap((node) => (node.role === "listbox" ? node.children.map((child) => child.name) : []));
     await app.keyboard.press("escape");
+    // A menu that closes goes with its fade (the rules of motion): it stays that long, taking no press.
+    await app.clock?.runFor(MOTION_MS.popupOut);
     return options;
   };
   // Geist has Regular, Medium and Semibold; JetBrains Mono has Regular only.
@@ -4418,16 +4425,19 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   expect(await offered("code")).toEqual(["Regular"]);
   await app.press("id:weight:reading");
   await app.press("role:option[Semibold]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { weight: 600 } }));
   expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
   // Newsreader has Regular and Semibold: the weight stays. A family with Regular only draws its nearest, and the choice stays as it was.
   await app.press("id:family:reading");
   await app.press("role:option[Newsreader]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("reading")).toEqual(["Regular", "Semibold"]);
   expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
   await app.press("id:family:reading");
   await app.press("role:option[serif]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("reading")).toEqual(["Regular"]);
   // The page shows the choice made, though the family does not offer it.
   expect(app.shows("id:font-row:reading >> text:Semibold")).toBe(true);
@@ -4436,16 +4446,20 @@ test("fonts: only the weights a family has are offered, and a weight the new fam
   // Back on a family that has it: the weight chosen itself is drawn.
   await app.press("id:family:reading");
   await app.press("role:option[Geist]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
   await app.press("id:family:reading");
   await app.press("role:option[serif]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   await app.press("id:weight:reading");
   await app.press("role:option[Regular]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
   await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 400 } }));
   // The system's sans has all four; Code takes a weight too.
   await app.press("id:family:code");
   await app.press("role:option[system-ui]");
+  await app.clock?.runFor(MOTION_MS.popupOut);
   expect(await offered("code")).toEqual(["Light", "Regular", "Medium", "Semibold"]);
   await app.press("id:weight:code");
   await app.press("role:option[Light]");
@@ -4787,6 +4801,9 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:p10");
   expect(app.count("id:bar:now")).toBe(10);
+  // The engine lets go of the views of the page that was left (the Inbox) a little after the press, in one commit of its own; that commit is
+  // counted before the pulse is.
+  await app.clock?.runFor(3000);
   const before = app.workCounts();
   await app.clock?.runFor(1600);
   const after = app.workCounts();
@@ -4799,6 +4816,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
   await calm.press("id:nav:tasks");
   await calm.waitFor("id:task:p10");
+  await calm.clock?.runFor(3000);
   const calmBefore = calm.workCounts();
   await calm.clock?.runFor(1600);
   const calmAfter = calm.workCounts();
@@ -8806,5 +8824,22 @@ for (const language of ["en", "zh-Hans"] as const) {
     }
     // Red is the run's own state: the latest passed, so it stays ink.
     expect(app.spanStyle(`id:run-result:8 >> text:${words[0] ?? ""}`).color).toBe("#1a1a1eff");
+  });
+}
+
+// --- Motion: a menu that closes ------------------------------------------------------------------------------------------------
+// (The other rows of the table are in motion.test.tsx, on the Tasks page, and in the chat page's tests.)
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, a menu that closes (reduced motion ${reducedMotion ? "on" : "off"}): the choice is made at once; the list goes with its fade (100 ms) and takes no press, and with reduced motion nsh lets it go at once`, async () => {
+    const w = fontsFile();
+    const app = await openFonts(w, { reducedMotion });
+    await app.press("id:family:reading");
+    await app.press("role:option[Newsreader]");
+    await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "Newsreader" } }));
+    // Reduced motion: nsh runs no transition, so the list is gone as it is chosen; else it stays for its fade.
+    expect(app.shows("role:option[Newsreader]")).toBe(!reducedMotion);
+    await app.clock?.runFor(MOTION_MS.popupOut);
+    expect(app.shows("role:option[Newsreader]")).toBe(false);
   });
 }

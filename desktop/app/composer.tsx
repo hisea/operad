@@ -3,6 +3,7 @@
 // for the context used, and one round button that sends, or stops a running reply while the field is empty.
 // What the field holds is kept by chat (./botfiles.ts), so it is there when the page is left and opened again.
 import { computed, effect, Image, keymap, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
+import { FILL } from "./motion";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh/types";
 import type { ChatSettings, Context, Message, OperadClient } from "../src/api/operad-api";
@@ -66,7 +67,7 @@ function ChipView(props: { readonly chip: Chip; readonly onRemove: (key: string)
         ref={(el: ViewRef) => props.onButton(chip.key, el)}
         accessibilityLabel={WORDS.joined([WORDS.remove, chip.name])}
         onPress={() => props.onRemove(chip.key)}
-        class="size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+        style={FILL} class="size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
       >
         <Icon name="x" color={token("weak")} />
       </BaseButton>

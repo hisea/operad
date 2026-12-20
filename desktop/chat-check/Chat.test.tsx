@@ -49,12 +49,14 @@ interface World {
   readonly selected: (readonly string[])[];
   /** How often the page made its parts, each time the test asks. */
   readonly builds: Record<string, number>[];
+  /** The movements the page started, by name, each time the test asks. */
+  readonly motion: string[][];
   /** Answers by request name; a request with none gets `{}`. */
   readonly answers: Record<string, (args: readonly unknown[]) => Answer | Promise<Answer>>;
 }
 
 function world(read: unknown = chat()): World {
-  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], answers: {} };
+  return { read, calls: [], routes: [], refusals: [], selected: [], builds: [], motion: [], answers: {} };
 }
 
 /** Stands in for the native module's mermaid: what it answers each source with, and the sources it was given. */
@@ -124,6 +126,7 @@ async function openChat(
         left: () => markLeft(),
         refusal: (message: unknown) => void w.refusals.push(String(message)),
         builds: (counts: unknown) => void w.builds.push({ ...(counts as Record<string, number>) }),
+        motion: (names: unknown) => void w.motion.push(Array.isArray(names) ? names.map(String) : []),
         selected: (texts: unknown) => void w.selected.push(Array.isArray(texts) ? texts.map(String) : []),
       },
     },
@@ -2826,3 +2829,120 @@ test("a short list of models in the menu keeps its order whichever is chosen", a
   const y = (id: string) => app.layout(`id:choice:model:${id}`)?.y ?? 0;
   expect(y("anthropic/opus")).toBeLessThan(y("anthropic/sonnet"));
 });
+
+// --- Motion: the rules of motion (../src/logic/motion.ts) on the chat page ----------------------------------------------------
+
+// The names of the movements the page started so far (`ask-motion`).
+async function moves(app: Awaited<ReturnType<typeof openChat>>["app"], w: World): Promise<string[]> {
+  const before = w.motion.length;
+  await app.host.send("ask-motion", null);
+  await app.waitUntil(() => w.motion.length > before);
+  return w.motion.at(-1) ?? [];
+}
+
+const strippedWorld = (): World => {
+  const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+  ];
+  const running = task("working", { step: "check", title: "Fix the login page", progress });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
+  w.answers["readTask"] = () => ({
+    value: {
+      ...running,
+      after: [],
+      checks: [],
+      doneBy: "accept",
+      openerMayAccept: false,
+      instructions: [],
+      reports: [],
+      chain: [
+        { kind: "code", doer: "agent", changes: true, reviews: false },
+        { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
+      ],
+      links: [
+        { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
+        { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
+      ],
+    },
+  });
+  return w;
+};
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, strip (reduced motion ${reducedMotion ? "on" : "off"}): it fades in when a person's scroll brings it, not when the chat opens at its end, and a scroll step or an event of the task moves nothing`, async () => {
+    const w = strippedWorld();
+    const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000, reducedMotion });
+    await app.waitFor("id:message:m30");
+    await app.waitFor("id:link-strip");
+    // The chat opened at its end: the strip stands there with no movement.
+    expect(await moves(app, w)).toEqual([]);
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => !app.shows("id:link-strip"));
+    expect(await moves(app, w)).toEqual([]);
+    await app.scroll("id:messages", 100_000);
+    await app.waitFor("id:link-strip");
+    // The one fade of the table (120 ms); with reduced motion it comes at once.
+    const brought = await moves(app, w);
+    expect(brought).toEqual(reducedMotion ? [] : ["strip"]);
+    // Scroll steps that do not cross it, and the task's own events, start nothing.
+    for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", -30);
+    await push(1, { type: "task", task: { ...task("working", { step: "check" }), updatedAt: 2 } }, "2");
+    for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", 30);
+    expect(await moves(app, w)).toEqual(brought);
+    // Idle: nothing runs of its own, so the clock moving does not draw.
+    const idle = work(app);
+    await app.clock?.runFor(5_000);
+    expect(work(app).commits).toBe(idle.commits);
+  });
+}
+
+const runWorld = (): World =>
+  world(
+    chat({
+      kind: "task",
+      owner: "t9",
+      task: task("working", { step: "work" }),
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { items: Array.from({ length: 12 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`)) }),
+        message("m3", "Later.", { from: "agent", time: 2_000_000 }),
+      ],
+    }),
+  );
+
+for (const reducedMotion of [false, true]) {
+  test(`motion, steps (reduced motion ${reducedMotion ? "on" : "off"}): opening a run is one movement by a person; closing it keeps its place and moves nothing; a message that arrives moves nothing; the rows above stay where they are`, async () => {
+    const w = runWorld();
+    const { app, push } = await openChat(w, undefined, { width: 700, height: 500, reducedMotion });
+    await app.waitFor("id:messages");
+    await app.scroll("id:messages", -100_000);
+    await app.waitFor("id:run:1:0");
+    await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
+    expect(await moves(app, w)).toEqual([]);
+    // The rows above the run (the person's message and the agent's name over the run) stay as they are from each other, and the run's own list begins under its line.
+    const apart = (): number | undefined => {
+      const above = app.layout("id:message:m1");
+      const who = app.layout("id:who:m2");
+      return above === null || who === null ? undefined : Math.round(who.y - above.y);
+    };
+    const before = apart();
+    expect(before).toBeDefined();
+    await app.press("id:run:1:0");
+    await app.waitFor("id:run:1:0:list");
+    // At the start of the movement as at its end, what is above the opened run has not moved from it.
+    expect(apart()).toBe(before);
+    await app.clock?.runFor(300);
+    expect(apart()).toBe(before);
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+    // Closing keeps the reader at the run (the page's own scroll), so the height does not move.
+    await app.press("id:run:1:0");
+    await app.waitFor("id:run:1:0:list", { state: "gone" });
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+    // A new message is drawn at once, with no movement.
+    await push(1, { type: "message", message: message("m4", "A new message.") }, "6");
+    await app.waitFor("id:message:m4");
+    expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content"]);
+  });
+}

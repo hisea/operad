@@ -1,19 +1,19 @@
-// The one pulse of nsh 0.10 (desktop/app/.nsh/types/nsh/index.d.ts: `Animated.keyframes`,
-// `KeyframeTiming.iterations` and `reduceMotion`): a native opacity keyframe loop, not a
-// timer that renders the view. When the system asks for less motion, nothing runs.
-import { Animated, createAnimatedValue, effect, reduceMotion, type AnimatedValue } from "nsh";
+// The one pulse of nsh 0.10 (desktop/app/.nsh/types/nsh/index.d.ts: `Animated.keyframes` and `KeyframeTiming.iterations`):
+// a native opacity keyframe loop, not a timer that renders the view. Its numbers, and whether it runs with the system's
+// reduced motion (it stands still), are the rules of motion (../src/logic/motion.ts, through ./motion).
+import { Animated, createAnimatedValue, effect, type AnimatedValue } from "nsh";
+import { rules } from "./motion";
 
-const PULSE_MS = 1600;
-
-/** Opacity for a view that pulses 1 -> 0.4 -> 1 every 1.6 s while `active` and motion is allowed. */
+/** Opacity for a view that pulses while `active` and the rules let it move. */
 export function pulseOpacity(active: () => boolean): AnimatedValue {
   const opacity = createAnimatedValue(1);
   effect(() => {
-    if (!active() || reduceMotion()) return undefined;
+    const rule = rules().pulse;
+    if (!active() || rule === undefined) return undefined;
     const animation = Animated.keyframes(opacity, {
-      keyframes: [1, 0.4, 1],
-      duration: PULSE_MS,
-      easing: "easeInOut",
+      keyframes: rule.keyframes,
+      duration: rule.ms,
+      easing: rule.easing,
       iterations: "infinite",
     });
     void animation.start();

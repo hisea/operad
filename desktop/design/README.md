@@ -264,7 +264,7 @@ cannot be pressed: for a task with a chain the toolbar keeps the id only, and
 the strip holds the pills and the state. A task without a chain keeps the
 bars and the word. A bot's and a project's own chat have no strip. The
 runs of a step have a count in the pill but no number; their accessible name
-is the step's name and the count ("review 4"), as there is no word for "runs"
+is the step's name and the count ("Review 4"), as there is no word for "runs"
 in the list of words.
 
 ## Scheduled tasks, second drawing, 2026-12-20

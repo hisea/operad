@@ -7,6 +7,7 @@
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
 import { computed, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
+import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Bot, Inbox, OperadClient, Owner, Project } from "../src/api/operad-api";
@@ -402,7 +403,7 @@ function Sidebar() {
             testID="sidebar-toggle"
             accessibilityLabel={sidebarToggleLabel(rail)}
             onPress={onToggleSidebar}
-            class="size-(--size-control) shrink-0 items-center justify-center rounded-full hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+            style={FILL} class="size-(--size-control) shrink-0 items-center justify-center rounded-full hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
           >
             <Icon name="side" color={token("weak")} />
           </BaseButton>

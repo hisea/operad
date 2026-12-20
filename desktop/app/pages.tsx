@@ -4,8 +4,9 @@
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
 import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
+import { FILL, openClose, popupMotion, revealed, slide } from "./motion";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
-import type { InputRef, JSX, ScrollRef } from "nsh/types";
+import type { InputRef, JSX, ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
@@ -257,7 +258,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
       testID="back"
       accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      class="ml-[calc(var(--u)*-13)] h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      style={FILL} class="ml-[calc(var(--u)*-13)] h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
     >
       <Icon name="left" color={token("mid")} />
       <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
@@ -453,12 +454,14 @@ export function MoreMenu(props: {
       align="end"
       offset={4}
       popupClass="w-[176px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-      popupStyle={{ boxShadow: shadow("pop") }}
+      popupStyle={popupMotion("bottom", "end").popupStyle}
+      popupStartingStyle={popupMotion("bottom", "end").popupStartingStyle}
+      popupEndingStyle={popupMotion("bottom", "end").popupEndingStyle}
       trigger={
         <BaseButton
           testID={`more:${props.taskId}`}
           accessibilityLabel="…"
-          class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+          style={FILL} class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="more" color={token("weak")} />
         </BaseButton>
@@ -468,7 +471,7 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill"
+          style={FILL} class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill"
         >
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
@@ -959,7 +962,7 @@ export function QuestionCard(props: {
                     props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: props.text() });
                 }}
-                class={`w-full flex-row items-center gap-[calc(var(--u)*14)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*9)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+                style={FILL} class={`w-full flex-row items-center gap-[calc(var(--u)*14)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*9)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
                 <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
@@ -1139,14 +1142,17 @@ function TableRow(props: {
   const selected = props.selected === true;
   const chained = task.progress !== undefined;
   const expanded = (): boolean => chainRowOpen(task);
+  let box: ViewRef | undefined;
   const fold = (): void => {
     const next = !expanded();
+    openClose(box, `chain:${task.id}`, next);
     openChains.update((now) => new Map(now).set(task.id, next));
   };
   return (
     <View
       testID={`task:${task.id}`}
-      style={selected ? { boxShadow: shadow("lift") } : undefined}
+      ref={(el: ViewRef) => (box = el)}
+      style={[FILL, selected ? { boxShadow: shadow("lift") } : undefined]}
       class={`rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] ${selected ? "bg-lift" : "hover:bg-ink/3"}`}
     >
       <View class="min-h-[58px] flex-row items-center gap-[calc(var(--u)*16)]">
@@ -1180,7 +1186,7 @@ function TableRow(props: {
                       accessibilityLabel={task.title ?? task.id}
                       expanded={expanded()}
                       onPress={fold}
-                      class="my-[calc(var(--u)*-4)] ml-[calc(var(--u)*-4)] size-[calc(var(--u)*20)] shrink-0 items-center justify-center rounded-(--radius-6) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                      style={FILL} class="my-[calc(var(--u)*-4)] ml-[calc(var(--u)*-4)] size-[calc(var(--u)*20)] shrink-0 items-center justify-center rounded-(--radius-6) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
                     >
                       {() => <Icon name={expanded() ? "down" : "right"} color={token("weak")} size={12} />}
                     </BaseButton>
@@ -1209,7 +1215,11 @@ function TableRow(props: {
         </BaseButton>
         {() => controls.tableActions()}
       </View>
-      {() => (expanded() ? <ChainRowLinks task={task} now={props.now} /> : null)}
+      {() => {
+        if (!expanded()) return null;
+        const fade = revealed(`chain:${task.id}`)?.style;
+        return <ChainRowLinks task={task} now={props.now} fade={fade} />;
+      }}
       <View class="pb-[calc(var(--u)*4)]">
         {controls.notice()}
         {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}

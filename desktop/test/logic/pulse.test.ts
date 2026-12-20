@@ -7,21 +7,25 @@ import { join } from "path";
 const DESKTOP = join(import.meta.dir, "..", "..");
 const text = (path: string): string => readFileSync(join(DESKTOP, path), "utf8");
 
-test("pulse.ts uses Animated.keyframes at 1.6 s ease-in-out forever and no timer", () => {
+test("pulse.ts uses Animated.keyframes forever, takes its numbers from the rules of motion, and no timer", () => {
   const source = text("app/pulse.ts");
   expect(source).toContain("Animated.keyframes(");
-  expect(source).toContain("keyframes: [1, 0.4, 1]");
-  expect(source).toContain("PULSE_MS = 1600");
-  expect(source).toContain("easing: \"easeInOut\"");
+  expect(source).toContain("keyframes: rule.keyframes");
+  expect(source).toContain("duration: rule.ms");
+  expect(source).toContain("easing: rule.easing");
   expect(source).toContain("iterations: \"infinite\"");
+  // The numbers are in ../src/logic/motion.ts: 1 -> 0.4 -> 1 over 1.6 s, ease in-out.
+  expect(source).not.toMatch(/\d{3,}/);
+  expect(source).not.toContain("0.4");
   expect(source).not.toContain("setInterval(");
   expect(source).not.toContain("setTimeout(");
   expect(source).not.toContain("requestAnimationFrame(");
   expect(source).not.toContain("signal(");
 });
 
-test("pulse.ts stops the pulse when the system asks for reduced motion", () => {
-  expect(text("app/pulse.ts")).toContain("if (!active() || reduceMotion()) return undefined;");
+test("pulse.ts stops the pulse when the rules of motion say still (the system asks for reduced motion)", () => {
+  expect(text("app/pulse.ts")).toContain("if (!active() || rule === undefined) return undefined;");
+  expect(text("app/pulse.ts")).toContain("const rule = rules().pulse;");
 });
 
 test("only the current bar and the working dot take the pulse; finished bars are past", () => {

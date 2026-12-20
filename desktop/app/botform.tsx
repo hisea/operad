@@ -4,6 +4,7 @@
 // ../src/logic/botform.ts; this draws it. Each row reads its own part of the form, so typing in a field or ticking a
 // skill makes no other row again, and the keyboard focus stays where it is.
 import { cleanup, computed, Image, Scroll, signal, Text, token, View } from "nsh";
+import { popupMotion } from "./motion";
 import { Button as BaseButton, Checkbox, Input, Radio, RadioGroup, Select } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import type { AgentOption, Bot, BotAccess, BotOptions, SkillOption } from "../src/api/operad-api";
@@ -156,7 +157,9 @@ function Choice(props: {
         if (value !== null) props.onChoose(value);
       }}
       popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
-      popupStyle={{ boxShadow: shadow("pop") }}
+      popupStyle={popupMotion().popupStyle}
+      popupStartingStyle={popupMotion().popupStartingStyle}
+      popupEndingStyle={popupMotion().popupEndingStyle}
       listClass={LIST_MAX}
       itemClass={CHOICE_ITEM_CLASS}
       trigger={<Pill testID={props.testID} value={shown()} />}

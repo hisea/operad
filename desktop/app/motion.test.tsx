@@ -1,0 +1,118 @@
+// `nsh test`: the rules of motion (../src/logic/motion.ts) on the Tasks page (motion-check.tsx), each row of the table with reduced
+// motion on and off. The movements run natively, so a headless run shows where things end up, not the way there; what the page
+// started is read from `started` (app/motion.ts) through `ctl:moves`, as `builds` counts what is drawn. The numbers and the curves
+// are the logic's own tests (test/logic/motion.test.ts). The app's clock is manual: no test waits in real time.
+import { expect, open, test } from "nsh/test";
+import { COPIED_MS } from "../src/logic/taskid";
+
+async function opened(reducedMotion: boolean) {
+  const app = await open("./motion-check.tsx", { platform: "macos", width: 1200, height: 800, clock: {}, reducedMotion });
+  await app.waitFor("id:task:t1");
+  const moves = async (): Promise<string[]> => {
+    await app.press("id:ctl:moves");
+    const line = app.texts().find((text) => text.startsWith("moves")) ?? "moves";
+    return line.split(" ").slice(1).filter((name) => name !== "");
+  };
+  const counts = async (): Promise<{ rows: number; list: number }> => {
+    await app.press("id:ctl:count");
+    const line = app.texts().find((text) => text.startsWith("rows ")) ?? "";
+    return { rows: Number(/rows (\d+)/.exec(line)?.[1] ?? -1), list: Number(/list (\d+)/.exec(line)?.[1] ?? -1) };
+  };
+  return { app, moves, counts };
+}
+
+for (const reducedMotion of [false, true]) {
+  const mode = `reduced motion ${reducedMotion ? "on" : "off"}`;
+
+  test(`the chosen pill (${mode}): a press on a filter is one movement to its place, a second press goes on from there, and the mark stands on the chosen pill at once`, async () => {
+    const { app, moves } = await opened(reducedMotion);
+    const mark = "id:tasks-filter >> id:pill-mark";
+    await app.waitUntil(() => app.layout(mark)?.x === app.layout("id:filter:active")?.x);
+    expect(await moves()).toEqual([]);
+    await app.press("id:filter:done");
+    // Nothing waits for the movement: the filter is chosen, its rows are shown, and the mark is on the pressed pill.
+    expect(app.accessibility("id:filter:done")?.selected).toBe(true);
+    expect(app.layout(mark)).toEqual(app.layout("id:filter:done"));
+    await app.press("id:filter:closed");
+    expect(app.accessibility("id:filter:closed")?.selected).toBe(true);
+    expect(app.layout(mark)).toEqual(app.layout("id:filter:closed"));
+    // One movement for each press (the second goes on from where the first is); with reduced motion the mark jumps.
+    expect(await moves()).toEqual(reducedMotion ? [] : ["pill", "pill"]);
+    // The chosen pill pressed again moves nothing.
+    await app.press("id:filter:closed");
+    expect(await moves()).toEqual(reducedMotion ? [] : ["pill", "pill"]);
+    // Idle: no timer and no frame runs of its own.
+    const idle = app.workCounts();
+    await app.clock?.runFor(5_000);
+    expect(app.workCounts().commits).toBe(idle.commits);
+  });
+
+  test(`open and close of a row among 200 (${mode}): a person's press is one movement, the rows above stay where they are, and the page makes no row or list again`, async () => {
+    const { app, moves, counts } = await opened(reducedMotion);
+    const row = app.layout("id:task:t1");
+    const above = app.layout("id:tasks-filter");
+    const made = await counts();
+    await app.press("id:fold:t1");
+    await app.waitFor("id:link-row:t1:1");
+    // At the start of the movement as at its end: the row stands where it stood, and so does what is above it.
+    expect(app.layout("id:task:t1")?.y).toBe(row?.y);
+    expect(app.layout("id:tasks-filter")).toEqual(above);
+    await app.clock?.runFor(300);
+    expect(app.layout("id:task:t1")?.y).toBe(row?.y);
+    expect(app.layout("id:tasks-filter")).toEqual(above);
+    expect(await moves()).toEqual(reducedMotion ? [] : ["open", "content"]);
+    expect(await counts()).toEqual(made);
+    await app.press("id:fold:t1");
+    await app.waitFor("id:link-row:t1:1", { state: "gone" });
+    expect(await moves()).toEqual(reducedMotion ? [] : ["open", "content", "close"]);
+    expect(app.layout("id:task:t1")).toEqual(row);
+    expect(await counts()).toEqual(made);
+    // Idle after the movement: nothing runs of its own.
+    const idle = app.workCounts();
+    await app.clock?.runFor(5_000);
+    expect(app.workCounts().commits).toBe(idle.commits);
+  });
+
+  test(`a change by an event starts no movement (${mode}): a task read again while its row is open, and the filter read in the background, draw the row and move nothing`, async () => {
+    const { app, moves } = await opened(reducedMotion);
+    await app.press("id:fold:t1");
+    await app.waitFor("id:link-row:t1:1");
+    const before = await moves();
+    await app.press("id:ctl:rename");
+    await app.waitFor("text:Four icons, renamed");
+    expect(await moves()).toEqual(before);
+    expect(app.shows("id:link-row:t1:1")).toBe(true);
+  });
+
+  test(`the check after a copy (${mode}): it fades in and stays a second, with reduced motion too`, async () => {
+    const { app, moves } = await opened(reducedMotion);
+    await app.press("id:col-id:t1");
+    await app.waitFor("id:copied:t1");
+    expect(await moves()).toEqual(["check"]);
+    await app.clock?.runFor(COPIED_MS - 300);
+    expect(app.shows("id:copied:t1")).toBe(true);
+    await app.clock?.runFor(300);
+    await app.waitFor("id:copied:t1", { state: "gone" });
+  });
+}
+
+test("a press draws the same with a movement as without one: the work of opening a row is the same with reduced motion on and off", async () => {
+  const drawn: { commits: number; ops: number; rows: number; list: number }[] = [];
+  for (const reducedMotion of [false, true]) {
+    const { app, counts } = await opened(reducedMotion);
+    const made = await counts();
+    const work = app.workCounts();
+    await app.press("id:fold:t1");
+    await app.waitFor("id:link-row:t1:1");
+    await app.clock?.runFor(300);
+    const after = app.workCounts();
+    const now = await counts();
+    drawn.push({ commits: after.commits - work.commits, ops: after.ops - work.ops, rows: now.rows - made.rows, list: now.list - made.list });
+  }
+  // The same commits and the same rows and lists made; the movement's own fade of the opened content costs a few operations of the one commit.
+  expect(drawn[0]?.commits).toBe(drawn[1]?.commits);
+  expect(drawn[0]?.rows).toBe(drawn[1]?.rows);
+  expect(drawn[0]?.list).toBe(drawn[1]?.list);
+  expect((drawn[0]?.ops ?? 0) - (drawn[1]?.ops ?? 0)).toBeLessThanOrEqual(8);
+  expect(drawn[0]?.list).toBe(0);
+});

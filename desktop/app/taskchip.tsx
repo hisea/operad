@@ -3,6 +3,7 @@
 // click there copies the id; the chip is one stop of the keyboard (Return and Space open the task) and its menu
 // (a secondary click or the menu key) has Copy. The pill outside chats (./taskid.tsx) is another thing.
 import { cleanup, Clipboard, computed, Image, signal, Text, token, untracked, View } from "nsh";
+import { FILL, fadeWhen, popupMotion, rules } from "./motion";
 import { Button as BaseButton, ContextMenu, MenuItem } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { TaskSummary } from "../src/api/operad-api";
@@ -54,6 +55,8 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
   const mark = copyMark(TIMERS, (shown) => copied.set(shown));
   cleanup(() => mark.hide());
   const face = computed(() => chipFace({ over: over(), copied: copied() }));
+  // The check after a copy fades in (the rules of motion: the same with reduced motion).
+  const checkFade = fadeWhen("check", rules().copy.inMs, () => face() === "check");
   const copy = (): void => void copyId(id, (text) => Clipboard.writeText(text), mark);
   const open = (): void => {
     const held = untracked(() => heldTask(id));
@@ -66,7 +69,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
   const chip = (
     <View
       testID={`chip:${id}`}
-      class="h-[calc(var(--u)*21)] flex-row items-center rounded-[calc(var(--u)*6)] bg-fill hover:bg-ink/11 focus-within:ring-2 focus-within:ring-now"
+      style={FILL} class="h-[calc(var(--u)*21)] flex-row items-center rounded-[calc(var(--u)*6)] bg-fill hover:bg-ink/11 focus-within:ring-2 focus-within:ring-now"
     >
       <BaseButton
         testID={`chip-steps:${id}`}
@@ -80,7 +83,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
           {() => {
             const now = face();
-            if (now === "check") return <Image testID={`chip-copied:${id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" />;
+            if (now === "check") return <Image testID={`chip-copied:${id}`} style={checkFade.style()} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" />;
             if (now === "copy") return <Image testID={`chip-copy-mark:${id}`} src={copyMarkSource(token("ink"))} class="size-[calc(var(--u)*12)]" />;
             return <ChipSteps id={id} env={props.env} />;
           }}
@@ -99,10 +102,12 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
       <ContextMenu
         presentation="popover"
         popupClass="w-[calc(var(--u)*176)] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-        popupStyle={{ boxShadow: shadow("pop") }}
+        popupStyle={popupMotion().popupStyle}
+        popupStartingStyle={popupMotion().popupStartingStyle}
+        popupEndingStyle={popupMotion().popupEndingStyle}
         trigger={chip}
       >
-        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill">
+        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} style={FILL} class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill">
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{WORDS.copy}</Text>
         </MenuItem>
       </ContextMenu>
