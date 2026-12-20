@@ -103,7 +103,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | 5h 60% left · resets in 2h 5m (5h 60% with a reset) | 5h 剩余 60% · 2 小时 5 分钟后重置 |
 | 7d 20% left (7d 20% without one) | 7d 剩余 20% |
 | resets in | 重置时间 |
-| read 5m ago (5 minutes) | 5 分钟前读取 |
+| Not current, read 5m ago (5 minutes) | 数据不是最新，5 分钟前读取 |
 | 5m ago (5 minutes) | 5 分钟前 |
 | 45m (45 minutes) | 45 分钟 |
 | 2h 5m (2 hours 5 minutes) | 2 小时 5 分钟 |
