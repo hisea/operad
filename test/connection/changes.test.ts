@@ -110,6 +110,9 @@ describe("the change stream", () => {
     expect(stored).toBeDefined();
     f.store.put(BOT_OBJECT_TYPE, bot.id, { ...stored?.data, name: "first, renamed" }, "test");
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
+    // The rename was one event: the next one is the task's.
+    const renamedTask = await openTask(f, "after the rename");
+    expect((await stream.next()).data).toMatchObject({ type: "task", task: renamedTask });
     const second = f.bots.create({ name: "second", agent: "fake", model: "small" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
     f.bots.remove(second.id);
