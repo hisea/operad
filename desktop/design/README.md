@@ -96,6 +96,8 @@ again, and `Composer` and `ComposerDark` are new. What changed:
 - Every task row starts with a 16px state icon (line 1.5 on a 20 grid);
   in a chain the head row has one and each link's icon sits under the
   title. The dots on chain links are gone.
+- The merging icon comes from the old operad's integrating one (owner,
+  2026-12-19); no board draws it. The phone uses the same icons.
 - The line icons are thinner: 1.9 on a 24 grid, was 2.5.
 
 ## Later on 2026-12-19
@@ -139,7 +141,10 @@ The owner's decisions after the raised look, each on the boards named.
   before it for a second. In a chat the id chip keeps its steps
   (`ChipCopy`): a click on the id opens the task; under the pointer the
   steps turn into a copy mark, and a click there copies the id. The chip
-  does not change its width.
+  does not change its width. A row of the menu bar panel is one target that
+  opens its chat and closes the panel, and the board draws no pill in it, so an
+  id in its line stays plain text: a second target there would copy when the
+  person means to open.
 - The settings page has a fourth section, Tailnet (`SettingsTailnet*`):
   a switch for the Tailnet node of the computer the app is paired with,
   and under it the node's state: needs login with a Log in button,

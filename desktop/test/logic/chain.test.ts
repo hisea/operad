@@ -131,6 +131,13 @@ describe("the bar and the opened row of a chain", () => {
     expect(chainRowLinks(task({}), 0)).toEqual([]);
   });
 
+  test("a link that merges and a running link while the task merges show the merging icon", () => {
+    const merge = working([exec("merge", "running", { startedAt: 0 })], { step: "work" });
+    expect(chainRowLinks(merge, 0)[0]).toMatchObject({ icon: { name: "state-merging" } });
+    const merging = working([step("code", "running", { startedAt: 0 })], { step: "merge" });
+    expect(chainRowLinks(merging, 0)[0]).toMatchObject({ icon: { name: "state-merging" } });
+  });
+
   test("a chain the person ended keeps how its links ended, and stands at none of them", () => {
     const progress = [step("code", "passed"), exec("test", "failed", { failures: 1 }), exec("build", "stopped"), step("review", "later")];
     const done = task({ state: "done", reason: undefined, progress });
@@ -336,6 +343,14 @@ describe("the record of a link with nothing else to show", () => {
     expect(record(at(2, "test", "returned", { returnedBy: "failure" })).state).toBe("failed");
     expect(record(at(3, "look", "stoppedByPerson")).state).toBe("ended");
     expect(record(at(2, "test", "stoppedByRestart")).state).toBe("ended");
+  });
+
+  test("a merge link and an open link while the task merges show the merging icon", () => {
+    const merge = at(2, "merge", "open");
+    const withMerge = { chain: [...chain, { kind: "merge", doer: "agent", changes: true, reviews: false }], links: [merge] };
+    expect(linkRecord(withMerge, merge, 10 * MINUTE)).toMatchObject({ state: "Working", icon: { name: "state-merging" } });
+    const open = at(2, "test", "open");
+    expect(linkRecord({ chain, links: [open], step: "merge" }, open, 10 * MINUTE)).toMatchObject({ state: "Working", icon: { name: "state-merging" } });
   });
 
   test("counts how many times the person sent the work back up to it", () => {

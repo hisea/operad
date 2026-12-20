@@ -13,6 +13,7 @@ import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { IdLine } from "./taskid";
 import { codeStyle, readStyle } from "./typeface";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
@@ -181,7 +182,7 @@ export function Row(props: {
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
       <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[calc(var(--u)*18)] w-full">
-        {props.line === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
+        {props.line === undefined ? null : <IdLine line={props.line} class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1" inRow slot={`row:${props.testID ?? props.title}`} />}
       </View>
       <View testID="row-foot" class="mt-[calc(var(--u)*9)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>
@@ -423,7 +424,7 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
       class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)] ${props.line === true ? "border-b border-edge" : ""}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
-      {props.actions}
+      {props.actions === undefined ? null : <View class="shrink-0">{props.actions}</View>}
     </View>
   );
 }

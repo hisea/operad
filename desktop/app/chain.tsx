@@ -3,7 +3,7 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, Clipboard, effect, Image, type JSX, signal, Text, token, View } from "nsh";
+import { cleanup, effect, Image, type JSX, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill } from "../src/logic/chain";
@@ -13,7 +13,8 @@ import { Markdown } from "./chat";
 import { LogTail } from "./pages";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
-import { Icon, IconButton, LoadFailed, StateMark } from "./ui";
+import { TaskId } from "./taskid";
+import { Icon, LoadFailed, StateMark } from "./ui";
 
 /** How often the output of running commands is read again. */
 const OUTPUT_READ_MS = 1_000;
@@ -97,10 +98,7 @@ export function LinkPills(props: {
 export function LinkLine(props: { readonly id: string; readonly command?: string | undefined; readonly note?: string | undefined }) {
   return (
     <View testID="link-line" class="min-h-(--size-control-sm) flex-row items-center gap-[calc(var(--u)*8)]">
-      <View class="h-[calc(var(--u)*20)] shrink-0 justify-center rounded-[calc(var(--u)*5)] bg-ink/6 px-[calc(var(--u)*6)]">
-        <Text style={codeStyle()} testID="link-id" class="font-mono text-(length:--fs-code-12) text-mid">{props.id}</Text>
-      </View>
-      <IconButton icon="copy" label={WORDS.copy} testID="copy-link-id" sm onPress={() => void Clipboard.writeText(props.id)} />
+      <TaskId id={props.id} testID="link-id" slot={`link:${props.id}`} />
       <Text style={codeStyle()} testID="link-command" class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
         {props.command ?? ""}
       </Text>

@@ -1,7 +1,8 @@
 # nsh-keychain
 
 A Native Shell module (nshm) that keeps secrets in the system keychain: the
-macOS Keychain or the Windows Credential Manager, through the `keyring` crate.
+macOS Keychain or the Windows Credential Manager, through the `keyring` crate,
+and on iOS the app's own keychain, through the Security framework.
 It exports `Keychain.get(service, account)`, `Keychain.set(service, account,
 secret)` and `Keychain.delete(service, account)`; TSX imports it from
 `nsh-keychain`. The service and account belong to the caller.
@@ -33,6 +34,13 @@ secret or the platform's own message:
 - `the keychain could not be written`
 - `the keychain item could not be removed`
 
+## Platforms
+
+- macOS, and iOS (device and arm64 simulator).
+- Windows through `keyring`; not tried there by this package's checks.
+- On iOS the items are generic passwords in the app's own keychain access
+  group. iOS keeps them when the app is deleted.
+
 ## Checks
 
 ```sh
@@ -49,7 +57,8 @@ cd check && nsh test       # a small TSX use of the module with a faked keychain
 | Crate | Licence |
 |---|---|
 | `nsh-core` 0.10 | Apache-2.0 |
-| `keyring` 4.2.0 | MIT OR Apache-2.0 |
+| `keyring` 4.2.0 (not on iOS) | MIT OR Apache-2.0 |
+| `security-framework` 3 (iOS) | MIT OR Apache-2.0 |
 
 ## Licence
 
