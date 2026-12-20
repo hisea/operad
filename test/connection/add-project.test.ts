@@ -767,7 +767,7 @@ describe("taking a project out of the list", () => {
       await ok(f, "remove_project", { project: name }, f.token);
       const question = await asked(f);
       const rows = question.details?.filter((detail) => detail.label === ".operad/project.json") ?? [];
-      expect(rows).toEqual(text.length === 0 ? [] : [{ label: ".operad/project.json", value: text }]);
+      expect(rows).toEqual([{ label: ".operad/project.json", value: text }]);
       await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
       expect((await sent(f, "bot-ada", 1))[0]).toContain(`Removed: project ${name}.`);
       expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(text);
