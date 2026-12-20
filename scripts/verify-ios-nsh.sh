@@ -7,7 +7,7 @@
 # Runs:
 #   1. Rust unit tests for ios/native/nsh-tailnet (`cargo test --locked`).
 #   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`)
-#      and for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`).
+#      and for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`).
 #   3. Simulator tests, one at a time under the simulator lock: ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
 #      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when
@@ -43,7 +43,7 @@ echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 (cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/app"
-(cd ios/app && nsh check && nsh test headless.test.tsx)
+(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx)
 
 if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped simulator test: Xcode iOS Simulator SDK is not installed"
