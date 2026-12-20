@@ -5203,9 +5203,10 @@ test("an opened chain lists its links and shows the output of the commands that 
   await app.press("id:open:t1");
   await app.waitFor("id:link-log");
   expect(says(app, "state-text:t1", "Working, Test")).toBe(true);
-  // Each run of a link has its number, the kind to come none.
-  expect(app.count("id:link-dot:2:failed")).toBe(1);
+  // A step that ran twice is one pill with its count and the mark of its latest run; the kind to come has none.
+  expect(app.count("id:link-dot:2:failed")).toBe(0);
   expect(app.count("id:link-dot:3:now")).toBe(1);
+  expect(says(app, "link-count:3", "2")).toBe(true);
   expect(app.count("id:link-later:Review")).toBe(1);
   expect(says(app, "link-id", "t1-3")).toBe(true);
   expect(says(app, "link-command", "bun test")).toBe(true);
@@ -5217,7 +5218,8 @@ test("an opened chain lists its links and shows the output of the commands that 
   // While commands run the person may end the chain: Done, not as the main button.
   expect(app.count("id:done:t1")).toBe(1);
   // An earlier run, chosen: its own output, no working line, and it stays when the chain goes on.
-  await app.press("id:link:2");
+  await app.press("id:run:3");
+  await app.press("id:run:2");
   await app.waitUntil(() => says(app, "link-log", "1 test failed"));
   expect(app.count("id:working-line")).toBe(0);
   await app.press("id:link:3");
@@ -5262,12 +5264,12 @@ test("an agent's link shows its chat: the task's own, and for another link the o
   await app.waitFor("id:message-field");
   expect(app.count("id:message-field")).toBe(1);
   // The first link's chat is the task's own, with the image it made.
-  await app.press("id:link:1");
+  await app.press("id:chat-header >> id:link:1");
   await app.waitFor("text:Draw four icons");
   expect(app.count("text:Write the page")).toBe(0);
   await app.waitFor("id:picture:art/icon.png");
   expect(app.count("id:file:notes.txt")).toBe(0);
-  await app.press("id:link:2");
+  await app.press("id:chat-header >> id:link:2");
   await app.waitUntil(() => says(app, "link-note", "approved by you"));
 });
 
@@ -5471,10 +5473,11 @@ test("an opened link is never an empty panel: an approval, a return, a stopped r
     if (commit !== undefined) expect(says(app, "record-commit", commit)).toBe(true);
   };
   await record("failed");
-  await app.press("id:link:2");
-  await record("sent back 1 time");
   await app.press("id:link:3");
   await record("approved by you", "01234567");
+  await app.press("id:run:3");
+  await app.press("id:run:2");
+  await record("sent back 1 time");
   await app.press("id:link:4");
   await record("passed");
   expect(app.count("id:link-output")).toBe(0);
@@ -7670,11 +7673,13 @@ function oneLine(app: Awaited<ReturnType<typeof openApp>>, scale: number, ids: r
     expect([at, Math.round(box.y * 2) / 2]).toEqual([at, Math.round((boxes[0]?.box?.y ?? 0) * 2) / 2]);
   }
   expect(near(well.height, (34 * scale) / 100)).toBe(true);
+  // The line of the run stands 12 under the pills, and the line of the link 12 under it.
+  const run = app.layout("id:runs");
   const line = app.layout("id:link-line");
-  expect(line === null).toBe(false);
-  if (line === null) return;
-  expect(line.y).toBeGreaterThanOrEqual(well.y + well.height - 0.5);
-  expect(near(line.y - (well.y + well.height), (12 * scale) / 100)).toBe(true);
+  expect(run === null || line === null).toBe(false);
+  if (run === null || line === null) return;
+  expect(near(run.y - (well.y + well.height), (12 * scale) / 100)).toBe(true);
+  expect(near(line.y - (run.y + run.height), (12 * scale) / 100)).toBe(true);
 }
 
 test("a chain's link pills stay on one line inside the well with room, at 90, 100, 110 and 125 percent, and when a link starts", async () => {
@@ -7725,8 +7730,8 @@ test("a chain's link pills stay on one line inside the well with room, at 90, 10
   }
 });
 
-test("a chain's eight link pills wrap inside the well in the narrowest sheet, the well grows and what follows moves down", async () => {
-  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+test("a chain's twelve steps stay in one line in the narrowest sheet: the pills scroll sideways under a fade, the well does not grow and what follows stays", async () => {
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship", "package", "deploy", "verify", "merge"];
   const chain = chainOf(kinds);
   const progress = kinds.map((kind) => link(kind, "agent", "passed", { startedAt: 0, endedAt: 1_000 }));
   const links = kinds.map((kind, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000 }));
@@ -7747,11 +7752,12 @@ test("a chain's eight link pills wrap inside the well in the narrowest sheet, th
     if (box !== null) expect(inside(box, well)).toBe(true);
   }
   const rows = new Set(boxes.map((box) => Math.round(box?.y ?? -1)));
-  expect(rows.size).toBeGreaterThan(1);
-  expect(well.height).toBeGreaterThan(44);
-  expect(line.y).toBeGreaterThanOrEqual(well.y + well.height - 0.5);
-  expect(near(line.y - (well.y + well.height), 12)).toBe(true);
-  expect(well.width).toBeLessThanOrEqual(line.width + 0.5);
+  expect(rows.size).toBe(1);
+  expect(near(well.height, 34)).toBe(true);
+  // The well is wider than the column, which holds it in one scrolling line.
+  expect(well.width).toBeGreaterThan(app.layout("id:link-line")?.width ?? 0);
+  const run = app.layout("id:runs");
+  expect(run !== null && near(run.y - (well.y + well.height), 12) && near(line.y - (run.y + run.height), 12)).toBe(true);
 });
 
 test("the terminal's tabs and the fonts page's controls and scale choices stay on one line with room at 90, 100, 110 and 125 percent", async () => {
@@ -8051,4 +8057,662 @@ test("a long list and a changing list keep a line piece beside each item, and Se
   await app.waitUntil(() => !app.shows("id:nav:bot:b3"));
   expect(app.shows("id:branch:nav:bot:b3")).toBe(false);
   expect(frame(app, "id:branch:nav:bot:b2").height).toBe(30);
+});
+
+/** A chain of a code link, a check and a review, and a long chat for its code link: the page opens at the chat's end. */
+function stripWorld(kinds: readonly string[] = ["code", "check", "review"], messageCount = 40, ran = kinds.length, runsSaid: Readonly<Record<string, number>> = {}) {
+  const chain = kinds.map((kind, index) => ({ kind, doer: index === 0 || index === 2 ? "agent" : "exec", changes: index === 0, reviews: index === 2, ...(index === 0 || index === 2 ? {} : { commands: ["bun test"] }) }));
+  const progress = kinds.map((kind, index) => link(kind, index === 0 || index === 2 ? "agent" : "exec", index < ran ? "passed" : "later", { startedAt: 0, endedAt: 1_000, ...(runsSaid[kind] === undefined ? {} : { runs: runsSaid[kind] }) }));
+  const links = kinds.slice(0, ran).map((kind, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" }));
+  const made = chainWorld("pending", progress, links, { reason: "waiting for acceptance" }, { chain });
+  const t1 = made.t1;
+  made.w.chats.set("chat-t1", {
+    id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: t1, questions: [], answered: [], lastEventId: "1",
+    messages: Array.from({ length: messageCount }, (_, index) => ({ id: `m${index + 1}`, from: index % 2 === 0 ? "person" : "agent", text: `Message ${index + 1}: a long chat page.`, attachments: [], time: 1_000_000 + index * 60_000 })),
+  });
+  made.w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
+  for (let number = 2; number <= kinds.length; number += 1) made.w.chainReads.set(`t1/links/${number}/output`, () => ({ body: { number, kind: "check", state: "passed", output: "all passed" } }));
+  return { ...made, kinds };
+}
+
+
+
+/** Whether the header's pills show in the list's view, and whether the strip stands under the toolbar. */
+function stripState(app: Awaited<ReturnType<typeof openApp>>): { readonly strip: boolean; readonly pills: boolean } {
+  const list = app.layout("id:messages") ?? app.layout("id:link-scroll");
+  const pills = app.layout("id:links");
+  return { strip: app.shows("id:link-strip"), pills: list !== null && pills !== null && pills.y + pills.height > list.y + 0.5 };
+}
+
+async function openStripWorld(
+  made: ReturnType<typeof stripWorld>,
+  options: Parameters<typeof openApp>[1] = { time: 100_000 },
+) {
+  const app = await openApp(made.w, options);
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:message:m40");
+  await app.waitFor("id:link-strip");
+  return app;
+}
+
+test("the strip of the steps: absent at the top, present at the end of a long chat, never both, and it comes when the pills leave, not the title", async () => {
+  const app = await openStripWorld(stripWorld());
+  expect(stripState(app)).toEqual({ strip: true, pills: false });
+  // The strip stands under the toolbar, over the list, on the text column's left edge, with the hairline below it.
+  const bar = app.layout("id:toolbar");
+  const strip = app.layout("id:link-strip");
+  const list = app.layout("id:messages");
+  const column = app.layout("id:link-strip >> id:links:strip");
+  expect(bar !== null && strip !== null && list !== null && column !== null).toBe(true);
+  if (bar === null || strip === null || list === null || column === null) return;
+  expect(near(strip.y, bar.y + bar.height)).toBe(true);
+  expect(near(list.y, strip.y)).toBe(true);
+  expect(near(strip.height, 6 + 34 + 6 + 1)).toBe(true);
+  expect(near(column.x, app.layout("id:message:m40")?.x ?? -1)).toBe(true);
+  expect(app.viewStyle("id:link-strip")?.borderWidths).toEqual([0, 0, 1, 0]);
+  expect(app.viewStyle("id:toolbar")?.borderWidths).toBeUndefined();
+  // No four bars and no state word in the toolbar of a chain.
+  expect(app.shows("id:toolbar-task")).toBe(true);
+  expect(app.shows("id:toolbar-state")).toBe(false);
+  expect(app.shows("id:toolbar >> id:steps:t1")).toBe(false);
+  // Going up, by steps: the strip goes as the pills come in view, and never both are in view.
+  let titleGoneWithPills = false;
+  let seen = stripState(app);
+  for (let step = 0; step < 400 && (seen.strip || !seen.pills); step += 1) {
+    await app.scroll("id:messages", -60);
+    seen = stripState(app);
+    expect(seen.strip && seen.pills).toBe(false);
+    if (app.shows("id:toolbar-title") && seen.pills && !seen.strip) titleGoneWithPills = true;
+  }
+  expect(seen).toEqual({ strip: false, pills: true });
+  expect(titleGoneWithPills).toBe(true);
+  await app.scroll("id:messages", -100_000);
+  expect(stripState(app)).toEqual({ strip: false, pills: true });
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:link-strip");
+  expect(stripState(app)).toEqual({ strip: true, pills: false });
+});
+
+test("the strip does not move the text: the list's offset is the same when it comes and when it goes, and the strip is the same one after it", async () => {
+  const made = stripWorld();
+  const app = await openStripWorld(made);
+  const seen = (): Map<string, number> => {
+    const found = new Map<string, number>();
+    for (let index = 1; index <= 40; index += 1) {
+      const box = app.layout(`id:message:m${index}`);
+      if (box !== null && !box.clipped) found.set(`m${index}`, box.y);
+    }
+    return found;
+  };
+  const list = app.layout("id:messages");
+  const sizeBefore = list === null ? "" : `${list.y}:${list.height}`;
+  // Scrolling by equal steps moves every message by the same step whether or not the strip stands.
+  const places = [seen()];
+  const strips = [app.shows("id:link-strip")];
+  for (let step = 0; step < 60 && strips.at(-1) === true; step += 1) {
+    await app.scroll("id:messages", -150);
+    places.push(seen());
+    strips.push(app.shows("id:link-strip"));
+  }
+  expect(strips.includes(true) && strips.includes(false)).toBe(true);
+  // The two steps over the strip's going (it stands before the first, not after the second): each message moves by the whole step.
+  const crossing = places.slice(-3);
+  const moved: number[] = [];
+  crossing.slice(1).forEach((now, index) => {
+    const before = crossing[index] ?? new Map<string, number>();
+    for (const [id, y] of now) {
+      const earlier = before.get(id);
+      if (earlier !== undefined) moved.push(Math.round(y - earlier));
+    }
+  });
+  expect(moved.length).toBeGreaterThan(5);
+  expect(moved.every((step) => step === 150)).toBe(true);
+  expect(strips.slice(-3)).toEqual([true, true, false]);
+  const nowList = app.layout("id:messages");
+  expect(nowList === null ? "" : `${nowList.y}:${nowList.height}`).toBe(sizeBefore);
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:link-strip");
+});
+
+test("a press on Review in the strip shows the review at its top, and Code returns to the place in the chat where the person was, from the header's pills too", async () => {
+  const app = await openStripWorld(stripWorld());
+  await app.scroll("id:messages", -700);
+  await app.waitFor("id:link-strip");
+  const place = app.layout("id:message:m30")?.y ?? Number.NaN;
+  expect(Number.isNaN(place)).toBe(false);
+  await app.press("id:link-strip >> id:link:3");
+  await app.waitFor("id:link-panel:review");
+  // The page of the link starts at its top: the header's pills are in view and the strip is gone.
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  expect(stripState(app)).toEqual({ strip: false, pills: true });
+  expect(app.layout("id:chat-header")?.y).toBeLessThan(120);
+  expect(app.shows("id:message:m30")).toBe(false);
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitFor("id:message:m30");
+  await app.waitFor("id:link-strip");
+  await app.waitUntil(() => near(app.layout("id:message:m30")?.y ?? -1000, place));
+  // Again, from the strip over the review's own page: a second place.
+  await app.scroll("id:messages", -300);
+  const second = app.layout("id:message:m30")?.y ?? Number.NaN;
+  await app.press("id:link-strip >> id:link:2");
+  await app.waitUntil(() => !app.shows("id:message:m30"));
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitUntil(() => near(app.layout("id:message:m30")?.y ?? -1000, second));
+});
+
+test("a chain of eight links in a narrow window and at the largest scale: the strip is one line that scrolls sideways, with the shown link in view", async () => {
+  for (const scale of [100, 125]) {
+    const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+    const made = stripWorld(kinds);
+    // The last link is an agent's, with a chat of its own: it is the one shown, in the strip's far end.
+    const detail = made.w.taskDetails.get("t1") as { chain: Record<string, unknown>[]; links: Record<string, unknown>[] };
+    detail.chain[7] = { kind: "ship", doer: "agent", changes: true, reviews: false };
+    detail.links[7] = { ...detail.links[7], taskId: "t1-8" };
+    made.w.chats.set("t1-8", {
+      id: "t1-8", kind: "task", owner: "t1-8", agent: "claude", task: task("t1-8", "working", { title: "Ship", step: "work", chat: "t1-8" }), questions: [], answered: [], lastEventId: "1",
+      messages: Array.from({ length: 40 }, (_, index) => ({ id: `m${index + 1}`, from: "agent", text: `Message ${index + 1}: a long chat page.`, attachments: [], time: 1_000_000 + index * 60_000 })),
+    });
+    made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    const app = await openStripWorld(made, { time: 100_000, width: 640 });
+    const strip = app.layout("id:link-strip");
+    expect(strip === null).toBe(false);
+    if (strip === null) return;
+    // One line: every pill on the same row, the strip as high as with one pill.
+    const rows = new Set(kinds.map((_, index) => Math.round(app.layout(`id:link-strip >> id:link:${index + 1}`)?.y ?? -1)));
+    expect([scale, rows.size]).toEqual([scale, 1]);
+    expect(near(strip.height, (6 + 34 + 6) * (scale / 100) + 1)).toBe(true);
+    // The shown link (the last one, the chain being done) is in view in the strip, and the first is beyond its left edge or in view.
+    expect((app.viewStyle("id:link-strip >> id:link:8")?.boxShadow?.length ?? 0) > 0).toBe(true);
+    const shown = app.layout("id:link-strip >> id:link:8");
+    expect(shown !== null && !shown.clipped && shown.x + shown.width <= strip.x + strip.width + 0.5).toBe(true);
+    expect(near(strip.y, (app.layout("id:toolbar")?.y ?? -1) + (app.layout("id:toolbar")?.height ?? 0))).toBe(true);
+    // The chat is the link's own, under the chain's header: its scrolling brings the strip and takes it away.
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => !app.shows("id:link-strip"));
+    await app.scroll("id:messages", 100_000);
+    await app.waitFor("id:link-strip");
+  }
+});
+
+test("a change of the chain by an event while the strip stands: the new link is in it, the strip stays and is not made again", async () => {
+  const made = stripWorld(["code", "check", "review"], 40, 2);
+  const { w, t1 } = made;
+  const after = {
+    ...t1,
+    progress: [
+      link("code", "agent", "passed", { startedAt: 0, endedAt: 1_000 }),
+      link("check", "exec", "passed", { startedAt: 0, endedAt: 1_000 }),
+      link("review", "agent", "passed", { startedAt: 1_000, endedAt: 2_000 }),
+    ],
+  };
+  w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 2_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
+  const app = await openStripWorld(made);
+  expect(app.count("id:link-strip >> id:link:3")).toBe(0);
+  expect(app.count("id:link-strip >> id:link-later:review")).toBe(1);
+  const detail = w.taskDetails.get("t1");
+  w.taskDetails.set("t1", {
+    ...detailOf(after, { check: undefined }),
+    chain: (detail as { chain: unknown }).chain,
+    links: [
+      { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
+      { number: 2, kind: "check", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
+      { number: 3, kind: "review", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c" },
+    ],
+  });
+  await app.clock?.runFor(2_000);
+  await app.waitFor("id:link-strip >> id:link:3");
+  expect(app.count("id:link-strip >> id:link-later:review")).toBe(0);
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(stripState(app).pills).toBe(false);
+});
+
+test("the strip is reached by Tab right after the toolbar's own stops, before the list, and its pills take the keys as the header's do", async () => {
+  const app = await openStripWorld(stripWorld());
+  // The toolbar's stops (back, the id, the actions) come first: Enter on any of them acts. The fifth stop is the strip's tab list; the sixth is past it.
+  for (let step = 0; step < 5; step += 1) await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(app.shows("id:message:m40")).toBe(true);
+  // The arrows go to the pills as they go to the header's, which are the same component: the shown link stays when nothing is pressed.
+  await app.keyboard.press("right");
+  expect(app.count("id:link-strip >> id:link:1")).toBe(1);
+  expect((app.viewStyle("id:link-strip >> id:link:1")?.boxShadow?.length ?? 0) > 0).toBe(true);
+  expect((app.viewStyle("id:link-strip >> id:link:2")?.boxShadow?.length ?? 0) > 0).toBe(false);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  // The next stop is not in the strip: the page of the task went on.
+  expect(app.shows("id:link-strip")).toBe(false);
+});
+
+/** The steps of a chain that ran again: code in two rounds, a check that failed, passed and failed again, a review of four runs. */
+function runsWorld(reviewRuns = 4) {
+  const links: Record<string, unknown>[] = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 5_000_000, reenteredAt: [1_000_000 + 20 * 60_000], commit: "c" },
+    { number: 2, kind: "check", state: "returned", returnedBy: "failure", startedAt: 5_000_000, endedAt: 5_010_000 },
+    { number: 3, kind: "check", state: "passed", startedAt: 5_010_000, endedAt: 5_020_000 },
+    { number: 4, kind: "check", state: "failed", startedAt: 5_020_000, endedAt: 5_030_000 },
+  ];
+  const counts = [2, 3, 5, 0, 1, 4, 6, 2];
+  for (let run = 0; run < reviewRuns; run += 1) {
+    const last = run === reviewRuns - 1;
+    links.push({
+      number: 5 + run,
+      kind: "review",
+      state: last ? "passed" : "returned",
+      ...(last ? {} : { returnedBy: "failure" }),
+      startedAt: 6_000_000 + run * 100_000,
+      endedAt: 6_000_000 + run * 100_000 + 80_000,
+      reviewTaskId: `t1-${5 + run}`,
+      commit: "c",
+      findings: Array.from({ length: last ? 0 : (counts[run] ?? 1) }, () => ({ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" })),
+    });
+  }
+  const made = stripWorld(["code", "check", "review"], 40, 3, { code: 2, check: 3, review: reviewRuns });
+  const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
+  detail.links = links;
+  made.w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
+  for (let number = 2; number <= 4; number += 1) made.w.chainReads.set(`t1/links/${number}/output`, () => ({ body: { number, kind: "check", state: "passed", output: `output ${number}` } }));
+  return { ...made, links };
+}
+
+test("one pill for each step: a step that failed, passed and failed again is one pill with its count in weak and the cross of its latest run, in the header and in the strip", async () => {
+  const made = runsWorld();
+  const app = await openStripWorld(made);
+  // Three pills for twelve runs' worth of links: code, the check (3), the review (4); no number before a name.
+  for (const where of ["id:link-strip", "id:chat-header"]) {
+    expect(app.count(`${where} >> id:link:1`)).toBe(1);
+    expect(app.count(`${where} >> id:link:4`)).toBe(1);
+    expect(app.count(`${where} >> id:link:8`)).toBe(1);
+    expect(app.count(`${where} >> id:link:2`)).toBe(0);
+    expect(app.spanStyle(`${where} >> id:link-count:4 >> text:3`).color).toBe("#5b5b65ff");
+    expect(app.spanStyle(`${where} >> id:link-count:8 >> text:4`).color).toBe("#5b5b65ff");
+    // Code ran in two rounds, as the server says with a time it was gone back into: it has a count too.
+    expect(app.spanStyle(`${where} >> id:link-count:1 >> text:2`).color).toBe("#5b5b65ff");
+    // A failed step has a cross of 10 in err, not a dot; the review's latest run passed, so it has none.
+    const cross = app.layout(`${where} >> id:link-dot:4:failed`);
+    expect(cross?.width).toBe(10);
+    expect(cross?.height).toBe(10);
+    expect(app.count(`${where} >> id:link-dot:8:failed`)).toBe(0);
+  }
+  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("review 4");
+});
+
+test("the runs of the shown step stand under the pills, closed at first with one line and a chevron of 14, open as all of them newest first, each 30 high; a press on a row shows that run", async () => {
+  const app = await openStripWorld(runsWorld());
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:8");
+  await app.waitFor("id:link-panel:review");
+  // Closed: the shown run alone, with the chevron; the strip does not carry rows.
+  expect(app.count("id:run:8")).toBe(1);
+  expect(app.count("id:run:7")).toBe(0);
+  expect(app.layout("id:run:8")?.height).toBe(30);
+  expect(app.layout("id:runs-chevron")?.width).toBe(14);
+  const pills = app.layout("id:chat-header >> id:links");
+  const row = app.layout("id:run:8");
+  expect(pills !== null && row !== null && near(row.y - (pills.y + pills.height), 12)).toBe(true);
+  await app.press("id:run:8");
+  expect(app.count("id:run:5")).toBe(1);
+  const ys = [8, 7, 6, 5].map((number) => app.layout(`id:run:${number}`)?.y ?? Number.NaN);
+  expect(ys[1] ?? 0).toBeGreaterThan(ys[0] ?? 0);
+  expect(ys.every((y, index) => index === 0 || near(y - (ys[index - 1] ?? 0), 30))).toBe(true);
+  expect([8, 7, 6, 5].every((number) => app.layout(`id:run:${number}`)?.height === 30)).toBe(true);
+  // The shown run is ink at 500, the others mid; the findings of the others are counted, the latest says none.
+  expect(app.spanStyle("id:run-result:8 >> text:no findings").color).toBe("#1a1a1eff");
+  expect(app.spanStyle("id:run-result:7 >> text:5").color).toBe("#c3242cff");
+    // A press on a row shows that run on the same page.
+  await app.press("id:run:6");
+  await app.waitUntil(() => says(app, "link-id", "t1-6"));
+  expect(app.spanStyle("id:run-result:6 >> text:3").color).toBe("#c3242cff");
+  // Open stays open for the step while the task is open: another step and back.
+  await app.press("id:chat-header >> id:link:4");
+  await app.waitUntil(() => says(app, "link-id", "t1-4"));
+  expect(app.count("id:run:4")).toBe(1);
+  expect(app.count("id:run:3")).toBe(0);
+  await app.press("id:chat-header >> id:link:8");
+  await app.waitFor("id:run:5");
+  expect(app.count("id:run:7")).toBe(1);
+});
+
+test("more than five runs: the latest five and a line that says how many there are in all", async () => {
+  const app = await openStripWorld(runsWorld(8));
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:12");
+  await app.waitFor("id:run:12");
+  await app.press("id:run:12");
+  expect([12, 11, 10, 9, 8].every((number) => app.count(`id:run:${number}`) === 1)).toBe(true);
+  expect(app.count("id:run:7")).toBe(0);
+  expect(says(app, "runs-all", "All 8 runs")).toBe(true);
+});
+
+test("a run that begins while the runs are open leaves them open and the shown run where it is", async () => {
+  const made = runsWorld();
+  const after = { ...made.t1, progress: [link("code", "agent", "passed"), link("check", "exec", "passed"), link("review", "agent", "running", { runs: 5 })] };
+  made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
+  const app = await openStripWorld(made);
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:8");
+  await app.press("id:run:8");
+  await app.press("id:run:6");
+  await app.waitUntil(() => says(app, "link-id", "t1-6"));
+  const before = app.layout("id:run:6")?.y;
+  const detail = made.w.taskDetails.get("t1") as Record<string, unknown>;
+  made.w.taskDetails.set("t1", { ...detail, ...detailOf(after, { check: undefined }), chain: detail["chain"], links: [...made.links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] });
+  await app.clock?.runFor(61_000);
+  await app.waitUntil(() => app.count("id:run:9") === 1);
+  expect(says(app, "link-count:9", "5")).toBe(true);
+  expect(app.count("id:run:5")).toBe(1);
+  expect(says(app, "link-id", "t1-6")).toBe(true);
+  // The new run is a row at the top of the list; the shown run stays in it, one row lower, and the page is not scrolled.
+  expect(app.layout("id:run:6")?.y).toBe((before ?? 0) + 30);
+});
+
+test("the rows of the Code step are its rounds: a press on the first goes to the start of that round in the chat", async () => {
+  const app = await openStripWorld(runsWorld());
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  // Code is shown: two rounds, the newest as the line, the first beneath it.
+  expect(app.count("id:run:1:2")).toBe(1);
+  await app.press("id:run:1:2");
+  expect(app.count("id:run:1:1")).toBe(1);
+  expect(app.layout("id:run:1:1")?.height).toBe(30);
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:link-strip");
+  expect(app.count("id:link-strip >> id:runs")).toBe(0);
+  expect(app.shows("id:message:m1")).toBe(false);
+  await app.scroll("id:messages", -100_000);
+  await app.press("id:run:1:1");
+  await app.waitUntil(() => app.shows("id:message:m1"));
+});
+
+test("the strip's spacing and its state: nothing above the pills, 12 below, then the hairline; the state at the right end on the column's edge, its word gone when there is no room", async () => {
+  const app = await openStripWorld(stripWorld());
+  const strip = app.layout("id:link-strip");
+  const well = app.layout("id:link-strip >> id:links:strip");
+  expect(strip !== null && well !== null).toBe(true);
+  if (strip === null || well === null) return;
+  expect(near(well.y, strip.y)).toBe(true);
+  expect(near(strip.y + strip.height - 1 - (well.y + well.height), 12)).toBe(true);
+  const column = app.layout("id:message:m40");
+  const icon = app.layout("id:strip-state >> id:icon:state-pending");
+  const word = app.layout("id:strip-state-word");
+  expect(column !== null && icon !== null && word !== null).toBe(true);
+  if (column === null || icon === null || word === null) return;
+  expect(near(word.x + word.width, column.x + column.width)).toBe(true);
+  expect(icon.width).toBe(16);
+  expect(near(well.x, column.x)).toBe(true);
+  expect(app.spanStyle("id:strip-state-word >> text:Pending").color).toBe("#4d4d56ff");
+  expect(app.spanStyle("id:strip-state-word >> text:Pending").fontSize).toBe(13);
+  // The header: 18 above the pills and 12 below, before the line of the shown link.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  const top = app.layout("id:chat-header >> id:links");
+  const task = app.layout("id:task");
+  const line = app.layout("id:link-line");
+  expect(top !== null && task !== null && line !== null).toBe(true);
+  if (top === null || task === null || line === null) return;
+  expect(near(top.y - (task.y + task.height), 18)).toBe(true);
+  const runs = app.layout("id:runs");
+  expect(runs !== null && near(runs.y - (top.y + top.height), 12) && near(line.y - (runs.y + runs.height), 12)).toBe(true);
+  // A narrow window with many steps: the word goes, the icon stays and the state is its name.
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+  const narrow = await openStripWorld(stripWorld(kinds), { time: 100_000, width: 640 });
+  expect(narrow.count("id:strip-state-word")).toBe(0);
+  expect(narrow.count("id:strip-state >> id:icon:state-pending")).toBe(1);
+  expect(narrow.accessibility("id:strip-state")?.label).toBe("Pending");
+});
+
+test("the steps are one tab list for the keyboard (Tab enters at the shown step; the arrows, Home and End are the list's own), and a step to come is weak", async () => {
+  const app = await openStripWorld(stripWorld());
+  for (const where of ["id:link-strip >> id:links:strip", "id:chat-header >> id:links"]) {
+    const list = app.accessibility(where);
+    expect(list?.role).toBe("tablist");
+    expect(list?.children?.map((tab) => [tab.role, tab.label, tab.selected])).toEqual([
+      ["tab", "code", true],
+      ["tab", "check", false],
+      ["tab", "review", false],
+    ]);
+  }
+  const later = await openStripWorld(stripWorld(["code", "check", "review"], 40, 2));
+  expect(later.spanStyle("id:link-strip >> id:link-later:review >> text:review").color).toBe("#5b5b65ff");
+});
+
+test("a step that ran once has its line too, without a chevron or a toggle; one that ran more than once has the chevron", async () => {
+  const single = await openStripWorld(stripWorld());
+  await single.scroll("id:messages", -100_000);
+  await single.waitUntil(() => !single.shows("id:link-strip"));
+  expect(single.count("id:runs >> id:run:1")).toBe(1);
+  expect(single.layout("id:run:1")?.height).toBe(30);
+  expect(single.count("id:runs-chevron")).toBe(0);
+  await single.press("id:run:1");
+  expect(single.count("id:runs-chevron")).toBe(0);
+  expect(single.count("id:run:1")).toBe(1);
+  const many = await openStripWorld(runsWorld());
+  await many.scroll("id:messages", -100_000);
+  await many.waitUntil(() => !many.shows("id:link-strip"));
+  await many.press("id:chat-header >> id:link:8");
+  await many.waitFor("id:run:8");
+  expect(many.count("id:runs-chevron")).toBe(1);
+});
+
+test("a run that begins while the page is read further down moves nothing the person reads: the page goes down with the new row", async () => {
+  const made = runsWorld();
+  // The review the person reads is a long one.
+  const links = made.links;
+  const long = links.find((item) => item["number"] === 7);
+  if (long !== undefined) long["findings"] = Array.from({ length: 40 }, () => ({ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" }));
+  const after = { ...made.t1, progress: [link("code", "agent", "passed"), link("check", "exec", "passed"), link("review", "agent", "running", { runs: 5 })] };
+  made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
+  const app = await openStripWorld(made);
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:8");
+  await app.press("id:run:8");
+  await app.press("id:run:7");
+  await app.waitUntil(() => says(app, "link-id", "t1-7"));
+  await app.scroll("id:link-scroll", 300);
+  const before = app.layout("id:link-line")?.y;
+  const detail = made.w.taskDetails.get("t1") as Record<string, unknown>;
+  made.w.taskDetails.set("t1", { ...detail, ...detailOf(after, { check: undefined }), chain: detail["chain"], links: [...links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] });
+  await app.clock?.runFor(61_000);
+  await app.waitUntil(() => app.count("id:run:9") === 1);
+  expect(before).toBeLessThan(65);
+  expect(app.layout("id:link-line")?.y).toBe(before);
+});
+
+test("the shown step is brought into view in a narrow strip whichever way it changes: pressing the last step scrolls it into the well's view", async () => {
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship", "package", "deploy", "verify", "merge"];
+  const app = await openStripWorld(stripWorld(kinds), { time: 100_000, width: 640 });
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  const view = app.layout("id:links-scroll");
+  expect(view === null).toBe(false);
+  await app.press("id:chat-header >> id:link:12");
+  await app.waitUntil(() => {
+    const pill = app.layout("id:chat-header >> id:link:12");
+    const box = app.layout("id:links-scroll");
+    return pill !== null && box !== null && pill.x + pill.width <= box.x + box.width + 0.5 && pill.x >= box.x - 0.5;
+  });
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitUntil(() => {
+    const pill = app.layout("id:chat-header >> id:link:1");
+    const box = app.layout("id:links-scroll");
+    return pill !== null && box !== null && pill.x >= box.x - 0.5;
+  });
+});
+
+test("a chain with a person's approval: the approval is one pill with its count, its rows say nothing of a result while it waits or was sent back", async () => {
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting", { runs: 2 })];
+  const links = [
+    { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 60_000, commit: "c1" },
+    { number: 2, kind: "Look", state: "returned", returnedBy: "person", startedAt: 60_000, endedAt: 70_000 },
+    { number: 3, kind: "Look", state: "open", startedAt: 70_000, asks: { result: "Two drafts.", commit: "c1", files: [] } },
+  ];
+  const { w } = chainWorld("pending", progress, links, { reason: "waiting for acceptance" });
+  w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-panel:person");
+  expect(app.count("id:chat-header >> id:link:3")).toBe(1);
+  expect(app.count("id:chat-header >> id:link:2")).toBe(0);
+  expect(says(app, "link-count:3", "2")).toBe(true);
+  expect(app.count("id:chat-header >> id:link-dot:3:now")).toBe(1);
+  await app.press("id:run:3");
+  expect(app.count("id:run:2")).toBe(1);
+  expect(app.count("id:run-result:2")).toBe(0);
+  expect(app.count("id:run-result:3")).toBe(0);
+  expect(app.count("id:link-dot:2:failed")).toBe(0);
+});
+
+test("a run is red when its state says it failed and only then, for the shown run and for the others: passed with minor findings is not red and its pill has no cross", async () => {
+  const minor = [{ severity: "minor", file: "a.ts", line: 1, summary: "s", fix: "f" }, { severity: "minor", file: "a.ts", line: 2, summary: "s", fix: "f" }];
+  const made = stripWorld(["code", "check", "review"], 40, 3);
+  const links: Record<string, unknown>[] = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
+    { number: 2, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_100_000, reviewTaskId: "t1-2", commit: "c", findings: minor },
+    { number: 3, kind: "review", state: "passed", startedAt: 4_000_000, endedAt: 4_100_000, reviewTaskId: "t1-3", commit: "c", findings: minor },
+    { number: 4, kind: "review", state: "failed", startedAt: 5_000_000, endedAt: 5_100_000, reviewTaskId: "t1-4", commit: "c", findings: minor },
+    { number: 5, kind: "review", state: "passed", startedAt: 6_000_000, endedAt: 6_100_000, reviewTaskId: "t1-5", commit: "c", findings: minor },
+  ];
+  (made.w.taskDetails.get("t1") as { links: unknown }).links = links;
+  const app = await openStripWorld(made);
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:5");
+  await app.waitFor("id:run:5");
+  await app.press("id:run:5");
+  const red = "#c3242cff";
+  const colour = (number: number): string | undefined => app.spanStyle(`id:run-result:${number} >> text:2`).color;
+  // Shown, passed with findings: ink, no cross on the pill; the earlier ones by their own states.
+  expect(colour(5)).toBe("#1a1a1eff");
+  expect(colour(4)).toBe(red);
+  expect(colour(3)).toBe("#4d4d56ff");
+  expect(colour(2)).toBe(red);
+  expect(app.count("id:chat-header >> id:link-dot:5:failed")).toBe(0);
+  // Shown, failed with findings: red, as a shown run, and the pill shows the cross once its latest run failed.
+  await app.press("id:run:4");
+  await app.waitUntil(() => says(app, "link-id", "t1-4"));
+  expect(colour(4)).toBe(red);
+  expect(colour(3)).toBe("#4d4d56ff");
+  // Shown earlier run that passed with findings: not red.
+  await app.press("id:run:3");
+  await app.waitUntil(() => says(app, "link-id", "t1-3"));
+  expect(colour(3)).toBe("#1a1a1eff");
+  expect(colour(2)).toBe(red);
+});
+
+test("the strip's state follows the task's state: a change while the strip stands in a narrow window is said in the label", async () => {
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+  const made = stripWorld(kinds);
+  const after = { ...made.t1, state: "working", step: "work", reason: undefined };
+  made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
+  const app = await openStripWorld(made, { time: 100_000, width: 640 });
+  expect(app.count("id:strip-state-word")).toBe(0);
+  expect(app.accessibility("id:strip-state")?.label).toBe("Pending");
+  await app.clock?.runFor(61_000);
+  await app.waitUntil(() => app.accessibility("id:strip-state")?.label === "Working");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(app.count("id:strip-state-word")).toBe(0);
+  expect(app.count("id:strip-state >> id:icon:state-working")).toBe(1);
+});
+
+test("the steps still to come are tabs of the list, disabled: there for a screen reader as dimmed, a press does nothing", async () => {
+  const app = await openStripWorld(stripWorld(["code", "check", "review"], 40, 1));
+  for (const where of ["id:link-strip", "id:chat-header"]) {
+    for (const kind of ["check", "review"]) {
+      const later = app.accessibility(`${where} >> id:link-later:${kind}`);
+      expect(later?.role).toBe("tab");
+      expect(later?.disabled).toBe(true);
+      expect(later?.selected).toBe(false);
+      expect(later?.label).toBe(kind);
+    }
+    expect(app.accessibility(`${where} >> id:link:1`)?.disabled).toBe(false);
+  }
+  const before = app.layout("id:message:m40")?.y;
+  await expect(app.press("id:link-strip >> id:link-later:review")).rejects.toThrow();
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(app.layout("id:message:m40")?.y).toBe(before);
+  expect(app.shows("id:link-panel:review")).toBe(false);
+});
+
+test("a press on the pill that is already shown changes nothing: at the end of a long chat the strip stays and the text does not move; Review and back on Code return to the place", async () => {
+  const app = await openStripWorld(stripWorld());
+  const at = (): number => app.layout("id:message:m40")?.y ?? Number.NaN;
+  const before = at();
+  expect(Number.isNaN(before)).toBe(false);
+  await app.press("id:link-strip >> id:link:1");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(at()).toBe(before);
+  await app.press("id:link-strip >> id:link:1");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(at()).toBe(before);
+  await app.press("id:link-strip >> id:link:3");
+  await app.waitFor("id:link-panel:review");
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitFor("id:message:m40");
+  await app.waitFor("id:link-strip");
+  await app.waitUntil(() => near(at(), before));
+});
+
+test("a queued task shows its steps, all still to come, and no bars; a chain is there when the task has progress, before its first link", async () => {
+  const progress = [link("code", "agent", "later"), link("check", "exec", "later"), link("review", "agent", "later")];
+  const { w } = chainWorld("queued", progress, [], { reason: 'queue "default" is full' });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:chat-header");
+  for (const kind of ["code", "check", "review"]) {
+    expect(app.count(`id:chat-header >> id:link-later:${kind}`)).toBe(1);
+    expect(app.accessibility(`id:chat-header >> id:link-later:${kind}`)?.disabled).toBe(true);
+  }
+  expect(app.count("id:chat-header >> id:link:1")).toBe(0);
+  expect(app.count("id:chat-header >> id:link-panel:review")).toBe(0);
+});
+
+test("the cross has the word for failed as its name, and the pill's name says it: a count, then failed", async () => {
+  const app = await openStripWorld(runsWorld());
+  expect(app.accessibility("id:link-strip >> id:link:4")?.label).toBe("check 3 failed");
+  expect(app.accessibility("id:link-strip >> id:link-dot:4:failed")?.label).toBe("failed");
+  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("review 4");
+});
+
+test("a restart of the server, then a new record: the count is the server's number, the cut-off run keeps its row with the neutral icon and no result", async () => {
+  const made = stripWorld(["code", "check", "review"], 40, 3, { review: 2 });
+  const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
+  detail.links = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
+    { number: 2, kind: "check", state: "passed", startedAt: 2_000_000, endedAt: 2_010_000 },
+    { number: 3, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_080_000, reviewTaskId: "t1-3", findings: [] },
+    { number: 4, kind: "review", state: "stoppedByRestart", startedAt: 4_000_000, endedAt: 4_050_000, reviewTaskId: "t1-4" },
+    { number: 5, kind: "review", state: "passed", startedAt: 5_000_000, endedAt: 5_080_000, reviewTaskId: "t1-5", findings: [] },
+  ];
+  const app = await openStripWorld(made);
+  expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("review 2");
+  expect(app.spanStyle("id:link-strip >> id:link-count:5 >> text:2").color).toBe("#5b5b65ff");
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:5");
+  await app.waitFor("id:link-panel:review");
+  await app.press("id:runs-chevron");
+  expect(app.count("id:run:4")).toBe(1);
+  expect(app.count("id:run-result:4")).toBe(0);
+  expect(app.count("id:run-result:5")).toBe(1);
+});
+
+test("a task in prepare: its first step already runs in the progress but has no record, so every step is a disabled pill, in the progress's order", async () => {
+  const progress = [link("code", "agent", "running", { runs: 0, failures: 0 }), link("check", "exec", "later"), link("review", "agent", "later")];
+  const { w } = chainWorld("working", progress, [], { step: "prepare" });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:chat-header");
+  for (const kind of ["code", "check", "review"]) {
+    expect(app.accessibility(`id:chat-header >> id:link-later:${kind}`)?.disabled).toBe(true);
+  }
+  expect(app.count("id:chat-header >> id:link:1")).toBe(0);
 });

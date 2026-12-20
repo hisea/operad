@@ -260,11 +260,14 @@ export function shownLink(detail: ChainDetail, chosen: number | undefined): Task
   return detail.links?.find((link) => link.number === chosen) ?? presentLink(detail);
 }
 
-/** One entry of the list of links over an opened chain. */
+/** One entry of the list of steps over an opened chain: a step, not a run. */
 export interface LinkPill {
   readonly kind: string;
-  /** Absent for a link the chain has not reached. */
+  /** The number of the step's latest run, which a press shows; absent for a step the chain has not reached. */
   readonly number?: number;
+  /** How many times the step ran, when more than once. */
+  readonly count?: number;
+  /** The mark of the step's latest run. */
   readonly dot?: "now" | "failed";
 }
 
@@ -274,20 +277,120 @@ function pillDot(link: TaskLink): LinkPill["dot"] {
   return link.state === "returned" && link.returnedBy === "failure" ? "failed" : undefined;
 }
 
-/** The links a chain ran in the order they ran, each run of a link its own, then the kinds still to come. */
+/** The runs of one step in the order they ran, as the server numbers them. */
+export function runsOfStep(detail: Pick<ChainDetail, "links">, kind: string): readonly TaskLink[] {
+  return (detail.links ?? []).filter((link) => link.kind === kind);
+}
+
+/**
+ * The steps of a chain, once each, in the order they first ran, each with its runs (newest first), then the steps still to come.
+ * A step that stands under another name is another step; a step that ran again, sent back or failed, is the same one.
+ * The list the pills draw, on the desktop and on the phone.
+ */
 export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail: ChainDetail): readonly LinkPill[] {
-  const links = detail.links ?? [];
-  const ran = links.map((link): LinkPill => {
-    const dot = pillDot(link);
-    return { kind: link.kind, number: link.number, ...(dot === undefined ? {} : { dot }) };
-  });
-  if (task.state === "done" || task.state === "closed") return ran;
-  const records = new Set(links.map((link) => link.kind));
-  const later = (task.progress ?? []).filter(
-    // An agent's link that waits for a place to go on keeps its number: it is in the list already.
-    (link) => link.state === "later" && !(task.state === "queued" && link.doer === "agent" && records.has(link.kind)),
-  );
-  return [...ran, ...later.map((link) => ({ kind: link.kind }))];
+  const ranKinds = new Set((detail.links ?? []).map((link) => link.kind));
+  const pillOf = (kind: string): LinkPill => {
+    const latest = runsOfStep(detail, kind).at(-1);
+    if (latest === undefined) return { kind };
+    const dot = pillDot(latest);
+    const count = stepRunCount(detail, kind, task.progress);
+    return { kind, number: latest.number, ...(count > 1 ? { count } : {}), ...(dot === undefined ? {} : { dot }) };
+  };
+  // Every step of the progress has a pill, in the progress's order, whatever its state; one with no record yet has no number (it cannot be chosen).
+  const kinds = (task.progress ?? []).map((link) => link.kind);
+  const listed = new Set(kinds);
+  return [...kinds, ...[...ranKinds].filter((kind) => !listed.has(kind))].filter((kind, at, all) => all.indexOf(kind) === at).map(pillOf);
+}
+
+/** How far the edge of the strip fades where pills are hidden, in points. */
+export const STRIP_FADE = 28;
+
+/** The fade over an edge of the strip: there when the pills are wider than the strip, else none. */
+export function stripFade(pillsWidth: number, stripWidth: number): number {
+  return stripWidth > 0 && pillsWidth > stripWidth ? STRIP_FADE : 0;
+}
+
+/** How many runs a step's list shows before the line that says how many there are in all. */
+export const RUNS_SHOWN = 5;
+
+/** One row of the runs of a step: a run is a link record, and each time the server went back into it is another run of it. */
+export interface RunRow {
+  /** The number of the link record this run is in. */
+  readonly number: number;
+  /** Which run of the record this is, from 0; the last one of a record carries its result. */
+  readonly round: number;
+  /** How many runs the record holds. */
+  readonly rounds: number;
+  /** A key that is the record's number when it ran once, else the number and the run. */
+  readonly key: string;
+  readonly icon: StateIcon;
+  /** What the run came to: passed, failed, no findings, or the number of findings; none while it runs or for a run that was sent back. */
+  readonly result?: string;
+  readonly failed: boolean;
+  /** How many findings it came to, for a review that ended. */
+  readonly findings?: number;
+  /** How long it ran, until `now` while it runs. */
+  readonly took?: string;
+  readonly startedAt: number;
+}
+
+/** The starts of the runs one link record holds: its first, and each time the server went back into it. */
+export function runStarts(link: TaskLink): readonly number[] {
+  return [link.startedAt, ...(link.reenteredAt ?? [])];
+}
+
+/** A run the server ended because it started again (`stoppedByRestart`): it does not count and has no result. */
+export function isCutOff(link: TaskLink): boolean {
+  return link.state === "stoppedByRestart";
+}
+
+/**
+ * How many times a step ran: the runs of each of its records, a record that was gone back into counting each time. A run cut off by a
+ * restart of the server does not count. The server's own number (`progress.runs`) stands when it says one.
+ */
+export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string, progress?: readonly Pick<LinkProgress, "kind" | "runs">[]): number {
+  const said = progress?.find((item) => item.kind === kind)?.runs;
+  if (said !== undefined) return said;
+  return runsOfStep(detail, kind).reduce((total, link) => total + (isCutOff(link) ? 0 : runStarts(link).length), 0);
+}
+
+/** The result of a run as its row says it. */
+export function runResult(detail: ChainDetail, link: TaskLink): { readonly text?: string; readonly failed: boolean } {
+  const failed = pillDot(link) === "failed";
+  if (link.findings !== undefined) {
+    return { text: link.findings.length === 0 ? WORDS.noFindings : String(link.findings.length), failed };
+  }
+  if (link.state === "passed") return { text: WORDS.passed, failed: false };
+  if (failed) return { text: WORDS.failed, failed: true };
+  return { failed: false };
+}
+
+/** The runs of a step as rows, newest first. */
+export function runRows(detail: ChainDetail, kind: string, now: number): readonly RunRow[] {
+  const rows: RunRow[] = [];
+  for (const link of runsOfStep(detail, kind)) {
+    const starts = runStarts(link);
+    const result = runResult(detail, link);
+    const cut = isCutOff(link);
+    starts.forEach((startedAt, round) => {
+      const last = round === starts.length - 1;
+      const until = last ? (link.state === "open" ? now : link.endedAt) : starts[round + 1];
+      rows.push({
+        number: link.number,
+        round,
+        rounds: starts.length,
+        key: starts.length === 1 ? String(link.number) : `${link.number}:${round + 1}`,
+        // The server tells nothing of how an earlier run of a record ended: a neutral mark, no result, never "done".
+        icon: last && !cut ? recordState(detail, link).icon : namedStateIcon("state-queued"),
+        ...(!last || cut || result.text === undefined ? {} : { result: result.text }),
+        failed: last && !cut && result.failed,
+        ...(!last || cut || link.findings === undefined ? {} : { findings: link.findings.length }),
+        ...(until === undefined || until < startedAt ? {} : { took: formatDuration(until - startedAt) }),
+        startedAt,
+      });
+    });
+  }
+  return rows.reverse();
 }
 
 /** The commands of a link, as one line. */
@@ -354,6 +457,11 @@ function recordState(detail: ChainDetail, link: TaskLink): Pick<LinkRecord, "ico
     (item) => item.kind === link.kind && item.number <= link.number && item.state === "returned" && item.returnedBy !== "failure",
   ).length;
   return { icon, state: WORDS.sentBack(times) };
+}
+
+/** The icon of a link's state. */
+export function recordIcon(detail: ChainDetail, link: TaskLink): StateIcon {
+  return recordState(detail, link).icon;
 }
 
 /** The record of a link, shown where it has no chat, output, approval or findings. */
