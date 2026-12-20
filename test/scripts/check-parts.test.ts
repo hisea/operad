@@ -160,6 +160,7 @@ describe("the parts of a check", () => {
       "desktop/chat-check",
       "desktop/operad-path-check",
       "ios/tailnet-probe",
+      "ios/app",
     ];
     expect([...server, ...apps].sort()).toEqual([...whole].sort());
     expect([...lintPathsOf(undefined)].sort()).toEqual([...whole].sort());

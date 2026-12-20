@@ -312,7 +312,7 @@ function StepButton(props: { readonly part: FontPart; readonly direction: -1 | 1
 /** Smaller, the size, Larger: a stepper in a well. */
 function SizeStepper(props: { readonly part: FontPart }) {
   return (
-    <View role="group" accessibilityLabel={WORDS.size} class="flex-row items-center gap-[calc(var(--u)*2)] rounded-full bg-well p-[calc(var(--u)*2)]">
+    <View role="group" accessibilityLabel={WORDS.size} class="m-[calc(var(--u)*6)] flex-row items-center gap-[calc(var(--u)*2)] rounded-full bg-well p-[calc(var(--u)*2)]">
       <StepButton part={props.part} direction={-1} />
       <View testID={`size:${props.part}`} class="w-7">
         <Text class="text-center text-(length:--fs-ui-13) font-medium tabular-nums text-ink">{`${appliedFonts().size[props.part]}`}</Text>
@@ -333,28 +333,32 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{words.name()}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.hint()}</Text>
       </View>
-      <View class="max-w-full flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
-        <Picker
-          testID={`family:${part}`}
-          label={words.name()}
-          width="w-40"
-          items={() => familiesOffered(themeFamily(), fontChoice()[part]?.family).map((family) => ({ value: family, title: family }))}
-          value={() => appliedFonts().family[part]}
-          onChoose={(family) => chooseFontFamily(part, family)}
-        />
+      <View class="max-w-full -m-[calc(var(--u)*6)] flex-row flex-wrap items-center">
+        <View class="m-[calc(var(--u)*6)]">
+          <Picker
+            testID={`family:${part}`}
+            label={words.name()}
+            width="w-40"
+            items={() => familiesOffered(themeFamily(), fontChoice()[part]?.family).map((family) => ({ value: family, title: family }))}
+            value={() => appliedFonts().family[part]}
+            onChoose={(family) => chooseFontFamily(part, family)}
+          />
+        </View>
         <SizeStepper part={part} />
         {hasWeight(part) ? (
-          <Picker
-            testID={`weight:${part}`}
-            label={WORDS.weight}
-            width="w-28"
-            items={() => weightsOf(appliedFonts().family[part]).map((weight) => ({ value: String(weight), title: weightWord(weight) }))}
-            value={() => String(weightOf())}
-          titleOf={(weight) => weightWord(Number(weight) as FontWeight)}
-            onChoose={(weight) => chooseFontWeight(part, Number(weight) as FontWeight)}
-          />
+          <View class="m-[calc(var(--u)*6)]">
+            <Picker
+              testID={`weight:${part}`}
+              label={WORDS.weight}
+              width="w-28"
+              items={() => weightsOf(appliedFonts().family[part]).map((weight) => ({ value: String(weight), title: weightWord(weight) }))}
+              value={() => String(weightOf())}
+              titleOf={(weight) => weightWord(Number(weight) as FontWeight)}
+              onChoose={(weight) => chooseFontWeight(part, Number(weight) as FontWeight)}
+            />
+          </View>
         ) : (
-          <View class="w-28" />
+          <View class="m-[calc(var(--u)*6)] w-28" />
         )}
       </View>
     </View>
@@ -373,7 +377,7 @@ function ScaleChoice(props: { readonly scale: Scale }) {
       accessibilityLabel={`${scale}%`}
       onPress={() => chooseScale(scale)}
       style={on() ? { boxShadow: shadow("lift") } : undefined}
-      class={`h-7 items-center justify-center rounded-full px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-lift" : ""}`}
+      class={`m-[calc(var(--u)*1)] h-7 items-center justify-center rounded-full px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-lift" : ""}`}
     >
       <Text class={`text-(length:--fs-ui-13) font-medium tabular-nums ${on() ? "text-ink" : "text-weak"}`}>{`${scale}%`}</Text>
     </BaseButton>
@@ -388,7 +392,7 @@ function ScaleRow() {
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.interfaceScale}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.textAndSpacing}</Text>
       </View>
-      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="max-w-full flex-row flex-wrap gap-[calc(var(--u)*2)] rounded-(--radius-14) bg-well p-[calc(var(--u)*3)]">
+      <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="max-w-full flex-row flex-wrap rounded-(--radius-14) bg-well p-[calc(var(--u)*2)]">
         {SCALES.map((scale) => (
           <ScaleChoice scale={scale} />
         ))}
