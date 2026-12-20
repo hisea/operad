@@ -670,11 +670,12 @@ test("a reply to a done task opens the new task's chat", async () => {
   expect(app.value("id:draft")).toBe("");
 });
 
-for (const [id, ground, lift] of [
-  ["light", "#ffffff", "#ffffffff"],
-  ["dark", "#1c1c21", "#34343cff"],
-  ["paper", "#fbf8f2", "#fffdf9ff"],
-  ["paper-dark", "#231e19", "#3d352dff"],
+// The ring of the card shadow and of the soft shadow of each theme (owner, 2026-12-20): a card and the question card or the message field are told apart by it.
+for (const [id, ground, lift, cardRing, softRing] of [
+  ["light", "#ffffff", "#ffffffff", "#14141e1a", "#14141e1a"],
+  ["dark", "#1c1c21", "#212126ff", "#ffffff12", "#ffffff1a"],
+  ["paper", "#fbf8f2", "#fffdf9ff", "#3c28141a", "#3c28141a"],
+  ["paper-dark", "#231e19", "#28231dff", "#fff0dc12", "#fff0dc1a"],
 ] as const) {
   test(`the task page, its card and its question are drawn on the ${id} theme`, async () => {
     const w = makeStandIn();
@@ -693,6 +694,10 @@ for (const [id, ground, lift] of [
     // The raised surfaces are the theme's own lift.
     expect(second.viewStyle("id:question-card:q1")?.backgroundColor).toBe(lift);
     expect(app.viewStyle("id:task-card")?.backgroundColor).toBe(lift);
+    // Each kind has its own ring: the card's, then the soft one of the question card and the field.
+    expect(app.viewStyle("id:task-card")?.boxShadow?.[0]?.color).toBe(cardRing);
+    expect(app.viewStyle("id:message-field")?.boxShadow?.[0]?.color).toBe(softRing);
+    expect(second.viewStyle("id:question-card:q1")?.boxShadow?.[0]?.color).toBe(softRing);
   });
 }
 

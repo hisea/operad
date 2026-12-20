@@ -38,7 +38,7 @@ export function ModelMenu(props: {
       offset={8}
       open={open() !== undefined}
       onOpenChange={({ open: now }) => open.set(now ? (open() ?? "menu") : undefined)}
-      popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
+      popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton
@@ -123,7 +123,7 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
             role="listbox"
             accessibilityLabel={WORDS.commands}
             style={{ boxShadow: shadow("pop") }}
-            class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
+            class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
             {commands.map((command, index) => (
               <BaseButton

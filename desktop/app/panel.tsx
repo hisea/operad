@@ -246,7 +246,7 @@ export function Panel(props: {
       <View
         testID="panel"
         style={{ boxShadow: shadow("pop"), width: PANEL_WIDTH, ...(props.maxHeight === undefined ? {} : { maxHeight: props.maxHeight }) }}
-        class="rounded-(--radius-16) bg-sheet p-1.5"
+        class="rounded-(--radius-16) bg-menu p-1.5"
       >
         <Scroll testID="panel-scroll" class="min-h-0 w-full" style={props.maxHeight === undefined ? {} : { maxHeight: scrollMax(props.maxHeight) }} contentClass="w-full">
           {props.model().waiting.map((item) => (

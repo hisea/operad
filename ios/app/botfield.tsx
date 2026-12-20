@@ -104,7 +104,7 @@ export function BotMessageField(props: { readonly session: ChatSession; readonly
     <View
       testID="message-field"
       onPress={() => inputRef?.focus()}
-      style={{ boxShadow: shadow("lift") }}
+      style={{ boxShadow: shadow("soft") }}
       class={`${held.chips().length === 0 ? "rounded-full" : "rounded-(--radius-20)"} bg-lift focus-within:ring-2 focus-within:ring-now`}
     >
       {() => {
