@@ -2,7 +2,7 @@
 // text tabs under the bar, and what a step shows when it is not the chat: its line, the end of its commands' log, a
 // review's findings and reviewer, an approval, and the earlier runs as rows. What is chosen and shown is decided in
 // desktop/src/logic/phonesteps.ts and chain.ts; this file only draws it.
-import { cleanup, computed, effect, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, fontScale, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../desktop/src/api/operad-api";
@@ -13,7 +13,7 @@ import { asksSomething, imageSource, imageType, linkCommand, linkRecord, reviewO
 import { agentMark, orderFindings } from "../../desktop/src/logic/chatpage";
 import { messageOf } from "../../desktop/src/logic/host";
 import { iconSource } from "../../desktop/src/logic/icons";
-import { logEnd, otherRuns, stepLine, type StepTab } from "../../desktop/src/logic/phonesteps";
+import { logEnd, nameLimit, otherRuns, stepLine, type StepTab } from "../../desktop/src/logic/phonesteps";
 import { shortModel } from "../../desktop/src/logic/steps";
 import { WORDS } from "../../desktop/src/logic/words";
 import { Findings, Markdown } from "./transcript";
@@ -63,13 +63,16 @@ export function StepTabs(props: {
                   onPress={() => props.onChoose(tab)}
                   class="h-11 min-w-11 flex-row items-center gap-[6px] focus-visible:ring-2 focus-visible:ring-now"
                 >
-                  <Text
-                    testID={`step-name:${tab.id}`}
-                    onLayout={({ bounds }) => props.onWidth(tab.id, bounds.size.width)}
-                    class={`max-w-[132px] text-[15px] line-clamp-1 ${on ? "font-semibold text-ink" : tab.later ? "text-weak" : "text-mid"}`}
-                  >
-                    {tab.id}
-                  </Text>
+                  {/* The name's own box holds the limit, so the button, the count, the mark and the underline end where the text does. */}
+                  <View testID={`step-namebox:${tab.id}`} class="shrink" style={{ maxWidth: nameLimit(fontScale()) }}>
+                    <Text
+                      testID={`step-name:${tab.id}`}
+                      onLayout={({ bounds }) => props.onWidth(tab.id, bounds.size.width)}
+                      class={`text-[15px] line-clamp-1 ${on ? "font-semibold text-ink" : tab.later ? "text-weak" : "text-mid"}`}
+                    >
+                      {tab.id}
+                    </Text>
+                  </View>
                   {tab.count === undefined ? null : (
                     <Text testID={`step-count:${tab.id}`} class="text-[15px] tabular-nums text-weak">
                       {String(tab.count)}

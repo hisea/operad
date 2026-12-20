@@ -1,6 +1,6 @@
 // The look of the steps of a task on the simulator (`nsh test steps-look.test.tsx --target ios`, under the simulator lock,
 // with the file's own name so the keychain item is the one this test removes): the pages are drawn by the real renderer
-// and a picture of each is written to the folder `OPERAD_LOOK_DIR` names (default /tmp/operad-steps-look). Nothing is
+// and a picture of each is written to /tmp/operad-steps-look (the folder must exist: `nsh test` gives a test no environment, so the folder cannot be chosen by a variable). Nothing is
 // asserted about a picture; it is looked at. The server is the stand-in, never a real one.
 import { open, test, type App } from "nsh/test";
 import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
@@ -41,6 +41,7 @@ const SCENES: readonly (readonly [name: string, set: (w: StandIn) => void, ready
   ["check", failed, "id:link-log"],
   ["review", (w) => chained(w, "done", { links: withFindings(FOUND) }), "id:findings-list", "review"],
   ["many", many, "id:link-log"],
+  ["many-other", many, "id:step-panel", "check"],
 ];
 
 async function picture(app: App, path: string): Promise<boolean> {

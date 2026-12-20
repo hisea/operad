@@ -8,7 +8,7 @@
 // keyboard. A task that runs a chain has its steps as a row of text tabs under
 // the bar (./steps.tsx): the code step is the chat, which stays made while
 // another step shows its line, its log, its findings or its approval.
-import { cleanup, computed, effect, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
+import { cleanup, computed, effect, fontScale, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
@@ -238,7 +238,7 @@ function TaskBody(props: {
   });
   const cutKinds = signal<ReadonlySet<string>>(new Set());
   const nameWidth = (kind: string, width: number): void => {
-    const cut = nameCut(width);
+    const cut = nameCut(width, untracked(fontScale));
     if (untracked(cutKinds).has(kind) === cut) return;
     cutKinds.update((now) => {
       const next = new Set(now);
@@ -277,6 +277,15 @@ function TaskBody(props: {
 
   const header = (): JSX.Element => (
     <View testID="chat-header" class="w-full gap-4">
+      {() => {
+        // A name cut in the strip is said whole at the head of its step, here too when the step is the chat.
+        const link = shown();
+        return chainDetail() !== undefined && content() === "own" && link !== undefined && cutKinds().has(link.kind) ? (
+          <Text testID="step-title" class="text-base leading-[22px] font-semibold text-ink">
+            {link.kind}
+          </Text>
+        ) : null;
+      }}
       <View>
         <Title text={titleNow()} />
         {() => (session.live() === "reconnecting" ? <View class="mt-[10px]"><ReconnectingLine text={WORDS.reconnecting} /></View> : null)}

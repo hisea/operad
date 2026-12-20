@@ -8,12 +8,12 @@ import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sent
 
 const SERVICE = "io.operad.ios.next";
 
-function openApp(w: StandIn, options: { readonly theme?: string } = {}): Promise<App> {
+function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string } = {}): Promise<App> {
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
   return open("./App.tsx", {
     platform: "ios",
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
+    storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }), ...(options.scale === undefined ? {} : { scale: options.scale }) },
     network: routes(w),
     modules: {
       "nsh-keychain": {
@@ -29,7 +29,7 @@ function openApp(w: StandIn, options: { readonly theme?: string } = {}): Promise
   });
 }
 
-async function openTask(w: StandIn, options: { readonly theme?: string } = {}): Promise<App> {
+async function openTask(w: StandIn, options: { readonly theme?: string; readonly scale?: string } = {}): Promise<App> {
   const app = await openApp(w, options);
   await app.waitFor("id:row:task:t1");
   await app.press("id:row:task:t1");
@@ -252,23 +252,73 @@ test("an approval shows what it asks, and the foot has Done as the task page has
   expect(app.shows("id:message-field")).toBe(false);
 });
 
-test("many steps and a long name: one line that scrolls sideways, the name cut and whole at the head of its step", async () => {
-  const w = makeStandIn();
-  const names = ["code", "check", "Screenshots in four themes", "review", "look", "merge", "ship", "close"];
-  const chain = names.map((kind) => ({ kind, doer: kind === "check" || kind === "Screenshots in four themes" ? "exec" : "agent", ...(kind === "check" || kind === "Screenshots in four themes" ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
-  const progress = names.map((kind, index) => ({ kind, doer: chain[index]?.["doer"], state: index < 3 ? "passed" : "later", runs: index < 3 ? 1 : 0, failures: 0, sentBack: 0 }));
-  const links = names.slice(0, 3).map((kind, index) => ({ number: index + 1, kind, state: index < 2 ? "passed" : "open", startedAt: 1_000 * (index + 1), ...(index < 2 ? { endedAt: 1_000 * (index + 1) + 500 } : {}) }));
+const MANY = ["code", "check", "Screenshots in four themes", "review", "look", "merge", "ship", "close"];
+const LONG = "Screenshots in four themes";
+/** Eight steps, the long one among them; `present` says how many have begun (the last of them is the present one). */
+function many(w: StandIn, present: number): void {
+  const exec = (kind: string): boolean => kind === "check" || kind === LONG;
+  const chain = MANY.map((kind) => ({ kind, doer: exec(kind) ? "exec" : "agent", ...(exec(kind) ? { commands: ["bun test"] } : {}), changes: kind === "code", reviews: kind === "review" }));
+  const progress = MANY.map((kind, index) => ({ kind, doer: chain[index]?.["doer"], state: index < present - 1 ? "passed" : index === present - 1 ? "running" : "later", runs: index < present ? 1 : 0, failures: 0, sentBack: 0 }));
+  const links = MANY.slice(0, present).map((kind, index) => ({ number: index + 1, kind, state: index < present - 1 ? "passed" : "open", startedAt: 1_000 * (index + 1), ...(index < present - 1 ? { endedAt: 1_000 * (index + 1) + 500 } : {}) }));
   chained(w, "first", { chain, progress, links });
-  w.details["t1/links/3/output"] = { number: 3, kind: "Screenshots in four themes", state: "open", output: "light: 14 pages" };
+  w.details["t1/links/3/output"] = { number: 3, kind: LONG, state: "open", output: "light: 14 pages" };
+}
+
+// The long tab is as wide as what it shows (its name cut at 132, at 100 %, and its mark), its underline ends there and the next
+// tab follows after 24; the limit grows with the text size and never past it. Shown first (the present step) and another chosen.
+for (const [scale, limit] of [["100", 132], ["125", 165]] as const) {
+  for (const chosen of ["first", "other"] as const) {
+    test(`many steps and a long name at ${scale} %, ${chosen === "first" ? "the long tab first shown" : "another tab chosen"}: the tab ends at its text`, async () => {
+      const w = makeStandIn();
+      many(w, 3);
+      const app = await openTask(w, { scale });
+      await app.waitFor("id:step-tabs-scroll");
+      expect(tabIds(app, MANY)).toHaveLength(MANY.length);
+      expect(shownTab(app, MANY)).toBe(LONG);
+      if (chosen === "other") {
+        await app.press("id:step:check");
+        expect(shownTab(app, MANY)).toBe("check");
+      }
+      const name = app.layout(`id:step-name:${LONG}`);
+      const tab = app.layout(`id:step:${LONG}`);
+      expect(name).toBeDefined();
+      expect(tab).toBeDefined();
+      const drawn = name?.width ?? 0;
+      expect(drawn).toBeLessThanOrEqual(limit);
+      // The tab is the name, the gap and the running mark (6 and 6), and nothing more: no blank tail after the cut name.
+      expect(tab?.width ?? 0).toBeLessThanOrEqual(drawn + 12 + 0.5);
+      if (chosen === "first") {
+        expect(Math.abs((app.layout(`id:step-line:${LONG}`)?.width ?? 0) - (tab?.width ?? 0))).toBeLessThan(1);
+      }
+      // The next tab follows after 24, under the fade.
+      const next = app.layout("id:step-later:review");
+      expect(Math.abs((next?.x ?? 0) - ((tab?.x ?? 0) + (tab?.width ?? 0)) - 24)).toBeLessThan(1);
+      // A cut name is whole at the head of its step, only when the long step is the one shown.
+      if (chosen === "first") {
+        await app.waitFor("id:step-title");
+        expect(app.texts().filter((text) => text === LONG).length).toBeGreaterThan(0);
+      } else {
+        expect(app.shows("id:step-title")).toBe(false);
+      }
+    });
+  }
+}
+
+test("a cut name is said whole at the head of its own step too, and only when it is cut", async () => {
+  const w = makeStandIn();
+  const chain = [{ kind: LONG, doer: "agent", changes: true, reviews: false }, { kind: "check", doer: "exec", commands: ["bun test"], changes: false, reviews: false }];
+  const progress = [{ kind: LONG, doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0 }, { kind: "check", doer: "exec", state: "later", runs: 0, failures: 0, sentBack: 0 }];
+  chained(w, "first", { chain, progress, links: [{ number: 1, kind: LONG, state: "open", startedAt: 1_000 }] });
   const app = await openTask(w);
-  await app.waitFor("id:step-tabs-scroll");
-  expect(names.filter((kind) => app.shows(`id:step:${kind}`) || app.shows(`id:step-later:${kind}`))).toHaveLength(names.length);
-  // The shown step is the long one (the present step), cut at 132, and its whole name heads the content.
-  expect(shownTab(app, names)).toBe("Screenshots in four themes");
-  const width = app.layout("id:step-name:Screenshots in four themes")?.width ?? 0;
-  expect(width).toBeLessThanOrEqual(132);
+  await app.waitFor("id:step-tabs");
   await app.waitFor("id:step-title");
-  expect(app.texts().filter((text) => text === "Screenshots in four themes").length).toBeGreaterThan(0);
+  expect(app.shows("id:messages") || app.shows("id:message-field")).toBe(true);
+  expect(app.texts().filter((text) => text === LONG).length).toBeGreaterThan(0);
+  const short = makeStandIn();
+  chained(short, "first");
+  const other = await openTask(short);
+  await other.waitFor("id:step-tabs");
+  expect(other.shows("id:step-title")).toBe(false);
 });
 
 for (const theme of ["light", "dark", "paper", "paper-dark"]) {

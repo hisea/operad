@@ -110,12 +110,17 @@ export function fieldShown(content: LinkView): boolean {
   return content === "own";
 }
 
-/** The width at which a name is cut. */
+/** The width at which a name is cut, at the default text size. */
 export const NAME_WIDTH = 132;
 
-/** Whether a name was cut at `NAME_WIDTH`: its drawn width has come to the limit. */
-export function nameCut(drawnWidth: number): boolean {
-  return drawnWidth >= NAME_WIDTH - 0.5;
+/** The width at which a name is cut at a text size: it grows with the text, so the same letters stay. */
+export function nameLimit(scale: number): number {
+  return Math.round(NAME_WIDTH * Math.max(1, scale));
+}
+
+/** Whether a name was cut: its drawn width has come to the limit of its text size. */
+export function nameCut(drawnWidth: number, scale = 1): boolean {
+  return drawnWidth >= nameLimit(scale) - 0.5;
 }
 
 /** How many lines of the end of a log the box shows. */
