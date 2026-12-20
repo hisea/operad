@@ -192,6 +192,10 @@ function TaskBody(props: {
     if (now === undefined) return [];
     return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detail()) }));
   });
+  const latestKey = computed(() => {
+    const newest = rows().find((row) => row.kind === "message");
+    return newest?.kind === "message" ? newest.message.id : "";
+  });
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
   // What the card of a pending task shows, as a value that changes only when the card does.
@@ -423,6 +427,8 @@ function TaskBody(props: {
           />
         )
       }
+      {/* Says which message is the newest while the list is hidden under another step: nothing is drawn, a test reads it. */}
+      {() => <View testID={`chat-latest:${latestKey()}`} class="absolute h-px w-px" />}
       <View class={content() === "own" ? "min-h-0 flex-1" : "hidden"}>
         {() => {
           const failed = session.failure();

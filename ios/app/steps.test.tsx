@@ -523,6 +523,8 @@ for (const [where, distance] of [["at the end of the chat", 0], ["in the middle 
       await app.waitFor("id:link-log");
       if (meanwhile) {
         await app.clock?.runFor(2_500);
+        // Delivered while the other step stands: the newest message is m60 (the list is hidden, a marker says it), asserted before the way back.
+        expect(app.layout("id:chat-latest:m60")).not.toBeNull();
       }
       await app.press("id:step:code");
       await app.waitFor("id:messages");

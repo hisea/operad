@@ -33,15 +33,14 @@ for (const [where, drag] of [["at the end", 0], ["in the middle", 500]] as const
         expect(before).toBeDefined();
         await app.press("id:step:check");
         await app.waitFor("id:link-log", { timeout: 20000 });
+        // The message that comes meanwhile is delivered while the other step stands: the newest message is m60 (a marker says it
+        // while the list is hidden), asserted before the way back to Code. Without the delivery this fails.
+        if (meanwhile) {
+          await app.waitUntil(() => app.layout("id:chat-latest:m60") !== null, { timeout: 20000 });
+          expect(app.layout("id:chat-latest:m60")).not.toBeNull();
+        }
         await app.press("id:step:code");
         await app.waitFor("id:messages", { timeout: 20000 });
-        // A hidden list can be asked nothing: no selector sees its rows. The message (sent a second after the stream opened, while
-        // the other step is shown) is waited for here, said, before the place is measured; in the middle it is below the screen
-        // and is waited for once the chat is scrolled there, below.
-        if (meanwhile && drag === 0) {
-          await app.waitFor("id:message:m60", { timeout: 20000 });
-          expect(app.texts()).toContain("Message number 60");
-        }
         const after = visibleRow(app);
         if (drag === 0) {
           expect(["m59", "m60"]).toContain(after?.id);
@@ -49,12 +48,6 @@ for (const [where, drag] of [["at the end", 0], ["in the middle", 500]] as const
           expect(before?.id).not.toBe("m59");
           expect(after?.id).toBe(before?.id);
           expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThanOrEqual(1);
-          // The new row is below the screen (the list makes only what is near): it is at the end, once the chat is scrolled there.
-          if (meanwhile) {
-            await app.drag("id:messages", { y: -4000 });
-            await app.waitFor("id:message:m60", { timeout: 20000 });
-            expect(app.texts()).toContain("Message number 60");
-          }
         }
       } finally {
         app.dispose();
