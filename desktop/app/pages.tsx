@@ -35,7 +35,7 @@ import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
-import { withoutTemplates } from "../src/logic/scheduled";
+import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
@@ -1030,7 +1030,7 @@ function itemLine(item: InboxItem, now: number): string | undefined {
 function rowLine(item: InboxItem, now: number): string | undefined {
   const line = itemLine(item, now);
   if (line !== undefined) return line;
-  return item.kind === "task" && item.task.state === "queued" ? item.task.reason : undefined;
+  return item.kind === "task" && item.task.state === "queued" && item.task.reason !== undefined ? withTimesRead(item.task.reason) : undefined;
 }
 
 /** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */

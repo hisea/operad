@@ -19,8 +19,10 @@ import {
   whenLine,
   withoutTemplates,
   withPage,
+  withTimesRead,
   zoneNote,
 } from "../../src/logic/scheduled";
+import { taskNote } from "../../src/logic/tasks";
 import { setWordsLanguage } from "../../src/logic/words";
 import { task } from "../fake";
 
@@ -239,5 +241,22 @@ describe("the run's mark is drawn in the colour runMark names", () => {
   });
   test("the mark paints the token it is given", () => {
     expect(read("ui.tsx")).toContain("<Icon name={props.icon.name} color={token(props.icon.color)} mark={token(\"sheet\")} />");
+  });
+});
+
+describe("a time inside the server's line", () => {
+  test("is said as a time in the zone it is read in, and a line without one is left as it was", () => {
+    const next = at("2026-12-22T09:00:00Z");
+    expect(withTimesRead(`next at ${next}`, UTC)).toBe("next at 22 Dec, 09:00");
+    expect(withTimesRead(`skipped 2 times, next at ${next}`, { zone: "Asia/Shanghai" })).toBe("skipped 2 times, next at 22 Dec, 17:00");
+    expect(withTimesRead(`starts at ${next}`, { language: "zh-Hans", zone: "UTC" })).toBe("starts at 12月22日 09:00");
+    expect(withTimesRead("waiting for t5, 12 tasks at 3", UTC)).toBe("waiting for t5, 12 tasks at 3");
+  });
+
+  test("is never a number in a task's note", () => {
+    const next = at("2026-12-22T09:00:00Z");
+    const note = taskNote(task({ state: "queued", reason: `next at ${next}` }));
+    expect(note).not.toContain(String(next));
+    expect(note?.startsWith("next at ")).toBe(true);
   });
 });
