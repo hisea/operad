@@ -202,16 +202,6 @@ export function Row(props: {
   );
 }
 
-/** A label over a group of rows or sidebar items. */
-export function GroupLabel(props: { readonly text: string; readonly count?: number }) {
-  return (
-    <View class="flex-row items-center gap-[calc(var(--u)*8)] px-[calc(var(--u)*10)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*6)]">
-      <Text class="text-xs leading-4 text-weak">{props.text}</Text>
-      {props.count === undefined ? null : <Text class="text-xs tabular-nums text-weak">{String(props.count)}</Text>}
-    </View>
-  );
-}
-
 /**
  * A page of the sidebar: weak, or a hov pill with ink text when it is the
  * current page. When closed (`rail`), shows the icon only (or `initial` in a

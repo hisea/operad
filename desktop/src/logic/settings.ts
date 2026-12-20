@@ -6,6 +6,7 @@
 import { FONT_PARTS, fontChoiceFrom, isScale, type FontChoice, type Scale } from "./fonts";
 import type { Choice } from "./host";
 import { isLanguageChoice, type LanguageChoice } from "./language";
+import { groupsOpenFrom, withGroupValue, type GroupKey, type GroupsOpen } from "./sidegroups";
 
 type SettingsFile = Record<string, unknown>;
 
@@ -53,6 +54,17 @@ export function sidebarClosedOf(text: string | undefined): boolean {
 /** The file's text with the sidebar choice in it, every other key kept. */
 export function withSidebarClosed(text: string | undefined, closed: boolean): string {
   return `${JSON.stringify({ ...parsed(text), sidebarClosed: closed }, null, 2)}\n`;
+}
+
+/** Whether the sidebar's Bots and Projects groups are open; a group with a missing or unknown value is open. */
+export function groupsOpenOf(text: string | undefined): GroupsOpen {
+  return groupsOpenFrom(parsed(text).sidebarGroups);
+}
+
+/** The file's text with one group's choice in it, the other group's choice and every other key kept. */
+export function withGroupOpen(text: string | undefined, group: GroupKey, open: boolean): string {
+  const file = parsed(text);
+  return `${JSON.stringify({ ...file, sidebarGroups: withGroupValue(file.sidebarGroups, group, open) }, null, 2)}\n`;
 }
 
 /** The file's text with the theme chosen for `scheme`, the other scheme's choice and every other key kept. */

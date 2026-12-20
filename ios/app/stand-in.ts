@@ -20,6 +20,19 @@ export interface StandIn {
   queued: unknown[];
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
+  /** Chats by id, as a read of a chat answers them. */
+  chats: Record<string, unknown>;
+  /** How long the read of a chat takes, in milliseconds, and how many reads were made. */
+  chatDelay: number;
+  chatReads: number;
+  /** What each open of a chat's stream sends, by chat id; it then stays open unless `end`. */
+  chatStreams: Record<string, { body: string; parts?: { body: string; delay: number }[]; end?: boolean }>;
+  /** The `Last-Event-ID` of each open of a chat's stream. */
+  chatOpened: string[];
+  /** The calls a person's action made: the path and the body. */
+  posts: { path: string; body: string }[];
+  /** How a call is answered, by path; a path without an answer is refused as unknown. */
+  answers: Record<string, (body: string) => Answer>;
   /** What each next open of the change stream sends, in order, and what follows it after a time; the stream then stays open. */
   streams: { body: string; parts?: { body: string; delay: number }[]; end?: boolean }[];
   /** The `Last-Event-ID` of each open of the stream. */
@@ -46,6 +59,13 @@ export function makeStandIn(): StandIn {
     working: [],
     queued: [],
     details: {},
+    chats: {},
+    chatDelay: 0,
+    chatReads: 0,
+    chatStreams: {},
+    chatOpened: [],
+    posts: [],
+    answers: {},
     streams: [],
     opened: [],
     inboxReads: 0,
@@ -54,6 +74,14 @@ export function makeStandIn(): StandIn {
     refuse: false,
     seen: [],
   };
+}
+
+function called(w: StandIn, request: StubRequest): Answer {
+  const path = new URL(request.url).pathname;
+  const body = request.body ?? "";
+  w.posts.push({ path, body });
+  const answer = w.answers[path];
+  return answer === undefined ? { status: 404, body: { message: "no such call" } } : answer(body);
 }
 
 export function routes(w: StandIn, server: string = SERVER): Record<string, (request: StubRequest) => Answer> {
@@ -77,6 +105,20 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       const next = w.streams.shift();
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
+    [`GET ${server}/v1/chats/*/events`]: guard((request) => {
+      const id = request.url.split("/").at(-2) ?? "";
+      w.chatOpened.push(request.headers["last-event-id"] ?? "");
+      const next = w.chatStreams[id];
+      return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
+    }),
+    [`GET ${server}/v1/chats/*`]: guard((request) => {
+      const id = request.url.split("/").at(-1) ?? "";
+      const chat = w.chats[id];
+      w.chatReads += 1;
+      return chat === undefined ? { status: 404, body: { message: "no such chat" } } : { delay: w.chatDelay, body: chat };
+    }),
+    [`POST ${server}/v1/chats/*`]: guard((request) => called(w, request)),
+    [`POST ${server}/v1/tasks/*`]: guard((request) => called(w, request)),
     [`GET ${server}/v1/tasks*`]: guard((request) => {
       const url = new URL(request.url);
       if (url.pathname === "/v1/tasks") {

@@ -54,7 +54,7 @@ function Shell() {
         </View>
         {() => {
           const now = opened();
-          if (now !== undefined) return <TaskPage opened={now} onBack={() => opened.set(undefined)} />;
+          if (now !== undefined) return <TaskPage connection={connection} opened={now} onBack={() => opened.set(undefined)} onOpen={(next) => opened.set(next)} />;
           const here = tab();
           if (here === "inbox") return null;
           return (
@@ -64,7 +64,7 @@ function Shell() {
           );
         }}
       </View>
-      <Tabs tab={tab} opened={opened} />
+      {() => (opened() === undefined ? <Tabs tab={tab} opened={opened} /> : null)}
     </View>
   );
 }

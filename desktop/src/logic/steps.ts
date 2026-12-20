@@ -46,10 +46,16 @@ export function visibleCheck(task: Pick<TaskSummary, "state" | "progress">, chec
  * with no chain: a working task's steps before its step are done and its own
  * is now; a pending one has done all but the merge, its check broken when its
  * check result says `passed === false`; a done one all four; a queued or
- * closed one none.
+ * closed one none. A review has only its one bar.
  */
 export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[] {
   if (task.progress !== undefined) return chainBars(task.progress);
+  if (task.reviewOf !== undefined) {
+    if (task.state === "done") return ["done"];
+    if (task.state === "queued" || task.state === "closed") return ["todo"];
+    if (checksFailed(task, check)) return ["bad"];
+    return ["now"];
+  }
   if (task.state === "done") return ["done", "done", "done", "done"];
   if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
   if (task.state !== "working") return ["todo", "todo", "todo", "todo"];

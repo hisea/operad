@@ -1593,6 +1593,83 @@ test("a task in review shows under Working in Tasks and the project page, and no
   expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
 });
 
+test("a review is not a row or a count on a project's page until it needs the person", async () => {
+  const w = running();
+  const parent = task("t1", "pending", { title: "Parent task" });
+  const review = (state: string, extra: Record<string, unknown> = {}) =>
+    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+  const working = review("working", { step: "work" });
+  const pending = review("pending", { reason: "waiting for acceptance" });
+  const rest = Array.from({ length: 20 }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
+  w.tasks = [parent, working, ...rest];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("r1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:r1")).toBe(false);
+  expect(app.shows("text:21")).toBe(true);
+
+  w.tasks = [parent, pending, ...rest];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:r1");
+  expect(app.shows("text:22")).toBe(true);
+  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+  expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+});
+
+test("a review is not a row or a count on a bot's page until it needs the person", async () => {
+  const w = running();
+  const parent = task("t1", "pending", { title: "Parent task" });
+  const review = (state: string, extra: Record<string, unknown> = {}) =>
+    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+  const working = review("working", { step: "work" });
+  const pending = review("pending", { reason: "waiting for acceptance" });
+  w.tasks = [parent, working];
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "task", task: "r1", owner: { type: "bot", id: "b1" } } })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:r1")).toBe(false);
+  expect(app.shows("text:1")).toBe(true);
+  w.tasks = [parent, pending];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:r1");
+  expect(app.shows("text:2")).toBe(true);
+  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+});
+
+test("an opened review task shows one bar, and opening it by the task's Review link marks Tasks in the sidebar", async () => {
+  const w = running();
+  const reviewed = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
+  const review = task("r1", "working", { title: "Review of Reviewed task", step: "work", reviewOf: "t1" });
+  w.tasks = [reviewed, review];
+  w.taskDetails.set("t1", {
+    ...reviewed,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    review: { id: "r1", state: "working", commit: "abc" },
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  expect(app.shows("id:task:r1")).toBe(false);
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-review");
+  await app.press("id:meta-review");
+  await app.waitFor("id:id:r1");
+  expect(app.accessibility("id:nav:tasks")?.selected).toBe(true);
+  expect(app.count("id:state-line:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+  expect(app.count("id:state-line:r1 >> id:bar:done")).toBe(0);
+  expect(app.count("id:state-line:r1 >> id:bar:todo")).toBe(0);
+});
+
 test("Done on a task with check.passed === false is secondary, opens the risk notice and accepts only via Done anyway", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
@@ -1678,8 +1755,8 @@ test("keyboard Return opens a focused list row", async () => {
   const app = await openApp(w);
   await app.waitFor("id:row:task:t2");
   expect(app.shows("id:detail >> text:First item")).toBe(true);
-  // Tab past the 7 sidebar buttons (toggle, Inbox, Tasks, Terminal, Alpha, Scout, Settings, Server) and row 1 to focus row 2, then press Return.
-  for (let i = 0; i < 10; i += 1) {
+  // Tab past the 10 sidebar buttons (toggle, Inbox, Tasks, Terminal, the Bots heading, Scout, the Projects heading, Alpha, Settings, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 12; i += 1) {
     await app.keyboard.press("tab");
   }
   await app.keyboard.press("enter");
@@ -2837,8 +2914,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 8 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
+  // Tab past the 10 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 16; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3026,8 +3103,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 8 sidebar buttons, the three list items and the eight swatches to Import a theme…
-  for (let i = 0; i < 20; i += 1) await first.keyboard.press("tab");
+  // Tab past the 10 sidebar buttons, the three list items and the eight swatches to Import a theme…
+  for (let i = 0; i < 22; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3038,7 +3115,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 22; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 24; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3154,8 +3231,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 8 sidebar buttons and the three list items to the first row (the 12th stop), then two on to Chinese.
-  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
+  // Tab past the 10 sidebar buttons and the three list items to the first row (the 12th stop), then two on to Chinese.
+  for (let i = 0; i < 16; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -3992,8 +4069,8 @@ test("a double click on the edge, and Return, put the list back to 316; the arro
   await app.press("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(316);
   expect(settingsOf(w).listWidth).toBe(316);
-  // Tab past the sidebar's 8 buttons and the 4 rows: the next stop is the edge.
-  for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+  // Tab past the sidebar's 10 buttons and the 4 rows: the next stop is the edge.
+  for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("right");
   await app.keyboard.press("right");
   expect(app.layout("id:list")?.width).toBe(348);
@@ -4060,8 +4137,8 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   const app = await openApp(w, { width: 1500 });
   await app.waitFor("id:row:task:t4");
   const focusEdge = async (): Promise<void> => {
-    // Tab past the sidebar's 8 buttons and the 4 rows: the next stop is the edge.
-    for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+    // Tab past the sidebar's 10 buttons and the 4 rows: the next stop is the edge.
+    for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
     await app.keyboard.press("right");
     expect(app.layout("id:list")?.width).toBe(332);
   };
@@ -4082,7 +4159,7 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   expect(app.layout("id:list")?.width).toBe(332);
   // Another page while the edge has the focus.
   await app.keyboard.press("shift+tab");
-  for (let stop = 0; stop < 13; stop += 1) await app.keyboard.press("tab");
+  for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("left");
   expect(app.layout("id:list")?.width).toBe(316);
   const second = w.files.get(SETTINGS);
@@ -4399,8 +4476,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 8 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 12; i += 1) await app.keyboard.press("tab");
+  // Tab past the 10 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -7644,4 +7721,261 @@ test("the terminal's tabs and the fonts page's controls and scale choices stay o
       }
     }
   }
+});
+
+// --- The sidebar's groups: Bots then Projects, opening and closing, branch lines ---
+
+const listOf = (kind: "bots" | "projects", names: readonly string[]): ((origin: string) => StubResponse) => {
+  return () =>
+    kind === "bots"
+      ? { body: { bots: names.map((name, at) => ({ id: `b${at + 1}`, name, agent: "claude", chat: `chat-b${at + 1}` })) } }
+      : { body: { projects: names.map((name, at) => ({ id: `p${at + 1}`, name, chat: `chat-p${at + 1}`, queues: ["default"], defaultQueue: "default", doneBy: "accept" })) } };
+};
+
+
+const NAMES = ["Assistant", "Research", "Scout"];
+const PROJECT_NAMES = ["operad-next", "comonad", "tkrs"];
+
+// A server with `count` bots and `count` projects (none, one or many).
+function withLists(w: World, count: number): World {
+  w.botsResponse = listOf("bots", NAMES.slice(0, count));
+  w.projectsResponse = listOf("projects", PROJECT_NAMES.slice(0, count));
+  return w;
+}
+
+type Opened = Awaited<ReturnType<typeof openApp>>;
+
+const frame = (app: Opened, id: string) => {
+  const box = app.layout(id);
+  if (box === null) throw new Error(`no view ${id}`);
+  return box;
+};
+
+for (const theme of [FOUR[0], FOUR[1]]) {
+  for (const count of [0, 1, 3]) {
+    test(`${theme.id}: with ${count} bots and ${count} projects the groups stand Bots then Projects, with a 1.5 branch line into each item`, async () => {
+      const w = withLists(themed(theme.choice), count);
+      const app = await openApp(w, { colorScheme: theme.scheme });
+      await app.waitFor("id:group-heading:projects");
+      if (count > 0) await app.waitFor(`id:nav:project:p${count}`);
+      const sidebar = frame(app, "id:sidebar");
+      const bots = frame(app, "id:group-heading:bots");
+      const projects = frame(app, "id:group-heading:projects");
+      // The heading: its icon, its name and a 12px arrow, down while open; 30 high.
+      expect(bots.height).toBe(30);
+      expect(bots.x - sidebar.x).toBe(12);
+      expect(app.accessibility("id:group-heading:bots")).toMatchObject({ expanded: true, label: "Bots" });
+      expect(app.accessibility("id:group-heading:projects")).toMatchObject({ expanded: true, label: "Projects" });
+      expect(frame(app, "id:group-heading:bots >> id:icon:bot").width).toBe(16);
+      expect(frame(app, "id:group-heading:projects >> id:icon:stack").width).toBe(16);
+      expect(frame(app, "id:group-heading:bots >> id:icon:down").width).toBe(12);
+      expect(app.shows("id:group-heading:bots >> id:icon:right")).toBe(false);
+      expect(app.spanStyle("id:group-heading:bots >> text:Bots").color).toBe(theme.weak);
+      // The place of the plus is kept at the right, outside the heading's press area, and nothing is drawn in it.
+      const end = frame(app, "id:group-end:bots");
+      expect(end.width).toBe(22);
+      expect(end.x).toBeGreaterThanOrEqual(bots.x + bots.width);
+      expect(app.shows("id:group-end:projects")).toBe(false);
+      // Bots above Projects.
+      expect(bots.y).toBeLessThan(projects.y);
+      for (const kind of ["bot", "project"] as const) {
+        const heading = kind === "bot" ? bots : projects;
+        const ids = Array.from({ length: count }, (_, at) => `nav:${kind}:${kind === "bot" ? "b" : "p"}${at + 1}`);
+        if (count === 0) {
+          // An empty group draws no line.
+          expect(app.shows(`id:group-items:${kind}s`)).toBe(false);
+          continue;
+        }
+        let top = heading.y + heading.height;
+        for (const [at, id] of ids.entries()) {
+          const item = frame(app, `id:${id}`);
+          const last = at === ids.length - 1;
+          const branch = frame(app, `id:branch:${id}`);
+          // The items have no icon, stand 32 in and are 30 high, 1 apart.
+          expect(item.x - sidebar.x).toBe(12 + 32);
+          expect(item.height).toBe(30);
+          expect(item.y).toBe(top);
+          expect(app.shows(`id:${id} >> id:icon:bot`)).toBe(false);
+          expect(app.shows(`id:${id} >> id:icon:stack`)).toBe(false);
+          // The piece of the line: 32 wide from the heading's column, 31 high, and for the last only down to it: no line past it.
+          expect(branch).toMatchObject({ x: sidebar.x + 12, y: item.y, width: 32, height: last ? 30 : 31 });
+          top = item.y + 31;
+        }
+        if (kind === "bot") expect(top - 1).toBeLessThanOrEqual(projects.y);
+      }
+    });
+  }
+}
+
+const itemsShown = (app: Opened, group: "bots" | "projects"): boolean => app.shows(`id:group-items:${group}`);
+
+test("a click on a heading closes and opens its group; the arrow turns, the items go and come, and the choice is kept beside the other settings", async () => {
+  const w = withLists(themed({ light: "paper" }), 2);
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, theme: { light: "paper" }, listWidth: 300 }));
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p2");
+  // Both are open at first, and nothing is written for it.
+  expect(settingsOf(w).sidebarGroups).toBeUndefined();
+  await app.press("id:group-heading:bots");
+  expect(itemsShown(app, "bots")).toBe(false);
+  expect(app.shows("id:nav:bot:b1")).toBe(false);
+  expect(app.shows("id:branch:nav:bot:b1")).toBe(false);
+  expect(app.accessibility("id:group-heading:bots")?.expanded).toBe(false);
+  expect(frame(app, "id:group-heading:bots >> id:icon:right").width).toBe(12);
+  expect(app.shows("id:group-heading:bots >> id:icon:down")).toBe(false);
+  // The other group does not move its state, and the Projects heading moved up under the closed Bots heading.
+  expect(itemsShown(app, "projects")).toBe(true);
+  expect(frame(app, "id:group-heading:projects").y).toBe(frame(app, "id:group-heading:bots").y + 30 + 14 + 1);
+  await app.waitUntil(() => settingsOf(w).sidebarGroups !== undefined);
+  expect(settingsOf(w)).toEqual({ askedService: true, theme: { light: "paper" }, listWidth: 300, sidebarGroups: { bots: false } });
+  await app.press("id:group-heading:projects");
+  await app.waitUntil(() => JSON.stringify(settingsOf(w).sidebarGroups) === JSON.stringify({ bots: false, projects: false }));
+  expect(settingsOf(w).listWidth).toBe(300);
+  // The next start keeps both closed.
+  const again = await openApp(w);
+  await again.waitFor("id:group-heading:bots");
+  await again.waitUntil(() => !again.shows("id:nav:project:p1"));
+  expect(again.shows("id:nav:bot:b1")).toBe(false);
+  expect(again.accessibility("id:group-heading:projects")?.expanded).toBe(false);
+  // Opened again, it is open again: the other group stays closed in the file.
+  await again.press("id:group-heading:bots");
+  await again.waitFor("id:nav:bot:b1");
+  await again.waitUntil(() => JSON.stringify(settingsOf(w).sidebarGroups) === JSON.stringify({ bots: true, projects: false }));
+  expect(again.shows("id:nav:project:p1")).toBe(false);
+});
+
+test("a missing or unknown value of a group is open", async () => {
+  for (const saved of [undefined, "closed", 0, null, { bots: "no", projects: 3 }, { bots: false }, []]) {
+    const w = withLists(themed(undefined), 1);
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(saved === undefined ? {} : { sidebarGroups: saved }) }));
+    const app = await openApp(w);
+    await app.waitFor("id:group-heading:projects");
+    const closed = typeof saved === "object" && saved !== null && !Array.isArray(saved) && (saved as { bots?: unknown }).bots === false;
+    if (closed) await app.waitUntil(() => !app.shows("id:nav:bot:b1"));
+    else await app.waitFor("id:nav:bot:b1");
+    expect(app.shows("id:nav:project:p1")).toBe(true);
+  }
+});
+
+test("a heading is a Tab stop that Return and Space toggle, and a closed group's items are out of the Tab order", async () => {
+  const w = withLists(themed(undefined), 2);
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p2");
+  // Toggle, Inbox, Tasks, Terminal, then the Bots heading.
+  for (let i = 0; i < 5; i += 1) await app.keyboard.press("tab");
+  expect(app.viewStyle("id:group-heading:bots")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
+  await app.keyboard.press("enter");
+  expect(itemsShown(app, "bots")).toBe(false);
+  expect(app.accessibility("id:group-heading:bots")?.expanded).toBe(false);
+  // The next stop is now the Projects heading, not a bot.
+  await app.keyboard.press("tab");
+  expect(app.viewStyle("id:group-heading:projects")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("space");
+  expect(itemsShown(app, "bots")).toBe(true);
+  expect(app.accessibility("id:group-heading:bots")?.expanded).toBe(true);
+  // Open again: the next stop is the first bot.
+  await app.keyboard.press("tab");
+  expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
+});
+
+test("when the focus is on an item as its group closes, it goes to the heading", async () => {
+  const w = withLists(themed(undefined), 2);
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p2");
+  // Toggle, Inbox, Tasks, Terminal, Bots heading, Assistant, Research, Projects heading, operad-next.
+  for (let i = 0; i < 6; i += 1) await app.keyboard.press("tab");
+  expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
+  await app.press("id:group-heading:bots");
+  expect(itemsShown(app, "bots")).toBe(false);
+  // Return on the heading opens it again: the focus is there.
+  await app.keyboard.press("enter");
+  expect(itemsShown(app, "bots")).toBe(true);
+});
+
+for (const theme of [FOUR[0], FOUR[1]]) {
+  test(`${theme.id}: a closed group whose page is open takes the current item's fill, and opening the page another way does not open the group`, async () => {
+    const w = withLists(themed(theme.choice), 2);
+    w.tasks = [task("t2", "working", { title: "In Alpha" })];
+    w.inbox = [{ kind: "task", task: task("t2", "pending", { title: "In Alpha" }) }];
+    const app = await openApp(w, { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:project:p1");
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:tasks:p1");
+    // Open, the heading is plain: the item is the current one.
+    expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
+    expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).not.toBe(theme.hov);
+    await app.press("id:group-heading:projects");
+    expect(itemsShown(app, "projects")).toBe(false);
+    // The heading takes hov, ink and weight 500; the other heading stays plain.
+    expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).toBe(theme.hov);
+    expect(app.spanStyle("id:group-heading:projects >> text:Projects").fontWeight).toBe(500);
+    expect(app.spanStyle("id:group-heading:projects >> text:Projects").color).toBe(theme.ink);
+    expect(app.viewStyle("id:group-heading:bots")?.backgroundColor).not.toBe(theme.hov);
+    // A page of the project opened from its list leaves the group closed and the heading marked.
+    await app.press("id:row:t2");
+    await app.waitFor("id:messages");
+    expect(itemsShown(app, "projects")).toBe(false);
+    expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).toBe(theme.hov);
+    // Another page (the Inbox) takes the mark off; the group stays closed.
+    await app.press("id:nav:inbox");
+    await app.waitFor("id:done:t2");
+    expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).not.toBe(theme.hov);
+    expect(itemsShown(app, "projects")).toBe(false);
+    // Opened again, the item is the current one and the heading is plain.
+    await app.press("id:nav:inbox");
+    await app.press("id:group-heading:projects");
+    expect(app.viewStyle("id:group-heading:projects")?.backgroundColor).not.toBe(theme.hov);
+  });
+}
+
+test("the 72px sidebar has no lines and no closing: every item is shown, Bots first, whatever the groups saved", async () => {
+  const w = withLists(themed(undefined), 2);
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, sidebarClosed: true, sidebarGroups: { bots: false, projects: false } }));
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p2");
+  expect(app.layout("id:sidebar")?.width).toBe(72);
+  for (const id of ["b1", "b2"]) expect(app.shows(`id:nav:bot:${id}`)).toBe(true);
+  expect(app.shows("id:group-heading:bots")).toBe(false);
+  expect(app.shows("id:group-heading:projects")).toBe(false);
+  expect(app.shows("id:branch:nav:bot:b1")).toBe(false);
+  expect(app.shows("id:branch:nav:project:p1")).toBe(false);
+  expect(frame(app, "id:nav:bot:b2").y).toBeLessThan(frame(app, "id:nav:project:p1").y);
+  expect(app.shows("id:initial:nav:project:p1 >> text:O")).toBe(true);
+});
+
+test("a long list and a changing list keep a line piece beside each item, and Settings stays in view while the groups scroll", async () => {
+  const w = themed(undefined);
+  w.botsResponse = listOf("bots", ["Assistant", "Research"]);
+  w.projectsResponse = listOf("projects", Array.from({ length: 40 }, (_, at) => `project ${at + 1}`));
+  w.changeStreams = [changesAt({ after: 5_000, event: { type: "bot", bot: "b3" } }, { after: 10_000, event: { type: "bot", bot: "b3" } })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p40");
+  // Every item has its piece, level with it, whether it is in view or not; the last of the list has the short one.
+  for (let at = 1; at <= 40; at += 1) {
+    const item = frame(app, `id:nav:project:p${at}`);
+    expect(frame(app, `id:branch:nav:project:p${at}`)).toMatchObject({ y: item.y, height: at === 40 ? 30 : 31 });
+  }
+  expect(frame(app, "id:nav:settings").y).toBeLessThan(800);
+  expect(frame(app, "id:nav:server").y).toBeLessThan(800);
+  // A scrolled sidebar moves the items and their pieces together.
+  const before = frame(app, "id:nav:project:p40").y;
+  await app.scroll("id:sidebar-scroll", 10_000);
+  const after = frame(app, "id:nav:project:p40").y;
+  expect(after).toBeLessThan(before);
+  expect(frame(app, "id:branch:nav:project:p40").y).toBe(after);
+  expect(frame(app, "id:branch:nav:project:p39").y).toBe(frame(app, "id:nav:project:p39").y);
+  // A bot that arrives makes the one before it no longer the last: its piece runs on to the new one.
+  expect(frame(app, "id:branch:nav:bot:b2").height).toBe(30);
+  w.botsResponse = listOf("bots", ["Assistant", "Research", "Scout"]);
+  await app.clock?.runFor(6_000);
+  await app.waitFor("id:nav:bot:b3");
+  expect(frame(app, "id:branch:nav:bot:b2").height).toBe(31);
+  expect(frame(app, "id:branch:nav:bot:b3").height).toBe(30);
+  // And one that goes leaves the line ending at the one before it.
+  w.botsResponse = listOf("bots", ["Assistant", "Research"]);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => !app.shows("id:nav:bot:b3"));
+  expect(app.shows("id:branch:nav:bot:b3")).toBe(false);
+  expect(frame(app, "id:branch:nav:bot:b2").height).toBe(30);
 });
