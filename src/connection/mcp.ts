@@ -45,7 +45,11 @@ export function rpcFailure(id: RpcId | null, code: number, message: string): Rpc
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-async function callTool(params: unknown, context: ToolContext): Promise<unknown> {
+async function callTool(sent: unknown, context: ToolContext): Promise<unknown> {
+  // The one place a session's words enter operad through its tools: everything of the call, the names of keys
+  // and the tool's name too, is masked with the one set before it is checked or run, so that no refusal,
+  // log line or tool repeats a value. A tool added later is covered.
+  const params = context.mask === undefined ? sent : context.mask.walk(sent);
   if (!isRecord(params) || typeof params.name !== "string") {
     throw new RpcError(RPC_ERRORS.params, "tools/call needs a tool name");
   }
@@ -93,7 +97,7 @@ async function dispatch(method: string, params: unknown, context: ToolContext): 
     case "tools/call":
       return callTool(params, context);
     default:
-      throw new RpcError(RPC_ERRORS.method, `no method "${method}"`);
+      throw new RpcError(RPC_ERRORS.method, `no method "${context.mask?.text(method) ?? method}"`);
   }
 }
 

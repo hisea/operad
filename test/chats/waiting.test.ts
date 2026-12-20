@@ -334,3 +334,26 @@ describe("messages that wait for a reply to end", () => {
     }
   });
 });
+
+describe("a message that is to start a new session", () => {
+  test("withdrawing it keeps the request for the next message", async () => {
+    const f = await setup();
+    try {
+      const session = await running(f.chats, f.adapter);
+      f.chats.startNewSession("c1");
+      const held = await f.chats.enqueue("c1", { text: "changed my mind" });
+      expect(await f.chats.withdrawWaiting("c1", held?.id ?? "")).toMatchObject({ ok: true });
+      expect((await f.chats.get("c1"))?.fresh).toBe(true);
+      const again = await f.chats.enqueue("c1", { text: "this one" });
+      expect(again?.newSession).toBe(true);
+      session.end("done", { sessionId: "s1" });
+      const next = await f.adapter.session();
+      expect(f.adapter.starts).toHaveLength(2);
+      next.end("done", { sessionId: "s2" });
+      await f.chats.run("c1");
+      expect((await f.chats.get("c1"))?.fresh).toBeUndefined();
+    } finally {
+      f.store.close();
+    }
+  });
+});

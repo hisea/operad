@@ -28,8 +28,8 @@ refuses to start at it.
 
 | Agent | `plan` | `edits` | `full` |
 |---|---|---|---|
-| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool in neither the judged nor the inert list (an MCP tool, a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
-| pi | enforced, in pi's own `tool_call` hook; a tool it cannot check is refused while the profile has rules | enforced, same | enforced, same |
+| claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool of another MCP server is judged by the profile's `allowMcp` list (a bot given tool servers has an empty one: it asks first at `plan` and `edits` and goes at `full`; with no list it is refused while the profile has rules), and a tool in neither the judged nor the inert list (a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
+| pi | enforced, in pi's own `tool_call` hook; a tool of another MCP server is judged by the profile's `allowMcp` list (for a bot given tool servers, empty: it asks first at `plan` and `edits` and goes at `full`) and refused while the profile has rules and no list; an unknown tool of an extension is refused only when the person's own settings are on | enforced, same | enforced, same |
 | radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
 | codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
 | grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
@@ -51,11 +51,60 @@ refuses to start at it.
   - `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile. A `write_file` that makes an artifact does not ask; agy's own write deny, which operad writes into the run's temporary settings, stops it.
   - `read_file` does not ask operad. Only agy's own read deny rules hold it, and memory and skills are readable anyway.
   - `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged: agy runs them without asking, and no deny rule, plan mode or sandbox stops them. Only the check after a round shows what they changed.
-  - `search_web`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
+  - `search_web`, `read_url_content`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
   - Whether a deny rule on a folder covers a file made below it later has not been tried here.
-  So for the five unasked tools the check after a round is the only guard.
+  So for `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` the check after a round is the only guard.
 - **Every agent.** The profile reads a call, not what a program does: a script
   or interpreter one-liner that writes a file itself is not seen at `full`. At
   `edits` a command not known to only read asks the person first. A symbolic
   link the agent makes inside its folder that leads to `memory/` or `skills/` is
   not followed by the matcher. The check after a round names what these leave.
+
+## The tool servers of other makers
+
+A bot's tool servers (owner, 2026-12-20) and the secrets they need are kept in
+`bots.json` and `mcp-secrets.json` in the operad home. `protectedHomeFiles`
+(`src/bots/home-files.ts`) is the one function that names them, and every session
+operad starts takes its rule from it:
+
+- A bot's session, in its chat or in a task (`botAccessProfile`): both files are
+  in `denyPaths`, so a read or a write of either is refused at every level.
+- A session of a project's task or review (`taskAccess` through
+  `withHomeFilesProtected`, in the runner's `ensureChat`), and a project's own
+  chat (opened with it, and a chat opened before takes it at its next message):
+  both files are in `denyPaths` and `bots.json` is in `readPaths`, so neither is
+  written and the secrets are not read; the list of bots is. Nothing that was
+  denied before is let go: the rule only adds to the profile.
+
+This holds for the agents that enforce the profile (the table above). For
+codex, which is not enforced at `full`, and for agy's `invoke_subagent`,
+`swarm`, `define_subagent`, `manage_task` and `schedule`, nothing but the
+person's own account's file mode (600 for the secrets) stands in the way, as for
+`memory/`; that holds for every kind of session above, not only a bot's. The
+list changes only through a person's client, which is the person's consent; a
+bot can only propose a server, and the proposal is a question in its chat that
+only the person's answer settles.
+
+## What the mask of secret values covers, and what it does not
+
+The values of the secrets of a bot's tool servers are in one file, `mcp-secrets.json`, mode 600, which no
+session operad starts may read (above). That is the first guard. The mask is a second one, against showing a
+value by accident: operad holds one set of the values (those on file and those a running session started with)
+and replaces each with `***` in the texts below. It is not a promise that no value can ever leave.
+
+Masked:
+
+- What a tool server sends and what is made of it: the names, descriptions and schemas of its tools, its
+  results and errors, the pins and the questions kept of them.
+- What an agent writes in a chat: its messages, its steps, its questions and its errors.
+- The text a person types in a message or in an answer to a question.
+- Operad's own log lines about all of these.
+
+Not masked:
+
+- The names, types and paths of the files a person attaches, and the content of any file.
+- A value that is encoded, split or paraphrased, and a value that was never given as a secret.
+- What is written outside operad: a file an agent writes, a command it runs, what a server does with a value.
+- What was stored before the value was a secret.
+- The command line of the claude process on this computer, where the servers' secrets are handed over and
+  other processes of the same user can read them.

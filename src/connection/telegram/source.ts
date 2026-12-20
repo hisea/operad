@@ -307,7 +307,7 @@ export class TelegramSource {
     const bot = findBot(this.store, botId);
     if (bot === undefined) throw new Error(`there is no bot "${botId}"`);
     const chatId = `bot-${bot.id}`;
-    await syncBotChat(this.chats, bot, chatId);
+    await syncBotChat(this.chats, bot, chatId, this.home);
     bindChat(this.home, telegramChatId, bot.id);
     return chatId;
   }
