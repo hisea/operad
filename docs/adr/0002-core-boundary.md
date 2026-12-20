@@ -44,7 +44,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "settings ignored in <file>: <setting>", the server's log line for a setting that it no longer reads; owner, 2026-12-19.
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.
 - The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
-- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
+- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The checks of a task are 测试 in Chinese, never 检查 (owner, 2026-12-19): 测试中, 重新测试, 测试 and 测试失败; 检查 stays only where it means to look over, as for a theme file. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
 | English | 中文 |
 |---|---|
@@ -55,7 +55,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Closed (state closed) | 已关闭 |
 | Preparing (step prepare) | 准备中 |
 | Working (step work) | 工作中 |
-| Running checks (step check) | 检查中 |
+| Running checks (step check) | 测试中 |
 | Merging (step merge) | 合并中 |
 | in review (step review) | 审查中 |
 | Bots | Bot |
@@ -73,7 +73,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Done | 完成 |
 | Close | 关闭 |
 | Move to front | 移到最前 |
-| Run checks again | 重新检查 |
+| Run checks again | 重新测试 |
 | Agent | Agent |
 | Server | 服务器 |
 | This computer | 这台电脑 |
@@ -89,7 +89,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Answered: yes (answered: yes) | 已回答：yes |
 | No longer open (no longer open) | 已不再等待 |
 | Done anyway | 仍然完成 |
-| Checks | 检查 |
+| Checks | 测试 |
 | passed | 通过 |
 | failed | 失败 |
 | Open operad | 打开 operad |
@@ -137,7 +137,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Back | 返回 |
 | Back: Inbox (Inbox) | 返回：收件箱 |
 | Working, in review (two parts) | 工作中，审查中 |
-| Checks failed | 检查失败 |
+| Checks failed | 测试失败 |
 | A closed task cannot be opened again. | 关闭的任务不能再打开。 |
 | critical | 严重 |
 | major | 重要 |
