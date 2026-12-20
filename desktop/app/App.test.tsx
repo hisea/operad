@@ -4134,7 +4134,7 @@ test("language: the notice of Done on a failed check says Checks failed in the l
   expect(app.shows("id:risk-done:t1 >> text:Checks failed")).toBe(true);
   // The language changes while the notice is open: it says the new word, and Done anyway still goes through.
   await app.setLocaleSettings({ languages: ["zh-CN"] });
-  await app.waitUntil(() => app.shows("id:risk-done:t1 >> text:检查失败"));
+  await app.waitUntil(() => app.shows("id:risk-done:t1 >> text:测试失败"));
   expect(app.shows("id:risk-done:t1 >> text:Checks failed")).toBe(false);
   await app.setLocaleSettings({ languages: ["en-US"] });
   await app.waitUntil(() => app.shows("id:risk-done:t1 >> text:Checks failed"));
@@ -4436,12 +4436,8 @@ test("fonts: a theme whose reading size is below the lowest steps up to it, and 
 
 test("fonts: inline code in an opened brief takes the Code weight, and the rest of the quiet text keeps its own", async () => {
   const brief = async (file: Record<string, unknown>) => {
-    const w = fontsFile(file);
-    const opened = openedBy("lead", true);
-    for (const [name, value] of opened.files) w.files.set(name, value);
-    w.tasks = opened.tasks;
-    w.chats = opened.chats;
-    w.taskDetails = opened.taskDetails;
+    const w = openedBy("lead", true);
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...file }));
     const message = (w.chats.get("chat-t-q") as { messages: { added?: string }[] }).messages[0];
     if (message !== undefined) message.added = "Then run `bun test` before you stop.";
     const app = await openApp(w);
