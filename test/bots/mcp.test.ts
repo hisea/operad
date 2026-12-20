@@ -54,6 +54,7 @@ describe("a package runner needs the exact version of its package", () => {
     // Every package, whichever option names it, and the "=" forms.
     ["uvx", ["--with", "other", "some-server==1.2.3"]],
     ["uvx", ["--with=other>=2", "some-server==1.2.3"]],
+    ["uvx", ["--with", "other==2.0.0", "some-server"]],
     ["uvx", ["--from=some-server", "run-it"]],
     ["uvx", ["--from", "some-server==1.2.3", "--with", "other", "run-it"]],
     ["npx", ["--package=a@1.0.0", "--package=b", "run-it"]],

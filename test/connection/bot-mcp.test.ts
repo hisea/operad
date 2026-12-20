@@ -385,10 +385,45 @@ describe("a secret on every way a session has", () => {
     session.ask({ id: "q1", prompt: `Use ${SECRET}?`, choices: [{ label: SECRET, description: `is ${SECRET}` }], multiple: false, freeText: true });
     await w.chats.note("bot-ada", `a note with ${SECRET}`);
     session.end("failed", { sessionId: "s1", message: `it failed with ${SECRET}` });
-    await sending.catch(() => undefined);
-    const said = await w.everythingSaid();
+    const rejected = await sending.then(
+      () => "",
+      (error: unknown) => JSON.stringify({ message: error instanceof Error ? error.message : "", error }),
+    );
+    // What a watcher of the live output got, put together in order: a value split over two pieces is not in it either.
+    const live = w.sent
+      .flatMap((line) => {
+        const piece: unknown = JSON.parse(line);
+        return typeof piece === "object" && piece !== null && "from" in piece && "text" in piece ? [piece as { from: number; text: string }] : [];
+      })
+      .sort((a, b) => a.from - b.from)
+      .map((piece) => piece.text)
+      .join("");
+    expect(live).toContain("the key is");
+    expect(live).not.toContain(SECRET);
+    expect(live).not.toContain(SECRET.slice(0, half));
+    expect(rejected).not.toContain(SECRET);
+    expect(rejected).toContain("failed");
+    const said = (await w.everythingSaid()) + rejected;
     expect(said).not.toContain(SECRET);
     expect(said).toContain("***");
+  });
+});
+
+describe("an error that starts no session", () => {
+  test("says nothing of a secret, to the sender or in the store", async () => {
+    const w = await world();
+    Object.assign(w.claude, {
+      start: () => Promise.reject(new Error(`could not start with ${SECRET}`)),
+    });
+    const rejected = await w.chats.sendMessage("bot-ada", { text: "go" }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    if (!(rejected instanceof Error)) throw new Error("the send did not fail");
+    expect(rejected.message).toContain("could not start");
+    expect(rejected.message).not.toContain(SECRET);
+    expect(rejected.stack ?? "").not.toContain(SECRET);
+    expect(await w.everythingSaid()).not.toContain(SECRET);
   });
 });
 
