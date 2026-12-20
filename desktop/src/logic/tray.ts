@@ -4,6 +4,7 @@ import { messageOf, type OpenTarget } from "./host";
 import { MARK_SVG, svgColor } from "./icons";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { ago } from "./steps";
+import { questionHeading } from "./serverquestion";
 import { itemChat, taskNote, withoutReviews } from "./tasks";
 import { WORDS } from "./words";
 
@@ -131,7 +132,7 @@ export function itemEntry(item: InboxItem): TrayEntry {
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
   if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-login" };
-  return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: itemChat(item) } };
+  return { type: "normal", label: cut(questionHeading(item.question)), action: "open-chat", data: { chat: itemChat(item) } };
 }
 
 /** A time span the way the panel says it: `45m`, `2h 5m`, `3d 4h`. */
@@ -277,12 +278,13 @@ export function panelItem(item: InboxItem, now: number, taskOfChat?: (chat: stri
   }
   if (item.kind === "login") return { key: `login:${item.url}`, title: item.prompt, action: "open-login" };
   const task = item.task ?? taskOfChat?.(item.chat);
+  const heading = questionHeading(item.question);
   return {
     key: `question:${item.chat}:${item.question.id}`,
     // With its task known the row is the task's, as a task's row is: its title, and the question as the second line.
-    title: task === undefined ? item.question.text : (task.title ?? task.id),
+    title: task === undefined ? heading : (task.title ?? task.id),
     age: ago(now, item.question.askedAt),
-    ...(task === undefined ? {} : { line: item.question.text, task }),
+    ...(task === undefined ? {} : { line: heading, task }),
     asking: true,
     action: "open-chat",
     chat: itemChat(item),

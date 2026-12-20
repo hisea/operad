@@ -304,6 +304,8 @@ export interface AddPlan {
   readonly path: string;
   /** The whole text to write to `.operad/project.json`; null when the folder has its own, which is kept. */
   readonly settings: string | null;
+  /** Whether `.operad/project.json` was already in the folder and is kept as it is, also when it is empty. */
+  readonly kept: boolean;
   /** The text of `.operad/project.json` as the question shows it. */
   readonly shown: string;
   readonly settingsHash: string;
@@ -383,20 +385,22 @@ export function planAdd(
   }
   let settings: ResolvedProjectSettings;
   try {
+    const empty = text.trim().length === 0;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(text.trim().length === 0 ? "{}" : text);
+      parsed = JSON.parse(empty ? "{}" : text);
     } catch (error) {
       throw new ProjectRequestRefused(`${PROJECT_SETTINGS_FILE} in the folder is not valid JSON: ${messageOf(error)}`);
     }
     const problems = schemaProblems(parsed);
     // The folder's own file too: the person is asked to agree to what passes the schema, so the bot can say what does not.
-    if (problems.length > 0) {
+    // An empty file is the settings with every default, as the reader loads it.
+    if (!empty && problems.length > 0) {
       throw new ProjectRequestRefused(
         `${PROJECT_SETTINGS_FILE} in the folder breaks project.schema.json: ${problems.join("; ")}`,
       );
     }
-    settings = projectSettingsFromText(text.trim().length === 0 ? "{}" : text, PROJECT_SETTINGS_FILE, path);
+    settings = projectSettingsFromText(empty ? "{}" : text, PROJECT_SETTINGS_FILE, path);
   } catch (error) {
     if (error instanceof ProjectRequestRefused) throw error;
     throw new ProjectRequestRefused(`${PROJECT_SETTINGS_FILE} in the folder is refused: ${messageOf(error)}`);
@@ -405,6 +409,7 @@ export function planAdd(
     id,
     path,
     settings: kept ? null : text,
+    kept,
     shown: text,
     settingsHash: kept ? textHash(own) : "",
     identity: folderIdentity(path),
@@ -417,6 +422,8 @@ export function planAdd(
 export interface RemovePlan {
   readonly id: string;
   readonly path: string;
+  /** Whether `.operad/project.json` is in the folder and stays as it is, also when it is empty. */
+  readonly kept: boolean;
   /** What the project's own settings say, for the question to show: its test commands, default agent and the file's text. */
   readonly testCommands: readonly string[];
   readonly agent: string | undefined;
@@ -434,12 +441,14 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
   }
   const path = realOrSame(resolve(world.home, where));
   const read = readProjectSettingsSync(path);
+  const file = projectSettingsPath(path);
   return {
     id,
     path,
+    kept: existsSync(file),
     testCommands: read.settings.checks.map(commandText),
     agent: agentOf(read.settings),
-    shown: currentText(projectSettingsPath(path)).trimEnd(),
+    shown: currentText(file).trimEnd(),
   };
 }
 

@@ -214,6 +214,23 @@ describe("proposing a project", () => {
     expect(listed(f)).toEqual({ kept: { path: folder } });
   });
 
+  test("a folder with an empty settings file keeps it and still shows its row", async () => {
+    const f = await world();
+    const folder = repository(f, "empty-kept", { ".operad/project.json": "" });
+    const receipt = await ok(f, "add_project", { folder, ...OWN }, f.token);
+    expect(receipt.settings_file).toBe("kept");
+    const question = await asked(f);
+    expect(question.details?.[0]).toEqual({ label: "Folder", value: folder });
+    expect(question.details?.filter((detail) => detail.label === ".operad/project.json")).toEqual([
+      { label: ".operad/project.json", value: "" },
+    ]);
+    expect(question.prompt.endsWith(".operad/project.json: ")).toBe(true);
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("");
+    expect(listed(f)).toEqual({ "empty-kept": { path: folder } });
+  });
+
   test("a link is resolved and the person sees the real path", async () => {
     const f = await world();
     const folder = repository(f, "real");
@@ -745,6 +762,18 @@ describe("taking a project out of the list", () => {
     expect((await sent(f, "bot-ada", 1))[0]).toContain("Removed: project alpha.");
     expect(listed(f)).toEqual({});
     expect(existsSync(join(f.root, "alpha", ".operad", "project.json"))).toBe(true);
+  });
+
+  test("a project whose settings file is empty keeps it and still shows its row", async () => {
+    const f = await world();
+    const folder = repository(f, "empty-remove", { ".operad/project.json": "" });
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { "empty-remove": { path: folder } } }));
+    await ok(f, "remove_project", { project: "empty-remove" }, f.token);
+    const question = await asked(f);
+    expect(question.details).toContainEqual({ label: ".operad/project.json", value: "" });
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("Removed: project empty-remove.");
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("");
   });
 
   test("Cancel leaves the list as it is", async () => {

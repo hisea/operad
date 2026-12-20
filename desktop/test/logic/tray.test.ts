@@ -1,6 +1,6 @@
 import { HeldInbox } from "../../src/logic/heldinbox";
-import { describe, expect, test } from "bun:test";
-import type { Inbox, TaskSummary, Usage, UsageList } from "../../src/api/operad-api";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Inbox, InboxItem, Question, TaskSummary, Usage, UsageList } from "../../src/api/operad-api";
 import {
   CLOSED_BY_CLICK_MS,
   INBOX_READ_MS,
@@ -17,6 +17,7 @@ import {
   itemEntry,
   nativeMenu,
   panelAgent,
+  panelItem,
   placePanel,
   span,
   toggleOpen,
@@ -30,11 +31,24 @@ import {
   type TrayEntry,
 } from "../../src/logic/tray";
 import type { OpenTarget } from "../../src/logic/host";
+import { setWordsLanguage } from "../../src/logic/words";
+
+afterEach(() => setWordsLanguage("en"));
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 /** The clock's time when a test starts. */
 const T0 = 1_000 * HOUR;
+
+const SERVER_QUESTION: Question = {
+  id: "q-add",
+  text: "Add this project?\n\nFolder: /work/tkrs\n\nTest command: bun test",
+  askedAt: T0 - 3 * MINUTE,
+  details: [
+    { label: "Folder", value: "/work/tkrs" },
+    { label: "Test command", value: "bun test" },
+  ],
+};
 
 const WORKING_TASK: TaskSummary = {
   id: "t2",
@@ -344,6 +358,25 @@ describe("the panel's waiting section", () => {
     expect(barTitle(0, [CODEX_FRESH])).toBe("12%");
     expect(barTitle(2, [])).toBe("2");
     expect(barTitle(0, [])).toBe("");
+  });
+});
+
+describe("a question of the server in the menu bar", () => {
+  const item = (question: Question, task?: TaskSummary): InboxItem =>
+    task === undefined ? { kind: "question", chat: "bot-ada", question } : { kind: "question", chat: "bot-ada", question, task };
+
+  test("the entry and the panel show its title, not its rows, in English and in Chinese", () => {
+    expect(itemEntry(item(SERVER_QUESTION))).toMatchObject({ label: "Add this project?" });
+    expect(panelItem(item(SERVER_QUESTION), T0)).toMatchObject({ title: "Add this project?" });
+    setWordsLanguage("zh-Hans");
+    expect(itemEntry(item(SERVER_QUESTION))).toMatchObject({ label: "添加这个项目？" });
+    expect(panelItem(item(SERVER_QUESTION), T0)).toMatchObject({ title: "添加这个项目？" });
+  });
+
+  test("the panel's second line with its task known is the title in the language in use", () => {
+    expect(panelItem(item(SERVER_QUESTION, WORKING_TASK), T0)).toMatchObject({ title: "Phone: pair again", line: "Add this project?" });
+    setWordsLanguage("zh-Hans");
+    expect(panelItem(item(SERVER_QUESTION, WORKING_TASK), T0)).toMatchObject({ title: "Phone: pair again", line: "添加这个项目？" });
   });
 });
 
