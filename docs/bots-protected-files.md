@@ -84,3 +84,27 @@ person's own account's file mode (600 for the secrets) stands in the way, as for
 list changes only through a person's client, which is the person's consent; a
 bot can only propose a server, and the proposal is a question in its chat that
 only the person's answer settles.
+
+## What the mask of secret values covers, and what it does not
+
+The values of the secrets of a bot's tool servers are in one file, `mcp-secrets.json`, mode 600, which no
+session operad starts may read (above). That is the first guard. The mask is a second one, against showing a
+value by accident: operad holds one set of the values (those on file and those a running session started with)
+and replaces each with `***` in the texts below. It is not a promise that no value can ever leave.
+
+Masked:
+
+- What a tool server sends and what is made of it: the names, descriptions and schemas of its tools, its
+  results and errors, the pins and the questions kept of them.
+- What an agent writes in a chat: its messages, its steps, its questions and its errors.
+- The text a person types in a message or in an answer to a question.
+- Operad's own log lines about all of these.
+
+Not masked:
+
+- The names, types and paths of the files a person attaches, and the content of any file.
+- A value that is encoded, split or paraphrased, and a value that was never given as a secret.
+- What is written outside operad: a file an agent writes, a command it runs, what a server does with a value.
+- What was stored before the value was a secret.
+- The command line of the claude process on this computer, where the servers' secrets are handed over and
+  other processes of the same user can read them.
