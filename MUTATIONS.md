@@ -2237,6 +2237,7 @@ merge.
 | 261219-cek7-M50 | src/projects/link-files.ts | leave out a file a link resolved in a merge commit | an image of an earlier link that main changed too is not the later link's, which merged main |
 | 261219-cek7-M51 | src/tasks/runner.ts | do not keep the commit the chain's own link begins on | the chain's own link lists all it made after a return and a merge of main, and none of main's |
 | 261219-cek7-M52 | src/tasks/links.ts | keep the first start of a link that committed nothing while main moved its branch on | a link that committed nothing before main moved on begins where its branch is when it is entered again |
+| 261219-cek7-M53 | src/tasks/links.ts | forget that a link's run failed when it is entered again | the own link's runs after its own failure and after a return are counted apart, also from the store |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
 | 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
 | 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |

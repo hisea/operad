@@ -14,7 +14,10 @@ import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 type ChainState = Pick<TaskSummary, "progress">;
 type StandingChain = Pick<TaskSummary, "state" | "step" | "progress">;
 
-/** An id the server gives to the task that runs a link: the chain's own id with the link's number. */
+/**
+ * An id the server gives to the task that runs a link: the chain's own id with the link's number.
+ * Only the server makes task ids, and it gives this shape to links alone: no tool or route takes an id.
+ */
 const LINK_TASK_ID = /^(\d{6}-[2-9a-z]{4})-\d+$/;
 
 /** The task whose chain a task runs a link of, by the two ids alone. */

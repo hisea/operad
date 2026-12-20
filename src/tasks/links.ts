@@ -37,6 +37,8 @@ export interface TaskLink {
   readonly taskId?: string | undefined;
   /** When the same link was entered again after a return. */
   readonly reenteredAt?: readonly number[] | undefined;
+  /** How many of its runs failed before it was entered again. */
+  readonly earlierFailures?: number | undefined;
   /** The link number a return went to. */
   readonly returnedTo?: number | undefined;
   readonly returnedBy?: LinkReturnCause | undefined;
@@ -140,6 +142,11 @@ function beginChainLink(task: Task, next: NextLink, at: number): Task {
     : appendLink(task, links, next.link.kind, at);
 }
 
+/** Whether a link's last run ended in failure, returned for it or not. */
+export function linkFailed(link: TaskLink): boolean {
+  return link.state === "failed" || (link.state === "returned" && link.returnedBy === "failure");
+}
+
 /** Opens an ended link once more: the same number, with the time it was entered again. */
 function reenterLink(task: Task, existing: TaskLink, at: number): Task {
   const {
@@ -155,6 +162,7 @@ function reenterLink(task: Task, existing: TaskLink, at: number): Task {
     ...rest,
     state: "open",
     reenteredAt: [...(existing.reenteredAt ?? []), Math.max(at, existing.startedAt)],
+    ...(linkFailed(existing) ? { earlierFailures: (existing.earlierFailures ?? 0) + 1 } : {}),
   };
   return {
     ...task,

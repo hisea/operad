@@ -3,7 +3,7 @@
  * what a list of tasks shows of it. Pure functions over a task record; no I/O.
  */
 
-import { hasTaskLinks, linkChainOf, nextLinkToRun, taskLinks, type TaskLink } from "./links.ts";
+import { hasTaskLinks, linkChainOf, linkFailed, nextLinkToRun, taskLinks, type TaskLink } from "./links.ts";
 import { openPersonLink } from "./person-link.ts";
 import type { Task } from "./types.ts";
 
@@ -23,7 +23,7 @@ export interface LinkProgress {
   readonly runs: number;
   /** How many of its runs failed. */
   readonly failures: number;
-  /** How many times the chain came back to it and it was entered again. */
+  /** How many times the chain came back to it and it was entered again; a run after its own failure is none. */
   readonly sentBack: number;
   /** When its last run began and ended. */
   readonly startedAt?: number | undefined;
@@ -48,8 +48,8 @@ function positionOf(task: Task): number {
 /** How the last run of a link ended, for a link the chain has behind it or left. */
 function outcomeOf(last: TaskLink | undefined): LinkProgressState {
   if (last === undefined) return "later";
-  if (last.state === "passed" || last.state === "failed") return last.state;
-  return last.state === "returned" && last.returnedBy === "failure" ? "failed" : "stopped";
+  if (last.state === "passed") return "passed";
+  return linkFailed(last) ? "failed" : "stopped";
 }
 
 function stateAt(task: Task, index: number, position: number, last: TaskLink | undefined): LinkProgressState {
@@ -76,10 +76,9 @@ export function chainProgress(task: Task): readonly LinkProgress[] | undefined {
       doer: link.doer,
       state: stateAt(task, index, position, last),
       runs: counted.reduce((sum, item) => sum + 1 + (item.reenteredAt?.length ?? 0), 0),
-      failures: counted.filter(
-        (item) => item.state === "failed" || (item.state === "returned" && item.returnedBy === "failure"),
-      ).length,
-      sentBack: counted.reduce((sum, item) => sum + (item.reenteredAt?.length ?? 0), 0),
+      failures: counted.reduce((sum, item) => sum + (item.earlierFailures ?? 0) + (linkFailed(item) ? 1 : 0), 0),
+      // Entered again after its own failure, it was not sent back.
+      sentBack: counted.reduce((sum, item) => sum + (item.reenteredAt?.length ?? 0) - (item.earlierFailures ?? 0), 0),
       ...(startedAt === undefined ? {} : { startedAt }),
       ...(last?.endedAt === undefined ? {} : { endedAt: last.endedAt }),
     };

@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { attachAgentLink, beginAgentLink, beginNextWorkLink, endOpenLink, finishAgentLink, nextLinkToRun, startsWithoutPlace } from "../../src/tasks/links.ts";
+import { attachAgentLink, beginAgentLink, beginCheckLink, beginNextWorkLink, endOpenLink, finishAgentLink, nextLinkToRun, startsWithoutPlace } from "../../src/tasks/links.ts";
+import { chainProgress } from "../../src/tasks/chain-progress.ts";
 import { readTasks, saveTask } from "../../src/tasks/persistence.ts";
 import { openStore } from "../../src/store/index.ts";
 import { linkProblem } from "../../src/tasks/link-check.ts";
@@ -79,4 +80,43 @@ test("a link entered again keeps the commit it first began on", () => {
   const again = beginNextWorkLink(ended, 3);
   expect(again.links).toMatchObject([{ number: 1, state: "open", reenteredAt: [3] }]);
   expect(attachAgentLink(again, "t-1", "c3").links?.[0]).toMatchObject({ commit: "c3", startCommit: "c1" });
+});
+
+test("the own link's runs after its own failure and after a return are counted apart, also from the store", async () => {
+  const opened: Task = {
+    id: "t", owner: { type: "project", id: "p" },
+    opener: { type: "chat", id: "c" },
+    rules: { after: [], queue: "q", checks: [], doneBy: "checks", openerAuthorised: false },
+    state: "working", step: "work", messages: [], head: 0, checked: -1, merged: -1,
+    fails: 0, waived: [], accepted: false, prepareRun: 0, createdAt: 0, updatedAt: 0,
+    chain: [
+      { kind: "code", doer: "agent", changes: true, reviews: false },
+      { kind: "check", doer: "exec", changes: false, reviews: false },
+    ],
+    chainRun: { position: 0, rounds: 0, news: 0 },
+  };
+  const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+  try {
+    /** Runs the own link to each end, a failed check after each pass, then enters it once more. */
+    const after = (...ends: readonly ("passed" | "failed")[]) => {
+      let task = opened;
+      let at = 0;
+      for (const end of ends) {
+        task = endOpenLink(beginNextWorkLink(task, (at += 1)), (at += 1), end);
+        if (end === "passed") {
+          task = endOpenLink(beginCheckLink(task, (at += 1)), (at += 1), "returned", { returnedTo: 1, returnedBy: "failure" });
+        }
+      }
+      saveTask(store, beginNextWorkLink(task, (at += 1)), "test:link");
+      const [read] = readTasks(store);
+      const code = read === undefined ? undefined : chainProgress(read)?.[0];
+      return { runs: code?.runs, failures: code?.failures, sentBack: code?.sentBack };
+    };
+    expect(after("failed", "failed")).toEqual({ runs: 3, failures: 2, sentBack: 0 });
+    expect(after("passed", "passed")).toEqual({ runs: 3, failures: 0, sentBack: 2 });
+    expect(after("failed", "passed")).toEqual({ runs: 3, failures: 1, sentBack: 1 });
+    expect(after("passed", "failed")).toEqual({ runs: 3, failures: 1, sentBack: 1 });
+  } finally {
+    store.close();
+  }
 });
