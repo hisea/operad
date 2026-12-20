@@ -6,7 +6,7 @@
 // connection holds (the tab's mark counts the same), so the page only shows it.
 import { cleanup, computed, effect, network, openUrl, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import type { CheckResult, InboxItem, TaskSummary } from "../../desktop/src/api/operad-api";
+import type { CheckResult, InboxItem, Owner, TaskSummary } from "../../desktop/src/api/operad-api";
 import { Icon, Steps } from "../../desktop/app/ui";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { LOGIN_ITEM, openInboxLink } from "../../desktop/src/logic/links";
@@ -19,6 +19,7 @@ import { liveClock } from "../../desktop/app/liveclock";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
+import { Checks } from "./checks";
 import { GroupHeading, PageHeader, ReconnectingLine } from "./ui";
 
 /** What a row opens: the page of a task, or of the chat of a question. */
@@ -29,38 +30,13 @@ export interface Opened {
   readonly title: string;
   /** The task's id, when the row is a task's. */
   readonly task?: string;
+  /** The word on the way back: the tab or the page this page was opened from; the Inbox when none. */
+  readonly from?: string;
+  /** The project or the bot whose own chat this is: the page then has its name at the top, not a task's id. */
+  readonly owner?: Owner;
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-
-/** The check result of each pending task, read once for each version of the task. */
-class Checks {
-  private readonly results = new Map<string, Signal<CheckResult | undefined>>();
-
-  constructor(private readonly connection: Connection) {}
-
-  /** The result of a task's latest check as a signal; reads it when the task is pending and it is not known. */
-  of(task: TaskSummary): () => CheckResult | undefined {
-    const key = `${task.id}:${task.updatedAt}`;
-    let held = this.results.get(key);
-    if (held === undefined) {
-      held = signal<CheckResult | undefined>(undefined);
-      this.results.set(key, held);
-      const client = this.connection.client();
-      if (task.state === "pending" && client !== undefined) {
-        const result = held;
-        void client.readTask(task.id).then(
-          (detail) => {
-            // An answer of a server before is shown nowhere.
-            if (this.connection.client() === client) result.set(detail.check);
-          },
-          () => undefined,
-        );
-      }
-    }
-    return held;
-  }
-}
 
 function iconOf(item: InboxItem, check: CheckResult | undefined, asking: boolean): StateIcon | undefined {
   const task = itemTask(item);

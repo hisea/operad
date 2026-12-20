@@ -17,6 +17,12 @@ export interface StandIn {
   projects: { id: string; name: string; chat: string }[];
   bots: { id: string; name: string; agent: string; chat: string }[];
   working: unknown[];
+  /** The tasks of the Tasks page: a read answers those in the states it names (and of the project or bot it names). */
+  tasks: Record<string, unknown>[];
+  /** The query of each read of the tasks, as the URL has it. */
+  taskQueries: string[];
+  /** An answer of its own for a read of the tasks, by its query; undefined leaves the read to the list. */
+  tasksHook?: (query: URLSearchParams) => Answer | undefined;
   queued: unknown[];
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
@@ -57,6 +63,8 @@ export function makeStandIn(): StandIn {
     projects: [{ id: "p1", name: "operad-next", chat: "chat-p1" }],
     bots: [{ id: "b1", name: "Telegram", agent: "claude", chat: "chat-b1" }],
     working: [],
+    tasks: [],
+    taskQueries: [],
     queued: [],
     details: {},
     chats: {},
@@ -122,8 +130,20 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     [`GET ${server}/v1/tasks*`]: guard((request) => {
       const url = new URL(request.url);
       if (url.pathname === "/v1/tasks") {
-        const state = url.searchParams.get("state");
-        return { body: { tasks: state === "working" ? w.working : state === "queued" ? w.queued : [] } };
+        const states = url.searchParams.getAll("state");
+        w.taskQueries.push(url.search);
+        const own = w.tasksHook?.(url.searchParams);
+        if (own !== undefined) return own;
+        const project = url.searchParams.get("project");
+        const bot = url.searchParams.get("bot");
+        const listed = w.tasks.filter((entry) => {
+          const owner = entry["owner"] as { type: string; id: string } | undefined;
+          if (states.length > 0 && !states.includes(String(entry["state"]))) return false;
+          if (project !== null && !(owner?.type === "project" && owner.id === project)) return false;
+          return bot === null || (owner?.type === "bot" && owner.id === bot);
+        });
+        const state = states.length === 1 ? states[0] : undefined;
+        return { body: { tasks: [...(state === "working" ? w.working : state === "queued" ? w.queued : []), ...listed] } };
       }
       const id = url.pathname.slice("/v1/tasks/".length);
       return w.details[id] === undefined ? { status: 404, body: { message: "no such task" } } : { body: w.details[id] };

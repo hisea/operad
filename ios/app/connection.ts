@@ -43,9 +43,11 @@ export class Connection {
   readonly changes = new ChangeHub();
   /** What the person half-wrote for the questions of this server. */
   readonly drafts = new QuestionDrafts();
-  /** The projects and the bots of the server, for the names of the groups. */
-  private readonly projects: Feed<ProjectList>;
-  private readonly bots: Feed<BotList>;
+  /** The server in use, as the person gave it (its address); undefined when none. */
+  readonly address = signal<string | undefined>(undefined);
+  /** The projects and the bots of the server: the names of the groups, and the Projects and Bots pages. */
+  readonly projects: Feed<ProjectList>;
+  readonly bots: Feed<BotList>;
 
   private readonly session: Session;
   private readonly held: HeldInbox;
@@ -136,6 +138,7 @@ export class Connection {
       this.draftsFor = origin;
     }
     this.url = url;
+    this.address.set(url);
     this.loaded.set(false);
     this.live.set(true);
     this.waiting.set(false);
@@ -155,7 +158,9 @@ export class Connection {
       if (generation !== this.generation) return;
     } else if (saved && state.state === "failed" && (await this.ports.readChoice()).kind === "remote") {
       // Paired, but the server does not answer yet: show what the app has and ask again.
+      const choice = await this.ports.readChoice();
       if (generation !== this.generation) return;
+      this.address.set(choice.kind === "remote" ? choice.address : undefined);
       this.waiting.set(true);
       this.state.set(state);
       this.scheduleRetry();
@@ -175,15 +180,33 @@ export class Connection {
       sameServer = false;
     }
     if (!sameServer) return;
+    this.leave(current, message);
+  }
+
+  /** The person leaves the server: its token and address go, and the app returns to Pair. */
+  async unpair(): Promise<void> {
+    let address = this.url;
+    if (address === undefined && this.waiting()) {
+      const choice = await this.ports.readChoice();
+      address = choice.kind === "remote" ? choice.address : undefined;
+    }
+    if (address === undefined || (this.state()?.state !== "running" && !this.waiting())) return;
+    this.leave(address, undefined);
+  }
+
+  private leave(address: string, message: string | undefined): void {
     this.url = undefined;
+    this.address.set(undefined);
     this.generation += 1;
+    this.cancelRetry();
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     this.held.reset();
     this.loaded.set(false);
+    this.waiting.set(false);
     this.client.set(undefined);
     this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });
-    this.forgetting = this.ports.forget(current).catch(() => undefined);
+    this.forgetting = this.ports.forget(address).catch(() => undefined);
   }
 
   private async readInbox(): Promise<void> {
