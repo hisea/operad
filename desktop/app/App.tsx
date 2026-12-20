@@ -6,7 +6,7 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { linkedSignal, mount, network, openUrl, platform, signal, Text, token, View } from "nsh";
+import { linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { Bot, Inbox, OperadClient, Owner, Project } from "../src/api/operad-api";
@@ -15,6 +15,7 @@ import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
+import { GROUP_ORDER, INITIAL_GROUPS, loadedGroups, toggledGroup, type GroupKey } from "../src/logic/sidegroups";
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
 import { HeldInbox, readInbox } from "../src/logic/heldinbox";
 import { computerOf } from "../src/logic/tailnetpage";
@@ -28,14 +29,15 @@ import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { loadedListWidth } from "./listedge";
-import { mayAsk, readListWidth, readSidebarClosed, sessionPorts, writeListWidth, writeSidebarClosed } from "./ports";
+import { mayAsk, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
+import { SidebarGroup, type GroupItem } from "./sidebargroup";
 import { TerminalPage } from "./terminal";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
 import { codeStyle } from "./typeface";
-import { Button, FormField, FRAME, GroupLabel, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
+import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
 
 const session = new Session(sessionPorts);
 const server = signal<ServerState | undefined>(undefined);
@@ -74,6 +76,20 @@ async function loadSidebar(): Promise<void> {
   const closed = await readSidebarClosed();
   const loaded = sidebarLoad.loaded(closed);
   if (loaded !== undefined) savedSidebarClosed.set(loaded);
+}
+
+/** Which of the Bots and Projects groups are open: both at first, then what `desktop.json` keeps, then the person's own toggles. */
+const groups = signal(INITIAL_GROUPS);
+
+async function loadGroups(): Promise<void> {
+  const saved = await readGroupsOpen();
+  groups.update((now) => loadedGroups(now, saved));
+}
+
+function onToggleGroup(group: GroupKey): void {
+  const next = toggledGroup(groups(), group);
+  groups.set(next);
+  void writeGroupOpen(group, next.open[group]);
 }
 
 async function loadListWidth(): Promise<void> {
@@ -384,33 +400,55 @@ function Sidebar() {
             <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon="inbox" rail={rail} on={at("inbox")} count={waiting()} onPress={() => openPage({ page: "inbox" })} />
             <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon="tasks" rail={rail} on={at("tasks")} onPress={() => openPage({ page: "tasks" })} />
             <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon="term" rail={rail} on={at("terminal")} onPress={() => openPage({ page: "terminal" })} />
-            {rail ? <View class="h-4" /> : <GroupLabel text={WORDS.projects} />}
-            {projects().map((project) => {
-              const label = project.name ?? project.id;
+            {rail ? <View class="h-4" /> : null}
+            {/* The groups are what scrolls: the pages above and Settings and the server below stay in view, and each item brings its piece of the branch line along. */}
+            <Scroll testID="sidebar-scroll" class="min-h-0 w-full flex-1" contentClass={`w-full ${rail ? "items-center gap-[3px]" : "gap-px"}`}>
+            {GROUP_ORDER.map((group) => {
+              const bot = group === "bots";
+              const items = (): readonly GroupItem[] =>
+                bot
+                  ? bots().map((one) => ({
+                      testID: `nav:bot:${one.id}`,
+                      label: one.name,
+                      on: at("bot", one.id),
+                      onPress: () => openPage({ page: "bot", bot: one.id, name: one.name, chat: one.chat }),
+                    }))
+                  : projects().map((project) => {
+                      const label = project.name ?? project.id;
+                      return {
+                        testID: `nav:project:${project.id}`,
+                        label,
+                        on: at("project", project.id),
+                        onPress: () => openPage({ page: "project", project: project.id, name: label, chat: project.chat }),
+                      };
+                    });
+              // The 72px sidebar has no groups, no lines and no closing: every item is shown, as an icon or the project's initial.
+              if (rail) {
+                return items().map((item) => (
+                  <SidebarItem
+                    label={item.label}
+                    testID={item.testID}
+                    icon={bot ? "bot" : "stack"}
+                    rail
+                    {...(bot ? {} : { initial: projectInitial(item.label) })}
+                    on={item.on}
+                    onPress={item.onPress}
+                  />
+                ));
+              }
               return (
-                <SidebarItem
-                  label={label}
-                  testID={`nav:project:${project.id}`}
-                  icon="stack"
-                  rail={rail}
-                  initial={projectInitial(label)}
-                  on={at("project", project.id)}
-                  onPress={() => openPage({ page: "project", project: project.id, name: label, chat: project.chat })}
+                <SidebarGroup
+                  group={group}
+                  label={bot ? WORDS.bots : WORDS.projects}
+                  icon={bot ? "bot" : "stack"}
+                  open={() => groups().open[group]}
+                  onToggle={() => onToggleGroup(group)}
+                  items={items}
+                  reserveEnd={bot}
                 />
               );
             })}
-            {rail ? null : <GroupLabel text={WORDS.bots} />}
-            {bots().map((bot) => (
-              <SidebarItem
-                label={bot.name}
-                testID={`nav:bot:${bot.id}`}
-                icon="bot"
-                rail={rail}
-                on={at("bot", bot.id)}
-                onPress={() => openPage({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat })}
-              />
-            ))}
-            <View class="flex-1" />
+            </Scroll>
             {() => {
               const line = themeProblem();
               return line === undefined || rail ? null : (
@@ -537,6 +575,7 @@ function Main() {
   void loadFonts();
   applyTheme();
   void loadSidebar();
+  void loadGroups();
   void loadListWidth();
   void connect(async () => session.start(await mayAsk()));
   return (

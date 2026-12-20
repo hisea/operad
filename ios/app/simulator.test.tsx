@@ -5,7 +5,7 @@
 // is the stand-in of ./stand-in.ts, never a real one; the item and the saved
 // address are removed at the end, and before, in case an earlier run broke off.
 import { expect, open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, task, TOKEN } from "./stand-in";
+import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
 async function forget(): Promise<void> {
   const check = await open("./sim-check.tsx", { network: {} });
@@ -55,4 +55,70 @@ test("pairing writes the token to the real keychain, and the app opened again sh
     await forget();
   }
   expect(await keychainHolds()).toBe(false);
+}, 240_000);
+
+// What the headless runner does not model, looked at here on the device: the first tap while the keyboard is up only
+// closes it unless the lists around the control let it through (`keyboardShouldPersistTaps="handled"`), and a downward
+// drag on the chat closes it (`keyboardDismissMode="interactive"`).
+async function withPageOpen(w: StandIn, row: string, ready: string, body: (app: App) => Promise<void>): Promise<void> {
+  await forget();
+  const app = await open("./App.tsx", { network: routes(w) });
+  try {
+    await app.waitFor("id:pair", { timeout: 30000 });
+    await app.type("id:address", SERVER);
+    await app.type("id:token", TOKEN);
+    await app.press("id:pair-button");
+    await app.waitFor(`id:${row}`, { timeout: 30000 });
+    await app.press(`id:${row}`);
+    await app.waitFor(`id:${ready}`, { timeout: 20000 });
+    await body(app);
+  } finally {
+    app.dispose();
+    await forget();
+  }
+}
+
+function chatOf(now: number, extra: Record<string, unknown>, messages: readonly unknown[], questions: readonly unknown[]): StandIn {
+  const w = makeStandIn();
+  const summary = task("t1", { title: "Task t1", state: "working", step: "work", model: "anthropic/sonnet", chat: "chat-t1", updatedAt: now - 60_000, ...extra });
+  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages, questions, answered: [], lastEventId: "5" };
+  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
+  return w;
+}
+
+// The bottom edge of a control of the foot: it is lifted while the keyboard is up.
+const bottomOf = (app: App, selector: string): number => {
+  const box = app.layout(selector);
+  return box === null ? 0 : box.y + box.height;
+};
+
+test("with the keyboard up, one press on an option of the question sends the answer", async () => {
+  const now = Date.now();
+  const question = { id: "q1", text: "Which one?", askedAt: now - 60_000, freeText: true, choices: [{ label: "First", description: "The first." }, { label: "Second", description: "The second." }] };
+  const w = chatOf(now, {}, [{ id: "m1", from: "person", text: "Do it", attachments: [], time: now - 120_000 }], [question]);
+  const summary = task("t1", { title: "Task t1", state: "working", step: "work", chat: "chat-t1", updatedAt: now - 60_000 });
+  w.inbox = () => ({ body: { items: [{ kind: "question", chat: "chat-t1", question, task: summary }] } });
+  w.answers["/v1/chats/chat-t1/questions/q1/answer"] = () => ({ body: { chat: "chat-t1", question: "q1" } });
+  await withPageOpen(w, "row:question:chat-t1:q1", "answer:q1", async (app) => {
+    const rest = bottomOf(app, "id:answer:q1");
+    await app.press("id:answer:q1");
+    await app.waitUntil(() => bottomOf(app, "id:answer:q1") < rest, { timeout: 10000 });
+    await app.press("id:choice:q1:1");
+    await app.waitUntil(() => w.posts.length === 1, { timeout: 10000 });
+    expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Second" });
+  });
+}, 240_000);
+
+test("a downward drag on a long chat puts the keyboard away: the message field comes down again", async () => {
+  const now = Date.now();
+  const messages = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, from: i % 2 === 0 ? "person" : "agent", text: `Message number ${i}`, attachments: [], time: now - (100 - i) * 60_000 }));
+  const w = chatOf(now, {}, messages, []);
+  await withPageOpen(w, "row:task:t1", "draft", async (app) => {
+    const rest = bottomOf(app, "id:message-field");
+    await app.press("id:draft");
+    await app.waitUntil(() => bottomOf(app, "id:message-field") < rest, { timeout: 10000 });
+    await app.drag("id:messages", { y: 300 });
+    await app.waitUntil(() => bottomOf(app, "id:message-field") >= rest, { timeout: 10000 });
+  });
 }, 240_000);

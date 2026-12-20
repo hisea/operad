@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
+import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -114,6 +114,45 @@ describe("taskStateLine", () => {
     expect(taskStateLine(sample("queued", { reason: "waiting for t0" }))).toBe("Queued, waiting for t0");
     expect(taskStateLine(sample("done"))).toBe("Done");
     expect(taskStateLine(sample("closed"))).toBe("Closed");
+  });
+});
+
+describe("taskListRows", () => {
+  const make = (id: string, state: "queued" | "working" | "pending" | "done" | "closed", extra: Partial<Parameters<typeof taskListRows>[0][number]> = {}) => ({
+    id,
+    title: id,
+    owner: { type: "project" as const, id: "p1" },
+    state,
+    queue: "default",
+    chat: `chat-${id}`,
+    createdAt: 1,
+    updatedAt: 1,
+    ...extra,
+  });
+
+  test("leaves a review out when the reviewed task is known, and keeps it when it is pending or asks a question", () => {
+    const parent = make("t1", "pending");
+    const hidden = make("r-working", "working", { reviewOf: "t1" });
+    const pending = make("r-pending", "pending", { reviewOf: "t1" });
+    const asking = make("r-asking", "working", { reviewOf: "t1" });
+    expect(taskListRows([parent, hidden, pending, asking], { asking: (task) => task.id === asking.id }).map((task) => task.id)).toEqual([
+      "t1",
+      "r-pending",
+      "r-asking",
+    ]);
+  });
+
+  test("keeps a review when the task it reviews is not known, and hides it once the app knows that task", () => {
+    const hidden = make("r1", "done", { reviewOf: "t9" });
+    expect(taskListRows([hidden], { known: () => false }).map((task) => task.id)).toEqual(["r1"]);
+    expect(taskListRows([hidden], { known: () => true })).toEqual([]);
+    expect(taskListRows([make("t9", "done"), hidden]).map((task) => task.id)).toEqual(["t9"]);
+    expect(taskListRows([hidden], { known: (id) => id === "t9" })).toEqual([]);
+  });
+
+  test("keeps every task from a server without reviewOf as before", () => {
+    const tasks = [make("t1", "working"), make("t2", "done")];
+    expect(taskListRows(tasks, { known: () => true }).map((task) => task.id)).toEqual(["t1", "t2"]);
   });
 });
 

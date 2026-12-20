@@ -9,6 +9,7 @@ import { ChangeHub, CoalescedRead, touchesInbox, type ReadClock } from "../../de
 import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
+import { QuestionDrafts } from "./drafts";
 import { Feed } from "./feed";
 import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 
@@ -40,6 +41,8 @@ export class Connection {
   /** The server has answered for the inbox since the app connected to it. */
   readonly loaded = signal(false);
   readonly changes = new ChangeHub();
+  /** What the person half-wrote for the questions of this server. */
+  readonly drafts = new QuestionDrafts();
   /** The projects and the bots of the server, for the names of the groups. */
   private readonly projects: Feed<ProjectList>;
   private readonly bots: Feed<BotList>;
@@ -49,6 +52,8 @@ export class Connection {
   private readonly inboxRead: CoalescedRead;
   /** The server in use. */
   private url: string | undefined;
+  // The server the drafts were written for: a refusal and a pairing with the same one keeps them; another server never shows them.
+  private draftsFor: string | undefined;
   /** Counts connects and sign-outs: an answer of an earlier one is dropped. */
   private generation = 0;
   private stopFollowing: (() => void) | undefined;
@@ -122,7 +127,14 @@ export class Connection {
     const url = state.state === "running" ? state.url : undefined;
     // Another server: what the app held of the one before goes at once. The same server again keeps what is held.
     if (url !== undefined && url === this.url) this.held.restart();
-    else this.held.reset();
+    else {
+      this.held.reset();
+    }
+    const origin = url === undefined ? undefined : new URL(url).origin;
+    if (origin !== undefined && origin !== this.draftsFor) {
+      this.drafts.clear();
+      this.draftsFor = origin;
+    }
     this.url = url;
     this.loaded.set(false);
     this.live.set(true);
