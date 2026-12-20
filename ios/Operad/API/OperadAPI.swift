@@ -121,11 +121,11 @@ public struct NewBot: Codable, Sendable, Equatable {
     /// Skill folders, each with a SKILL.md.
     public var skillPaths: [String]?
     /// The tool servers the bot has.
-    public var mcpServers: [McpServerInput]?
-    /// The tool servers as the mcpServers JSON people paste, instead of mcpServers.
-    public var mcpServersText: String?
+    public var servers: [McpServerInput]?
+    /// The tool servers as the mcpServers JSON people paste, instead of servers.
+    public var serversText: String?
 
-    public init(name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServerInput]? = nil, mcpServersText: String? = nil) {
+    public init(name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -133,8 +133,8 @@ public struct NewBot: Codable, Sendable, Equatable {
         self.folder = folder
         self.access = access
         self.skillPaths = skillPaths
-        self.mcpServers = mcpServers
-        self.mcpServersText = mcpServersText
+        self.servers = servers
+        self.serversText = serversText
     }
 }
 
@@ -150,15 +150,15 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     public var access: BotAccess?
     /// All the skill folders the bot has from now on.
     public var skillPaths: [String]?
-    /// All the tool servers the bot has from now on; one left out is removed. A change of one is
-    /// its owner's consent: tools it later offers that differ from the first are asked about
-    /// again.
-    public var mcpServers: [McpServerInput]?
+    /// All the tool servers the bot has from now on; one left out is removed. A person's client
+    /// changing one is the consent to it; tools it later offers that differ from the first are
+    /// asked about again.
+    public var servers: [McpServerInput]?
     /// All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
-    /// of mcpServers.
-    public var mcpServersText: String?
+    /// of servers.
+    public var serversText: String?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServerInput]? = nil, mcpServersText: String? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -166,8 +166,8 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.folder = folder
         self.access = access
         self.skillPaths = skillPaths
-        self.mcpServers = mcpServers
-        self.mcpServersText = mcpServersText
+        self.servers = servers
+        self.serversText = serversText
     }
 }
 

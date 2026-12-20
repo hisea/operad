@@ -94,9 +94,9 @@ export interface NewBot {
   /** Skill folders, each with a SKILL.md. */
   readonly skillPaths?: readonly string[];
   /** The tool servers the bot has. */
-  readonly mcpServers?: readonly McpServerInput[];
-  /** The tool servers as the mcpServers JSON people paste, instead of mcpServers. */
-  readonly mcpServersText?: string;
+  readonly servers?: readonly McpServerInput[];
+  /** The tool servers as the mcpServers JSON people paste, instead of servers. */
+  readonly serversText?: string;
 }
 
 /** The settings to change; what is not named stays. */
@@ -112,16 +112,16 @@ export interface BotUpdate {
   /** All the skill folders the bot has from now on. */
   readonly skillPaths?: readonly string[];
   /**
-   * All the tool servers the bot has from now on; one left out is removed. A change of one is
-   * its owner's consent: tools it later offers that differ from the first are asked about
-   * again.
+   * All the tool servers the bot has from now on; one left out is removed. A person's client
+   * changing one is the consent to it; tools it later offers that differ from the first are
+   * asked about again.
    */
-  readonly mcpServers?: readonly McpServerInput[];
+  readonly servers?: readonly McpServerInput[];
   /**
    * All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
-   * of mcpServers.
+   * of servers.
    */
-  readonly mcpServersText?: string;
+  readonly serversText?: string;
 }
 
 export interface AgentOption {

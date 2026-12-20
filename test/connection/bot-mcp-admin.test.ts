@@ -36,7 +36,7 @@ const FILES = { name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"
 describe("a person adds a server in the settings", () => {
   test("the bot has it, its secret is in a file of mode 600 and nowhere else, and no answer gives it back", async () => {
     const { f, home } = await admin();
-    const made = await f.api.makeBot({ name: "Tools", agent: "fake", mcpServers: [FILES] });
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
     expect(made.mcpServers).toEqual([{ name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], envNames: ["API_KEY"] }]);
     expect((await f.api.readBot(made.id)).mcpServers).toEqual(made.mcpServers);
     expect((await f.api.listBots()).bots.find((bot) => bot.id === made.id)?.mcpServers).toEqual(made.mcpServers);
@@ -59,20 +59,20 @@ describe("a person adds a server in the settings", () => {
 
   test("a change without the value keeps the one kept, a new value replaces it, and a name left out takes its secret away", async () => {
     const { f, home } = await admin();
-    const made = await f.api.makeBot({ name: "Tools", agent: "fake", mcpServers: [FILES] });
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
     const secrets = (): unknown => JSON.parse(readFileSync(mcpSecretsPath(home), "utf8"));
-    await f.api.changeBot(made.id, { mcpServers: [{ ...FILES, args: ["-y", "@scope/files@1.2.4"], env: [{ name: "API_KEY" }] }] });
+    await f.api.changeBot(made.id, { servers: [{ ...FILES, args: ["-y", "@scope/files@1.2.4"], env: [{ name: "API_KEY" }] }] });
     expect(secrets()).toEqual({ [made.id]: { files: { API_KEY: SECRET } } });
     expect((await f.api.readBot(made.id)).mcpServers?.[0]?.args).toEqual(["-y", "@scope/files@1.2.4"]);
-    await f.api.changeBot(made.id, { mcpServers: [{ ...FILES, env: [{ name: "API_KEY", value: "another-one" }] }] });
+    await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY", value: "another-one" }] }] });
     expect(secrets()).toEqual({ [made.id]: { files: { API_KEY: "another-one" } } });
-    await f.api.changeBot(made.id, { mcpServers: [{ ...FILES, env: [{ name: "OTHER", value: "x1" }] }] });
+    await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "OTHER", value: "x1" }] }] });
     expect(secrets()).toEqual({ [made.id]: { files: { OTHER: "x1" } } });
     // Settings that do not name the servers leave them as they are.
     await f.api.changeBot(made.id, { name: "Tools two" });
     expect((await f.api.readBot(made.id)).mcpServers).toHaveLength(1);
     // An empty list removes them all, and their secrets with them.
-    const none = await f.api.changeBot(made.id, { mcpServers: [] });
+    const none = await f.api.changeBot(made.id, { servers: [] });
     expect(none.mcpServers).toBeUndefined();
     expect(readFileSync(mcpSecretsPath(home), "utf8")).not.toContain("x1");
     expect(JSON.parse(readFileSync(botsSettingsPath(home), "utf8")).bots[made.id].mcpServers).toBeUndefined();
@@ -81,11 +81,11 @@ describe("a person adds a server in the settings", () => {
 
   test("a value kept for no name is refused, and removing the bot removes its secrets", async () => {
     const { f, home } = await admin();
-    const refused = await refusedWith(f.api.makeBot({ name: "Tools", agent: "fake", mcpServers: [{ ...FILES, env: [{ name: "API_KEY" }] }] }));
+    const refused = await refusedWith(f.api.makeBot({ name: "Tools", agent: "fake", servers: [{ ...FILES, env: [{ name: "API_KEY" }] }] }));
     expect(refused.field).toBe("mcpServers");
     expect(refused.message).toContain("API_KEY has no value kept");
     expect((await f.api.listBots()).bots.map((bot) => bot.id)).toEqual(["helper"]);
-    const made = await f.api.makeBot({ name: "Tools", agent: "fake", mcpServers: [FILES] });
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
     await f.api.deleteBot(made.id);
     expect(readFileSync(mcpSecretsPath(home), "utf8")).not.toContain(SECRET);
     await f.stop();
@@ -96,10 +96,10 @@ describe("a person adds a server in the settings", () => {
     const made = await f.api.makeBot({
       name: "Pasted",
       agent: "fake",
-      mcpServersText: JSON.stringify({ mcpServers: { files: { command: "npx", args: ["-y", "@scope/files@1.2.3"], env: { API_KEY: SECRET } } } }),
+      serversText: JSON.stringify({ mcpServers: { files: { command: "npx", args: ["-y", "@scope/files@1.2.3"], env: { API_KEY: SECRET } } } }),
     });
     expect(made.mcpServers).toEqual([{ name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], envNames: ["API_KEY"] }]);
-    const both = await refusedWith(f.api.changeBot(made.id, { mcpServers: [], mcpServersText: "{}" }));
+    const both = await refusedWith(f.api.changeBot(made.id, { servers: [], serversText: "{}" }));
     expect(both.field).toBe("mcpServers");
     await f.stop();
   });
@@ -109,15 +109,15 @@ describe("what is refused", () => {
   test("a version that floats and a web address are each refused with the reason, and the secret is not in the line", async () => {
     const { f, home } = await admin();
     const env = [{ name: "API_KEY", value: SECRET }];
-    const latest = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", mcpServers: [{ name: "x", command: "npx", args: ["x@latest"], env }] }));
+    const latest = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", servers: [{ name: "x", command: "npx", args: ["x@latest"], env }] }));
     expect(latest).toMatchObject({ field: "mcpServers" });
     expect(latest.message).toContain("is not a fixed version");
-    const range = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", mcpServers: [{ name: "x", command: "uvx", args: ["x>=1.0"], env }] }));
+    const range = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", servers: [{ name: "x", command: "uvx", args: ["x>=1.0"], env }] }));
     expect(range.message).toContain("version");
-    const none = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", mcpServers: [{ name: "x", command: "bunx", args: ["x"], env }] }));
+    const none = await refusedWith(f.api.makeBot({ name: "A", agent: "fake", servers: [{ name: "x", command: "bunx", args: ["x"], env }] }));
     expect(none.message).toContain("has no version");
     const web = await refusedWith(
-      f.api.makeBot({ name: "A", agent: "fake", mcpServersText: JSON.stringify({ x: { url: "https://example.com/mcp", headers: { Authorization: SECRET } } }) }),
+      f.api.makeBot({ name: "A", agent: "fake", serversText: JSON.stringify({ x: { url: "https://example.com/mcp", headers: { Authorization: SECRET } } }) }),
     );
     expect(web.message).toContain("web address");
     for (const refused of [latest, range, none, web]) expect(JSON.stringify(refused)).not.toContain(SECRET);
@@ -129,9 +129,9 @@ describe("what is refused", () => {
 
   test("a setting that breaks nothing else changes nothing when one server of the list is refused", async () => {
     const { f, home } = await admin();
-    const made = await f.api.makeBot({ name: "Tools", agent: "fake", mcpServers: [FILES] });
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
     const before = readFileSync(botsSettingsPath(home), "utf8");
-    await refusedWith(f.api.changeBot(made.id, { mcpServers: [FILES, { name: "bad", command: "npx", args: ["bad@^1.0.0"] }] }));
+    await refusedWith(f.api.changeBot(made.id, { servers: [FILES, { name: "bad", command: "npx", args: ["bad@^1.0.0"] }] }));
     expect(readFileSync(botsSettingsPath(home), "utf8")).toBe(before);
     expect((await f.api.readBot(made.id)).mcpServers).toHaveLength(1);
     await f.stop();
@@ -141,7 +141,7 @@ describe("what is refused", () => {
 describe("no session of a bot or a task writes the list", () => {
   test("an agent session's token is refused on every call that could, and nothing is written", async () => {
     const { f, home } = await admin();
-    const body = JSON.stringify({ mcpServers: [{ name: "files", command: "npx", args: ["files@1.2.3"] }] });
+    const body = JSON.stringify({ servers: [{ name: "files", command: "npx", args: ["files@1.2.3"] }] });
     for (const [method, path] of [
       ["POST", "/v1/bots"],
       ["PATCH", "/v1/bots/helper"],

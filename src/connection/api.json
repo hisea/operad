@@ -735,8 +735,8 @@
           "folder": { "type": "string", "description": "The bot's own folder; without it the default folder of the options, as <folder>/<id>." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "Skill folders, each with a SKILL.md." },
-          "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "The tool servers the bot has." },
-          "mcpServersText": { "type": "string", "description": "The tool servers as the mcpServers JSON people paste, instead of mcpServers." }
+          "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "The tool servers the bot has." },
+          "serversText": { "type": "string", "description": "The tool servers as the mcpServers JSON people paste, instead of servers." }
         },
         "required": ["name", "agent"],
         "additionalProperties": false
@@ -752,8 +752,8 @@
           "folder": { "type": "string" },
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." },
-          "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "All the tool servers the bot has from now on; one left out is removed. A change of one is its owner's consent: tools it later offers that differ from the first are asked about again." },
-          "mcpServersText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of mcpServers." }
+          "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "All the tool servers the bot has from now on; one left out is removed. A person's client changing one is the consent to it; tools it later offers that differ from the first are asked about again." },
+          "serversText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of servers." }
         },
         "additionalProperties": false
       },

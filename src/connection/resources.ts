@@ -387,8 +387,8 @@ function botSettingsOf(given: Json): BotChange {
 
 // The tool servers a body names, as a list or as pasted text; a secret is kept when it has no value.
 function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] } {
-  const list = given["mcpServers"];
-  const text = given["mcpServersText"];
+  const list = given["servers"];
+  const text = given["serversText"];
   if (list !== undefined && text !== undefined) throw new BotFieldError("mcpServers", "give the servers as a list or as text, not both");
   try {
     if (typeof text === "string") return { mcpServers: parseMcpServersText(text) };
