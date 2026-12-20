@@ -145,7 +145,8 @@ describe("the runs of a scheduled task, a page at a time", () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
     const day = 86_400_000;
-    const opened: (string | undefined)[] = [];
+    const opened: string[] = [];
+    const nth = (index: number): string => opened[index] ?? "";
     for (let at = 1; at <= 5; at += 1) {
       const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
       if (run === undefined) throw new Error("no run");
@@ -153,14 +154,14 @@ describe("the runs of a scheduled task, a page at a time", () => {
       f.alpha.tasks.close(run.id);
     }
     const first = await f.api.listScheduledRuns(id, { limit: "2" });
-    expect(first.runs.map((run) => run.id)).toEqual([opened[4], opened[3]]);
+    expect(first.runs.map((run) => run.id)).toEqual([nth(4), nth(3)]);
     expect(first.runs[0]).toMatchObject({ state: "closed" });
     expect(typeof first.runs[0]?.endedAt).toBe("number");
     expect(first.next).toBeDefined();
     const second = await f.api.listScheduledRuns(id, { limit: "2", after: first.next ?? "" });
-    expect(second.runs.map((run) => run.id)).toEqual([opened[2], opened[1]]);
+    expect(second.runs.map((run) => run.id)).toEqual([nth(2), nth(1)]);
     const last = await f.api.listScheduledRuns(id, { limit: "2", after: second.next ?? "" });
-    expect(last.runs.map((run) => run.id)).toEqual([opened[0]]);
+    expect(last.runs.map((run) => run.id)).toEqual([nth(0)]);
     expect(last.next).toBeUndefined();
     expect((await f.api.listScheduledRuns(id)).runs).toHaveLength(5);
     await f.stop();
