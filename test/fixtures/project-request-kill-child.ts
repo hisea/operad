@@ -2,7 +2,7 @@
 // A child process for the project request crash test. It asks two questions
 // about adding a folder in a bot's chat, takes the person's answer to one, and
 // kills itself after the answer is stored and before anything is written.
-import { ADD_CHOICE, FakeAdapter, openChats, openProjectQuestions, openStore, PROJECT_TOOLS } from "../../src/index.ts";
+import { ADD_CHOICE, FakeAdapter, openChats, openProjectQuestions, openStore, PROJECT_TOOLS, REMOVE_CHOICE } from "../../src/index.ts";
 
 const [storePath, home, answered, unanswered, killAt] = process.argv.slice(2);
 if (storePath === undefined || home === undefined || answered === undefined || unanswered === undefined) {
@@ -21,9 +21,12 @@ openProjectQuestions({
   agentNames: ["fake"],
   log: () => {},
   // `between`: killed after the settings file is written and before projects.json is; otherwise before any write.
+  // `removed`: killed after projects.json no longer lists the project and before the request is marked applied.
   ...(killAt === "between"
     ? { betweenWrites: () => process.kill(process.pid, "SIGKILL") }
-    : { beforeWrite: () => process.kill(process.pid, "SIGKILL") }),
+    : killAt === "removed"
+      ? { afterWrites: () => process.kill(process.pid, "SIGKILL") }
+      : { beforeWrite: () => process.kill(process.pid, "SIGKILL") }),
 });
 const context = {
   store,
@@ -34,6 +37,17 @@ const context = {
   agentNames: ["fake"],
   log: () => {},
 };
+if (killAt === "removed") {
+  // `answered` is a project the list holds already; the person agrees to take it out.
+  const remove = PROJECT_TOOLS.find((tool) => tool.name === "remove_project");
+  if (remove === undefined) throw new Error("no remove_project");
+  await remove.run({ project: "answered-folder" }, context);
+  const [asked] = (await chats.get("bot-ada"))?.pending ?? [];
+  if (asked === undefined) throw new Error("no question");
+  await chats.answerQuestion("bot-ada", asked.id, { choices: [REMOVE_CHOICE] });
+  process.stderr.write("the project was removed without being killed\n");
+  process.exit(3);
+}
 const add = PROJECT_TOOLS.find((tool) => tool.name === "add_project");
 if (add === undefined) throw new Error("no add_project");
 await add.run({ folder: unanswered, agent: "fake", model: "m" }, context);

@@ -452,6 +452,22 @@ describe("what was shown is what is written", () => {
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
   });
 
+  test("the same id and path listed by hand after the question writes nothing, and the bot is told to ask again", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    const byHand = JSON.stringify({ projects: { tkrs: { path: folder } } });
+    writeFileSync(join(f.homeFolder, "projects.json"), byHand);
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    expect(told).toContain('a project named "tkrs" already');
+    expect(told).toContain("Ask again");
+    expect(readFileSync(join(f.homeFolder, "projects.json"), "utf8")).toBe(byHand);
+    expect(existsSync(join(folder, ".operad"))).toBe(false);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("out-of-date");
+  });
+
   test("a folder that became a project meanwhile writes nothing", async () => {
     const f = await world();
     const folder = repository(f, "tkrs");
@@ -572,6 +588,30 @@ describe("after a restart", () => {
       expect(recovered.expired.map((item) => item.path)).toEqual([dropped]);
       expect(existsSync(join(done, ".operad"))).toBe(false);
       expect(listProjectRequests(store, "approved")).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a server killed after the removal was written and before applied counts the removal as done", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const done = repositoryIn(root, "answered-folder");
+    const dropped = repositoryIn(root, "dropped-folder");
+    writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { "answered-folder": { path: done } } }));
+    const storePath = join(root, "store.sqlite");
+    const child = Bun.spawn(["bun", CHILD, storePath, home, done, dropped, "removed"], { stdout: "ignore", stderr: "pipe" });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    expect(JSON.parse(readFileSync(join(home, "projects.json"), "utf8"))).toEqual({ projects: {} });
+    const store = openStore({ path: storePath });
+    try {
+      expect(listProjectRequests(store, "writing").map((item) => item.project)).toEqual(["answered-folder"]);
+      const recovered = recoverProjectRequests({ store, world: requestWorld(home, () => [], ["fake"]) });
+      expect(recovered.finished.map((item) => item.result.outcome)).toEqual(["applied"]);
+      expect(listProjectRequests(store, "applied").map((item) => item.project)).toEqual(["answered-folder"]);
+      expect(existsSync(done)).toBe(true);
     } finally {
       store.close();
     }

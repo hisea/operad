@@ -37,7 +37,7 @@ export const PROJECT_REQUEST_OBJECT_TYPE = "project-request";
 export type ProjectRequestKind = "add" | "remove";
 
 /** Where a request is: waiting, answered, written, or not written and why. */
-export type ProjectRequestState = "pending" | "approved" | "applied" | "declined" | "out-of-date" | "expired";
+export type ProjectRequestState = "pending" | "approved" | "writing" | "applied" | "declined" | "out-of-date" | "expired";
 
 /** One request and what became of it. */
 export interface ProjectRequest {
@@ -70,7 +70,7 @@ export class ProjectRequestRefused extends Error {
   }
 }
 
-const STATES: readonly string[] = ["pending", "approved", "applied", "declined", "out-of-date", "expired"];
+const STATES: readonly string[] = ["pending", "approved", "writing", "applied", "declined", "out-of-date", "expired"];
 
 function decode(id: string, data: Readonly<Record<string, unknown>>): ProjectRequest | undefined {
   const { kind, chat, bot, project, path, settings, settingsHash, identity, state, createdAt, decidedAt } = data;
@@ -447,6 +447,8 @@ export interface ProjectRequestDeps {
   readonly beforeWrite?: (() => void) | undefined;
   /** Runs after the settings file is written and before `projects.json` is. A test kills the process here. */
   readonly betweenWrites?: (() => void) | undefined;
+  /** Runs after `projects.json` is written and before the request is marked applied. A test kills the process here. */
+  readonly afterWrites?: (() => void) | undefined;
 }
 
 /** What a request came to. */
@@ -494,37 +496,50 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
   if (record.identity !== "" && folderIdentity(path) !== record.identity) {
     return `${record.path} is not the folder that was shown: another repository is there now`;
   }
-  const listed = listedProjects(world.home).entries[record.project];
-  const written = isRecord(listed) && typeof listed["path"] === "string" && realOrSame(resolve(world.home, listed["path"])) === path;
-  const refused = written ? undefined : (addRefusal(path, record.project, world) ?? repositoryRefusal(path));
+  // A project listed by hand since the question, even with this id and path, is a project already: nothing is written.
+  const refused = addRefusal(path, record.project, world) ?? repositoryRefusal(path);
   if (refused !== undefined) return refused;
   const text = currentText(projectSettingsPath(path));
-  // A file this request wrote before a restart is as it was shown.
   if (record.settings !== null && text === record.settings) return undefined;
   if (record.settings === null && textHash(text) === record.settingsHash) return undefined;
   if (record.settings !== null && text === "" && record.settingsHash === "") return undefined;
   return `${PROJECT_SETTINGS_FILE} in the folder changed after it was shown`;
 }
 
-/** Writes an approved request, unless the folder is no longer as it was shown. */
+/** Whether the list already is as the request would leave it: a project taken out, or added with this id and path. */
+function alreadyDone(deps: ProjectRequestDeps, record: ProjectRequest): boolean {
+  const listed = listedProjects(deps.world.home).entries[record.project];
+  if (record.kind === "remove") return listed === undefined;
+  return isRecord(listed) && typeof listed["path"] === "string" && realOrSame(resolve(deps.world.home, listed["path"])) === record.path;
+}
+
+/**
+ * Writes an answered request, unless the folder is no longer as it was shown.
+ * A request that only had been answered is checked as at first. One that had
+ * begun to write ("writing") is finished: a restart cannot tell how far it
+ * got, so a list that already is as the request leaves it counts as done.
+ */
 export function finishProjectRequest(deps: ProjectRequestDeps, record: ProjectRequest): ProjectRequestOutcome {
   const clock = deps.clock ?? Date.now;
+  const from = record.state === "writing" ? "writing" : "approved";
   const notDone = (why: string): ProjectRequestOutcome => {
-    move(deps.store, record.id, "approved", "out-of-date", clock);
+    // The request may have moved on to "writing" since the record was read.
+    move(deps.store, record.id, from, "out-of-date", clock);
+    move(deps.store, record.id, "writing", "out-of-date", clock);
     return { outcome: "out-of-date", why };
   };
-  let why: string | undefined;
   try {
-    why = stillAsShown(deps, record);
-  } catch (error) {
-    // `projects.json` broken since the question: nothing is written.
-    if (error instanceof ProjectRequestRefused) return notDone(error.message);
-    throw error;
-  }
-  if (why !== undefined) return notDone(why);
-  try {
+    if (from === "approved") {
+      const why = stillAsShown(deps, record);
+      if (why !== undefined) return notDone(why);
+      if (!move(deps.store, record.id, "approved", "writing", clock)) return notDone("the request was answered already");
+    } else if (alreadyDone(deps, record)) {
+      move(deps.store, record.id, "writing", "applied", clock);
+      return { outcome: "applied", wroteSettings: record.kind === "add" && record.settings !== null };
+    }
     return write(deps, record, clock);
   } catch (error) {
+    // `projects.json` broken since the question: nothing is written.
     if (error instanceof ProjectRequestRefused) return notDone(error.message);
     throw error;
   }
@@ -554,7 +569,8 @@ function write(deps: ProjectRequestDeps, record: ProjectRequest, clock: () => nu
       return true;
     });
   }
-  move(deps.store, record.id, "approved", "applied", clock);
+  deps.afterWrites?.();
+  move(deps.store, record.id, "writing", "applied", clock);
   return { outcome: "applied", wroteSettings };
 }
 
@@ -584,7 +600,9 @@ function finishOrGiveUp(deps: ProjectRequestDeps, record: ProjectRequest): Proje
   try {
     return finishProjectRequest(deps, record);
   } catch (error) {
-    move(deps.store, record.id, "approved", "out-of-date", deps.clock ?? Date.now);
+    const from = record.state === "writing" ? "writing" : "approved";
+    move(deps.store, record.id, from, "out-of-date", deps.clock ?? Date.now);
+    move(deps.store, record.id, "writing", "out-of-date", deps.clock ?? Date.now);
     return { outcome: "out-of-date", why: messageOf(error) };
   }
 }
@@ -602,7 +620,7 @@ export function recoverProjectRequests(deps: ProjectRequestDeps): {
     move(deps.store, record.id, "pending", "expired", clock),
   );
   // One request that cannot be finished ends as not done; it does not stop the others.
-  const finished = listProjectRequests(deps.store, "approved").map((record) => ({
+  const finished = [...listProjectRequests(deps.store, "writing"), ...listProjectRequests(deps.store, "approved")].map((record) => ({
     record,
     result: finishOrGiveUp(deps, record),
   }));
