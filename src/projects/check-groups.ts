@@ -230,7 +230,11 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
   const many = groups.length > 1;
   const hooks = groupWaitHooks(options.wait, groups.length);
   const stop = new AbortController();
-  const signal = AbortSignal.any([options.signal, stop.signal]);
+  // One signal for the groups: it aborts with the caller's, or when one group fails.
+  const signal = stop.signal;
+  const onCallerAbort = (): void => stop.abort();
+  if (options.signal.aborted) stop.abort();
+  else options.signal.addEventListener("abort", onCallerAbort, { once: true });
   const shared = await createProjectLogger(options.logDirectory, options.logName, options.logCap);
   const sharedPrepare = many
     ? await createProjectLogger(options.logDirectory, `${options.logName}-prepare`, options.logCap)
@@ -382,6 +386,7 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
       }),
     );
   } finally {
+    options.signal.removeEventListener("abort", onCallerAbort);
     stop.abort();
     for (const path of ownFiles) await rm(path, { force: true });
   }

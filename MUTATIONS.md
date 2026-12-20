@@ -2197,3 +2197,4 @@ merge.
 | 261219-h52d-M9 | scripts/check.ts | gave both parts every test file instead of splitting off the tests that need a Mac | the parts of a check > the tests of the two parts are the whole suite, and none belongs to both |
 | 261219-h52d-M10 | scripts/check.ts | did not make a missing nsh or cargo a failure in the apps part | the parts of a check > the apps part installs and runs the desktop and phone checks, and fails on a missing nsh or cargo |
 | 261219-h52d-M11 | scripts/verify-desktop.sh | skipped the early failure for a missing nsh or cargo with the flag | the parts of a check > the desktop check with the flag fails when nsh or cargo is missing |
+| 261219-h52d-M12 | src/projects/check-groups.ts | joined the caller signal with AbortSignal.any, which refuses a signal that is not a real AbortSignal | projects rework fixes > cancelling between check commands is not a passing check and records no pass |
