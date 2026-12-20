@@ -28,9 +28,10 @@ the old system, until the switch is complete. The old system keeps its home in
   server's machine. An entry of `checks` may also name its own queue, one with
   no agents (`{ "run": "bash scripts/verify.sh server", "queue": "linux" }`);
   entries that name none use `checksQueue`. A check runs each entry on its own
-  queue's machine, entries on different machines side by side (entries on one
-  machine one after another), and passes only
-  when every entry passed. `bash scripts/verify.sh server` runs the server part
+  queue's machine, entries of different queues side by side except on the
+  server's machine, where entries share the task's one tree and take turns; on a
+  worker node each place has its own tree, so entries there run side by side. It
+  passes only when every entry passed. `bash scripts/verify.sh server` runs the server part
   (install, type check, lint, the server suite without the tests that need a
   Mac) and `bash scripts/verify.sh apps` runs install, the desktop and phone
   checks and the tests that need a Mac; a missing nsh or cargo fails the apps

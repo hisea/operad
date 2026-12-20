@@ -22,7 +22,7 @@ import type {
   TaskMerger,
 } from "../tasks/types.ts";
 import { taskCheckDefinitions } from "./commands.ts";
-import { runPlacedChecks } from "./check-groups.ts";
+import { distinctChecks, runPlacedChecks } from "./check-groups.ts";
 import { checksAddedSince, ranWhatIsAsked } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
@@ -274,28 +274,13 @@ function mergeCommands(
   context: MergeContext,
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
-  const commands: CheckCommand[] = [];
-  const seen = new Set<string>();
-  // A command a list gives twice is two entries (they may name two queues); the
-  // same entry from another task or list is added once.
-  const addAll = (list: readonly CheckCommand[]): void => {
-    const counted = new Map<string, number>();
-    for (const command of list) {
-      const run = typeof command === "string" ? command : command.run;
-      const occurrence = counted.get(run) ?? 0;
-      counted.set(run, occurrence + 1);
-      const key = `${run}\u0000${occurrence}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      commands.push(command);
-    }
-  };
+  const lists: (readonly CheckCommand[])[] = [];
   for (const entry of entries) {
-    addAll(taskCheckDefinitions(entry.task, settings));
-    addAll(addedChecks(entry.task, context, settings));
+    lists.push(taskCheckDefinitions(entry.task, settings));
+    lists.push(addedChecks(entry.task, context, settings));
   }
-  addAll(settings.mergedCheck.commands);
-  return commands;
+  lists.push(settings.mergedCheck.commands);
+  return distinctChecks(lists);
 }
 
 function conflictText(files: readonly string[], heading: string): string {

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  distinctChecks,
   groupChecks,
   groupWaitHooks,
   runPlacedChecks,
@@ -273,6 +274,31 @@ describe("a check's entries name queues", () => {
     expect(result.kind === "ran" && result.outcome.passed).toBe(true);
   });
 
+  test("two queues on one worker node do not wait for each other", async () => {
+    const where = await setup();
+    const settings = settingsOf({
+      queues: {
+        pi: { agents: ["fake"], places: 1 },
+        mac: { places: 1 },
+        linux: { places: 1, workerNode: "linux" },
+        linux2: { places: 1, workerNode: "linux" },
+      },
+      checks: [
+        { run: "first-on-node", queue: "linux" },
+        { run: "second-on-node", queue: "linux2" },
+      ],
+    });
+    const node = new FakeNode();
+    node.hold = true;
+    const running = runPlacedChecks(options(where, settings, node));
+    // Both are on the node at once, each in its own place's tree.
+    await waitUntil(() => node.runs.length === 2);
+    expect(node.runs.map((run) => run.ended)).toEqual([false, false]);
+    node.release();
+    const result = await running;
+    expect(result.kind === "ran" && result.outcome.passed).toBe(true);
+  });
+
   test("a stop ends every entry, the process on the node too", async () => {
     const where = await setup();
     const settings = settingsOf({
@@ -318,6 +344,20 @@ describe("a check's entries name queues", () => {
     expect(result.kind).toBe("ran");
     if (result.kind !== "ran") return;
     expect(readFileSync(result.outcome.log, "utf8")).toBe("a\nb\n");
+  });
+});
+
+describe("the merged check's entries", () => {
+  test("the same command in another queue is its own entry; with the same queue it runs once", () => {
+    const task = ["bun test", { run: "bun test", queue: "linux" }, "bun test"] as const;
+    const merged = [{ run: "bun test", queue: "linux" }, "bun test", "lint"] as const;
+    expect(distinctChecks([task, merged])).toEqual([
+      "bun test",
+      { run: "bun test", queue: "linux" },
+      "bun test",
+      "lint",
+    ]);
+    expect(distinctChecks([task, task])).toEqual([...task]);
   });
 });
 

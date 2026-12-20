@@ -1,8 +1,10 @@
 /**
  * A check whose entries name queues (ADR 0002 D8): each entry runs in its own
- * queue's place, on that queue's machine. Entries on different machines run
- * side by side; entries on one machine share its one tree and run one after
- * another, also when their queues differ. The check passes only
+ * queue's place, on that queue's machine. Entries of different queues run side
+ * by side, except on the server's machine: entries there share the task's one
+ * tree and run one after another, also when their queues differ. On a worker
+ * node each place has a tree of its own, so entries there run side by side, also
+ * for two queues that name the same node. The check passes only
  * when every entry passed, and keeps one log: when more than one queue takes
  * part, each line starts with the number of its entry.
  */
@@ -32,6 +34,33 @@ import type { WorkerNodeHost } from "./node-session.ts";
 /** The queue an entry names, absent for a plain command line. */
 export function queueOfCheck(command: CheckCommand): string | undefined {
   return typeof command === "string" ? undefined : command.queue;
+}
+
+/**
+ * The entries of several lists as one list, each distinct entry once. An entry is
+ * its command with its queue and its rerun: the same command in another queue is
+ * another entry and runs in its own place; the same command twice in one list is
+ * two entries.
+ */
+export function distinctChecks(lists: readonly (readonly CheckCommand[])[]): CheckCommand[] {
+  const commands: CheckCommand[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    const counted = new Map<string, number>();
+    for (const command of list) {
+      const identity =
+        typeof command === "string"
+          ? JSON.stringify([command, null, null])
+          : JSON.stringify([command.run, command.queue ?? null, command.failed ?? null]);
+      const occurrence = counted.get(identity) ?? 0;
+      counted.set(identity, occurrence + 1);
+      const key = `${identity}#${occurrence}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      commands.push(command);
+    }
+  }
+  return commands;
 }
 
 /** The entries that share one queue, with each entry's number (from 1) in the whole check. */
@@ -242,8 +271,9 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
     ? await createProjectLogger(options.logDirectory, `${options.logName}-prepare`, options.logCap)
     : undefined;
   const ownFiles: string[] = [];
-  // Entries on this machine share its one tree, so they take turns on it even
-  // when their queues differ; what runs side by side is entries on different machines.
+  // Entries on the server's machine share its one tree, so they take turns on it
+  // even when their queues differ. A worker node gives each place its own tree,
+  // so entries there do not wait for each other.
   let localTurn: Promise<void> = Promise.resolve();
 
   const runGroup = async (group: CheckGroup, index: number): Promise<PlacedChecksResult> => {
