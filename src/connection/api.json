@@ -233,7 +233,7 @@
     "/v1/chats/{chat}/waiting/{message}": {
       "patch": {
         "operationId": "changeWaiting",
-        "summary": "Change the text of a message that waits for the reply to end. Refused with 404 when the chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at this moment: a message is never both withdrawn and sent. A message of files only may not be left without text.",
+        "summary": "Change the text of a message that waits for the reply to end. Refused with 404 when the chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at this moment: a message is never both withdrawn and sent. A message without files may not be left without text.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
           { "name": "message", "in": "path", "required": true, "schema": { "type": "string" } }
@@ -278,6 +278,29 @@
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "responses": {
           "200": { "description": "The chat is not running a reply now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StopReceipt" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/chats/{chat}/settings": {
+      "patch": {
+        "operationId": "changeChatSettings",
+        "summary": "Set the model, the effort or the access of one chat of a bot, over the bot's own, which do not change. It holds from the next turn, a reply that runs keeps what it started with, and it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot carry is refused with 409 and the reason, and nothing changes. An app's token only: a session of a bot or a task can neither raise nor lower the access.",
+        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatSettingsChange" } } } },
+        "responses": {
+          "200": { "description": "What the chat runs with now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatSettings" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/chats/{chat}/new": {
+      "post": {
+        "operationId": "startNewSession",
+        "summary": "Make the next message of a bot's chat start a new session. The messages so far stay to read; the new session gets the bot's memory as any new one does. Asking again before that message changes nothing. A chat of a project or a task refuses it with 409.",
+        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "responses": {
+          "200": { "description": "The next message starts a new session.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewSessionReceipt" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -1104,6 +1127,8 @@
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "context": { "$ref": "#/components/schemas/Context" },
+          "settings": { "$ref": "#/components/schemas/ChatSettings" },
+          "newSession": { "type": "boolean", "description": "True when the next message starts a new session. Absent otherwise, and from older servers." },
           "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } },
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },
@@ -1112,6 +1137,56 @@
           "lastEventId": { "type": "string", "description": "Send as Last-Event-ID when opening the chat's events, to get only what came after this read." }
         },
         "required": ["id", "kind", "owner", "messages", "questions", "answered", "lastEventId"],
+        "additionalProperties": false
+      },
+      "ChatSettingValue": {
+        "type": "object",
+        "properties": {
+          "value": { "type": "string", "description": "The value in force; absent when the agent's own is used." },
+          "isDefault": { "type": "boolean", "description": "True when it is the bot's own, not one chosen for this chat." }
+        },
+        "required": ["isDefault"],
+        "additionalProperties": false
+      },
+      "ChatChoices": {
+        "type": "object",
+        "properties": {
+          "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the bot's agent." },
+          "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent takes; none when it takes none." },
+          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." }
+        },
+        "required": ["models", "efforts", "access"],
+        "additionalProperties": false
+      },
+      "ChatSettings": {
+        "type": "object",
+        "description": "What a bot's chat runs with and what can be chosen. Only a bot's chat has it.",
+        "properties": {
+          "model": { "$ref": "#/components/schemas/ChatSettingValue" },
+          "effort": { "$ref": "#/components/schemas/ChatSettingValue" },
+          "access": { "$ref": "#/components/schemas/ChatSettingValue" },
+          "options": { "$ref": "#/components/schemas/ChatChoices" }
+        },
+        "required": ["model", "effort", "access", "options"],
+        "additionalProperties": false
+      },
+      "ChatSettingsChange": {
+        "type": "object",
+        "description": "What to set for the chat; what is not named stays, and null puts the bot's own back.",
+        "properties": {
+          "model": { "type": "string", "nullable": true },
+          "effort": { "type": "string", "nullable": true },
+          "access": { "type": "string", "nullable": true, "description": "One of plan, edits and full." }
+        },
+        "additionalProperties": false
+      },
+      "NewSessionReceipt": {
+        "type": "object",
+        "properties": {
+          "chat": { "type": "string" },
+          "newSession": { "type": "boolean", "description": "Always true: the next message starts a new session." }
+        },
+        "required": ["chat", "newSession"],
         "additionalProperties": false
       },
       "NewMessage": {

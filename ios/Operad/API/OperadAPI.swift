@@ -874,6 +874,9 @@ public struct Chat: Codable, Sendable, Equatable {
     public var agent: String?
     public var model: String?
     public var context: Context?
+    public var settings: ChatSettings?
+    /// True when the next message starts a new session. Absent otherwise, and from older servers.
+    public var newSession: Bool?
     public var messages: [Message]
     public var questions: [Question]
     public var answered: [AnsweredQuestion]
@@ -885,19 +888,88 @@ public struct Chat: Codable, Sendable, Equatable {
     /// read.
     public var lastEventId: String
 
-    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
+    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, settings: ChatSettings? = nil, newSession: Bool? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
         self.id = id
         self.kind = kind
         self.owner = owner
         self.agent = agent
         self.model = model
         self.context = context
+        self.settings = settings
+        self.newSession = newSession
         self.messages = messages
         self.questions = questions
         self.answered = answered
         self.waiting = waiting
         self.task = task
         self.lastEventId = lastEventId
+    }
+}
+
+public struct ChatSettingValue: Codable, Sendable, Equatable {
+    /// The value in force; absent when the agent's own is used.
+    public var value: String?
+    /// True when it is the bot's own, not one chosen for this chat.
+    public var isDefault: Bool
+
+    public init(value: String? = nil, isDefault: Bool) {
+        self.value = value
+        self.isDefault = isDefault
+    }
+}
+
+public struct ChatChoices: Codable, Sendable, Equatable {
+    /// The models of the bot's agent.
+    public var models: [String]
+    /// The efforts the agent takes; none when it takes none.
+    public var efforts: [String]
+    /// The access levels the agent can carry.
+    public var access: [BotAccess]
+
+    public init(models: [String], efforts: [String], access: [BotAccess]) {
+        self.models = models
+        self.efforts = efforts
+        self.access = access
+    }
+}
+
+/// What a bot's chat runs with and what can be chosen. Only a bot's chat has it.
+public struct ChatSettings: Codable, Sendable, Equatable {
+    public var model: ChatSettingValue
+    public var effort: ChatSettingValue
+    public var access: ChatSettingValue
+    public var options: ChatChoices
+
+    public init(model: ChatSettingValue, effort: ChatSettingValue, access: ChatSettingValue, options: ChatChoices) {
+        self.model = model
+        self.effort = effort
+        self.access = access
+        self.options = options
+    }
+}
+
+/// What to set for the chat; what is not named stays, and null puts the bot's own back.
+public struct ChatSettingsChange: Codable, Sendable, Equatable {
+    public var model: String?
+    public var effort: String?
+    /// One of plan, edits and full.
+    public var access: String?
+
+    public init(model: String? = nil, effort: String? = nil, access: String? = nil) {
+        self.model = model
+        self.effort = effort
+        self.access = access
+    }
+}
+
+public struct NewSessionReceipt: Codable, Sendable, Equatable {
+    public var chat: String
+    /// Always true: the next message starts a new session.
+    public var newSession: Bool
+
+    public init(chat: String, newSession: Bool) {
+        self.chat = chat
+        self.newSession = newSession
     }
 }
 
@@ -1673,6 +1745,15 @@ public struct OperadAPI: Sendable {
         try await send("PATCH", path: "/v1/bots/\(Self.segment(bot))", query: [], body: body)
     }
 
+    /// Set the model, the effort or the access of one chat of a bot, over the bot's own, which do
+    /// not change. It holds from the next turn, a reply that runs keeps what it started with, and
+    /// it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot
+    /// carry is refused with 409 and the reason, and nothing changes. An app's token only: a
+    /// session of a bot or a task can neither raise nor lower the access.
+    public func changeChatSettings(chat: String, body: ChatSettingsChange) async throws -> ChatSettings {
+        try await send("PATCH", path: "/v1/chats/\(Self.segment(chat))/settings", query: [], body: body)
+    }
+
     /// The live stream of changes in what the lists show, as server-sent events. Each event's
     /// data is one ChangeEvent: it says what changed and carries no content, so a client reads
     /// the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a
@@ -1687,7 +1768,7 @@ public struct OperadAPI: Sendable {
 
     /// Change the text of a message that waits for the reply to end. Refused with 404 when the
     /// chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
-    /// this moment: a message is never both withdrawn and sent. A message of files only may not
+    /// this moment: a message is never both withdrawn and sent. A message without files may not
     /// be left without text.
     public func changeWaiting(chat: String, message: String, body: WaitingChange) async throws -> Message {
         try await send("PATCH", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))", query: [], body: body)
@@ -1912,6 +1993,13 @@ public struct OperadAPI: Sendable {
     /// changeWaiting.
     public func sendWaiting(chat: String, message: String) async throws -> WaitingReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Make the next message of a bot's chat start a new session. The messages so far stay to
+    /// read; the new session gets the bot's memory as any new one does. Asking again before that
+    /// message changes nothing. A chat of a project or a task refuses it with 409.
+    public func startNewSession(chat: String) async throws -> NewSessionReceipt {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/new", query: [], body: Optional<NoBody>.none)
     }
 
     /// Start a command, or the person's login shell when the command is empty or absent, on a new

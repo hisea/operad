@@ -13,6 +13,7 @@ import {
   type SubscriptionUsage,
 } from "../agents/index.ts";
 import {
+  agentChoices,
   botAccess,
   isBotAccess,
   botOptions,
@@ -27,7 +28,7 @@ import {
   type Bots,
   type NewBot,
 } from "../bots/index.ts";
-import { chatContext, isPicture, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
+import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -497,6 +498,8 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     messages: (chat?.messages ?? []).map(messageJson),
     waiting: (chat?.waiting ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
+    ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
+    ...(chat?.fresh === true ? { newSession: true } : {}),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
@@ -581,6 +584,83 @@ async function ownChat(input: HandlerInput, options: ResourcesOptions, why: stri
   if (target.kind === "task") throw new HttpRefusal(409, why);
   await ensureOwnChat(options, id, target);
   return id;
+}
+
+/** What a chat of a bot runs with: each value in force and whether it is the bot's own. */
+function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoice): Json {
+  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const model = bot.model ?? agentSettingsFor(options.agents, bot.agent).model;
+  const value = (chose: string | undefined, own: string | undefined): Json => ({
+    ...optional("value", chose ?? own),
+    isDefault: chose === undefined,
+  });
+  return {
+    model: value(chosen.model, model),
+    effort: value(chosen.effort, bot.effort),
+    access: value(chosen.access, botAccess(bot)),
+    options: { models: [...choices.models], efforts: [...choices.efforts], access: [...choices.access] },
+  };
+}
+
+/** Refuses a value the bot's agent cannot carry, with the reason; nothing is changed by it. */
+function checkChoice(options: ResourcesOptions, bot: Bot, given: Json): void {
+  const choices = agentChoices(bot.agent, options.agents, bot.model);
+  const model = given.model;
+  if (typeof model === "string" && !choices.models.includes(model)) {
+    throw new HttpRefusal(
+      409,
+      choices.models.length === 0
+        ? `${bot.agent} has no model to choose from`
+        : `"${model}" is not a model of ${bot.agent}: it has ${choices.models.join(", ")}`,
+      "model",
+    );
+  }
+  const effort = given.effort;
+  if (typeof effort === "string" && !choices.efforts.includes(effort)) {
+    throw new HttpRefusal(
+      409,
+      choices.efforts.length === 0
+        ? `${bot.agent} takes no effort`
+        : `"${effort}" is not an effort of ${bot.agent}: it takes ${choices.efforts.join(", ")}`,
+      "effort",
+    );
+  }
+  const access = given.access;
+  if (typeof access === "string" && !choices.access.some((level) => level === access)) {
+    throw new HttpRefusal(409, `${bot.agent} cannot carry the access "${access}": it carries ${choices.access.join(", ")}`, "access");
+  }
+}
+
+function botOfOwnChat(input: HandlerInput, options: ResourcesOptions, why: string): { readonly id: string; readonly bot: Bot; readonly target: ChatTarget } {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  if (target.kind !== "bot") throw new HttpRefusal(409, why);
+  return { id, bot: target.bot, target };
+}
+
+/** The values a person chose for a bot's chat; a client's own token only, as every request here. */
+async function changeChatSettings(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { id, bot, target } = botOfOwnChat(input, options, "only the chat of a bot has these choices");
+  const given = body(input);
+  checkChoice(options, bot, given);
+  const pick = (key: string): string | null | undefined =>
+    given[key] === null ? null : typeof given[key] === "string" ? given[key] : undefined;
+  const access = pick("access");
+  await ensureOwnChat(options, id, target);
+  const chosen = options.chats.choose(id, {
+    model: pick("model"),
+    effort: pick("effort"),
+    ...(access === null || isBotAccess(access) ? { access } : {}),
+  });
+  return chatSettingsJson(options, bot, chosen);
+}
+
+/** The next message of a bot's chat starts a new session; what was said stays. */
+async function startNewSession(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { id, target } = botOfOwnChat(input, options, "only the chat of a bot starts a new session on its own");
+  await ensureOwnChat(options, id, target);
+  options.chats.startNewSession(id);
+  return { chat: id, newSession: true };
 }
 
 async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -1058,6 +1138,8 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   readChat,
   sendMessage,
   stopChat,
+  changeChatSettings,
+  startNewSession,
   changeWaiting,
   withdrawWaiting,
   sendWaiting,

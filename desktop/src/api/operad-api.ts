@@ -519,6 +519,9 @@ export interface Chat {
   readonly agent?: string;
   readonly model?: string;
   readonly context?: Context;
+  readonly settings?: ChatSettings;
+  /** True when the next message starts a new session. Absent otherwise, and from older servers. */
+  readonly newSession?: boolean;
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
@@ -533,6 +536,44 @@ export interface Chat {
    * read.
    */
   readonly lastEventId: string;
+}
+
+export interface ChatSettingValue {
+  /** The value in force; absent when the agent's own is used. */
+  readonly value?: string;
+  /** True when it is the bot's own, not one chosen for this chat. */
+  readonly isDefault: boolean;
+}
+
+export interface ChatChoices {
+  /** The models of the bot's agent. */
+  readonly models: readonly string[];
+  /** The efforts the agent takes; none when it takes none. */
+  readonly efforts: readonly string[];
+  /** The access levels the agent can carry. */
+  readonly access: readonly BotAccess[];
+}
+
+/** What a bot's chat runs with and what can be chosen. Only a bot's chat has it. */
+export interface ChatSettings {
+  readonly model: ChatSettingValue;
+  readonly effort: ChatSettingValue;
+  readonly access: ChatSettingValue;
+  readonly options: ChatChoices;
+}
+
+/** What to set for the chat; what is not named stays, and null puts the bot's own back. */
+export interface ChatSettingsChange {
+  readonly model?: string | null;
+  readonly effort?: string | null;
+  /** One of plan, edits and full. */
+  readonly access?: string | null;
+}
+
+export interface NewSessionReceipt {
+  readonly chat: string;
+  /** Always true: the next message starts a new session. */
+  readonly newSession: boolean;
 }
 
 export interface NewMessage {
@@ -960,6 +1001,14 @@ export interface OperadClient {
    */
   changeBot(bot: string, body: BotUpdate, signal?: AbortSignal): Promise<Bot>;
   /**
+   * Set the model, the effort or the access of one chat of a bot, over the bot's own, which do
+   * not change. It holds from the next turn, a reply that runs keeps what it started with, and
+   * it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot
+   * carry is refused with 409 and the reason, and nothing changes. An app's token only: a
+   * session of a bot or a task can neither raise nor lower the access.
+   */
+  changeChatSettings(chat: string, body: ChatSettingsChange, signal?: AbortSignal): Promise<ChatSettings>;
+  /**
    * The live stream of changes in what the lists show, as server-sent events. Each event's
    * data is one ChangeEvent: it says what changed and carries no content, so a client reads
    * the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a
@@ -969,7 +1018,7 @@ export interface OperadClient {
   /**
    * Change the text of a message that waits for the reply to end. Refused with 404 when the
    * chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
-   * this moment: a message is never both withdrawn and sent. A message of files only may not
+   * this moment: a message is never both withdrawn and sent. A message without files may not
    * be left without text.
    */
   changeWaiting(chat: string, message: string, body: WaitingChange, signal?: AbortSignal): Promise<Message>;
@@ -1122,6 +1171,12 @@ export interface OperadClient {
    */
   sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
   /**
+   * Make the next message of a bot's chat start a new session. The messages so far stay to
+   * read; the new session gets the bot's memory as any new one does. Asking again before that
+   * message changes nothing. A chat of a project or a task refuses it with 409.
+   */
+  startNewSession(chat: string, signal?: AbortSignal): Promise<NewSessionReceipt>;
+  /**
    * Start a command, or the person's login shell when the command is empty or absent, on a new
    * terminal in a project's folder, or in the person's home without a project. At most 8
    * terminals are kept at once, ended ones included; past that the start is refused with 409.
@@ -1222,6 +1277,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<AnswerReceipt>(send("POST", `/v1/chats/${segment(chat)}/questions/${segment(question)}/answer`, body, {}, signal)),
     changeBot: (bot, body, signal) =>
       json<Bot>(send("PATCH", `/v1/bots/${segment(bot)}`, body, {}, signal)),
+    changeChatSettings: (chat, body, signal) =>
+      json<ChatSettings>(send("PATCH", `/v1/chats/${segment(chat)}/settings`, body, {}, signal)),
     changeEvents: (lastEventId, signal) =>
       send("GET", "/v1/events", undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     changeWaiting: (chat, message, body, signal) =>
@@ -1298,6 +1355,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>
       json<WaitingReceipt>(send("POST", `/v1/chats/${segment(chat)}/waiting/${segment(message)}/send`, undefined, {}, signal)),
+    startNewSession: (chat, signal) =>
+      json<NewSessionReceipt>(send("POST", `/v1/chats/${segment(chat)}/new`, undefined, {}, signal)),
     startTerminal: (body, signal) =>
       json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
     stopChat: (chat, signal) =>
