@@ -9228,9 +9228,9 @@ const toolbarLeft = (): number => 32;
 type TestApp = Awaited<ReturnType<typeof openApp>>;
 
 /** A task with a short chat, open from the Tasks page. */
-function chatOfTask(state: string): World {
+function chatOfTask(state: string, extra: Record<string, unknown> = {}): World {
   const w = running();
-  const opened = task("t1", state, { title: "Short title", reason: "waiting for acceptance" });
+  const opened = task("t1", state, { title: "Short title", reason: "waiting for acceptance", ...extra });
   w.tasks = [opened];
   w.chats.set("chat-t1", {
     id: "chat-t1",
@@ -9256,8 +9256,8 @@ function inPane(app: TestApp, pane: string, id: string): { readonly x: number; r
   return { x: box.x - area.x - border, right: box.x + box.width - (area.x + area.width - border) };
 }
 
-async function openTaskPage(state: string, width: number): Promise<TestApp> {
-  const app = await openApp(chatOfTask(state), { width });
+async function openTaskPage(state: string, width: number, extra: Record<string, unknown> = {}): Promise<TestApp> {
+  const app = await openApp(chatOfTask(state, extra), { width });
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
   await app.waitFor("id:open:t1");
@@ -9297,9 +9297,11 @@ test("an opened task and Chat: the back chevron's box starts at 32, the three do
     const pending = await openTaskPage("pending", width);
     await pending.waitFor("id:done:t1");
     expect(inPane(pending, "id:sheet", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
-    // The dots are shifted only when they stand last: with Run checks again and Done after them they sit the 6 point gap left of the first.
-    const dots = pending.layout("id:toolbar >> id:more:t1");
-    const done = pending.layout("id:toolbar >> id:runChecksAgain:t1");
+    // The dots are shifted only when they stand last: with Done after them (a task at its review) they sit the 6 point gap left of it.
+    const review = await openTaskPage("working", width, { step: "review" });
+    await review.waitFor("id:toolbar >> id:done:t1");
+    const dots = review.layout("id:toolbar >> id:more:t1");
+    const done = review.layout("id:toolbar >> id:done:t1");
     if (dots === null || done === null) throw new Error("no layout");
     expect(done.x - (dots.x + dots.width)).toBe(6);
   }
