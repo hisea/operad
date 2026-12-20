@@ -31,10 +31,23 @@ export class AskFailed extends Error {
   }
 }
 
+/**
+ * The reason a command gave none, as a fixed line. What the program printed (its first error line may hold the
+ * account) is never kept: only the runner's own fixed reasons pass, the rest is one line that says nothing of it.
+ */
+export function fixedReason(reason: string): string {
+  if (reason === "the command took too long") return "it took too long";
+  if (reason === "the command could not be started") return "it could not be started";
+  if (reason === "the command was stopped") return "it was stopped";
+  const code = /^the command ended with code (\d+|null)$/.exec(reason);
+  if (code?.[1] !== undefined) return `it ended with status ${code[1]}`;
+  return "its list could not be read";
+}
+
 /** Runs a command that prints its list and ends; a failure or a slow command throws. */
 export async function printedList(env: AskEnv, argv: readonly string[]): Promise<string> {
-  const run = await env.runner.run(argv, env.timeoutMs, env.clock);
-  if (!run.ok) throw new AskFailed(run.reason);
+  const run = await env.runner.run(argv, env.timeoutMs, env.clock, env.cwd);
+  if (!run.ok) throw new AskFailed(fixedReason(run.reason));
   return run.stdout;
 }
 
@@ -92,7 +105,9 @@ export async function talk<T>(env: AskEnv, argv: readonly string[], dialogue: Ta
       clock: env.clock,
       onLine: consume,
       onClose: (close) => {
-        finish(() => reject(new AskFailed(close.error !== undefined ? "it could not be started" : "it ended without an answer")));
+        const ended =
+          close.error !== undefined ? "it could not be started" : close.code === null ? "it ended without an answer" : `it ended with status ${close.code}`;
+        finish(() => reject(new AskFailed(ended)));
       },
     });
     timer = env.clock.setTimeout(() => finish(() => reject(new AskFailed("it took too long"))), env.timeoutMs);

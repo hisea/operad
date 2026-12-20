@@ -43,9 +43,6 @@ export function hasList(settings: ChatSettings, list: MenuList): boolean {
   return true;
 }
 
-/** How many rows of a list the menu shows without scrolling (its greatest height is 320px, a row 34px, Default one of them). */
-export const ROWS_IN_VIEW = 8;
-
 export interface Choice {
   /** What to send for it; null puts the bot's own back. */
   readonly value: string | null;
@@ -69,10 +66,6 @@ export function choicesOf(settings: ChatSettings, list: MenuList): readonly Choi
   }
   const values = list === "model" ? settings.options.models : settings.options.efforts;
   const rows = values.map((value) => ({ value, label: list === "model" ? shortModel(value) : value, chosen: !now.isDefault && now.value === value, dimmed: false }));
-  // A list longer than the menu's height scrolls from its top and opens on no row of its own: the chosen row goes right
-  // after Default then, so it is in view when the list opens.
-  const chosen = rows.findIndex((row) => row.chosen);
-  if (rows.length > ROWS_IN_VIEW && chosen > 0) return [own, ...rows.slice(chosen, chosen + 1), ...rows.slice(0, chosen), ...rows.slice(chosen + 1)];
   return [own, ...rows];
 }
 

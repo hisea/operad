@@ -452,7 +452,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           botEffects: runner.botEffects,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
-          models: options.models ?? createModelCatalog({ log, clock: systemClock }),
+          models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),
           readUsage: () =>
             readAgentUsage({
               settings: runner.currentAgentsSettings(),

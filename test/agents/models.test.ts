@@ -4,6 +4,7 @@ import { askClaudeModels, parseClaudeModels } from "../../src/agents/claude/mode
 import { askCodexModels, parseCodexModels } from "../../src/agents/codex/models.ts";
 import { parseGrokModels } from "../../src/agents/grok/models.ts";
 import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
+import type { PiInstall } from "../../src/agents/pi/pi-install.ts";
 import { createModelCatalog } from "../../src/agents/models.ts";
 import { parsePiModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
@@ -88,6 +89,17 @@ describe("what each agent's own program says", () => {
     expect(parsePiModels("")).toEqual([]);
   });
 
+  test("pi: only the rows after its header and of its shape are models; a notice before or after is none, and with no header there are none", () => {
+    const notice = "Update available: pi 1.11.0 is out";
+    expect(parsePiModels(`${notice}\ngoogle gemini-x 1M 1K yes yes\n${PI_TABLE}${notice}\ngoogle  wrong shape here\n`)).toEqual([
+      "google/gemini-2.5-flash",
+      "google/gemini-2.5-pro",
+      "lmstudio/qwen/qwen3.6-27b",
+      "opencode-go/claude-haiku-5-5",
+    ]);
+    expect(parsePiModels("google        gemini-2.5-flash                    1.0M     65.5K    yes       yes\n")).toEqual([]);
+  });
+
   test("agy: the name before the tab; a line without a tab is not a model", () => {
     expect(parseAgyModels(`Fetching available models...\nLoading\n${AGY_LIST}`)).toEqual(["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"]);
   });
@@ -111,13 +123,16 @@ interface Script {
 function fakeRunner(script: Script) {
   const started: { argv: readonly string[]; written: Record<string, unknown>[]; stopped: boolean }[] = [];
   const ran: string[][] = [];
+  const folders: (string | undefined)[] = [];
   const runner: CommandRunner = {
     exists: () => true,
-    run: (argv) => {
+    run: (argv, _timeoutMs, _clock, cwd) => {
       ran.push([...argv]);
+      folders.push(cwd);
       return Promise.resolve(script.printed?.[argv.join(" ")] ?? { ok: false, reason: "the command could not be started" });
     },
     start: (options: StartCommandOptions): StartedCommand => {
+      folders.push(options.cwd);
       const entry = { argv: options.argv, written: [] as Record<string, unknown>[], stopped: false };
       started.push(entry);
       const print = (message: unknown): void => options.onLine(JSON.stringify(message));
@@ -136,11 +151,11 @@ function fakeRunner(script: Script) {
       };
     },
   };
-  return { runner, started, ran };
+  return { runner, started, ran, folders };
 }
 
 function envOf(runner: CommandRunner, clock = manualClock()): AskEnv & { clock: ReturnType<typeof manualClock> } {
-  return { runner, clock, timeoutMs: 1000, cwd: "/tmp" };
+  return { runner, clock, timeoutMs: 1000, cwd: "/neutral" };
 }
 
 describe("the talks with claude and codex", () => {
@@ -193,7 +208,7 @@ describe("the talks with claude and codex", () => {
     const refused = fakeRunner({ answer: (line, print) => print({ id: line.id, error: { message: "no" } }) });
     await expect(askCodexModels(envOf(refused.runner))).rejects.toThrow("it refused to start");
     const ended = fakeRunner({ answer: (_line, _print, close) => close() });
-    await expect(askCodexModels(envOf(ended.runner))).rejects.toThrow("it ended without an answer");
+    await expect(askCodexModels(envOf(ended.runner))).rejects.toThrow("it ended with status 1");
     const silent = fakeRunner({ silent: true });
     const env = envOf(silent.runner);
     const asked = askCodexModels(env);
@@ -221,7 +236,8 @@ function catalogOf(script: Script, programs: Record<string, string | undefined> 
     timeoutMs: 1000,
     refreshMs: 10_000,
     runner: fake.runner,
-    cwd: "/tmp",
+    cwd: "/neutral",
+    findPi: () => ({ command: "/h/bun", args: ["/h/pi.js"], realPath: "/h/pi.js" }) as unknown as PiInstall,
     program: (agent) => programs[agent],
   });
   return {
@@ -236,7 +252,7 @@ function catalogOf(script: Script, programs: Record<string, string | undefined> 
   };
 }
 
-const PRINTED = { "pi --list-models": { ok: true, stdout: PI_TABLE } } as const;
+const PRINTED = { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE } } as const;
 
 /** Lets the question that is running end. */
 async function settle(): Promise<void> {
@@ -251,7 +267,7 @@ describe("the catalog of the agents' models", () => {
     });
     const f = catalogOf({});
     const slow: CommandRunner = { ...f.runner, run: () => held };
-    const catalog = createModelCatalog({ log: () => undefined, clock: f.clock, now: () => 0, runner: slow, program: () => "pi:1" });
+    const catalog = createModelCatalog({ log: () => undefined, clock: f.clock, now: () => 0, runner: slow, findPi: () => ({ command: "pi", args: [], realPath: "/h/pi" }) as unknown as PiInstall, program: () => "pi:1" });
     expect(catalog.read("pi")).toEqual({ kind: "waiting" });
     expect(catalog.read("pi")).toEqual({ kind: "waiting" });
     release({ ok: true, stdout: PI_TABLE });
@@ -296,11 +312,11 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("a failure is one line in the log and the agent has no list of its own; it is asked again after the refresh time", async () => {
-    const f = catalogOf({ printed: { "pi --list-models": { ok: false, reason: "pi is not signed in" } } });
+    const f = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "pi is not signed in" } } });
     expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
     await settle();
     expect(f.catalog.read("pi")).toEqual({ kind: "none" });
-    expect(f.logged).toEqual(["the models of pi could not be read: pi is not signed in"]);
+    expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
     f.catalog.read("pi");
     await settle();
     expect(f.ran).toHaveLength(1);
@@ -322,21 +338,21 @@ describe("the catalog of the agents' models", () => {
   });
 
   test("an answer with no model is a failure; a list that was had stays when a later question fails", async () => {
-    const empty = catalogOf({ printed: { "pi --list-models": { ok: true, stdout: "provider model\n" } } });
+    const empty = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: true, stdout: "provider model\n" } } });
     empty.catalog.read("pi");
     await settle();
     expect(empty.catalog.read("pi")).toEqual({ kind: "none" });
     expect(empty.logged).toEqual(["the models of pi could not be read: it named no model"]);
-    const printed: Record<string, CommandResult> = { "pi --list-models": { ok: true, stdout: PI_TABLE } };
+    const printed: Record<string, CommandResult> = { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE } };
     const f = catalogOf({ printed });
     f.catalog.read("pi");
     await settle();
-    printed["pi --list-models"] = { ok: false, reason: "gone" };
+    printed["/h/bun /h/pi.js --list-models"] = { ok: false, reason: "gone" };
     f.later(10_000);
     expect(f.catalog.read("pi").kind).toBe("listed");
     await settle();
     expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
-    expect(f.logged).toEqual(["the models of pi could not be read: gone"]);
+    expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
   });
 
   test("an agent with no way to say, an unknown agent and one whose program is not there have no list, and nothing is started for them", async () => {
@@ -352,7 +368,7 @@ describe("the catalog of the agents' models", () => {
   test("each agent is asked its own way: claude and codex by talk, pi, agy and grok by command", async () => {
     const f = catalogOf({
       printed: {
-        "pi --list-models": { ok: true, stdout: PI_TABLE },
+        "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE },
         "agy models": { ok: true, stdout: AGY_LIST },
         "grok models": { ok: true, stdout: GROK_LIST },
       },
@@ -369,6 +385,58 @@ describe("the catalog of the agents' models", () => {
     expect(f.catalog.read("pi")).toMatchObject({ kind: "listed" });
     expect(f.catalog.read("agy")).toEqual({ kind: "listed", models: ["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"] });
     expect(f.catalog.read("grok")).toEqual({ kind: "listed", models: ["grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"] });
-    expect(f.ran.map((argv) => argv.join(" ")).sort()).toEqual(["agy models", "grok models", "pi --list-models"]);
+    expect(f.ran.map((argv) => argv.join(" ")).sort()).toEqual(["/h/bun /h/pi.js --list-models", "agy models", "grok models"]);
+  });
+
+  test("the log holds a fixed reason only: nothing a program printed, an account in its error line included", async () => {
+    const f = catalogOf({ printed: { "/h/bun /h/pi.js --list-models": { ok: false, reason: "not signed in as person@example.com" } } });
+    f.catalog.read("pi");
+    await settle();
+    expect(f.logged).toEqual(["the models of pi could not be read: its list could not be read"]);
+    const status = catalogOf({ printed: { "agy models": { ok: false, reason: "the command ended with code 3" } } });
+    status.catalog.read("agy");
+    await settle();
+    expect(status.logged).toEqual(["the models of agy could not be read: it ended with status 3"]);
+    const talked = catalogOf({ answer: (_line, _print, close) => close() });
+    talked.catalog.read("codex");
+    await settle();
+    expect(talked.logged).toEqual(["the models of codex could not be read: it ended with status 1"]);
+    expect(f.logged.join(" ")).not.toContain("example.com");
+  });
+
+  test("every question runs in the neutral folder, the printed lists as the talks", async () => {
+    const f = catalogOf({
+      printed: { "/h/bun /h/pi.js --list-models": { ok: true, stdout: PI_TABLE }, "agy models": { ok: true, stdout: AGY_LIST }, "grok models": { ok: true, stdout: GROK_LIST } },
+      silent: true,
+    });
+    for (const agent of ["claude", "codex", "pi", "agy", "grok"]) f.catalog.read(agent);
+    await settle();
+    expect(f.folders).toHaveLength(5);
+    expect(f.folders.every((folder) => folder === "/neutral")).toBe(true);
+  });
+
+  test("pi is the one its adapter would start, with its own words; none found is a failure and no list", async () => {
+    const f = catalogOf({ printed: PRINTED });
+    f.catalog.read("pi");
+    await settle();
+    expect(f.ran).toEqual([["/h/bun", "/h/pi.js", "--list-models"]]);
+    const fake = fakeRunner({ printed: PRINTED });
+    const logged: string[] = [];
+    const lost = createModelCatalog({ log: (line) => void logged.push(line), clock: manualClock(), runner: fake.runner, findPi: () => undefined });
+    expect(lost.read("pi")).toEqual({ kind: "none" });
+    expect(fake.ran).toEqual([]);
+  });
+
+  test("an unexpected error of a question is logged as the fixed line, not its text", async () => {
+    const logged: string[] = [];
+    const catalog = createModelCatalog({
+      log: (line) => void logged.push(line),
+      clock: manualClock(),
+      program: () => "pi:1",
+      asks: { pi: () => Promise.reject(new Error("token abc123 for person@example.com")) },
+    });
+    catalog.read("pi");
+    await settle();
+    expect(logged).toEqual(["the models of pi could not be read: its list could not be read"]);
   });
 });

@@ -14,13 +14,13 @@
 import { statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { findProgram, type Clock } from "../platform/index.ts";
-import { messageOf } from "../platform/support.ts";
 import { askAgyModels } from "./agy/models.ts";
 import { askClaudeModels } from "./claude/models.ts";
 import { askCodexModels } from "./codex/models.ts";
 import { askGrokModels } from "./grok/models.ts";
-import type { AskModels } from "./model-ask.ts";
-import { askPiModels } from "./pi/models.ts";
+import { AskFailed, type AskModels } from "./model-ask.ts";
+import { askPiModels, piInstallOf } from "./pi/models.ts";
+import type { PiInstall } from "./pi/pi-install.ts";
 import { platformCommandRunner } from "./usage/runner.ts";
 import type { CommandRunner } from "./usage/model.ts";
 
@@ -58,6 +58,10 @@ export interface ModelCatalogOptions {
   readonly refreshMs?: number | undefined;
   /** The runner that starts the agents' programs; a test injects one that starts no real program. */
   readonly runner?: CommandRunner | undefined;
+  /** The operad home, where a pi of its own may be installed. */
+  readonly home?: string | undefined;
+  /** The pi the adapter would start; a test replaces it. */
+  readonly findPi?: (() => PiInstall | undefined) | undefined;
   /** The folder a program is started in; defaults to the machine's temporary folder. */
   readonly cwd?: string | undefined;
   /** What the program of an agent is now (a path with its size and time), undefined when it is not there. */
@@ -66,25 +70,37 @@ export interface ModelCatalogOptions {
   readonly asks?: Readonly<Record<string, AskModels>> | undefined;
 }
 
-/** The question of each agent that has a way to say its models. */
-const ASKS: Readonly<Record<string, AskModels>> = {
-  claude: (env) => askClaudeModels(env),
-  codex: (env) => askCodexModels(env),
-  pi: (env) => askPiModels(env),
-  agy: (env) => askAgyModels(env),
-  grok: (env) => askGrokModels(env),
-};
+/** The question of each agent that has a way to say its models; pi is looked for in the home too, as its adapter does. */
+function asksOf(findPi: () => PiInstall | undefined): Readonly<Record<string, AskModels>> {
+  return {
+    claude: (env) => askClaudeModels(env),
+    codex: (env) => askCodexModels(env),
+    pi: (env) => askPiModels(env, findPi()),
+    agy: (env) => askAgyModels(env),
+    grok: (env) => askGrokModels(env),
+  };
+}
 
-/** The file the agent's program is, with its size and time: another one means another version. */
-function programOf(agent: string): string | undefined {
-  const found = findProgram(agent);
-  if (found === undefined) return undefined;
+/** The file of a program with its size and time: another one means another version. */
+function fileOf(path: string): string {
   try {
-    const stat = statSync(found.path);
-    return `${found.path}:${stat.size}:${stat.mtimeMs}`;
+    const stat = statSync(path);
+    return `${path}:${stat.size}:${stat.mtimeMs}`;
   } catch {
-    return found.path;
+    return path;
   }
+}
+
+/** The program of an agent now; pi's is the one its adapter would start, the home's copy included. */
+function programIn(findPi: () => PiInstall | undefined): (agent: string) => string | undefined {
+  return (agent) => {
+    if (agent === "pi") {
+      const install = findPi();
+      return install === undefined ? undefined : fileOf(install.realPath);
+    }
+    const found = findProgram(agent);
+    return found === undefined ? undefined : fileOf(found.path);
+  };
 }
 
 interface AgentState {
@@ -100,10 +116,11 @@ interface AgentState {
 
 /** The catalog of this machine's agents. */
 export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
-  const asks = options.asks ?? ASKS;
+  const findPi = options.findPi ?? (() => piInstallOf(options.home));
+  const asks = options.asks ?? asksOf(findPi);
   const now = options.now ?? Date.now;
   const refreshMs = options.refreshMs ?? MODEL_REFRESH_MS;
-  const programFor = options.program ?? programOf;
+  const programFor = options.program ?? programIn(findPi);
   const env = {
     runner: options.runner ?? platformCommandRunner,
     clock: options.clock,
@@ -117,11 +134,12 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     state.program = program;
     try {
       const models = await question(env);
-      if (models.length === 0) throw new Error("it named no model");
+      if (models.length === 0) throw new AskFailed("it named no model");
       state.models = models;
       state.modelsFor = program;
     } catch (error) {
-      options.log(`the models of ${agent} could not be read: ${messageOf(error)}`);
+      // Only the fixed reasons of an AskFailed are logged: nothing a program printed.
+      options.log(`the models of ${agent} could not be read: ${error instanceof AskFailed ? error.message : "its list could not be read"}`);
     } finally {
       state.at = now();
       state.running = false;

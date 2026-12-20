@@ -55,18 +55,13 @@ describe("the menu's lists", () => {
     expect(choicesOf(settings(), "model").map((choice) => choice.label)).toEqual(["Default", "opus", "sonnet"]);
   });
 
-  test("a long list of models opens on the chosen one: it comes right after Default, the rest keep their order; a short list keeps its order", () => {
+  test("a long list of models keeps the agent's order whichever is chosen; the chosen row is marked in its own place", () => {
     const models = Array.from({ length: 30 }, (_, at) => `p/model-${String(at).padStart(2, "0")}`);
     const long = settings({ model: { value: "p/model-20", isDefault: false }, options: { models, typed: false, efforts: [], access: ["plan"] } });
     const choices = choicesOf(long, "model");
-    expect(choices.map((choice) => choice.value).slice(0, 4)).toEqual([null, "p/model-20", "p/model-00", "p/model-01"]);
-    expect(choices).toHaveLength(31);
+    expect(choices.map((choice) => choice.value)).toEqual([null, ...models]);
     expect(choices.filter((choice) => choice.chosen).map((choice) => choice.value)).toEqual(["p/model-20"]);
-    expect(choices.map((choice) => choice.value).slice(-1)).toEqual(["p/model-29"]);
-    const own = choicesOf(settings({ options: { models, typed: false, efforts: [], access: ["plan"] } }), "model");
-    expect(own.map((choice) => choice.value)).toEqual([null, ...models]);
-    const short = settings({ model: { value: "anthropic/sonnet", isDefault: false } });
-    expect(choicesOf(short, "model").map((choice) => choice.value)).toEqual([null, "anthropic/opus", "anthropic/sonnet"]);
+    expect(choices.findIndex((choice) => choice.chosen)).toBe(21);
   });
 
   test("access has the three levels in the words of the bot's settings, and what the agent cannot carry is dimmed", () => {
