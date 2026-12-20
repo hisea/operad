@@ -39,6 +39,8 @@ const packages: Scheduled = {
   confirmed: true,
   next: tomorrowAtNine(),
   runCount: RUNS.length,
+  // Two of the latest five were closed, and one run long before them: three in all.
+  failedCount: 3,
   runs: RUNS.slice(0, 5),
 };
 const notes: Scheduled = {

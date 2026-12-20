@@ -394,6 +394,8 @@ export interface ScheduledRun {
   readonly startedAt: number;
   /** When the run ended; absent while it goes on. */
   readonly endedAt?: number;
+  /** True when the run went wrong: it was closed, or it waits with its checks failed. */
+  readonly failed?: boolean;
   /** The result line of a run that ended without a merge. */
   readonly result?: string;
 }
@@ -422,6 +424,8 @@ export interface Scheduled {
   /** The latest time skipped because the previous run had not ended, in one line. */
   readonly lastSkip?: string;
   readonly runCount: number;
+  /** How many of all its runs went wrong, however old. */
+  readonly failedCount?: number;
   /** The latest five runs, newest first. */
   readonly runs: readonly ScheduledRun[];
 }

@@ -23,7 +23,8 @@ test("Scheduled is a filter after Closed, and a row says its title, its rule wit
   expect(app.texts()).toContain("Check for outdated packages");
   expect(app.texts()).toContain("Weekdays at 18:30 (Europe/Paris)");
   expect(app.texts()).toContain("Next: tomorrow at 09:00");
-  expect(app.texts()).toContain("2 failed");
+  // Two of the latest five went wrong and one older run did: the row counts all three.
+  expect(app.texts()).toContain("3 failed");
   // A paused one says so, and an old interval rule is worded by the app.
   expect(app.texts()).toContain("Paused");
   expect(app.texts()).toContain("Every 2 hours");
@@ -40,6 +41,11 @@ test("a row opens to the last five runs with their ids, and All runs goes to the
   for (const id of ["r000", "r001", "r002", "r003", "r004"]) expect(app.shows(`id:run:${id}`)).toBe(true);
   expect(app.shows("id:run:r005")).toBe(false);
   expect(app.texts()).toContain("All 100 runs");
+  // A run in the row opens its own chat.
+  await app.press("id:ctl:zero");
+  await app.press("id:run:r001");
+  await app.press("id:ctl:count");
+  expect(app.texts()).toContain("went chat r001");
   await app.press("id:ctl:zero");
   await app.press("id:all-runs:s-packages");
   await app.press("id:ctl:count");
@@ -78,7 +84,7 @@ test("the words and the times are in the app's language", async () => {
   expect(app.texts()).toContain("下一次：明天 09:00");
   expect(app.texts()).toContain("已暂停");
   expect(app.texts()).toContain("每 2 小时");
-  expect(app.texts()).toContain("2 次失败");
+  expect(app.texts()).toContain("3 次失败");
 });
 
 test("ending it is in the More menu, asks once, and takes it out of the list", async () => {

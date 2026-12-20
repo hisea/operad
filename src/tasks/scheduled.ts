@@ -18,6 +18,8 @@ export interface ScheduledRun {
   readonly startedAt: number;
   /** When the run ended, once it is done or closed. */
   readonly endedAt?: number | undefined;
+  /** True when the run went wrong: it was closed, or it waits with its checks failed. */
+  readonly failed?: boolean | undefined;
   readonly result?: string | undefined;
 }
 
@@ -25,12 +27,18 @@ export interface ScheduledRun {
 export const RUNS_PAGE = 50;
 export const RUNS_PAGE_MAX = 200;
 
+/** Whether a run went wrong: closed, or pending with its checks failed. */
+export function runFailed(run: Task): boolean {
+  return run.state === "closed" || (run.state === "pending" && run.lastFailure !== undefined);
+}
+
 function runOf(run: Task): ScheduledRun {
   return {
     id: run.id,
     state: run.state,
     startedAt: run.createdAt,
     ...(run.state === "done" || run.state === "closed" ? { endedAt: run.updatedAt } : {}),
+    ...(runFailed(run) ? { failed: true } : {}),
     ...(run.result === undefined ? {} : { result: run.result }),
   };
 }
@@ -82,6 +90,8 @@ export interface ScheduledView {
   readonly lastSkip?: string | undefined;
   /** How many runs it opened in all. */
   readonly runCount: number;
+  /** How many of all its runs went wrong, however old. */
+  readonly failedCount: number;
   /** The latest runs, newest first. */
   readonly runs: readonly ScheduledRun[];
 }
@@ -127,6 +137,7 @@ export function scheduledView(task: Task, all: readonly Task[]): ScheduledView |
     ...(next === undefined ? {} : { next }),
     ...(task.lastSkip === undefined ? {} : { lastSkip: task.lastSkip }),
     runCount: runs.length,
+    failedCount: runs.filter(runFailed).length,
     runs: runs.slice(0, SCHEDULED_RUNS).map(runOf),
   };
 }

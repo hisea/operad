@@ -13,6 +13,7 @@ import {
   belongsTo,
   recentLine,
   ruleLine,
+  runFailed,
   runIcon,
   runLength,
   runsByMonth,
@@ -109,7 +110,7 @@ function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; re
     >
       <Text class={`${props.wide ? "w-[170px]" : "w-[150px]"} shrink-0 text-(length:--fs-ui-13) tabular-nums text-mid`}>{runTime(run.startedAt)}</Text>
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*8)]">
-        <StateMark icon={{ name: runIcon(run), color: run.state === "closed" ? "err" : run.state === "done" ? "ink" : "step" }} />
+        <StateMark icon={{ name: runIcon(run), color: runFailed(run) ? "err" : run.state === "done" ? "ink" : "step" }} />
         <Text class="text-(length:--fs-ui-13) text-ink line-clamp-1">{STATE_WORDS[run.state]}</Text>
       </View>
       <View class="w-[108px] shrink-0 flex-row">
@@ -139,7 +140,7 @@ function ScheduledRow(props: {
   const end = useEnd(props.client, task.id, props.changed);
   const title = task.title ?? task.id;
   const when = whenLine(task, props.now());
-  const recent = recentLine(task.runs, props.now());
+  const recent = recentLine(task.runs, props.now(), {}, task.failedCount);
   const runs = task.runs;
   return (
     <View testID={`scheduled:${task.id}`} class="rounded-(--radius-12) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] hover:bg-ink/3">

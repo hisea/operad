@@ -177,3 +177,44 @@ describe("the runs of a scheduled task, a page at a time", () => {
     await f.stop();
   });
 });
+
+describe("the runs that went wrong", () => {
+  test("every run closed counts, however old, and the latest five say which went wrong", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const day = 86_400_000;
+    const runs: string[] = [];
+    for (let at = 1; at <= 7; at += 1) {
+      const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
+      if (run === undefined) throw new Error("no run");
+      runs.push(run.id);
+      f.alpha.tasks.close(run.id);
+    }
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    // Seven runs were closed; only the latest five are listed, and the count has all seven.
+    expect(listed?.runs).toHaveLength(5);
+    expect(listed?.runs.every((run) => run.failed === true)).toBe(true);
+    expect(listed?.failedCount).toBe(7);
+    const page = await f.api.listScheduledRuns(id);
+    expect(page.runs.filter((run) => run.failed === true)).toHaveLength(7);
+    await f.stop();
+  });
+
+  test("a run that waits with its checks failed is a run that went wrong", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const run = f.alpha.tasks.tick(86_400_000 + 10 * 3_600_000).opened[0];
+    if (run === undefined) throw new Error("no run");
+    for (let round = 0; round < 2; round += 1) {
+      f.alpha.tasks.finishWork(run.id);
+      f.alpha.tasks.checkFailed(run.id, "tests failed");
+    }
+    const state = f.alpha.tasks.get(run.id);
+    const listed = (await f.api.listScheduled()).scheduled[0];
+    expect(listed?.id).toBe(id);
+    expect(state?.state).toBe("pending");
+    expect(listed?.runs[0]?.failed).toBe(true);
+    expect(listed?.failedCount).toBe(1);
+    await f.stop();
+  });
+});

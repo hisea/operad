@@ -2,12 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ScheduledRun, TaskSummary } from "../../src/api/operad-api";
 import {
   belongsTo,
-  lacksScheduled,
   nextLine,
   recentLine,
   ruleLine,
   ruleText,
   runDay,
+  runFailed,
+  runIcon,
   runLength,
   runsByMonth,
   runTime,
@@ -119,6 +120,25 @@ describe("what went wrong lately", () => {
     expect(recentLine([run("b", "closed", "2026-12-01T18:30:00Z", "2026-12-01T18:32:00Z")], now, UTC)?.text).toBe("Closed, 1 Dec");
   });
 
+  test("a failure older than the latest five still counts, by the server's total", () => {
+    const latest = [run("a", "done", "2026-12-19T18:30:00Z"), run("b", "done", "2026-12-18T18:30:00Z")];
+    expect(recentLine(latest, now, UTC, 1)).toEqual({ text: "1 failed", failed: true });
+    expect(recentLine(latest, now, UTC, 4)?.text).toBe("4 failed");
+    const one = [run("a", "closed", "2026-12-19T18:30:00Z"), run("b", "done", "2026-12-18T18:30:00Z")];
+    expect(recentLine(one, now, UTC, 3)?.text).toBe("3 failed");
+    expect(recentLine(one, now, UTC, 1)?.text).toBe("Closed, Sat");
+    expect(recentLine(latest, now, UTC, 0)?.failed).toBe(false);
+  });
+
+  test("a run the server says went wrong is one, whatever its state, and an older server's closed run is one", () => {
+    const waiting = { ...run("a", "pending", "2026-12-19T18:30:00Z"), failed: true };
+    expect(runFailed(waiting)).toBe(true);
+    expect(runIcon(waiting)).toBe("state-failed");
+    expect(recentLine([waiting], now, UTC)).toEqual({ text: "Pending, Sat", failed: true });
+    expect(runFailed(run("a", "closed", "2026-12-19T18:30:00Z"))).toBe(true);
+    expect(runFailed(run("a", "pending", "2026-12-19T18:30:00Z"))).toBe(false);
+  });
+
   test("with no failure the last run is said, and none is said when it has not run", () => {
     expect(recentLine([run("a", "done", "2026-12-14T18:30:00Z", "2026-12-14T18:32:00Z")], now, UTC)).toEqual({ text: "Done, 14 Dec", failed: false });
     expect(recentLine([], now, UTC)).toBeUndefined();
@@ -177,12 +197,5 @@ describe("the tasks and the scheduled ones", () => {
     expect(belongsTo({ type: "project", id: "p" }, { project: "q" })).toBe(false);
     expect(belongsTo({ type: "bot", id: "b" }, { bot: "b" })).toBe(true);
     expect(belongsTo({ type: "bot", id: "b" }, { project: "b" })).toBe(false);
-  });
-
-  test("a server older than the list answers that it has none", () => {
-    expect(lacksScheduled({ status: 404 })).toBe(true);
-    expect(lacksScheduled({ status: 405 })).toBe(true);
-    expect(lacksScheduled({ status: 500 })).toBe(false);
-    expect(lacksScheduled(new Error("down"))).toBe(false);
   });
 });

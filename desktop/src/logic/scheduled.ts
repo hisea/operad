@@ -138,28 +138,33 @@ export function whenLine(task: { readonly paused: boolean; readonly next?: numbe
   return task.paused ? WORDS.paused : nextLine(task.next, now, reading);
 }
 
-/** A run that ended without finishing: it was closed. */
-export function runFailed(run: Pick<ScheduledRun, "state">): boolean {
-  return run.state === "closed";
+/** A run that went wrong: the server says so; an older one gives only its state, and a closed run is one. */
+export function runFailed(run: { readonly state: ScheduledRun["state"]; readonly failed?: boolean | undefined }): boolean {
+  return run.failed ?? run.state === "closed";
 }
 
 /** The icon a run's row starts with: its state's, and the failed one for a run that was closed. */
-export function runIcon(run: Pick<ScheduledRun, "state">): StateIconName {
+export function runIcon(run: { readonly state: ScheduledRun["state"]; readonly failed?: boolean | undefined }): StateIconName {
   if (run.state === "done") return "state-done";
-  if (run.state === "closed") return "state-failed";
+  if (runFailed(run)) return "state-failed";
   if (run.state === "working") return "state-working";
   if (run.state === "pending") return "state-pending";
   return "state-queued";
 }
 
-/** What went wrong lately, or how the last run ended, for a row: `2 failed`, `Closed, Fri`, `Done, 14 Dec`; none when it has not run. */
+/**
+ * What went wrong lately, or how the last run ended, for a row: `2 failed`, `Closed, Fri`, `Done, 14 Dec`; none when it
+ * has not run. `failedCount` is the server's count over all runs, so a failure older than the latest five still counts.
+ */
 export function recentLine(
   runs: readonly ScheduledRun[],
   now: number,
   reading: Reading = {},
+  failedCount?: number,
 ): { readonly text: string; readonly failed: boolean } | undefined {
   const failures = runs.filter(runFailed);
-  if (failures.length >= 2) return { text: WORDS.failedRuns(failures.length), failed: true };
+  const total = Math.max(failedCount ?? 0, failures.length);
+  if (total >= 2 || (total === 1 && failures.length === 0)) return { text: WORDS.failedRuns(total), failed: true };
   const run = failures[0] ?? runs[0];
   if (run === undefined) return undefined;
   return { text: WORDS.joined([STATE_WORDS[run.state], runDay(run.endedAt ?? run.startedAt, now, reading)]), failed: runFailed(run) };
@@ -215,10 +220,4 @@ export function belongsTo(owner: Owner, scope: { readonly project?: string | und
 /** The tasks without the scheduled ones themselves: a run that is going is a task of its own, and the template is in Scheduled only. */
 export function withoutTemplates(tasks: readonly TaskSummary[], templates: ReadonlySet<string>): readonly TaskSummary[] {
   return templates.size === 0 ? tasks : tasks.filter((task) => !templates.has(task.id));
-}
-
-/** Whether an error says the server has no list of scheduled tasks: it is older than the list. */
-export function lacksScheduled(error: unknown): boolean {
-  const status = typeof error === "object" && error !== null ? Reflect.get(error, "status") : undefined;
-  return status === 404 || status === 405;
 }

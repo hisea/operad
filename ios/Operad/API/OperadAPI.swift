@@ -632,14 +632,17 @@ public struct ScheduledRun: Codable, Sendable, Equatable {
     public var startedAt: Int
     /// When the run ended; absent while it goes on.
     public var endedAt: Int?
+    /// True when the run went wrong: it was closed, or it waits with its checks failed.
+    public var failed: Bool?
     /// The result line of a run that ended without a merge.
     public var result: String?
 
-    public init(id: String, state: TaskState, startedAt: Int, endedAt: Int? = nil, result: String? = nil) {
+    public init(id: String, state: TaskState, startedAt: Int, endedAt: Int? = nil, failed: Bool? = nil, result: String? = nil) {
         self.id = id
         self.state = state
         self.startedAt = startedAt
         self.endedAt = endedAt
+        self.failed = failed
         self.result = result
     }
 }
@@ -671,10 +674,12 @@ public struct Scheduled: Codable, Sendable, Equatable {
     /// The latest time skipped because the previous run had not ended, in one line.
     public var lastSkip: String?
     public var runCount: Int
+    /// How many of all its runs went wrong, however old.
+    public var failedCount: Int?
     /// The latest five runs, newest first.
     public var runs: [ScheduledRun]
 
-    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String? = nil, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, runs: [ScheduledRun]) {
+    public init(id: String, title: String? = nil, owner: Owner, start: StartRule, rule: String? = nil, paused: Bool, confirmed: Bool, next: Int? = nil, lastSkip: String? = nil, runCount: Int, failedCount: Int? = nil, runs: [ScheduledRun]) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -685,6 +690,7 @@ public struct Scheduled: Codable, Sendable, Equatable {
         self.next = next
         self.lastSkip = lastSkip
         self.runCount = runCount
+        self.failedCount = failedCount
         self.runs = runs
     }
 }

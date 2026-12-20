@@ -3051,3 +3051,21 @@ merge.
 | 261220-dwxa-M36 | desktop/src/logic/botfield.ts | bytes of a file that is not a picture made a picture's data URL | botfield.test.ts: bytes are base64, and only a picture's bytes are a picture's data URL |
 | 261220-dwxa-M37 | desktop/app/sentfiles.tsx | a picture of a message that could not be read showed nothing, not its name and size | Chat.test.tsx: a picture that cannot be read stays a file with its name and size |
 | 261220-dwxa-M38 | desktop/app/composer.tsx | a chip was 36px high, not the board's 40px | Chat.test.tsx: the field is the board's: the add button 32px, a chip 40px high with a 28px picture and a 24px Remove, the model's name after the add button |
+| 261220-kwp9-M18 | desktop/src/logic/scheduled.ts | Weekdays is worded as Every day | a rule in words > a calendar rule, in English and in Chinese |
+| 261220-kwp9-M19 | desktop/src/logic/scheduled.ts | an interval of hours is worded in minutes | a rule in words > an old interval rule, which the server gives as its kind and milliseconds |
+| 261220-kwp9-M20 | desktop/src/logic/scheduled.ts | a rule that runs once does not say when | a rule in words > a rule that runs once says when, in the computer's zone |
+| 261220-kwp9-M21 | desktop/src/logic/words.ts | the Chinese of Weekdays is the Chinese of Every day | a rule in words > a calendar rule, in English and in Chinese |
+| 261220-kwp9-M22 | desktop/src/logic/scheduled.ts | a paused task says its next time instead of Paused | the next time > a paused task says Paused instead |
+| 261220-kwp9-M23 | desktop/src/logic/scheduled.ts | a project's Tasks page lists every project's scheduled tasks | the tasks and the scheduled ones > an owner's scope |
+| 261220-kwp9-M24 | desktop/src/logic/scheduled.ts | a run that has not ended says it took 0s | the runs > a time of a run, and how long it took |
+| 261220-kwp9-M25 | desktop/src/logic/scheduled.ts | a run the server says went wrong is judged by its state alone | what went wrong lately > a run the server says went wrong is one, whatever its state, and an older server's closed run is one |
+| 261220-kwp9-M26 | desktop/app/scheduled.tsx | a row does not open to its latest runs | scheduled.test.tsx > a row opens to the last five runs with their ids, and All runs goes to the page |
+| 261220-kwp9-M27 | desktop/app/scheduled.tsx | the All runs button is never shown | scheduled.test.tsx > a row opens to the last five runs with their ids, and All runs goes to the page |
+| 261220-kwp9-M28 | desktop/app/scheduled.tsx | All runs does not open the task's page | scheduled.test.tsx > a row opens to the last five runs with their ids, and All runs goes to the page |
+| 261220-kwp9-M29 | desktop/app/scheduled.tsx | a run in a row does not open its chat | scheduled.test.tsx > a row opens to the last five runs with their ids, and All runs goes to the page |
+| 261220-kwp9-M30 | desktop/app/scheduled.tsx | the button of a paused task pauses again instead of going on | scheduled.test.tsx > Pause stops it and says Paused, then Resume lets it go on |
+| 261220-kwp9-M31 | desktop/app/scheduled.tsx | Back on the task's page does not go to the Tasks | scheduled.test.tsx > a run opens its chat, and Back goes to the Tasks |
+| 261220-kwp9-M32 | desktop/src/logic/scheduled.ts | a failure older than the latest five is not counted | what went wrong lately > a failure older than the latest five still counts, by the server's total |
+| 261220-kwp9-M33 | desktop/app/scheduled.tsx | the row ignores the server's count of failed runs | scheduled.test.tsx > Scheduled is a filter after Closed, and a row says its title, its rule with the zone, when it runs next and how its runs ended |
+| 261220-kwp9-M34 | src/tasks/scheduled.ts | the count of failed runs covers only the latest five | the runs that went wrong > every run closed counts, however old, and the latest five say which went wrong |
+| 261220-kwp9-M35 | src/tasks/scheduled.ts | a run that waits with its checks failed is not one that went wrong | the runs that went wrong > a run that waits with its checks failed is a run that went wrong |
