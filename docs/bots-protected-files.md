@@ -33,7 +33,7 @@ refuses to start at it.
 | radian | enforced on radian's calls | enforced, same | enforced, same |
 | codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
 | grok | does not start | does not start | enforced: grok's permission requests, shell commands included, are judged by the profile, and its own `Edit` and `Read` rules say the same |
-| agy | the whole folder is read only | does not start | enforced: agy's calls, `run_command` included, are judged by the profile, and its own file-tool rules say the same |
+| agy | the whole folder is read only | does not start | shell commands (`run_command`) are judged by the profile; agy's own file tools are **not judged by operad** and are held only by agy's own rules (see below) |
 
 - **codex at `full`.** Codex runs in its own `workspace-write` sandbox over the
   bot's folder and its write approvals are asked only for what leaves that
@@ -46,7 +46,8 @@ refuses to start at it.
   configuration, this needs a real codex session to try, and nothing here has
   run one. Until it is tried, the check after a round is the only guard for
   codex.
-- **grok and agy at `full`.** Every call they ask about, a shell command too, is mapped to the profile's own `bash` and path tools and judged like claude's. A deny whose text holds `(`, `{`, `$`, a backtick or `|` is left out of grok's own rules, so for such a path only the judging of the call holds.
+- **grok at `full`.** Every call it asks about, a shell command too, is mapped to the profile's own `bash` and path tools and judged like claude's. A deny whose text holds `(`, `{`, `$`, a backtick or `|` is left out of grok's own rules, so for such a path only the judging of the call holds.
+- **agy at `full`.** Antigravity's file tools (`write_file`, `edit_file`, `read_file`) do not ask operad: nothing of operad's judges them. What protects the folders from them is agy's own deny rules, which operad writes into a temporary settings folder for the run, one rule for each protected folder. Whether a rule on a folder covers a file made below it later has not been tried here. Its shell commands are asked about and judged by the profile. Three kinds of call are let through unjudged because they name no path: a subagent (its own calls are judged), agy's web tools, and operad's own tools. So for agy's file tools the rules of agy and the check after a round are the only guards.
 - **Every agent.** The profile reads a call, not what a program does: a script
   or interpreter one-liner that writes a file itself is not seen at `full`. At
   `edits` a command not known to only read asks the person first. A symbolic

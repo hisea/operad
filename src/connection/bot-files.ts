@@ -15,6 +15,7 @@ import { botProtectedFolders, getBot, type Bot } from "../bots/index.ts";
 import { MESSAGE_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 
 /** Most files one fingerprint reads: a folder with more is not followed further. */
@@ -55,8 +56,8 @@ export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMa
 }
 
 /** The line a round that changed files adds to the chat. */
-export function changedLine(paths: readonly string[]): string {
-  return `Changed without a proposal: ${paths.join(", ")}.`;
+export function changedLine(paths: readonly string[], task?: string | undefined): string {
+  return `Changed without a proposal: ${paths.join(", ")}${task === undefined ? "" : ` (task ${task})`}.`;
 }
 
 export interface BotFileGuard {
@@ -77,7 +78,15 @@ function botOfChat(chat: string): string | undefined {
     : undefined;
 }
 
-/** Watches the bots' chats: the first message of a chat takes the state as accepted, the end of a reply checks it. */
+/** The bot that owns a task, found from the stored task, when the chat is a task's. */
+function botOfTask(store: Store, chat: string): string | undefined {
+  const data = store.get(TASK_OBJECT_TYPE, chat)?.data;
+  return data !== undefined && data["ownerType"] === "bot" && typeof data["ownerId"] === "string"
+    ? data["ownerId"]
+    : undefined;
+}
+
+/** Watches the chats of the bots and of the tasks they own: the first message of a chat takes the state as accepted, the end of a reply checks it. */
 export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
   const { store, chats, log } = options;
   const accepted = new Map<string, ReadonlyMap<string, string>>();
@@ -90,7 +99,8 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
   };
   const stop = store.watch((fact) => {
     if (fact.kind !== MESSAGE_FACT || fact.object?.type !== "chat") return;
-    const id = botOfChat(fact.object.id);
+    const task = botOfChat(fact.object.id) === undefined;
+    const id = botOfChat(fact.object.id) ?? botOfTask(store, fact.object.id);
     if (id === undefined) return;
     const bot = botNamed(id);
     if (bot === undefined) return;
@@ -106,7 +116,8 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
       const paths = differing(before, now);
       if (paths.length === 0) return;
       accepted.set(id, now);
-      chats.note(fact.object.id, changedLine(paths));
+      // The person reads the bot's own chat, whichever round it was.
+      chats.note(`${BOT_CHAT_PREFIX}${id}`, changedLine(paths, task ? fact.object.id : undefined));
     } catch (error) {
       log(`bot ${id}: looking at its memory and skills failed: ${messageOf(error)}`);
     }

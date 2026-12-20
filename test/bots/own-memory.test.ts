@@ -10,6 +10,7 @@ import { openStore, type Store } from "../../src/store/index.ts";
 import {
   answerProposalWith,
   createBot,
+  expireProposals,
   finishProposal,
   getProposal,
   openBotSearch,
@@ -88,6 +89,33 @@ describe("a bot's search", () => {
     const other = await own.find(bob, { text: "espresso" });
     expect(() => own.read(ada, { id: other[0]?.id ?? "" })).toThrow("no document");
     expect(() => own.read(ada, { id: "wiki:shared.md" })).toThrow("no document");
+  });
+
+  test("reads a long note in cut pieces that follow each other with nothing lost or repeated, and reads a range", async () => {
+    const { store, home, root, ada } = rig();
+    const lines = Array.from({ length: 400 }, (_, index) => `line ${String(index + 1).padStart(4, "0")} ${"x".repeat(90)}`);
+    note(ada, "long.md", `${lines.join("\n")}\n`);
+    const own = openSearch(store, home, root);
+    const [hit] = await own.find(ada, { text: "xxxxxxxxxx" });
+    const id = hit?.id ?? "";
+    const pieces: string[] = [];
+    let from = 1;
+    for (let guard = 0; guard < 20; guard += 1) {
+      const piece = own.read(ada, { id, from });
+      expect(piece.from).toBe(from);
+      pieces.push(piece.text);
+      if (piece.next === undefined) {
+        expect(piece.to).toBe(piece.total);
+        break;
+      }
+      expect(piece.next).toBe(piece.to + 1);
+      from = piece.next;
+    }
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join("\n").split("\n")).toEqual([...lines, ""]);
+    const range = own.read(ada, { id, from: 10, to: 12 });
+    expect(range.text.split("\n")).toEqual(lines.slice(9, 12));
+    expect(range.next).toBeUndefined();
   });
 
   test("finds its own past chats, opened and written through the chats module, and not another bot's", async () => {
@@ -218,6 +246,21 @@ describe("the answer to a proposal", () => {
     expect(recoverProposals(store).map((item) => item.proposal.id)).toEqual([approved.id]);
     expect(readFileSync(join(ada.folder, "memory", "topics", "a.md"), "utf8")).toBe("a");
     expect(getProposal(store, waiting.id).state).toBe("pending");
+    expect(existsSync(join(ada.folder, "memory", "topics", "b.md"))).toBe(false);
+  });
+});
+
+describe("a start ends what waited", () => {
+  test("every pending proposal expires, one made with no chat too, and an answered one is left", () => {
+    const { store, ada } = rig();
+    const inChat = proposeMemoryChange(store, ada.id, [{ path: "topics/a.md", content: "a" }], { chat: "bot-ada" });
+    const noChat = proposeMemoryChange(store, ada.id, [{ path: "topics/b.md", content: "b" }]);
+    const answered = proposeMemoryChange(store, ada.id, [{ path: "topics/c.md", content: "c" }], { chat: "bot-ada" });
+    answerProposalWith(store, answered, false, []);
+    expect(expireProposals(store).map((proposal) => proposal.id).sort()).toEqual([inChat.id, noChat.id].sort());
+    expect(getProposal(store, inChat.id).state).toBe("expired");
+    expect(getProposal(store, noChat.id).state).toBe("expired");
+    expect(getProposal(store, answered.id).state).toBe("rejected");
     expect(existsSync(join(ada.folder, "memory", "topics", "b.md"))).toBe(false);
   });
 });

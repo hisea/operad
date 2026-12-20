@@ -495,15 +495,13 @@ export function finishProposal(store: Store, id: string, options: ProposeOptions
 }
 
 /**
- * Run when the server starts: ends every proposal that waited for an answer in
- * a chat, as `expired`, so none waits for ever. A proposal made with no chat is
- * not waiting for a question and stays as it is.
+ * Run when the server starts: ends every proposal still waiting for a person,
+ * as `expired`, whether it was made in a chat or not, so none waits for ever.
  */
 export function expireProposals(store: Store, options: ProposeOptions = {}): readonly BotProposal[] {
   const clock = options.clock ?? Date.now;
   const expired: BotProposal[] = [];
   for (const proposal of listProposals(store, { state: "pending" })) {
-    if (proposal.chat === undefined) continue;
     if (moveProposal(store, proposal.id, "pending", "expired", clock)) expired.push(getProposal(store, proposal.id));
   }
   return expired;
