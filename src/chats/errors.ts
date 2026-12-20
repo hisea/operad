@@ -31,6 +31,9 @@ export class UnknownAgentError extends ChatError {
 
 export class ChatAttachmentError extends ChatError {}
 
+/** A file or a set of files is larger than the chat takes; a client reads it as "too large". */
+export class ChatUploadLimitError extends ChatError {}
+
 export class ChatReplyFailedError extends ChatError {
   readonly reason: AgentEndReason;
   readonly text: string;

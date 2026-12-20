@@ -662,12 +662,15 @@ public struct Attachment: Codable, Sendable, Equatable {
     public var name: String
     public var type: String
     public var size: Int
+    /// True when the file is a picture. Absent on a server that does not say.
+    public var picture: Bool?
     public var caption: String?
 
-    public init(name: String, type: String, size: Int, caption: String? = nil) {
+    public init(name: String, type: String, size: Int, picture: Bool? = nil, caption: String? = nil) {
         self.name = name
         self.type = type
         self.size = size
+        self.picture = picture
         self.caption = caption
     }
 }
@@ -895,10 +898,46 @@ public struct Chat: Codable, Sendable, Equatable {
 }
 
 public struct NewMessage: Codable, Sendable, Equatable {
-    public var text: String
+    /// Required except in a message of a bot or a project that carries files.
+    public var text: String?
+    /// The ids of files uploaded to this chat, at most 10; the message takes them. Only for a
+    /// chat of a bot or a project. A message with files is not handed to a running reply: it
+    /// waits for the next one.
+    public var uploads: [String]?
 
-    public init(text: String) {
+    public init(text: String? = nil, uploads: [String]? = nil) {
         self.text = text
+        self.uploads = uploads
+    }
+}
+
+public struct Upload: Codable, Sendable, Equatable {
+    /// Names the file in the message's `uploads`.
+    public var id: String
+    /// The file's name as it is kept, made safe as one name.
+    public var name: String
+    /// The media type the name suggests.
+    public var type: String
+    public var size: Int
+    public var picture: Bool
+
+    public init(id: String, name: String, type: String, size: Int, picture: Bool) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.size = size
+        self.picture = picture
+    }
+}
+
+public struct StopReceipt: Codable, Sendable, Equatable {
+    public var chat: String
+    /// True when a reply was running and is ended; false when nothing ran.
+    public var stopped: Bool
+
+    public init(chat: String, stopped: Bool) {
+        self.chat = chat
+        self.stopped = stopped
     }
 }
 
@@ -1699,6 +1738,15 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))/links/\(Self.segment(link))/output", query: [], body: Optional<NoBody>.none)
     }
 
+    /// A file a message of the chat carries, by its place in the message's `attachments` (0 is
+    /// the first). Only a file of this chat is read back. It is always served as a download of
+    /// unknown type, never as a page, with `nosniff` and a sandbox policy; an app that shows a
+    /// picture makes it from the bytes and the attachment's `type`.
+    public func readMessageFileRequest(chat: String, message: String, file: String) -> URLRequest {
+        let request = makeRequest("GET", path: "/v1/chats/\(Self.segment(chat))/messages/\(Self.segment(message))/files/\(Self.segment(file))", query: [])
+        return request
+    }
+
     /// One project.
     public func readProject(project: String) async throws -> Project {
         try await send("GET", path: "/v1/projects/\(Self.segment(project))", query: [], body: Optional<NoBody>.none)
@@ -1721,6 +1769,11 @@ public struct OperadAPI: Sendable {
     /// that commit, and a file larger than 10 MiB.
     public func readTaskFile(task: String, commit: String? = nil, path: String? = nil) async throws -> TaskFile {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))/file", query: Self.query([("commit", commit), ("path", path)]), body: Optional<NoBody>.none)
+    }
+
+    /// Delete a file uploaded to a chat that no message has taken.
+    public func removeUpload(chat: String, upload: String) async throws -> Upload {
+        try await send("DELETE", path: "/v1/chats/\(Self.segment(chat))/uploads/\(Self.segment(upload))", query: [], body: Optional<NoBody>.none)
     }
 
     /// Rename an app's token; the token keeps working.
@@ -1765,6 +1818,13 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/terminals", query: [], body: body)
     }
 
+    /// End the reply that runs in a chat of a bot or a project. What it wrote so far stays.
+    /// Nothing running is no error: the answer says stopped false. The next message starts a
+    /// reply as usual. A task's chat refuses it with 409: a task is ended by closing it.
+    public func stopChat(chat: String) async throws -> StopReceipt {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/stop", query: [], body: Optional<NoBody>.none)
+    }
+
     /// A terminal's output as server-sent events. Each event's data is one TerminalEvent: first
     /// the last output the server kept, then each piece as it comes, and exit when the command
     /// ends, after which the stream ends. Events have no id: a client that connects again clears
@@ -1782,6 +1842,19 @@ public struct OperadAPI: Sendable {
     /// refused with 403 unless the request comes straight from the computer the server runs on.
     public func terminalInput(terminal: String, body: TerminalInput) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/input", query: [], body: body)
+    }
+
+    /// Keep a file for the next message of a chat of a bot or a project: the body is the file's
+    /// bytes, `name` is its name. The message names the upload in `uploads`. Uploading apart from
+    /// the message lets an app show progress and take a file back before it sends; an upload no
+    /// message takes is deleted after an hour, and when the server starts again. A file is at
+    /// most 25 MB, a message carries at most 10 files and 100 MB together. The type the sender
+    /// claims is not read: the type comes from the name. Larger is refused with 413 while the
+    /// body is read.
+    public func uploadFileRequest(chat: String, name: String? = nil) -> URLRequest {
+        var request = makeRequest("POST", path: "/v1/chats/\(Self.segment(chat))/uploads", query: Self.query([("name", name)]))
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        return request
     }
 
     /// Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.

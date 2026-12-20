@@ -544,6 +544,7 @@ class TaskRunner implements Runner {
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
+      ...(options.clock === undefined || typeof options.clock === "function" ? {} : { timers: options.clock }),
     }));
     // A place can free after the last task fact, and a queued task may wait for it.
     const watches = time("settings changes", () => {

@@ -100,6 +100,26 @@ describe("the generated files", () => {
     expect(staleFiles(root)).toEqual([SWIFT_FILE]);
   });
 
+  test("a body or an answer of bytes must be a binary string, and the clients send and read it as bytes", () => {
+    const broken = copy() as unknown as {
+      paths: Record<string, Record<string, { requestBody?: { content: Record<string, { schema: unknown }> }; responses: Record<string, { content?: Record<string, { schema: unknown }> }> }>>;
+    };
+    const upload = broken.paths["/v1/chats/{chat}/uploads"]?.post;
+    const read = broken.paths["/v1/chats/{chat}/messages/{message}/files/{file}"]?.get;
+    if (upload?.requestBody === undefined || read === undefined) throw new Error("no file operations");
+    upload.requestBody.content["application/octet-stream"] = { schema: { type: "string" } };
+    const answer = read.responses["200"]?.content?.["application/octet-stream"];
+    if (answer === undefined) throw new Error("no file answer");
+    answer.schema = { $ref: "#/components/schemas/Upload" };
+    expect(checkDescription(broken as unknown as ApiDescription)).toEqual([
+      "POST /v1/chats/{chat}/uploads: a body of bytes is the only body, a binary string",
+      "GET /v1/chats/{chat}/messages/{message}/files/{file}: answers bytes as a binary string",
+    ]);
+    const typescript = generatedFiles()[TYPESCRIPT_FILE] ?? "";
+    expect(typescript).toContain("uploadFile(chat: string, bytes: Blob,");
+    expect(typescript).toContain("readMessageFile(chat: string, message: string, file: string, signal?: AbortSignal): Promise<Response>;");
+  });
+
   test("say they are generated, and give a request for every operation", () => {
     const files = generatedFiles();
     const typescript = files[TYPESCRIPT_FILE] ?? "";
@@ -110,7 +130,13 @@ describe("the generated files", () => {
     for (const route of routesOf(API)) {
       const id = route.operation.operationId;
       expect(typescript).toContain(`    ${id}: (`);
-      const stream = id === STREAM_OPERATION || id === CHANGE_STREAM_OPERATION || id === TERMINAL_STREAM_OPERATION;
+      // A stream, and a file's bytes in or out, are a request the app sends itself.
+      const stream =
+        id === STREAM_OPERATION ||
+        id === CHANGE_STREAM_OPERATION ||
+        id === TERMINAL_STREAM_OPERATION ||
+        id === "uploadFile" ||
+        id === "readMessageFile";
       expect(swift).toContain(stream ? `public func ${id}Request(` : `public func ${id}(`);
     }
     for (const name of Object.keys(API.components.schemas)) {

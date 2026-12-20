@@ -5,7 +5,7 @@
  */
 
 import { BotError, BotFieldError, BotNotFoundError } from "../bots/index.ts";
-import { ChatError, ChatInputError, ChatNotFoundError } from "../chats/index.ts";
+import { ChatError, ChatInputError, ChatNotFoundError, ChatUploadLimitError } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TaskError, TaskNotFoundError } from "../tasks/errors.ts";
 import {
@@ -19,7 +19,7 @@ import {
   type ApiDescription,
   type Route,
 } from "./api.ts";
-import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
+import { HANDLERS, HttpRefusal, readBytes, terminalsFor, type ResourcesOptions } from "./resources.ts";
 import { changeEventStream, chatEventStream, type OpenStream } from "./stream.ts";
 import { isTailnetRequest } from "./tailnet/mark.ts";
 import { TERMINAL_BODY_BYTES, terminalEventStream } from "./terminals.ts";
@@ -56,24 +56,7 @@ export const TERMINAL_OPERATIONS: ReadonlySet<string> = new Set([
  */
 export async function readBody(request: Request, limit?: number): Promise<string> {
   if (limit === undefined) return await request.text();
-  const tooLarge = (): HttpRefusal => new HttpRefusal(413, `the body is larger than ${limit} bytes`);
-  const declared = Number(request.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > limit) throw tooLarge();
-  const reader = request.body?.getReader();
-  if (reader === undefined) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw tooLarge();
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return new TextDecoder().decode(await readBytes(request, limit));
 }
 
 export function bearer(request: Request): string | undefined {
@@ -100,6 +83,7 @@ function statusOf(error: unknown): number | undefined {
     return 404;
   }
   if (error instanceof ChatInputError) return 400;
+  if (error instanceof ChatUploadLimitError) return 413;
   if (error instanceof TaskError || error instanceof ChatError || error instanceof BotError) return 409;
   if (error instanceof Error && error.name === "ProjectSettingsError") return 409;
   return undefined;
@@ -154,9 +138,13 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         if (parameter.in !== "query") continue;
         // A repeated parameter is an array of strings: each given value is checked against its items.
         const each = parameter.schema.type === "array" && parameter.schema.items !== undefined ? parameter.schema.items : parameter.schema;
+        // A parameter the description requires is named when it is missing, before any body is read.
+        if (parameter.required === true && !url.searchParams.has(parameter.name)) {
+          throw new HttpRefusal(400, `the request needs "${parameter.name}"`, parameter.name);
+        }
         for (const value of url.searchParams.getAll(parameter.name)) {
           const problem = schemaProblem(api, each, value, parameter.name);
-          if (problem !== undefined) throw new HttpRefusal(400, problem);
+          if (problem !== undefined) throw new HttpRefusal(400, problem, parameter.name);
         }
       }
       let body: unknown;
@@ -240,6 +228,8 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         },
         options,
       );
+      // A handler that serves a file answers with the whole response.
+      if (result instanceof Response) return result;
       return Response.json(result, {
         status: successOf(api, operation).status,
         headers: { "cache-control": "no-store" },
