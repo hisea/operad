@@ -15,7 +15,7 @@ test("every Steps call names asking, and the pages take it from the inbox with t
   }
   const pages = text("app/pages.tsx");
   expect(pages).toContain("taskIsAsking(task, { inbox: props.inbox?.() })");
-  expect(pages).toContain("taskIsAsking(task, { inbox: { items: all } })");
+  expect(pages).toContain("taskIsAsking(task, { inbox: { items: items() } })");
   expect(pages).toContain("taskIsAsking(task, { inbox: { items: [item] } })");
   const chat = text("app/chat.tsx");
   expect(chat).toContain("taskIsAsking(task, { chatQuestions:");
