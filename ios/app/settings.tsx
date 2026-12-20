@@ -53,6 +53,7 @@ function Swatches() {
               class="min-h-11 flex-1 items-center gap-2 focus-visible:ring-2 focus-visible:ring-now"
             >
               <View
+                testID={`swatch:${swatch.id}`}
                 class="h-14 w-full flex-row items-end gap-1 rounded-(--radius-8) p-2"
                 style={{ backgroundColor: swatch.sheet, boxShadow: on() ? `inset 0 0 0 2px ${token("now")}` : `inset 0 0 0 1px ${token("edge")}` }}
               >

@@ -1,0 +1,367 @@
+// Headless tests of Tasks, Projects, Bots and Settings (`nsh test pages.test.tsx`): the filters and their groups, Done
+// read in parts, a project's Chat and Tasks tabs, a bot's chat, the theme and leaving the server, in the four themes
+// and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
+import { expect, open, test, type App } from "nsh/test";
+import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
+import { PART } from "../../desktop/src/logic/phonetasks";
+import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+
+const SERVICE = "io.operad.ios.next";
+const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
+const MINUTE = 60_000;
+
+interface Options {
+  readonly theme?: string;
+  readonly languages?: string[];
+  readonly keychain?: Map<string, string>;
+  readonly other?: StandIn;
+}
+
+function openApp(w: StandIn, options: Options = {}): Promise<App> {
+  const keychain = options.keychain ?? new Map<string, string>([[SERVER, TOKEN]]);
+  return open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
+    network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
+    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
+        "Keychain.set": (service: string, account: string, value: string) => {
+          if (service === SERVICE) keychain.set(account, value);
+        },
+        "Keychain.delete": (service: string, account: string) => {
+          if (service === SERVICE) keychain.delete(account);
+        },
+      },
+    },
+  });
+}
+
+/** Chooses a tab of the system's bar by its place in the app's own order. */
+async function goTo(app: App, tab: PhoneTab): Promise<void> {
+  await app.press(`id:go:${tab}`);
+}
+
+const row = (id: string, state: string, title: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  task(id, { title, state, model: "anthropic/opus", updatedAt: NOW - 5 * MINUTE, ...extra });
+
+/** The Active filter of the Tasks board: two pending, two working, two queued. */
+function withActive(w: StandIn): void {
+  w.tasks = [
+    row("t1", "pending", "Desktop on nsh: the native module", { reason: "waiting for acceptance" }),
+    row("t2", "pending", "Telegram: send a long report as one message", { reason: "checks failed", owner: { type: "bot", id: "b1" }, updatedAt: NOW - 6 * MINUTE }),
+    row("t3", "working", "Phone: pair again after a token is revoked", { step: "work", updatedAt: NOW - 7 * MINUTE }),
+    row("t4", "working", "Review of Desktop on nsh", { step: "review", reviewOf: "t1", updatedAt: NOW - 8 * MINUTE }),
+    row("t5", "queued", "Desktop on nsh: shell, pairing, pages, inbox", { reason: "waiting for t1", updatedAt: NOW - 9 * MINUTE }),
+    row("t6", "queued", "Desktop on nsh: the chat page", { reason: "waiting for t5", updatedAt: NOW - 10 * MINUTE }),
+    row("d1", "done", "A task that is done", { updatedAt: NOW - 3 * 60 * MINUTE }),
+    row("c1", "closed", "A task that was closed", { updatedAt: NOW - 48 * 60 * MINUTE }),
+  ];
+  w.details["t2"] = { ...task("t2", { state: "pending" }), check: { passed: false, current: true } };
+}
+
+const startsWith = (app: App, text: string): boolean => app.texts().some((line) => line.startsWith(text));
+const titles = (app: App, prefix: string): string[] => app.texts().filter((line) => line.startsWith(prefix));
+
+test("Tasks opens on Active: Pending, Working and Queued with their counts, a row's icon, title and second line, and no review as a row", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  expect(app.texts()).toContain("Tasks");
+  // Active is the chosen filter and the first of three.
+  expect(app.shows("id:filter:active")).toBe(true);
+  expect(app.shows("id:filter:done")).toBe(true);
+  expect(app.shows("id:filter:closed")).toBe(true);
+  expect(startsWith(app, "Pending")).toBe(true);
+  expect(startsWith(app, "Working")).toBe(true);
+  expect(startsWith(app, "Queued")).toBe(true);
+  expect(app.shows("id:group:pending")).toBe(true);
+  expect(app.shows("id:group:working")).toBe(true);
+  expect(app.shows("id:group:queued")).toBe(true);
+  // Rows, but not the review of a task that is in the list, and not the done or closed tasks.
+  expect(app.shows("text:Phone: pair again after a token is revoked")).toBe(true);
+  expect(app.shows("text:Review of Desktop on nsh")).toBe(false);
+  expect(app.shows("text:A task that is done")).toBe(false);
+  // The second line is the model with what the state says.
+  expect(app.texts()).toContain("opus, waiting for acceptance");
+  expect(app.texts()).toContain("opus, waiting for t1");
+  await app.waitFor("id:icon:state-failed");
+  expect(app.count("id:icon:state-failed")).toBe(1);
+  expect(app.count("id:icon:state-pending")).toBe(1);
+  // The read asked for the three states of Active and no others.
+  expect(w.taskQueries).toContain("?state=pending&state=working&state=queued");
+});
+
+test("Done and Closed show their own tasks, and a filter chosen again shows its last answer at once", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  expect(app.accessibility("id:filter:active")?.selected).toBe(true);
+  await app.press("id:filter:done");
+  await app.waitFor("text:A task that is done");
+  expect(app.accessibility("id:filter:done")?.selected).toBe(true);
+  expect(app.shows("text:Desktop on nsh: the native module")).toBe(false);
+  expect(app.texts()).toContain("opus, 3h ago");
+  // Active again: its last answer is shown at once, while the read that this press begins has not ended.
+  w.tasksHook = (query) => (query.getAll("state").includes("pending") ? { delay: 60_000, body: { tasks: [] } } : undefined);
+  await app.press("id:filter:active");
+  expect(app.shows("text:Desktop on nsh: the native module")).toBe(true);
+  expect(app.shows("text:A task that is done")).toBe(false);
+  await app.press("id:filter:closed");
+  await app.waitFor("text:A task that was closed");
+  expect(app.texts()).toContain("opus, 2d ago");
+});
+
+test("Done is taken in parts: the heading counts all of them, rows are made only near the screen, and more come as the list is scrolled", async () => {
+  const w = makeStandIn();
+  w.tasks = Array.from({ length: 450 }, (_, at) => row(`d${at}`, "done", `Done task ${at}`, { updatedAt: NOW - (at + 1) * MINUTE }));
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.press("id:filter:done");
+  await app.waitFor("text:Done task 0");
+  expect(app.texts()).toContain("Done  450");
+  expect(app.count("id:group:done")).toBe(1);
+  const first = titles(app, "Done task ").length;
+  expect(first).toBeGreaterThan(5);
+  expect(first).toBeLessThan(40);
+  expect(app.shows("text:Done task 100")).toBe(false);
+  expect(w.taskQueries.filter((query) => query === "?state=done")).toHaveLength(1);
+  // Scrolled to the end of what was taken, the list takes the next part.
+  for (let step = 0; step < 6; step += 1) await app.scroll("id:tasks-list", 1_500);
+  const far = Math.max(...titles(app, "Done task ").map((line) => Number(line.slice("Done task ".length))));
+  // Rows past the first part are made, the first rows are gone, and the heading stays at the top.
+  expect(far).toBeGreaterThan(PART);
+  expect(app.shows("text:Done task 0")).toBe(false);
+  expect(app.texts()).toContain("Done  450");
+  expect(titles(app, "Done task ").length).toBeLessThan(40);
+});
+
+const personSays = (id: string, text: string) => ({ id, from: "person", text, attachments: [], time: NOW - 10 * MINUTE });
+const agentSays = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 5 * MINUTE });
+
+// The chats of the stand-in's project p1 and bot b1, and of each task in its list.
+function withChats(w: StandIn): void {
+  w.chats["chat-p1"] = { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [personSays("m1", "桌面端改用 nsh"), agentSays("m2", "Four tasks, each waiting for the one it needs.")], questions: [], answered: [], lastEventId: "1" };
+  w.chats["chat-b1"] = { id: "chat-b1", kind: "bot", owner: "b1", agent: "claude", messages: [personSays("m3", "Anything tomorrow morning?"), agentSays("m4", "A review at ten.")], questions: [], answered: [], lastEventId: "1" };
+  for (const entry of w.tasks) {
+    const id = String(entry["id"]);
+    w.chats[`chat-${id}`] = { id: `chat-${id}`, kind: "task", owner: id, agent: "claude", task: entry, messages: [personSays(`m-${id}`, `Work on ${id}`)], questions: [], answered: [], lastEventId: "1" };
+    w.details[id] ??= { ...entry, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  }
+}
+
+test("a change of a task reads the filter in view again and no other; a read that ends after another server was paired shows nothing", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  w.streams.push({
+    body: "",
+    parts: [
+      { body: event(1, { type: "task", task: "t1", owner: { type: "project", id: "p1" } }), delay: 5_000 },
+      { body: event(2, { type: "task", task: "t1", owner: { type: "project", id: "p1" } }), delay: 1_000 },
+    ],
+  });
+  const other = makeStandIn();
+  other.projects = [{ id: "q1", name: "Elsewhere", chat: "chat-q1" }];
+  other.tasks = [row("o1", "working", "The other server's task")];
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  const app = await openApp(w, { keychain, other });
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  const active = (): number => w.taskQueries.filter((query) => query === "?state=pending&state=working&state=queued").length;
+  const before = active();
+  if (app.clock === null) throw new Error("the test needs a clock");
+  w.tasks = w.tasks.map((entry) => (entry["id"] === "t1" ? { ...entry, title: "Desktop on nsh: renamed", updatedAt: NOW } : entry));
+  await app.clock.runFor(5_000);
+  await app.waitFor("text:Desktop on nsh: renamed");
+  expect(active()).toBe(before + 1);
+  // Done was never in view: it was not read for the change.
+  expect(w.taskQueries.some((query) => query === "?state=done")).toBe(false);
+  // The next read of the first server is slow; the person pairs another server meanwhile.
+  w.tasksHook = () => ({ delay: 60_000, body: { tasks: [row("late", "working", "Late task of the first server")] } });
+  await app.clock.runFor(1_000);
+  await app.waitUntil(() => w.taskQueries.length > before + 1);
+  // The first server is left (Unpair) with that read still on its way.
+  await goTo(app, "settings");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox");
+  expect(app.shows("text:Desktop on nsh: renamed")).toBe(false);
+  await goTo(app, "tasks");
+  await app.waitFor("text:The other server's task");
+  await app.clock.runFor(120_000);
+  expect(app.shows("text:Late task of the first server")).toBe(false);
+  expect(app.shows("text:Desktop on nsh: renamed")).toBe(false);
+});
+
+test("Projects lists each project with what waits on it; a project opens on its chat, Tasks is its tab, and the way back from a task comes to that tab", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.projects = [
+    { id: "p1", name: "operad-next", chat: "chat-p1" },
+    { id: "p2", name: "comonad", chat: "chat-p2" },
+  ];
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: row("t1", "pending", "Desktop on nsh: the native module") }, { kind: "task", task: row("t9", "pending", "Another waits", { owner: { type: "project", id: "p1" } }) }] } });
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "projects");
+  await app.waitFor("id:owner:project:p1");
+  expect(app.texts()).toContain("Projects");
+  expect(app.texts()).toContain("operad-next");
+  expect(app.texts()).toContain("comonad");
+  expect(app.texts()).toContain("2");
+  expect(app.count("id:count:p1")).toBe(1);
+  expect(app.count("id:count:p2")).toBe(0);
+  await app.press("id:owner:project:p1");
+  await app.waitFor("text:Four tasks, each waiting for the one it needs.");
+  // The way back says Projects; the top shows the project's name; Chat and Tasks are text tabs.
+  expect(app.texts()).toContain("Projects");
+  expect(app.texts()).toContain("operad-next");
+  expect(app.shows("id:tab:chat")).toBe(true);
+  expect(app.shows("id:tab:tasks")).toBe(true);
+  expect(app.shows("id:tabs")).toBe(false);
+  await app.press("id:tab:tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  expect(w.taskQueries).toContain("?project=p1&state=pending&state=working&state=queued");
+  // The task of the bot b1 is not a task of the project.
+  expect(app.shows("text:Telegram: send a long report as one message")).toBe(false);
+  expect(app.shows("text:Four tasks, each waiting for the one it needs.")).toBe(false);
+  await app.press("id:row:t3");
+  await app.waitFor("id:task-id");
+  await app.press("id:back");
+  await app.waitFor("id:tab:tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  await app.press("id:tab:chat");
+  await app.waitFor("text:Four tasks, each waiting for the one it needs.");
+  await app.press("id:back");
+  await app.waitFor("id:owner:project:p1");
+});
+
+test("Bots lists each bot with its agent and opens its chat, without tabs", async () => {
+  const w = makeStandIn();
+  withChats(w);
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "bots");
+  await app.waitFor("id:owner:bot:b1");
+  expect(app.texts()).toContain("Bots");
+  expect(app.texts()).toContain("Telegram");
+  expect(app.texts()).toContain("claude");
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("text:A review at ten.");
+  expect(app.shows("id:tab:tasks")).toBe(false);
+  expect(app.shows("id:task-id")).toBe(false);
+  await app.press("id:back");
+  await app.waitFor("id:owner:bot:b1");
+});
+
+test("a queued task opened from Tasks offers Move to front in its More menu, and the call is made", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.answers["/v1/tasks/t5/move-to-front"] = () => ({ body: row("t5", "queued", "Desktop on nsh: shell, pairing, pages, inbox", { updatedAt: NOW }) });
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t5");
+  await app.press("id:row:t5");
+  await app.waitFor("id:more");
+  // The way back says Tasks, as the page was opened from there.
+  expect(app.texts()).toContain("Tasks");
+  await app.press("id:more");
+  await app.press("id:more:moveToFront");
+  await app.waitUntil(() => w.posts.some((post) => post.path === "/v1/tasks/t5/move-to-front"));
+  await app.press("id:back");
+  await app.waitFor("id:row:t5");
+});
+
+test("Settings shows the server in use, the four themes as swatches that are chosen at once and kept, and Unpair leaves the server", async () => {
+  const w = makeStandIn();
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  const app = await openApp(w, { keychain });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  for (const line of ["Settings", "This computer", "Address", "stand-in.test:8766", "Connected", "Theme", "Light", "Dark", "Paper", "Paper dark", "Unpair"]) expect(app.texts()).toContain(line);
+  expect(app.accessibility("id:theme:light")?.checked).toBe("true");
+  expect(app.accessibility("id:theme:paper")?.checked).toBe("false");
+  // The swatch of a theme is drawn in that theme's own colors.
+  expect(JSON.stringify(app.viewStyle("id:swatch:paper")).toLowerCase()).toContain("#fbf8f2");
+  expect(JSON.stringify(app.viewStyle("id:swatch:dark")).toLowerCase()).toContain("#1c1c21");
+  await app.press("id:theme:paper");
+  // At once: the page itself is on the paper sheet, and the choice is kept on the phone.
+  expect(JSON.stringify(app.viewStyle("id:settings")).toLowerCase()).toContain("#fbf8f2");
+  expect(app.accessibility("id:theme:paper")?.checked).toBe("true");
+  expect(app.accessibility("id:theme:light")?.checked).toBe("false");
+  await app.waitUntil(() => app.storage()["theme"] === "paper");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  expect(keychain.has(SERVER)).toBe(false);
+  expect(app.storage()["settings"]).toBeUndefined();
+  expect(app.shows("id:tabs")).toBe(false);
+});
+
+test("a saved theme is the one Settings shows chosen when the app opens", async () => {
+  const app = await openApp(makeStandIn(), { theme: "paper-dark" });
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  expect(app.accessibility("id:theme:paper-dark")?.checked).toBe("true");
+});
+
+for (const [id, ground] of [
+  ["light", "#ffffff"],
+  ["dark", "#1c1c21"],
+  ["paper", "#fbf8f2"],
+  ["paper-dark", "#231e19"],
+] as const) {
+  test(`Tasks, Projects, Bots and Settings in the ${id} theme are drawn on that theme's sheet`, async () => {
+    const w = makeStandIn();
+    withActive(w);
+    const app = await openApp(w, { theme: id });
+    await app.waitFor("id:inbox");
+    for (const [tab, page] of [
+      ["tasks", "id:page:tasks"],
+      ["projects", "id:projects"],
+      ["bots", "id:bots"],
+      ["settings", "id:settings"],
+    ] as const) {
+      await goTo(app, tab);
+      await app.waitFor(page);
+      expect(JSON.stringify(app.viewStyle(page)).toLowerCase()).toContain(ground);
+    }
+    await goTo(app, "tasks");
+    await app.waitFor("text:Desktop on nsh: the native module");
+    expect(app.accessibility("id:filter:active")?.selected).toBe(true);
+  });
+}
+
+test("Tasks, Projects and Settings in Chinese follow the phone's language", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  const app = await openApp(w, { languages: ["zh-Hans-CN"] });
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("text:Desktop on nsh: the native module");
+  for (const line of ["任务", "进行中", "完成", "已关闭"]) expect(app.texts()).toContain(line);
+  expect(startsWith(app, "待处理")).toBe(true);
+  await goTo(app, "projects");
+  await app.waitFor("id:projects");
+  expect(app.texts()).toContain("项目");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  for (const line of ["设置", "这台电脑", "地址", "主题", "浅色", "深色", "纸张", "纸张深色"]) expect(app.texts()).toContain(line);
+});
