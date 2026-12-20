@@ -101,7 +101,7 @@ export class MessageItemBuilder {
   private total = 0;
   private tail: Entry | undefined;
   private nextIndex = 0;
-  private readonly secrets: readonly string[] | undefined;
+  private readonly secretsGiven: readonly string[] | (() => readonly string[]) | undefined;
   private readonly profile: AccessProfile;
   private readonly cwd: string;
   private readonly emit: ((item: ChatLiveItem) => void) | undefined;
@@ -110,13 +110,14 @@ export class MessageItemBuilder {
   constructor(options: {
     readonly profile: AccessProfile;
     readonly cwd: string;
-    readonly secrets?: readonly string[] | undefined;
+    // A list, or a function asked each time: the values of the moment.
+    readonly secrets?: readonly string[] | (() => readonly string[]) | undefined;
     readonly emit?: ((item: ChatLiveItem) => void) | undefined;
     readonly at?: (() => number) | undefined;
   }) {
     this.profile = options.profile;
     this.cwd = options.cwd;
-    this.secrets = options.secrets;
+    this.secretsGiven = options.secrets;
     this.emit = options.emit;
     this.at = options.at ?? (() => 0);
   }
@@ -260,6 +261,10 @@ export class MessageItemBuilder {
       ...(raw.error === undefined ? {} : { error: oneLine(this.mask(raw.error), TOOL_TEXT_CHARS) }),
       ...(raw.reason === undefined ? {} : { reason: oneLine(this.mask(raw.reason), TOOL_TEXT_CHARS) }),
     };
+  }
+
+  private get secrets(): readonly string[] | undefined {
+    return typeof this.secretsGiven === "function" ? this.secretsGiven() : this.secretsGiven;
   }
 
   private mask(text: string): string {

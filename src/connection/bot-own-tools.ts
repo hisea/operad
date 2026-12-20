@@ -11,6 +11,7 @@ import type { AgentAnswer } from "../agents/index.ts";
 import {
   answerProposalWith,
   BotError,
+  checkMcpServers,
   expireProposals,
   finishProposal,
   getBot,
@@ -20,6 +21,7 @@ import {
   proposalSubject,
   proposeMemoryChange,
   proposeSkillChange,
+  McpSettingsError,
   recoverProposals,
   rejectProposal,
   SEARCH_SCOPES,
@@ -27,12 +29,14 @@ import {
   type Bot,
   type BotProposal,
   type FinishedProposal,
+  type McpServerGiven,
   type SearchScope,
 } from "../bots/index.ts";
-import type { Chats, ServerQuestions } from "../chats/index.ts";
+import { SecretMask, type Chats, type ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
+import { askToAddServer } from "./bot-mcp.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
 import {
@@ -198,6 +202,25 @@ async function proposeSkill(args: Record<string, unknown>, context: ToolContext)
   return askPerson(context, proposal, chat, optionalText(args.reason), bot.name);
 }
 
+async function proposeServer(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const bot = ownBot(context);
+  await chatOf(context, bot);
+  let servers: McpServerGiven[];
+  try {
+    servers = checkMcpServers([{ name: args.name, command: args.command, args: args.args }]);
+  } catch (error) {
+    if (error instanceof McpSettingsError) throw new ToolRefused(error.message);
+    throw error;
+  }
+  const server = servers[0];
+  if (server === undefined) throw new ToolRefused("name a server");
+  if ((bot.mcpServers ?? []).some((one) => one.name === server.name)) {
+    throw new ToolRefused(`you already have a server named "${server.name}"`);
+  }
+  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask());
+  return { proposal: id, asked: true, waits_for: "person" };
+}
+
 const FILES: PropertySchema = {
   type: "array",
   description: "The files to write, each with its whole new text.",
@@ -270,6 +293,21 @@ export const BOT_OWN_TOOLS: readonly ToolDefinition[] = [
     ),
     run: proposeSkill,
   },
+  {
+    name: "propose_mcp_server",
+    description:
+      "Propose giving yourself a tool server of another maker: a program that runs on this computer, with its arguments. A package runner (npx, bunx, uvx, pnpm dlx) needs the exact version of the package, never @latest or a range. A server at a web address is not supported, and you cannot give it a secret: the person adds those in your settings. Nothing is added: the person is asked, and only their answer adds it. You are told what they answered.",
+    inputSchema: schema(
+      {
+        name: string("A name for the server: letters, digits, - and _."),
+        command: string("The program, such as npx."),
+        args: strings("Its arguments, each a separate text."),
+        reason: string("One line on why, shown to the person."),
+      },
+      ["name", "command"],
+    ),
+    run: proposeServer,
+  },
 ];
 
 /** The names of the four. */
@@ -281,7 +319,7 @@ export interface ProposalQuestionsOptions {
   readonly log: (message: string) => void;
   readonly clock?: (() => number) | undefined;
   /** Told when a proposal was applied, so the files are as accepted now. */
-  readonly applied?: ((bot: string) => void) | undefined;
+  readonly applied?: ((bot: string, proposal: BotProposal) => void) | undefined;
 }
 
 /** What starting the answering of proposal questions gives back. */
@@ -323,7 +361,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
       if (proposal.state === "rejected") await tell(proposal, "declined");
       else if (proposal.state === "approved") {
         const finished = finishProposal(store, question, clock);
-        if (finished.outcome === "applied") options.applied?.(proposal.bot);
+        if (finished.outcome === "applied") options.applied?.(proposal.bot, finished.proposal);
         await tell(finished.proposal, finished.outcome);
       }
     },
@@ -333,7 +371,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
     async recover() {
       try {
         for (const finished of recoverProposals(store, clock)) {
-          if (finished.outcome === "applied") options.applied?.(finished.proposal.bot);
+          if (finished.outcome === "applied") options.applied?.(finished.proposal.bot, finished.proposal);
           await tell(finished.proposal, finished.outcome);
         }
         for (const proposal of expireProposals(store, clock)) {

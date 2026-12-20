@@ -5,12 +5,14 @@
  * folder and are loaded through `memory.ts`.
  */
 
+import { dropPins } from "./mcp-pins.ts";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isRecord } from "../platform/support.ts";
-import type { Store } from "../store/index.ts";
+import type { JsonObject, Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
+import { decodeMcpServers, type BotMcpServer } from "./mcp.ts";
 import {
   MEMORY_DIR,
   PROFILE_FILE,
@@ -46,6 +48,8 @@ export interface Bot {
   readonly access?: AccessLevel | undefined;
   /** Extra skill directories given to the bot, besides its own `skills/`. */
   readonly skillPaths: readonly string[];
+  /** The servers of other makers the bot is given; none when absent. */
+  readonly mcpServers?: readonly BotMcpServer[] | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -78,6 +82,7 @@ export interface CreateBotInput {
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly skillPaths?: readonly string[] | undefined;
+  readonly mcpServers?: readonly BotMcpServer[] | undefined;
 }
 
 export interface BotUpdateInput {
@@ -129,6 +134,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
   const model = typeof data["model"] === "string" ? data["model"] : undefined;
   const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
   const access = isBotAccess(data["access"]) ? data["access"] : undefined;
+  const mcpServers = decodeMcpServers(data["mcpServers"]);
   return {
     id,
     name,
@@ -138,12 +144,13 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     ...(effort === undefined ? {} : { effort }),
     ...(access === undefined ? {} : { access }),
     skillPaths,
+    ...(mcpServers.length === 0 ? {} : { mcpServers }),
     createdAt,
     updatedAt,
   };
 }
 
-function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null } {
+function encodeBot(bot: Bot): JsonObject {
   return {
     id: bot.id,
     name: bot.name,
@@ -153,6 +160,12 @@ function encodeBot(bot: Bot): { [key: string]: string | number | string[] | null
     effort: bot.effort ?? null,
     access: bot.access ?? null,
     skillPaths: [...bot.skillPaths],
+    mcpServers: (bot.mcpServers ?? []).map((server) => ({
+      name: server.name,
+      command: server.command,
+      args: [...server.args],
+      envNames: [...server.envNames],
+    })),
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
   };
@@ -213,6 +226,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
+    ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     createdAt: now,
     updatedAt: now,
   };
@@ -220,8 +234,16 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   ensureMemoryLayout(memoryDirectory(folder));
   mkdirSync(skillsDirectory(folder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
-  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), `bot.create:${bot.id}`);
+  writeBot(store, bot, `bot.create:${bot.id}`);
   return bot;
+}
+
+// The one place a bot's list of servers is written: a server that is no longer
+// in the list forgets what it offered and what was asked about it, so the same
+// server added again is a first start.
+function writeBot(store: Store, bot: Bot, cause: string): void {
+  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), cause);
+  dropPins(store, bot.id, bot.mcpServers ?? []);
 }
 
 /** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
@@ -242,6 +264,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
+    ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -250,12 +273,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   mkdirSync(skillsDirectory(folder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
-  options.store.put(
-    BOT_OBJECT_TYPE,
-    bot.id,
-    encodeBot(bot),
-    existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`,
-  );
+  writeBot(options.store, bot, existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`);
   return bot;
 }
 
@@ -286,10 +304,11 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     ...(next.effort === undefined ? {} : { effort: next.effort }),
     ...(next.access === undefined ? {} : { access: next.access }),
     skillPaths: next.skillPaths,
+    ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };
-  store.put(BOT_OBJECT_TYPE, clean.id, encodeBot(clean), `bot.update:${clean.id}`);
+  writeBot(store, clean, `bot.update:${clean.id}`);
   return clean;
 }
 
@@ -297,6 +316,8 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
 export function removeBot(store: Store, id: string): void {
   getBot(store, id);
   store.remove(BOT_OBJECT_TYPE, id, `bot.remove:${id}`);
+  // What its servers offered goes with it: a bot of the same name starts without it.
+  dropPins(store, id, []);
 }
 
 /** The directory of one named skill inside the bot's folder. */
