@@ -37,6 +37,13 @@ export type TaskStart =
       readonly kind: "repeat";
       readonly everyMs: number;
       readonly from?: number | undefined;
+    }
+  | {
+      /** Which days of the week, what time and which time zone (D7). */
+      readonly kind: "calendar";
+      readonly days: readonly number[];
+      readonly time: string;
+      readonly zone?: string | undefined;
     };
 
 /** How a task becomes done: by itself once checks pass, or by acceptance. */
@@ -215,6 +222,8 @@ export interface Task {
   readonly agentModel?: string | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
+  /** True while a person paused a repeating task: no run opens until it goes on. */
+  readonly paused?: boolean | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
   readonly confirmed?: boolean | undefined;
   /** True while a task is only proposed and waits for the person to accept it before it starts. */
@@ -283,6 +292,8 @@ export interface OpenTaskInput {
 
 /** Server-only metadata for opening a task; never read from caller input. */
 export interface OpenTaskOptions {
+  /** Internal: a person asked for this repeating task in a chat, so its times may run at once. */
+  readonly confirmed?: true | undefined;
   /** Internal: the task stays in the inbox and is not sent to outside channels. */
   readonly localOnly?: true | undefined;
 }
@@ -468,6 +479,12 @@ export interface Tasks {
   setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */
   moveToFront(id: string): Task;
+  /** Stops a repeating task from opening runs; a run that is going goes on. */
+  pause(id: string): Task;
+  /** Lets a paused task open runs again; the times it missed are not made up. */
+  resume(id: string): Task;
+  /** Gives a repeating task a new start rule. */
+  reschedule(id: string, start: TaskStart): Task;
   /** Confirms a repeating task once, so its times may run. */
   confirm(id: string): Task;
   /** The same as confirm, named for repeating tasks. */

@@ -8,7 +8,7 @@ import { CHAT_OBJECT_TYPE, QUESTION_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import type { Task } from "../tasks/types.ts";
+import type { Task, Tasks } from "../tasks/types.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
 import { clipEvent, type ServedProject } from "./tools.ts";
 
@@ -44,6 +44,8 @@ export interface FeedOptions {
   readonly store: Store;
   readonly chats: Chats;
   readonly served: readonly ServedProject[];
+  /** The home's tasks, where a bot's own tasks are; a bot is told of those too. */
+  readonly tasks?: Tasks | undefined;
   /** The grant now, or undefined once revoked. */
   readonly grant: () => SessionGrant | undefined;
   readonly send: (notification: ChannelNotification) => void;
@@ -129,14 +131,15 @@ export function openFeed(options: FeedOptions): Feed {
       return;
     }
     const project = options.served.find((item) => grantSees(grant, item.id));
-    const task = project?.projects.tasks.get(id);
-    if (
-      task === undefined ||
-      task.owner.type !== "project" ||
-      !grantSees(grant, task.owner.id) ||
-      task.opener.type !== "session" ||
-      task.opener.id !== grant.session
-    ) {
+    const found = project?.projects.tasks.get(id) ?? options.tasks?.get(id);
+    // A project's task the grant sees, or a task of the bot itself: never another bot's.
+    const task =
+      found !== undefined &&
+      ((found.owner.type === "project" && grantSees(grant, found.owner.id)) ||
+        (found.owner.type === "bot" && grant.bot !== undefined && found.owner.id === grant.bot))
+        ? found
+        : undefined;
+    if (task === undefined || task.opener.type !== "session" || task.opener.id !== grant.session) {
       return;
     }
     const before = readTold(store, grant.session).get(id);
@@ -203,6 +206,13 @@ export function openFeed(options: FeedOptions): Feed {
       opener: { type: "session", id: grant.session },
     });
     for (const task of mine) later(task.id);
+  }
+  if (grant?.bot !== undefined && options.tasks !== undefined) {
+    const own = options.tasks.list({
+      owner: { type: "bot", id: grant.bot },
+      opener: { type: "session", id: grant.session },
+    });
+    for (const task of own) later(task.id);
   }
   return {
     close() {

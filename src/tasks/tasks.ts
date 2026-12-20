@@ -86,11 +86,13 @@ import {
   assertStart,
   fullQueueReason,
   isStartDue,
-  nextRepeatTime,
+  nextStartTime,
+  isRepeatingStart,
   normalizeAfter,
   normalizeTitle,
   startDueAt,
 } from "./rules.ts";
+import { latestCalendarTime } from "./schedule.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
   queueAgentEntries,
@@ -282,10 +284,7 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
 }
 
 function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
-  const start = task.rules.start;
-  if (start === undefined || start.kind !== "repeat") return undefined;
-  if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
-  return nextRepeatTime(task, task.repeatAfter);
+  return isRepeatingStart(task.rules.start) ? nextStartTime(task) : undefined;
 }
 
 function repeatTemplateReason(
@@ -294,6 +293,7 @@ function repeatTemplateReason(
   skippedCount = 0,
 ): string {
   if (task.confirmed !== true) return "waiting for confirmation";
+  if (task.paused === true) return "paused";
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   const next = nextTemplateTime(task) ?? task.createdAt;
@@ -335,7 +335,7 @@ function compareQueueTasks(left: Task, right: Task): number {
 }
 
 function isRepeatTemplate(task: Task): boolean {
-  return task.rules.start?.kind === "repeat" && task.seriesId === undefined;
+  return isRepeatingStart(task.rules.start) && task.seriesId === undefined;
 }
 
 function isEnded(task: Task): boolean {
@@ -348,7 +348,9 @@ function isRepeatNote(message: TaskMessage): boolean {
 
 function lastDueBefore(task: Task, now: number): number | undefined {
   const start = task.rules.start;
-  if (start === undefined || start.kind !== "repeat") return undefined;
+  if (start === undefined || start.kind === "at") return undefined;
+  // A calendar rule made up nothing before the person said yes.
+  if (start.kind === "calendar") return now;
   const base = start.from ?? task.createdAt;
   if (now <= base) return undefined;
   const steps = Math.ceil((now - base) / start.everyMs) - 1;
@@ -619,6 +621,7 @@ class TaskService implements Tasks {
     }
     return this.openAt(input, undefined, undefined, {
       ...(options.localOnly === true ? { localOnly: true } : {}),
+      ...(options.confirmed === true ? { confirmed: true } : {}),
     });
   }
 
@@ -641,6 +644,7 @@ class TaskService implements Tasks {
       readonly waived?: readonly string[] | undefined;
       readonly proposed?: boolean | undefined;
       readonly localOnly?: true | undefined;
+      readonly confirmed?: true | undefined;
     } = {},
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
@@ -696,7 +700,7 @@ class TaskService implements Tasks {
       id = this.generateUniqueId(map);
     }
     assertAfterExists(rules.after, (dep) => map.has(dep));
-    const repeating = rules.start?.kind === "repeat" && internal.seriesId === undefined;
+    const repeating = isRepeatingStart(rules.start) && internal.seriesId === undefined;
     const chain = chainForNewTask(input, settings, rules);
     const chainRun = chain === undefined ? undefined : openingChainRun(input, settings);
     const task: Task = {
@@ -736,7 +740,7 @@ class TaskService implements Tasks {
       prepareRun: 0,
       createdAt: now,
       updatedAt: now,
-      ...(repeating ? { confirmed: false } : {}),
+      ...(repeating ? { confirmed: internal.confirmed === true } : {}),
       ...(internal.proposed === true ? { proposed: true } : {}),
       ...(internal.localOnly === true ? { localOnly: true } : {}),
       ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
@@ -947,7 +951,7 @@ class TaskService implements Tasks {
 
   confirm(id: string): Task {
     const task = this.requireTask(id);
-    if (task.rules.start?.kind !== "repeat") return task;
+    if (!isRepeatingStart(task.rules.start)) return task;
     if (task.confirmed === true) return task;
     const now = this.clock();
     const last = lastDueBefore(task, now);
@@ -961,6 +965,55 @@ class TaskService implements Tasks {
       });
     }
     return saveTask(this.store, next, "tasks:confirmed");
+  }
+
+  private requireTemplate(id: string): Task {
+    const task = this.requireTask(id);
+    if (!isRepeatTemplate(task) || isEnded(task)) {
+      throw new TaskStateError(`task "${id}" is not a scheduled task that goes on`);
+    }
+    return task;
+  }
+
+  pause(id: string): Task {
+    const task = this.requireTemplate(id);
+    if (task.paused === true) return task;
+    const now = this.clock();
+    const paused = changeTask(task, now, { paused: true });
+    return saveTask(
+      this.store,
+      changeTask(paused, now, { reason: repeatTemplateReason(paused, taskMap(this.store)) }),
+      "tasks:paused",
+    );
+  }
+
+  resume(id: string): Task {
+    const task = this.requireTemplate(id);
+    if (task.paused !== true) return task;
+    const now = this.clock();
+    // What came due while it was paused is not made up.
+    const resumed = changeTask(task, now, { paused: undefined, repeatAfter: now });
+    return saveTask(
+      this.store,
+      changeTask(resumed, now, { reason: repeatTemplateReason(resumed, taskMap(this.store)) }),
+      "tasks:resumed",
+    );
+  }
+
+  reschedule(id: string, start: TaskStart): Task {
+    this.requireTemplate(id);
+    if (!isRepeatingStart(start)) {
+      throw new TaskRuleError("a scheduled task needs a repeating start rule");
+    }
+    this.updateRules(id, { start });
+    const now = this.clock();
+    // The new rule counts from now: a time of day that has already passed today is not made up.
+    const task = changeTask(this.requireTask(id), now, { repeatAfter: now });
+    return saveTask(
+      this.store,
+      changeTask(task, now, { reason: repeatTemplateReason(task, taskMap(this.store)) }),
+      "tasks:rescheduled",
+    );
   }
 
   confirmRepeat(id: string): Task {
@@ -1550,9 +1603,14 @@ class TaskService implements Tasks {
       let template = this.requireTask(initial.id);
       const skippedTimes: number[] = [];
       const failures: { readonly time: number; readonly line: string }[] = [];
-      if (template.confirmed === true) {
+      if (template.confirmed === true && template.paused !== true) {
         let due = nextTemplateTime(template);
         while (due !== undefined && due <= at) {
+          const calendar = template.rules.start;
+          if (calendar?.kind === "calendar") {
+            // Times missed while the computer slept are made up with one run.
+            due = latestCalendarTime(calendar, due - 1, at) ?? due;
+          }
           const map = taskMap(this.store);
           let previous: Task | undefined;
           if (template.lastRunId !== undefined) previous = map.get(template.lastRunId);
@@ -1924,7 +1982,7 @@ class TaskService implements Tasks {
         state: "queued",
         step: undefined,
         reason: undefined,
-        ...(task.rules.start?.kind === "repeat" ? { confirmed: true } : {}),
+        ...(isRepeatingStart(task.rules.start) ? { confirmed: true } : {}),
       });
       map.set(id, accepting);
       const opened = changeTask(accepting, now, {

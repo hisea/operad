@@ -8,6 +8,7 @@ import {
   createSessionToken,
   openChats,
   openProjects,
+  openTasks,
   openStore,
   startMcpServer,
   type ChannelNotification,
@@ -25,6 +26,8 @@ export function writeSettings(folder: string, settings: Record<string, unknown>)
 
 export interface FixtureOptions {
   readonly alpha?: Record<string, unknown>;
+  /** The time the projects' tasks and the home's tasks go by; the real time without it. */
+  readonly clock?: (() => number) | undefined;
   /** Makes the alpha folder before its settings are written. */
   readonly prepareFolder?: (folder: string) => void;
 }
@@ -47,13 +50,17 @@ export async function fixture(options: FixtureOptions = {}) {
     projectPath: alphaPath,
     projectId: "alpha",
     home: join(root, "home"),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
   const beta = openProjects({
     store,
     projectPath: betaPath,
     projectId: "beta",
     home: join(root, "home"),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
   });
+  // The home's tasks, where a bot's own tasks are.
+  const home = openTasks({ store, ...(options.clock === undefined ? {} : { clock: options.clock }) });
   const served = [
     { id: "alpha", projects: alpha },
     { id: "beta", projects: beta },
@@ -63,6 +70,7 @@ export async function fixture(options: FixtureOptions = {}) {
     store,
     chats,
     projects: served,
+    tasks: home,
     log: (line) => logged.push(line),
   });
   const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
@@ -73,6 +81,7 @@ export async function fixture(options: FixtureOptions = {}) {
     chats,
     alpha,
     beta,
+    home,
     served,
     server,
     token,
