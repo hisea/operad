@@ -8,6 +8,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { join, resolve, sep } from "node:path";
 import {
   AgentSessions,
   agentCapabilities,
@@ -24,9 +25,11 @@ import {
 } from "../agents/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
-import { storeAttachments } from "./attachments.ts";
+import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
+import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
 import { MessageItemBuilder } from "./items.ts";
 import {
+  ChatAttachmentError,
   ChatError,
   ChatInputError,
   ChatNotFoundError,
@@ -54,6 +57,7 @@ import {
   QUESTION_END_FACT,
   QUESTION_FACT,
   type AnswerQuestionOptions,
+  type Attachment,
   type Chat,
   type ChatEvent,
   type ChatEventStream,
@@ -185,10 +189,14 @@ class EventStream implements ChatEventStream {
   }
 }
 
+/** Where the files waiting for a message live, in the attachments folder; a chat id cannot make a name that starts with a dot. */
+const UPLOADS_FOLDER = ".uploads";
+
 class ChatService implements Chats {
   private readonly store: Store;
   private adapters: ReadonlyMap<string, AgentAdapter>;
   private readonly attachmentsDir: string | undefined;
+  private readonly uploads: Uploads | undefined;
   private readonly sessions: AgentSessions;
   private readonly clock: () => number;
   private readonly newId: () => string;
@@ -222,6 +230,10 @@ class ChatService implements Chats {
     for (const adapter of options.adapters) adapters.set(adapter.name, adapter);
     this.adapters = adapters;
     this.attachmentsDir = options.attachmentsDir;
+    this.uploads =
+      options.attachmentsDir === undefined || options.attachmentsDir.length === 0
+        ? undefined
+        : new Uploads(join(options.attachmentsDir, UPLOADS_FOLDER), options.timers, options.uploadTtlMs);
     this.sessions = options.sessions ?? new AgentSessions();
     this.placeFor = options.placeFor;
     this.memoryFor = options.memoryFor;
@@ -329,11 +341,18 @@ class ChatService implements Chats {
       throw new ChatInputError("a message's attachments must be an array");
     }
     const attachmentsInput = rawAttachments ?? [];
-    if (text.trim().length === 0 && attachmentsInput.length === 0) {
+    const rawUploads = input.uploads;
+    if (rawUploads !== undefined && (!Array.isArray(rawUploads) || rawUploads.some((item) => typeof item !== "string"))) {
+      throw new ChatInputError("a message's uploads must be a list of ids");
+    }
+    const uploadIds: readonly string[] = rawUploads ?? [];
+    if (text.trim().length === 0 && attachmentsInput.length === 0 && uploadIds.length === 0) {
       throw new ChatInputError("a message needs text or an attachment");
     }
     const messageId = this.newMessageId();
-    const attachments = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
+    const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
     const payload = messageFactPayload({
@@ -418,6 +437,65 @@ class ChatService implements Chats {
   async run(id: string): Promise<void> {
     // The drain exists before anything is awaited, so a stop right after finds it.
     await this.ensureDrain(requireText(id, "chat id"));
+  }
+
+  async running(id: string): Promise<boolean> {
+    const active = this.active.get(id);
+    if (active !== undefined && !active.ended) return true;
+    // A round about to start: its drain exists and a message waits for it.
+    if (!this.drains.has(id)) return false;
+    return unansweredMessages(readChatFacts(await this.readFacts(id)).messages).length > 0;
+  }
+
+  async beginUpload(id: string, declared?: number): Promise<UploadClaim> {
+    await this.requireChat(id);
+    return await this.uploadsOrRefuse().begin(id, declared);
+  }
+
+  async removeUpload(id: string, upload: string): Promise<ChatUpload | undefined> {
+    await this.requireChat(id);
+    return await this.uploadsOrRefuse().remove(id, upload);
+  }
+
+  async readAttachment(id: string, messageId: string, index: number): Promise<Attachment | undefined> {
+    const root = this.attachmentsDir;
+    if (root === undefined || root.length === 0) return undefined;
+    const message = (await this.messages(id)).find((item) => item.id === messageId);
+    const file = Number.isInteger(index) && index >= 0 ? message?.attachments[index] : undefined;
+    if (file === undefined) return undefined;
+    // Only what lies under this chat's own folder is read back, whatever a stored record says.
+    const folder = resolve(root, safeFileName(id));
+    const path = resolve(file.path);
+    return path.startsWith(`${folder}${sep}`) ? file : undefined;
+  }
+
+  private uploadsOrRefuse(): Uploads {
+    if (this.uploads === undefined) throw new ChatAttachmentError("an attachments folder is needed to store attachments");
+    return this.uploads;
+  }
+
+  private async takeUploads(
+    id: string,
+    messageId: string,
+    ids: readonly string[],
+    firstIndex: number,
+  ): Promise<readonly Attachment[]> {
+    if (ids.length === 0) return [];
+    const root = this.attachmentsDir;
+    const uploads = this.uploadsOrRefuse();
+    if (root === undefined) return [];
+    const made: Attachment[] = [];
+    await uploads.take(
+      id,
+      ids,
+      async (upload, from, index) => {
+        const target = attachmentTarget(root, id, messageId, index, upload.name);
+        await moveUpload(from, target);
+        made.push({ path: target, name: upload.name, type: upload.type, size: upload.size });
+      },
+      firstIndex,
+    );
+    return made;
   }
 
   async stop(id: string): Promise<void> {

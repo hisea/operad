@@ -10,7 +10,9 @@ import type {
   AgentsSettings,
 } from "../agents/index.ts";
 import type { AccessProfile } from "../agents/index.ts";
+import type { Clock } from "../platform/index.ts";
 import type { NewFact, Store } from "../store/index.ts";
+import type { ChatUpload, UploadClaim } from "./uploads.ts";
 
 /** The store object type of a chat. */
 export const CHAT_OBJECT_TYPE = "chat";
@@ -187,6 +189,8 @@ export interface OpenChatInput {
 export interface SendMessageInput {
   readonly text?: string | undefined;
   readonly attachments?: readonly AttachmentInput[] | undefined;
+  /** Ids of files uploaded to this chat (`Chats.upload`); the message takes them. */
+  readonly uploads?: readonly string[] | undefined;
   /** Start a new agent session for this message, not resume the earlier one. */
   readonly newSession?: boolean | undefined;
 }
@@ -283,6 +287,10 @@ export interface ChatsOptions {
   /** Another name for `secrets`, kept for callers that use the agents' option name. */
   readonly secretValues?: readonly string[] | undefined;
   readonly clock?: (() => number) | undefined;
+  /** The timers an upload no message takes is deleted by; defaults to the system's. */
+  readonly timers?: Clock | undefined;
+  /** How long such an upload is kept, in milliseconds; defaults to an hour. */
+  readonly uploadTtlMs?: number | undefined;
   /** Generates a chat id; defaults to a random id. */
   readonly newId?: (() => string) | undefined;
   /** Generates a message id; defaults to a random id. */
@@ -335,8 +343,20 @@ export interface Chats {
   post(id: string, input: SendMessageInput, options?: PostOptions): Promise<ChatMessage>;
   /** Answers any messages still unanswered, without adding a new one. */
   run(id: string): Promise<void>;
-  /** Stops the running reply, if any, and resolves when its round has ended. */
+  /** Stops the running reply, if any, and resolves when its round has ended. What it wrote so far stays. */
   stop(id: string): Promise<void>;
+  /** Whether a reply is running in the chat, or about to start for a message waiting for one. */
+  running(id: string): Promise<boolean>;
+  /**
+   * Claims a place for a file about to arrive, before its body is read: `declared` is
+   * its length when the sender said it. Refused with a `ChatUploadLimitError` when the
+   * chat has no room. The caller gives the claim back with `release` on every end.
+   */
+  beginUpload(id: string, declared?: number): Promise<UploadClaim>;
+  /** Deletes an upload no message has taken; undefined when the chat holds none of that id. */
+  removeUpload(id: string, upload: string): Promise<ChatUpload | undefined>;
+  /** A file a message of the chat carries; undefined when the chat has no such file. */
+  readAttachment(id: string, messageId: string, index: number): Promise<Attachment | undefined>;
   /** Adds a line of the server to the chat, with an optional sender. */
   note(id: string, text: string, options?: { readonly sender?: ChatMessageSender | undefined }): void;
   /** Changes the agent, folder or access of later rounds. */
