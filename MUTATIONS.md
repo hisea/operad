@@ -2224,3 +2224,5 @@ merge.
 | 261219-mdyb-M37 | desktop/app/chat.tsx | the working line's object, drawn in the Code font, lost the Code weight | every text and input drawn in the Code font takes codeStyle() and the Code size |
 | 261219-mdyb-M38 | desktop/app/chat.tsx | the working line's object was drawn in the Interface size, not the Code size | every text and input drawn in the Code font takes codeStyle() and the Code size |
 | 261219-mdyb-M39 | desktop/app/settings.tsx | the gap between the theme swatches was a fixed class, not the scaled pixel | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
+| 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
+| 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |

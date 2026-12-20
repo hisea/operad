@@ -2,6 +2,8 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { taskAccess } from "../../../src/tasks/runner.ts";
+import { defaultProjectSettings } from "../../../src/tasks/project-settings.ts";
 import { CodexAdapter, SANDBOX_MODE, APPROVAL_POLICY } from "../../../src/agents/codex/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
@@ -573,6 +575,14 @@ describe("the codex adapter", () => {
       expect(end.message).toContain("full access level");
       expect(env.methods()).toEqual([]);
     }
+  });
+
+  test("a review runs on codex with the project's access, as any task does", async () => {
+    const env = await setup("done");
+    const access = taskAccess(defaultProjectSettings(), false);
+    const { end } = await runSession(await env.adapter.start(accessOf(env, access)));
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("thread/start")[0]?.sandbox).toBe(SANDBOX_MODE);
   });
 
   test("named MCP servers reach codex as mcp_servers config", async () => {
