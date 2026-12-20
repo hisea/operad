@@ -478,3 +478,48 @@ test("in Chinese the words of the field are the desktop's Chinese words", async 
   expect(app.accessibility("id:stop")?.label).toBe("停止");
   expect(app.texts()).toContain("排队 2 条");
 });
+
+// A bot's chat is the bot's: its field and its replies carry the bot's name, not the agent's.
+const namedWorld = (name: string): StandIn => {
+  const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), agent("m2", "On it.")]);
+  w.bots = [{ id: "b1", name, agent: "pi", chat: CHAT }];
+  return w;
+};
+
+for (const [language, field, other] of [
+  ["en-US", "Message Tech Lead…", "Message pi…"],
+  ["zh-Hans", "给 Tech Lead 发消息…", "给 pi 发消息…"],
+] as const) {
+  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with the bot's name and letter`, async () => {
+    const app = await openBot(namedWorld("Tech Lead"), { languages: [language] });
+    await app.waitFor("id:who:m2");
+    expect(app.shows(`text:${field}`)).toBe(true);
+    expect(app.shows(`text:${other}`)).toBe(false);
+    expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:T")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
+  });
+}
+
+test("a bot renamed while its chat is open shows the new name in the field and on its replies, without a reload", async () => {
+  const w = namedWorld("Tech Lead");
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "bot", bot: "b1" }), delay: 5_000 }] });
+  const app = await openBot(w);
+  await app.waitFor("id:who:m2");
+  expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
+  w.bots = [{ id: "b1", name: "Architect", agent: "pi", chat: CHAT }];
+  await clockOf(app).runFor(6_000);
+  await app.waitFor("id:who:m2 >> text:Architect");
+  expect(app.shows("text:Message Architect…")).toBe(true);
+  expect(app.shows("id:who:m2 >> text:A")).toBe(true);
+});
+
+test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {
+  const app = await openBot(namedWorld("A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on"));
+  await app.waitFor("id:who:m2");
+  const name = app.layout("id:who:m2 >> text:A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  const row = app.layout("id:who:m2");
+  expect(name?.height).toBe(22);
+  expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
+  expect(app.shows("id:who:m2 >> text:06:55")).toBe(true);
+});

@@ -907,3 +907,20 @@ test("a question that changes into one with a single choice and no words loses i
   // The press is a single choice's: it sends at once, in the shape of the question as it is now (one choice, not several).
   expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Second" });
 });
+
+for (const [language, field] of [
+  ["en-US", "Message claude…"],
+  ["zh-Hans", "给 claude 发消息…"],
+] as const) {
+  test(`${language}: a task's chat still names its agent in the field and signs its replies with it`, async () => {
+    const w = makeStandIn();
+    withTask(w, "t1", { messages: [person("m1", "Do the work"), agent("m2", "On it.")] });
+    w.bots = [{ id: "b1", name: "Tech Lead", agent: "pi", chat: "chat-b1" }];
+    const app = await openTask(w, "t1", { languages: [language] });
+    await app.waitFor("id:who:m2");
+    expect(app.shows(`text:${field}`)).toBe(true);
+    expect(app.shows("id:who:m2 >> text:claude")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:C")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(false);
+  });
+}
