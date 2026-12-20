@@ -1,7 +1,10 @@
 // What the phone's Inbox draws from the inbox: its groups, titles, lines and times.
-import { expect, test } from "bun:test";
-import type { InboxItem, Owner, TaskSummary } from "../../src/api/operad-api";
+import { afterEach, expect, test } from "bun:test";
+import type { InboxItem, Owner, Question, TaskSummary } from "../../src/api/operad-api";
 import { inboxGroups, itemAgo, itemLine, itemTask, itemTime, itemTitle, workingLine } from "../../src/logic/phoneinbox";
+import { setWordsLanguage } from "../../src/logic/words";
+
+afterEach(() => setWordsLanguage("en"));
 
 const task = (id: string, extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -61,4 +64,20 @@ test("a working task's line is its model's short name and its step", () => {
   expect(workingLine(task("a", { state: "working", step: "work", model: "anthropic/sonnet" }))).toBe("sonnet, Working");
   expect(workingLine(task("b", { state: "working", step: "check" }))).toBe("Running checks");
   expect(workingLine(task("c", { state: "queued" }))).toBe("");
+});
+
+test("a question of the server is its title, not its rows, in English and in Chinese", () => {
+  const question: Question = {
+    id: "q-add",
+    text: "Add this project?\n\nFolder: /work/tkrs\n\nTest command: bun test",
+    askedAt: 1,
+    details: [
+      { label: "Folder", value: "/work/tkrs" },
+      { label: "Test command", value: "bun test" },
+    ],
+  };
+  const item: InboxItem = { kind: "question", chat: "bot-ada", question };
+  expect(itemLine(item)).toBe("Add this project?");
+  setWordsLanguage("zh-Hans");
+  expect(itemLine(item)).toBe("添加这个项目？");
 });
