@@ -249,6 +249,19 @@ const en = {
   tailnetNeedsLogin: "needs login",
   tailnetRunning: "running",
   tailnetStopped: "stopped",
+  // The phone's own node (ADR 0002 D2, approved in advance for the phone line, owner, 2026-12-20).
+  tailnetPhoneCaption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
+  // The line of a request to a tailnet address while the node is off: `host` is the address's host.
+  tailnetNodeOff: (host: string): string => `the tailnet node is off, so ${host} cannot be reached`,
+  tailnetNotRunning: "the tailnet node is not running",
+  // Pair: the camera's line, and why a code the camera read is not a pairing link.
+  scanLine: "Scan the code `operad pair` shows.",
+  scanNotLink: "this is not a link",
+  scanNotOperad: "this is not an operad:// link",
+  scanNotPairing: "this link does not point at pairing",
+  scanNoAddress: "the address is missing",
+  scanBadAddress: "the address must be http or https with a host",
+  scanNoToken: "the token is missing",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -433,6 +446,16 @@ const zhHans: Words = {
   tailnetNeedsLogin: "需要登录",
   tailnetRunning: "运行中",
   tailnetStopped: "已停止",
+  tailnetPhoneCaption: "在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。",
+  tailnetNodeOff: (host) => `tailnet 节点已关闭，无法连接 ${host}`,
+  tailnetNotRunning: "tailnet 节点未运行",
+  scanLine: "扫描 `operad pair` 显示的二维码。",
+  scanNotLink: "这不是链接",
+  scanNotOperad: "这不是 operad:// 链接",
+  scanNotPairing: "这个链接不是用于配对的",
+  scanNoAddress: "缺少地址",
+  scanBadAddress: "地址必须是带主机名的 http 或 https 地址",
+  scanNoToken: "缺少 token",
 };
 
 /** The words of each language, for a test or a table to read whole. */

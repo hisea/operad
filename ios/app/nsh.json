@@ -6,6 +6,12 @@
   "dependencies": {
     "nsh-keychain": {
       "path": "../../desktop/native/nsh-keychain"
+    },
+    "nsh-tailnet": {
+      "path": "../native/nsh-tailnet"
+    },
+    "nsh-qr": {
+      "path": "../native/nsh-qr"
     }
   },
   "capabilities": {
