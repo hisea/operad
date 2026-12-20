@@ -20,7 +20,7 @@ import { HeldInbox } from "../src/logic/heldinbox";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
-import { CoalescedRead, touchesInbox } from "../src/logic/changes";
+import { Answers, CoalescedRead, touchesInbox } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
 import { startMenuBar } from "./menubar";
 import { ChatPage } from "./chat";
@@ -113,11 +113,30 @@ const heldRead = new CoalescedRead(async () => {
   }
 }, readClock);
 
-const botsRead = new CoalescedRead(async () => {
+// The order of the answers of the lists of the server in use: an answer is shown only when no newer one was, and
+// never when it is of a server before (a new `connect` makes every read under way old).
+const botAnswers = new Answers();
+const projectAnswers = new Answers();
+
+async function readBots(): Promise<void> {
   const now = client();
   if (now === undefined) return;
+  const ticket = botAnswers.ticket();
+  const list = await now.listBots();
+  if (botAnswers.accept(ticket)) bots.set(list.bots);
+}
+
+async function readProjects(): Promise<void> {
+  const now = client();
+  if (now === undefined) return;
+  const ticket = projectAnswers.ticket();
+  const list = await now.listProjects();
+  if (projectAnswers.accept(ticket)) projects.set(list.projects);
+}
+
+const botsRead = new CoalescedRead(async () => {
   try {
-    bots.set((await now.listBots()).bots);
+    await readBots();
   } catch {
     // A read that fails keeps what is shown.
   }
@@ -187,19 +206,21 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   // Another server: what the app held of the one before goes at once, and no answer of its reads is taken. The same
   // server again keeps what is held.
   const url = state.state === "running" ? state.url : undefined;
-  if (url !== undefined && url === heldFor) held.restart();
+  const sameServer = url !== undefined && url === heldFor;
+  if (sameServer) held.restart();
   else held.reset();
   heldFor = url;
+  // No answer of a list read for the server before is shown, and its names go with it.
+  botAnswers.clear();
+  projectAnswers.clear();
+  if (!sameServer) {
+    bots.set([]);
+    projects.set([]);
+  }
   if (state.state !== "running" || now === undefined) return;
   stopChanges = changes.follow(now);
-  void now.listProjects().then(
-    (list) => projects.set(list.projects),
-    () => undefined,
-  );
-  void now.listBots().then(
-    (list) => bots.set(list.bots),
-    () => undefined,
-  );
+  readProjects().catch(() => undefined);
+  readBots().catch(() => undefined);
   // The menu bar's first read is the inbox's first read: it goes through the held inbox and shows everywhere.
   await menuBar.refresh();
 }

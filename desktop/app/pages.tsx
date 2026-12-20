@@ -1385,18 +1385,25 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           return found !== undefined && found.kind !== "login" ? found : undefined;
         });
         if (item.kind === "login") {
+          // The login item as it is now: the prompt and whether there is a link follow it while the sheet stands.
+          const loginNow = computed((): Extract<InboxItem, { readonly kind: "login" }> => {
+            const found = items().find((entry) => itemKey(entry) === key);
+            return found !== undefined && found.kind === "login" ? found : item;
+          });
           return (
             <View class="flex-1 min-h-0">
               <Toolbar>{backButton}</Toolbar>
               <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
                 <Column>
                   <View class="gap-4">
-                    <Title text={item.prompt} />
-                    {httpsLink(item.url) === undefined ? null : (
-                      <View class="flex-row">
-                        <UiButton label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
-                      </View>
-                    )}
+                    {() => <Title text={loginNow().prompt} />}
+                    {() =>
+                      httpsLink(loginNow().url) === undefined ? null : (
+                        <View class="flex-row">
+                          <UiButton label={WORDS.openLink} kind="pri" onPress={props.openLogin} />
+                        </View>
+                      )
+                    }
                   </View>
                 </Column>
               </Scroll>

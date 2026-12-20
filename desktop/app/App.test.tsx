@@ -42,6 +42,9 @@ interface World {
   terminals: unknown[] | { status: number; body: unknown };
   /** Optional custom StubResponse handler for `GET /v1/inbox`. */
   inboxResponse?: () => StubResponse;
+  // The lists of bots and projects of a server, when a test wants them slow or different by server.
+  botsResponse?: (origin: string) => StubResponse;
+  projectsResponse?: (origin: string) => StubResponse;
   /** Optional custom StubResponse handler for `GET /v1/tasks*`. */
   tasksResponse?: (request: StubRequest) => StubResponse;
   /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
@@ -161,8 +164,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   const guard = (answer: (request: StubRequest) => StubResponse) => (request: StubRequest): StubResponse =>
     authorised(w, origin, request) ? answer(request) : { status: 401, body: { message: "the token is not known" } };
   return {
-    [`GET ${origin}/v1/projects`]: guard(() => ({ body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
-    [`GET ${origin}/v1/bots`]: guard(() => ({ body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
+    [`GET ${origin}/v1/projects`]: guard(() => (w.projectsResponse !== undefined ? w.projectsResponse(origin) : { body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
+    [`GET ${origin}/v1/bots`]: guard(() => (w.botsResponse !== undefined ? w.botsResponse(origin) : { body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
     [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
     [`GET ${origin}/v1/tasks/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
@@ -4599,4 +4602,63 @@ test("a change of the chosen question's task leaves its answer field with what w
   await app.waitFor("id:answer:q2");
   expect(app.shows("id:answer:q1")).toBe(false);
   expect(app.shows("text:half")).toBe(false);
+});
+
+const botList = (name: string) => ({ body: { bots: [{ id: "b1", name, agent: "claude", chat: "chat-b1" }] } });
+const slowBotList = (name: string, delay: number): StubResponse => ({ body: "", parts: [{ delay, body: JSON.stringify({ bots: [{ id: "b1", name, agent: "claude", chat: "chat-b1" }] }) }] });
+
+test("the first read of the bots that ends after a later one is not shown", async () => {
+  const w = running();
+  let reads = 0;
+  w.botsResponse = () => {
+    reads += 1;
+    return reads === 1 ? slowBotList("Old bot", 20_000) : botList("Newer bot");
+  };
+  w.changeStreams = [changesAt({ after: 5_000, event: { type: "bot", bot: "b1" } })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:inbox");
+  await app.clock?.runFor(6_000);
+  await app.waitFor("text:Newer bot");
+  await app.clock?.runFor(20_000);
+  expect(app.shows("text:Newer bot")).toBe(true);
+  expect(app.shows("text:Old bot")).toBe(false);
+});
+
+test("a list of bots or projects of the server before, read when the server changed, is not shown", async () => {
+  const w = running();
+  w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
+  w.takes.set(REMOTE, "good");
+  w.botsResponse = (origin) => (origin === LOCAL ? slowBotList("Old server bot", 20_000) : botList("Remote bot"));
+  // The first read of a server is the pairing's own check; the list read after it is the slow one.
+  const projectReads = new Map<string, number>();
+  w.projectsResponse = (origin) =>
+    origin === LOCAL && (projectReads.set(origin, (projectReads.get(origin) ?? 0) + 1), (projectReads.get(origin) ?? 0) > 1)
+      ? { body: "", parts: [{ delay: 20_000, body: JSON.stringify({ projects: [{ id: "p9", name: "Old server project", chat: "chat-p9", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] }) }] }
+      : { body: { projects: [{ id: "p8", name: "Remote project", chat: "chat-p8", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } };
+  const app = await openApp(w);
+  await app.waitFor("id:nav:inbox");
+  await app.press("id:nav:server");
+  await app.waitFor("id:link");
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent(REMOTE)}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitFor("text:Remote bot");
+  await app.waitFor("text:Remote project");
+  await app.clock?.runFor(25_000);
+  expect(app.shows("text:Old server bot")).toBe(false);
+  expect(app.shows("text:Old server project")).toBe(false);
+  expect(app.shows("text:Remote bot")).toBe(true);
+  expect(app.shows("text:Remote project")).toBe(true);
+});
+
+test("the login sheet follows its item: another prompt and a link that appears while it is open", async () => {
+  const w = running();
+  w.inbox = [{ kind: "login", prompt: "Log in to the tailnet", url: "http://login.example/a/1" }];
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "login" } })];
+  const app = await openApp(w);
+  await app.waitFor("text:Log in to the tailnet");
+  expect(app.shows("text:Open the link")).toBe(false);
+  w.inbox = [{ kind: "login", prompt: "Log in to the tailnet again", url: "https://login.tailscale.com/a/2" }];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:Open the link");
+  expect(app.shows("text:Log in to the tailnet again")).toBe(true);
 });
