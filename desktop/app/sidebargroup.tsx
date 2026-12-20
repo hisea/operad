@@ -6,7 +6,7 @@ import { Image, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import { svgColor, type IconName } from "../src/logic/icons";
-import { branchSvg, headingOn, leadSvg, type GroupKey } from "../src/logic/sidegroups";
+import { branchColor, branchSvg, headingOn, leadSvg, type GroupKey } from "../src/logic/sidegroups";
 import { Icon } from "./ui";
 
 export interface GroupItem {
@@ -24,7 +24,7 @@ function Branch(props: { readonly id: string; readonly last: boolean }) {
       {() => (
         <Image
           testID={`branch:${props.id}`}
-          src={`data:image/svg+xml,${encodeURIComponent(branchSvg(props.last, svgColor(token("faint"))))}`}
+          src={`data:image/svg+xml,${encodeURIComponent(branchSvg(props.last, svgColor(branchColor(token("ink")))))}`}
           class={`w-[calc(var(--u)*32)] ${props.last ? "h-[calc(var(--u)*30)]" : "h-[calc(var(--u)*31)]"}`}
         />
       )}
@@ -148,7 +148,7 @@ export function SidebarGroup(props: {
               {() => (
                 <Image
                   testID={`branch-lead:${props.group}`}
-                  src={`data:image/svg+xml,${encodeURIComponent(leadSvg(svgColor(token("faint"))))}`}
+                  src={`data:image/svg+xml,${encodeURIComponent(leadSvg(svgColor(branchColor(token("ink")))))}`}
                   class="h-[calc(var(--u)*1)] w-[calc(var(--u)*32)]"
                 />
               )}
