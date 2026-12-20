@@ -370,6 +370,8 @@ export class TelegramSource {
       return chatId;
     }
     const chatId = topicChatId(bot.id, target.chatId, target.threadId);
+    // A bot always has its own chat: anything that falls back to it finds it.
+    if ((await this.chats.get(`bot-${bot.id}`)) === undefined) await syncBotChat(this.chats, bot, `bot-${bot.id}`, this.home);
     await syncBotChat(this.chats, bot, chatId, this.home);
     bindTopic(this.home, target, bot.id);
     const name = readTopicName(this.home, target.chatId, target.threadId);

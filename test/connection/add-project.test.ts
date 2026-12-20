@@ -164,6 +164,9 @@ describe("proposing a project", () => {
     expect(receipt).toMatchObject({ asked: true, waits_for: "person" });
     expect((await asked(f, topic)).id).toBe(receipt.question as string);
     expect((await f.chats.get("bot-ada"))?.pending).toHaveLength(0);
+    await f.chats.answerQuestion(topic, receipt.question as string, { choices: [DONT_ADD_CHOICE] });
+    expect((await sent(f, topic, 1))[0]).toBe("Not added: " + folder + ".");
+    expect((await f.chats.get("bot-ada"))?.messages).toHaveLength(0);
   });
 
   test("Add writes the list and the settings file as shown, leaves the repository uncommitted, and tells the bot", async () => {

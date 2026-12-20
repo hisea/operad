@@ -135,7 +135,8 @@ describe("topics", () => {
     ]);
     expect((await w.chats.get(eightId))?.messages.map((message) => message.text)).toEqual(["second topic"]);
     // The user's own chat opened nothing.
-    expect(await w.chats.get("bot-default")).toBeUndefined();
+    // A bot always has its own chat, empty here.
+    expect((await w.chats.get("bot-default"))?.messages).toEqual([]);
     expect(readBindings(w.home)).toEqual({ "555:7": "default", "555:8": "default" });
     // The reaction names each message.
     expect(api.reactions.map((reaction) => reaction.messageId)).toEqual([100, 101, 102]);
@@ -152,6 +153,19 @@ describe("topics", () => {
     expect(api.sent).toHaveLength(2);
     expect(api.sentFiles).toHaveLength(1);
     expect(api.sentFiles[0]?.request).toMatchObject({ chatId: 555, messageThreadId: 8 });
+    w.close();
+  });
+
+  test("a first message in a topic leaves the bot's own chat too, and a note that falls back to it lands there", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    api.updates = [inTopic(100, 42, 555, 7, "first")];
+    await source(w, api).poll();
+    const ids = (await w.chats.list()).map((chat) => chat.id).sort();
+    expect(ids).toEqual(["bot-default", "bot-default.telegram-555-7"]);
+    expect((await w.chats.get("bot-default"))?.messages).toEqual([]);
+    await w.chats.note("bot-default", "a line");
+    expect((await w.chats.messages("bot-default")).map((message) => message.text)).toEqual(["a line"]);
     w.close();
   });
 

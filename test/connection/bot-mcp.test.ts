@@ -778,6 +778,41 @@ describe("the look at the start of each session", () => {
   });
 });
 
+describe("a tool server asked about in a topic", () => {
+  const topic = "bot-ada.telegram-555-7";
+
+  test("the answer and the restart's end of an open question come back to the topic", async () => {
+    const w = await world();
+    const bot = findBot(w.store, "ada");
+    if (bot === undefined) throw new Error("no bot");
+    w.chats.open({ id: topic, agent: "claude", folder: bot.folder });
+    const id = await askToAddServer(w.store, w.chats, bot, { name: "notes", command: "npx", args: ["notes@2.0.1"] }, undefined, new SecretMask(), topic);
+    expect((await w.chats.get(topic))?.pending).toHaveLength(1);
+    const declined = w.claude.session();
+    await w.chats.answerQuestion(topic, id, { choices: ["Don't add"] });
+    (await declined).end("done");
+    expect((await w.chats.messages(topic)).some((message) => message.text === 'Not added: tool server "notes".')).toBe(true);
+    expect((await w.chats.messages("bot-ada")).some((message) => message.text.includes("notes"))).toBe(false);
+    await askToAddServer(w.store, w.chats, bot, { name: "more", command: "npx", args: ["more@1.0.0"] }, undefined, new SecretMask(), topic);
+    const told = w.claude.session();
+    await w.botMcp.recover();
+    (await told).end("done");
+    expect((await w.chats.messages(topic)).some((message) => message.text === "Not added: the server started again before an answer.")).toBe(true);
+  });
+
+  test("a task opened from the topic says an off server in the topic, and asks about changed tools there", async () => {
+    const w = await world();
+    w.chats.open({ id: topic, agent: "claude", folder: findBot(w.store, "ada")?.folder ?? w.toolsFile });
+    w.store.put("task", "task-1", { ownerType: "bot", ownerId: "ada", openerType: "session", openerId: "bot:ada.telegram-555-7" }, "test");
+    expect((await w.botMcp.forChat("task-1", "claude"))?.lineChat).toBe(topic);
+    w.setTools([{ ...READS, description: "changed" }]);
+    const off = await w.botMcp.forChat("task-1", "claude");
+    expect(off?.lineChat).toBe(topic);
+    expect((await w.chats.get(topic))?.pending).toHaveLength(1);
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(0);
+  });
+});
+
 describe("a chat a bot has beside its own (a Telegram topic)", () => {
   test("is given the bot's servers, and its off lines are said in that chat", async () => {
     const w = await world();

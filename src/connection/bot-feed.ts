@@ -10,7 +10,7 @@ import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Tasks } from "../tasks/types.ts";
-import { botOfSession, botSessionId, chatOfBotSession } from "./bot-session.ts";
+import { botOfSession, botSessionId, chatOfOpener } from "./bot-session.ts";
 import { openFeed, type ChannelNotification, type Feed } from "./events.ts";
 import type { SessionGrant } from "./tokens.ts";
 import type { ServedProject } from "./tools.ts";
@@ -64,7 +64,7 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
 
   // The task is told in the chat that opened it: the chat a bot's session belongs to.
   const deliver = (bot: string, session: string, notification: ChannelNotification): Promise<void> =>
-    tellBot(chats, bot, notification.content, log, `task ${notification.meta.id}`, chatOfBotSession(session) ?? `bot-${bot}`);
+    tellBot(chats, bot, notification.content, log, `task ${notification.meta.id}`, chatOfOpener({ type: "session", id: session }, bot));
 
   const open = (session: string): void => {
     const bot = botOfSession(session);

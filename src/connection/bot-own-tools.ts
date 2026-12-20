@@ -349,7 +349,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
   const { store, chats, log } = options;
   const clock = options.clock === undefined ? {} : { clock: options.clock };
   const tell = (proposal: BotProposal, outcome: Told): Promise<void> =>
-    tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`);
+    tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`, proposal.chat ?? `bot-${proposal.bot}`);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProposalOf(store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {

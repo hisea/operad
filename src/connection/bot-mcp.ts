@@ -33,6 +33,7 @@ import type { ChatMcp, Chats, SecretMask, ServerQuestions } from "../chats/index
 import { messageOf } from "../platform/support.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
+import { chatOfStoredTask } from "./bot-session.ts";
 import type { McpProbe } from "./mcp-probe.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
@@ -266,7 +267,8 @@ function hashOf(parts: readonly string[]): string {
 export function openBotMcp(options: BotMcpOptions): BotMcp {
   const { store, chats, home, log, probe, mask } = options;
 
-  const tell = (bot: string, line: string): Promise<void> => tellBot(chats, bot, line, log, "its tool server");
+  const tell = (question: Question, line: string): Promise<void> =>
+    tellBot(chats, question.bot, line, log, "its tool server", question.chat);
   const save = (question: Question, cause: string): void => saveQuestion(store, question, cause, mask);
 
   async function settle(id: string): Promise<void> {
@@ -277,7 +279,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
         const pin = readPin(store, question.bot, question.server);
         if (pin !== undefined) writePin(store, question.bot, question.server, { ...pin, asked: undefined, declined: question.hash }, mask);
       } else {
-        await tell(question.bot, `Not added: tool server "${question.server}".`);
+        await tell(question, `Not added: tool server "${question.server}".`);
       }
       return;
     }
@@ -296,10 +298,10 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       if (question.spec === undefined) throw new Error("the server is gone");
       await options.addServer(question.bot, { name: question.server, command: question.spec.command, args: question.spec.args });
       save({ ...question, state: "applied" }, "applied");
-      await tell(question.bot, `Added: tool server "${question.server}".`);
+      await tell(question, `Added: tool server "${question.server}".`);
     } catch (error) {
       save({ ...question, state: "failed" }, "failed");
-      await tell(question.bot, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), mask, 200)}`);
+      await tell(question, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), mask, 200)}`);
     }
   }
 
@@ -340,7 +342,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     const botId = botIdOf(chatId);
     const bot = botId === undefined ? undefined : findBot(store, botId);
     const servers = bot?.mcpServers ?? [];
-    const lineChat = botOfChat(chatId) !== undefined ? chatId : `${BOT_CHAT_PREFIX}${bot?.id ?? ""}`;
+    const lineChat = botOfChat(chatId) !== undefined ? chatId : chatOfStoredTask(store, chatId, bot?.id ?? "");
     if (bot === undefined || servers.length === 0) return undefined;
     if (!MCP_AGENTS.includes(agent)) {
       return { servers: [], lines: [`Tool servers of other makers are off: ${agent} is not given them.`], secrets: [], lineChat };
@@ -444,7 +446,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
             const pin = readPin(store, question.bot, question.server);
             if (pin !== undefined && pin.asked?.question === question.id) writePin(store, question.bot, question.server, { ...pin, asked: undefined }, mask);
           } else {
-            await tell(question.bot, "Not added: the server started again before an answer.");
+            await tell(question, "Not added: the server started again before an answer.");
           }
         }
       } catch (error) {

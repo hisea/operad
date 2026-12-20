@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  APPLY_CHOICE,
   createBot,
   createSessionToken,
   openBotFeeds,
@@ -55,6 +56,42 @@ async function messagesReach(f: Fixture, chat: string, count: number): Promise<v
 }
 
 describe("a bot that has only a topic chat", () => {
+  test("the answer to a memory proposal asked in the topic comes back to the topic", async () => {
+    const { f, token } = await world();
+    const receipt = await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, token);
+    await f.chats.answerQuestion(TOPIC, String(receipt.proposal), { choices: [APPLY_CHOICE] });
+    await messagesReach(f, TOPIC, 1);
+    const texts = ((await f.chats.get(TOPIC))?.messages ?? []).map((message) => message.text);
+    expect(texts).toContain("Applied: memory file topics/tea.md.");
+    expect(await f.chats.get("bot-ada")).toBeUndefined();
+  });
+
+  test("the note of a change without a proposal in a task opened from the topic lands in the topic", async () => {
+    const { f, ada, token } = await world();
+    const guard = openBotFileGuard({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
+    const id = String((await ok(f, "open_task", { title: "own", text: "look" }, token)).task);
+    f.chats.open({ id, agent: "fake", folder: ada.folder });
+    const say = (role: "person" | "agent", text: string): void => {
+      f.store.append([
+        {
+          kind: "chat.message",
+          payload: { id: "m-" + Math.random(), role, text, attachments: [] },
+          cause: "test:message",
+          object: { type: "chat", id },
+        },
+      ]);
+    };
+    say("person", "hello");
+    mkdirSync(join(ada.folder, "memory", "topics"), { recursive: true });
+    writeFileSync(join(ada.folder, "memory", "topics", "tea.md"), "oolong\n");
+    say("agent", "done");
+    const notes = ((await f.chats.get(TOPIC))?.messages ?? []).filter((message) => message.role === "note");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.text).toContain("memory/topics/tea.md");
+    expect(await f.chats.get("bot-ada")).toBeUndefined();
+    guard.close();
+  });
+
   test("a proposal to change its memory asks the person in the topic", async () => {
     const { f, token } = await world();
     const receipt = await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, token);

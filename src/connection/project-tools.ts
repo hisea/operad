@@ -305,7 +305,7 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
     ...(options.afterWrites === undefined ? {} : { afterWrites: options.afterWrites }),
   };
   const tell = (record: ProjectRequest, result: ProjectRequestOutcome | "declined" | "expired", also = ""): Promise<void> =>
-    tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`);
+    tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`, record.chat);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProjectRequest(store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {

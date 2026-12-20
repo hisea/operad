@@ -42,6 +42,25 @@ export function chatOfBotSession(session: string): string | undefined {
   return botOfSession(session) === undefined ? undefined : `bot-${session.slice(BOT_SESSION_PREFIX.length)}`;
 }
 
+/**
+ * The chat a bot-owned task or tool answers in: the chat that opened it
+ * (`{type: "chat"}`), the chat of the session that opened it, or else the bot's
+ * own chat.
+ */
+export function chatOfOpener(opener: { readonly type: string; readonly id: string } | undefined, bot: string): string {
+  if (opener?.type === "chat") return opener.id;
+  if (opener?.type === "session") return chatOfBotSession(opener.id) ?? `bot-${bot}`;
+  return `bot-${bot}`;
+}
+
+/** The chat a stored task answers in; the bot's own chat when the task is not found. */
+export function chatOfStoredTask(store: Store, task: string, bot: string): string {
+  const data = store.get("task", task)?.data;
+  const type = data?.["openerType"];
+  const id = data?.["openerId"];
+  return typeof type === "string" && typeof id === "string" ? chatOfOpener({ type, id }, bot) : `bot-${bot}`;
+}
+
 /** The program of `operad`, which holds the bridge. */
 const OPERAD_PROGRAM = join(import.meta.dir, "..", "..", "bin", "operad.ts");
 
