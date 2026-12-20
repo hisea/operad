@@ -196,8 +196,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (w.tasksResponse !== undefined) return w.tasksResponse(request);
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const url = new URL(request.url);
-      const state = url.searchParams.get("state");
-      const filtered = state === null ? all : all.filter((entry) => (entry as { state?: string }).state === state);
+      const states = url.searchParams.getAll("state");
+      const filtered = states.length === 0 ? all : all.filter((entry) => states.includes((entry as { state?: string }).state ?? ""));
       return { body: { tasks: filtered } };
     }),
     [`POST ${origin}/v1/tasks/*/close`]: guard((request) => {
@@ -1175,14 +1175,14 @@ test("a long Inbox list and a long Tasks list scroll to their last row", async (
   w.inbox = many.map((entry) => ({ kind: "task", task: entry }));
   w.tasks = many;
   const app = await openApp(w);
-  await app.waitFor("id:row:task:t40");
-  expect(app.layout("id:row:task:t40")?.clipped).toBe(true);
+  await app.waitFor("id:row:task:t1");
+  expect(app.shows("id:row:task:t40")).toBe(false);
   await app.scroll("id:list-scroll", 10_000);
   await app.waitUntil(() => app.layout("id:row:task:t40")?.clipped === false);
 
   await app.press("id:nav:tasks");
-  await app.waitFor("id:task:t40");
-  expect(app.layout("id:task:t40")?.clipped).toBe(true);
+  await app.waitFor("id:task:t1");
+  expect(app.shows("id:task:t40")).toBe(false);
   await app.scroll("id:tasks-scroll", 10_000);
   await app.waitUntil(() => app.layout("id:task:t40")?.clipped === false);
 });
@@ -1216,7 +1216,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     await app.press("id:nav:tasks");
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
-    await app.waitFor("id:task:t30");
+    await app.waitFor("id:task:t1");
     await app.scroll("id:tasks-scroll", 10_000);
     await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
 
@@ -2484,7 +2484,7 @@ test("Try again reloads failed loads on Inbox, Tasks, Project and Terminal pages
     failInbox ? { status: 503, body: { message: "inbox unavailable" } } : { body: { items: w.inbox } };
   w.tasksResponse = (request) => {
     const url = new URL(request.url);
-    if (url.searchParams.get("state") !== null) return { body: { tasks: [] } };
+    if (url.searchParams.getAll("state").length === 1) return { body: { tasks: [] } };
     return failTasks ? { status: 503, body: { message: "tasks unavailable" } } : { body: { tasks: w.tasks ?? [] } };
   };
   w.terminals = { status: 503, body: { message: "terminals unavailable" } };
@@ -5351,7 +5351,7 @@ test("a read in the background keeps the filter, the scroll position, and an ope
   await app.waitFor("id:filter:done");
   await app.press("id:filter:done");
   await app.press("id:filter:active");
-  await app.waitFor("id:task:p30");
+  await app.waitFor("id:task:t1");
   await app.press("id:done:t1");
   await app.waitFor(`text:${line}`);
   await app.scroll("id:tasks-scroll", 10_000);
@@ -5438,9 +5438,9 @@ test("a read that fails keeps what is shown, and the list does not go to loading
   let fail = false;
   w.tasksResponse = (request) => {
     if (fail) return { status: 500, body: { message: "the server is busy" } };
-    const state = new URL(request.url).searchParams.get("state");
+    const states = new URL(request.url).searchParams.getAll("state");
     const all = (w.tasks ?? []) as { state?: string }[];
-    return { body: { tasks: state === null ? all : all.filter((entry) => entry.state === state) } };
+    return { body: { tasks: states.length === 0 ? all : all.filter((entry) => states.includes(entry.state ?? "")) } };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
   const app = await openApp(w);
@@ -5460,7 +5460,7 @@ test("an older answer that comes after a newer one is dropped", async () => {
   let activeReads = 0;
   w.tasksResponse = (request) => {
     const url = new URL(request.url);
-    const state = url.searchParams.get("state");
+    const state = url.searchParams.getAll("state").length === 1 ? url.searchParams.get("state") : null;
     // The menu bar and the queue read their own lists.
     if (state === "queued" || state === "working") return { body: { tasks: [] } };
     activeReads += 1;
@@ -5570,7 +5570,9 @@ test("a background read of the Inbox keeps the list's scroll, the chosen item's 
   });
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("i40") })];
   const app = await openApp(w);
-  await app.waitFor("id:row:task:i40");
+  await app.waitFor("id:row:task:t1");
+  // Only the rows near the visible part are made.
+  expect(app.shows("id:row:task:i40")).toBe(false);
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
@@ -5625,7 +5627,9 @@ test("a project's list, with its scroll position, stays while a task is added to
   const app = await openApp(w);
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t30");
+  await app.waitFor("id:row:t1");
+  // Only the rows near the visible part are made.
+  expect(app.shows("id:row:t30")).toBe(false);
   await app.scroll("id:list-scroll", 10_000);
   await app.waitUntil(() => app.layout("id:row:t30")?.clipped === false);
   const at = app.layout("id:row:t30")?.y;
@@ -5804,7 +5808,7 @@ test("a project's list keeps the rows of the tasks that did not change when anot
   const app = await openApp(w);
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
-  await app.waitFor("id:row:t30");
+  await app.waitFor("id:row:t1");
   w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
   const before = app.workCounts();
   await app.clock?.runFor(10_000);
@@ -5821,7 +5825,7 @@ test("the Tasks list keeps the rows of the tasks that did not change when anothe
   const app = await openApp(w);
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
-  await app.waitFor("id:task:t30");
+  await app.waitFor("id:task:t1");
   w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
   const before = app.workCounts();
   await app.clock?.runFor(10_000);
@@ -5846,7 +5850,7 @@ test("a change of the chosen item itself leaves its sheet: the opened confirmati
   });
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
   const app = await openApp(w);
-  await app.waitFor("id:row:task:i40");
+  await app.waitFor("id:row:task:t1");
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
@@ -6049,3 +6053,65 @@ test("scale: what a chain asks approval of lies whole in the Inbox and in the op
     await holds();
   }
 });
+
+for (const scale of [100, 125]) {
+  test(`${scale}%: Done with 450 tasks makes only the rows near the visible part, and its last row is reached by the scroll`, async () => {
+    const w = running();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    w.tasks = Array.from({ length: 450 }, (_, index) => task(`t${String(index).padStart(3, "0")}`, "done", { title: `done item ${index}` }));
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:t000");
+    expect(app.count("id:task:t000") + app.texts().filter((line) => /^done item \d+$/.test(line)).length).toBeLessThan(45);
+    expect(app.shows("id:task:t449")).toBe(false);
+    await app.scroll("id:tasks-scroll", 100_000);
+    await app.waitFor("id:task:t449");
+    expect(app.texts().filter((line) => /^done item \d+$/.test(line)).length).toBeLessThan(45);
+  });
+}
+
+for (const scale of [100, 125]) {
+  test(`${scale}%: a chain far down the Tasks list opens and closes without a jump, takes the room of its links, and is still open after it was scrolled away`, async () => {
+    const times = (size: number) => (size * scale) / 100;
+    const w = running();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    const progress = [link("Image", "agent", "passed"), link("Look", "person", "passed"), link("Page", "agent", "passed"), link("Test", "exec", "passed"), link("Review", "agent", "passed")];
+    const name = (index: number) => `t${String(index).padStart(3, "0")}`;
+    w.tasks = Array.from({ length: 300 }, (_, index) => task(name(index), "done", { title: `done item ${index}`, updatedAt: 1_000_000 - index, ...(index === 150 ? { progress } : {}) }));
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:t000");
+    for (let turns = 0; turns < 60 && !app.shows("id:task:t150"); turns += 1) await app.scroll("id:tasks-scroll", 300);
+    await app.waitFor("id:fold:t150");
+    const y = (index: number) => app.layout(`id:task:${name(index)}`)?.y ?? -1;
+    const bring = async () => {
+      // The chain's row stands 200 under the top of the page, with rows on both sides of it.
+      await app.scroll("id:tasks-scroll", y(150) - 200);
+      await app.waitUntil(() => near(y(150), 200));
+    };
+    await bring();
+    const before = [149, 150, 151].map(y);
+    await app.press("id:fold:t150");
+    await app.waitFor("id:links:t150");
+    const links = app.layout("id:links:t150");
+    expect(near(links?.height ?? 0, times(5 * 30 + 6))).toBe(true);
+    // The rows above and the chain's own stay; the one under it makes room for the links, and no more.
+    expect([149, 150].map(y)).toEqual(before.slice(0, 2));
+    expect(near(y(151) - (before[2] ?? 0), links?.height ?? 0)).toBe(true);
+    expect(inside(links, app.layout("id:task:t150"))).toBe(true);
+    // Out of sight its row is not made; on the way back it is open, and the rows around it lie where they lay.
+    const open = [149, 150, 151].map(y);
+    await app.scroll("id:tasks-scroll", 4000);
+    await app.waitUntil(() => !app.shows("id:task:t150"));
+    await app.scroll("id:tasks-scroll", -4000);
+    await app.waitFor("id:links:t150");
+    [149, 150, 151].forEach((index, at) => expect(near(y(index), open[at] ?? 0)).toBe(true));
+    await app.press("id:fold:t150");
+    await app.waitFor("id:links:t150", { state: "gone" });
+    [149, 150, 151].forEach((index, at) => expect(near(y(index), before[at] ?? 0)).toBe(true));
+  });
+}

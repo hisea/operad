@@ -193,23 +193,41 @@ export function waitingForTask(
   taskId: string,
   candidates: readonly (TaskSummary & { readonly after?: readonly string[] })[],
 ): readonly TaskSummary[] {
-  return candidates.filter((candidate) => {
-    if (candidate.id === taskId) return false;
-    if (candidate.state !== "queued" && candidate.state !== "pending") return false;
-    if (candidate.after !== undefined) return candidate.after.includes(taskId);
-    const reason = candidate.reason ?? "";
-    if (reason.startsWith(WAITING_PREFIX)) {
-      return reason
-        .slice(WAITING_PREFIX.length)
-        .split(",")
-        .map((part) => part.trim())
-        .includes(taskId);
+  return candidates.filter((candidate) => candidate.id !== taskId && waitsFor(candidate).includes(taskId));
+}
+
+/** The ids a task waits for: from `after` when known, else from the server's queued reason. Only queued and pending tasks wait. */
+function waitsFor(candidate: TaskSummary & { readonly after?: readonly string[] }): readonly string[] {
+  if (candidate.state !== "queued" && candidate.state !== "pending") return [];
+  if (candidate.after !== undefined) return candidate.after;
+  const reason = candidate.reason ?? "";
+  if (reason.startsWith(WAITING_PREFIX)) {
+    return reason
+      .slice(WAITING_PREFIX.length)
+      .split(",")
+      .map((part) => part.trim());
+  }
+  if (reason.startsWith(WAITING_SINGLE_PREFIX)) return [reason.slice(WAITING_SINGLE_PREFIX.length).trim()];
+  return [];
+}
+
+/**
+ * `waitingForTask` for every task at once: the candidates are read once, and each answer is what
+ * `waitingForTask(taskId, candidates)` gives, in the same order.
+ */
+export function waitingIndex(
+  candidates: readonly (TaskSummary & { readonly after?: readonly string[] })[],
+): (taskId: string) => readonly TaskSummary[] {
+  const waiting = new Map<string, TaskSummary[]>();
+  for (const candidate of candidates) {
+    for (const id of new Set(waitsFor(candidate))) {
+      if (id === candidate.id) continue;
+      const list = waiting.get(id);
+      if (list === undefined) waiting.set(id, [candidate]);
+      else list.push(candidate);
     }
-    if (reason.startsWith(WAITING_SINGLE_PREFIX)) {
-      return reason.slice(WAITING_SINGLE_PREFIX.length).trim() === taskId;
-    }
-    return false;
-  });
+  }
+  return (taskId) => waiting.get(taskId) ?? [];
 }
 
 /**

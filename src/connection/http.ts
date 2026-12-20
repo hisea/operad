@@ -144,10 +144,12 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
       for (const raw of operation.parameters ?? []) {
         const parameter = parameterOf(api, raw);
         if (parameter.in !== "query") continue;
-        const value = url.searchParams.get(parameter.name);
-        if (value === null) continue;
-        const problem = schemaProblem(api, parameter.schema, value, parameter.name);
-        if (problem !== undefined) throw new HttpRefusal(400, problem);
+        // A repeated parameter is an array of strings: each given value is checked against its items.
+        const each = parameter.schema.type === "array" && parameter.schema.items !== undefined ? parameter.schema.items : parameter.schema;
+        for (const value of url.searchParams.getAll(parameter.name)) {
+          const problem = schemaProblem(api, each, value, parameter.name);
+          if (problem !== undefined) throw new HttpRefusal(400, problem);
+        }
       }
       let body: unknown;
       const expected = bodySchema(operation);

@@ -32,7 +32,7 @@ struct RoutedServer: OperadServer {
 
     func listProjects() async throws -> ProjectList { try await call { try await $0.listProjects() } }
     func listBots() async throws -> BotList { try await call { try await $0.listBots() } }
-    func listTasks(project: String?, bot: String?, state: TaskState?) async throws -> TaskList {
+    func listTasks(project: String?, bot: String?, state: [TaskState]?) async throws -> TaskList {
         try await call { try await $0.listTasks(project: project, bot: bot, state: state) }
     }
     func readTask(task: String) async throws -> TaskDetail { try await call { try await $0.readTask(task: task) } }

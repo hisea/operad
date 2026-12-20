@@ -15,7 +15,7 @@ export async function readInbox(client: Pick<OperadClient, "readInbox" | "listTa
   // A link's task is named by the chain's id and a number.
   if (!inbox.items.some((item) => item.kind === "question" && /-\d+$/.test(item.task?.id ?? ""))) return inbox;
   try {
-    const { tasks } = await client.listTasks({ state: "working" });
+    const { tasks } = await client.listTasks({ state: ["working"] });
     return { items: inbox.items.map((item) => underChain(item, tasks)) };
   } catch {
     return inbox;
