@@ -197,7 +197,10 @@ and `BotNewNarrow` (640px).
 - `BotAddProject`: the question card a bot shows before a folder becomes a
   project.
 
-Open: whether `plan` and `ask` become one access level (the boards draw four),
-how long the server keeps runs, and the words, which go
+The owner decided on 2026-12-20: three access levels, not the four drawn
+(`plan` is "Ask first", `edits` "Edit its folder", `full` "Full access"), and
+the words in English and Chinese.
+
+Open: how long the server keeps runs. The words go
 into ADR 0002 D2 with the code that shows them. Folder paths, models, skills
 and task names on the boards are made up.
