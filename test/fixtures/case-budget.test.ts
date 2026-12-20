@@ -3,11 +3,19 @@ import { join } from "node:path";
 import { openStore, openWaitHandleCount } from "../../src/index.ts";
 import { caseBudget, fileExists } from "./case-budget.ts";
 import { until } from "./runner-world.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
-test("a wait that never comes ends at the deadline, names its case and step, and leaves nothing open", async () => {
+// The message a promise fails with, taken without waiting, so the test can move the clock first.
+function failureOf(wait: Promise<unknown>): Promise<string> {
+  return wait.then(
+    () => "did not fail",
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+}
+
+test("a wait that never comes ends when the clock passes the deadline, names its case and step, and leaves nothing open", async () => {
   const root = await tempRoot();
   const store = openStore({ path: join(root, "store.sqlite") });
   let listeners = 0;
@@ -21,29 +29,43 @@ test("a wait that never comes ends at the deadline, names its case and step, and
     };
   };
   try {
+    const clock = manualClock();
     const file = join(root, "never");
-    const fileCase = caseBudget("a file", 150);
-    await expect(
-      fileCase.step("the file appears", (signal) => fileExists(file, signal)),
-    ).rejects.toThrow('case "a file" is stuck: the file appears');
+
+    const fileCase = caseBudget("a file", { bodyMs: 1000, cleanupMs: 500, clock });
+    const fileStep = fileCase.step("the file appears", (signal) => fileExists(file, signal));
+    const fileResult = failureOf(fileStep);
+    expect(openWaitHandleCount()).toBe(2);
+    clock.advance(1000);
+    expect(await fileResult).toBe('case "a file" is stuck: the file appears');
     // The abort let go of the watcher and timer; nothing waits for the 100 ms look.
     expect(openWaitHandleCount()).toBe(0);
+    fileCase.end();
 
-    const taskCase = caseBudget("a task", 150);
-    await expect(
-      taskCase.step("the task is full", (signal) =>
-        until(store, () => undefined, () => true, signal),
-      ),
-    ).rejects.toThrow('case "a task" is stuck: the task is full');
+    const taskCase = caseBudget("a task", { bodyMs: 1000, cleanupMs: 500, clock });
+    const taskStep = taskCase.step("the task is full", (signal) =>
+      until(store, () => undefined, () => true, signal),
+    );
+    const taskResult = failureOf(taskStep);
+    expect(listeners).toBe(1);
+    clock.advance(1000);
+    expect(await taskResult).toBe('case "a task" is stuck: the task is full');
     expect(listeners).toBe(0);
 
-    // A step after the deadline gives up at once with the first error.
-    await expect(taskCase.step("cleanup", () => Promise.resolve(1))).rejects.toThrow(
+    // A body step after the deadline gives up at once with the first error.
+    await expect(taskCase.step("later", () => Promise.resolve(1))).rejects.toThrow(
       'case "a task" is stuck: the task is full',
     );
-    fileCase.end();
+
+    // The cleanup still runs after the deadline, and has a window of its own.
+    expect(await taskCase.cleanup("the runs end", () => Promise.resolve("ended"))).toBe("ended");
+    const hung = failureOf(
+      taskCase.cleanup("the runs end", () => new Promise<never>(() => undefined)),
+    );
+    clock.advance(500);
+    expect(await hung).toBe('case "a task" cleanup is stuck: the runs end');
     taskCase.end();
-    expect(openWaitHandleCount()).toBe(0);
+    expect(clock.pending).toBe(0);
   } finally {
     store.close();
   }

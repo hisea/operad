@@ -1,31 +1,48 @@
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { waitForChange, watchDirectory } from "../../src/platform/index.ts";
+import {
+  systemClock,
+  waitForChange,
+  watchDirectory,
+  type Clock,
+} from "../../src/platform/index.ts";
 
-// One deadline for everything a test case waits for, cleanup included. When it
-// passes, the error names the wait in progress, every wait that took the
-// budget's signal lets go of its watcher and timer, and later steps give up at
-// once with that first error. A hung case then reads as a case and a step,
-// before the test's own limit.
+// The time a test case may wait, in two parts that together stay below the
+// test's own limit: one deadline for every wait of the body, and a window of
+// its own for the cleanup, so a body that hit its deadline still awaits the
+// runs it stopped before the store closes. When the body's deadline passes,
+// the error names the wait in progress, every wait that took the signal lets
+// go of its watcher and timer at once, and later body steps give up with that
+// first error. A cleanup that hangs is reported on its own.
 export interface CaseBudget {
   readonly signal: AbortSignal;
-  /** Runs one named wait; it fails with the budget's error once the deadline passes. */
+  /** Runs one named wait of the body; it fails with the deadline's error once that passes. */
   step<T>(name: string, run: (signal: AbortSignal) => Promise<T>): Promise<T>;
-  /** Ends the deadline's timer. Call it once the case is over. */
+  /** Runs one named wait of the cleanup, inside the cleanup window. */
+  cleanup<T>(name: string, run: () => Promise<T>): Promise<T>;
+  /** Ends the body's timer. Call it once the case is over. */
   end(): void;
 }
 
-export function caseBudget(label: string, ms: number): CaseBudget {
+export interface CaseBudgetOptions {
+  readonly bodyMs: number;
+  readonly cleanupMs: number;
+  /** The clock the deadlines use; tests inject one. */
+  readonly clock?: Clock | undefined;
+}
+
+export function caseBudget(label: string, options: CaseBudgetOptions): CaseBudget {
+  const clock = options.clock ?? systemClock;
   const controller = new AbortController();
   let current = "before its first wait";
   let failure: Error | undefined;
-  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  let timer: unknown;
   const expired = new Promise<never>((_, reject) => {
-    timer = globalThis.setTimeout(() => {
+    timer = clock.setTimeout(() => {
       failure = new Error(`case "${label}" is stuck: ${current}`);
       controller.abort();
       reject(failure);
-    }, ms);
+    }, options.bodyMs);
   });
   expired.catch(() => undefined);
   return {
@@ -35,8 +52,23 @@ export function caseBudget(label: string, ms: number): CaseBudget {
       current = name;
       return await Promise.race([run(controller.signal), expired]);
     },
+    async cleanup<T>(name: string, run: () => Promise<T>): Promise<T> {
+      let cleanupTimer: unknown;
+      const late = new Promise<never>((_, reject) => {
+        cleanupTimer = clock.setTimeout(
+          () => reject(new Error(`case "${label}" cleanup is stuck: ${name}`)),
+          options.cleanupMs,
+        );
+      });
+      late.catch(() => undefined);
+      try {
+        return await Promise.race([run(), late]);
+      } finally {
+        clock.clearTimeout(cleanupTimer);
+      }
+    },
     end(): void {
-      globalThis.clearTimeout(timer);
+      clock.clearTimeout(timer);
     },
   };
 }

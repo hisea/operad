@@ -300,7 +300,7 @@ describe("the project's checks queue", () => {
         const releaseA = join(root, "release-a");
         // The deadline begins after the setup, which can throw, and nothing
         // between here and the try can: the timer ends on every way out.
-        const budget = caseBudget(how, 20_000);
+        const budget = caseBudget(how, { bodyMs: 15_000, cleanupMs: 5_000 });
         const runs: Promise<unknown>[] = [];
         let first: unknown;
         try {
@@ -347,14 +347,17 @@ describe("the project's checks queue", () => {
         } catch (error) {
           first = error;
         }
-        // The cleanup keeps the first error when it fails too.
+        // The cleanup has its own window, so a stopped run is awaited before
+        // the store closes even after the body's deadline passed. A hung
+        // cleanup is reported next to the first error, which stays first.
+        let cleanupFailure: unknown;
         try {
           projects.tasks.stopActive();
-          await budget.step("cleanup: the runs end after stopActive", () =>
+          await budget.cleanup("the runs end after stopActive", () =>
             Promise.allSettled(runs),
           );
         } catch (error) {
-          first ??= error;
+          cleanupFailure = error;
         } finally {
           budget.end();
           try {
@@ -363,10 +366,15 @@ describe("the project's checks queue", () => {
             }
             projects.tasks.close("b");
           } catch (error) {
-            first ??= error;
+            cleanupFailure ??= error;
           }
           store.close();
         }
+        if (first !== undefined && cleanupFailure !== undefined) {
+          const both = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+          throw new Error(`${both(first)}; ${both(cleanupFailure)}`, { cause: first });
+        }
+        first ??= cleanupFailure;
         if (first !== undefined) throw first;
       }),
     );
