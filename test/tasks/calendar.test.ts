@@ -5,6 +5,8 @@ import {
   calendarText,
   latestCalendarTime,
   listScheduled,
+  nextStartTime,
+  startDueAt,
   localZone,
   nextCalendarTime,
   openStore,
@@ -410,6 +412,26 @@ describe("a scheduled task opens a run at each time of its rule", () => {
       } finally {
         store.close();
       }
+    }
+  });
+
+  test("the time a start is due goes through the same function for every kind of rule", async () => {
+    const { tasks, store, now } = await setup("2026-03-02T12:00:00Z");
+    try {
+      const calendar = openScheduled(tasks, DAILY);
+      now.value = iso("2026-03-02T14:00:00Z");
+      tasks.tick();
+      const after = tasks.get(calendar.id);
+      if (after === undefined) throw new Error("no task");
+      // After a run the next time is tomorrow's, not the first one again.
+      expect(startDueAt(after)).toBe(iso("2026-03-03T14:00:00Z"));
+      expect(startDueAt(after)).toBe(nextStartTime(after));
+      const once = { ...after, repeatAfter: undefined, rules: { ...after.rules, start: { kind: "at", at: 7 } as const } };
+      expect(startDueAt(once)).toBe(7);
+      const every = { ...after, repeatAfter: 5_000, rules: { ...after.rules, start: { kind: "repeat", everyMs: 1_000, from: 0 } as const } };
+      expect(startDueAt(every)).toBe(6_000);
+    } finally {
+      store.close();
     }
   });
 

@@ -9,6 +9,7 @@ import type { Chats } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
+import type { Tasks } from "../tasks/types.ts";
 import { botOfSession, botSessionId } from "./bot-session.ts";
 import { openFeed, type ChannelNotification, type Feed } from "./events.ts";
 import type { SessionGrant } from "./tokens.ts";
@@ -19,6 +20,8 @@ export interface BotFeedsOptions {
   readonly chats: Chats;
   /** The projects now; read at each event, so a project added later is seen. */
   readonly served: readonly ServedProject[];
+  /** The home's tasks, where the bots' own tasks are. */
+  readonly tasks?: Tasks | undefined;
   readonly log: (message: string) => void;
 }
 
@@ -62,6 +65,7 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
         store,
         chats,
         served: options.served,
+        tasks: options.tasks,
         grant: () => grant,
         revoked: () => undefined,
         send: (notification) => {
@@ -77,6 +81,8 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
   };
 
   const botOpening = (id: string): string | undefined => {
+    const own = options.tasks?.get(id);
+    if (own !== undefined && own.owner.type === "bot") return own.owner.id;
     for (const project of options.served) {
       const task = project.projects.tasks.get(id);
       if (task === undefined) continue;
@@ -90,6 +96,9 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
       const bot = task.opener.type === "session" ? botOfSession(task.opener.id) : undefined;
       if (bot !== undefined) open(bot);
     }
+  }
+  for (const task of options.tasks?.list() ?? []) {
+    if (task.owner.type === "bot") open(task.owner.id);
   }
   const stop = store.watch((fact) => {
     if (fact.object?.type !== TASK_OBJECT_TYPE) return;

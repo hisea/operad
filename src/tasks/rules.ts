@@ -176,16 +176,14 @@ export function assertNoCycle(
 }
 
 /** The time a task's start rule first becomes due, if it has one. */
-export function startDueAt(task: Pick<Task, "rules" | "createdAt">): number | undefined {
-  const start = task.rules.start;
-  if (start === undefined) return undefined;
-  if (start.kind === "at") return start.at;
-  if (start.kind === "calendar") return nextCalendarTime(start, task.createdAt);
-  return start.from ?? task.createdAt;
+export function startDueAt(
+  task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
+): number | undefined {
+  return nextStartTime(task);
 }
 
 /** Whether a task's start time has come at `now`. */
-export function isStartDue(task: Pick<Task, "rules" | "createdAt">, now: number): boolean {
+export function isStartDue(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">, now: number): boolean {
   const due = startDueAt(task);
   return due === undefined || now >= due;
 }

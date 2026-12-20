@@ -138,6 +138,18 @@ export function ownBotTask(context: ToolContext, id: string): Task | undefined {
   return task !== undefined && task.owner.type === "bot" && task.owner.id === bot ? task : undefined;
 }
 
+/**
+ * The one rule for pausing, going on, changing and ending a scheduled task: a
+ * bot manages only those it opened (its own tasks are checked by `ownBotTask`),
+ * and a task it may not manage does not exist for it. A task that is not
+ * scheduled, and a session that is not a bot, are not held to it here.
+ */
+export function mayManageScheduled(context: ToolContext, task: Task): void {
+  if (context.grant.bot !== undefined && isScheduled(task) && !isOpener(context, task)) {
+    throw new ToolRefused(`there is no task "${task.id}"`);
+  }
+}
+
 export function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
   for (const project of visible(context)) {
     const task = project.projects.tasks.get(id);
@@ -153,7 +165,7 @@ function tasksOf(project: ServedProject): readonly Task[] {
   return project.projects.tasks.list({ owner: { type: "project", id: project.id } });
 }
 
-function isOpener(context: ToolContext, task: Task): boolean {
+export function isOpener(context: ToolContext, task: Task): boolean {
   return task.opener.type === "session" && task.opener.id === context.grant.session;
 }
 
@@ -267,21 +279,45 @@ function listProjects(_args: Record<string, unknown>, context: ToolContext): unk
   };
 }
 
+/** A task of the bot itself as list_tasks and read_task say it. */
+function ownSummary(task: Task): Record<string, string> {
+  return {
+    task: task.id,
+    bot: task.owner.id,
+    ...(task.title === undefined ? {} : { title: task.title }),
+    ...whereIs(task),
+  };
+}
+
 function listTasks(args: Record<string, unknown>, context: ToolContext): unknown {
   const only = optionalText(args.project);
   const state = optionalText(args.state);
   const projects = only === undefined ? visible(context) : [projectNamed(context, only)];
+  const bot = context.grant.bot;
+  // A bot's own tasks, when it asks for no one project; never another bot's.
+  const own =
+    bot === undefined || only !== undefined || context.tasks === undefined
+      ? []
+      : context.tasks.list({ owner: { type: "bot", id: bot } });
   return {
-    tasks: projects
-      .flatMap((project) => tasksOf(project).map((task) => ({ project, task })))
+    tasks: [
+      ...projects.flatMap((project) =>
+        tasksOf(project).map((task) => ({ task, summary: summaryOf(project, task) })),
+      ),
+      ...own.map((task) => ({ task, summary: ownSummary(task) })),
+    ]
       .filter(({ task }) => state === undefined || task.state === state)
       .sort((left, right) => left.task.createdAt - right.task.createdAt)
-      .map(({ project, task }) => summaryOf(project, task)),
+      .map(({ summary }) => summary),
   };
 }
 
-async function readTask(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
-  const { task, project } = taskNamed(context, text(args.task));
+/** What a task's chat shows a reader: the last messages, the questions asked and answered. */
+async function chatPart(
+  task: Task,
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<Record<string, unknown>> {
   const chat = await context.chats.get(task.id);
   const messages = chat?.messages ?? [];
   const before = optionalIndex(args.before, messages.length);
@@ -290,6 +326,51 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ? messages.slice(-CHAT_MESSAGES)
       : messages.slice(Math.max(0, before - CHAT_MESSAGES), before);
   const withItems = args.items === true;
+  return {
+    chat_total: messages.length,
+    chat: shown.map((message) => ({
+      ...fromOf(task, message),
+      text: message.text,
+      ...(message.appended === undefined ? {} : { added: message.appended }),
+      ...(message.tookMs === undefined ? {} : { took_ms: message.tookMs }),
+      ...(message.tokens === undefined ? {} : { tokens: message.tokens }),
+      ...(withItems && message.items !== undefined ? { items: message.items } : {}),
+      ...(withItems && message.itemsOmitted !== undefined ? { items_omitted: message.itemsOmitted } : {}),
+    })),
+    questions: (chat?.pending ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+    })),
+    answered_questions: (chat?.answered ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+      answer: question.answer,
+      ...(question.relayedBy === undefined ? {} : { relayed_by: question.relayedBy }),
+    })),
+  };
+}
+
+/** A task of the bot itself, read: it has no project, worktree, checks or review to show. */
+async function readOwnTask(
+  args: Record<string, unknown>,
+  context: ToolContext,
+  task: Task,
+): Promise<unknown> {
+  return {
+    ...ownSummary(task),
+    opened_by_you: isOpener(context, task),
+    rules: { done: task.rules.doneBy },
+    instructions: task.messages.map((message) => ({ text: message.text })),
+    ...(await chatPart(task, args, context)),
+    reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent })),
+    ...(task.result === undefined ? {} : { result: task.result }),
+  };
+}
+
+async function readTask(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const own = ownBotTask(context, text(args.task));
+  if (own !== undefined) return readOwnTask(args, context, own);
+  const { task, project } = taskNamed(context, text(args.task));
   const path = project.projects.projectPath;
   const check = latestCheck(context.store, path, task.id);
   const diff = diffSummary(path, project.projects.settings(), task.id);
@@ -322,26 +403,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
       ...(message.added === undefined ? {} : { added: message.added }),
     })),
     ...(task.brief === undefined ? {} : { brief: task.brief }),
-    chat_total: messages.length,
-    chat: shown.map((message) => ({
-      ...fromOf(task, message),
-      text: message.text,
-      ...(message.appended === undefined ? {} : { added: message.appended }),
-      ...(message.tookMs === undefined ? {} : { took_ms: message.tookMs }),
-      ...(message.tokens === undefined ? {} : { tokens: message.tokens }),
-      ...(withItems && message.items !== undefined ? { items: message.items } : {}),
-      ...(withItems && message.itemsOmitted !== undefined ? { items_omitted: message.itemsOmitted } : {}),
-    })),
-    questions: (chat?.pending ?? []).map((question) => ({
-      id: question.id,
-      text: question.prompt,
-    })),
-    answered_questions: (chat?.answered ?? []).map((question) => ({
-      id: question.id,
-      text: question.prompt,
-      answer: question.answer,
-      ...(question.relayedBy === undefined ? {} : { relayed_by: question.relayedBy }),
-    })),
+    ...(await chatPart(task, args, context)),
     reports: (task.reports ?? []).map((report) => ({ text: report.text, silent: report.silent })),
     ...(task.result === undefined ? {} : { result: task.result }),
     ...(check === undefined
@@ -490,6 +552,24 @@ function openReview(args: Record<string, unknown>, context: ToolContext): unknow
 }
 
 async function reply(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
+  const own = ownBotTask(context, text(args.task));
+  if (own !== undefined && context.tasks !== undefined) {
+    const message = text(args.text);
+    const sender = sessionSender(context);
+    let delivered = false;
+    if (own.state === "working" && own.step === "work" && (await context.chats.get(own.id)) !== undefined) {
+      delivered = await context.chats.deliver(own.id, message, { sender });
+    }
+    const after = context.tasks.reply(own.id, message, { delivered, sender });
+    context.tasks.startQueued(undefined, { owner: own.owner });
+    const now = context.tasks.get(after.id) ?? after;
+    return {
+      task: now.id,
+      ...whereIs(now),
+      delivery: delivered ? "running session" : "next round",
+      ...(after.id === own.id ? {} : { follows: own.id }),
+    };
+  }
   const { task, project } = taskNamed(context, text(args.task));
   const message = text(args.text);
   const tasks = project.projects.tasks;
@@ -615,6 +695,11 @@ async function answerQuestion(args: Record<string, unknown>, context: ToolContex
 }
 
 function renameTask(args: Record<string, unknown>, context: ToolContext): unknown {
+  const own = ownBotTask(context, text(args.task));
+  if (own !== undefined && context.tasks !== undefined) {
+    const renamed = context.tasks.rename(own.id, text(args.title));
+    return { task: renamed.id, title: renamed.title ?? "" };
+  }
   const { task, project } = taskNamed(context, text(args.task));
   const renamed = project.projects.tasks.rename(task.id, text(args.title));
   return { task: renamed.id, title: renamed.title ?? "" };
@@ -677,10 +762,7 @@ function close(args: Record<string, unknown>, context: ToolContext): unknown {
     return { task: now.id, bot: context.grant.bot, ...whereIs(now) };
   }
   const { task, project } = taskNamed(context, text(args.task));
-  // A bot ends only the scheduled tasks it opened, as it pauses only those.
-  if (context.grant.bot !== undefined && isScheduled(task) && !isOpener(context, task)) {
-    throw new ToolRefused(`there is no task "${task.id}"`);
-  }
+  mayManageScheduled(context, task);
   project.projects.tasks.close(task.id);
   startWaiting(context, project);
   return receipt(project, task.id);

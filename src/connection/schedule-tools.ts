@@ -9,6 +9,8 @@ import { readStart } from "../tasks/schedule.ts";
 import { listScheduled, type ScheduledView } from "../tasks/scheduled.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import {
+  isOpener,
+  mayManageScheduled,
   ownBotTask,
   receipt,
   schema,
@@ -16,7 +18,6 @@ import {
   string,
   taskNamed,
   text,
-  ToolRefused,
   visible,
   whereIs,
   type ServedProject,
@@ -49,11 +50,6 @@ export function scheduledJson(view: ScheduledView): Record<string, unknown> {
   };
 }
 
-/** True for a task the session of a bot may manage: its own, or one it opened. */
-function openedBySession(context: ToolContext, task: Task): boolean {
-  return task.opener.type === "session" && task.opener.id === context.grant.session;
-}
-
 function listScheduledTasks(_args: Record<string, unknown>, context: ToolContext): unknown {
   const bot = context.grant.bot;
   const scheduled: Record<string, unknown>[] = [];
@@ -67,7 +63,7 @@ function listScheduledTasks(_args: Record<string, unknown>, context: ToolContext
     for (const view of listScheduled(all)) {
       // A bot sees, of a project's, only what it opened.
       const task = all.find((item) => item.id === view.id);
-      if (bot !== undefined && (task === undefined || !openedBySession(context, task))) continue;
+      if (bot !== undefined && (task === undefined || !isOpener(context, task))) continue;
       scheduled.push(scheduledJson(view));
     }
   }
@@ -85,9 +81,7 @@ function managed(context: ToolContext, id: string): Managed {
   const own = ownBotTask(context, id);
   if (own !== undefined && context.tasks !== undefined) return { task: own, tasks: context.tasks };
   const { task, project } = taskNamed(context, id);
-  if (context.grant.bot !== undefined && !openedBySession(context, task)) {
-    throw new ToolRefused(`there is no task "${id}"`);
-  }
+  mayManageScheduled(context, task);
   return { task, tasks: project.projects.tasks, project };
 }
 
