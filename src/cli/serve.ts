@@ -391,6 +391,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       },
     });
     runner.setMcpSource((chatId, agent) => botMcp.forChat(chatId, agent));
+    runner.setSecretsSource((chatId) => botMcp.secretsFor(chatId));
     await time("bots' tool servers", () => botMcp.recover());
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
@@ -420,6 +421,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         projects: runner.served,
         port: options.port,
         ownSearch: new OwnSearch(search, store),
+        secretsOfGrant: (grant) => botMcp.secretsOfGrant(grant),
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,

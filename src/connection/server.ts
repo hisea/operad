@@ -74,6 +74,8 @@ export interface McpServerOptions {
   readonly now?: (() => number) | undefined;
   /** What a bot's session searches; without it the search tools say so. */
   readonly ownSearch?: OwnSearch | undefined;
+  /** The secret values of the bot a session works for; masked out of every argument of every call it makes. */
+  readonly secretsOfGrant?: ((grant: SessionGrant) => readonly string[]) | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -198,6 +200,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       grant,
       log,
       ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
+      ...(options.secretsOfGrant === undefined ? {} : { secretsOfGrant: options.secretsOfGrant }),
       ...(options.now === undefined ? {} : { clock: options.now }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}

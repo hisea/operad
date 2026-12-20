@@ -228,6 +228,7 @@ class ChatService implements Chats {
   private readonly settingsFor: ChatsOptions["settingsFor"];
   private readonly toolsFor: ChatsOptions["toolsFor"];
   private readonly mcpFor: ChatsOptions["mcpFor"];
+  private readonly secretsFor: ChatsOptions["secretsFor"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
@@ -261,6 +262,7 @@ class ChatService implements Chats {
     this.settingsFor = options.settingsFor;
     this.toolsFor = options.toolsFor;
     this.mcpFor = options.mcpFor;
+    this.secretsFor = options.secretsFor;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
@@ -958,8 +960,12 @@ class ChatService implements Chats {
     };
   }
 
-  private secretsOf(chatId: string): readonly string[] {
-    return [...this.secrets, ...(this.chatSecrets.get(chatId) ?? [])];
+  // The values to hide in a chat: the server's own, those the running session started with (kept until it ends,
+  // so a value changed or removed meanwhile stays hidden), and, unless `kept` is asked for alone, those the bot
+  // that owns the chat has now. Nothing depends on this chat having started a session before.
+  private secretsOf(chatId: string, kept = false): readonly string[] {
+    const now = kept ? [] : (this.secretsFor?.(chatId) ?? []);
+    return [...new Set([...this.secrets, ...(this.chatSecrets.get(chatId) ?? []), ...now])];
   }
 
   // The one place a secret value is taken out of what a session says: everything of a chat that is stored or sent passes here.
@@ -998,7 +1004,7 @@ class ChatService implements Chats {
 
   // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
   private pushOutput(chatId: string, piece: string): void {
-    const secrets = this.secretsOf(chatId);
+    const secrets = this.secretsOf(chatId, true);
     if (secrets.length === 0) {
       this.addOutput(chatId, piece);
       return;
@@ -1296,9 +1302,8 @@ class ChatService implements Chats {
       } catch {
         this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
       }
-      if (mcp !== undefined && mcp.secrets.length > 0) {
-        this.chatSecrets.set(chatId, [...new Set([...(this.chatSecrets.get(chatId) ?? []), ...mcp.secrets])]);
-      }
+      const values = [...new Set([...(this.secretsFor?.(chatId) ?? []), ...(mcp?.secrets ?? [])])];
+      if (values.length > 0) this.chatSecrets.set(chatId, values);
       for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       const hidden = [...this.secrets, ...(mcp?.secrets ?? [])];
       builder = new MessageItemBuilder({
@@ -1529,7 +1534,8 @@ class ChatService implements Chats {
       active.ended = true;
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
-    this.liveRaw.delete(chatId);
+      this.liveRaw.delete(chatId);
+      this.chatSecrets.delete(chatId);
       this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }

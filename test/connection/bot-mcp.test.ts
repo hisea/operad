@@ -15,6 +15,7 @@ import {
   openChats,
   openStore,
   readPin,
+  removeBot,
   realProbe,
   saveBot,
   writeMcpSecrets,
@@ -96,6 +97,7 @@ async function world(
     adapters: [claude, fake],
     newMessageId: () => `m${(sequence += 1)}`,
     mcpFor: async (chat, agent) => await botMcp?.forChat(chat, agent),
+    secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
   });
   const added: { bot: string; server: McpServerGiven }[] = [];
   const logged: string[] = [];
@@ -295,6 +297,60 @@ describe("tools that changed after the first start", () => {
   });
 });
 
+describe("what a server offered is forgotten with the server", () => {
+  async function declined(): Promise<World> {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
+    expect(readPin(w.store, "ada", "files")?.declined).toBeDefined();
+    return w;
+  }
+
+  function withServers(w: World, list: readonly BotMcpServer[]): void {
+    const bot = findBot(w.store, "ada");
+    if (bot === undefined) throw new Error("no bot");
+    saveBot({ store: w.store, home: w.home }, { id: "ada", name: "ada", agent: "claude", folder: bot.folder, mcpServers: list });
+  }
+
+  test("a server taken out and added again is a first start: on with what it offers now, and no question", async () => {
+    const w = await declined();
+    const server = findBot(w.store, "ada")?.mcpServers?.[0];
+    if (server === undefined) throw new Error("no server");
+    withServers(w, []);
+    expect(readPin(w.store, "ada", "files")).toBeUndefined();
+    withServers(w, [server]);
+    const session = await w.round("three");
+    expect(servers(session)?.map((one) => one.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe("changed");
+  });
+
+  test("another server stays as it was when one is taken out", async () => {
+    const w = await declined();
+    const server = findBot(w.store, "ada")?.mcpServers?.[0];
+    if (server === undefined) throw new Error("no server");
+    withServers(w, [server, { ...server, name: "other" }]);
+    expect(readPin(w.store, "ada", "files")?.declined).toBeDefined();
+  });
+
+  test("a bot taken out and a new one with the same id start without what the first had", async () => {
+    const w = await declined();
+    const server = findBot(w.store, "ada")?.mcpServers?.[0];
+    if (server === undefined) throw new Error("no server");
+    const folder = findBot(w.store, "ada")?.folder ?? "";
+    removeBot(w.store, "ada");
+    expect(readPin(w.store, "ada", "files")).toBeUndefined();
+    saveBot({ store: w.store, home: w.home }, { id: "ada", name: "ada", agent: "claude", folder, mcpServers: [server] });
+    const session = await w.round("three");
+    expect(servers(session)?.map((one) => one.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+  });
+});
+
 describe("a bot proposes a server", () => {
   function context(w: World): ToolContext {
     return {
@@ -406,6 +462,21 @@ describe("a secret on every way a session has", () => {
     const said = (await w.everythingSaid()) + rejected;
     expect(said).not.toContain(SECRET);
     expect(said).toContain("***");
+  });
+});
+
+describe("a value taken away while a session runs", () => {
+  test("stays masked until that session ends, and not after", async () => {
+    const w = await world();
+    const sending = w.chats.sendMessage("bot-ada", { text: "go" });
+    const session = await w.claude.session();
+    await writeMcpSecrets(w.home, "ada", {});
+    session.text(`still ${SECRET}`);
+    session.end("done", { sessionId: "s1" });
+    await sending;
+    expect(await w.everythingSaid()).not.toContain(SECRET);
+    await w.chats.note("bot-ada", `later ${SECRET}`);
+    expect(JSON.stringify(await w.chats.get("bot-ada"))).toContain(`later ${SECRET}`);
   });
 });
 

@@ -208,6 +208,10 @@ export interface BotMcpOptions {
 export interface BotMcp {
   /** The servers for one session of a bot's chat, or undefined when the bot has none. */
   forChat(chatId: string, agent: string): Promise<ChatMcp | undefined>;
+  /** The secret values of the bot that owns a chat (its own, or a task of the bot), read now; none for any other chat. */
+  secretsFor(chatId: string): readonly string[];
+  /** The same for a session's grant: the bot it was made for, or the bot that owns the task it works on. */
+  secretsOfGrant(grant: { readonly session: string; readonly bot?: string | undefined }): readonly string[];
   /** Ends the questions nobody answered before a restart and finishes the ones the person had answered. */
   recover(): Promise<void>;
 }
@@ -348,7 +352,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       hash,
     };
     const changes = toolChanges(pin.tools, tools);
-    const shown = changes.slice(0, 12).map((line) => `- ${outsideText(line, values)}`);
+    const shown = changes.slice(0, 12).map((line) => `- ${line}`);
     if (changes.length > shown.length) shown.push(`- (${changes.length - shown.length} more)`);
     try {
       await ask(store, chats, question, [`The tools of the server "${server.name}" of ${bot.name} changed. It stays off until you agree.`, ...shown].join("\n\n"));
@@ -359,8 +363,19 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     return "its tools changed; the inbox asks whether to allow them";
   }
 
+  function secretsOfBot(botId: string | undefined): readonly string[] {
+    if (botId === undefined) return [];
+    try {
+      return mcpSecretValues(readMcpSecrets(home, botId));
+    } catch {
+      return [];
+    }
+  }
+
   return {
     forChat,
+    secretsFor: (chatId) => secretsOfBot(botIdOf(chatId)),
+    secretsOfGrant: (grant) => secretsOfBot(grant.bot ?? botIdOf(grant.session)),
     async recover() {
       try {
         for (const question of questionsOf(store, "approved")) await settle(question.id);

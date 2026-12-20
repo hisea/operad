@@ -53,7 +53,7 @@ refuses to start at it.
   - `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged: agy runs them without asking, and no deny rule, plan mode or sandbox stops them. Only the check after a round shows what they changed.
   - `search_web`, `read_url_content`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
   - Whether a deny rule on a folder covers a file made below it later has not been tried here.
-  So for the five unasked tools the check after a round is the only guard.
+  So for `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` the check after a round is the only guard.
 - **Every agent.** The profile reads a call, not what a program does: a script
   or interpreter one-liner that writes a file itself is not seen at `full`. At
   `edits` a command not known to only read asks the person first. A symbolic
@@ -67,7 +67,7 @@ A bot's tool servers (owner, 2026-12-20) and the secrets they need are kept in
 its chat or in a task, writes either: `botAccessProfile` puts both in
 `denyPaths`, so a read or a write of them is refused at every level, for the
 agents that enforce the profile (the table above). For codex, which is not
-enforced at `full`, and for agy's five unasked tools, nothing but the person's
+enforced at `full`, and for agy's `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule`, nothing but the person's
 own account's file mode (600 for the secrets) stands in the way, as for
 `memory/`. The list changes only through a person's client, which is the
 person's consent; a bot can only propose a server, and the proposal is a

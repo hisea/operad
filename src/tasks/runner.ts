@@ -193,6 +193,8 @@ export interface Runner {
   currentAgentsSettings(): AgentsSettings;
   /** Where a session of a bot's chat gets the servers of other makers, once the one that looks at them is open. */
   setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void;
+  /** The secret values of the bot that owns a chat, for the mask of everything that chat stores or sends. */
+  setSecretsSource(source: (chatId: string) => readonly string[]): void;
   /** What the HTTP changes to a bot do besides writing `bots.json`. */
   readonly botEffects: BotEffects;
   /** A reply to a task: to its running session when the agent takes it. */
@@ -388,6 +390,7 @@ class TaskRunner implements Runner {
   private readonly store: Store;
   private readonly skillsNoted = new Set<string>();
   private readonly toolsNoted = new Set<string>();
+  private secretsSource: ((chatId: string) => readonly string[]) | undefined;
   private mcpSource: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
   private readonly botTools: RunnerOptions["botTools"];
   private readonly home: string;
@@ -546,6 +549,7 @@ class TaskRunner implements Runner {
       },
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),
+      secretsFor: (chatId) => this.secretsSource?.(chatId) ?? [],
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.clock === undefined || typeof options.clock === "function" ? {} : { timers: options.clock }),
@@ -608,6 +612,10 @@ class TaskRunner implements Runner {
   // Where a session of a bot's chat gets the servers of other makers; set once the server that looks at them is open.
   setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void {
     this.mcpSource = source;
+  }
+
+  setSecretsSource(source: (chatId: string) => readonly string[]): void {
+    this.secretsSource = source;
   }
 
   currentAgentsSettings(): AgentsSettings {

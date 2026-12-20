@@ -57,6 +57,8 @@ export interface ToolContext {
   readonly log: (message: string) => void;
   /** What a bot's search reads; absent when the server keeps no index. */
   readonly ownSearch?: OwnSearch | undefined;
+  /** The secret values of the bot a session works for, read when a call arrives. */
+  readonly secretsOfGrant?: ((grant: SessionGrant) => readonly string[]) | undefined;
   readonly clock?: (() => number) | undefined;
 }
 

@@ -5,6 +5,7 @@
  * folder and are loaded through `memory.ts`.
  */
 
+import { dropPins } from "./mcp-pins.ts";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
@@ -238,6 +239,14 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
 }
 
 /** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
+// The one place a bot's list of servers is written: a server that is no longer
+// in the list forgets what it offered and what was asked about it, so the same
+// server added again is a first start.
+function writeBot(store: Store, bot: Bot, cause: string): void {
+  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), cause);
+  dropPins(store, bot.id, (bot.mcpServers ?? []).map((server) => server.name));
+}
+
 export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   const id = input.id ?? input.name;
   validateBotName(id);
@@ -264,12 +273,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   mkdirSync(skillsDirectory(folder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
-  options.store.put(
-    BOT_OBJECT_TYPE,
-    bot.id,
-    encodeBot(bot),
-    existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`,
-  );
+  writeBot(options.store, bot, existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`);
   return bot;
 }
 
@@ -304,7 +308,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };
-  store.put(BOT_OBJECT_TYPE, clean.id, encodeBot(clean), `bot.update:${clean.id}`);
+  writeBot(store, clean, `bot.update:${clean.id}`);
   return clean;
 }
 
@@ -312,6 +316,8 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
 export function removeBot(store: Store, id: string): void {
   getBot(store, id);
   store.remove(BOT_OBJECT_TYPE, id, `bot.remove:${id}`);
+  // What its servers offered goes with it: a bot of the same name starts without it.
+  dropPins(store, id, []);
 }
 
 /** The directory of one named skill inside the bot's folder. */

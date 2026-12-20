@@ -1,5 +1,6 @@
 /** The MCP protocol: one JSON-RPC message in, at most one response out. */
 
+import { maskStoredText } from "../chats/items.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { InvalidToolArguments, validateArguments } from "./arguments.ts";
 import { CHANNEL_CAPABILITY, CHANNEL_INSTRUCTIONS } from "./events.ts";
@@ -45,6 +46,17 @@ export function rpcFailure(id: RpcId | null, code: number, message: string): Rpc
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
+function maskedArguments(args: Record<string, unknown>, hidden: readonly string[]): Record<string, unknown> {
+  const walk = (value: unknown): unknown => {
+    if (typeof value === "string") return maskStoredText(value, hidden, {});
+    if (Array.isArray(value)) return value.map(walk);
+    if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [maskStoredText(key, hidden, {}), walk(item)]));
+    return value;
+  };
+  const masked = walk(args);
+  return isRecord(masked) ? masked : args;
+}
+
 async function callTool(params: unknown, context: ToolContext): Promise<unknown> {
   if (!isRecord(params) || typeof params.name !== "string") {
     throw new RpcError(RPC_ERRORS.params, "tools/call needs a tool name");
@@ -59,6 +71,10 @@ async function callTool(params: unknown, context: ToolContext): Promise<unknown>
     if (error instanceof InvalidToolArguments) throw new RpcError(RPC_ERRORS.params, error.message);
     throw error;
   }
+  // The one place a session's words enter operad through its tools: every text of the arguments, nested ones too,
+  // loses the secret values of the bot the session works for, before any tool runs. A tool added later is covered.
+  const hidden = context.secretsOfGrant?.(context.grant) ?? [];
+  if (hidden.length > 0) args = maskedArguments(args, hidden);
   try {
     const result = await tool.run(args, context);
     return {

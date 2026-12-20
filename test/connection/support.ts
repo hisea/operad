@@ -13,6 +13,7 @@ import {
   startMcpServer,
   type ChannelNotification,
   type OwnSearch,
+  type SessionGrant,
   type Store,
 } from "../../src/index.ts";
 import { tempRoot, waitUntil } from "../support.ts";
@@ -34,6 +35,9 @@ export interface FixtureOptions {
   readonly prepareFolder?: (folder: string) => void;
   /** The search a bot's session uses, made once the store is open. */
   readonly ownSearch?: (store: Store, root: string) => OwnSearch;
+  /** The secret values of the bot that owns a chat, and of the bot a session works for. */
+  readonly secretsFor?: (chatId: string) => readonly string[];
+  readonly secretsOfGrant?: (grant: SessionGrant) => readonly string[];
 }
 
 export async function fixture(options: FixtureOptions = {}) {
@@ -48,7 +52,11 @@ export async function fixture(options: FixtureOptions = {}) {
   const store = openStore({ path: join(root, "store.sqlite") });
   hookTaskSaves(store);
   const adapter = new FakeAdapter("fake");
-  const chats = openChats({ store, adapters: [adapter] });
+  const chats = openChats({
+    store,
+    adapters: [adapter],
+    ...(options.secretsFor === undefined ? {} : { secretsFor: options.secretsFor }),
+  });
   const alpha = openProjects({
     store,
     projectPath: alphaPath,
@@ -77,6 +85,7 @@ export async function fixture(options: FixtureOptions = {}) {
     tasks: home,
     log: (line) => logged.push(line),
     ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
+    ...(options.secretsOfGrant === undefined ? {} : { secretsOfGrant: options.secretsOfGrant }),
   });
   const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
   return {

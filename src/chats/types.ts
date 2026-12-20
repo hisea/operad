@@ -378,6 +378,12 @@ export interface ChatsOptions {
    * it with none.
    */
   readonly mcpFor?: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
+  /**
+   * The secret values of the bot that owns a chat (its own, or a task of the
+   * bot), read at the moment of asking. Everything of the chat that is stored or
+   * sent is masked with them; nothing depends on the chat having had a session.
+   */
+  readonly secretsFor?: ((chatId: string) => readonly string[]) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */
