@@ -13,6 +13,7 @@ import {
   pathOfFileUrl,
   pictureTypeOfName,
   pictureUrl,
+  readPicture,
   replyRuns,
   sizeText,
   tooLarge,
@@ -121,4 +122,29 @@ test("only the server's line of a single file over 25 MB is the one of a file to
   expect(isFileTooLargeLine("a file may be at most 25 MB")).toBe(true);
   expect(isFileTooLargeLine("a message may carry at most 10 files")).toBe(false);
   expect(isFileTooLargeLine("the files of a message may add up to at most 100 MB")).toBe(false);
+});
+
+test("a message's picture is read as a request is: a body that breaks or is aborted after the answer came, a refused request and a file that is no picture give none, and nothing rejects", async () => {
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  expect(await readPicture(async () => new Response(bytes), "image/png")).toBe(`data:image/png;base64,${base64Of(bytes)}`);
+  const broken = new Response(
+    new ReadableStream({
+      pull: (controller) => {
+        controller.error(new Error("the body broke"));
+      },
+    }),
+  );
+  expect(await readPicture(async () => broken, "image/png")).toBeUndefined();
+  const aborting = new AbortController();
+  const slow = new Response(
+    new ReadableStream({
+      pull: (controller) => {
+        aborting.abort();
+        controller.error(aborting.signal.reason);
+      },
+    }),
+  );
+  expect(await readPicture(async () => slow, "image/png")).toBeUndefined();
+  expect(await readPicture(async () => Promise.reject(new Error("no such file")), "image/png")).toBeUndefined();
+  expect(await readPicture(async () => new Response(bytes), "application/zip")).toBeUndefined();
 });

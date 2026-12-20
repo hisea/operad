@@ -2263,3 +2263,428 @@ test("a picture of a message is read once: the page opened again, or the row dra
   await app.waitFor("id:picture:m2:0");
   expect(named("readMessageFile")).toHaveLength(1);
 });
+
+// --- waiting messages, the menu on the model's name, and "/" in a bot's chat -----------------------------------------
+
+const person = (id: string, text: string, extra: Record<string, unknown> = {}) => message(id, text, { from: "person", ...extra });
+
+/** A bot's chat on a server that tells of waiting messages: two wait. */
+function waitingWorld(extra: Record<string, unknown> = {}): World {
+  return botWorld({ waiting: [person("w1", "Also show the picture at half size on a narrow window."), person("w2", "And keep the alt text.")], ...extra });
+}
+
+const SETTINGS = {
+  model: { value: "anthropic/opus", isDefault: true },
+  effort: { isDefault: true },
+  access: { value: "plan", isDefault: true },
+  options: { models: ["anthropic/opus", "anthropic/sonnet"], efforts: ["low", "high"], access: ["plan", "edits", "full"] },
+};
+
+/** A bot's chat on a server that has the menu. */
+function menuWorld(extra: Record<string, unknown> = {}, settings: Record<string, unknown> = SETTINGS): World {
+  return botWorld({ model: "anthropic/opus", context: { used: 38, window: 100 }, settings, ...extra });
+}
+
+test("the messages that wait show above the field in their order with the line that counts them, and the events follow them", async () => {
+  const w = waitingWorld();
+  const { app, named, push } = await openChat(w);
+  await app.waitFor("id:waiting:w1");
+  expect(named("chatEvents")[0]?.args).toEqual(["chat-task-aaaa", "5", { include: "waiting" }]);
+  expect(app.texts()).toContain("2 queued");
+  expect(app.texts()).toContain("Sent when this reply ends");
+  expect(app.texts()).toContain("Also show the picture at half size on a narrow window.");
+  const first = app.layout("id:waiting:w1");
+  const second = app.layout("id:waiting:w2");
+  const field = app.layout("id:message-field");
+  expect(first !== null && second !== null && field !== null && first.y < second.y && second.y + second.height <= field.y).toBe(true);
+  expect(app.accessibility("id:edit:w2")?.label).toBe("Edit, And keep the alt text.");
+  expect(app.accessibility("id:withdraw:w2")?.label).toBe("Withdraw, And keep the alt text.");
+  expect(app.accessibility("id:send-now:w2")?.label).toBe("Send, And keep the alt text.");
+
+  // Another client adds one, changes one and withdraws one.
+  await push(1, { type: "waiting", message: person("w3", "A third.") }, "6");
+  await app.waitFor("id:waiting:w3");
+  expect(app.texts()).toContain("3 queued");
+  await push(1, { type: "waiting-edit", message: "w3", text: "A third, changed." }, "7");
+  await app.waitFor("text:A third, changed.");
+  await push(1, { type: "waiting-end", message: "w1", reason: "withdrawn" }, "8");
+  await app.waitFor("id:waiting:w1", { state: "gone" });
+  expect(app.texts()).toContain("2 queued");
+  // One that was sent comes as a message too: it leaves the strip and joins the chat.
+  await push(1, { type: "waiting-end", message: "w2", reason: "sent" }, "9");
+  await push(1, { type: "message", message: person("w2", "And keep the alt text.") }, "10");
+  await app.waitFor("id:message:w2");
+  expect(app.shows("id:waiting:w2")).toBe(false);
+  expect(app.count("id:message:w2")).toBe(1);
+  await push(1, { type: "waiting-end", message: "w3", reason: "withdrawn" }, "11");
+  await app.waitFor("id:waiting", { state: "gone" });
+});
+
+test("a message sent while a reply runs waits: the answer's message shows above the field and the field is empty", async () => {
+  const w = botWorld({ waiting: [] });
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: false, waiting: person("w9", "Then do the second part.") } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "Then do the second part.");
+  await app.press("id:send");
+  await app.waitFor("id:waiting:w9");
+  expect(app.texts()).toContain("1 queued");
+  expect(app.value("id:draft")).toBe("");
+  expect(app.shows("id:message:w9")).toBe(false);
+});
+
+test("Withdraw takes a waiting message back; a refusal says why and leaves the line", async () => {
+  const w = waitingWorld();
+  w.answers["withdrawWaiting"] = (args) => (args[1] === "w2" ? { refusal: { status: 409, message: "the message was sent" } } : { value: person("w1", "x") });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:withdraw:w1");
+  await app.press("id:withdraw:w1");
+  await app.waitFor("id:waiting:w1", { state: "gone" });
+  expect(named("withdrawWaiting").map((call) => call.args)).toEqual([["chat-task-aaaa", "w1"]]);
+  await app.press("id:withdraw:w2");
+  await app.waitFor("text:the message was sent");
+  expect(app.shows("id:waiting:w2")).toBe(true);
+});
+
+test("Send sends a waiting message now: it joins the chat; where the agent cannot take it, it stays", async () => {
+  const w = waitingWorld();
+  w.answers["sendWaiting"] = (args) =>
+    args[1] === "w1"
+      ? { value: { chat: "chat-task-aaaa", sent: true, message: person("w1", "Also show the picture at half size on a narrow window.") } }
+      : { value: { chat: "chat-task-aaaa", sent: false, message: person("w2", "And keep the alt text.") } };
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:send-now:w1");
+  await app.press("id:send-now:w1");
+  await app.waitFor("id:message:w1");
+  expect(app.shows("id:waiting:w1")).toBe(false);
+  await app.press("id:send-now:w2");
+  await app.waitUntil(() => named("sendWaiting").length === 2);
+  expect(app.shows("id:waiting:w2")).toBe(true);
+  expect(app.shows("id:message:w2")).toBe(false);
+  expect(named("sendWaiting").map((call) => call.args)).toEqual([
+    ["chat-task-aaaa", "w1"],
+    ["chat-task-aaaa", "w2"],
+  ]);
+});
+
+test("Edit turns the line into a field: Return saves the new text, Esc leaves it as it was, a refusal keeps the field, nothing empty is saved", async () => {
+  const w = waitingWorld();
+  w.answers["changeWaiting"] = (args) => {
+    const text = (args[2] as { text: string }).text;
+    return text === "refused" ? { refusal: { status: 409, message: "the message was sent" } } : { value: person("w2", text) };
+  };
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:edit:w2");
+  await app.press("id:edit:w2");
+  await app.waitFor("id:waiting-edit:w2");
+  expect(app.value("id:waiting-edit:w2")).toBe("And keep the alt text.");
+  // Esc: no request, the line as it was.
+  await app.keyboard.press("escape");
+  await app.waitFor("id:waiting-edit:w2", { state: "gone" });
+  expect(named("changeWaiting")).toHaveLength(0);
+  expect(app.texts()).toContain("And keep the alt text.");
+  // Nothing empty is saved.
+  await app.press("id:edit:w2");
+  await app.waitFor("id:waiting-edit:w2");
+  const kept = app.value("id:waiting-edit:w2") ?? "";
+  for (let at = 0; at < kept.length; at += 1) await app.keyboard.press("backspace");
+  await app.waitUntil(() => app.accessibility("id:save:w2")?.disabled === true);
+  await app.submit("id:waiting-edit:w2");
+  expect(named("changeWaiting")).toHaveLength(0);
+  // A refusal keeps the field and its text.
+  await app.type("id:waiting-edit:w2", "refused");
+  await app.press("id:save:w2");
+  await app.waitFor("text:the message was sent");
+  expect(app.shows("id:waiting-edit:w2")).toBe(true);
+  // Return saves.
+  await app.press("id:cancel:w2");
+  await app.press("id:edit:w2");
+  await app.waitFor("id:waiting-edit:w2");
+  await app.type("id:waiting-edit:w2", " And the caption.");
+  await app.submit("id:waiting-edit:w2");
+  await app.waitFor("text:And keep the alt text. And the caption.");
+  expect(app.shows("id:waiting-edit:w2")).toBe(false);
+  expect(named("changeWaiting").map((call) => call.args).at(-1)).toEqual(["chat-task-aaaa", "w2", { text: "And keep the alt text. And the caption." }]);
+});
+
+test("the line being edited goes when another client withdraws that message", async () => {
+  const w = waitingWorld();
+  const { app, push } = await openChat(w);
+  await app.waitFor("id:edit:w1");
+  await app.press("id:edit:w1");
+  await app.waitFor("id:waiting-edit:w1");
+  await push(1, { type: "waiting-end", message: "w1", reason: "withdrawn" }, "6");
+  await app.waitFor("id:waiting-edit:w1", { state: "gone" });
+  expect(app.shows("id:waiting:w2")).toBe(true);
+});
+
+test("an older server that tells nothing of waiting messages: no strip, no menu, and the stream is asked for nothing more", async () => {
+  const w = botWorld();
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  expect(named("chatEvents")[0]?.args).toEqual(["chat-task-aaaa", "5", null]);
+  expect(app.shows("id:waiting")).toBe(false);
+  expect(app.shows("id:model-menu")).toBe(false);
+});
+
+test("the model's name opens a menu with the model, effort and access in force and the context used", async () => {
+  const w = menuWorld();
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  expect(app.texts()).toContain("opus");
+  expect(app.accessibility("id:model-menu")?.label).toBe("Model, opus");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:model");
+  expect(app.texts()).toContain("Context used: 38%");
+  expect(app.shows("id:menu:effort")).toBe(true);
+  expect(app.shows("id:menu:access")).toBe(true);
+  expect(app.texts()).toContain("Default");
+  expect(app.texts()).toContain("Ask first");
+});
+
+test("a choice of the menu is sent for this chat and shows as the server says it runs; Default puts the bot's own back", async () => {
+  const w = menuWorld();
+  let made: Record<string, unknown> = SETTINGS;
+  w.answers["changeChatSettings"] = (args) => {
+    const body = args[1] as Record<string, string | null>;
+    if (body["effort"] === "high") made = { ...SETTINGS, effort: { value: "high", isDefault: false } };
+    else if (body["effort"] === null) made = SETTINGS;
+    return { value: made };
+  };
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:effort");
+  await app.press("id:menu:effort");
+  await app.waitFor("id:choice:effort:high");
+  await app.press("id:choice:effort:high");
+  await app.waitUntil(() => named("changeChatSettings").length === 1);
+  expect(named("changeChatSettings").map((call) => call.args)).toEqual([["chat-task-aaaa", { effort: "high" }]]);
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu-value:effort");
+  expect(app.texts()).toContain("high");
+  await app.press("id:menu:effort");
+  await app.waitFor("id:choice:effort:default");
+  expect(app.accessibility("id:choice:effort:high")?.checked).toBe("true");
+  await app.press("id:choice:effort:default");
+  await app.waitUntil(() => named("changeChatSettings").length === 2);
+  expect(named("changeChatSettings")[1]?.args).toEqual(["chat-task-aaaa", { effort: null }]);
+});
+
+test("access has the three levels in the words of the bot's settings; what the agent cannot carry is dimmed and not chosen", async () => {
+  const w = menuWorld({}, { ...SETTINGS, options: { ...SETTINGS.options, access: ["plan", "edits"] } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:access");
+  await app.press("id:menu:access");
+  await app.waitFor("id:choice:access:full");
+  expect(app.texts()).toContain("Edit its folder");
+  expect(app.texts()).toContain("Full access");
+  expect(app.accessibility("id:choice:access:full")?.disabled).toBe(true);
+  expect(app.accessibility("id:choice:access:edits")?.disabled).toBe(false);
+  // The bot's own is in force: Default is the one marked, and the row above says which level it is.
+  expect(app.accessibility("id:choice:access:default")?.checked).toBe("true");
+  expect(app.accessibility("id:choice:access:plan")?.checked).toBe("false");
+  expect(app.texts()).toContain("Ask first");
+  await app.press("id:choice:access:full").catch(() => undefined);
+  expect(named("changeChatSettings")).toHaveLength(0);
+});
+
+test("a choice the server refuses says why and the menu still shows what runs", async () => {
+  const w = menuWorld();
+  w.answers["changeChatSettings"] = () => ({ refusal: { status: 409, message: "claude cannot carry full access here" } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:access");
+  await app.press("id:menu:access");
+  await app.waitFor("id:choice:access:full");
+  await app.press("id:choice:access:full");
+  await app.waitFor("text:claude cannot carry full access here");
+  expect(app.accessibility("id:model-menu")?.label).toBe("Model, opus");
+});
+
+test("an agent that lists no models and takes no efforts has only access in the menu", async () => {
+  const w = menuWorld({}, { ...SETTINGS, options: { models: [], efforts: [], access: ["full"] } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:access");
+  expect(app.shows("id:menu:model")).toBe(false);
+  expect(app.shows("id:menu:effort")).toBe(false);
+});
+
+test("the slash at the start of the line lists /model, /effort and /new only, with the keys; text that follows narrows the list", async () => {
+  const w = menuWorld();
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  expect(app.shows("id:command:/model")).toBe(true);
+  expect(app.shows("id:command:/effort")).toBe(true);
+  expect(app.shows("id:command:/new")).toBe(true);
+  expect(app.shows("text:/retry")).toBe(false);
+  expect(app.shows("text:/status")).toBe(false);
+  expect(app.accessibility("id:commands")?.label).toBe("Commands");
+  expect(app.texts()).toContain("Choose the model");
+  expect(app.texts()).toContain("Choose the effort");
+  expect(app.texts()).toContain("Start a new chat");
+  expect(app.texts()).toContain("↑↓ Select");
+  expect(app.texts()).toContain("↵ Confirm");
+  expect(app.texts()).toContain("Esc Close");
+  expect(app.accessibility("id:command:/model")?.selected).toBe(true);
+  await app.type("id:draft", "ne");
+  await app.waitFor("id:command:/model", { state: "gone" });
+  expect(app.shows("id:command:/new")).toBe(true);
+  // Not at the start of the line: no list.
+  await app.type("id:draft", "w now");
+  await app.waitFor("id:commands", { state: "gone" });
+});
+
+test("the arrows move the mark and Return confirms it: /effort opens the menu at the efforts; Esc puts the list away and keeps the text", async () => {
+  const w = menuWorld();
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  await app.keyboard.press("down");
+  await app.waitUntil(() => app.accessibility("id:command:/effort")?.selected === true);
+  await app.keyboard.press("up");
+  await app.waitUntil(() => app.accessibility("id:command:/model")?.selected === true);
+  await app.keyboard.press("up");
+  await app.waitUntil(() => app.accessibility("id:command:/new")?.selected === true);
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.waitUntil(() => app.accessibility("id:command:/effort")?.selected === true);
+  await app.keyboard.press("escape");
+  await app.waitFor("id:commands", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/");
+  await app.type("id:draft", "e");
+  await app.waitFor("id:commands");
+  await app.submit("id:draft");
+  await app.waitFor("id:choice:effort:high");
+  expect(app.value("id:draft")).toBe("");
+});
+
+test("/model opens the menu at the models", async () => {
+  const w = menuWorld();
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/mod");
+  await app.waitFor("id:command:/model");
+  await app.submit("id:draft");
+  await app.waitFor("id:choice:model:anthropic/sonnet");
+  expect(app.shows("id:choice:effort:high")).toBe(false);
+});
+
+test("/new starts a new session: the chat shows where it begins, and the line stays between the old messages and the new", async () => {
+  const w = menuWorld();
+  w.answers["startNewSession"] = () => ({ value: { chat: "chat-task-aaaa", newSession: true } });
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: person("m-new", "Fresh start.") } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  expect(app.shows("id:session-begins")).toBe(false);
+  await app.type("id:draft", "/new");
+  await app.waitFor("id:command:/new");
+  await app.submit("id:draft");
+  await app.waitFor("id:session-begins");
+  expect(named("startNewSession").map((call) => call.args)).toEqual([["chat-task-aaaa"]]);
+  expect(app.value("id:draft")).toBe("");
+  expect(app.texts()).toContain("New chat");
+  const line = app.layout("id:session-begins");
+  const last = app.layout("id:message:m0");
+  expect(line !== null && last !== null && line.y > last.y).toBe(true);
+  await app.type("id:draft", "Fresh start.");
+  await app.press("id:send");
+  await app.waitFor("id:message:m-new");
+  expect(app.count("id:session-begins")).toBe(1);
+  const after = app.layout("id:session-begins");
+  const first = app.layout("id:message:m-new");
+  const before = app.layout("id:message:m0");
+  expect(after !== null && first !== null && before !== null && before.y < after.y && after.y < first.y).toBe(true);
+});
+
+test("a chat that is told a new session begins on the next message shows the line when it is opened", async () => {
+  const w = menuWorld({ newSession: true });
+  const { app } = await openChat(w);
+  await app.waitFor("id:session-begins");
+});
+
+test("/new that is refused says why and shows no line", async () => {
+  const w = menuWorld();
+  w.answers["startNewSession"] = () => ({ refusal: { status: 409, message: "a project's chat has no new session" } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/new");
+  await app.waitFor("id:command:/new");
+  await app.submit("id:draft");
+  await app.waitFor("text:a project's chat has no new session");
+  expect(app.shows("id:session-begins")).toBe(false);
+});
+
+test("text that starts with a slash and is no command is sent as text", async () => {
+  const w = menuWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: person("m-slash", "/usr/bin is where it lives") } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/usr/bin is where it lives");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-slash");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "/usr/bin is where it lives" }]]);
+  expect(named("startNewSession")).toHaveLength(0);
+  // A name that no command starts is text too.
+  await app.type("id:draft", "/zzz");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitUntil(() => named("sendMessage").length === 2);
+  expect(named("sendMessage")[1]?.args).toEqual(["chat-task-aaaa", { text: "/zzz" }]);
+});
+
+test("on an older server the slash lists nothing and Return sends the text", async () => {
+  const w = botWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: person("m-old", "/new") } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/new");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-old");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "/new" }]]);
+  expect(named("startNewSession")).toHaveLength(0);
+});
+
+test("the body of a picture that breaks after the answer came leaves a file with its name, like a refused request", async () => {
+  const attachments = [{ name: "broken.png", type: "image/png", size: 2048, picture: true }];
+  const w = botWorld({ messages: [message("m2", "Look.", { from: "person", attachments }), message("m3", "Thanks.")] });
+  w.answers["readMessageFile"] = () => ({ value: { breaks: true } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:file:m2:0");
+  await app.waitUntil(() => named("readMessageFile").length === 1);
+  expect(app.shows("id:picture:m2:0")).toBe(false);
+  expect(app.texts()).toContain("broken.png");
+  expect(app.texts()).toContain("2 KB");
+});
+
+test("the strip, the model's name and the list of commands are the board's sizes", async () => {
+  const w = waitingWorld({ model: "anthropic/opus", settings: SETTINGS });
+  const { app } = await openChat(w);
+  await app.waitFor("id:waiting:w1");
+  expect(app.layout("id:waiting:w1")?.height).toBe(36);
+  expect(app.layout("id:edit:w1")?.height).toBe(26);
+  expect(app.layout("id:withdraw:w1")?.height).toBe(26);
+  const strip = app.layout("id:waiting");
+  const field = app.layout("id:message-field");
+  expect(strip !== null && field !== null && strip.x - field.x).toBe(12);
+  expect(strip !== null && field !== null && field.width - strip.width).toBe(24);
+  expect(app.layout("id:model-menu")?.height).toBe(28);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  expect(app.layout("id:commands")?.width).toBe(360);
+  expect(app.layout("id:command:/model")?.height).toBe(34);
+  const list = app.layout("id:commands");
+  expect(list !== null && field !== null && list.y + list.height <= field.y).toBe(true);
+});
