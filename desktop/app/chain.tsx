@@ -3,12 +3,11 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, effect, Image, type JSX, signal, Text, token, View } from "nsh";
+import { cleanup, effect, Image, type JSX, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill } from "../src/logic/chain";
 import { messageOf } from "../src/logic/host";
-import { WORDS } from "../src/logic/words";
 import { Markdown } from "./chat";
 import { LogTail } from "./pages";
 import { shadow } from "./raised";
@@ -21,8 +20,9 @@ import { Icon, LoadFailed, StateMark } from "./ui";
 const OUTPUT_READ_MS = 1_000;
 
 /** The links under an opened row: each 30px, its icon on one line with the others', its kind, and what happened to it. */
-export function ChainRowLinks(props: { readonly task: TaskSummary }) {
-  const links = chainRowLinks(props.task, Date.now());
+export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?: () => number }) {
+  const readNow = props.now ?? (() => Date.now());
+  const links = chainRowLinks(props.task, untracked(() => readNow()));
   // The icons stand under the row's title: past the row's own icon (16px) and the gap after it, which the scale grows.
   return (
     <View testID={`links:${props.task.id}`} class="pb-[calc(var(--u)*6)] pl-4">
@@ -44,7 +44,7 @@ export function ChainRowLinks(props: { readonly task: TaskSummary }) {
               testID={`link-text:${props.task.id}:${index + 1}`}
               class={`min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] tabular-nums line-clamp-1 ${link.failed ? "text-err" : "text-weak"}`}
             >
-              {link.text}
+              {props.task.progress?.[index]?.state === "running" ? () => chainRowLinks(props.task, readNow())[index]?.text ?? "" : link.text}
             </Text>
           </View>
         ))}
@@ -96,7 +96,7 @@ export function LinkPills(props: {
 }
 
 /** The line of the shown link: its id to copy, its commands, and its time or what it waits for. */
-export function LinkLine(props: { readonly id: string; readonly command?: string | undefined; readonly note?: string | undefined }) {
+export function LinkLine(props: { readonly id: string; readonly command?: string | undefined; readonly note?: string | (() => string | undefined) | undefined }) {
   return (
     <View testID="link-line" class="min-h-(--size-control-sm) flex-row items-center gap-[calc(var(--u)*8)]">
       <TaskId id={props.id} testID="link-id" slot={`link:${props.id}`} />
@@ -105,7 +105,10 @@ export function LinkLine(props: { readonly id: string; readonly command?: string
       </Text>
       {props.note === undefined ? null : (
         <Text testID="link-note" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">
-          {props.note}
+          {() => {
+            const note = typeof props.note === "function" ? props.note() : props.note;
+            return note ?? "";
+          }}
         </Text>
       )}
     </View>
@@ -113,14 +116,17 @@ export function LinkLine(props: { readonly id: string; readonly command?: string
 }
 
 /** A link that has nothing else to show: its state, its commit and when that was. */
-export function LinkRecordRow(props: { readonly detail: Pick<TaskDetail, "chain" | "links">; readonly link: TaskLink }) {
-  const record = linkRecord(props.detail, props.link, Date.now());
+export function LinkRecordRow(props: { readonly detail: Pick<TaskDetail, "chain" | "links">; readonly link: TaskLink; readonly now?: () => number }) {
+  const readNow = props.now ?? (() => Date.now());
+  const record = linkRecord(props.detail, props.link, untracked(() => readNow()));
   return (
     <View testID="link-record" class="min-h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*12)]">
       <StateMark icon={record.icon} />
       <Text testID="record-state" class="text-(length:--fs-ui-13) leading-[18px] font-medium text-ink">{record.state}</Text>
       <Text style={codeStyle()} testID="record-commit" class="min-w-0 flex-1 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">{record.commit ?? ""}</Text>
-      <Text testID="record-when" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{record.when}</Text>
+      <Text testID="record-when" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">
+        {() => linkRecord(props.detail, props.link, readNow()).when}
+      </Text>
     </View>
   );
 }

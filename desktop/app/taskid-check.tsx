@@ -19,13 +19,13 @@ function App() {
       </View>
       <View testID="cell-row" class="h-8 flex-row items-center gap-4">
         <View testID="cell" class="w-[108px] shrink-0 flex-row">
-          <TaskId id="261218-fsd1" testID="cell-id" room inRow />
+          <TaskId id="261218-fsd1" testID="cell-id" inRow />
         </View>
         <Text testID="cell-after">model</Text>
       </View>
-      <View testID="room-row" class="h-8 flex-row items-center">
-        <TaskId id="261218-aaaa" testID="room-id" room inRow />
-        <Text testID="room-after">next to it</Text>
+      <View testID="short-row" class="h-8 flex-row items-center gap-4">
+        <TaskId id="t1-2" testID="short-id" inRow />
+        <Text testID="short-after">next to it</Text>
       </View>
       <BaseButton testID="row" onPress={() => open("row")} class="h-[88px] w-[316px] rounded-(--radius-12) px-3">
         <Text class="text-sm">A row</Text>
@@ -46,7 +46,7 @@ function App() {
           <IdLine line="waiting for tasks: 261217-xpwm, 261217-r7hb" class="text-[13px] text-mid" inRow />
         </View>
       </BaseButton>
-      <BaseButton testID="fit-row" onPress={() => open("fit")} class="h-[30px] w-[91px]">
+      <BaseButton testID="fit-row" onPress={() => open("fit")} class="h-[30px] w-[84px]">
         <View testID="fit-line" class="h-[18px] w-full">
           <IdLine line="261217-xpwm" class="text-[13px] text-mid" inRow />
         </View>

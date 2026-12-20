@@ -33,9 +33,16 @@ describe("which ids stand alone", () => {
     expect(isTaskId("261219-53zg-M24")).toBe(false);
   });
 
-  test("what could be an id, each once", () => {
-    expect(candidateIds("261219-53zg and work/261219-53zg and 261219-abcd-M1")).toEqual(["261219-53zg", "261219-abcd"]);
-    expect(candidateIds("nothing here")).toEqual([]);
+  test("what could be a chip in a read document, each once, and nothing that could not", () => {
+    const document = {
+      blocks: [
+        { type: "paragraph", content: [{ type: "text", text: "261219-53zg and work/261219-53zg and 261219-abcd-M1 and 261219-cdef.ts" }, { type: "code", code: "261219-abcd" }, { type: "link", url: "https://example.com", content: [{ type: "text", text: "261219-bbbb" }] }] },
+        { type: "codeBlock", language: "text", code: "261219-cccc" },
+        { type: "paragraph", content: [{ type: "text", text: "261219-53zg again" }] },
+      ],
+    };
+    expect(candidateIds(document)).toEqual(["261219-53zg", "261219-abcd"]);
+    expect(candidateIds({ blocks: [{ type: "paragraph", content: [{ type: "text", text: "nothing here" }] }] })).toEqual([]);
   });
 });
 

@@ -83,7 +83,7 @@ describe("the drawings", () => {
       expect(STATE_ICONS[name]).toContain("var(--mark,currentColor)");
     }
     expect(STATE_ICONS["state-working"]).toContain('<path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/>');
-    expect(STATE_ICONS["state-merging"]).toContain('<path d="M6 3.5v13M6 7c0 3.4 2.4 5.5 5.5 5.5H15M12.7 9.8l2.5 2.7-2.5 2.7"/>');
+    expect(STATE_ICONS["state-merging"]).toContain('<path d="M5.5 17c0-4.2 4.5-5 4.5-9M14.5 17c0-4.2-4.5-5-4.5-9M10 8V3.4M7.3 6L10 3.3 12.7 6"/>');
     expect(STATE_ICONS["state-checking"]).toContain('<path d="M10 3a7 7 0 1 0 7 7h-7z" fill="currentColor"/>');
     expect(STATE_ICONS["state-reviewing"]).toContain('<circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2L17 17"/>');
     expect(STATE_ICONS["state-waiting"]).toContain('stroke-dasharray="2.6 3.2"');

@@ -150,6 +150,17 @@ test("with nothing waiting the Inbox says so and lists the working tasks", async
   expect(app.texts()).toContain("Phone: pair again after a token is revoked");
 });
 
+test("a running link's time in the Inbox follows the manual clock", async () => {
+  const w = makeStandIn();
+  const started = NOW - 30_000;
+  w.working = [task("w1", { title: "Running chain", state: "working", step: "work", progress: [{ kind: "Code", doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: started }] })];
+  const app = await openApp(w, paired());
+  await app.waitFor("text:Code · 30s");
+  if (app.clock === null) throw new Error("the test needs a clock");
+  await app.clock.runFor(500);
+  await app.waitFor("text:Code · 31s");
+});
+
 test("the change stream ending shows Reconnecting… with the hollow dot, the rows stay, and the line goes when the stream is live again", async () => {
   const w = withWaiting();
   w.streams.push({ body: "", end: true });

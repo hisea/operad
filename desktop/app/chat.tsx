@@ -16,7 +16,7 @@ import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base"
 import type { InputRef, JSX, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { asksSomething, currentLink, linkCommand, linkPills, linkRunTime, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
+import { asksSomething, currentLink, linkCommand, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   agentMark,
   chatFootKind,
@@ -45,7 +45,7 @@ import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { barPulses, checkDuration, shortModel, visibleCheck } from "../src/logic/steps";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
-import { workingLine } from "../src/logic/working";
+import { workingLine, stepElapsedChangeIn } from "../src/logic/working";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
@@ -69,8 +69,9 @@ import {
 import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
+import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
-import { isHeld, noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
+import { endedAgainOf, isHeld, noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
@@ -173,12 +174,15 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
   const chipped = computed((): TextViewDocument | undefined => {
     if (props.env === undefined) return undefined;
     const text = props.text;
-    const ids = candidateIds(text);
+    // A reconnection makes every open text ask once more for the ids it still does not know.
+    endedAgainOf();
+    const document = TextView.parse(text, { streaming: props.streaming === true }, []);
+    const ids = candidateIds(document);
     const held = new Set(ids.filter((id) => isHeld(id)));
     if (held.size < ids.length) untracked(() => props.env?.unknown?.());
     if (held.size === 0) return undefined;
     chipBuilds.read += 1;
-    return withChips(TextView.parse(text, { streaming: props.streaming === true }, []), (id) => held.has(id));
+    return withChips(document, (id) => held.has(id));
   });
   return (
     <TextView
@@ -705,10 +709,7 @@ type WorkingSource = {
  * arrive (the caret stands for it) and when the task is not working. Its own
  * clock state keeps its changes from redrawing the list or the rows.
  */
-function WorkingLineView(props: { readonly source: () => WorkingSource | undefined }) {
-  const tick = signal(Date.now());
-  const timer = setInterval(() => tick.set(Date.now()), 1000);
-  cleanup(() => clearInterval(timer));
+function WorkingLineView(props: { readonly source: () => WorkingSource | undefined; readonly now: () => number }) {
   const pulse = pulseOpacity(() => {
     const now = props.source();
     return now !== undefined && now.task.state === "working" && now.output === "" && barPulses(now.task, { asking: now.asking });
@@ -722,7 +723,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
       output: now.output,
       ...(now.detail === undefined ? {} : { detail: now.detail }),
       ...(now.command === undefined ? {} : { command: now.command }),
-      now: tick(),
+      now: props.now(),
     });
   };
   return (
@@ -1186,6 +1187,24 @@ export function ChatPage(props: ChatPageProps) {
       asking: askingNow(),
     };
   };
+  const chatTimeChangeIn = (at: number): number | undefined => {
+    let best: number | undefined;
+    const take = (delay: number | undefined): void => {
+      if (delay !== undefined && (best === undefined || delay < best)) best = delay;
+    };
+    const detailNow = chain();
+    const link = linkNow();
+    if (detailNow !== undefined && link !== undefined) take(linkRunTimeChangeIn(detailNow, link, at));
+    const source = workingSource();
+    if (source !== undefined && source.task.state === "working" && source.output === "" && source.detail !== undefined) {
+      take(stepElapsedChangeIn(source.detail, at));
+    }
+    return best;
+  };
+  const runningNow = liveClock(
+    () => chatTimeChangeIn(Date.now()) !== undefined,
+    chatTimeChangeIn,
+  );
   // A question that was open and is not now was answered here or ended: say so once for each.
   let openQuestions: readonly string[] = [];
   effect(() => {
@@ -1218,7 +1237,7 @@ export function ChatPage(props: ChatPageProps) {
         if (current.kind === "working") {
           return (
             <View class={`w-full self-center ${columnClass}`}>
-              <WorkingLineView source={workingSource} />
+              <WorkingLineView source={workingSource} now={runningNow} />
             </View>
           );
         }
@@ -1274,9 +1293,6 @@ export function ChatPage(props: ChatPageProps) {
 
   /** The links of an opened chain and the line of the shown one, with the images it made. */
   const chainHead = (): JSX.Element => {
-    const tick = signal(Date.now());
-    const timer = setInterval(() => tick.set(Date.now()), 1000);
-    cleanup(() => clearInterval(timer));
     const made = computed((): number | undefined => {
       const link = linkNow();
       const now = chain();
@@ -1311,7 +1327,7 @@ export function ChatPage(props: ChatPageProps) {
             <LinkLine
               id={`${task.id}-${link.number}`}
               command={linkCommand(now, link)}
-              note={waits ?? linkRunTime(now, link, link.state === "open" ? tick() : 0)}
+              note={waits ?? (() => linkRunTime(now, link, link.state === "open" ? runningNow() : 0))}
             />
           );
         }}
@@ -1399,16 +1415,16 @@ export function ChatPage(props: ChatPageProps) {
       <Scroll testID="link-scroll" class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
-          {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} />} /> : null}
+          {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
           {() => {
             const link = linkNow();
             if (link === undefined || shows === "exec") return null;
             const { asks } = link;
             if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} env={chipEnv} />;
             const review = shows === "review" ? reviewOfLink(link) : undefined;
-            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} env={chipEnv} />;
+            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} now={runningNow} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} env={chipEnv} />;
           }}
-          <WorkingLineView source={workingSource} />
+          <WorkingLineView source={workingSource} now={runningNow} />
         </View>
       </Scroll>
     );
@@ -1437,7 +1453,7 @@ export function ChatPage(props: ChatPageProps) {
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
-              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] overflow-hidden">
+              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
                 <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>

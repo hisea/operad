@@ -95,7 +95,7 @@ export function fileRows(
     const id = file.slice(0, -THEME_FILE_SUFFIX.length);
     const line = set.refused.find((one) => one.startsWith(`${file}: `));
     const base = { file, shown: cleanName(file), vsCode: read.fromVsCode.has(file) };
-    if (line !== undefined) return { ...base, name: cleanName(id) || base.shown, problem: cleanLine(line.slice(file.length + 2)) };
-    return { ...base, name: set.themes.get(id)?.name ?? (cleanName(id) || base.shown) };
+    if (line !== undefined) return { ...base, name: cleanName(id), problem: cleanLine(line.slice(file.length + 2)) };
+    return { ...base, name: set.themes.get(id)?.name ?? cleanName(id) };
   });
 }

@@ -2,7 +2,7 @@
 // only the theme's tokens (../src/logic/theme.ts), never a color of its own.
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
-import { Image, Text, token, View } from "nsh";
+import { Image, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
@@ -169,7 +169,7 @@ export function Icon(props: { readonly name: IconName; readonly color: string; r
 export function Row(props: {
   readonly title: string;
   readonly time?: string;
-  readonly line?: string;
+  readonly line?: string | (() => string | undefined);
   readonly foot?: JSX.Element;
   readonly on: boolean;
   readonly onPress: () => void;
@@ -190,7 +190,12 @@ export function Row(props: {
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
       <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[calc(var(--u)*18)] w-full">
-        {props.line === undefined ? null : <IdLine line={props.line} class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1" inRow slot={`row:${props.testID ?? props.title}`} />}
+        {() => {
+          const line = props.line;
+          const read = typeof line === "function" ? line : () => line;
+          if (untracked(read) === undefined) return null;
+          return <IdLine line={read} class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1" inRow slot={`row:${props.testID ?? props.title}`} />;
+        }}
       </View>
       <View testID="row-foot" class="mt-[calc(var(--u)*9)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>

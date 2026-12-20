@@ -13,6 +13,7 @@ import { shownLanguage } from "./language";
 import {
   EMPTY_PANEL,
   MenuBar,
+  dropFailure,
   nativeMenu,
   systemMenuClock,
   trayIconSource,
@@ -38,14 +39,17 @@ export function startMenuBar(options: {
   let title = "";
   let menu: NativeMenuItem[] = [];
   const panel = signal<PanelModel>(EMPTY_PANEL);
-  const set = (): void =>
-    Tray.set({
-      icon: trayIconSource(colorScheme()),
-      title: [{ text: title }],
-      tooltip: "operad",
-      menu,
-      onClick: (event) => clicked(event.bounds),
-    });
+  const set = (): void => {
+    dropFailure(() =>
+      Tray.set({
+        icon: trayIconSource(colorScheme()),
+        title: [{ text: title }],
+        tooltip: "operad",
+        menu,
+        onClick: (event) => clicked(event.bounds),
+      }),
+    );
+  };
   const clicked = (bounds: Bounds | null): void => {
     if (bounds === null) void Menu.popup(menu);
     else panels.click(bounds);

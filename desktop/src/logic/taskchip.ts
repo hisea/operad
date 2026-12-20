@@ -26,9 +26,30 @@ export function idsIn(text: string): readonly string[] {
   return [...text.matchAll(STANDING)].map((found) => found[0]);
 }
 
-/** Everything in a source that could be an id (one in a word, a path or a code span too), each once: what the page asks whether it knows. */
-export function candidateIds(source: string): readonly string[] {
-  return [...new Set([...source.matchAll(/\d{6}-[A-Za-z0-9]{4}/g)].map((found) => found[0]))];
+/** Everything in a read document that could become an id chip: an id standing alone in its text or the whole of an inline code span, never one in a path, a longer id, a file name, a code block or a link. */
+export function candidateIds(document: unknown): readonly string[] {
+  const found = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    const node = value as Record<string, unknown>;
+    const type = node["type"];
+    if (type === "code" && typeof node["code"] === "string") {
+      if (isTaskId(node["code"])) found.add(node["code"]);
+      return;
+    }
+    if (type === "text" && typeof node["text"] === "string") {
+      for (const id of idsIn(node["text"])) found.add(id);
+      return;
+    }
+    if (typeof type === "string" && LEAVE.has(type)) return;
+    for (const inner of Object.values(node)) visit(inner);
+  };
+  visit(document);
+  return [...found];
 }
 
 type Cut = string | { readonly id: string };

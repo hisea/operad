@@ -12,6 +12,7 @@ import {
   TRAY_ITEMS,
   USAGE_READ_MS,
   barTitle,
+  dropFailure,
   isLow,
   itemEntry,
   nativeMenu,
@@ -696,4 +697,31 @@ describe("the icon", () => {
 test("the scrolling part of the card is what the cap leaves above the card's padding and the foot rows", () => {
   expect(scrollMax(400)).toBe(400 - 12 - 97);
   expect(scrollMax(100)).toBe(0);
+});
+
+test("a call that throws or rejects is caught and dropped, and the next call runs", async () => {
+  let rejectCall: (reason: unknown) => void = () => undefined;
+  const pending = new Promise<never>((_resolve, reject) => {
+    rejectCall = reject;
+  });
+  let caught = 0;
+  const watched = Object.assign(pending, {
+    catch(onrejected?: ((reason: unknown) => unknown) | null): Promise<unknown> {
+      caught += 1;
+      return Promise.prototype.catch.call(pending, onrejected);
+    },
+  });
+  expect(() => dropFailure(() => watched)).not.toThrow();
+  expect(caught).toBe(1);
+  rejectCall(new Error("no answer"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(() => dropFailure(() => {
+    throw new Error("no answer");
+  })).not.toThrow();
+  let calls = 0;
+  dropFailure(() => {
+    calls += 1;
+  });
+  expect(calls).toBe(1);
 });
