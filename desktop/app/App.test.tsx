@@ -1088,12 +1088,12 @@ test("project and bot pages list their tasks and offer their actions", async () 
 for (const theme of [FOUR[1], FOUR[2]] as const) {
   test(`${theme.id}: way back from a task (chevron, Escape, cmd-[, sidebar) keeps filter and scroll position`, async () => {
     const w = themed(theme.choice);
-    w.tasks = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `pending item ${index + 1}` }));
+    w.tasks = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "done", { title: `done item ${index + 1}` }));
     const app = await openApp(w, { colorScheme: theme.scheme });
     await app.waitFor("id:nav:tasks");
     await app.press("id:nav:tasks");
-    await app.waitFor("id:filter:pending");
-    await app.press("id:filter:pending");
+    await app.waitFor("id:filter:done");
+    await app.press("id:filter:done");
     await app.waitFor("id:task:t30");
     await app.scroll("id:tasks-scroll", 10_000);
     await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
@@ -1105,7 +1105,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     expect(app.shows("id:id:t30")).toBe(true);
     await app.press("id:back");
     await app.waitFor("id:task:t30");
-    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+    expect(app.accessibility("id:filter:done")?.selected).toBe(true);
     await app.waitUntil(() => app.layout("id:task:t30")?.clipped === false);
 
     // 2. Open task and return with Escape.
@@ -1113,14 +1113,14 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     await app.waitFor("id:back");
     await app.keyboard.press("escape");
     await app.waitFor("id:task:t30");
-    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+    expect(app.accessibility("id:filter:done")?.selected).toBe(true);
 
     // 3. Open task and return with cmd-[.
     await app.press("id:open:t30");
     await app.waitFor("id:back");
     await app.keyboard.press("mod+[");
     await app.waitFor("id:task:t30");
-    expect(app.accessibility("id:filter:pending")?.selected).toBe(true);
+    expect(app.accessibility("id:filter:done")?.selected).toBe(true);
 
     // 4. Open task and return by clicking the active Tasks sidebar item.
     await app.press("id:open:t30");
@@ -1543,12 +1543,9 @@ test("task view and Inbox show Checks, After it and '1 task waits for this' meta
   expect(app.shows("id:meta-after >> text:Desktop shell")).toBe(true);
   expect(app.shows("id:row:task:t1 >> text:1 task waits for this")).toBe(true);
 
-  // Tasks table also includes "1 task waits for this" in the pending subline, even under the Pending filter where queued tasks are filtered out.
+  // Tasks table also includes "1 task waits for this" in the pending subline.
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:t1");
-  expect(app.shows("id:task:t1 >> text:Waiting for acceptance, 1 task waits for this")).toBe(true);
-  await app.press("id:filter:pending");
-  await app.waitFor("id:task:t2", { state: "gone" });
   expect(app.shows("id:task:t1 >> text:Waiting for acceptance, 1 task waits for this")).toBe(true);
   await app.press("id:open:t1");
   await app.waitFor("id:meta-checks");
@@ -1881,7 +1878,7 @@ test("a reply that opens a new task keeps the origin's marked sidebar item and B
 
 test("clicking the current page's sidebar item returns Inbox, Project and Tasks to their start", async () => {
   const w = running();
-  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, index < 25 ? "pending" : "working", { title: `item ${index + 1}` }));
+  const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, index < 5 ? "working" : "done", { title: `item ${index + 1}` }));
   w.inbox = [{ kind: "task", task: many[0] }];
   w.tasks = many;
   // Narrow window: clicking current Inbox or Project sidebar item closes the opened sheet back to the list.
@@ -1905,12 +1902,12 @@ test("clicking the current page's sidebar item returns Inbox, Project and Tasks 
   const wide = await openApp(w);
   await wide.waitFor("id:nav:tasks");
   await wide.press("id:nav:tasks");
-  await wide.waitFor("id:filter:pending");
-  await wide.press("id:filter:pending");
+  await wide.waitFor("id:filter:done");
+  await wide.press("id:filter:done");
   await wide.waitFor("id:task:t25");
   await wide.scroll("id:tasks-scroll", 1200);
   await wide.waitUntil(() => wide.layout("id:task:t25")?.clipped === false);
-  expect(wide.accessibility("id:filter:pending")?.selected).toBe(true);
+  expect(wide.accessibility("id:filter:done")?.selected).toBe(true);
   await wide.press("id:nav:tasks");
   await wide.waitFor("id:group:working");
   expect(wide.accessibility("id:filter:active")?.selected).toBe(true);
@@ -2230,6 +2227,12 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     // Opens on Active: Pending, Working, Queued shown; Done and Closed excluded; no "All" filter.
     expect(app.accessibility("id:filter:active")?.selected).toBe(true);
     expect(app.shows("id:filter:all")).toBe(false);
+    for (const gone of ["pending", "working", "queued"]) expect(app.shows(`id:filter:${gone}`)).toBe(false);
+    expect(app.shows("id:filter:done")).toBe(true);
+    expect(app.shows("id:filter:closed")).toBe(true);
+    expect(app.shows("id:task:t-p")).toBe(true);
+    expect(app.shows("id:task:t-w")).toBe(true);
+    expect(app.shows("id:task:t-q")).toBe(true);
     expect(app.shows("id:group:pending")).toBe(true);
     expect(app.shows("id:group:working")).toBe(true);
     expect(app.shows("id:group:queued")).toBe(true);
@@ -2260,8 +2263,8 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.viewStyle("id:filter:done")?.boxShadow).toBeUndefined();
     expect(app.spanStyle("id:filter:done >> text:Done").color).toBe(theme.weak);
 
-    // Filter order: Active, Pending, Working, Queued, Done, Closed.
-    const xs = ["active", "pending", "working", "queued", "done", "closed"].map((id) => app.layout(`id:filter:${id}`)?.x ?? -1);
+    // Filter order: Active, Done, Closed.
+    const xs = ["active", "done", "closed"].map((id) => app.layout(`id:filter:${id}`)?.x ?? -1);
     for (let i = 1; i < xs.length; i += 1) {
       expect(xs[i]).toBeGreaterThan(xs[i - 1] ?? -1);
     }
@@ -2507,7 +2510,9 @@ test("a task opened from Tasks is the raised row when the page comes back; a new
   expect(app.viewStyle("id:task:a2")?.backgroundColor).toBe("#ffffffff");
   expect(app.viewStyle("id:task:a2")?.boxShadow?.length).toBe(3);
   expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
-  await app.press("id:filter:pending");
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:a2", { state: "gone" });
+  await app.press("id:filter:active");
   await app.waitFor("id:task:a2");
   expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
 });

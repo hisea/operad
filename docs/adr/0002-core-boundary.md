@@ -39,7 +39,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The iPhone design's words: "Theme", "Connected", and the Tasks rows' second lines "asks a question", "waiting for acceptance", "checks failed" and "reading the change"; owner, 2026-12-18.
 - More words of the desktop task view: "Brief" on the folded line that holds a task's brief, "Review" as the label of the review's result, and "2 tasks wait for this" as the plural of "1 task waits for this"; owner, 2026-12-18.
 - "in review", the step of a task whose automatic review is open ("Working, in review"); owner, 2026-12-18.
-- "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18.
+- "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18. The page has three filters, Active, Done and Closed, in this order, and no filter of its own for pending, working or queued tasks; owner, 2026-12-19.
 - "Try again", the button beside a load that failed, which loads it again; on the desktop and the iPhone; owner, 2026-12-18.
 - "settings ignored in <file>: <setting>", the server's log line for a setting that it no longer reads; owner, 2026-12-19.
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.

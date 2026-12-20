@@ -2201,3 +2201,4 @@ merge.
 | 261219-q4hg-M14 | desktop/app/taskid.tsx | an id that does not fit kept its width (hidden, not removed), so the words before it were cut early | taskid.test.tsx > the text of a line whose id does not fit uses the room and ends in an ellipsis; the id takes no width |
 | 261219-q4hg-M15 | desktop/app/taskid.tsx | the focused pill had no ring in `now` | taskid.test.tsx > light: the pill the keyboard reaches has its ring in now; taskid.test.tsx > dark: the pill the keyboard reaches has its ring in now |
 | 261219-q4hg-M16 | desktop/src/logic/taskid.ts | the check mark was drawn in black, not the color it is given (the theme's `ok`) | taskid.test.ts > the check mark > is drawn in the color it is given, the theme's ok |
+| 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
