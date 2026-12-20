@@ -451,6 +451,23 @@ describe("the pi adapter session", () => {
     expect(h.provider.modelIds.at(-1)).toBe("fake/task-model");
   });
 
+  test("a request's skills win over the adapter's own", async () => {
+    const folders = tempDir();
+    const own = join(folders, "own");
+    const given = join(folders, "given");
+    for (const [folder, name] of [[own, "own-skill"], [given, "given-skill"]] as const) {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: Use for ${name}.\n---\n\nSay hi.\n`);
+    }
+    const h = setup([{ text: "ok" }], { adapter: { skills: [own] } });
+    const { end } = await runSession(await h.adapter.start({ ...request(h), skills: [given] }));
+    expect(end.reason).toBe("done");
+    const context = h.provider.contexts.at(-1);
+    const text = JSON.stringify(context);
+    expect(text).toContain("given-skill");
+    expect(text).not.toContain("own-skill");
+  });
+
   test("an unknown model or a missing resumed session fails with a clear message", async () => {
     const unknown = setup([], { model: "fake/other" });
     const badModel = await runSession(await unknown.adapter.start(request(unknown)));

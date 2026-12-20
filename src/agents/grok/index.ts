@@ -299,15 +299,16 @@ export class GrokAdapter implements AgentAdapter {
     }
 
     const model = request.model ?? this.options.model;
-    const sequence = model === undefined && this.options.effort === undefined
+    const effort = request.effort ?? this.options.effort;
+    const sequence = model === undefined && effort === undefined
       ? []
       : [
           ...(model === undefined
             ? []
             : [{ configId: "model", value: model }]),
-          ...(this.options.effort === undefined
+          ...(effort === undefined
             ? []
-            : [{ configId: "reasoning_effort", value: this.options.effort }]),
+            : [{ configId: "reasoning_effort", value: effort }]),
         ];
 
     const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;

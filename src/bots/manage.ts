@@ -467,6 +467,8 @@ export interface AgentOption {
   readonly name: string;
   readonly access: readonly AccessLevel[];
   readonly efforts: readonly string[];
+  /** False when the agent cannot take skills, so a form says its skills do nothing. */
+  readonly skills: boolean;
   readonly models: readonly string[];
 }
 
@@ -559,6 +561,7 @@ export function botOptions(input: {
         name,
         access: carries.access.filter(isBotAccess),
         efforts: [...carries.efforts],
+        skills: carries.skills,
         models: model === undefined ? [] : [model],
       };
     }),

@@ -156,6 +156,10 @@ export interface AgentStartRequest {
   readonly access: AccessProfile;
   /** The model for this session; unset uses the adapter's configured model or its default. */
   readonly model?: string | undefined;
+  /** The reasoning effort for this session; it wins over the adapter's own option. An agent without efforts ignores it. */
+  readonly effort?: string | undefined;
+  /** The skill folders for this session; they win over the adapter's own option. An agent that cannot take skills ignores them. */
+  readonly skills?: readonly string[] | undefined;
   /** The named MCP servers to start for the agent. */
   readonly mcpServers?: AgentMcpServers | undefined;
 }

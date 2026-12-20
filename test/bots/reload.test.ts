@@ -180,7 +180,7 @@ describe("a change through HTTP takes effect at once", () => {
     expect(h.runner.tasks.modelOf(again)).toBe("m2");
   });
 
-  test("a change of agent, model or folder reaches the chat the bot already has, which keeps its access", async () => {
+  test("a change of agent, model or folder reaches the chat the bot already has, with the access of the bot's level", async () => {
     const h = await openHome({});
     const ctx = { home: h.home, bots: h.bots, agentNames: ["fake", "other"], effects: h.runner.botEffects, userHome: h.root };
     const made = await createBotInHome(ctx, { name: "Chatty", agent: "fake", model: "m1" });
@@ -189,7 +189,8 @@ describe("a change through HTTP takes effect at once", () => {
     await changeBotInHome(ctx, made.id, { model: "m2" });
     const after = await h.runner.chats.get("bot-chatty");
     expect(after).toMatchObject({ agent: "fake", model: "m2", folder: made.folder });
-    expect(after?.access).toEqual(before?.access);
+    expect(before?.access.level).toBeUndefined();
+    expect(after?.access.level).toBe("edits");
     // A rename touches neither the chat nor its settings.
     const stamp = after?.updatedAt;
     await changeBotInHome(ctx, made.id, { name: "Chatty two" });

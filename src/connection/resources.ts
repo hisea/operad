@@ -19,6 +19,7 @@ import {
   changeBotInHome,
   createBotInHome,
   removeBotFromHome,
+  syncBotChat,
   type Bot,
   type BotChange,
   type BotEffects,
@@ -475,18 +476,15 @@ function projectChatAgent(options: ResourcesOptions, project: ServedProject): { 
   return { agent, ...(model === undefined ? {} : { model }) };
 }
 
-/** Opens a project's or a bot's chat on its first message. */
+/** Opens a project's or a bot's chat on its first message; a bot's chat is brought in line with its settings at each one. */
 async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
+  if (target.kind === "bot") {
+    await syncBotChat(options.chats, target.bot, id);
+    return;
+  }
   if ((await options.chats.get(id)) !== undefined) return;
   if (target.kind === "project") {
     options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(options, target.project) });
-  } else if (target.kind === "bot") {
-    options.chats.open({
-      id,
-      agent: target.bot.agent,
-      folder: target.bot.folder,
-      ...optional("model", target.bot.model),
-    });
   }
 }
 

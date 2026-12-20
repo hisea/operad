@@ -152,6 +152,7 @@ export class PiAdapter implements AgentAdapter {
     const authPath = expandHome(options.authPath ?? DEFAULT_AUTH_PATH);
     const modelsPath = expandHome(options.modelsPath ?? DEFAULT_MODELS_PATH);
     const model = request.model ?? options.model;
+    const skills = request.skills ?? options.skills;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
@@ -172,7 +173,7 @@ export class PiAdapter implements AgentAdapter {
       ...(options.retry === undefined ? {} : { retry: options.retry }),
       ...(options.compact === undefined ? {} : { compact: options.compact }),
       ...(options.prune === undefined ? {} : { prune: options.prune }),
-      ...(options.skills === undefined ? {} : { skills: options.skills }),
+      ...(skills === undefined ? {} : { skills }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
       ...(options.images === undefined ? {} : { images: options.images }),
     };

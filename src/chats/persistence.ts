@@ -35,8 +35,16 @@ export interface ChatMeta {
   readonly folder: string;
   readonly access: AccessProfile;
   readonly sessionId?: string | undefined;
+  /** What the chat's latest session was started with; absent for a chat from before it was kept. */
+  readonly session?: SessionStart | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
+}
+
+/** The agent and the skills a session was started with. */
+export interface SessionStart {
+  readonly agent: string;
+  readonly skills: readonly string[];
 }
 
 function text(value: unknown, label: string): string {
@@ -84,7 +92,15 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   };
   if (meta.model !== undefined) data.model = meta.model;
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
+  if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
   return data;
+}
+
+function decodeSessionStart(value: unknown): SessionStart | undefined {
+  if (!isRecord(value)) return undefined;
+  const skills = value["skills"];
+  if (typeof value["agent"] !== "string" || !Array.isArray(skills)) return undefined;
+  return { agent: value["agent"], skills: skills.filter((item): item is string => typeof item === "string") };
 }
 
 /** Reads the fields of a chat object row. */
@@ -95,12 +111,14 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
   const data = stored.data;
   const sessionId = typeof data.sessionId === "string" && data.sessionId.length > 0 ? data.sessionId : undefined;
   const model = optionalModel(data.model, "model");
+  const session = decodeSessionStart(data.session);
   return {
     agent: nonEmpty(data.agent, "agent"),
     ...(model === undefined ? {} : { model }),
     folder: nonEmpty(data.folder, "folder"),
     access: decodeAccess(data.access),
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...(session === undefined ? {} : { session }),
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
   };

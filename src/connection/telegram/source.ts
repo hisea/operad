@@ -5,7 +5,7 @@
  * bot chat's attachment folder and an album becomes one message.
  */
 
-import { findBot } from "../../bots/index.ts";
+import { findBot, syncBotChat } from "../../bots/index.ts";
 import type { AttachmentInput, Chats } from "../../chats/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
@@ -307,14 +307,7 @@ export class TelegramSource {
     const bot = findBot(this.store, botId);
     if (bot === undefined) throw new Error(`there is no bot "${botId}"`);
     const chatId = `bot-${bot.id}`;
-    if ((await this.chats.get(chatId)) === undefined) {
-      this.chats.open({
-        id: chatId,
-        agent: bot.agent,
-        folder: bot.folder,
-        ...(bot.model === undefined ? {} : { model: bot.model }),
-      });
-    }
+    await syncBotChat(this.chats, bot, chatId);
     bindChat(this.home, telegramChatId, bot.id);
     return chatId;
   }

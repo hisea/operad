@@ -269,16 +269,17 @@ export class AgyAdapter implements AgentAdapter {
     }
 
     const model = request.model ?? this.options.model;
+    const effort = request.effort ?? this.options.effort;
     const sequence =
-      model === undefined && this.options.effort === undefined
+      model === undefined && effort === undefined
         ? []
         : [
             ...(model === undefined
               ? []
               : [{ configId: "model", value: model }]),
-            ...(this.options.effort === undefined
+            ...(effort === undefined
               ? []
-              : [{ configId: "thought_level", value: this.options.effort }]),
+              : [{ configId: "thought_level", value: effort }]),
           ];
 
     await runAcpSession({

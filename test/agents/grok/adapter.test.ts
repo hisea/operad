@@ -140,6 +140,14 @@ async function answerQuestions(session: Awaited<ReturnType<GrokAdapter["start"]>
 }
 
 describe("the grok adapter", () => {
+  test("a request's effort wins over the adapter's own", async () => {
+    const env = await setup("done", { effort: "low" });
+    await runSession(await env.adapter.start({ ...request(env, { level: "full" }), effort: "xhigh" }));
+    expect(env.paramsOf("session/set_config_option")).toEqual([
+      { sessionId: "fake-grok-session", configId: "reasoning_effort", value: "xhigh" },
+    ]);
+  });
+
   test("runs grok with the full-access flags and reads the prompt answer", async () => {
     const env = await setup("done", { model: "grok-4.6", effort: "low" });
     const { events, end } = await runSession(await env.adapter.start(request(env, { level: "full" })));

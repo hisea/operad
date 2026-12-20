@@ -238,6 +238,37 @@ describe("refusals carry the field", () => {
   });
 });
 
+describe("what a bot's settings give its chat", () => {
+  test("a message opens the chat at the bot's level, and the next message after a change gets the new one", async () => {
+    const a = await admin();
+    const { f } = a;
+    const made = await f.api.makeBot({ name: "Level", agent: "fake", access: "plan" });
+    await f.api.sendMessage(made.chat, { text: "one" });
+    const first = await f.adapter.session();
+    expect(first.request.access.level).toBe("plan");
+    first.end();
+    await f.api.changeBot(made.id, { access: "full" });
+    // The change alone leaves the stored chat as it was; the next message brings it in line.
+    expect((await f.chats.get(made.chat))?.access.level).toBe("plan");
+    await new Promise<void>((resolve, reject) => {
+      const stream = f.chats.stream(made.chat, { after: 0 });
+      void (async () => {
+        try {
+          for await (const event of stream) if (event.type === "message" && event.message.role === "agent") break;
+          resolve();
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      })();
+    });
+    await f.api.sendMessage(made.chat, { text: "two" });
+    const second = await f.adapter.session();
+    expect(second.request.access.level).toBe("full");
+    second.end();
+    await f.stop();
+  });
+});
+
 describe("what a form needs", () => {
   test("GET /v1/bots/options answers the agents, the default folder and the skills", async () => {
     const a = await admin();
@@ -248,8 +279,8 @@ describe("what a form needs", () => {
     const options = await f.api.readBotOptions();
     expect(options).toEqual({
       agents: [
-        { name: "fake", access: ["plan", "edits", "full"], efforts: [], models: ["small"] },
-        { name: "pi", access: ["plan", "edits", "full"], efforts: [], models: [] },
+        { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"] },
+        { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
       ],
       folder: join(a.home, "bot"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],

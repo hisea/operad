@@ -555,9 +555,10 @@
           "name": { "type": "string" },
           "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent knows; none when it has none." },
+          "skills": { "type": "boolean", "description": "False when the agent cannot take skills: the skills of a bot on it do nothing, and a form says so." },
           "models": { "type": "array", "items": { "type": "string" }, "description": "The models the settings name for the agent; none when they name none." }
         },
-        "required": ["name", "access", "efforts", "models"],
+        "required": ["name", "access", "efforts", "skills", "models"],
         "additionalProperties": false
       },
       "SkillOption": {
