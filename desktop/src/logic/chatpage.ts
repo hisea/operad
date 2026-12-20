@@ -299,7 +299,12 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
   const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
   const begin = (after: string): ChatRow => ({ kind: "begin", key: `begin:${after}` });
   const rows: ChatRow[] = [];
+  // A question that ended stays where it was asked: after the message before it. One whose place is not known (an older server, a message not in the chat) comes last.
+  const known = new Set(["", ...view.messages.map((message) => message.id)]);
+  const endedRow = (ended: EndedQuestion): ChatRow => ({ kind: "ended", key: `ended:${ended.id}`, ended });
+  const endedAfter = (id: string): ChatRow[] => view.ended.filter((ended) => ended.after === id).map(endedRow);
   if (view.begins.includes("")) rows.push(begin(""));
+  rows.push(...endedAfter(""));
   view.messages.forEach((message, index) => {
     rows.push({
       kind: "message",
@@ -309,6 +314,7 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
       continued: sameSenderRun(view.messages[index - 1], message),
       first: index === firstPersonIndex,
     });
+    rows.push(...endedAfter(message.id));
     // A new session began after this message, or begins with the next one.
     if (view.begins.includes(message.id) || (view.fresh === true && index === view.messages.length - 1)) rows.push(begin(message.id));
   });
@@ -317,7 +323,7 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
   if (view.output !== "" || view.steps.length > 0) {
     rows.push({ kind: "output", key: "output", text: view.output, index: view.messages.length, pieces: livePieces(view.steps, view.output) });
   }
-  for (const ended of view.ended) rows.push({ kind: "ended", key: `ended:${ended.id}`, ended });
+  for (const ended of view.ended) if (ended.after === undefined || !known.has(ended.after)) rows.push(endedRow(ended));
   // A running task whose words are not arriving ends with the working line (the caret stands for it otherwise).
   if (view.task?.state === "working" && view.output === "") rows.push({ kind: "working", key: "working" });
   // The same for a turn that runs in a chat with no task, until it asks a question (it waits for the person then).

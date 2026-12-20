@@ -483,6 +483,8 @@ export interface Tasks {
   pause(id: string): Task;
   /** Lets a paused task go on; a repeating one makes up no missed time, and one that starts once starts at the next start when its time has passed. */
   resume(id: string): Task;
+  /** Opens a run of a repeating task now, from the same rules as a run at its time; the next time it is due does not move, and a paused task stays paused. Refused while the last run has not ended. */
+  runNow(id: string): Task;
   /** Gives a repeating task a new start rule, or a task that starts once a new time. */
   reschedule(id: string, start: TaskStart): Task;
   /** Confirms a repeating task once, so its times may run. */

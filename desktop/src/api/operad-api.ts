@@ -661,6 +661,12 @@ export interface Question {
   readonly choices?: readonly Choice[];
   readonly multiple?: boolean;
   readonly freeText?: boolean;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message; the question sits there in the transcript. Absent from older servers and on a
+   * question of no chat.
+   */
+  readonly after?: string;
   readonly askedAt: number;
 }
 
@@ -674,9 +680,29 @@ export interface AnsweredQuestion {
   readonly id: string;
   readonly text: string;
   readonly answer: GivenAnswer;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message; the question sits there in the transcript. Absent from older servers.
+   */
+  readonly after?: string;
   /** The session that passed the person's answer on, when one did. */
   readonly relayedBy?: string;
   readonly answeredAt: number;
+}
+
+/**
+ * A question that ended without an answer: the agent closed it, or the server did. It stays
+ * in the transcript where it was asked.
+ */
+export interface ClosedQuestion {
+  readonly id: string;
+  readonly text: string;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message.
+   */
+  readonly after?: string;
+  readonly closedAt: number;
 }
 
 export interface Chat {
@@ -693,6 +719,8 @@ export interface Chat {
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
+  /** The questions that ended without an answer. Absent from older servers. */
+  readonly closed?: readonly ClosedQuestion[];
   /**
    * The messages that wait for the reply to end, in the order they are sent. Absent from older
    * servers; a chat of a task has none.
@@ -1362,6 +1390,12 @@ export interface OperadClient {
   /** Run checks again on the task's latest work. */
   runChecksAgain(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
+   * Run a scheduled task now: it opens a new task from the same rules at once, as a run at its
+   * time does. The next time it is due does not move, and a paused task stays paused. Refused
+   * while the last run is still working.
+   */
+  runNowTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
+  /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
    * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
@@ -1567,6 +1601,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<SessionToken>(send("POST", `/v1/sessions/${segment(session)}/revoke`, undefined, {}, signal)),
     runChecksAgain: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
+    runNowTask: (task, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

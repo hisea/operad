@@ -94,6 +94,7 @@ import {
   startDueAt,
 } from "./rules.ts";
 import { latestCalendarTime } from "./schedule.ts";
+import { checkRunNow, runOpening, lastRunWorking } from "./run-now.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
   queueAgentEntries,
@@ -1015,6 +1016,21 @@ class TaskService implements Tasks {
     );
   }
 
+  runNow(id: string): Task {
+    const template = this.requireScheduled(id);
+    const map = taskMap(this.store);
+    if (!isRepeatTemplate(template)) {
+      throw new TaskStateError(`task "${id}" is not a repeating task`);
+    }
+    checkRunNow(template, map);
+    const now = this.clock();
+    const { input, seeded } = runOpening(template, now);
+    const child = this.openAt(input, now, seeded, { seriesId: template.id, waived: template.waived });
+    // The next time it is due stays where it was: only the last run changes.
+    saveTask(this.store, changeTask(template, now, { lastRunId: child.id }), "tasks:run-now");
+    return this.requireTask(child.id);
+  }
+
   reschedule(id: string, start: TaskStart): Task {
     const current = this.requireScheduled(id);
     const once = current.rules.start?.kind === "at";
@@ -1635,54 +1651,14 @@ class TaskService implements Tasks {
             due = latestCalendarTime(calendar, due - 1, at) ?? due;
           }
           const map = taskMap(this.store);
-          let previous: Task | undefined;
-          if (template.lastRunId !== undefined) previous = map.get(template.lastRunId);
-          if (previous === undefined) {
-            const runs = [...map.values()].filter((task) => task.seriesId === template.id);
-            runs.sort((left, right) => {
-              if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-              return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-            });
-            previous = runs.at(-1);
-          }
-          if (previous !== undefined && !isEnded(previous)) {
+          if (lastRunWorking(template, map)) {
             skippedTimes.push(due);
             template = changeTask(template, at, { repeatAfter: due });
           } else {
-            const instructions = template.messages.filter((item) => !isRepeatNote(item));
-            const first = template.messages[0];
-            const seeded =
-              instructions.length > 0
-                ? instructions
-                : [
-                    {
-                      text: first?.text ?? "",
-                      time: at,
-                      ...(first?.sender === undefined ? {} : { sender: first.sender }),
-                    },
-                  ];
-            const message = seeded[0]?.text ?? "";
+            const { input, seeded } = runOpening(template, at);
             try {
               const child = this.openAt(
-                {
-                  owner: template.owner,
-                  opener: template.opener,
-                  message,
-                  ...(template.title === undefined ? {} : { title: template.title }),
-                  ...(template.brief === undefined ? {} : { brief: template.brief }),
-                  ...(template.openerText === undefined
-                    ? {}
-                    : { openerText: template.openerText }),
-                  ...(template.model === undefined ? {} : { model: template.model }),
-                  ...chainInput(template),
-                  rules: {
-                    after: template.rules.after,
-                    queue: template.rules.queue,
-                    checks: template.rules.checks,
-                    doneBy: template.rules.doneBy,
-                    openerAuthorised: template.rules.openerAuthorised,
-                  },
-                },
+                input,
                 at,
                 seeded,
                 { seriesId: template.id, waived: template.waived },

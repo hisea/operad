@@ -37,6 +37,7 @@ const BOT_TOOLS = [
   "rename_task",
   "reply_to_task",
   "resume_scheduled",
+  "run_scheduled_now",
   "search_memory",
 ];
 

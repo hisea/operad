@@ -88,6 +88,19 @@ describe("the line of a chain's row", () => {
     expect(pending([step("code", "passed")], "merge conflict in a.ts")).toBe("merge conflict in a.ts");
   });
 
+  test("says a time a queued chain waits for as a time, not as milliseconds, in the computer's zone", () => {
+    const later = [step("code", "later")];
+    // The expected text comes from the date itself, so no zone is fixed.
+    const at = new Date(2026, 11, 22, 9, 5).getTime();
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const date = new Date(at);
+    const two = (value: number): string => String(value).padStart(2, "0");
+    const written = `${date.getDate()} ${months[date.getMonth()]}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+    const line = chainLine(task({ state: "queued", reason: `starts at ${at}`, progress: later }), 0);
+    expect(line).toBe(`starts at ${written}`);
+    expect(line).not.toContain(String(at));
+  });
+
   test("says when it waits for a place, whatever the queue, and keeps the words of preparing and merging", () => {
     const later = [step("code", "later")];
     expect(chainLine(task({ state: "queued", reason: 'queue "default" is full', progress: later }), 0)).toBe("waiting for a place");
