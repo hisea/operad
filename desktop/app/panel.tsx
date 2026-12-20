@@ -179,11 +179,7 @@ export function Panel(props: {
   // The shortcuts work while the panel is open: they go with the panel's window.
   keymap.bind(SHORTCUTS.open, () => pick("open-inbox"));
   keymap.bind(SHORTCUTS.settings, () => pick("open-settings"));
-  try {
-    keymap.bind(SHORTCUTS.quit, () => pick("quit"));
-  } catch {
-    // The system keeps Command+Q for itself and quits the app.
-  }
+  // Quit has no binding here: the system keeps Command+Q (Control+Q elsewhere) and quits the app itself, and binding it throws. The row only shows the key.
   // Escape closes the panel here, not by the window's flag: the panel asked for it, so the next click on the icon opens it again.
   keymap.bind("escape", () => props.close());
   // The arrows move the focus from row to row; Tab goes through the same rows.
