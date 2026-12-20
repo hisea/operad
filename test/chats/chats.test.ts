@@ -276,6 +276,26 @@ describe("chats and their messages", () => {
     }
   });
 
+  test("a question the server asks after a restart follows the last message stored before it", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const first = f.chats.sendMessage(chat.id, { text: "first" });
+      const session = await waitForSession(f.adapter, 1);
+      session.text("reply");
+      session.end("done", { sessionId: "session-1" });
+      await first;
+      const last = (await f.chats.get(chat.id))?.messages.at(-1)?.id;
+      expect(last).toBeDefined();
+      const restarted = openChats({ store: f.store, adapters: [new AwaitedAdapter("fake")], attachmentsDir: f.attachmentsDir, clock: () => 5_000 });
+      restarted.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+      const asked = await restarted.ask(chat.id, { id: "sq1", prompt: "Add it?" });
+      expect(asked.after).toBe(last ?? "");
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("after a restart a recorded reply is not given twice", async () => {
     const f = await setup();
     try {
