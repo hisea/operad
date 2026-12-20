@@ -15,7 +15,7 @@ export type ServerState =
   | { readonly state: "failed"; readonly message: string };
 
 /** A page the menu bar asks the app to show. */
-export type OpenTarget = { readonly page: "inbox" } | { readonly page: "chat"; readonly chat: string };
+export type OpenTarget = { readonly page: "inbox" } | { readonly page: "settings" } | { readonly page: "chat"; readonly chat: string };
 
 /** What a person gives to pair with another server. */
 export interface PairInput {
