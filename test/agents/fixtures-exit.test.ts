@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fakeRadian } from "./radian/support.ts";
@@ -21,6 +21,7 @@ afterAll(cleanupTempRoots);
 const FAKE_AGY = fileURLToPath(new URL("./agy/fake-agy-acp-server.ts", import.meta.url));
 const FAKE_GROK = fileURLToPath(new URL("./grok/fake-grok-acp-server.ts", import.meta.url));
 const SUPPORT = pathToFileURL(join(import.meta.dir, "support.ts")).href;
+const PLATFORM = pathToFileURL(join(import.meta.dir, "../../src/platform/index.ts")).href;
 
 const RPC = [
   JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
@@ -235,6 +236,61 @@ describe("the release wait helper", () => {
       process.kill(hostPid, "SIGKILL");
       await host.exited;
       await waitForGone(waiterPid, 5_000);
+    } finally {
+      try {
+        process.kill(hostPid, "SIGKILL");
+      } catch {
+        // Already gone.
+      }
+      if (waiterPid !== undefined && alive(waiterPid)) {
+        try {
+          process.kill(waiterPid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+  });
+
+  test("it ends when its parent was already gone before it began waiting", async () => {
+    const root = await tempRoot();
+    const ready = join(root, "ready");
+    const release = join(root, "release");
+    const go = join(root, "go");
+    const pidFile = join(root, "waiter.pid");
+    const heldScript = [
+      'import { existsSync, writeFileSync } from "node:fs";',
+      'import { basename, dirname } from "node:path";',
+      `import { waitForChange } from ${JSON.stringify(PLATFORM)};`,
+      `import { waitForRelease } from ${JSON.stringify(SUPPORT)};`,
+      "writeFileSync(process.env.WAIT_READY, String(process.pid));",
+      "while (!existsSync(process.env.WAIT_GO)) {",
+      "  await waitForChange(dirname(process.env.WAIT_GO), basename(process.env.WAIT_GO), 100);",
+      "}",
+      "await waitForRelease(process.env.WAIT_RELEASE);",
+    ].join("\n");
+    const hostScript = [
+      'const { spawn } = require("node:child_process");',
+      'const { writeFileSync } = require("node:fs");',
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(heldScript)}], { env: { ...process.env, WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)}, WAIT_GO: ${JSON.stringify(go)} }, stdio: "ignore" });`,
+      `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+      "setInterval(() => undefined, 1000);",
+    ].join("\n");
+    const host = Bun.spawn([process.execPath, "-e", hostScript], {
+      env: { ...process.env },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    const hostPid = checkedPid(host.pid, "the waiter host pid");
+    let waiterPid: number | undefined;
+    try {
+      await waitForFile(ready);
+      waiterPid = await waitForPid(pidFile);
+      process.kill(hostPid, "SIGKILL");
+      await host.exited;
+      writeFileSync(go, "");
+      await waitForGone(waiterPid, 3_000);
     } finally {
       try {
         process.kill(hostPid, "SIGKILL");

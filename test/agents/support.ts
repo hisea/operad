@@ -23,9 +23,8 @@ export {
 /** Resolves when a fake server's release file exists. */
 export async function waitForRelease(path: string | undefined): Promise<void> {
   if (path === undefined || existsSync(path)) return;
-  const parent = process.ppid;
   while (!existsSync(path)) {
-    if (waitingEnded(path, parent)) process.exit(0);
+    if (waitingEnded(path)) process.exit(0);
     await waitForChange(dirname(path), basename(path), 100);
   }
 }
