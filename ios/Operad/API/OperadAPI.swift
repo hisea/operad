@@ -1687,7 +1687,7 @@ public struct OperadAPI: Sendable {
 
     /// Change the text of a message that waits for the reply to end. Refused with 404 when the
     /// chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
-    /// this moment: a message is never both withdrawn and sent. A message of files only may not
+    /// this moment: a message is never both withdrawn and sent. A message without files may not
     /// be left without text.
     public func changeWaiting(chat: String, message: String, body: WaitingChange) async throws -> Message {
         try await send("PATCH", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))", query: [], body: body)

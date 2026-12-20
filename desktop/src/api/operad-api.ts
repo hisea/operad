@@ -969,7 +969,7 @@ export interface OperadClient {
   /**
    * Change the text of a message that waits for the reply to end. Refused with 404 when the
    * chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at
-   * this moment: a message is never both withdrawn and sent. A message of files only may not
+   * this moment: a message is never both withdrawn and sent. A message without files may not
    * be left without text.
    */
   changeWaiting(chat: string, message: string, body: WaitingChange, signal?: AbortSignal): Promise<Message>;
