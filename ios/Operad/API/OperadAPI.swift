@@ -1393,8 +1393,8 @@ public struct OperadAPI: Sendable {
     }
 
     /// Tasks, oldest first, of every project and bot or of one.
-    public func listTasks(project: String? = nil, bot: String? = nil, state: TaskState? = nil) async throws -> TaskList {
-        try await send("GET", path: "/v1/tasks", query: Self.query([("project", project), ("bot", bot), ("state", state?.rawValue)]), body: Optional<NoBody>.none)
+    public func listTasks(project: String? = nil, bot: String? = nil, state: [TaskState]? = nil) async throws -> TaskList {
+        try await send("GET", path: "/v1/tasks", query: Self.query([("project", project), ("bot", bot)] + Self.repeated("state", state?.map { $0.rawValue })), body: Optional<NoBody>.none)
     }
 
     /// The terminals the server keeps for the Terminal page. Local only: refused with 403 unless
@@ -1547,6 +1547,10 @@ public struct OperadAPI: Sendable {
 
     private static func query(_ items: [(String, String?)]) -> [URLQueryItem] {
         items.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+    }
+
+    private static func repeated(_ name: String, _ values: [String]?) -> [(String, String?)] {
+        (values ?? []).map { (name, $0) }
     }
 
     private func makeRequest(_ method: String, path: String, query: [URLQueryItem]) -> URLRequest {

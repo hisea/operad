@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText } from "../../src/logic/tasks";
+import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -171,5 +171,24 @@ describe("waitingForTask and waitingTasksText", () => {
     expect(waitingTasksText(1)).toBe("1 task waits for this");
     expect(waitingTasksText(2)).toBe("2 tasks wait for this");
     expect(waitingTasksText(5)).toBe("5 tasks wait for this");
+  });
+
+  test("the index of all the tasks gives for each task what waitingForTask gives, in the same order", () => {
+    const candidates = [
+      make("t1", "pending"),
+      make("t2", "queued", { reason: "waiting for tasks: t1, t9" }),
+      make("t3", "queued", { after: ["t1", "t1", "t2"] }),
+      make("t4", "queued", { reason: "waiting for t10" }),
+      make("t5", "done", { reason: "waiting for tasks: t1" }),
+      make("t6", "queued", { reason: "waiting for t1" }),
+      make("t7", "pending", { after: ["t7"] }),
+      make("t8", "queued", { reason: 'queue "default" is full' }),
+    ];
+    const index = waitingIndex(candidates);
+    for (const id of ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "none"]) {
+      expect(index(id)).toEqual(waitingForTask(id, candidates));
+    }
+    expect(index("t1").map((task) => task.id)).toEqual(["t2", "t3", "t6"]);
+    expect(index("t7")).toEqual([]);
   });
 });

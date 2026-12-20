@@ -3,10 +3,10 @@
 // working tasks), Tasks (a full-width table grouped by state, up to 1120px),
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
-import { batch, cleanup, computed, effect, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef } from "nsh/types";
-import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
@@ -14,7 +14,7 @@ import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
 import type { Tickets } from "../src/logic/heldinbox";
@@ -66,6 +66,12 @@ export interface PageProps {
 export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
+/** How often the Tasks page made a row and drew its list: what a test counts to see that a switch does little. */
+export const builds = { rows: 0, list: 0, waits: 0 };
+
+/** The states Active shows: the tasks that are open. */
+const ACTIVE_STATES: readonly TaskState[] = ["pending", "working", "queued"];
+
 /** Preserved filter and scroll offset per Tasks scope so returning from a task keeps both. */
 const tasksMemory = new Map<string, { filter: TasksFilter; scrollY: number; selected?: string }>();
 
@@ -86,6 +92,8 @@ function load<T>(
   onShown?: (value: T) => void,
   /** The order of the answers when another place shares it (the held inbox); else this list's own. */
   tickets: Tickets = new Answers(),
+  /** Whether the first read starts now; a list that is not shown yet starts it with `reload`. */
+  start = true,
 ) {
   const loaded = signal<Loaded<T>>({ state: "loading" });
   const answers = tickets;
@@ -119,7 +127,7 @@ function load<T>(
     );
   };
   const reload = (): void => void run(false);
-  reload();
+  if (start) reload();
   if (follow !== undefined) {
     const quiet = new CoalescedRead(() => run(true), readClock);
     const stop = changes.subscribe((change) => {
@@ -133,6 +141,8 @@ function load<T>(
   return {
     loaded,
     reload,
+    /** A quiet read: what is shown stays, and the answer replaces it keeping the rows that did not change. */
+    refresh: (): void => void run(true),
     /** Shows a value another reader's accepted answer gave (the held inbox), keeping the rows that did not change. */
     adopt: (value: T) => {
       if (gone) return;
@@ -150,6 +160,9 @@ function load<T>(
     },
   };
 }
+
+/** One entry of the Inbox list: a group's heading, or the key of a row. */
+type InboxEntry = { readonly key: string; readonly heading?: string };
 
 /** The groups of the Inbox list: their heading and the keys of their rows in order. */
 type InboxLayout = readonly { readonly heading: string | undefined; readonly keys: readonly string[] }[];
@@ -271,12 +284,57 @@ function Rows<T>(props: {
   );
 }
 
+/**
+ * The rows of a list column: its loading, failed or empty line, or the rows, of which only those near the visible part exist.
+ * A change of the rows leaves the list as it is; only a change of what it shows (loading, failed, empty, rows) draws it again.
+ */
+function RowList<T>(props: {
+  readonly loaded: () => Loaded<unknown>;
+  readonly onRetry?: () => void;
+  readonly each: () => readonly T[];
+  readonly keyOf: (item: T) => string;
+  readonly testID: string;
+  readonly children: (item: () => T) => JSX.Element;
+}) {
+  const phase = computed(
+    (): string => {
+      const now = props.loaded();
+      if (now.state === "failed") return `failed:${now.message}`;
+      if (now.state === "loading") return "loading";
+      return props.each().length === 0 ? "empty" : "rows";
+    },
+  );
+  return (
+    <View class="flex-1 min-h-0">
+      {() => {
+        const now = phase();
+        if (now === "loading") return <View class="px-5 pt-3"><Weak text="…" /></View>;
+        if (now.startsWith("failed:")) {
+          return (
+            <View class="px-5 pt-3">
+              <LoadFailed testID="load-error" retryTestID="retry-load" text={now.slice("failed:".length)} {...(props.onRetry === undefined ? {} : { onRetry: props.onRetry })} />
+            </View>
+          );
+        }
+        if (now === "empty") return <View class="px-5 pt-3 pb-0.5"><Weak text={WORDS.empty} /></View>;
+        return (
+          <List testID={`${props.testID}-scroll`} class="flex-1 min-h-0" contentClass="w-full gap-2.5 px-2 pt-1 pb-3" each={props.each()} keyExtractor={props.keyOf} estimatedItemSize={88}>
+            {(item) => props.children(item)}
+          </List>
+        );
+      }}
+    </View>
+  );
+}
+
 /** The list column inside the one sheet: its heading + count, then rows separated by 10px, with a right `edge` divider on wide. */
 function ListColumn(props: {
   readonly heading: string;
   readonly count?: number;
   readonly action?: JSX.Element;
   readonly children?: JSX.Element;
+  /** The children are a list that scrolls itself. */
+  readonly bare?: boolean;
   readonly testID?: string;
   readonly sidebarClosed?: () => boolean;
   readonly saveListWidth?: (width: number) => void;
@@ -299,9 +357,13 @@ function ListColumn(props: {
         <View class="flex-1" />
         {props.action}
       </View>
-      <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-2 pt-1 pb-3">
-        {props.children}
-      </Scroll>
+      {props.bare === true ? (
+        props.children
+      ) : (
+        <Scroll testID={`${props.testID ?? "list"}-scroll`} class="flex-1 min-h-0" contentClass="w-full px-2 pt-1 pb-3">
+          {props.children}
+        </Scroll>
+      )}
       {isNarrow() ? null : <ListEdge width={width} max={max} set={chooseListWidth} save={(next) => props.saveListWidth?.(next)} />}
     </View>
   );
@@ -961,6 +1023,7 @@ function TableRow(props: {
   readonly memory?: TaskMemory;
 }) {
   const { task } = props;
+  builds.rows += 1;
   const open = (risk?: RiskKind): void => {
     props.onOpen?.();
     props.go({ page: "chat", chat: task.chat, from: props.from, ...(risk === undefined ? {} : { risk }) });
@@ -1260,13 +1323,14 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     const held = props.inbox?.();
     if (held !== undefined) untracked(() => adopt(held));
   });
-  const working = load(() => props.client.listTasks({ state: "working" }), followTasks());
-  const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
+  const working = load(() => props.client.listTasks({ state: ["working"] }), followTasks());
+  const queued = load(() => props.client.listTasks({ state: ["queued"] }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
     const state = queued.loaded();
     return state.state === "loaded" ? state.value.tasks : [];
   };
-  const dependentsOf = (taskId: string): readonly TaskSummary[] => waitingForTask(taskId, queuedTasks());
+  const dependents = computed(() => waitingIndex(queuedTasks()));
+  const dependentsOf = (taskId: string): readonly TaskSummary[] => dependents()(taskId);
   const items = (): readonly InboxItem[] => {
     const now = loaded();
     return now.state === "loaded" ? now.value.items : [];
@@ -1300,69 +1364,76 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     statusBanner.set(undefined);
   };
 
+  // The list's entries in order: a group's heading, then the keys of its rows. A change inside a row leaves them as they are.
+  const entries = computed(
+    (): readonly InboxEntry[] => {
+      const now = layout();
+      if (now.state !== "loaded") return [];
+      return now.value.flatMap((group) => [...(group.heading === undefined ? [] : [{ key: `heading:${group.heading}`, heading: group.heading }]), ...group.keys.map((key) => ({ key }))]);
+    },
+    { equals: (before, next) => JSON.stringify(before) === JSON.stringify(next) },
+  );
   const list = (): JSX.Element => (
-    <ListColumn heading={WORDS.inbox} count={items().length} sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
-      <Rows
+    <ListColumn heading={WORDS.inbox} count={items().length} bare sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
+      <RowList
         loaded={layout}
         onRetry={() => {
           reload();
           working.reload();
           queued.reload();
         }}
-        rows={(groups) => groups}
+        each={entries}
+        keyOf={(entry) => entry.key}
+        testID="list"
       >
-        {(groups) => (
-          <View class="gap-2.5">
-            {groups.map((group) => (
-              <View class="gap-2.5">
-                {group.heading === undefined ? null : (
-                  <Text testID={`inbox-group:${group.heading}`} class="px-3 py-0.5 text-xs leading-4 text-weak">
-                    {group.heading}
+        {(entry) => (
+          <View class="w-full">
+            {() => {
+              const current = entry();
+              if (current.heading !== undefined) {
+                return (
+                  <Text testID={`inbox-group:${current.heading}`} class="px-3 py-0.5 text-xs leading-4 text-weak">
+                    {current.heading}
                   </Text>
-                )}
-                {group.keys.map((key) => (
-                  <>
-                    {() => {
-                      const item = itemSignals.get(key)?.();
-                      if (item === undefined) return null;
-                      const time = inboxItemTime(item);
-                      const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
-                      return (
-                        <Row
-                          testID={`row:${key}`}
-                          title={itemTitle(item)}
-                          {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
-                          {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
-                          {...(task === undefined
-                            ? {}
-                            : {
-                                foot: (
-                                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                    {() => {
-                                      const check = checks.checkOf(task);
-                                      const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
-                                      return (
-                                        <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: items() } })} />
-                                          {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
-                                        </View>
-                                      );
-                                    }}
-                                  </View>
-                                ),
-                              })}
-                          on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === key}
-                          onPress={() => pick(key)}
-                        />
-                      );
-                    }}
-                  </>
-                ))}
-              </View>
-            ))}
+                );
+              }
+              const key = current.key;
+              const item = itemSignals.get(key)?.();
+              if (item === undefined) return null;
+              const time = inboxItemTime(item);
+              const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
+              return (
+              <Row
+                testID={`row:${key}`}
+                title={itemTitle(item)}
+                {...(time === undefined ? {} : { time: ago(Date.now(), time) })}
+                {...(rowLine(item) === undefined ? {} : { line: rowLine(item) ?? "" })}
+                {...(task === undefined
+                  ? {}
+                  : {
+                      foot: (
+                        <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                          {() => {
+                            const check = checks.checkOf(task);
+                            const footText = task.state === "queued" ? undefined : waitingTasksText(dependentsOf(task.id).length);
+                            return (
+                              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                                <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: items() } })} />
+                                {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
+                              </View>
+                            );
+                          }}
+                        </View>
+                      ),
+                    })}
+                on={!isNarrow() && shown() !== undefined && itemKey(shown() ?? item) === key}
+                onPress={() => pick(key)}
+              />
+            );
+            }}
           </View>
         )}
-      </Rows>
+      </RowList>
     </ListColumn>
   );
 
@@ -1496,33 +1567,54 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   let selectedId = saved?.selected;
   const statusNotice = signal<{ readonly taskId: string; readonly text: string } | undefined>(undefined);
   const checks = useCheckCache(props.client);
+  const taskMemory: TaskMemory = new Map();
   let scrollRef: ScrollRef | undefined;
   let restoredScroll = false;
 
-  const query = (): { project?: string; bot?: string; state?: TaskState } => {
-    const state = filter();
-    return {
-      ...(props.project === undefined ? {} : { project: props.project }),
-      ...(props.bot === undefined ? {} : { bot: props.bot }),
-      ...(state === "active" ? {} : { state }),
-    };
-  };
-  const rowTasks = new Map<string, Signal<TaskSummary>>();
-  const taskMemory: TaskMemory = new Map();
-  const { loaded, reload, set } = load(async () => {
-    const list = await props.client.listTasks(query());
-    checks.ensure(list.tasks);
-    return list;
-  }, followTasks({ project: props.project, bot: props.bot }), (list) =>
-    // Each row reads its own task: a row whose task did not change is not made again.
-    batch(() => {
-      for (const task of list.tasks) {
-        const have = rowTasks.get(task.id);
-        if (have === undefined) rowTasks.set(task.id, signal(task));
-        else if (have() !== task) have.set(task);
-      }
+  /** Active asks for the tasks that are open only; Done and Closed for their own. */
+  const statesOf = (state: TasksFilter): readonly TaskState[] => (state === "active" ? ACTIVE_STATES : [state]);
+  const queryOf = (state: TasksFilter): { project?: string; bot?: string; state: readonly TaskState[] } => ({
+    ...(props.project === undefined ? {} : { project: props.project }),
+    ...(props.bot === undefined ? {} : { bot: props.bot }),
+    state: statesOf(state),
+  });
+  const owner = { project: props.project, bot: props.bot };
+  // Each filter keeps its last answer while the page is open: a press on a filter shows it at once, and a quiet read brings it
+  // up to date. A filter reads (and follows the change stream) only while it is the one shown.
+  const started = new Set<TasksFilter>();
+  const views = new Map(
+    TASKS_FILTERS.map((state) => {
+      // Each row reads its own task: a row whose task did not change is not made again.
+      const rowTasks = new Map<string, Signal<TaskSummary>>();
+      const read = load(
+        async () => {
+          const list = await props.client.listTasks(queryOf(state));
+          checks.ensure(list.tasks);
+          return list;
+        },
+        { relevant: (change) => filter() === state && touchesTasks(change, owner), same: sameTasks },
+        (list) =>
+          batch(() => {
+            for (const task of list.tasks) {
+              const have = rowTasks.get(task.id);
+              if (have === undefined) rowTasks.set(task.id, signal(task));
+              else if (have() !== task) have.set(task);
+            }
+          }),
+        new Answers(),
+        state === filter(),
+      );
+      if (state === filter()) started.add(state);
+      return [state, { ...read, rowTasks }] as const;
     }),
   );
+  const viewOf = (state: TasksFilter) => {
+    const view = views.get(state);
+    if (view === undefined) throw new Error(`no view for ${state}`);
+    return view;
+  };
+  const loaded = (): Loaded<TaskList> => viewOf(filter()).loaded();
+  const set = (value: TaskList): void => viewOf(filter()).set(value);
   // What the list is made of: the groups and the order of their rows. A change inside a row leaves it as it is.
   const layout = computed(
     (): Loaded<TasksLayout> => {
@@ -1532,10 +1624,53 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     },
     { equals: sameLayout },
   );
-  const queued = load(() => props.client.listTasks({ state: "queued" }), followTasks());
+  // What the page is drawn from: the filter and its groups (not their rows). A change of the rows leaves the groups as they are.
+  const shape = computed(
+    (): Loaded<{ readonly filter: TasksFilter; readonly states: readonly TaskState[] }> => {
+      const now = layout();
+      return now.state === "loaded" ? { state: "loaded", value: { filter: filter(), states: now.value.map((group) => group.state) } } : now;
+    },
+    {
+      equals: (before, next) =>
+        before.state === "loaded" && next.state === "loaded"
+          ? before.value.filter === next.value.filter && before.value.states.join() === next.value.states.join()
+          : before.state === next.state && (before.state !== "failed" || (next.state === "failed" && before.message === next.message)),
+    },
+  );
+  const idsOf = (state: TaskState) =>
+    computed(
+      (): readonly string[] => {
+        const now = layout();
+        return now.state === "loaded" ? (now.value.find((group) => group.state === state)?.ids ?? []) : [];
+      },
+      { equals: (before, next) => before.length === next.length && before.every((id, index) => id === next[index]) },
+    );
+
+  const queued = load(() => props.client.listTasks({ state: ["queued"] }), followTasks());
   const queuedTasks = (): readonly TaskSummary[] => {
     const state = queued.loaded();
     return state.state === "loaded" ? state.value.tasks : [];
+  };
+  // Which tasks wait for a task: worked out once for each answer, not for each row.
+  const waiting = computed((): ((taskId: string) => readonly TaskSummary[]) => {
+    builds.waits += 1;
+    return waitingIndex(queuedTasks());
+  });
+
+  const choose = (state: TasksFilter): void => {
+    batch(() => {
+      filter.set(state);
+      statusNotice.set(undefined);
+      selectedId = undefined;
+      tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
+    });
+    const view = viewOf(state);
+    if (!started.has(state)) {
+      // Never read: its usual loading state shows until its answer comes.
+      started.add(state);
+      view.reload();
+    } else if (view.loaded().state === "failed") view.reload();
+    else view.refresh();
   };
 
   effect(() => {
@@ -1552,17 +1687,22 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     const tick = props.reset?.() ?? 0;
     if (tick !== lastReset) {
       lastReset = tick;
-      filter.set("active");
-      statusNotice.set(undefined);
-      tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
-      selectedId = undefined;
-      scrollRef?.scrollTo({ y: 0, animated: false });
-      reload();
-      queued.reload();
+      untracked(() => {
+        filter.set("active");
+        statusNotice.set(undefined);
+        tasksMemory.set(scopeKey, { filter: "active", scrollY: 0 });
+        selectedId = undefined;
+        scrollRef?.scrollTo({ y: 0, animated: false });
+        const active = viewOf("active");
+        started.add("active");
+        active.reload();
+        queued.reload();
+        for (const [state, view] of views) if (view !== active && started.has(state)) view.refresh();
+      });
     }
   });
 
-  const owner = props.project ?? props.bot;
+  const ownerName = props.project ?? props.bot;
   const from: ChatOrigin = {
     page: "tasks",
     ...(props.project === undefined ? {} : { project: props.project }),
@@ -1585,7 +1725,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       >
         <View class="w-full max-w-[1120px] self-center">
           <View class="flex-row flex-wrap items-center gap-5">
-            <Title text={owner === undefined ? WORDS.tasks : `${WORDS.tasks} · ${owner}`} />
+            <Title text={ownerName === undefined ? WORDS.tasks : `${WORDS.tasks} · ${ownerName}`} />
             <View class="flex-1" />
             <Tabs
               trackTestID="tasks-filter"
@@ -1593,69 +1733,79 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
               chosen={filter}
               label={(state) => (state === "active" ? WORDS.active : STATE_WORDS[state])}
               testID={(state) => `filter:${state}`}
-              onChoose={(state) => {
-                filter.set(state);
-                statusNotice.set(undefined);
-                selectedId = undefined;
-                tasksMemory.set(scopeKey, { filter: state, scrollY: 0 });
-                reload();
-                queued.reload();
-              }}
+              onChoose={choose}
             />
           </View>
           <Rows
-            loaded={layout}
+            loaded={shape}
             onRetry={() => {
-              reload();
+              viewOf(filter()).reload();
               queued.reload();
             }}
-            rows={(groups) => groups}
+            rows={(shown) => shown.states}
           >
-            {(groups) => (
-              <View>
-                {groups.map((group) => (
-                  <Group testID={`group:${group.state}`} title={STATE_WORDS[group.state]} count={group.ids.length}>
-                    {group.ids.map((id) => (
-                      <View>
-                        {() => {
-                          const task = rowTasks.get(id)?.();
-                          if (task === undefined) return null;
-                          const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
-                          const waitText = task.state === "pending" ? waitingTasksText(waitingForTask(task.id, queuedTasks()).length) : undefined;
-                          const activeNotice = statusNotice();
-                          return (
-                            <TableRow
-                              task={task}
-                              check={() => checks.checkOf(task)}
-                              dependents={() => waitingForTask(task.id, queuedTasks())}
-                              asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
-                              onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
-                              {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
-                              {...(waitText === undefined ? {} : { waitingText: waitText })}
-                              selected={selectedId === task.id}
-                              onOpen={() => {
-                                const prev = tasksMemory.get(scopeKey);
-                                tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
+            {(shown) => {
+              builds.list += 1;
+              // The rows this list reads, and the signals of their tasks, are those of the filter it is drawn for.
+              const rowTasks = viewOf(shown.filter).rowTasks;
+              return (
+                <View>
+                  {shown.states.map((state) => {
+                    const ids = idsOf(state);
+                    return (
+                      <Group testID={`group:${state}`} title={STATE_WORDS[state]} count={() => ids().length}>
+                        {/* Only the rows near the visible part of the page are made: the list is scrolled by the page's own scroll. */}
+                        <List
+                          viewport="parent"
+                          each={ids()}
+                          keyExtractor={(id) => id}
+                          estimatedItemSize={62}
+                          contentClass="gap-0.5"
+                        >
+                          {(item) => (
+                            <View>
+                              {() => {
+                                const task = rowTasks.get(item())?.();
+                                if (task === undefined) return null;
+                                const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
+                                const waitText = task.state === "pending" ? waitingTasksText(waiting()(task.id).length) : undefined;
+                                const activeNotice = statusNotice();
+                                return (
+                                  <TableRow
+                                    task={task}
+                                    check={() => checks.checkOf(task)}
+                                    dependents={() => waiting()(task.id)}
+                                    asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
+                                    onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
+                                    {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
+                                    {...(waitText === undefined ? {} : { waitingText: waitText })}
+                                    selected={selectedId === task.id}
+                                    onOpen={() => {
+                                      const prev = tasksMemory.get(scopeKey);
+                                      tasksMemory.set(scopeKey, { filter: prev?.filter ?? filter(), scrollY: prev?.scrollY ?? 0, selected: task.id });
+                                    }}
+                                    cols={cols}
+                                    from={from}
+                                    client={props.client}
+                                    go={props.go}
+                                    memory={taskMemory}
+                                    onChange={(changed) => {
+                                      checks.ensure([changed]);
+                                      const now = loaded();
+                                      if (now.state === "loaded") set({ ...now.value, tasks: now.value.tasks.map((entry) => (entry.id === changed.id ? changed : entry)) });
+                                    }}
+                                  />
+                                );
                               }}
-                              cols={cols}
-                              from={from}
-                              client={props.client}
-                              go={props.go}
-                              memory={taskMemory}
-                              onChange={(changed) => {
-                                checks.ensure([changed]);
-                                const now = loaded();
-                                if (now.state === "loaded") set({ ...now.value, tasks: now.value.tasks.map((entry) => (entry.id === changed.id ? changed : entry)) });
-                              }}
-                            />
-                          );
-                        }}
-                      </View>
-                    ))}
-                  </Group>
-                ))}
-              </View>
-            )}
+                            </View>
+                          )}
+                        </List>
+                      </Group>
+                    );
+                  })}
+                </View>
+              );
+            }}
           </Rows>
         </View>
       </Scroll>
@@ -1689,11 +1839,13 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     followTasks(props.kind === "project" ? { project: props.id } : { bot: props.id }),
     (list) =>
       batch(() => {
+        // Which tasks wait for a task: worked out once for the answer, not for each row.
+        const waitingFor = waitingIndex(list.tasks);
         for (const task of list.tasks) {
           const have = rowTasks.get(task.id);
           if (have === undefined) rowTasks.set(task.id, signal(task));
           else if (have() !== task) have.set(task);
-          const foot = task.state === "queued" ? undefined : waitingTasksText(waitingForTask(task.id, list.tasks).length);
+          const foot = task.state === "queued" ? undefined : waitingTasksText(waitingFor(task.id).length);
           const shown = rowFoot.get(task.id);
           if (shown === undefined) rowFoot.set(task.id, signal(foot));
           else if (shown() !== foot) shown.set(foot);
@@ -1715,6 +1867,11 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       ? { page: "project", project: props.id, name: props.name, chat: props.chat }
       : { page: "bot", bot: props.id, name: props.name, chat: props.chat };
 
+  const ids = computed((): readonly string[] => {
+    const now = layout();
+    return now.state === "loaded" ? now.value : [];
+  }, { equals: (before, next) => before.length === next.length && before.every((id, index) => id === next[index]) });
+
   // The list is made again when how many tasks it has changes, not with every read.
   const taskCount = computed((): number => {
     const now = loaded();
@@ -1725,6 +1882,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     <ListColumn
       heading={props.name}
       count={taskCount()}
+      bare
       sidebarClosed={props.sidebarClosed}
       saveListWidth={props.saveListWidth}
       action={
@@ -1733,46 +1891,43 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         ) : undefined
       }
     >
-      <Rows loaded={layout} onRetry={reload} rows={(ids) => ids}>
-        {(ids) => (
-          <View class="gap-2.5">
-            {ids.map((id) => (
-              <View>
-                {() => {
-                  const task = rowTasks.get(id)?.();
-                  if (task === undefined) return null;
-                  const queued = task.state === "queued";
-                  const line = queued ? task.reason : taskNote(task);
-                  return (
-                    <Row
-                      testID={`row:${task.id}`}
-                      title={task.title ?? task.id}
-                      {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
-                      {...(line === undefined ? {} : { line })}
-                      foot={
+      <RowList loaded={layout} onRetry={reload} each={ids} keyOf={(id) => id} testID="list">
+        {(item) => (
+          <View class="w-full">
+            {() => {
+              const id = item();
+              const task = rowTasks.get(id)?.();
+              if (task === undefined) return null;
+              const queued = task.state === "queued";
+              const line = queued ? task.reason : taskNote(task);
+            return (
+              <Row
+                testID={`row:${task.id}`}
+                title={task.title ?? task.id}
+                {...(queued ? {} : { time: ago(Date.now(), task.updatedAt) })}
+                {...(line === undefined ? {} : { line })}
+                foot={
+                  <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                    {() => {
+                      const check = checks.checkOf(task);
+                      const footText = rowFoot.get(id)?.();
+                      return (
                         <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                          {() => {
-                            const check = checks.checkOf(task);
-                            const footText = rowFoot.get(id)?.();
-                            return (
-                              <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
-                                <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
-                                {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
-                              </View>
-                            );
-                          }}
+                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
+                          {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                         </View>
-                      }
-                      on={false}
-                      onPress={() => props.go({ page: "chat", chat: task.chat, from })}
-                    />
-                  );
-                }}
-              </View>
-            ))}
+                      );
+                    }}
+                  </View>
+                }
+                on={false}
+                onPress={() => props.go({ page: "chat", chat: task.chat, from })}
+              />
+            );
+            }}
           </View>
         )}
-      </Rows>
+      </RowList>
     </ListColumn>
   );
 
