@@ -2596,3 +2596,7 @@ merge.
 | 261220-hep5-M27 | src/connection/resources.ts | left the effort out of the bot's answer | bot-admin.test.ts: GET also answers effort, folder, access and skillPaths; the change stream says bot |
 | 261220-hep5-M28 | src/bots/bots.ts | made ask a bot's access level again | manage.test.ts: ask is not a bot's access level; name and access are read |
 | 261220-hep5-M29 | src/bots/manage.ts | offered an agent's levels with ask | manage.test.ts: ask is not a bot's access level; bot-admin.test.ts: GET /v1/bots/options |
+| 261220-hep5-M30 | src/tasks/runner.ts | the watch applied a file that equals the lists | reload.test.ts: firing it after a POST, a PATCH and a DELETE changes nothing and logs nothing |
+| 261220-hep5-M31 | src/bots/manage.ts | a failed write left the removed bot out of the lists | manage.test.ts: when the file cannot be written the bot comes back to the lists |
+| 261220-hep5-M32 | src/bots/manage.ts | cut the first line of a skill's description | manage.test.ts: the skills of ~/.agents/skills |
+| 261220-hep5-M33 | src/connection/http.ts | a refusal of the description's check named no field | bot-admin.test.ts: a body the description does not allow is refused |
