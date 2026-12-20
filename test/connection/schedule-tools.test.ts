@@ -147,6 +147,12 @@ describe("a bot's own task", () => {
     await ok(f, "pause_scheduled", { task: mine }, ada);
     expect(await refused(f, "pause_scheduled", { task: bobs }, ada)).toContain("no task");
     expect(await refused(f, "pause_scheduled", { task: leads }, ada)).toContain("no task");
+    // Ending one is the same: a bot closes the scheduled tasks it opened, not another bot's or a person's.
+    expect(await refused(f, "close_task", { task: bobs }, ada)).toContain("no task");
+    expect(await refused(f, "close_task", { task: leads }, ada)).toContain("no task");
+    expect(f.alpha.tasks.get(bobs)?.state).toBe("queued");
+    expect(f.alpha.tasks.get(leads)?.state).toBe("queued");
+    expect((await ok(f, "close_task", { task: mine }, ada)).state).toBe("closed");
     expect(f.alpha.tasks.get(mine)?.paused).toBe(true);
     expect(f.alpha.tasks.get(bobs)?.paused).toBeUndefined();
     await f.stop();

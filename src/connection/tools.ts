@@ -26,6 +26,7 @@ import { TaskError } from "../tasks/errors.ts";
 import { onlyPersonEnds } from "../tasks/person-link.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { readStart } from "../tasks/schedule.ts";
+import { isScheduled } from "../tasks/scheduled.ts";
 import { TASK_STATES, type Task, type Tasks } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
@@ -676,6 +677,10 @@ function close(args: Record<string, unknown>, context: ToolContext): unknown {
     return { task: now.id, bot: context.grant.bot, ...whereIs(now) };
   }
   const { task, project } = taskNamed(context, text(args.task));
+  // A bot ends only the scheduled tasks it opened, as it pauses only those.
+  if (context.grant.bot !== undefined && isScheduled(task) && !isOpener(context, task)) {
+    throw new ToolRefused(`there is no task "${task.id}"`);
+  }
   project.projects.tasks.close(task.id);
   startWaiting(context, project);
   return receipt(project, task.id);
