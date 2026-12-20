@@ -955,10 +955,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", wash: "#f4f4f68f", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", wash: "#09090bbf", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", wash: "#f4f1eb8f", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", wash: "#0d0b09bf", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -3185,19 +3185,19 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 11 sidebar buttons, the three list items and the eight swatches to Import a theme…
-  for (let i = 0; i < 23; i += 1) await first.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons, the three list items, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 24; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
-  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches.
+  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches and the slider.
   const some = themed(undefined);
   some.files.set(themeFile("kb.tokens"), DAWN);
   const second = await openApp(some);
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 25; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 26; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -8896,4 +8896,101 @@ test("a long bot name signs a reply on one line, cut, with the time still beside
   expect(name?.height).toBe(18);
   expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
   expect(app.shows("id:who:m2 >> text:19:00")).toBe(true);
+});
+
+// The sidebar's transparency (Settings > Theme): the slider, and the ground it draws.
+function withTransparency(choice: unknown, transparency: number): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(choice === undefined ? {} : { theme: choice }), transparency }));
+  return w;
+}
+
+const SLIDER = "id:transparency";
+
+// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
+const TABS_TO_TRANSPARENCY = 23;
+
+async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  for (let i = 0; i < TABS_TO_TRANSPARENCY; i++) await app.keyboard.press("tab");
+}
+
+const sliderValue = (app: Awaited<ReturnType<typeof openApp>>): string | null | undefined => app.accessibility(SLIDER)?.children?.[0]?.value;
+const savedTransparency = (w: World): unknown => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { transparency?: unknown }).transparency;
+
+test("the Transparency slider sits under the two rows of themes, with its name and its line, at 50 until the person moves it", async () => {
+  const app = await openApp(themed(undefined));
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  const dark = app.layout("id:theme-row:dark");
+  const row = app.layout("id:transparency-row");
+  expect((row?.y ?? 0) >= (dark?.y ?? 0) + (dark?.height ?? 0)).toBe(true);
+  expect(app.shows("id:transparency-row >> text:Transparency")).toBe(true);
+  expect(app.shows("id:transparency-row >> text:How much of what is behind the window shows through the sidebar.")).toBe(true);
+  expect(app.accessibility(SLIDER)?.children?.[0]?.label).toBe("Transparency");
+  expect(sliderValue(app)).toBe("50");
+  // The value is not shown as text.
+  expect(app.texts().some((line) => /^\d+%?$/.test(line))).toBe(false);
+});
+
+test("the Transparency slider's words in Chinese", async () => {
+  const app = await openApp(themed(undefined), { languages: ["zh-CN"] });
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  expect(app.shows("id:transparency-row >> text:透明度")).toBe(true);
+  expect(app.shows("id:transparency-row >> text:侧栏透出多少窗口后面的内容。")).toBe(true);
+  expect(app.accessibility(SLIDER)?.children?.[0]?.label).toBe("透明度");
+  expect(sliderValue(app)).toBe("50");
+});
+
+for (const theme of FOUR) {
+  test(`${theme.id}: with nothing saved the window's ground is the glass of today, 68% of the ground`, async () => {
+    const app = await openApp(themed(theme.choice), { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:inbox");
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+  });
+
+  test(`${theme.id}: at the left end the ground is opaque, at the right end it is the wash of look C, and the sheet is the same at both`, async () => {
+    const left = await openApp(withTransparency(theme.choice, 0), { colorScheme: theme.scheme });
+    await left.waitFor("id:nav:inbox");
+    expect(left.viewStyle("id:root")?.backgroundColor).toBe(theme.ground);
+    expect(left.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+    const right = await openApp(withTransparency(theme.choice, 100), { colorScheme: theme.scheme });
+    await right.waitFor("id:nav:inbox");
+    expect(right.viewStyle("id:root")?.backgroundColor).toBe(theme.wash);
+    expect(right.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+  });
+}
+
+test("the arrows move the slider by one and Home and End to its ends, the window follows at once and desktop.json keeps the value", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await toTransparency(app);
+  await app.keyboard.press("right");
+  expect(sliderValue(app)).toBe("51");
+  for (let i = 0; i < 9; i++) await app.keyboard.press("right");
+  expect(sliderValue(app)).toBe("60");
+  // Right of the default the wash thins at once: its alpha falls under today's 68%.
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe("#eaeaeea7");
+  for (let i = 0; i < 11; i++) await app.keyboard.press("left");
+  expect(sliderValue(app)).toBe("49");
+  // Left of the default the ground only gets more opaque.
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe("#e7e7ecb0");
+  await app.keyboard.press("home");
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
+  await app.waitUntil(() => savedTransparency(w) === 0);
+  await app.keyboard.press("end");
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].wash);
+  await app.waitUntil(() => savedTransparency(w) === 100);
+  // desktop.json keeps what else it holds.
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toMatchObject({ askedService: true, transparency: 100 });
+});
+
+test("a saved transparency is read before the window draws, and a broken one is the default", async () => {
+  const saved = await openApp(withTransparency(undefined, 100));
+  expect(saved.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].wash);
+  const broken = await openApp(withTransparency(undefined, 250));
+  expect(broken.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].glass);
 });
