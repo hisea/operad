@@ -20,7 +20,7 @@ the old system, until the switch is complete. The old system keeps its home in
   null` keeps merges on the local `main`. A project may set `checksQueue` to a
   queue (one with no agents is valid, for example `"checks": { "places": 1 }`)
   to bound how many of its check commands that name no queue of their own run at
-  once; this repository does not set it yet. A queue may also name a `workerNode`. The name is one the home
+  once; this repository sets it to `checks`. A queue may also name a `workerNode`. The name is one the home
   knows in `worker-nodes.json` (schema: `src/projects/worker-nodes.schema.json`),
   which holds the ssh destination, the folder the node may use, and the path of
   bun there when bun is not on the PATH. A queue that names one runs the
@@ -35,8 +35,9 @@ the old system, until the switch is complete. The old system keeps its home in
   (install, type check, the lint of what needs no nsh, the server suite without the tests that need a
   Mac) and `bash scripts/verify.sh apps` runs install, the lint of the nsh folders, the desktop and phone
   checks and the tests that need a Mac; a missing nsh or cargo fails the apps
-  part. With no part it runs both, as before. This repository does not name a
-  worker node in its committed settings.
+  part. With no part it runs both, as before. This repository runs the server
+  part in its `linux` queue, on the worker node of that name, and the apps part
+  in `checks` on the server's machine.
 - `skills/lead/SKILL.md` for the session that leads tasks over MCP.
 - `bun scripts/stress.ts <test files or folders...> [--times N] [--parallel P]`
   repeats test files (20 times by default) with `bun test --rerun-each` and
