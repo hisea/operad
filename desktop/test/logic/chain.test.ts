@@ -16,7 +16,9 @@ import {
   linkPills,
   runRows,
   runsOfStep,
+  STRIP_FADE,
   stepRunCount,
+  stripFade,
   linkRecord,
   linkRunTime,
   linkView,
@@ -341,7 +343,7 @@ describe("an opened chain", () => {
       { number: 6, kind: "review", count: 2, dot: "failed" },
     ]);
     expect(runRows(runs, "review", 0).map((row) => [row.number, row.result, row.failed])).toEqual([
-      [6, "1", false],
+      [6, "1", true],
       [5, "no findings", false],
     ]);
     expect(runRows(runs, "review", 0).map((row) => row.findings)).toEqual([1, 0]);
@@ -365,6 +367,42 @@ describe("an opened chain", () => {
     expect(runRows(mixed, "test", 0).map((row) => row.key)).toEqual(["2:2", "2:1", "1"]);
     // A step that ran once has one row and no count.
     expect(runRows(detail(link(1, "code")), "code", 0).map((row) => row.key)).toEqual(["1"]);
+  });
+
+  test("whether a run failed comes from its state alone, whatever it found, for the latest run and for the others", () => {
+    const minor = [{ severity: "minor" as const, file: "a.ts", line: 1, summary: "s", fix: "f" }, { severity: "minor" as const, file: "a.ts", line: 1, summary: "s", fix: "f" }];
+    // Passed with minor findings: the count is not red, and the step has no cross.
+    const passed = detail(link(1, "review", "returned", { returnedBy: "failure", findings: minor }), link(2, "review", "passed", { findings: minor }));
+    expect(runRows(passed, "review", 0).map((row) => [row.key, row.result, row.failed])).toEqual([
+      ["2", "2", false],
+      ["1", "2", true],
+    ]);
+    expect(linkPills({ state: "pending", progress: [step("review", "passed")] }, passed)).toEqual([{ number: 2, kind: "review", count: 2 }]);
+    // Failed with findings: red, and the cross on the pill; an earlier passed run with findings is not red.
+    const failed = detail(link(1, "review", "passed", { findings: minor }), link(2, "review", "failed", { findings: minor }));
+    expect(runRows(failed, "review", 0).map((row) => [row.key, row.result, row.failed])).toEqual([
+      ["2", "2", true],
+      ["1", "2", false],
+    ]);
+    expect(linkPills({ state: "pending", progress: [step("review", "failed")] }, failed)).toEqual([{ number: 2, kind: "review", count: 2, dot: "failed" }]);
+  });
+
+  test("the earlier runs of a record the server went back into are neutral: the weak ring and no result, never done", () => {
+    const code = link(1, "code", "passed", { startedAt: 10, endedAt: 200, reenteredAt: [50] });
+    const [latest, earlier] = runRows(detail(code), "code", 0);
+    expect(latest?.icon.name).toBe("state-done");
+    expect(earlier?.icon).toEqual({ name: "state-queued", color: "weak" });
+    expect(earlier?.result).toBeUndefined();
+    expect(earlier?.failed).toBe(false);
+  });
+
+  test("the strip fades an edge only where pills are hidden: the fade is 28 and there when the pills are wider than the strip", () => {
+    expect(STRIP_FADE).toBe(28);
+    expect(stripFade(300, 200)).toBe(28);
+    expect(stripFade(200, 200)).toBe(0);
+    expect(stripFade(120, 200)).toBe(0);
+    // Before the strip is laid out nothing is hidden yet.
+    expect(stripFade(300, 0)).toBe(0);
   });
 
   test("gives a link its commands, the time of its last run, its review and what it asks", () => {

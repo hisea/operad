@@ -2776,3 +2776,16 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
   expect(app.shows("id:toolbar-state")).toBe(false);
   expect(app.shows("id:toolbar >> id:steps:t9")).toBe(false);
 });
+
+test("a bot's chat and a project's own chat have no strip of steps, at the end of a long chat or anywhere in it", async () => {
+  const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  for (const kind of ["bot", "project"]) {
+    const { app } = await openChat(world(chat({ kind, owner: kind === "bot" ? "scout" : "p1", messages })), undefined, { width: 1000, height: 600 });
+    await app.waitFor("id:message:m30");
+    expect(app.shows("id:link-strip")).toBe(false);
+    await app.scroll("id:messages", -400);
+    expect(app.shows("id:link-strip")).toBe(false);
+    await app.scroll("id:messages", -100_000);
+    expect([kind, app.shows("id:link-strip"), app.shows("id:links")]).toEqual([kind, false, false]);
+  }
+});

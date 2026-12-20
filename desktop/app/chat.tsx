@@ -1490,8 +1490,8 @@ export function ChatPage(props: ChatPageProps) {
       icon: row.icon,
       id: `${task.id}-${row.number}`,
       ...(row.result === undefined ? {} : { result: row.result }),
-      // A failed run is said in err; the findings of the run shown are too.
-      failed: row.failed || (row.number === shown.number && row.round === row.rounds - 1 && (row.findings ?? 0) > 0),
+      // A run is red when its state says it failed, whatever it found, the shown run as the others.
+      failed: row.failed,
       ...(row.took === undefined ? {} : { took: row.took }),
       at: row.startedAt,
       current: row.number === shown.number && row.round === row.rounds - 1,
@@ -1639,12 +1639,14 @@ export function ChatPage(props: ChatPageProps) {
     return stripWidth() === 0 || stripPills() + (12 + 16 + 6) * unit + stateWord() <= stripWidth();
   });
   /** The task's state at the strip's right end: its icon and its word, the word alone left out when there is no room. */
-  const stripState = (): JSX.Element => {
-    const task = untracked(taskNow);
-    if (task === undefined) return null;
-    const word = STATE_WORDS[task.state];
-    return (
-      <View testID="strip-state" accessible accessibilityLabel={word} class="shrink-0 flex-row items-center gap-[calc(var(--u)*6)]">
+  const stateNow = computed(() => taskNow()?.state);
+  const stripState = (): JSX.Element => (
+    <>
+      {() => {
+        const state = stateNow();
+        if (state === undefined) return null;
+        return (
+      <View testID="strip-state" accessible accessibilityLabel={STATE_WORDS[state]} class="shrink-0 flex-row items-center gap-[calc(var(--u)*6)]">
         {() => {
           const now = taskNow();
           if (now === undefined) return null;
@@ -1657,8 +1659,10 @@ export function ChatPage(props: ChatPageProps) {
         </Text>
         {() => (wordFits() ? <Text testID="strip-state-word" class="text-(length:--fs-ui-13) leading-[18px] text-mid">{STATE_WORDS[taskNow()?.state ?? "working"]}</Text> : null)}
       </View>
-    );
-  };
+        );
+      }}
+    </>
+  );
   // The header's pills have left the view: the strip stands under the toolbar. A value, so a scroll step that does not cross it builds nothing.
   const stripShown = computed(
     () => props.bare !== true && props.inChain === undefined && loaded() && hasChain() && scrollOffset() >= (CHAT_HEADER_TOP * scale()) / 100 + chainTop() + pillsHeight(),

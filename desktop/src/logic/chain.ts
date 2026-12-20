@@ -307,6 +307,14 @@ export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail:
   return [...ran, ...later.filter((link) => !records.has(link.kind)).map((link) => ({ kind: link.kind }))];
 }
 
+/** How far the edge of the strip fades where pills are hidden, in points. */
+export const STRIP_FADE = 28;
+
+/** The fade over an edge of the strip: there when the pills are wider than the strip, else none. */
+export function stripFade(pillsWidth: number, stripWidth: number): number {
+  return stripWidth > 0 && pillsWidth > stripWidth ? STRIP_FADE : 0;
+}
+
 /** How many runs a step's list shows before the line that says how many there are in all. */
 export const RUNS_SHOWN = 5;
 
@@ -345,7 +353,7 @@ export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string): 
 export function runResult(detail: ChainDetail, link: TaskLink): { readonly text?: string; readonly failed: boolean } {
   const failed = pillDot(link) === "failed";
   if (link.findings !== undefined) {
-    return { text: link.findings.length === 0 ? WORDS.noFindings : String(link.findings.length), failed: false };
+    return { text: link.findings.length === 0 ? WORDS.noFindings : String(link.findings.length), failed };
   }
   if (link.state === "passed") return { text: WORDS.passed, failed: false };
   if (failed) return { text: WORDS.failed, failed: true };
@@ -366,7 +374,8 @@ export function runRows(detail: ChainDetail, kind: string, now: number): readonl
         round,
         rounds: starts.length,
         key: starts.length === 1 ? String(link.number) : `${link.number}:${round + 1}`,
-        icon: last ? recordState(detail, link).icon : namedStateIcon("state-done"),
+        // The server tells nothing of how an earlier run of a record ended: a neutral mark, no result, never "done".
+        icon: last ? recordState(detail, link).icon : namedStateIcon("state-queued"),
         ...(!last || result.text === undefined ? {} : { result: result.text }),
         failed: last && result.failed,
         ...(!last || link.findings === undefined ? {} : { findings: link.findings.length }),

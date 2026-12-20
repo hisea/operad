@@ -8360,7 +8360,7 @@ test("the runs of the shown step stand under the pills, closed at first with one
   expect([8, 7, 6, 5].every((number) => app.layout(`id:run:${number}`)?.height === 30)).toBe(true);
   // The shown run is ink at 500, the others mid; the findings of the others are counted, the latest says none.
   expect(app.spanStyle("id:run-result:8 >> text:no findings").color).toBe("#1a1a1eff");
-  expect(app.spanStyle("id:run-result:7 >> text:5").color).toBe("#4d4d56ff");
+  expect(app.spanStyle("id:run-result:7 >> text:5").color).toBe("#c3242cff");
     // A press on a row shows that run on the same page.
   await app.press("id:run:6");
   await app.waitUntil(() => says(app, "link-id", "t1-6"));
@@ -8566,4 +8566,56 @@ test("a chain with a person's approval: the approval is one pill with its count,
   expect(app.count("id:run-result:2")).toBe(0);
   expect(app.count("id:run-result:3")).toBe(0);
   expect(app.count("id:link-dot:2:failed")).toBe(0);
+});
+
+test("a run is red when its state says it failed and only then, for the shown run and for the others: passed with minor findings is not red and its pill has no cross", async () => {
+  const minor = [{ severity: "minor", file: "a.ts", line: 1, summary: "s", fix: "f" }, { severity: "minor", file: "a.ts", line: 2, summary: "s", fix: "f" }];
+  const made = stripWorld(["code", "check", "review"], 40, 3);
+  const links: Record<string, unknown>[] = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
+    { number: 2, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_100_000, reviewTaskId: "t1-2", commit: "c", findings: minor },
+    { number: 3, kind: "review", state: "passed", startedAt: 4_000_000, endedAt: 4_100_000, reviewTaskId: "t1-3", commit: "c", findings: minor },
+    { number: 4, kind: "review", state: "failed", startedAt: 5_000_000, endedAt: 5_100_000, reviewTaskId: "t1-4", commit: "c", findings: minor },
+    { number: 5, kind: "review", state: "passed", startedAt: 6_000_000, endedAt: 6_100_000, reviewTaskId: "t1-5", commit: "c", findings: minor },
+  ];
+  (made.w.taskDetails.get("t1") as { links: unknown }).links = links;
+  const app = await openStripWorld(made);
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:5");
+  await app.waitFor("id:run:5");
+  await app.press("id:run:5");
+  const red = "#c3242cff";
+  const colour = (number: number): string | undefined => app.spanStyle(`id:run-result:${number} >> text:2`).color;
+  // Shown, passed with findings: ink, no cross on the pill; the earlier ones by their own states.
+  expect(colour(5)).toBe("#1a1a1eff");
+  expect(colour(4)).toBe(red);
+  expect(colour(3)).toBe("#4d4d56ff");
+  expect(colour(2)).toBe(red);
+  expect(app.count("id:chat-header >> id:link-dot:5:failed")).toBe(0);
+  // Shown, failed with findings: red, as a shown run, and the pill shows the cross once its latest run failed.
+  await app.press("id:run:4");
+  await app.waitUntil(() => says(app, "link-id", "t1-4"));
+  expect(colour(4)).toBe(red);
+  expect(colour(3)).toBe("#4d4d56ff");
+  // Shown earlier run that passed with findings: not red.
+  await app.press("id:run:3");
+  await app.waitUntil(() => says(app, "link-id", "t1-3"));
+  expect(colour(3)).toBe("#1a1a1eff");
+  expect(colour(2)).toBe(red);
+});
+
+test("the strip's state follows the task's state: a change while the strip stands in a narrow window is said in the label", async () => {
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+  const made = stripWorld(kinds);
+  const after = { ...made.t1, state: "working", step: "work", reason: undefined };
+  made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
+  const app = await openStripWorld(made, { time: 100_000, width: 640 });
+  expect(app.count("id:strip-state-word")).toBe(0);
+  expect(app.accessibility("id:strip-state")?.label).toBe("Pending");
+  await app.clock?.runFor(61_000);
+  await app.waitUntil(() => app.accessibility("id:strip-state")?.label === "Working");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(app.count("id:strip-state-word")).toBe(0);
+  expect(app.count("id:strip-state >> id:icon:state-working")).toBe(1);
 });

@@ -3,11 +3,11 @@
 // links and what shows the chosen one when no chat does: the output of its
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
-import { cleanup, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
 import type { ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill, RUNS_SHOWN } from "../src/logic/chain";
+import { chainRowLinks, imageSource, imageType, linkRecord, type LinkPill, RUNS_SHOWN, stripFade } from "../src/logic/chain";
 import { formatMessageTime } from "../src/logic/chatpage";
 import type { StateIcon } from "../src/logic/stateicon";
 import { WORDS } from "../src/logic/words";
@@ -60,9 +60,6 @@ export function ChainRowLinks(props: { readonly task: TaskSummary; readonly now?
 
 const DOT: Readonly<Record<"now", string>> = { now: "bg-step" };
 
-/** How far a hidden edge of the strip fades, in points. */
-const STRIP_FADE = 28;
-
 /**
  * The links of an opened chain as pills in a well, the shown one raised; a kind still to come is a weak word with no number, a failed
  * run has a cross in `err`. The pills are one tab list: one stop of Tab, the arrows move along it, Home and End go to its ends.
@@ -93,11 +90,17 @@ export function LinkPills(props: {
     const target = at.x < offsetX ? at.x : at.x + at.width > offsetX + view ? at.x + at.width - view : offsetX;
     if (target !== offsetX) scrollRef?.scrollTo({ x: Math.max(0, target), animated: false });
   });
-  const well = (
+  const wellWidth = signal(0);
+  // The edge fades where pills are hidden: when the pills are wider than the strip.
+  const fade = computed(() => stripFade(wellWidth(), viewWidth()));
+  const makeWell = (): JSX.Element => (
     <Tabs
       testID={strip ? "links:strip" : "links"}
       orientation="horizontal"
-      onLayout={({ bounds }) => props.onSize?.({ width: bounds.size.width, height: bounds.size.height })}
+      onLayout={({ bounds }) => {
+        wellWidth.set(bounds.size.width);
+        props.onSize?.({ width: bounds.size.width, height: bounds.size.height });
+      }}
       class="shrink-0 flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]"
     >
       {() => {
@@ -143,21 +146,28 @@ export function LinkPills(props: {
     </Tabs>
   );
   return (
-    <Scroll
-      ref={(el) => {
-        scrollRef = el;
+    <>
+      {() => {
+        const length = fade();
+        return (
+          <Scroll
+            ref={(el) => {
+              scrollRef = el;
+            }}
+            testID={strip ? "link-strip-scroll" : "links-scroll"}
+            horizontal
+            fadingEdgeLength={{ start: length, end: length }}
+            onScroll={({ offset }) => {
+              offsetX = offset.x;
+            }}
+            onLayout={({ bounds }) => viewWidth.set(bounds.size.width)}
+            class="min-w-0 max-w-full shrink self-start"
+          >
+            {makeWell()}
+          </Scroll>
+        );
       }}
-      testID={strip ? "link-strip-scroll" : "links-scroll"}
-      horizontal
-      fadingEdgeLength={{ start: STRIP_FADE, end: STRIP_FADE }}
-      onScroll={({ offset }) => {
-        offsetX = offset.x;
-      }}
-      onLayout={({ bounds }) => viewWidth.set(bounds.size.width)}
-      class="min-w-0 max-w-full shrink self-start"
-    >
-      {well}
-    </Scroll>
+    </>
   );
 }
 
