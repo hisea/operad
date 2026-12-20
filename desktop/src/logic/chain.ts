@@ -145,6 +145,7 @@ function linkIcon(task: TaskSummary, link: LinkProgress): StateIcon {
     case "later":
       return namedStateIcon("state-later");
     case "running":
+      if (task.step === "merge" || link.kind === "merge") return namedStateIcon("state-merging");
       if (link.doer === "exec") return namedStateIcon("state-checking");
       return namedStateIcon(task.step === "review" ? "state-reviewing" : "state-working");
   }
@@ -185,7 +186,7 @@ export function mayCheckAgain(task: ChainState): boolean {
 
 // --- the opened task ------------------------------------------------------
 
-type ChainDetail = Pick<TaskDetail, "chain" | "links">;
+type ChainDetail = Pick<TaskDetail, "chain" | "links"> & { readonly step?: TaskDetail["step"] };
 
 /** What shows a link: the task's own chat, another task's chat, the output of commands, an approval or findings. */
 export type LinkView = "own" | "agent" | "exec" | "person" | "review";
@@ -298,6 +299,7 @@ function recordState(detail: ChainDetail, link: TaskLink): Pick<LinkRecord, "ico
   const doer = detail.chain?.find((item) => item.kind === link.kind)?.doer ?? "agent";
   if (link.state === "open") {
     if (doer === "person") return { icon: namedStateIcon("state-pending"), state: WORDS.waitingForYou };
+    if (detail.step === "merge" || link.kind === "merge") return { icon: namedStateIcon("state-merging"), state: STATE_WORDS.working };
     return { icon: namedStateIcon(doer === "exec" ? "state-checking" : "state-working"), state: STATE_WORDS.working };
   }
   if (link.state === "passed") {

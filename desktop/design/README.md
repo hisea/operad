@@ -96,6 +96,8 @@ again, and `Composer` and `ComposerDark` are new. What changed:
 - Every task row starts with a 16px state icon (line 1.5 on a 20 grid);
   in a chain the head row has one and each link's icon sits under the
   title. The dots on chain links are gone.
+- The merging icon comes from the old operad's integrating one (owner,
+  2026-12-19); no board draws it. The phone uses the same icons.
 - The line icons are thinner: 1.9 on a 24 grid, was 2.5.
 
 ## Later on 2026-12-19

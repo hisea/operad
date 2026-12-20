@@ -2593,6 +2593,7 @@ const TASK_ICONS: readonly { readonly id: string; readonly state: string; readon
   { id: "a3", state: "working", extra: { step: "work" }, icon: "state-working" },
   { id: "a4", state: "working", extra: { step: "check" }, icon: "state-checking" },
   { id: "a5", state: "working", extra: { step: "review" }, icon: "state-reviewing" },
+  { id: "a8", state: "working", extra: { step: "merge" }, icon: "state-merging" },
   { id: "a6", state: "queued", extra: { reason: "waiting for a1" }, icon: "state-waiting" },
   { id: "a7", state: "queued", extra: {}, icon: "state-queued" },
 ];
@@ -6822,3 +6823,137 @@ for (const scale of [100, 125]) {
     expect(app.accessibility(`id:chip:${D}`)?.children[0]?.label).toBe(`${D}, Done`);
   });
 }
+
+const chainOf = (kinds: readonly string[]) => kinds.map((kind) => ({ kind, doer: "agent", changes: false, reviews: false }));
+
+/** The frames of a chain's link well: every pill inside the well, all on one line, and the line below it under the well. */
+function oneLine(app: Awaited<ReturnType<typeof openApp>>, scale: number, ids: readonly string[]): void {
+  const well = app.layout("id:links");
+  expect(well === null).toBe(false);
+  if (well === null) return;
+  const boxes = ids.map((id) => ({ id, box: app.layout(`id:${id}`) }));
+  for (const { id, box } of boxes) {
+    const at = `scale ${scale}, ${id}`;
+    expect([at, box === null]).toEqual([at, false]);
+    if (box === null) continue;
+    expect([at, inside(box, well)]).toEqual([at, true]);
+    expect([at, Math.round(box.y * 2) / 2]).toEqual([at, Math.round((boxes[0]?.box?.y ?? 0) * 2) / 2]);
+  }
+  expect(near(well.height, (34 * scale) / 100)).toBe(true);
+  const line = app.layout("id:link-line");
+  expect(line === null).toBe(false);
+  if (line === null) return;
+  expect(line.y).toBeGreaterThanOrEqual(well.y + well.height - 0.5);
+  expect(near(line.y - (well.y + well.height), (12 * scale) / 100)).toBe(true);
+}
+
+test("a chain's link pills stay on one line inside the well with room, at 90, 100, 110 and 125 percent, and when a link starts", async () => {
+  for (const scale of [90, 100, 110, 125]) {
+    const chain = [
+      { kind: "code", doer: "agent", changes: true, reviews: false },
+      { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
+      { kind: "review", doer: "agent", changes: false, reviews: true },
+    ];
+    const progress = [link("code", "agent", "running", { startedAt: 0 }), link("check", "exec", "later"), link("review", "agent", "later")];
+    const links = [{ number: 1, kind: "code", state: "open", startedAt: 0 }];
+    const { w, t1 } = chainWorld("working", progress, links, { step: "work" }, { chain });
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale, language: "zh-Hans" }));
+    const after = {
+      ...t1,
+      step: "check",
+      progress: [
+        link("code", "agent", "passed", { startedAt: 0, endedAt: 60_000 }),
+        link("check", "exec", "running", { startedAt: 60_000 }),
+        link("review", "agent", "later"),
+      ],
+    };
+    w.chatStreams.set("chat-t1", {
+      body: "",
+      open: true,
+      parts: [{ delay: 1_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }],
+    });
+    const app = await openApp(w, { time: 100_000, languages: ["zh-CN"] });
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t1");
+    await app.waitFor("id:links");
+    expect(app.count("id:link-dot:1:now")).toBe(1);
+    oneLine(app, scale, ["link:1", "link-later:check", "link-later:review"]);
+    // A link starts while the page is open: its number and its dot appear.
+    w.taskDetails.set("t1", {
+      ...detailOf(after, { check: undefined }),
+      chain,
+      links: [
+        { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 60_000 },
+        { number: 2, kind: "check", state: "open", startedAt: 60_000 },
+      ],
+    });
+    await app.clock?.runFor(1_000);
+    await app.waitFor("id:link:2");
+    expect(app.count("id:link-dot:2:now")).toBe(1);
+    expect(app.shows("id:link-later:check")).toBe(false);
+    oneLine(app, scale, ["link:1", "link:2", "link-later:review"]);
+  }
+});
+
+test("a chain's eight link pills wrap inside the well in the narrowest sheet, the well grows and what follows moves down", async () => {
+  const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
+  const chain = chainOf(kinds);
+  const progress = kinds.map((kind) => link(kind, "agent", "passed", { startedAt: 0, endedAt: 1_000 }));
+  const links = kinds.map((kind, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000 }));
+  const { w } = chainWorld("pending", progress, links, { reason: "waiting for acceptance" }, { chain });
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language: "zh-Hans" }));
+  // A window 640 wide, the narrowest the design draws (the Narrow board): the sheet alone.
+  const app = await openApp(w, { time: 100_000, width: 640, languages: ["zh-CN"] });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:links");
+  const well = app.layout("id:links");
+  const line = app.layout("id:link-line");
+  expect(well === null || line === null).toBe(false);
+  if (well === null || line === null) return;
+  const boxes = kinds.map((_, index) => app.layout(`id:link:${index + 1}`));
+  for (const box of boxes) {
+    expect(box === null).toBe(false);
+    if (box !== null) expect(inside(box, well)).toBe(true);
+  }
+  const rows = new Set(boxes.map((box) => Math.round(box?.y ?? -1)));
+  expect(rows.size).toBeGreaterThan(1);
+  expect(well.height).toBeGreaterThan(44);
+  expect(line.y).toBeGreaterThanOrEqual(well.y + well.height - 0.5);
+  expect(near(line.y - (well.y + well.height), 12)).toBe(true);
+  expect(well.width).toBeLessThanOrEqual(line.width + 0.5);
+});
+
+test("the terminal's tabs and the fonts page's controls and scale choices stay on one line with room at 90, 100, 110 and 125 percent", async () => {
+  for (const scale of [90, 100, 110, 125]) {
+    const w = running();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    w.terminals = ["alpha", "bravo", "charlie", "delta"].map((name, index) => terminal(`x${index}`, { project: "p1", command: name }));
+    for (let index = 0; index < 4; index += 1) w.streams.set(`x${index}`, { body: "", open: true });
+    const terminalApp = await openApp(w);
+    await terminalApp.press("id:nav:terminal");
+    await terminalApp.waitFor("id:tabcell:x0");
+    const tabYs = [0, 1, 2, 3].map((index) => Math.round((terminalApp.layout(`id:tabcell:x${index}`)?.y ?? -1) * 2) / 2);
+    expect([scale, new Set(tabYs).size]).toEqual([scale, 1]);
+
+    const fonts = await openFonts(fontsFile({ scale }));
+    await fonts.waitFor("id:scale-rows");
+    const choiceYs = ["scale:90", "scale:100", "scale:110", "scale:125"].map((id) => Math.round((fonts.layout(`id:${id}`)?.y ?? -1) * 2) / 2);
+    expect([scale, new Set(choiceYs).size]).toEqual([scale, 1]);
+    const well = fonts.layout("id:scale-rows");
+    for (const id of ["scale:90", "scale:125"]) {
+      const box = fonts.layout(`id:${id}`);
+      expect(box !== null && inside(box, well)).toBe(true);
+    }
+    for (const part of ["reading", "code"]) {
+      const family = fonts.layout(`id:family:${part}`);
+      const weight = fonts.layout(`id:weight:${part}`);
+      const row = fonts.layout(`id:font-row:${part}`);
+      expect(family !== null && weight !== null && row !== null).toBe(true);
+      if (family !== null && weight !== null && row !== null) {
+        expect([scale, part, Math.abs(family.y - weight.y) <= 0.5]).toEqual([scale, part, true]);
+        expect(inside(family, row) && inside(weight, row)).toBe(true);
+      }
+    }
+  }
+});

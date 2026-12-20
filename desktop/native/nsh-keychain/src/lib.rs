@@ -13,8 +13,9 @@ fn native(registry: &mut Registry) {
     registry.module::<Keychain>();
 }
 
-/// Secrets kept in the system's keychain (the macOS Keychain, the Windows
-/// Credential Manager) under a service and an account the caller chooses.
+/// Secrets kept in the system's keychain (the macOS Keychain, the iOS keychain,
+/// the Windows Credential Manager) under a service and an account the caller
+/// chooses.
 #[module]
 pub struct Keychain;
 

@@ -28,6 +28,8 @@ Where the phone differs from the desktop:
   state icon. A Tasks row has no step bar: the icon and the second line say
   the state. An Inbox row keeps the bar under its text, and its second and
   third lines start where the title starts.
+- The merging icon comes from the old operad's integrating one (owner,
+  2026-12-19); no board draws it. The phone uses the same icons.
 - **Type.** Sizes 12, 14, 16 and 26 only. Reading text is 16px; a page title
   is 26px.
 - **Targets.** Every target is at least 44px; buttons and fields are 52px
