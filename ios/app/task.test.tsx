@@ -134,6 +134,7 @@ test("an agent's steps are folded into one line with their counts, open to their
   expect(app.shows("id:run:1:0:list")).toBe(false);
   expect(app.shows("id:refused:1:0:5")).toBe(true);
   expect(app.texts()).toContain("Reading the keychain is not allowed for this task.");
+  expect(app.layout("id:run:1:0:chevron")?.width).toBe(14);
   expect(app.accessibility("id:run:1:0")?.expanded).toBe(false);
   await app.press("id:run:1:0");
   expect(app.shows("id:run:1:0:list")).toBe(true);
@@ -453,6 +454,8 @@ test("the message field has the text and the send button, sends the person's wor
   expect(app.shows("id:context-ring")).toBe(false);
   expect(app.layout("id:message-field")?.height).toBe(52);
   expect(app.layout("id:send")?.width).toBe(44);
+  // No button adds a file: files come with a later server step, for both clients.
+  expect(app.shows("id:add-file")).toBe(false);
   await app.type("id:draft", "Please also add a test");
   await app.press("id:send");
   await app.waitUntil(() => w.posts.length === 1);
@@ -614,7 +617,7 @@ test("a task that runs a chain shows its state and the server's plain task; its 
     { kind: "review", doer: "agent", state: "later" },
   ];
   withTask(w, "t1", { state: "working", summary: { progress }, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
-  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress });
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress, links: [{ number: 1, kind: "work", state: "passed", startedAt: 1_000, endedAt: 60_000, taskId: "t1-work" }, { number: 2, kind: "check", state: "running", startedAt: 61_000 }, { number: 3, kind: "review", state: "later", startedAt: 0 }] });
   const app = await openTask(w, "t1");
   await app.waitFor("id:message:m2");
   // One bar of three segments, the chain's, and the state of the link it stands at.
@@ -622,6 +625,7 @@ test("a task that runs a chain shows its state and the server's plain task; its 
   expect(app.shows("id:state-text:t1")).toBe(true);
   expect(app.shows("id:chain")).toBe(false);
   expect(app.shows("id:link-pills")).toBe(false);
+  expect(app.shows("id:link:1")).toBe(false);
   expect(app.texts()).toContain("Built it.");
 });
 
@@ -734,4 +738,42 @@ test("with the keyboard up, a press on an option of the question sends the answe
   await app.press("id:choice:q1:1");
   await app.waitUntil(() => w.posts.length === 1);
   expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Keep them, read only" });
+});
+
+test("a half-written answer is gone when the server refuses the token and the phone is paired again", async () => {
+  const w = makeStandIn();
+  asking(w);
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "question", chat: "chat-t1", question: "q1" }), delay: 5_000 }] });
+  const app = await openAsking(w);
+  await app.type("id:answer:q1", "half-written");
+  w.refuse = true;
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:pair");
+  w.refuse = false;
+  await app.type("id:address", SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:row:question:chat-t1:q1");
+  await app.press("id:row:question:chat-t1:q1");
+  await app.waitFor("id:answer:q1");
+  expect(app.value("id:answer:q1")).toBe("");
+});
+
+test("a half-written answer is dropped when its question ends: the question asked again starts with an empty field", async () => {
+  const w = makeStandIn();
+  asking(w);
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [
+      { delay: 1_000, body: event(6, { type: "question-end", question: "q1", reason: "answered" }) },
+      { delay: 2_000, body: event(7, { type: "question", question: { ...question } }) },
+    ],
+  };
+  const app = await openAsking(w);
+  await app.type("id:answer:q1", "half-written");
+  await clockOf(app).runFor(1_000);
+  await app.waitUntil(() => !app.shows("id:question-card:q1"));
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:answer:q1");
+  expect(app.value("id:answer:q1")).toBe("");
 });

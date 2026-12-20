@@ -85,13 +85,12 @@ export class ChatSession {
     this.view.update((now) => (now === undefined ? now : next(now)));
   }
 
-  /** Reads the chat, then follows its stream from the read's last event id. */
+  /** Reads the chat, then follows its stream from the read's last event id. A read that ends after the page was left writes only into a session nobody shows, and its stream is stopped by the same signal. */
   load(): void {
     this.failure.set(undefined);
     const stop = this.stop.signal;
     void this.client.readChat(this.chat, stop).then(
       (read) => {
-        if (stop.aborted) return;
         this.view.set(chatView(read));
         if (read.task !== undefined) this.loadDetail(read.task.id);
         void followChat({
@@ -108,7 +107,7 @@ export class ChatSession {
         });
       },
       (error: unknown) => {
-        if (!stop.aborted) this.failure.set(messageOf(error));
+        this.failure.set(messageOf(error));
       },
     );
   }
@@ -119,18 +118,16 @@ export class ChatSession {
     if (this.detail().state === "failed") this.detail.set({ state: "loading" });
     void this.client.readTask(taskId, stop).then(
       (read) => {
-        if (stop.aborted) return;
         const shown = this.detail();
         if (shown.state === "loaded" && JSON.stringify(shownOfDetail(shown.value)) === JSON.stringify(shownOfDetail(read))) return;
         this.detail.set({ state: "loaded", value: read });
       },
       (error: unknown) => {
-        if (!stop.aborted) this.detail.set({ state: "failed", message: messageOf(error) });
+        this.detail.set({ state: "failed", message: messageOf(error) });
       },
     );
     void this.client.listTasks({ state: ["queued"] }, stop).then(
       (list) => {
-        if (stop.aborted) return;
         const waiting = waitingForTask(taskId, list?.tasks ?? []);
         if (JSON.stringify(this.dependents()) !== JSON.stringify(waiting)) this.dependents.set(waiting);
       },

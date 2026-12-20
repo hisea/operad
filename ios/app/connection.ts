@@ -174,7 +174,6 @@ export class Connection {
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     this.held.reset();
-    this.drafts.clear();
     this.loaded.set(false);
     this.client.set(undefined);
     this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });

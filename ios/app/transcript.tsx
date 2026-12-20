@@ -257,6 +257,7 @@ function RunBlock(props: {
         }}
         class="-my-[10px] -ml-2 h-11 flex-row items-center gap-[6px] self-start rounded-(--radius-8) pr-[10px] pl-[6px] focus-visible:ring-2 focus-visible:ring-now"
       >
+        {() => <Image src={iconSource(isOpen() ? "down" : "right", token("weak"))} testID={`${runKey}:chevron`} class="size-[14px] shrink-0" />}
         {() => <Text class="text-base leading-5 tabular-nums text-mid">{words().count}</Text>}
         {() =>
           words().problems.map((problem) => (
