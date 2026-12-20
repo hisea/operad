@@ -3,11 +3,15 @@
 // window follow at once) and the Fonts section changes. A choice takes effect
 // when it is made; the file is written after, every other key kept.
 import { signal } from "nsh";
+import { lateGuard } from "../src/logic/lateread";
 import { chooseFamily, chooseSize, chooseWeight, type FontChoice, type FontPart, type FontWeight, type Scale } from "../src/logic/fonts";
 import { readFontChoice, readScale, writeFontChoice, writeScale } from "./ports";
 
 const choice = signal<FontChoice>({});
 const scale = signal<Scale>(100);
+// A choice made while the file is still being read stays: the older read is not laid over it.
+const choiceRead = lateGuard();
+const scaleRead = lateGuard();
 
 /** What the person chose for each part (nothing for a part that follows the theme). */
 export const fontChoice = (): FontChoice => choice();
@@ -17,11 +21,11 @@ export const interfaceScale = (): Scale => scale();
 
 /** Reads the choices from desktop.json; a missing or broken field is the theme's. */
 export async function loadFonts(): Promise<void> {
-  choice.set(await readFontChoice());
-  scale.set(await readScale());
+  await Promise.all([choiceRead.read(readFontChoice, (read) => choice.set(read)), scaleRead.read(readScale, (read) => scale.set(read))]);
 }
 
 function keep(next: FontChoice): void {
+  choiceRead.changed();
   choice.set(next);
   void writeFontChoice(next);
 }
@@ -44,6 +48,7 @@ export function useThemeFonts(): void {
 }
 
 export function chooseScale(next: Scale): void {
+  scaleRead.changed();
   scale.set(next);
   void writeScale(next);
 }
