@@ -102,7 +102,7 @@ describe("the change stream", () => {
     // The same model saved again, and a setting the list does not show: facts are stored, nothing is sent.
     f.bots.update(bot.id, { model: "small" });
     f.bots.update(bot.id, { effort: "high" });
-    // A new model is what the list shows.
+    // A new model is what the list shows, and the first event: the two silent changes before it sent none.
     f.bots.update(bot.id, { model: "large" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
     // A new name is what the list shows too: one event.
@@ -113,13 +113,16 @@ describe("the change stream", () => {
     // The rename was one event: the next one is the task's.
     const renamedTask = await openTask(f, "after the rename");
     expect((await stream.next()).data).toMatchObject({ type: "task", task: renamedTask });
+    // The task goes on and says more of its own; only the bot events are looked for from here.
+    const botEvent = async () => {
+      let data = (await stream.next()).data;
+      while (data.type === "task") data = (await stream.next()).data;
+      return data;
+    };
     const second = f.bots.create({ name: "second", agent: "fake", model: "small" });
-    expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
+    expect(await botEvent()).toEqual({ type: "bot", bot: second.id });
     f.bots.remove(second.id);
-    expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
-    // Nothing else was sent before this task: the three silent changes made no event.
-    const task = await openTask(f, "after");
-    expect((await stream.next()).data).toMatchObject({ type: "task", task });
+    expect(await botEvent()).toEqual({ type: "bot", bot: second.id });
     stream.close();
     await f.stop();
   });
