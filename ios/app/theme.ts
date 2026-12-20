@@ -3,10 +3,11 @@
 // storage. The phone does not follow the system's appearance (ios/design/README.md);
 // until a choice is made it is the light theme. Settings (a later step) is
 // where the choice is made.
-import { effect, setTheme, signal, Storage } from "nsh";
+import { effect, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { builtInThemes } from "../../desktop/src/logic/builtin-themes";
 import { applyFonts, fontTokens } from "../../desktop/src/logic/fonts";
 import { BUILT_IN_IDS, loadThemes, nshTokens, type BuiltInId, type ResolvedTheme } from "../../desktop/src/logic/theme";
+import { schemeOfTheme } from "../../desktop/src/logic/phonetheme";
 import { showTheme } from "../../desktop/app/raised";
 import { showFonts } from "../../desktop/app/typeface";
 import { THEME_KEY } from "./ports";
@@ -51,6 +52,8 @@ export async function loadTheme(): Promise<void> {
 export function applyTheme(): void {
   effect(() => {
     const theme = themeOf(choice());
+    // The system's own parts (the tab bar, the keyboard) take the appearance of the chosen theme, not the system's.
+    setColorScheme(schemeOfTheme(choice()));
     setTheme({ cssVars: { theme: { ...nshTokens(theme), ...fontTokens(applyFonts(theme, {})) } } });
   });
 }

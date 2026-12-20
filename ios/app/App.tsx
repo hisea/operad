@@ -28,6 +28,7 @@ function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly opened: Signal<O
       selectedIndex={PHONE_TABS.findIndex((entry) => entry.tab === tab())}
       items={PHONE_TABS.map((entry) => {
         const badge = tabBadge(entry.tab, connection.inbox().items.length);
+        // The bar draws the icon as a template and tints it, so this colour is never seen.
         return { title: tabTitle(entry.tab), icon: <TabIcon svg={iconSvg(entry.icon, "#000000")} />, ...(badge === undefined ? {} : { badge }) };
       })}
       onChange={({ index }) => {
