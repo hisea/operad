@@ -30,6 +30,7 @@ import { cleanupTempRoots, tempRoot } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 const CHILD = join(import.meta.dir, "..", "fixtures", "settings-kill-child.ts");
+const RECORD_CHILD = join(import.meta.dir, "..", "fixtures", "settings-record-kill-child.ts");
 
 const FAKE_AGENTS: AgentsSettings = {
   agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
@@ -201,6 +202,40 @@ describe("a server killed between the answer and the write", () => {
     }
   });
 
+  test("killed as the answer's end is stored, the answer and its end are both there", async () => {
+    const root = await tempRoot();
+    const folder = projectWithBriefs(root);
+    const file = projectSettingsPath(folder);
+    const storePath = join(root, "store.sqlite");
+    const before = readFileSync(file, "utf8");
+    const after = before.replace('"places":1}', '"places":2}');
+    const first = openStore({ path: storePath });
+    openChats({ store: first, adapters: [new FakeAdapter("fake")] }).open({ id: "project-p", agent: "fake", folder });
+    first.close();
+    const afterFile = join(root, "after.json");
+    writeFileSync(afterFile, after);
+
+    const child = Bun.spawn({
+      cmd: ["bun", CHILD, storePath, folder, "project-p", "change-1", join(root, "home"), afterFile, "answer-end"],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    await child.exited;
+    expect(child.signalCode, await new Response(child.stderr).text()).toBe("SIGKILL");
+
+    const store = openStore({ path: storePath });
+    try {
+      // The kill came at the end's own append, which the answer's write replaced.
+      expect(getSettingsChange(store, "change-1")?.state).toBe("approved");
+      const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
+      const asked = await chats.get("project-p");
+      expect(asked?.pending).toEqual([]);
+      expect(asked?.answered.map((item) => [item.id, item.answer.choices])).toEqual([["change-1", [APPLY_CHOICE]]]);
+    } finally {
+      store.close();
+    }
+  });
+
   test("a file edited in the meantime is not overwritten, and a question nobody answered is dropped", async () => {
     const root = await tempRoot();
     const folder = projectWithBriefs(root);
@@ -246,6 +281,25 @@ describe("a server killed between the answer and the write", () => {
       expect(recovered.map((item) => item.outcome)).toEqual(["applied"]);
       expect(readFileSync(file, "utf8")).toBe(after);
       expect(getSettingsChange(store, "c")?.state).toBe("applied");
+    } finally {
+      store.close();
+    }
+  });
+});
+
+describe("a server killed as a change is stored", () => {
+  test("the change is listed, and recovered, with its index", async () => {
+    const root = await tempRoot();
+    const storePath = join(root, "store.sqlite");
+    const child = Bun.spawn({ cmd: ["bun", RECORD_CHILD, storePath, "change-1"], stdout: "pipe", stderr: "pipe" });
+    await child.exited;
+    expect(await new Response(child.stderr).text()).toBe("");
+    const store = openStore({ path: storePath });
+    try {
+      expect(getSettingsChange(store, "change-1")?.state).toBe("pending");
+      expect(listSettingsChanges(store, "pending").map((record) => record.id)).toEqual(["change-1"]);
+      recoverSettingsChanges({ store, file: () => join(root, "none") });
+      expect(getSettingsChange(store, "change-1")?.state).toBe("expired");
     } finally {
       store.close();
     }
@@ -306,13 +360,13 @@ describe("what starting reads", () => {
           objectsRead += 1;
           return store.put(type, id, data, cause);
         },
-        insert: (type, id, data, cause) => {
+        insert: (type, id, data, cause, also) => {
           objectsRead += 1;
-          return store.insert(type, id, data, cause);
+          return store.insert(type, id, data, cause, also);
         },
-        update: (type, id, change, cause) => {
+        update: (type, id, change, cause, also) => {
           objectsRead += 1;
-          return store.update(type, id, change, cause);
+          return store.update(type, id, change, cause, also);
         },
         get: (type, id) => {
           objectsRead += 1;
@@ -370,8 +424,8 @@ describe("what starting reads", () => {
         watch: (listener, options) => store.watch(listener, options),
         lastSeq: () => store.lastSeq(),
         put: (type, id, data, cause) => store.put(type, id, data, cause),
-        insert: (type, id, data, cause) => store.insert(type, id, data, cause),
-        update: (type, id, change, cause) => store.update(type, id, change, cause),
+        insert: (type, id, data, cause, also) => store.insert(type, id, data, cause, also),
+        update: (type, id, change, cause, also) => store.update(type, id, change, cause, also),
         get: (type, id) => {
           objectsRead += 1;
           return store.get(type, id);

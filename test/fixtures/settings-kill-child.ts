@@ -12,11 +12,15 @@ import {
   openProjects,
   openSettingsQuestions,
   openStore,
+  QUESTION_END_FACT,
   recordSettingsChange,
   textHash,
+  type AppendOptions,
+  type NewFact,
+  type Store,
 } from "../../src/index.ts";
 
-const [storePath, folder, chat, question, home, afterFile] = process.argv.slice(2);
+const [storePath, folder, chat, question, home, afterFile, killAt] = process.argv.slice(2);
 if (
   storePath === undefined ||
   folder === undefined ||
@@ -29,7 +33,21 @@ if (
   process.exit(2);
 }
 
-const store = openStore({ path: storePath, follow: false });
+const opened = openStore({ path: storePath, follow: false });
+// With `answer-end` the child also kills itself the moment anything appends the
+// question's end on its own: the answer and its end must already be one write.
+const store: Store = new Proxy(opened, {
+  get(target, key) {
+    if (key === "append" && killAt === "answer-end") {
+      return (facts: readonly NewFact[], options?: AppendOptions) => {
+        if (facts.some((fact) => fact.kind === QUESTION_END_FACT)) process.kill(process.pid, "SIGKILL");
+        return target.append(facts, options);
+      };
+    }
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
 const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
 const projects = openProjects({ store, projectPath: folder, projectId: "p", home });
 openSettingsQuestions({

@@ -165,6 +165,16 @@ function configure(database: Database): void {
   enableWal(database);
 }
 
+/** The facts written along with an object are checked like an append's. */
+function assertAlsoFacts(facts: readonly NewFact[]): void {
+  for (const fact of facts) {
+    validateNewFact(fact);
+    if (fact.kind === OBJECT_PUT_FACT || fact.kind === OBJECT_REMOVE_FACT) {
+      throw new InvalidPayloadError(`fact kind "${fact.kind}" is reserved; use put() or remove() to write it`);
+    }
+  }
+}
+
 class SqliteStore implements Store {
   private readonly database: Database;
   private readonly path: string;
@@ -352,11 +362,18 @@ class SqliteStore implements Store {
     return result.object;
   }
 
-  insert(type: string, id: string, data: JsonObject, cause: FactCause): StoredObject {
+  insert(
+    type: string,
+    id: string,
+    data: JsonObject,
+    cause: FactCause,
+    also: readonly NewFact[] = [],
+  ): StoredObject {
     assertName(type, "object type");
     assertName(id, "object id");
     assertCause(cause);
     assertJsonObject(data, "object data");
+    assertAlsoFacts(also);
     this.assertOpen();
 
     const result = this.write(() => {
@@ -384,6 +401,7 @@ class SqliteStore implements Store {
             cause,
             object: { type, id },
           },
+          ...also,
         ],
         time,
       );
@@ -398,10 +416,12 @@ class SqliteStore implements Store {
     id: string,
     change: (data: JsonObject) => JsonObject | undefined,
     cause: FactCause,
+    also: readonly NewFact[] = [],
   ): boolean {
     assertName(type, "object type");
     assertName(id, "object id");
     assertCause(cause);
+    assertAlsoFacts(also);
     this.assertOpen();
 
     const result = this.write(() => {
@@ -429,6 +449,7 @@ class SqliteStore implements Store {
             cause,
             object: { type, id },
           },
+          ...also,
         ],
         time,
       );
