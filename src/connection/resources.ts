@@ -45,7 +45,7 @@ import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { readStart } from "../tasks/schedule.ts";
-import { listScheduled, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
+import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, TaskStart, Tasks } from "../tasks/types.ts";
 import {
@@ -552,6 +552,25 @@ function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: T
   const view = task === undefined ? undefined : scheduledView(task, all);
   if (view === undefined) throw new HttpRefusal(409, `task "${id}" is not a scheduled task`);
   return scheduledJson(view);
+}
+
+/** One page of the runs a scheduled task opened, newest first. */
+function listScheduledRuns(input: HandlerInput, options: ResourcesOptions): Json {
+  const found = taskNamed(options, param(input, "task"));
+  if (found.task.rules.start === undefined || found.task.seriesId !== undefined) {
+    throw new HttpRefusal(409, `task "${found.task.id}" is not a scheduled task`);
+  }
+  const given = input.query.get("limit");
+  const limit = given === null ? undefined : Number(given);
+  if (limit !== undefined && !Number.isInteger(limit)) throw new HttpRefusal(400, "limit must be a whole number", "limit");
+  const after = input.query.get("after") ?? undefined;
+  try {
+    const page = scheduledRuns(found.task, found.tasks.list({ owner: found.task.owner }), { after, limit });
+    return { runs: page.runs.map((run) => ({ ...run })), ...optional("next", page.next) };
+  } catch (error) {
+    if (error instanceof RangeError) throw new HttpRefusal(400, error.message, "after");
+    throw error;
+  }
 }
 
 function afterAction(options: ResourcesOptions, found: FoundTask): Json {
@@ -1166,6 +1185,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     found.tasks.close(found.task.id);
     return afterAction(options, found);
   },
+  listScheduledRuns,
   listScheduled: (_input, options) => ({
     scheduled: listScheduled(allTasks(options).map(({ task }) => task)).map(scheduledJson),
   }),

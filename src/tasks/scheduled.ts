@@ -16,7 +16,54 @@ export interface ScheduledRun {
   readonly id: string;
   readonly state: Task["state"];
   readonly startedAt: number;
+  /** When the run ended, once it is done or closed. */
+  readonly endedAt?: number | undefined;
   readonly result?: string | undefined;
+}
+
+/** How many runs one page of a scheduled task's runs holds, and at most. */
+export const RUNS_PAGE = 50;
+export const RUNS_PAGE_MAX = 200;
+
+function runOf(run: Task): ScheduledRun {
+  return {
+    id: run.id,
+    state: run.state,
+    startedAt: run.createdAt,
+    ...(run.state === "done" || run.state === "closed" ? { endedAt: run.updatedAt } : {}),
+    ...(run.result === undefined ? {} : { result: run.result }),
+  };
+}
+
+/** The runs a scheduled task opened, newest first. */
+function runsOf(task: Task, all: readonly Task[]): readonly Task[] {
+  return all
+    .filter((run) => run.seriesId === task.id)
+    .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
+}
+
+/** A place in the runs: the time and id of the last run a page ended with. */
+export function runsCursor(run: ScheduledRun): string {
+  return `${run.startedAt}:${run.id}`;
+}
+
+/** One page of a scheduled task's runs, newest first, after the run a cursor names; `next` is the cursor of the page after, when there is one. */
+export function scheduledRuns(
+  task: Task,
+  all: readonly Task[],
+  options: { readonly after?: string | undefined; readonly limit?: number | undefined } = {},
+): { readonly runs: readonly ScheduledRun[]; readonly next?: string } {
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? RUNS_PAGE)), RUNS_PAGE_MAX);
+  const runs = runsOf(task, all).map(runOf);
+  let from = 0;
+  if (options.after !== undefined) {
+    const at = runs.findIndex((run) => runsCursor(run) === options.after);
+    if (at < 0) throw new RangeError("the cursor names no run of this task");
+    from = at + 1;
+  }
+  const page = runs.slice(from, from + limit);
+  const last = page.at(-1);
+  return from + limit < runs.length && last !== undefined ? { runs: page, next: runsCursor(last) } : { runs: page };
 }
 
 /** A scheduled task with its rule, next time and runs. */
@@ -64,9 +111,7 @@ export function isScheduled(task: Task): boolean {
 export function scheduledView(task: Task, all: readonly Task[]): ScheduledView | undefined {
   const start = task.rules.start;
   if (start === undefined) return undefined;
-  const runs = all
-    .filter((run) => run.seriesId === task.id)
-    .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
+  const runs = runsOf(task, all);
   const paused = task.paused === true;
   // A task that starts once has nothing to confirm.
   const confirmed = isRepeatingStart(start) ? task.confirmed === true : true;
@@ -82,12 +127,7 @@ export function scheduledView(task: Task, all: readonly Task[]): ScheduledView |
     ...(next === undefined ? {} : { next }),
     ...(task.lastSkip === undefined ? {} : { lastSkip: task.lastSkip }),
     runCount: runs.length,
-    runs: runs.slice(0, SCHEDULED_RUNS).map((run) => ({
-      id: run.id,
-      state: run.state,
-      startedAt: run.createdAt,
-      ...(run.result === undefined ? {} : { result: run.result }),
-    })),
+    runs: runs.slice(0, SCHEDULED_RUNS).map(runOf),
   };
 }
 

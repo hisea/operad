@@ -139,3 +139,40 @@ describe("a scheduled task a person opened over HTTP", () => {
     await f.stop();
   });
 });
+
+describe("the runs of a scheduled task, a page at a time", () => {
+  test("newest first, with the cursor of the next page, and when each ended", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" } })).id;
+    const day = 86_400_000;
+    const opened: (string | undefined)[] = [];
+    for (let at = 1; at <= 5; at += 1) {
+      const run = f.alpha.tasks.tick(at * day + 10 * 3_600_000).opened[0];
+      if (run === undefined) throw new Error("no run");
+      opened.push(run.id);
+      f.alpha.tasks.close(run.id);
+    }
+    const first = await f.api.listScheduledRuns(id, { limit: "2" });
+    expect(first.runs.map((run) => run.id)).toEqual([opened[4], opened[3]]);
+    expect(first.runs[0]).toMatchObject({ state: "closed" });
+    expect(typeof first.runs[0]?.endedAt).toBe("number");
+    expect(first.next).toBeDefined();
+    const second = await f.api.listScheduledRuns(id, { limit: "2", after: first.next ?? "" });
+    expect(second.runs.map((run) => run.id)).toEqual([opened[2], opened[1]]);
+    const last = await f.api.listScheduledRuns(id, { limit: "2", after: second.next ?? "" });
+    expect(last.runs.map((run) => run.id)).toEqual([opened[0]]);
+    expect(last.next).toBeUndefined();
+    expect((await f.api.listScheduledRuns(id)).runs).toHaveLength(5);
+    await f.stop();
+  });
+
+  test("a cursor of no run, a limit that is not a number, and a task that is not scheduled are refused", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    await expect(f.api.listScheduledRuns(id, { after: "nothing" })).rejects.toThrow();
+    await expect(f.api.listScheduledRuns(id, { limit: "many" })).rejects.toThrow();
+    const plain = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;
+    await expect(f.api.listScheduledRuns(plain)).rejects.toThrow();
+    await f.stop();
+  });
+});
