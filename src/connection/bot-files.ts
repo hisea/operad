@@ -11,7 +11,14 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { botProtectedFolders, getBot, type Bot } from "../bots/index.ts";
+import {
+  botProtectedFolders,
+  getBot,
+  memoryDirectory,
+  skillsDirectory,
+  type Bot,
+  type BotProposal,
+} from "../bots/index.ts";
 import { MESSAGE_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
@@ -60,9 +67,18 @@ export function changedLine(paths: readonly string[], task?: string | undefined)
   return `Changed without a proposal: ${paths.join(", ")}${task === undefined ? "" : ` (task ${task})`}.`;
 }
 
+/** The files of a proposal, by path in the bot's folder. */
+function pathsOf(bot: Bot, proposal: BotProposal): readonly string[] {
+  const root =
+    proposal.kind === "memory"
+      ? memoryDirectory(bot.folder)
+      : join(skillsDirectory(bot.folder), proposal.skill ?? "");
+  return proposal.changes.map((change) => relative(bot.folder, join(root, change.path)));
+}
+
 export interface BotFileGuard {
-  /** The files are as the person accepted them now: a proposal was applied. */
-  accept(bot: string): void;
+  /** A proposal was applied: its files, and only those, are as the person accepted them now. */
+  accept(bot: string, proposal: BotProposal): void;
   close(): void;
 }
 
@@ -123,9 +139,19 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
     }
   });
   return {
-    accept(bot) {
+    accept(bot, proposal) {
       const found = botNamed(bot);
-      if (found !== undefined) accepted.set(bot, fingerprintOf(found));
+      const before = accepted.get(bot);
+      // Before the chat has spoken nothing is accepted yet: its first message takes the state as it is.
+      if (found === undefined || before === undefined) return;
+      const now = fingerprintOf(found);
+      const next = new Map(before);
+      for (const path of pathsOf(found, proposal)) {
+        const state = now.get(path);
+        if (state === undefined) next.delete(path);
+        else next.set(path, state);
+      }
+      accepted.set(bot, next);
     },
     close: stop,
   };

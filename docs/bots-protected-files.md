@@ -29,7 +29,7 @@ refuses to start at it.
 | Agent | `plan` | `edits` | `full` |
 |---|---|---|---|
 | claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool in neither the judged nor the inert list (an MCP tool, a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
-| pi | enforced, in pi's own `tool_call` hook; a tool it cannot check is refused while the profile has rules | enforced, same | enforced, same |
+| pi | enforced, in pi's own `tool_call` hook; a tool of another MCP server is refused while the profile has rules and no `allowMcp` list, and judged by the list when there is one; an unknown tool of an extension is refused only when the person's own settings are on | enforced, same | enforced, same |
 | radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
 | codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
 | grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
@@ -51,7 +51,7 @@ refuses to start at it.
   - `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile. A `write_file` that makes an artifact does not ask; agy's own write deny, which operad writes into the run's temporary settings, stops it.
   - `read_file` does not ask operad. Only agy's own read deny rules hold it, and memory and skills are readable anyway.
   - `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged: agy runs them without asking, and no deny rule, plan mode or sandbox stops them. Only the check after a round shows what they changed.
-  - `search_web`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
+  - `search_web`, `read_url_content`, `send_message`, `update_steps`, `ask_question`, `manage_subagents` and `read_board` name no file and run no command. Operad's own MCP tools are allowed. Any other tool the profile cannot judge is refused.
   - Whether a deny rule on a folder covers a file made below it later has not been tried here.
   So for the five unasked tools the check after a round is the only guard.
 - **Every agent.** The profile reads a call, not what a program does: a script

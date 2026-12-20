@@ -281,7 +281,7 @@ export interface ProposalQuestionsOptions {
   readonly log: (message: string) => void;
   readonly clock?: (() => number) | undefined;
   /** Told when a proposal was applied, so the files are as accepted now. */
-  readonly applied?: ((bot: string) => void) | undefined;
+  readonly applied?: ((bot: string, proposal: BotProposal) => void) | undefined;
 }
 
 /** What starting the answering of proposal questions gives back. */
@@ -323,7 +323,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
       if (proposal.state === "rejected") await tell(proposal, "declined");
       else if (proposal.state === "approved") {
         const finished = finishProposal(store, question, clock);
-        if (finished.outcome === "applied") options.applied?.(proposal.bot);
+        if (finished.outcome === "applied") options.applied?.(proposal.bot, finished.proposal);
         await tell(finished.proposal, finished.outcome);
       }
     },
@@ -333,7 +333,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
     async recover() {
       try {
         for (const finished of recoverProposals(store, clock)) {
-          if (finished.outcome === "applied") options.applied?.(finished.proposal.bot);
+          if (finished.outcome === "applied") options.applied?.(finished.proposal.bot, finished.proposal);
           await tell(finished.proposal, finished.outcome);
         }
         for (const proposal of expireProposals(store, clock)) {

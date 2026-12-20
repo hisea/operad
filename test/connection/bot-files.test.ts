@@ -136,7 +136,7 @@ describe("a round that changed the bot's memory or skills", () => {
 
   test("a change a proposal the person accepted made while a task's round ran is not reported", async () => {
     const { f, ada, guard } = await world();
-    openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined, applied: (bot) => guard.accept(bot) });
+    openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined, applied: (bot, proposal) => guard.accept(bot, proposal) });
     const task = botTask(f, ada, "work");
     sayIn(f, task, "person", "start");
     await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, createToken(f, "ada"));
@@ -158,7 +158,7 @@ describe("a round that changed the bot's memory or skills", () => {
 
   test("says nothing of a proposal the person accepted", async () => {
     const { f, ada, guard } = await world();
-    openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined, applied: (bot) => guard.accept(bot) });
+    openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined, applied: (bot, proposal) => guard.accept(bot, proposal) });
     say(f, "person", "hello");
     const token = createToken(f, "ada");
     await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, token);
@@ -168,6 +168,19 @@ describe("a round that changed the bot's memory or skills", () => {
     say(f, "agent", "done");
     expect(readFileSync(join(ada.folder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
     expect(await notes(f)).toEqual([]);
+    guard.close();
+  });
+  test("accepting a proposal accepts only its files: a change made without one in the same round is still told", async () => {
+    const { f, ada, guard } = await world();
+    openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined, applied: (bot, proposal) => guard.accept(bot, proposal) });
+    say(f, "person", "hello");
+    write(ada, "memory/topics/coffee.md", "espresso\n");
+    await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, createToken(f, "ada"));
+    const question = (await f.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual(["Changed without a proposal: memory/topics/coffee.md."]);
     guard.close();
   });
 });

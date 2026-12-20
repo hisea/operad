@@ -352,7 +352,7 @@ class ChatService implements Chats {
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
-    const fresh = sender.type === "person" && this.takeFresh(id, input);
+    const fresh = sender.type === "person" && this.freshWanted(id, input);
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -477,7 +477,7 @@ class ChatService implements Chats {
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = { type: "person" };
-    const fresh = this.takeFresh(id, input);
+    const fresh = this.freshWanted(id, input);
     const result = this.store.append([
       {
         kind: WAITING_FACT,
@@ -554,6 +554,8 @@ class ChatService implements Chats {
         void this.ensureDrain(id).catch(() => undefined);
         return found;
       }
+      // A message that is to start a new session cannot join the session that runs.
+      if (message.newSession === true) return { ok: false, why: "refused" };
       const attempt = (async (): Promise<boolean> => {
         // A round waiting for a place takes nothing; the caller must not wait with it.
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
@@ -839,16 +841,21 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
   }
 
-  /** Whether the next message of a person starts a new session; asking takes the request. */
-  private takeFresh(id: string, input: SendMessageInput): boolean {
+  /** Whether the next message of a person starts a new session. The request stays until a round has started one. */
+  private freshWanted(id: string, input: SendMessageInput): boolean {
     if (input.newSession === true) return true;
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
-    if (stored === undefined) return false;
+    return stored !== undefined && decodeChatMeta(stored).fresh === true;
+  }
+
+  /** A round has started a new session: the request is used up. */
+  private clearFresh(id: string): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) return;
     const meta = decodeChatMeta(stored);
-    if (meta.fresh !== true) return false;
+    if (meta.fresh !== true) return;
     const { fresh: _taken, ...rest } = meta;
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(rest), "chats:new-session-taken");
-    return true;
   }
 
   addServerQuestions(handler: ServerQuestions): void {
@@ -1261,10 +1268,20 @@ class ChatService implements Chats {
           ? { place: held }
           : {}),
       };
-      const session =
-        sessionId === undefined
-          ? await this.sessions.start(adapter, request, options)
-          : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+      // The request is taken before the start, so one made while it starts is not lost; a start that fails puts it back.
+      const startsFresh = sessionId === undefined && pending.some((message) => message.newSession === true);
+      if (startsFresh) this.clearFresh(chatId);
+      let session: AgentSession | undefined;
+      try {
+        session =
+          sessionId === undefined
+            ? await this.sessions.start(adapter, request, options)
+            : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+      } catch (error) {
+        if (startsFresh) this.startNewSession(chatId);
+        throw error;
+      }
+      if (session === undefined && startsFresh) this.startNewSession(chatId);
       if (session === undefined) {
         if (!active.abort.signal.aborted) {
           throw new ChatError(`chat "${chatId}" did not get an agent session`);
@@ -1594,10 +1611,6 @@ function requireText(value: unknown, label: string): string {
   return value;
 }
 
-/**
- * What the chat's latest session was started with. A chat stored before this
- * was kept had its agent as it is stored and no skills, since none were sent.
- */
 /** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
 function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
   if (level === undefined) return profile;
@@ -1607,6 +1620,10 @@ function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): A
   return withAccessLevel(copy as unknown as AccessProfile, level);
 }
 
+/**
+ * What the chat's latest session was started with. A chat stored before this
+ * was kept had its agent as it is stored and no skills, since none were sent.
+ */
 function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
   return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };

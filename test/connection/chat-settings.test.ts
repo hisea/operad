@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { toolsOffered } from "../../src/connection/offered.ts";
+import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { chatEvent, httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -148,6 +149,32 @@ describe("a new session on the next message", () => {
     // The turn after it resumes the new session as usual.
     await turn(f, "three", 3);
     expect(f.adapter.resumes).toHaveLength(1);
+    await f.stop();
+  });
+});
+
+describe("the effort of one bot's chat", () => {
+  test("a valid effort is chosen, said with 'not the default', reaches the agent's request and is put back with null", async () => {
+    const f = await httpFixture();
+    const claude = new AwaitedAdapter("claude");
+    f.chats.setAdapters([f.adapter, claude]);
+    f.bots.create({ name: "thinker", agent: "claude", effort: "low" });
+    const bot = (await f.api.listBots()).bots.find((item) => item.name === "thinker");
+    if (bot === undefined) throw new Error("no bot");
+    expect((await f.api.readChat(bot.chat)).settings?.effort).toEqual({ value: "low", isDefault: true });
+    const chosen = await f.api.changeChatSettings(bot.chat, { effort: "high" });
+    expect(chosen.effort).toEqual({ value: "high", isDefault: false });
+    await f.api.sendMessage(bot.chat, { text: "think" });
+    const session = await claude.session();
+    expect(session.request.effort).toBe("high");
+    session.end();
+    await chatEvent(f, bot.chat, "message", 2);
+    const back = await f.api.changeChatSettings(bot.chat, { effort: null });
+    expect(back.effort).toEqual({ value: "low", isDefault: true });
+    await f.api.sendMessage(bot.chat, { text: "again" });
+    const second = await claude.session();
+    expect(second.request.effort).not.toBe("high");
+    second.end();
     await f.stop();
   });
 });
