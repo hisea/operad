@@ -49,7 +49,7 @@ import { messageOf } from "../src/logic/host";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
-import { workingLine, stepElapsedChangeIn } from "../src/logic/working";
+import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
@@ -703,7 +703,9 @@ function MessageRow(props: {
 
 /** What the working line reads of the chat: only its own changes redraw it. */
 type WorkingSource = {
-  readonly task: TaskSummary;
+  /** A running task, or none: then a turn that began at `turnStartedAt` on the app's clock. */
+  readonly task?: TaskSummary;
+  readonly turnStartedAt?: number;
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
@@ -721,11 +723,16 @@ type WorkingSource = {
 function WorkingLineView(props: { readonly source: () => WorkingSource | undefined; readonly now: () => number }) {
   const pulse = pulseOpacity(() => {
     const now = props.source();
-    return now !== undefined && now.task.state === "working" && now.output === "" && barPulses(now.task, { asking: now.asking });
+    if (now === undefined || now.output !== "") return false;
+    return now.task === undefined ? now.turnStartedAt !== undefined : now.task.state === "working" && barPulses(now.task, { asking: now.asking });
   });
   const current = () => {
     const now = props.source();
-    if (now === undefined || now.task.state !== "working" || now.output !== "") return undefined;
+    if (now === undefined || now.output !== "") return undefined;
+    if (now.task === undefined) {
+      return now.turnStartedAt === undefined ? undefined : turnLine({ steps: now.steps, output: now.output, startedAt: now.turnStartedAt, now: props.now() });
+    }
+    if (now.task.state !== "working") return undefined;
     return workingLine({
       task: now.task,
       steps: now.steps,
@@ -1023,6 +1030,13 @@ export function ChatPage(props: ChatPageProps) {
     return now !== undefined && now.kind === "bot" && replyRuns(now, stoppedAt());
   });
 
+  // A turn runs in a chat with no task: the app notes when it saw it begin, on its own clock, until it ends.
+  const turnStartedAt = computed((previous: number | undefined): number | undefined => {
+    const now = view();
+    if (now === undefined || now.task !== undefined || !replyRuns(now, stoppedAt())) return undefined;
+    return previous ?? Date.now();
+  });
+
   const sendBot = async (): Promise<void> => {
     const now = untracked(view);
     const out = outgoing(held.text(), composing(), held.chips());
@@ -1298,7 +1312,12 @@ export function ChatPage(props: ChatPageProps) {
   };
   const workingSource = (): WorkingSource | undefined => {
     const now = view();
-    if (now?.task === undefined || !worksHere()) return undefined;
+    if (now === undefined) return undefined;
+    if (now.task === undefined) {
+      const startedAt = turnStartedAt();
+      return startedAt === undefined || now.questions.length > 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
+    }
+    if (!worksHere()) return undefined;
     const loaded = detail();
     const link = linkNow();
     const command = loaded === undefined || link === undefined ? undefined : linkCommand(loaded, link);
@@ -1320,7 +1339,8 @@ export function ChatPage(props: ChatPageProps) {
     const link = linkNow();
     if (detailNow !== undefined && link !== undefined) take(linkRunTimeChangeIn(detailNow, link, at));
     const source = workingSource();
-    if (source !== undefined && source.task.state === "working" && source.output === "" && source.detail !== undefined) {
+    if (source?.turnStartedAt !== undefined && source.output === "") take(turnElapsedChangeIn(source.turnStartedAt, at));
+    else if (source?.task?.state === "working" && source.output === "" && source.detail !== undefined) {
       take(stepElapsedChangeIn(source.detail, at));
     }
     return best;
@@ -1350,7 +1370,7 @@ export function ChatPage(props: ChatPageProps) {
   const rows = computed((previous: readonly ChatRow[] | undefined): readonly ChatRow[] => {
     const now = view();
     if (now === undefined) return [];
-    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }));
+    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }, { turn: turnStartedAt() !== undefined }));
   });
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */

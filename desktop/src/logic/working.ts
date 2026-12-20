@@ -217,6 +217,11 @@ export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
     const word = STEP_WORDS[task.step];
     return { word, ...timed, announce: word };
   }
+  return stepLine(steps, projectFolder, timed);
+}
+
+/** The word and object of the latest step of a reply: Thinking when there is none or it thinks. */
+function stepLine(steps: readonly LiveStep[], projectFolder: string | undefined, timed: { readonly time?: string }): WorkingLine {
   const latest = steps.at(-1)?.step;
   const action: WorkAction = latest === undefined || latest.kind === "thinking" ? "thinking" : toolAction(latest.name);
   const word = actionWord(action);
@@ -228,4 +233,18 @@ export function workingLine(input: WorkingLineInput): WorkingLine | undefined {
         ? summary
         : shownPath(summary, projectFolder, action === "reading" || action === "editing");
   return { word, ...(object === undefined ? {} : { object }), ...timed, announce: word };
+}
+
+/**
+ * The line of a turn that runs in a chat with no task: what the latest step does, and the time since the turn
+ * began on the app's clock. Undefined while words arrive (the caret stands for the line).
+ */
+export function turnLine(input: { readonly steps: readonly LiveStep[]; readonly output: string; readonly startedAt: number; readonly now: number }): WorkingLine | undefined {
+  if (input.output !== "") return undefined;
+  return stepLine(input.steps, undefined, { time: formatDuration(Math.max(0, input.now - input.startedAt)) });
+}
+
+/** How long until the turn's time changes. */
+export function turnElapsedChangeIn(startedAt: number, now: number): number {
+  return now < startedAt ? startedAt - now : durationChangeDelay(now - startedAt);
 }
