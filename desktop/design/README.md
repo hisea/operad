@@ -214,6 +214,8 @@ the design system's README, its SidebarItem and six icons. On every other
 board here the sidebar is the older one: `SidebarTree` is right where they
 differ.
 
+- Bots stand above Projects, in the 72px sidebar too. `SidebarTree` here was
+  copied before that and shows the older order.
 - Projects and Bots open and close. The heading has an icon, the name and a
   12px arrow, down when open and right when closed; a click on it toggles.
 - Open, a 1.5px line in `faint` runs down from the heading's icon and turns
