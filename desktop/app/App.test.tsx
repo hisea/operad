@@ -2657,8 +2657,9 @@ test("Settings is the last page of the sidebar, open and closed, and opens the p
   expect(app.accessibility("id:section:theme:item")?.selected).toBe(true);
   expect(app.layout("id:settings-list")?.width).toBe(200);
   expect(app.layout("id:settings-column")?.width).toBe(680);
-  // The list holds only the sections built so far.
-  expect(app.shows("id:section:fonts:item")).toBe(false);
+  // The list holds the sections built so far, Language, Theme and Fonts, and no Tailnet.
+  expect(app.shows("id:section:fonts:item")).toBe(true);
+  expect(app.shows("id:section:tailnet:item")).toBe(false);
 
   await app.press("id:sidebar-toggle");
   await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
@@ -2697,9 +2698,9 @@ test("one row of swatches for each appearance: the four built-in themes and each
   expect(app.viewStyle("id:swatch-box:light:paper")?.backgroundColor).toBe(FOUR[2].sheet);
   expect(app.viewStyle("id:swatch-box:dark:paper-dark")?.backgroundColor).toBe(FOUR[3].sheet);
   expect(app.viewStyle("id:swatch-box:light:dawn")?.backgroundColor).toBe("#fffdf8ff");
-  expect(app.accessibility("id:swatch:light:dawn")?.selected).toBe(true);
-  expect(app.accessibility("id:swatch:light:light")?.selected).toBe(false);
-  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:light:dawn")?.checked).toBe("true");
+  expect(app.accessibility("id:swatch:light:light")?.checked).toBe("false");
+  expect(app.accessibility("id:swatch:dark:dark")?.checked).toBe("true");
   expect(app.accessibility("id:swatch:dark:paper")?.label).toBe("Paper");
   expect(app.accessibility("id:swatch:dark:paper-dark")?.label).toBe("Paper dark");
   expect(app.accessibility("id:swatch:light:dawn")?.label).toBe("dawn");
@@ -2717,7 +2718,7 @@ test("picking a theme for the system's appearance changes the window at once and
   await app.press("id:swatch:dark:dark");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.dark === "dark");
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[2].sheet);
-  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:dark:dark")?.checked).toBe("true");
   // The light row is: the window changes.
   await app.press("id:swatch:light:dark");
   await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[1].sheet);
@@ -2736,10 +2737,10 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 8 sidebar buttons and the Language and Theme items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 13; i += 1) await app.keyboard.press("tab");
+  // Tab past the 8 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.accessibility("id:swatch:light:paper")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
   await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[2].sheet);
 });
@@ -2752,8 +2753,8 @@ test("a chosen theme that is missing or refused: the built-in one shows in use, 
   await app.waitFor("id:not-used:light");
   expect(app.shows("text:Not used: weak on ground is 2.10:1, below 4.5:1")).toBe(true);
   expect(app.shows("text:Not used: there is no such theme")).toBe(true);
-  expect(app.accessibility("id:swatch:light:light")?.selected).toBe(true);
-  expect(app.accessibility("id:swatch:dark:dark")?.selected).toBe(true);
+  expect(app.accessibility("id:swatch:light:light")?.checked).toBe("true");
+  expect(app.accessibility("id:swatch:dark:dark")?.checked).toBe("true");
   expect(app.shows("id:swatch:light:dim")).toBe(false);
   expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(FOUR[0].sheet);
 });
@@ -2811,7 +2812,7 @@ test("language: the Language section lists three choices, each named in its own 
   expect(app.shows("text:Follow the system")).toBe(true);
   expect(app.shows("text:English")).toBe(true);
   expect(app.shows("text:简体中文")).toBe(true);
-  expect(app.accessibility("id:language:system")?.selected).toBe(true);
+  expect(app.accessibility("id:language:system")?.checked).toBe("true");
   await app.press("id:language:zh-Hans");
   await app.waitFor("text:跟随系统");
   expect(app.shows("text:English")).toBe(true);
@@ -2819,8 +2820,8 @@ test("language: the Language section lists three choices, each named in its own 
   expect(app.shows("text:设置")).toBe(true);
   expect(app.shows("text:收件箱")).toBe(true);
   expect(app.shows("text:Settings")).toBe(false);
-  expect(app.accessibility("id:language:zh-Hans")?.selected).toBe(true);
-  expect(app.accessibility("id:language:system")?.selected).toBe(false);
+  expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
+  expect(app.accessibility("id:language:system")?.checked).toBe("false");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], language: "zh-Hans" });
   await app.press("id:language:en");
@@ -2844,10 +2845,10 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 8 sidebar buttons and the two list items to the first row (the 11th stop), then two on to Chinese.
-  for (let i = 0; i < 13; i += 1) await app.keyboard.press("tab");
+  // Tab past the 8 sidebar buttons and the three list items to the first row (the 12th stop), then two on to Chinese.
+  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
-  expect(app.accessibility("id:language:zh-Hans")?.selected).toBe(true);
+  expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
 });
 
@@ -3786,6 +3787,496 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   expect(app.layout("id:list")?.width).toBe(316);
 });
 
+// --- Settings, Fonts (step 3) -----------------------------------------------
+
+function fontsFile(extra: Record<string, unknown> = {}): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...extra }));
+  return w;
+}
+
+const saved = (w: World): Record<string, unknown> => JSON.parse(w.files.get(SETTINGS) ?? "{}") as Record<string, unknown>;
+
+async function openFonts(w: World, options: Parameters<typeof openApp>[1] = {}) {
+  const app = await openApp(w, options);
+  await app.press("id:nav:settings");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  return app;
+}
+
+const SAMPLE = "text:The server now refuses a revoked token at once. 手机显示了拒绝的提示。";
+
+test("fonts: the section is as its board: three rows, the reset button, the scale and the sample, in the 680px column", async () => {
+  const w = fontsFile();
+  const app = await openFonts(w);
+  expect(app.layout("id:settings-column")?.width).toBe(680);
+  for (const [part, name, hint, family, size] of [
+    ["interface", "Interface", "Lists, buttons and menus", "Geist", "13"],
+    ["reading", "Reading", "Titles, questions and chat text", "Geist", "15"],
+    ["code", "Code", "Code, commands and the terminal", "JetBrains Mono", "13"],
+  ] as const) {
+    expect(app.shows(`id:font-row:${part} >> text:${name}`)).toBe(true);
+    expect(app.shows(`id:font-row:${part} >> text:${hint}`)).toBe(true);
+    expect(app.accessibility(`id:family:${part}`)).toMatchObject({ role: "combobox", label: name, value: family });
+    expect(app.layout(`id:family:${part}`)?.width).toBe(160);
+    expect(app.layout(`id:family:${part}`)?.height).toBe(30);
+    expect(app.layout(`id:font-row:${part}`)?.height).toBeGreaterThanOrEqual(60);
+    expect(app.shows(`id:size:${part} >> text:${size}`)).toBe(true);
+    expect(app.accessibility(`id:font-row:${part}`)).toMatchObject({ role: "group", label: name });
+  }
+  // Interface has no weight; Reading and Code have one, Regular.
+  expect(app.shows("id:weight:interface")).toBe(false);
+  for (const part of ["reading", "code"]) {
+    expect(app.accessibility(`id:weight:${part}`)).toMatchObject({ role: "combobox", label: "Weight", value: "Regular" });
+    expect(app.layout(`id:weight:${part}`)?.width).toBe(112);
+  }
+  expect(app.shows("id:use-theme-fonts")).toBe(true);
+  expect(app.shows("text:Use the theme's fonts")).toBe(true);
+  expect(app.shows("text:Interface scale")).toBe(true);
+  expect(app.shows("text:Text and spacing together")).toBe(true);
+  for (const scale of [90, 100, 110, 125]) expect(app.accessibility(`id:scale:${scale}`)).toMatchObject({ role: "radio", label: `${scale}%` });
+  expect(app.accessibility("id:scale:100")?.checked).toBe("true");
+  expect(app.accessibility("id:scale:125")?.checked).toBe("false");
+  expect(app.accessibility("id:scale-rows")).toMatchObject({ role: "radiogroup", label: "Interface scale" });
+  expect(app.shows("text:Sample")).toBe(true);
+  expect(app.shows(SAMPLE)).toBe(true);
+  expect(app.shows("text:bash scripts/verify.sh")).toBe(true);
+  // Smaller and Larger are named, inside a group named Size.
+  expect(app.accessibility("id:font-row:code >> id:size:code:smaller")).toMatchObject({ role: "button", label: "Smaller" });
+  expect(app.accessibility("id:size:code:larger")?.label).toBe("Larger");
+});
+
+test("fonts: a family chosen from the list applies at once, is kept in desktop.json with its other keys, and stays when the theme changes", async () => {
+  const w = fontsFile({ theme: { light: "paper", dark: "paper-dark" } });
+  const app = await openFonts(w);
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[2].sheet);
+  // Reading follows the theme (paper reads in Newsreader) until the person chooses.
+  expect(app.accessibility("id:family:reading")?.value).toBe("Newsreader");
+  expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("Newsreader")).toBe(true);
+  await app.press("id:family:reading");
+  expect(app.accessibility("id:family:reading")?.expanded).toBe(true);
+  for (const family of ["Geist", "Newsreader", "JetBrains Mono", "system-ui", "sans-serif", "serif", "monospace"]) expect(app.accessibility(`role:option[${family}]`)).not.toBeNull();
+  await app.press("role:option[Geist]");
+  // At once: the sample and the window's own reading font, before the file is written.
+  expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("'Geist', Newsreader")).toBe(true);
+  expect(app.accessibility("id:family:reading")?.value).toBe("Geist");
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "Geist" } }));
+  expect(saved(w)).toEqual({ askedService: true, unknown: [1], theme: { light: "paper", dark: "paper-dark" }, fonts: { reading: { family: "Geist" } } });
+  // The other parts follow the theme; the chosen one stays when the theme changes.
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily?.startsWith("Geist")).toBe(true);
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:dark");
+  await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === FOUR[1].sheet);
+  await app.press("id:section:fonts:item");
+  expect(app.accessibility("id:family:reading")?.value).toBe("Geist");
+  expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("'Geist'")).toBe(true);
+  // A restart keeps it.
+  const again = await openFonts(w);
+  expect(again.accessibility("id:family:reading")?.value).toBe("Geist");
+});
+
+test("fonts: a part the person has not set follows the theme when the theme changes", async () => {
+  const w = fontsFile({ theme: { light: "paper", dark: "paper-dark" } });
+  const app = await openFonts(w);
+  await app.waitUntil(() => app.accessibility("id:family:reading")?.value === "Newsreader");
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:light");
+  await app.press("id:section:fonts:item");
+  await app.waitUntil(() => app.accessibility("id:family:reading")?.value === "Geist");
+  expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("Geist")).toBe(true);
+  expect(saved(w).fonts).toBeUndefined();
+});
+
+test("fonts: Smaller and Larger step a size between its lowest and highest, applying at once to the part's own text", async () => {
+  const w = fontsFile();
+  const app = await openFonts(w);
+  // Interface: 13 to 12 and 16.
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize).toBe(13);
+  await app.press("id:size:interface:larger");
+  expect(app.shows("id:size:interface >> text:14")).toBe(true);
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize).toBe(14);
+  await app.press("id:size:interface:larger");
+  await app.press("id:size:interface:larger");
+  expect(app.shows("id:size:interface >> text:16")).toBe(true);
+  expect(app.accessibility("id:size:interface:larger")?.disabled).toBe(true);
+  for (let step = 0; step < 4; step += 1) await app.press("id:size:interface:smaller");
+  expect(app.shows("id:size:interface >> text:12")).toBe(true);
+  expect(app.accessibility("id:size:interface:smaller")?.disabled).toBe(true);
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize).toBe(12);
+  // Reading: the sample's size, and a title's size grows with it. 15 to 18.
+  expect(app.spanStyle(SAMPLE).fontSize).toBe(15);
+  for (let step = 0; step < 3; step += 1) await app.press("id:size:reading:larger");
+  expect(app.spanStyle(SAMPLE).fontSize).toBe(18);
+  // Code: the sample's command, 12 of 13 and 13 on.
+  expect(app.spanStyle("text:bash scripts/verify.sh").fontSize).toBe(12);
+  await app.press("id:size:code:larger");
+  await app.press("id:size:code:larger");
+  expect(Math.round(app.spanStyle("text:bash scripts/verify.sh").fontSize * 100)).toBe(1385);
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ interface: { size: 12 }, reading: { size: 18 }, code: { size: 15 } }));
+  expect(saved(w)).toMatchObject({ askedService: true, unknown: [1] });
+  // The next start has them.
+  const again = await openFonts(w);
+  expect(again.shows("id:size:interface >> text:12")).toBe(true);
+  expect(again.shows("id:size:reading >> text:18")).toBe(true);
+  expect(again.shows("id:size:code >> text:15")).toBe(true);
+});
+
+test("fonts: only the weights a family has are offered, and a weight the new family lacks stays chosen", async () => {
+  const w = fontsFile();
+  const app = await openFonts(w);
+  const offered = async (part: string): Promise<string[]> => {
+    await app.press(`id:weight:${part}`);
+    const options = (app.accessibility(null)?.children ?? []).flatMap((node) => (node.role === "listbox" ? node.children.map((child) => child.name) : []));
+    await app.keyboard.press("escape");
+    return options;
+  };
+  // Geist has Regular, Medium and Semibold; JetBrains Mono has Regular only.
+  expect(await offered("reading")).toEqual(["Regular", "Medium", "Semibold"]);
+  expect(await offered("code")).toEqual(["Regular"]);
+  await app.press("id:weight:reading");
+  await app.press("role:option[Semibold]");
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { weight: 600 } }));
+  expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
+  // Newsreader has Regular and Semibold: the weight stays. A family with Regular only draws its nearest, and the choice stays as it was.
+  await app.press("id:family:reading");
+  await app.press("role:option[Newsreader]");
+  expect(await offered("reading")).toEqual(["Regular", "Semibold"]);
+  expect(app.accessibility("id:weight:reading")?.value).toBe("Semibold");
+  await app.press("id:family:reading");
+  await app.press("role:option[serif]");
+  expect(await offered("reading")).toEqual(["Regular"]);
+  // The page shows the choice made, though the family does not offer it.
+  expect(app.shows("id:font-row:reading >> text:Semibold")).toBe(true);
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 600 } }));
+  // Back on a family that has it: the weight chosen itself is drawn.
+  await app.press("id:family:reading");
+  await app.press("role:option[Geist]");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
+  await app.press("id:family:reading");
+  await app.press("role:option[serif]");
+  await app.press("id:weight:reading");
+  await app.press("role:option[Regular]");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(400);
+  await app.waitUntil(() => JSON.stringify(saved(w).fonts) === JSON.stringify({ reading: { family: "serif", weight: 400 } }));
+  // The system's sans has all four; Code takes a weight too.
+  await app.press("id:family:code");
+  await app.press("role:option[system-ui]");
+  expect(await offered("code")).toEqual(["Light", "Regular", "Medium", "Semibold"]);
+  await app.press("id:weight:code");
+  await app.press("role:option[Light]");
+  expect(app.spanStyle("text:bash scripts/verify.sh").fontWeight).toBe(300);
+  await app.waitUntil(() => (saved(w).fonts as { code?: { weight?: number } }).code?.weight === 300);
+});
+
+test("fonts: Use the theme's fonts removes the person's choices of fonts and keeps the scale and every other key", async () => {
+  const w = fontsFile({
+    theme: { light: "paper", dark: "paper-dark" },
+    scale: 110,
+    fonts: { interface: { family: "serif", size: 15, other: true }, reading: { family: "Geist", size: 17, weight: 500 }, code: { size: 14 }, extra: 1 },
+  });
+  const app = await openFonts(w);
+  await app.waitUntil(() => app.accessibility("id:family:interface")?.value === "serif");
+  expect(app.accessibility("id:family:reading")?.value).toBe("Geist");
+  await app.press("id:use-theme-fonts");
+  await app.waitUntil(() => app.accessibility("id:family:interface")?.value === "Geist");
+  expect(app.accessibility("id:family:reading")?.value).toBe("Newsreader");
+  expect(app.shows("id:size:reading >> text:17")).toBe(true);
+  expect(app.shows("id:size:code >> text:13")).toBe(true);
+  expect(app.accessibility("id:weight:reading")?.value).toBe("Regular");
+  expect(app.accessibility("id:scale:110")?.checked).toBe("true");
+  await app.waitUntil(() => saved(w).fonts === undefined || JSON.stringify(saved(w).fonts) === JSON.stringify({ interface: { other: true }, extra: 1 }));
+  expect(saved(w)).toEqual({
+    askedService: true,
+    unknown: [1],
+    theme: { light: "paper", dark: "paper-dark" },
+    scale: 110,
+    fonts: { interface: { other: true }, extra: 1 },
+  });
+});
+
+test("fonts: a missing, broken or unknown value is the theme's, and the app starts", async () => {
+  for (const fonts of [
+    "text",
+    [1, 2],
+    null,
+    { interface: "x", reading: [], code: 3 },
+    { interface: { family: 4, size: "big", weight: 500 }, reading: { family: "", size: null, weight: 450 }, code: { family: "Bad\"Name", weight: "bold" } },
+    { reading: { family: "A, B", size: Number.NaN } },
+  ]) {
+    const w = fontsFile({ fonts, scale: "huge" });
+    const app = await openFonts(w);
+    expect(app.accessibility("id:family:interface")?.value).toBe("Geist");
+    expect(app.accessibility("id:family:reading")?.value).toBe("Geist");
+    expect(app.accessibility("id:family:code")?.value).toBe("JetBrains Mono");
+    expect(app.shows("id:size:interface >> text:13")).toBe(true);
+    expect(app.shows("id:size:reading >> text:15")).toBe(true);
+    expect(app.accessibility("id:weight:reading")?.value).toBe("Regular");
+    expect(app.accessibility("id:scale:100")?.checked).toBe("true");
+  }
+  // A size out of its range is brought into it; a scale that is not one of the four is 100.
+  const w = fontsFile({ fonts: { interface: { size: 40 }, reading: { size: 3 }, code: { size: 14.4 } }, scale: 105 });
+  const app = await openFonts(w);
+  expect(app.shows("id:size:interface >> text:16")).toBe(true);
+  expect(app.shows("id:size:reading >> text:13")).toBe(true);
+  expect(app.shows("id:size:code >> text:14")).toBe(true);
+  expect(app.accessibility("id:scale:100")?.checked).toBe("true");
+});
+
+test("fonts: a family the system no longer has falls back to the theme's font, in the window and in the sample", async () => {
+  const w = fontsFile({ fonts: { reading: { family: "Gone Sans" } } });
+  const app = await openFonts(w);
+  // The family is asked for first; for what it lacks, the theme's font follows it.
+  expect(app.spanStyle(SAMPLE).fontFamily).toBe("'Gone Sans', Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
+  // The window's own reading text is asked in it too: nsh reports the first family it is asked for.
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily).toBe("Geist");
+  // It is listed as the choice, so that it can be chosen again or replaced.
+  expect(app.accessibility("id:family:reading")?.value).toBe("Gone Sans");
+  await app.press("id:family:reading");
+  expect(app.accessibility("role:option[Gone Sans]")).not.toBeNull();
+  await app.press("role:option[Geist]");
+  expect(app.spanStyle(SAMPLE).fontFamily?.startsWith("'Geist', Geist")).toBe(true);
+});
+
+test("fonts: the interface scale takes 90, 100, 110 and 125 percent, applies at once and is kept as scale", async () => {
+  const w = fontsFile();
+  const app = await openFonts(w);
+  const control = app.layout("id:use-theme-fonts")?.height;
+  expect(control).toBe(30);
+  await app.press("id:scale:125");
+  expect(app.accessibility("id:scale:125")?.checked).toBe("true");
+  expect(app.accessibility("id:scale:100")?.checked).toBe("false");
+  // Text and the sizes of controls grow together.
+  expect(Math.round(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize * 100)).toBe(1625);
+  // 37.5, which layout rounds to 37 or 38 by where the control stands.
+  expect(Math.abs((app.layout("id:use-theme-fonts")?.height ?? 0) - 37.5)).toBeLessThanOrEqual(0.5);
+  await app.waitUntil(() => saved(w).scale === 125);
+  expect(saved(w)).toEqual({ askedService: true, unknown: [1], scale: 125 });
+  await app.press("id:scale:90");
+  expect(Math.round(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize * 10)).toBe(117);
+  expect(app.layout("id:use-theme-fonts")?.height).toBe(27);
+  await app.press("id:scale:110");
+  expect(app.layout("id:use-theme-fonts")?.height).toBe(33);
+  await app.press("id:scale:100");
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontSize).toBe(13);
+  expect(app.layout("id:use-theme-fonts")?.height).toBe(30);
+  await app.waitUntil(() => saved(w).scale === 100);
+  // It is kept, and Use the theme's fonts leaves it alone.
+  const kept = fontsFile({ scale: 125 });
+  const again = await openFonts(kept);
+  expect(again.accessibility("id:scale:125")?.checked).toBe("true");
+  await again.press("id:use-theme-fonts");
+  expect(again.accessibility("id:scale:125")?.checked).toBe("true");
+});
+
+test("fonts: the scale leaves the window's frame and the columns as they are", async () => {
+  const w = fontsFile({ scale: 125 });
+  const app = await openFonts(w);
+  await app.waitUntil(() => app.accessibility("id:scale:125")?.checked === "true");
+  expect(app.layout("id:sidebar")?.width).toBe(196);
+  expect(app.layout("id:settings-list")?.width).toBe(200);
+  expect(app.layout("id:settings-column")?.width).toBe(680);
+  expect(app.layout("id:settings-bar")?.height).toBe(56);
+  // The title bar's row is the 52px the window buttons are placed in.
+  const bar = windowTitleBar("macos", false);
+  expect(bar.height).toBe(TITLE_BAR_HEIGHT);
+  expect(bar.controlsOffset).toEqual({ x: 18, y: (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_HEIGHT) / 2 });
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+});
+
+test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
+  const w = fontsFile();
+  const app = await openFonts(w);
+  // Tab past the 8 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 12; i += 1) await app.keyboard.press("tab");
+  expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
+  await app.keyboard.press("enter");
+  expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => (saved(w).fonts as { interface?: { family?: string } } | undefined)?.interface?.family !== undefined);
+  expect(app.accessibility("id:family:interface")?.expanded).toBe(false);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:size:interface >> text:14")).toBe(true);
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("enter");
+  expect(app.shows("id:size:interface >> text:13")).toBe(true);
+  // The scale: radios of one group, each named by its percent.
+  for (const scale of [90, 100, 110, 125]) expect(app.accessibility(`id:scale:${scale}`)?.label).toBe(`${scale}%`);
+});
+
+// An opened task with one message, for the fonts the open page shows.
+function openedTask(w: World): void {
+  const opened = task("t-one", "pending", { title: "Plan the release", reason: "waiting for acceptance" });
+  w.tasks = [opened];
+  w.chats.set("chat-t-one", {
+    id: "chat-t-one",
+    kind: "task",
+    owner: "t-one",
+    agent: "claude",
+    task: opened,
+    messages: [{ id: "m1", from: "agent", text: "The release is ready.", attachments: [], time: 1_000_000 }],
+    questions: [],
+    answered: [],
+    lastEventId: "1",
+  });
+  w.taskDetails.set("t-one", { ...opened, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+}
+
+test("fonts: the person's Reading and Code reach the open page's title, chat text and ids, and the Interface its labels", async () => {
+  const w = fontsFile({
+    fonts: { interface: { family: "JetBrains Mono", size: 15 }, reading: { family: "Newsreader", size: 18, weight: 600 }, code: { family: "monospace", size: 15 } },
+  });
+  openedTask(w);
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t-one");
+  await app.waitFor("id:title");
+  // The title grows with the reading size (26 of 15 is 31.2 of 18) and keeps its semibold; its face is the person's.
+  const title = app.spanStyle("id:title >> text:Plan the release");
+  expect(title.fontFamily).toBe("Newsreader");
+  expect(Math.round(title.fontSize * 10)).toBe(312);
+  expect(title.fontWeight).toBe(600);
+  // The id is in the Code face and size, 12 of 13 on 15.
+  const id = app.spanStyle("text:t-one");
+  expect(id.fontFamily).toBe("monospace");
+  expect(Math.round(id.fontSize * 100)).toBe(1385);
+  // The Interface: the sidebar's labels.
+  const nav = app.spanStyle("id:nav:tasks >> text:Tasks");
+  expect(nav.fontFamily).toBe("JetBrains Mono");
+  expect(Math.round(nav.fontSize * 100)).toBe(1500);
+});
+
+test("fonts: Reading and Code weights reach the chat text, the code, the titles and the questions", async () => {
+  const w = fontsFile({ fonts: { reading: { weight: 500 }, code: { weight: 500, family: "system-ui" } } });
+  openedTask(w);
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t-one");
+  await app.waitFor("id:title");
+  // The Reading weight is the title's too; with none chosen it stays semibold.
+  expect(app.spanStyle("id:title >> text:Plan the release").fontWeight).toBe(500);
+  expect(app.spanStyle("text:t-one").fontWeight).toBe(500);
+  expect(app.spanStyle("text:The release is ready.").fontWeight).toBe(500);
+  const plain = fontsFile();
+  openedTask(plain);
+  const other = await openApp(plain);
+  await other.waitFor("id:nav:tasks");
+  await other.press("id:nav:tasks");
+  await other.press("id:open:t-one");
+  await other.waitFor("id:title");
+  expect(other.spanStyle("id:title >> text:Plan the release").fontWeight).toBe(600);
+  expect(other.spanStyle("text:t-one").fontWeight).toBe(400);
+  expect(other.spanStyle("text:The release is ready.").fontWeight).toBe(400);
+});
+
+test("fonts: the Fonts section in Chinese uses the table's words, and the sample is not translated", async () => {
+  const w = fontsFile({ language: "zh-Hans" });
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  for (const word of ["字体", "界面", "阅读", "代码", "列表、按钮和菜单", "标题、问题和聊天文字", "代码、命令和终端", "使用主题的字体", "界面缩放", "文字和间距一起缩放", "示例", "常规"]) expect(app.shows(`text:${word}`)).toBe(true);
+  expect(app.accessibility("id:size:code:smaller")?.label).toBe("缩小");
+  expect(app.accessibility("id:size:code:larger")?.label).toBe("放大");
+  expect(app.accessibility("id:weight:code")?.label).toBe("字重");
+  expect(app.accessibility("id:family:reading")?.label).toBe("阅读");
+  await app.press("id:weight:reading");
+  for (const word of ["常规", "中等", "半粗"]) expect(app.accessibility(`role:option[${word}]`)).not.toBeNull();
+  await app.keyboard.press("escape");
+  await app.press("id:family:code");
+  await app.press("role:option[system-ui]");
+  await app.press("id:weight:code");
+  expect(app.accessibility("role:option[细体]")).not.toBeNull();
+});
+
+/** The columns and rows the server was last told for terminal x1, once the page has shown it. */
+async function terminalCells(file: Record<string, unknown>): Promise<{ cols: number; rows: number; count: number }> {
+  const w = fontsFile(file);
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: sse({ type: "output", data: "hi" }), open: true });
+  const app = await openApp(w);
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:screen:x1");
+  await app.waitUntil(() => (w.sent.get("resize:x1") ?? []).length > 0);
+  const sizes = (w.sent.get("resize:x1") ?? []).map((body) => JSON.parse(body) as { cols: number; rows: number });
+  const last = sizes.at(-1);
+  return { cols: last?.cols ?? 0, rows: last?.rows ?? 0, count: sizes.length };
+}
+
+test("fonts: the terminal draws in the Code font and size, and its columns and rows are worked out for them", async () => {
+  const plain = await terminalCells({});
+  // 13 points in the 1280 by 800 window; not the 80 by 24 it started at.
+  expect([plain.cols, plain.rows]).toEqual([142, 39]);
+  const big = await terminalCells({ fonts: { code: { size: 16, family: "monospace" } } });
+  expect(big.cols).toBeLessThan(plain.cols);
+  expect(big.rows).toBeLessThan(plain.rows);
+  const small = await terminalCells({ fonts: { code: { size: 12 } } });
+  expect(small.cols).toBeGreaterThan(plain.cols);
+  // The interface scale grows the terminal's text once, with the rest of the text: a quarter more is a fifth fewer cells.
+  const scaled = await terminalCells({ scale: 125 });
+  // The cells also lose the room the scaled paddings around the screen take: 2 at most.
+  expect(Math.abs(scaled.cols - plain.cols / 1.25)).toBeLessThanOrEqual(2);
+  expect(Math.abs(scaled.rows - plain.rows / 1.25)).toBeLessThanOrEqual(2);
+  // Another part's choice leaves it alone.
+  expect(await terminalCells({ fonts: { reading: { size: 20 }, interface: { size: 16 } } })).toEqual(plain);
+});
+
+test("language: the notice of Done on a failed check says Checks failed in the language it is drawn in, whichever language it was opened in", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending", { reason: "waiting" })];
+  w.taskDetails.set("t1", {
+    ...task("t1", "pending", { reason: "waiting" }),
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true },
+  });
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:bar:bad");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  expect(app.shows("id:risk-done:t1 >> text:Checks failed")).toBe(true);
+  // The language changes while the notice is open: it says the new word, and Done anyway still goes through.
+  await app.setLocaleSettings({ languages: ["zh-CN"] });
+  await app.waitUntil(() => app.shows("id:risk-done:t1 >> text:测试失败"));
+  expect(app.shows("id:risk-done:t1 >> text:Checks failed")).toBe(false);
+  await app.setLocaleSettings({ languages: ["en-US"] });
+  await app.waitUntil(() => app.shows("id:risk-done:t1 >> text:Checks failed"));
+  await app.press("id:confirm:t1");
+  await app.waitUntil(() => w.sentDone.length === 1);
+  expect(JSON.parse(w.sentDone[0] ?? "{}")).toEqual({ pastFailedChecks: true });
+});
+
+test("radios say checked: a language row, a swatch and a scale are radios, as the terminal's choices are", async () => {
+  const w = fontsFile();
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.press("id:section:language:item");
+  await app.waitFor("id:language:system");
+  for (const choice of ["system", "en", "zh-Hans"]) expect(app.accessibility(`id:language:${choice}`)).toMatchObject({ role: "radio", selected: false });
+  expect(app.accessibility("id:language:system")?.checked).toBe("true");
+  await app.press("id:section:theme:item");
+  await app.waitFor("id:swatch:light:light");
+  expect(app.accessibility("id:swatch:light:light")).toMatchObject({ role: "radio", selected: false, checked: "true" });
+  expect(app.accessibility("id:swatch:light:paper")).toMatchObject({ role: "radio", selected: false, checked: "false" });
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:scale:100");
+  expect(app.accessibility("id:scale:100")).toMatchObject({ role: "radio", selected: false, checked: "true" });
+});
+
 const PAST_HEX = { light: "#7e7e88ff", dark: "#85858fff", paper: "#2b2722ff", "paper-dark": "#e8e0d4ff" } as const;
 const STEP_HEX = { light: "#35569eff", dark: "#8faef0ff", paper: "#aa7520ff", "paper-dark": "#e3b34fff" } as const;
 
@@ -3934,6 +4425,329 @@ test("a refused answer keeps the question in the held inbox", async () => {
   await app.waitUntil(() => w.answers.length === 1);
   await app.waitFor("id:question-card:q1");
   expect(w.trays.at(-1)).toBe("1");
+});
+
+// The gaps and paddings the views write as `calc(var(--u)*N)`, measured in the task list, in a chat and on the settings page at a scale.
+async function spacing(scale: number) {
+  const file = JSON.stringify({ askedService: true, unknown: [1], scale });
+  const list = rowsWorld();
+  list.files.set(SETTINGS, file);
+  const tasks = await openApp(list);
+  await tasks.waitFor("id:row:task:t4");
+  const first = tasks.layout("id:row:task:t1");
+  const title = tasks.layout("id:row:task:t1 >> text:No text");
+  const second = tasks.layout("id:row:question:chat-t2:q1");
+
+  const w = running();
+  openedTask(w);
+  w.files.set(SETTINGS, file);
+  const chat = w.chats.get("chat-t-one") as { messages: unknown[] };
+  chat.messages.push(
+    { id: "m2", from: "person", text: "Ship it", attachments: [], time: 1_100_000 },
+    { id: "m3", from: "person", text: "Now", attachments: [{ name: "plan.md" }], time: 1_200_000 },
+  );
+  const opened = await openApp(w);
+  await opened.press("id:nav:tasks");
+  await opened.press("id:open:t-one");
+  await opened.waitFor("id:message:m3");
+  const m2 = opened.layout("id:message:m2");
+  const m2text = opened.layout("id:message:m2 >> text:Ship it");
+  const m3 = opened.layout("id:message:m3");
+  const column = opened.layout("id:message:m1")?.width;
+
+  const settings = await openFonts(fontsFile({ scale }));
+  const row = settings.layout("id:font-row:interface");
+  await settings.press("id:section:theme:item");
+  await settings.waitFor("id:swatch:light:light");
+  const swatchA = settings.layout("id:swatch:light:light");
+  const swatchB = settings.layout("id:swatch:light:dark");
+  return {
+    listGap: (second?.y ?? 0) - (first?.y ?? 0) - (first?.height ?? 0),
+    listPadding: (title?.x ?? 0) - (first?.x ?? 0),
+    chatGap: (m3?.y ?? 0) - (m2?.y ?? 0) - (m2?.height ?? 0),
+    chatPadding: (m2text?.x ?? 0) - (m2?.x ?? 0),
+    pagePadding: (680 - (row?.width ?? 0)) / 2,
+    pageGap: (swatchB?.x ?? 0) - (swatchA?.x ?? 0) - (swatchA?.width ?? 0),
+    column,
+  };
+}
+
+const near = (value: number, wanted: number) => Math.abs(value - wanted) <= 1;
+
+test("scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale", async () => {
+  const plain = await spacing(100);
+  expect(plain).toEqual({ listGap: 10, listPadding: 12, chatGap: 24, chatPadding: 16, pagePadding: 16, pageGap: 12, column: 760 });
+  for (const scale of [125, 90]) {
+    const scaled = await spacing(scale);
+    for (const name of ["listGap", "listPadding", "chatGap", "chatPadding", "pagePadding", "pageGap"] as const) {
+      expect(near(scaled[name], (plain[name] * scale) / 100)).toBe(true);
+    }
+    // The opened task's column is 760 whatever the scale.
+    expect(scaled.column).toBe(760);
+  }
+});
+
+test("scale: a text of two lines or more is as tall as its lines at 125 percent, and none is cut", async () => {
+  const long = "The release plan changes the order of the checks, the reviewers and the notes, so read it twice before you say yes to it.";
+  const heightAt = async (scale: number) => {
+    const w = running();
+    openedTask(w);
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
+    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "person", text: long, attachments: [], time: 1_100_000 });
+    const app = await openApp(w, { width: 1000 });
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-one");
+    await app.waitFor("id:message:m2");
+    const text = app.layout(`id:message:m2 >> text:${long}`);
+    expect(text?.clipped).toBe(false);
+    return text?.height ?? 0;
+  };
+  const plain = await heightAt(100);
+  const big = await heightAt(125);
+  expect(plain).toBeGreaterThanOrEqual(2 * 18);
+  expect(big).toBeGreaterThanOrEqual(plain * 1.25 - 2);
+  expect(big).toBeLessThanOrEqual(plain * 1.25 * 1.5);
+});
+
+// A theme whose reading size is outside the limits of the Reading size (13 to 20).
+async function readingOf(size: number) {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], theme: { light: "odd" } }));
+  w.files.set(`${THEMES}/theme.schema.json`, "{}");
+  w.files.set(
+    `${THEMES}/odd.tokens`,
+    JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, size: { reading: { $value: { value: size, unit: "px" } } } }),
+  );
+  const app = await openApp(w);
+  await app.press("id:nav:settings");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  return { app, w };
+}
+
+test("fonts: a theme whose reading size is above the highest steps down to it, and Larger is off", async () => {
+  const { app } = await readingOf(24);
+  expect(app.shows("id:size:reading >> text:24")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(false);
+  await app.press("id:size:reading:smaller");
+  expect(app.shows("id:size:reading >> text:20")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(true);
+  await app.press("id:size:reading:smaller");
+  expect(app.shows("id:size:reading >> text:19")).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(false);
+});
+
+test("fonts: a theme whose reading size is below the lowest steps up to it, and Smaller is off", async () => {
+  const { app } = await readingOf(10);
+  expect(app.shows("id:size:reading >> text:10")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(true);
+  expect(app.accessibility("id:size:reading:larger")?.disabled).toBe(false);
+  await app.press("id:size:reading:larger");
+  expect(app.shows("id:size:reading >> text:13")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(true);
+  await app.press("id:size:reading:larger");
+  expect(app.shows("id:size:reading >> text:14")).toBe(true);
+  expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(false);
+});
+
+test("fonts: inline code in an opened brief takes the Code weight, and the rest of the quiet text keeps its own", async () => {
+  const brief = async (file: Record<string, unknown>) => {
+    const w = openedBy("lead", true);
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...file }));
+    const message = (w.chats.get("chat-t-q") as { messages: { added?: string }[] }).messages[0];
+    if (message !== undefined) message.added = "Then run `bun test` before you stop.";
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-q");
+    await app.waitFor("id:brief:m1");
+    await app.press("id:brief:m1");
+    await app.waitFor("id:brief-body:m1");
+    return app;
+  };
+  const chosen = await brief({ fonts: { reading: { weight: 500 }, code: { family: "system-ui", weight: 600 } } });
+  expect(chosen.spanStyle("id:brief-body:m1 >> text:bun test").fontWeight).toBe(600);
+  expect(chosen.spanStyle("id:brief-body:m1 >> text:Then run").fontWeight).not.toBe(500);
+  const plain = await brief({});
+  expect(plain.spanStyle("id:brief-body:m1 >> text:bun test").fontWeight).toBe(400);
+});
+
+// The content of a whole row lies inside it and the next row begins after it.
+function inside(inner: { x: number; y: number; width: number; height: number } | null, outer: { x: number; y: number; width: number; height: number } | null): boolean {
+  if (inner === null || outer === null) return false;
+  return inner.y >= outer.y - 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5 && inner.x >= outer.x - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5;
+}
+
+test("scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent", async () => {
+  const heights: number[] = [];
+  for (const scale of [90, 100, 125]) {
+    const w = rowsWorld();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
+    const app = await openApp(w);
+    await app.waitFor("id:row:task:t4");
+    const ids = ["id:row:task:t1", "id:row:question:chat-t2:q1", "id:row:task:t3", "id:row:task:t4"];
+    const rows = ids.map((id) => app.layout(id));
+    const first = rows[0];
+    expect(first).not.toBeNull();
+    // Every row is as high as the others, and 88 at 100.
+    for (const row of rows) expect(row?.height).toBe(first?.height);
+    if (scale === 100) expect(first?.height).toBe(88);
+    heights.push(first?.height ?? 0);
+    rows.forEach((row, at) => {
+      const next = rows[at + 1];
+      if (row !== null && next !== null && next !== undefined) expect(next.y).toBeGreaterThanOrEqual(row.y + row.height);
+    });
+    // The lines, the steps and the texts inside lie inside the row.
+    for (const id of ids) {
+      const key = id.split(":").at(-1) === "q1" ? "t2" : (id.split(":").at(-1) ?? "");
+      const row = app.layout(id);
+      expect(inside(app.layout(`${id} >> id:row-line`), row)).toBe(true);
+      expect(inside(app.layout(`${id} >> id:steps:${key}`), row)).toBe(true);
+      // Each line holds what is in it, and the three lines stand one after the other.
+      const lines = ["row-title-line", "row-line", "row-foot"].map((line) => app.layout(`${id} >> id:${line}`));
+      lines.forEach((line, at) => {
+        const after = lines[at + 1];
+        if (line !== null && after !== null && after !== undefined) expect(after.y).toBeGreaterThanOrEqual(line.y + line.height - 0.5);
+      });
+      expect(inside(app.layout(`${id} >> id:steps:${key}`), lines[2] ?? null)).toBe(true);
+      // The titles' own texts and the middle line's text lie in their lines.
+      expect(inside(app.layout(`${id} >> id:row-title-line >> text:${id === "id:row:task:t4" ? "Working one" : id === "id:row:task:t3" ? "Waits for another" : id === "id:row:task:t1" ? "No text" : "A long question"}`), lines[0] ?? null)).toBe(true);
+      if (id === "id:row:task:t1") expect(inside(app.layout(`${id} >> id:row-foot >> text:1 task waits for this`), lines[2] ?? null)).toBe(true);
+      if (id === "id:row:task:t4") expect(inside(app.layout(`${id} >> id:row-line >> text:${LONG_LINE}`), lines[1] ?? null)).toBe(true);
+    }
+    // A table row of the Tasks page: its title and the next row.
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    const table = ["t1", "t2", "t3", "t4"].map((id) => ({ id, row: app.layout(`id:task:${id}`) }));
+    for (const { id, row } of table) {
+      expect(row === null).toBe(false);
+      // The whole row's content: title, subline, steps, the columns and the actions, each shown and inside it.
+      const parts = [`title:${id}`, `subline:${id}`, `steps:${id}`, `col-id:${id}`, `col-model:${id}`, `more:${id}`, `done:${id}`, `open:${id}`];
+      let found = 0;
+      for (const part of parts) {
+        const box = app.layout(`id:task:${id} >> id:${part}`);
+        if (box === null) continue;
+        found += 1;
+        expect(inside(box, row)).toBe(true);
+      }
+      // At least the title, the steps, the id column, the model column's room and More are there on this window.
+      expect(app.shows(`id:task:${id} >> id:title:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:steps:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:col-id:${id}`)).toBe(true);
+      expect(app.shows(`id:task:${id} >> id:more:${id}`)).toBe(true);
+      expect(found).toBeGreaterThanOrEqual(5);
+      // The row's own button and the notices under it end with the row's box or before the next row.
+      const buttonBox = app.layout(`id:task:${id} >> id:open:${id}`);
+      expect(inside(buttonBox, row)).toBe(true);
+    }
+    // In the order they stand on the page (grouped by state), each begins after the one before it.
+    const stacked = table.flatMap(({ row }) => (row === null ? [] : [row])).sort((a, b) => a.y - b.y);
+    stacked.forEach((row, at) => {
+      const next = stacked[at + 1];
+      if (next !== undefined) expect(next.y).toBeGreaterThanOrEqual(row.y + row.height);
+    });
+  }
+  // The row grows with the scale: 0.9, 1 and 1.25 times 88.
+  expect(heights.map((height) => Math.round(height))).toEqual([79, 88, 110]);
+});
+
+test("fonts: in a narrow window every control of a font row stays inside the row and the page, and can be used", async () => {
+  for (const [width, scale] of [1280, 760, 520, 420].flatMap((width) => [100, 125].map((scale) => [width, scale] as const))) {
+    const w = fontsFile({ scale });
+    const app = await openFonts(w, { width });
+    const column = app.layout("id:settings-column");
+    // What lies past the scrolling page's bottom edge is reached by scrolling; above it nothing is cut.
+    const scroll = app.layout("id:settings-scroll");
+    const edge = (scroll?.y ?? 0) + (scroll?.height ?? 0);
+    for (const part of ["interface", "reading", "code"]) {
+      const row = app.layout(`id:font-row:${part}`);
+      expect(row === null).toBe(false);
+      expect(inside(row, column)).toBe(true);
+      const ids = [`family:${part}`, `size:${part}:smaller`, `size:${part}`, `size:${part}:larger`, ...(part === "interface" ? [] : [`weight:${part}`])];
+      for (const id of ids) {
+        const box = app.layout(`id:${id}`);
+        expect(box === null).toBe(false);
+        expect(box?.hidden).toBe(false);
+        if (box !== null && box.y + box.height <= edge) expect(box.clipped).toBe(false);
+        expect(inside(box, row)).toBe(true);
+      }
+    }
+    for (const id of ["scale:90", "scale:100", "scale:110", "scale:125", "scale-rows", "use-theme-fonts", "sample", "sample-reading", "sample-code"]) {
+      const box = app.layout(`id:${id}`);
+      expect(box === null).toBe(false);
+      // Past the page's bottom edge it may cut a control; above it nothing is cut.
+      if (box !== null && box.y + box.height <= edge) expect(box.clipped).toBe(false);
+      expect(inside(box, column)).toBe(true);
+    }
+    // The scale's label keeps room to read, and the scale's choices do not sit on it.
+    const label = app.layout("text:Text and spacing together");
+    expect(inside(label, column)).toBe(true);
+    if (label !== null && label.y + label.height <= edge) expect(label.clipped).toBe(false);
+    expect(label?.width ?? 0).toBeGreaterThanOrEqual(150);
+    const choices = app.layout("id:scale-rows");
+    if (label !== null && choices !== null) expect(label.y + label.height <= choices.y + 0.5 || label.x + label.width <= choices.x + 0.5).toBe(true);
+    await app.press("id:scale:90");
+    expect(app.accessibility("id:scale:90")?.checked).toBe("true");
+    // The controls still work: Larger steps the Interface size, and the family list opens.
+    await app.press("id:size:interface:larger");
+    expect(app.shows("id:size:interface >> text:14")).toBe(true);
+    await app.press("id:family:code");
+    expect(app.accessibility("id:family:code")?.expanded).toBe(true);
+  }
+});
+
+test("fonts: the Reading weight is the weight of a question, and a question keeps its semibold when none is chosen", async () => {
+  const weightOfQuestion = async (file: Record<string, unknown>) => {
+    const w = fontsFile(file);
+    const asked = task("t2", "working", { title: "Keep going", step: "work" });
+    w.inbox = [{ kind: "question", chat: "chat-t2", question: { id: "q1", text: "Keep old chats?", askedAt: 1, choices: [{ label: "Keep them" }] }, task: asked }];
+    w.tasks = [asked];
+    const app = await openApp(w);
+    await app.waitFor("id:question-card:q1");
+    return app.spanStyle("id:question-card:q1 >> text:Keep old chats?").fontWeight;
+  };
+  expect(await weightOfQuestion({ fonts: { reading: { weight: 400 } } })).toBe(400);
+  expect(await weightOfQuestion({ fonts: { reading: { weight: 500 } } })).toBe(500);
+  expect(await weightOfQuestion({})).toBe(600);
+});
+
+test("fonts: a weight chosen that the theme's family lacks stays chosen, is drawn as the nearest, and is drawn itself on a theme whose family has it", async () => {
+  // Light reads in Geist (which has Medium); Paper in Newsreader (Regular and Semibold: Medium is as near to both, the heavier is drawn).
+  const w = fontsFile({ theme: { light: "light", dark: "dark" }, fonts: { reading: { weight: 500 } } });
+  const app = await openFonts(w);
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(500);
+  expect(app.accessibility("id:weight:reading")?.value).toBe("Medium");
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:paper");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(600);
+  expect(app.shows("id:font-row:reading >> text:Medium")).toBe(true);
+  expect(saved(w).fonts).toEqual({ reading: { weight: 500 } });
+  await app.press("id:section:theme:item");
+  await app.press("id:swatch:light:light");
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  expect(app.spanStyle(SAMPLE).fontWeight).toBe(500);
+  expect(saved(w).fonts).toEqual({ reading: { weight: 500 } });
+});
+
+test("fonts: a heading in a chat message follows the Reading weight and is never lighter than semibold", async () => {
+  const headingWeight = async (file: Record<string, unknown>) => {
+    const w = fontsFile(file);
+    openedTask(w);
+    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "agent", text: "# A heading\n\nSome words below it.", attachments: [], time: 1_100_000 });
+    const app = await openApp(w);
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-one");
+    await app.waitFor("id:message:m2");
+    return { heading: app.spanStyle("id:message:m2 >> text:A heading").fontWeight, body: app.spanStyle("id:message:m2 >> text:Some words below it.").fontWeight };
+  };
+  // Regular text beside a heading that stays semibold; with no choice nothing changes.
+  expect(await headingWeight({ fonts: { reading: { weight: 400 } } })).toEqual({ heading: 600, body: 400 });
+  expect(await headingWeight({ fonts: { reading: { weight: 500 } } })).toEqual({ heading: 600, body: 500 });
+  expect((await headingWeight({})).heading).toBe(600);
 });
 
 // --- The lists follow the server's change stream (261219-zvsx) --------------

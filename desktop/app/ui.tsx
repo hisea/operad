@@ -13,6 +13,7 @@ import { barPulses, stepBars, type Bar } from "../src/logic/steps";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { codeStyle, readStyle } from "./typeface";
 
 export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
@@ -60,7 +61,7 @@ export function Button(props: {
   readonly disabled?: boolean;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-[11px]" : "h-(--size-control) px-3.5";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
   return (
     <BaseButton
       testID={props.testID}
@@ -69,7 +70,7 @@ export function Button(props: {
       style={shadowOf(kind)}
       class={`${size} shrink-0 flex-row items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${kind.box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
-      <Text class={`${props.sm === true ? "text-xs" : "text-[13px]"} font-medium ${kind.text}`}>{props.label}</Text>
+      <Text class={`${props.sm === true ? "text-xs" : "text-(length:--fs-ui-13)"} font-medium ${kind.text}`}>{props.label}</Text>
     </BaseButton>
   );
 }
@@ -115,7 +116,7 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
       accessibilityLabel={STATE_WORDS[props.task.state]}
       accessibilityState={{ busy: pulsing() }}
       testID={`steps:${props.task.id}`}
-      class="shrink-0 flex-row gap-[3px]"
+      class="shrink-0 flex-row gap-[calc(var(--u)*3)]"
     >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
@@ -166,18 +167,18 @@ export function Row(props: {
       selected={props.on}
       onPress={props.onPress}
       style={props.on ? { boxShadow: shadow("lift") } : undefined}
-      class={`h-[88px] w-full shrink-0 rounded-(--radius-12) px-3 pt-[11px] pb-3 focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      class={`h-[calc(var(--u)*88)] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
-      <View class="h-5 w-full flex-row items-baseline gap-2.5">
+      <View testID="row-title-line" class="h-[calc(var(--u)*20)] w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
           {props.title}
         </Text>
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
-      <View testID="row-line" class="mt-0.5 h-[18px] w-full">
-        {props.line === undefined ? null : <Text class="text-[13px] leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
+      <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[calc(var(--u)*18)] w-full">
+        {props.line === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
       </View>
-      <View class="mt-[9px] h-4 w-full flex-row items-center gap-2.5">{props.foot}</View>
+      <View testID="row-foot" class="mt-[calc(var(--u)*9)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>
   );
 }
@@ -185,7 +186,7 @@ export function Row(props: {
 /** A label over a group of rows or sidebar items. */
 export function GroupLabel(props: { readonly text: string; readonly count?: number }) {
   return (
-    <View class="flex-row items-center gap-2 px-2.5 pt-[22px] pb-1.5">
+    <View class="flex-row items-center gap-[calc(var(--u)*8)] px-[calc(var(--u)*10)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*6)]">
       <Text class="text-xs leading-4 text-weak">{props.text}</Text>
       {props.count === undefined ? null : <Text class="text-xs tabular-nums text-weak">{String(props.count)}</Text>}
     </View>
@@ -240,10 +241,10 @@ export function SidebarItem(props: {
             accessibilityLabel={props.label}
             selected={props.on}
             onPress={props.onPress}
-            class={`h-(--size-control) flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
+            class={`h-(--size-control) flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
-            <Text class={`line-clamp-1 flex-1 text-[13px] ${props.on ? "font-medium text-ink" : "text-weak"}`}>
+            <Text class={`line-clamp-1 flex-1 text-(length:--fs-ui-13) ${props.on ? "font-medium text-ink" : "text-weak"}`}>
               {props.label}
             </Text>
             {hasCount ? <Text class="text-xs font-medium tabular-nums text-ink">{String(props.count)}</Text> : null}
@@ -264,7 +265,7 @@ export function Tabs<T extends string>(props: {
   readonly trackTestID?: string;
 }) {
   return (
-    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-0.5 rounded-[18px] bg-well p-[3px]">
+    <View testID={props.trackTestID} role="tablist" class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]">
       {props.options.map((option) => (
         <BaseButton
           role="tab"
@@ -272,7 +273,7 @@ export function Tabs<T extends string>(props: {
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
           style={props.chosen() === option ? { boxShadow: shadow("lift") } : undefined}
-          class={`h-[30px] justify-center rounded-[15px] px-3.5 focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
+          class={`h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now ${props.chosen() === option ? "bg-lift" : ""}`}
         >
           <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </BaseButton>
@@ -289,11 +290,11 @@ export function Tabs<T extends string>(props: {
 export function Group(props: { readonly title: string; readonly count: number; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
-      <View class="flex-row items-baseline gap-2 px-1 pt-[22px] pb-2">
+      <View class="flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*8)]">
         <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
         <Text class="text-sm font-normal tabular-nums text-weak">{String(props.count)}</Text>
       </View>
-      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-0.5 rounded-(--radius-16) bg-well p-1">
+      <View testID={props.testID === undefined ? undefined : `well:${props.testID}`} class="gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
         {props.children}
       </View>
     </View>
@@ -308,7 +309,7 @@ export function StateMark(props: { readonly icon: StateIcon }) {
 /** A line that something was done (tint) or a risky action to confirm (errbg), with its buttons. */
 export function Notice(props: { readonly text: string; readonly risk?: boolean; readonly testID?: string; readonly children?: JSX.Element }) {
   return (
-    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-2 rounded-(--radius-16) py-2 pr-2 pl-4 ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
+    <View role="alert" testID={props.testID} class={`min-h-[46px] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-16) py-[calc(var(--u)*8)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*16)] ${props.risk === true ? "bg-errbg" : "bg-tint"}`}>
       <Text class="flex-1 text-sm font-medium text-ink">{props.text}</Text>
       {props.children}
     </View>
@@ -327,9 +328,9 @@ export function FormField(props: {
   readonly onSubmit?: () => void;
 }) {
   return (
-    <View class="gap-[7px]">
-      <Text class="text-[13px] font-medium text-ink">{props.label}</Text>
-      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[13px] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
+    <View class="gap-[calc(var(--u)*7)]">
+      <Text class="text-(length:--fs-ui-13) font-medium text-ink">{props.label}</Text>
+      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[calc(var(--u)*13)] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
         <Input
           testID={props.testID}
           accessibilityLabel={props.label}
@@ -337,7 +338,8 @@ export function FormField(props: {
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
           onSubmit={() => props.onSubmit?.()}
-          class="font-mono text-[13px] text-ink placeholder:text-weak"
+          style={codeStyle()}
+          class="font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
         />
       </View>
     </View>
@@ -347,7 +349,7 @@ export function FormField(props: {
 /** A line in err: a failure in words. */
 export function Problem(props: { readonly text: string }) {
   return (
-    <Text role="alert" class="text-[13px] text-err">
+    <Text role="alert" class="text-(length:--fs-ui-13) text-err">
       {props.text}
     </Text>
   );
@@ -361,7 +363,7 @@ export function LoadFailed(props: {
   readonly retryTestID?: string;
 }) {
   return (
-    <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
+    <View testID={props.testID} class="flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
       <Problem text={props.text} />
       {props.onRetry === undefined ? null : (
         <Button
@@ -377,16 +379,16 @@ export function LoadFailed(props: {
 
 /** A quiet line in weak. */
 export function Weak(props: { readonly text: string }) {
-  return <Text class="text-[13px] text-weak">{props.text}</Text>;
+  return <Text class="text-(length:--fs-ui-13) text-weak">{props.text}</Text>;
 }
 
-/** The title of the open thing: one per view, in the theme's reading face, at most two lines with an ellipsis. */
+/** The title of the open thing: one per view, in the theme's reading face (semibold, or the weight chosen for Reading), at most two lines with an ellipsis. */
 export function Title(props: { readonly text: string }) {
   return (
     <Text
       testID="title"
       role="header"
-      style={{ numberOfLines: 2, textOverflow: "ellipsis" }}
+      style={{ numberOfLines: 2, textOverflow: "ellipsis", ...readStyle() }}
       class="font-(family-name:--font-read) text-(length:--size-title) leading-[1.3] font-semibold tracking-[-0.018em] text-ink"
     >
       {props.text}
@@ -396,7 +398,7 @@ export function Title(props: { readonly text: string }) {
 
 /** A question a task asks, in the reading face. */
 export function QuestionText(props: { readonly text: string }) {
-  return <Text class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
+  return <Text style={readStyle()} class="font-(family-name:--font-read) text-(length:--size-question) leading-[1.45] font-semibold text-ink">{props.text}</Text>;
 }
 
 /** The one open thing: 8 points from the window's edge, radius 20, a 1-point edge, no shadow. */
@@ -413,9 +415,9 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
   return (
     <View
       testID={props.testID}
-      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-1 pr-[13px] pl-[26px] ${props.line === true ? "border-b border-edge" : ""}`}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)] ${props.line === true ? "border-b border-edge" : ""}`}
     >
-      <View class="min-w-0 flex-1 flex-row items-center gap-1">{props.children}</View>
+      <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
       {props.actions}
     </View>
   );
@@ -428,7 +430,7 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
  */
 export function Column(props: { readonly children?: JSX.Element }) {
   return (
-    <View class="w-full px-8 pb-8">
+    <View class="w-full px-[calc(var(--u)*32)] pb-[calc(var(--u)*32)]">
       <View class="w-full max-w-(--size-chat-column) self-center">{props.children}</View>
     </View>
   );

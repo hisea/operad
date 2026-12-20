@@ -5,14 +5,17 @@
 // server in use, so an ended terminal keeps its tab and output until it is
 // closed. The server serves terminals only to its own computer; another
 // server's refusal is shown as it is.
-import { cleanup, computed, signal, Text, token, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, token, View, type JSX, type ViewRef } from "nsh";
 import { Button as BaseButton, Input, Popover, Terminal } from "nsh/base";
 import type { OperadClient, Project } from "../src/api/operad-api";
+import { terminalSizer, type TerminalSizeInput } from "../src/logic/termcells";
 import { shownOf, terminalName, type Terminals } from "../src/logic/terminals";
 import { terminalPalette } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 import { currentTheme } from "./theme";
+import { interfaceScale } from "./fontchoice";
+import { cellWidth, codeStyle, terminalFont } from "./typeface";
 import { Button, Icon, LoadFailed, Problem as Refusal, Weak as Muted } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
@@ -20,12 +23,29 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
   const { terminals, id } = props;
   let detach: (() => void) | undefined;
   cleanup(() => detach?.());
+  // The Code font and size the person chose (and the scale): its columns and rows follow them, and `onResize` tells the server.
+  const font = () => terminalFont(currentTheme().font.mono);
+  // What decides the columns and rows: the font, the scale, the cell's width and the box. nsh works the cells out and says so;
+  // the sizer follows a change of family the platform has not reported yet, and tells the server once for each size.
+  const box = signal<{ readonly width: number; readonly height: number } | undefined>(undefined);
+  const sizer = terminalSizer((size) => terminals.resize(id, size));
+  const input = (): TerminalSizeInput | undefined => {
+    const now = box();
+    const { family, size, lineHeight } = font();
+    return now === undefined ? undefined : { family, size, lineHeight, scale: interfaceScale(), box: now, measure: cellWidth };
+  };
+  effect(() => {
+    const now = input();
+    if (now !== undefined) sizer.update(now);
+  });
   return (
     <Terminal
       testID={`screen:${id}`}
       class="flex-1 bg-sheet"
       palette={terminalPalette(currentTheme())}
-      fontFamily={currentTheme().font.mono}
+      fontFamily={font().family}
+      fontSize={font().size}
+      lineHeight={font().lineHeight}
       accessibilityLabel={WORDS.terminal}
       ref={(screen) => {
         detach?.();
@@ -35,7 +55,10 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
         screen.focus();
       }}
       onData={({ data }) => terminals.type(id, data)}
-      onResize={(size) => terminals.resize(id, size)}
+      onLayout={({ bounds }) => box.set({ width: bounds.size.width, height: bounds.size.height })}
+      onResize={(size) => {
+        sizer.platform(size, input());
+      }}
     />
   );
 }
@@ -73,8 +96,8 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
     { id: "", name: WORDS.home },
   ];
   const popover = (): JSX.Element => (
-    <View testID="new-terminal-popover" role="dialog" accessibilityLabel={WORDS.newTerminal} class="gap-2.5">
-      <View role="radiogroup" class="flex-row rounded-(--radius-8) bg-fill p-0.5">
+    <View testID="new-terminal-popover" role="dialog" accessibilityLabel={WORDS.newTerminal} class="gap-[calc(var(--u)*10)]">
+      <View role="radiogroup" class="flex-row rounded-(--radius-8) bg-fill p-[calc(var(--u)*2)]">
         {(["shell", "command"] as const).map((kind) => (
           <BaseButton
             testID={`mode:${kind}`}
@@ -86,7 +109,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             onPress={() => mode.set(kind)}
             class={`h-7 flex-1 items-center justify-center rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now ${mode() === kind ? "bg-sheet" : ""}`}
           >
-            <Text class={mode() === kind ? "text-[13px] font-medium text-ink" : "text-[13px] text-weak"}>{kind === "shell" ? WORDS.shell : WORDS.command}</Text>
+            <Text class={mode() === kind ? "text-(length:--fs-ui-13) font-medium text-ink" : "text-(length:--fs-ui-13) text-weak"}>{kind === "shell" ? WORDS.shell : WORDS.command}</Text>
           </BaseButton>
         ))}
       </View>
@@ -99,7 +122,8 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             value={command()}
             onChange={({ value }) => command.set(value)}
             onSubmit={() => void start()}
-            class="h-(--size-control) rounded-(--radius-8) bg-fill px-3 font-mono text-[13px] text-ink placeholder:text-weak"
+            style={codeStyle()}
+            class="h-(--size-control) rounded-(--radius-8) bg-fill px-[calc(var(--u)*12)] font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
           />
         ) : null
       }
@@ -111,31 +135,31 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               role="radio"
               accessibilityState={{ checked: where() === place.id }}
               onPress={() => where.set(place.id)}
-              class={`h-8 w-full flex-row items-center gap-2.5 rounded-(--radius-8) px-2.5 focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? "bg-tint" : ""}`}
+              class={`h-8 w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? "bg-tint" : ""}`}
             >
               <Icon name="folder" color={token("weak")} size={16} />
-              <Text class="line-clamp-1 min-w-0 flex-1 text-[13px] text-ink">{place.name}</Text>
+              <Text class="line-clamp-1 min-w-0 flex-1 text-(length:--fs-ui-13) text-ink">{place.name}</Text>
               {where() === place.id ? <Icon name="check" color={token("now")} size={16} /> : null}
             </BaseButton>
           ))
         }
       </View>
-      <View class="flex-row justify-end gap-1.5">
+      <View class="flex-row justify-end gap-[calc(var(--u)*6)]">
         <Button label={WORDS.cancel} testID="cancel-terminal" kind="quiet" onPress={() => open.set(false)} />
         <Button label={WORDS.newTerminal} testID="start-terminal" kind="pri" onPress={() => void start()} />
       </View>
     </View>
   );
   return (
-    <View class="flex-1 gap-3">
-      <View class="min-h-14 flex-row flex-wrap items-center gap-0.5 py-2 pr-[13px] pl-2">
+    <View class="flex-1 gap-[calc(var(--u)*12)]">
+      <View class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*2)] py-[calc(var(--u)*8)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*8)]">
         {() => {
           props.version();
           const load = props.terminals().load();
           const list = load.state === "loaded" ? props.terminals().list() : [];
           const shown = shownOf(list, chosen());
           return (
-            <View role="tablist" class="min-w-0 flex-row flex-wrap items-center gap-0.5">
+            <View role="tablist" class="min-w-0 flex-row flex-wrap items-center gap-[calc(var(--u)*2)]">
               {list.map((terminal) => {
                 const name = terminalName(terminal);
                 const selected = shown !== undefined && terminal.id === shown.id;
@@ -149,9 +173,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                       accessibilityState={{ selected }}
                       testID={`tab:${terminal.id}`}
                       onPress={() => chosen.set(terminal.id)}
-                      class="min-w-0 shrink px-3"
+                      class="min-w-0 shrink px-[calc(var(--u)*12)]"
                     >
-                      <Text class={selected ? "line-clamp-1 text-[13px] font-medium text-ink" : "line-clamp-1 text-[13px] text-weak"}>
+                      <Text class={selected ? "line-clamp-1 text-(length:--fs-ui-13) font-medium text-ink" : "line-clamp-1 text-(length:--fs-ui-13) text-weak"}>
                         {name}
                       </Text>
                     </View>
@@ -160,7 +184,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                       testID={`close:${terminal.id}`}
                       accessibilityLabel={WORDS.closeTerminalNamed(name)}
                       onPress={() => void props.terminals().close(terminal.id)}
-                      class="mr-0.5 size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
+                      class="mr-[calc(var(--u)*2)] size-6 shrink-0 items-center justify-center rounded-full hover:bg-hov"
                     >
                       <Icon name="x" color={token("weak")} />
                     </View>
@@ -179,7 +203,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
           onOpenChange={({ open: next }) => open.set(next)}
           onOpen={() => firstStop?.focus()}
           onClose={() => trigger?.focus()}
-          popupClass="w-72 rounded-(--radius-16) bg-sheet p-2.5"
+          popupClass="w-72 rounded-(--radius-16) bg-sheet p-[calc(var(--u)*10)]"
           popupStyle={{ boxShadow: shadow("pop") }}
           trigger={
             <BaseButton
@@ -188,9 +212,9 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                 trigger = el;
               }}
               style={{ boxShadow: shadow("lift") }}
-              class="h-(--size-control) shrink-0 items-center justify-center rounded-full bg-lift px-3.5 focus-visible:ring-2 focus-visible:ring-now"
+              class="h-(--size-control) shrink-0 items-center justify-center rounded-full bg-lift px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
             >
-              <Text class="text-[13px] font-medium text-ink">{WORDS.newTerminal}</Text>
+              <Text class="text-(length:--fs-ui-13) font-medium text-ink">{WORDS.newTerminal}</Text>
             </BaseButton>
           }
         >
@@ -208,7 +232,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
         if (load.state === "loading") return <Muted text="…" />;
         if (load.state === "failed") {
           return (
-            <View class="px-4">
+            <View class="px-[calc(var(--u)*16)]">
               <LoadFailed testID="terminals-error" retryTestID="retry-terminals" text={load.message} onRetry={() => void props.terminals().reload()} />
             </View>
           );
@@ -220,13 +244,13 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
         const id = shownId();
         if (id === undefined) return null;
         return (
-          <View class="flex-1 gap-1">
+          <View class="flex-1 gap-[calc(var(--u)*4)]">
             {() => {
               props.version();
               const failure = props.terminals().failureOf(id);
               return failure === undefined ? null : <Refusal text={failure} />;
             }}
-            <View testID="screen-pad" class="flex-1 px-[26px] py-1.5">
+            <View testID="screen-pad" class="flex-1 px-[calc(var(--u)*26)] py-[calc(var(--u)*6)]">
               <TerminalScreenView terminals={props.terminals()} id={id} />
             </View>
           </View>
