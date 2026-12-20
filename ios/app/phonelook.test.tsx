@@ -3,6 +3,7 @@
 // at 150 %), the id in the row of a task, and the lists that leave a running review out. The server is a stand-in
 // (./stand-in.ts) and the keychain a map; positions are measured, not only looked for.
 import { expect, open, test, type App } from "nsh/test";
+import { swatchNameClass } from "./settings";
 import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
@@ -511,4 +512,21 @@ test("a review whose task the list does not show stays a row, so that nothing hi
   w.working = [task("261220-r2rr", { title: "Review of something else", state: "working", step: "work", reviewOf: "261220-gone", updatedAt: NOW - MINUTE })];
   const app = await openApp(w);
   await app.waitFor("id:working:261220-r2rr");
+});
+
+test("a swatch's name is centred across its swatch, also where it breaks into two lines at 125 %", async () => {
+  // The harness cannot read the alignment of a text, so the classes are asserted and the box is measured: the name spans the swatch.
+  for (const chosen of [true, false]) {
+    const classes = swatchNameClass(chosen).split(" ");
+    expect(classes).toContain("text-center");
+    expect(classes).toContain("w-full");
+  }
+  const app = await openApp(makeStandIn(), { fontScale: 1.25, theme: "paper-dark" });
+  await toSettings(app);
+  const name = frameOf(app, "id:swatch-name:paper-dark");
+  const button = frameOf(app, "id:theme:paper-dark");
+  // It breaks into two lines (taller than one line) and its box is as wide as the swatch, so the centring has the swatch's width.
+  expect(name.height).toBeGreaterThan(28);
+  expect(name.width).toBe(button.width);
+  expect(name.x).toBe(button.x);
 });

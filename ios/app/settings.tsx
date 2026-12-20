@@ -43,6 +43,11 @@ function InfoRow(props: { readonly testID: string; readonly label: JSX.Element; 
   );
 }
 
+// The classes of a swatch name: centred across the swatch, also when it breaks into two lines at a large text size.
+export function swatchNameClass(chosen: boolean): string {
+  return `w-full text-center text-sm ${chosen ? "font-semibold text-ink" : "text-mid"}`;
+}
+
 /** The four themes as swatches: the theme's own sheet with its ink and accent bars, its name under it; the chosen one has a ring of `now`. */
 function Swatches() {
   return (
@@ -67,7 +72,7 @@ function Swatches() {
                 <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.ink }} />
                 <View class="h-1 w-[18px] rounded-(--radius-2)" style={{ backgroundColor: swatch.step }} />
               </View>
-              <Text class={`w-full text-center text-sm ${on() ? "font-semibold text-ink" : "text-mid"}`}>{swatch.name}</Text>
+              <Text testID={`swatch-name:${swatch.id}`} class={swatchNameClass(on())}>{swatch.name}</Text>
             </BaseButton>
           );
         })
