@@ -420,6 +420,16 @@ export function placePanel(icon: Rect, size: { readonly width: number; readonly 
   return { x, y: end - height, maxHeight: Math.max(0, end - top - SCREEN_GAP), anchor: "bottom", edge: end };
 }
 
+/** The height of what stays in view at the foot of the card: a divider and the three rows (Open operad, Settings, Quit). */
+export const PANEL_FOOT = 97;
+/** The card's padding, top and bottom. */
+export const CARD_PADDING = 12;
+
+/** The most the scrolling part of the card (waiting and agent rows) may be high when the card is at most `maxHeight`. */
+export function scrollMax(maxHeight: number): number {
+  return Math.max(0, maxHeight - CARD_PADDING - PANEL_FOOT);
+}
+
 /** Where a panel of `height` goes when it keeps the edge `place` anchors; the top edge never moves for a panel under the icon. */
 export function topFor(place: PanelPlace, height: number): number {
   return place.anchor === "top" ? place.edge : place.edge - Math.min(height, place.maxHeight);

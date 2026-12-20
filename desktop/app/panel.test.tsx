@@ -7,14 +7,14 @@ const said = (app: { texts(): string[] }, text: string): boolean => app.texts().
 
 type Scenario = "full" | "empty" | "failed" | "waiting" | "usage";
 
-function openPanel(scenario: Scenario, options: { languages?: string[]; colorScheme?: "light" | "dark" } = {}) {
+function openPanel(scenario: Scenario, options: { languages?: string[]; colorScheme?: "light" | "dark"; maxHeight?: number } = {}) {
   return open("./panel-check.tsx", {
     platform: "macos",
     width: 440,
     height: 700,
     clock: {},
     colorScheme: options.colorScheme ?? "light",
-    host: { params: { scenario } },
+    host: { params: { scenario, maxHeight: options.maxHeight } },
     localeSettings: { languages: options.languages ?? ["en-US"] },
   });
 }
@@ -238,4 +238,26 @@ test("the panel reports its height, which grows when a row opens its windows", a
   await app.press("id:agent:claude");
   await app.waitFor("id:bar:claude:7d");
   expect(heightNow()).toBeGreaterThan(before);
+});
+
+test("a full panel on a short display: the card stops at the cap, the rows above scroll, and the foot rows stay in view", async () => {
+  const cap = 300;
+  const app = await openPanel("full", { maxHeight: cap });
+  await app.waitFor("id:action:quit");
+  const card = app.layout("id:panel");
+  expect(card).not.toBeNull();
+  expect(card?.height ?? 0).toBeLessThanOrEqual(cap);
+  // Open operad, Settings and Quit are all inside the card.
+  for (const id of ["open", "settings", "quit"]) {
+    const row = app.layout(`id:action:${id}`);
+    expect(row).not.toBeNull();
+    expect((row?.y ?? 0) + (row?.height ?? 0)).toBeLessThanOrEqual((card?.y ?? 0) + (card?.height ?? 0));
+  }
+  // The reported height is the card's, so the window is never taller than the cap and its margins.
+  const reported = Number(app.texts().find((line) => /^\d+(\.\d+)?$/.test(line)) ?? 0);
+  expect(reported).toBeLessThanOrEqual(cap + 6 + 36);
+  // Without the cap the same panel is taller than it.
+  const free = await openPanel("full");
+  await free.waitFor("id:action:quit");
+  expect(free.layout("id:panel")?.height ?? 0).toBeGreaterThan(cap);
 });

@@ -18,6 +18,7 @@ import {
   placePanel,
   span,
   toggleOpen,
+  scrollMax,
   topFor,
   trayIconSource,
   type MenuClock,
@@ -555,4 +556,9 @@ describe("the icon", () => {
     expect(text).not.toContain("currentColor");
     expect(text.match(/<circle/g)?.length).toBe(6);
   });
+});
+
+test("the scrolling part of the card is what the cap leaves above the card's padding and the foot rows", () => {
+  expect(scrollMax(400)).toBe(400 - 12 - 97);
+  expect(scrollMax(100)).toBe(0);
 });

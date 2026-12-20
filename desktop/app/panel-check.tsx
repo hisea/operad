@@ -56,6 +56,7 @@ const USAGE: Usage[] = [
   { id: "pi", title: "pi", windows: [], stale: true, error: "pi is not logged in" },
 ];
 
+const cap = Number((host.params as Record<string, unknown> | undefined)?.["maxHeight"]);
 const scenario = String((host.params as Record<string, unknown> | undefined)?.["scenario"] ?? "full");
 
 function App() {
@@ -83,6 +84,7 @@ function App() {
         choose={(action, data) => chosen.set(JSON.stringify({ action, data }))}
         close={() => chosen.set(`${chosen()} closed`)}
         onHeight={(next) => height.set(next)}
+        maxHeight={Number.isFinite(cap) ? cap : undefined}
       />
     </View>
   );

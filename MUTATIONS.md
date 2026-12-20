@@ -2212,4 +2212,5 @@ merge.
 | 261219-grne-M25 | desktop/app/panel.tsx | the agent name column was 76px, not the board's 52px | panel.test.tsx > the usage rows follow the board's grid: 52px name, bar, 60px share, 92px time, 12px gaps, 10px inset |
 | 261219-grne-M26 | desktop/src/logic/tray.ts | the panel's window did not close on losing the focus | the panel's window > is a popup that closes on Escape and on losing the focus, with no frame, no shadow of its own and no taskbar button |
 | 261219-grne-M27 | desktop/src/logic/tray.ts | the panel's window did not close on Escape | App.test.tsx > Escape closes the panel; opening it does not bring the main window forward and closing it leaves the main window as it was |
+| 261219-grne-M28 | desktop/app/panel.tsx | the upper rows of the panel had no height cap, so on a short display they pushed the foot rows out of the card | panel.test.tsx > a full panel on a short display: the card stops at the cap, the rows above scroll, and the foot rows stay in view |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |

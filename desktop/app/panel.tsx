@@ -2,7 +2,7 @@
 // per agent, and opening the app, the settings and quitting. `Panel` is the
 // view, given what it shows and what a choice does; `PanelWindow` opens it in a
 // small window under the tray icon (nsh's popup window) and keeps it there.
-import { keymap, signal, Text, View } from "nsh";
+import { keymap, Scroll, signal, Text, View } from "nsh";
 import type { ViewRef } from "nsh/types";
 import { Button as BaseButton } from "nsh/base";
 import { displays, Window, type WindowRef } from "nsh/desktop";
@@ -11,6 +11,7 @@ import {
   PANEL_WINDOW,
   placePanel,
   PanelToggle,
+  scrollMax,
   SHORTCUTS,
   toggleOpen,
   topFor,
@@ -153,6 +154,8 @@ export function Panel(props: {
   readonly choose: (action: string, data: unknown) => void;
   readonly close: () => void;
   readonly onHeight?: (height: number) => void;
+  /** The most the card may be high (a short display); what is above the foot rows scrolls. */
+  readonly maxHeight?: number;
 }) {
   const open = signal<string | undefined>(undefined);
   const refs = new Map<string, ViewRef>();
@@ -186,33 +189,35 @@ export function Panel(props: {
     >
       <View
         testID="panel"
-        style={{ boxShadow: shadow("pop"), width: PANEL_WIDTH }}
+        style={{ boxShadow: shadow("pop"), width: PANEL_WIDTH, ...(props.maxHeight === undefined ? {} : { maxHeight: props.maxHeight }) }}
         class="rounded-(--radius-16) bg-sheet p-1.5"
       >
-        {props.model().waiting.map((item) => (
-          <WaitingRow item={item} choose={pick} reg={reg} seen={seen} />
-        ))}
-        {props.model().waiting.length > 0 && (props.model().agents.length > 0 || props.model().failure !== undefined) ? <Divider /> : null}
-        {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
-          <View testID="usage" class="px-2.5 py-0.5">
-            <View class="w-full flex-row gap-3">
-              <View class="w-[52px]" />
-              <View class="min-w-0 flex-1" />
-              <View class="w-[60px]" />
-              <Text class="w-[92px] text-xs leading-4 text-weak">{WORDS.resetsIn}</Text>
+        <Scroll testID="panel-scroll" class="min-h-0 w-full" style={props.maxHeight === undefined ? {} : { maxHeight: scrollMax(props.maxHeight) }} contentClass="w-full">
+          {props.model().waiting.map((item) => (
+            <WaitingRow item={item} choose={pick} reg={reg} seen={seen} />
+          ))}
+          {props.model().waiting.length > 0 && (props.model().agents.length > 0 || props.model().failure !== undefined) ? <Divider /> : null}
+          {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
+            <View testID="usage" class="px-2.5 py-0.5">
+              <View class="w-full flex-row gap-3">
+                <View class="w-[52px]" />
+                <View class="min-w-0 flex-1" />
+                <View class="w-[60px]" />
+                <Text class="w-[92px] text-xs leading-4 text-weak">{WORDS.resetsIn}</Text>
+              </View>
+              {props.model().agents.map((agent) => (
+                <AgentRow
+                  agent={agent}
+                  open={open() === agent.id}
+                  toggle={() => open.set(toggleOpen(open(), agent.id))}
+                  reg={reg}
+                  seen={seen}
+                />
+              ))}
+              {props.model().failure === undefined ? null : <Text testID="usage-failure" class="text-xs leading-4 text-weak">{props.model().failure ?? ""}</Text>}
             </View>
-            {props.model().agents.map((agent) => (
-              <AgentRow
-                agent={agent}
-                open={open() === agent.id}
-                toggle={() => open.set(toggleOpen(open(), agent.id))}
-                reg={reg}
-                seen={seen}
-              />
-            ))}
-            {props.model().failure === undefined ? null : <Text testID="usage-failure" class="text-xs leading-4 text-weak">{props.model().failure ?? ""}</Text>}
-          </View>
-        )}
+          )}
+        </Scroll>
         {props.model().agents.length > 0 || props.model().failure !== undefined || props.model().waiting.length > 0 ? <Divider /> : null}
         <ActionRow id="open" label={WORDS.openApp} keys={SHORTCUTS.open} onPress={() => pick("open-inbox")} reg={reg} seen={seen} />
         <ActionRow id="settings" label={WORDS.settings} keys={SHORTCUTS.settings} onPress={() => pick("open-settings")} reg={reg} seen={seen} />
@@ -273,6 +278,7 @@ export class PanelWindows {
           choose={choose}
           close={close}
           onHeight={resize}
+          maxHeight={place.maxHeight}
         />
       ),
       {
@@ -301,7 +307,7 @@ export class PanelWindows {
     const panel = Math.min(height - MARGIN.top - MARGIN.bottom, place.maxHeight);
     ref.setBounds({
       origin: { y: topFor(place, panel) - MARGIN.top },
-      size: { height },
+      size: { height: panel + MARGIN.top + MARGIN.bottom },
     });
   }
 }
