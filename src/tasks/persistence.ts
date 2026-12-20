@@ -418,6 +418,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
         : item.reenteredAt.map((time) => number(time, "link.reenteredAt"));
     const endedAt = item.endedAt === undefined ? undefined : number(item.endedAt, "link.endedAt");
     const commit = optionalText(item.commit);
+    const startCommit = optionalText(item.startCommit);
     const reviewTaskId = optionalText(item.reviewTaskId);
     const taskId = optionalText(item.taskId);
     const returnedTo =
@@ -432,6 +433,7 @@ function decodeLinks(value: unknown): readonly TaskLink[] | undefined {
       startedAt: number(item.startedAt, "link.startedAt"),
       ...(endedAt === undefined ? {} : { endedAt }),
       ...(commit === undefined ? {} : { commit }),
+      ...(startCommit === undefined ? {} : { startCommit }),
       ...(reviewTaskId === undefined ? {} : { reviewTaskId }),
       ...(taskId === undefined ? {} : { taskId }),
       ...(reenteredAt === undefined ? {} : { reenteredAt }),
@@ -450,6 +452,7 @@ function encodeLinks(links: readonly TaskLink[]): JsonValue {
     startedAt: link.startedAt,
     ...(link.endedAt === undefined ? {} : { endedAt: link.endedAt }),
     ...(link.commit === undefined ? {} : { commit: link.commit }),
+    ...(link.startCommit === undefined ? {} : { startCommit: link.startCommit }),
     ...(link.reviewTaskId === undefined ? {} : { reviewTaskId: link.reviewTaskId }),
     ...(link.taskId === undefined ? {} : { taskId: link.taskId }),
     ...(link.reenteredAt === undefined ? {} : { reenteredAt: [...link.reenteredAt] }),

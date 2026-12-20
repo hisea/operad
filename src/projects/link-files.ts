@@ -32,9 +32,11 @@ export function linkFiles(
   const commit = link.state === "open" ? undefined : link.commit;
   if (kind?.doer !== "agent" || !kind.changes || kind.reviews || commit === undefined) return { files: [] };
   if (commitOf(projectPath, commit) === undefined) return { commit, files: [] };
-  const before = taskLinks(task).findLast(
-    (item) => item.number < link.number && item.commit !== undefined,
-  )?.commit;
+  // The link before may have been entered again since, and then ends on a newer commit: it is asked only for
+  // a link that holds no start of its own, the task's own link or one stored before starts were kept.
+  const before =
+    link.startCommit ??
+    taskLinks(task).findLast((item) => item.number < link.number && item.commit !== undefined)?.commit;
   const base = baseRef(resolveRemote(projectPath, settings));
   return { commit, files: [...new Set(filesCommitted(projectPath, base, commit, before))].sort() };
 }

@@ -29,6 +29,8 @@ export interface TaskLink {
   readonly startedAt: number;
   readonly endedAt?: number | undefined;
   readonly commit?: string | undefined;
+  /** The commit a link with its own task first began on; a link entered again keeps it. */
+  readonly startCommit?: string | undefined;
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string | undefined;
   /** The task running a read-only agent link. */
@@ -160,9 +162,9 @@ function reenterLink(task: Task, existing: TaskLink, at: number): Task {
   };
 }
 
-/** Name the task running the open read-only link. */
+/** Name the task running the open link and the commit it begins on. */
 export function attachAgentLink(task: Task, taskId: string, commit: string): Task {
-  return { ...task, links: taskLinks(task).map((link) => link.state === "open" ? { ...link, taskId, commit } : link) };
+  return { ...task, links: taskLinks(task).map((link) => link.state === "open" ? { ...link, taskId, commit, startCommit: link.startCommit ?? commit } : link) };
 }
 
 /** End a read-only link and begin the next one, when another is needed. */

@@ -60,3 +60,23 @@ test("read-only links run in order and retries get new numbers before work", asy
   const broken = { ...code, links: code.links?.map((item) => ({ ...item, kind: "code" })) };
   expect(linkProblem(broken)).toContain('before "plan" passed');
 });
+
+test("a link entered again keeps the commit it first began on", () => {
+  const opened: Task = {
+    id: "t", owner: { type: "project", id: "p" },
+    opener: { type: "chat", id: "c" },
+    rules: { after: [], queue: "q", checks: [], doneBy: "checks", openerAuthorised: false },
+    state: "working", step: "work", messages: [], head: 0, checked: -1, merged: -1,
+    fails: 0, waived: [], accepted: false, prepareRun: 0, createdAt: 0, updatedAt: 0,
+    chain: [
+      { kind: "image", doer: "agent", changes: true, reviews: false },
+      { kind: "page", doer: "agent", changes: true, reviews: false },
+    ],
+    chainRun: { position: 1, rounds: 0, news: 0 },
+  };
+  const began = attachAgentLink(beginNextWorkLink(opened, 1), "t-1", "c1");
+  const ended = endOpenLink(began, 2, "passed", { commit: "c2" });
+  const again = beginNextWorkLink(ended, 3);
+  expect(again.links).toMatchObject([{ number: 1, state: "open", reenteredAt: [3] }]);
+  expect(attachAgentLink(again, "t-1", "c3").links?.[0]).toMatchObject({ commit: "c3", startCommit: "c1" });
+});

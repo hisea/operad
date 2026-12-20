@@ -2231,4 +2231,5 @@ merge.
 | 261219-cek7-M44 | src/tasks/chain-progress.ts | say that every link with a record passed once the person ended the chain | the progress of a chain > keeps how each link ended when the person ends the chain early, and what never ran is later |
 | 261219-cek7-M45 | src/tasks/chain-progress.ts | say that a link that never ran was stopped | the progress of a chain > keeps how each link ended when the person ends the chain early, and what never ran is later |
 | 261219-cek7-M46 | desktop/src/logic/chain.ts | say that a chain that merges stands at the link that failed before Done | the bar and the opened row of a chain > a chain the person ended keeps how its links ended, and stands at none of them |
+| 261219-cek7-M47 | src/projects/link-files.ts | compare a link's end with the end of the link before it, not with the commit it began on | the files of a chain > are still the link's own when the chain went back to an earlier link, which committed again |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |

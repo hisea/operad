@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { MAX_TASK_FILE_BYTES, resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
+import { endOpenLink } from "../../src/tasks/links.ts";
 import { HANDLERS, type HandlerInput } from "../../src/connection/resources.ts";
 import { httpFixture, raw } from "./http-support.ts";
 
@@ -13,8 +14,8 @@ afterAll(cleanupTempRoots);
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe]);
 
-/** A served project with the chain image, look, page, build, and a task that works at its first link. */
-async function chainTask() {
+/** A served project with the chain image, look, page, build (or without look), and a task that works at its first link. */
+async function chainTask(afterImage: "look" | "page" = "look") {
   const f = await httpFixture();
   const path = f.alpha.projectPath;
   git(path, ["init", "-q", "-b", "main"]);
@@ -34,7 +35,7 @@ async function chainTask() {
         queues: { default: { agents: ["fake"], places: 1 }, build: { places: 1 } },
         checks: [],
         kinds: {
-          image: { queue: "default", brief: "image.md", then: "look" },
+          image: { queue: "default", brief: "image.md", then: afterImage },
           look: { person: true, then: "page" },
           page: { queue: "default", brief: "page.md", then: "build" },
           build: { queue: "build", run: ["true"] },
@@ -99,6 +100,38 @@ describe("the files of a chain", () => {
       expect(await f.api.readTask(id)).toMatchObject({ state: "working", step: "check", mayAccept: true });
       const none = await raw(f, "GET", `/v1/tasks/${id}/links/9/files`, f.token);
       expect(none.status).toBe(404);
+    } finally {
+      await f.stop();
+    }
+  });
+
+  test("are still the link's own when the chain went back to an earlier link, which committed again", async () => {
+    const { f, id, tree, head } = await chainTask("page");
+    try {
+      const { tasks } = f.alpha;
+      const image = (name: string): string => {
+        commitFile(tree, name);
+        return head();
+      };
+      const drawn = image("first.png");
+      tasks.finishWork(id, { result: "Drawn.", changed: true, commit: drawn });
+      tasks.agentLinkStarted(id, `${id}-2`, drawn);
+      const paged = image("page.png");
+      tasks.agentLinkFinished(id, "passed", paged, undefined, { result: "The page.", changed: true });
+      const own = { commit: paged, files: ["page.png"] };
+      expect(await f.api.readLinkFiles(id, "2")).toEqual(own);
+
+      tasks.moveChain(id, "test:return", (task, now) => ({
+        ...endOpenLink(task, now, "returned", { returnedTo: 1, returnedBy: "failure" }),
+        state: "queued",
+        step: undefined,
+        chainRun: { position: 0, rounds: 1, news: 1 },
+      }));
+      tasks.start(id);
+      const again = image("second.png");
+      tasks.finishWork(id, { result: "Drawn again.", changed: true, commit: again });
+      expect(tasks.get(id)?.links?.slice(0, 2).map((link) => link.commit)).toEqual([again, paged]);
+      expect(await f.api.readLinkFiles(id, "2")).toEqual(own);
     } finally {
       await f.stop();
     }
