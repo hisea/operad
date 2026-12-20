@@ -164,6 +164,38 @@ describe("a terminal on Windows", () => {
     expect(job?.closed).toBe(true);
   });
 
+  test("an older macOS Bun starts the Windows launcher behind the start gate", async () => {
+    const kernel = new PtyJobKernel();
+    const spawn = spyOn(Bun, "spawn");
+    try {
+      let output = "";
+      const pty = spawnPty({
+        argv: ["/bin/sh", "-c", "printf gated"],
+        cwd: directory(),
+        cols: 80,
+        rows: 24,
+        platform: "win32",
+        runtimePlatform: "darwin",
+        bunVersion: "1.4.3",
+        jobKernel: kernel,
+        launcherPath: FAKE_LAUNCHER,
+        clock: manualClock(),
+        onData: (bytes) => {
+          output += new TextDecoder().decode(bytes, { stream: true });
+        },
+      });
+      started.push(pty);
+      const argv = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
+      expect(argv?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
+      expect(argv?.[2]).toContain('while [ ! -e "$release" ]');
+      expect(argv?.slice(-3)).toEqual(["/bin/sh", "-c", "printf gated"]);
+      expect(await pty.exited).toEqual({ code: 0, signal: null });
+      expect(plain(output)).toBe("gated");
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
   test("a POSIX shell name runs through the resolved Git shell", async () => {
     const kernel = new PtyJobKernel();
     // On Windows the resolved shell is the one beside Git; on POSIX a shell

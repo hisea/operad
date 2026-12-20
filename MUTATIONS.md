@@ -2412,3 +2412,4 @@ merge.
 | 261219-c55d-M27 | desktop/app/theme.ts | let the system's file dialog pick several files | Import a theme: the system's file dialog opens for one .tokens or .json file, a .tokens file is copied in as it is under a lowercase id, and it never takes a taken name (nsh test) |
 | 261219-c55d-M28 | desktop/app/theme.ts | showed no line for a refused import | Import a theme: a refused file writes nothing and shows its line; a file too large is refused unread (nsh test) |
 | 261219-c55d-M29 | desktop/src/logic/settingspage.ts | a row whose file name is only removed characters fell back to the raw id | the rows of the Theme files list > a file whose name is only characters that are removed never shows the raw name |
+| 261219-wehb-M1 | src/platform/pty.ts | started the Windows launcher directly on an older macOS Bun instead of behind the start gate | an older macOS Bun starts the Windows launcher behind the start gate |

@@ -22,15 +22,15 @@ import type { PtyOptions } from "./pty.ts";
  */
 const START_GATE =
   'release=$1; parent=$2; deadline=$3; shift 3; ' +
-  'stop() { rm -rf "$(dirname "$release")"; exit 1; }; ' +
+  'stop() { /bin/rm -rf "${release%/*}"; exit 1; }; ' +
   'n=0; ' +
   'while [ ! -e "$release" ]; do ' +
   'kill -0 "$parent" 2>/dev/null || stop; ' +
   'n=$((n + 1)); ' +
-  'if [ "$n" -ge 100 ]; then n=0; [ "$(date +%s)" -lt "$deadline" ] || stop; fi; ' +
-  'sleep 0.001; ' +
+  'if [ "$n" -ge 100 ]; then n=0; [ "$(/bin/date +%s)" -lt "$deadline" ] || stop; fi; ' +
+  '/bin/sleep 0.001; ' +
   'done; ' +
-  'rm -rf "$(dirname "$release")"; ' +
+  '/bin/rm -rf "${release%/*}"; ' +
   'exec "$@"';
 
 /** How long the gate waits for its parent to open it before it gives up. */
@@ -43,12 +43,24 @@ export interface StartGate {
   close(): void;
 }
 
-export function startGateFor(options: PtyOptions): StartGate | undefined {
-  const platform = options.platform ?? process.platform;
-  const bunVersion = options.bunVersion ?? Bun.version;
-  if (platform !== "darwin" || Bun.semver.order(bunVersion, "1.4.4") >= 0) return undefined;
-  const path = options.env?.["PATH"] ?? process.env["PATH"] ?? "";
+export interface GateCommandOptions {
+  /** The system the Bun runtime is on; the bug is on macOS. */
+  readonly platform: NodeJS.Platform;
+  readonly bunVersion: string;
+  readonly cwd: string;
+  readonly argv: readonly string[];
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  /** The shell that runs the gate; defaults to `sh` on PATH. */
+  readonly shell?: string | undefined;
+}
+
+export function startGateForCommand(options: GateCommandOptions): StartGate | undefined {
+  if (options.platform !== "darwin" || Bun.semver.order(options.bunVersion, "1.4.4") >= 0) {
+    return undefined;
+  }
   const program = options.argv[0];
+  if (program === undefined) return undefined;
+  const path = options.env?.["PATH"] ?? process.env["PATH"] ?? "";
   // A relative path is resolved from the terminal's directory by the spawn;
   // Bun.which would otherwise look for it from this process's directory.
   const lookup = !isAbsolute(program) && program.includes("/") ? resolve(options.cwd, program) : program;
@@ -57,9 +69,28 @@ export function startGateFor(options: PtyOptions): StartGate | undefined {
   const release = join(directory, "go");
   const deadline = Math.floor(Date.now() / 1000) + START_GATE_SECS;
   return {
-    argv: ["sh", "-c", START_GATE, "sh", release, String(process.pid), String(deadline), ...options.argv],
+    argv: [
+      options.shell ?? "sh",
+      "-c",
+      START_GATE,
+      "sh",
+      release,
+      String(process.pid),
+      String(deadline),
+      ...options.argv,
+    ],
     release,
     open: () => writeFileSync(release, ""),
     close: () => rmSync(dirname(release), { recursive: true, force: true }),
   };
+}
+
+export function startGateFor(options: PtyOptions): StartGate | undefined {
+  return startGateForCommand({
+    platform: options.platform ?? process.platform,
+    bunVersion: options.bunVersion ?? Bun.version,
+    cwd: options.cwd,
+    argv: options.argv,
+    ...(options.env === undefined ? {} : { env: options.env }),
+  });
 }
