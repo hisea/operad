@@ -8,6 +8,7 @@
 
 import {
   agentSettingsFor,
+  defaultAccess,
   providersOfAgent,
   type AgentsSettings,
   type ModelCatalog,
@@ -18,15 +19,21 @@ import {
   botAccess,
   isBotAccess,
   botOptions,
+  BotFieldError,
   changeBotInHome,
+  checkMcpServers,
   createBotInHome,
+  McpSettingsError,
+  parseMcpServersText,
   removeBotFromHome,
   syncBotChat,
+  withHomeFilesProtected,
   type Bot,
   type BotChange,
   type BotEffects,
   type BotManageContext,
   type Bots,
+  type McpServerGiven,
   type NewBot,
 } from "../bots/index.ts";
 import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
@@ -339,6 +346,9 @@ export function botJson(bot: Bot): Json {
     folder: bot.folder,
     access: botAccess(bot),
     skillPaths: [...bot.skillPaths],
+    ...((bot.mcpServers ?? []).length === 0
+      ? {}
+      : { mcpServers: (bot.mcpServers ?? []).map((server) => ({ name: server.name, command: server.command, args: [...server.args], envNames: [...server.envNames] })) }),
     chat: botChatId(bot.id),
   };
 }
@@ -376,7 +386,45 @@ function botSettingsOf(given: Json): BotChange {
     folder: text("folder"),
     ...(isBotAccess(access) ? { access } : {}),
     skillPaths: paths,
+    ...mcpOf(given),
   };
+}
+
+// The tool servers a body names, as a list or as pasted text; a secret is kept when it has no value.
+function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] } {
+  const list = given["servers"];
+  const text = given["serversText"];
+  if (list !== undefined && text !== undefined) throw new BotFieldError("mcpServers", "give the servers as a list or as text, not both");
+  try {
+    if (typeof text === "string") return { mcpServers: parseMcpServersText(text) };
+    if (!Array.isArray(list)) return {};
+    return {
+      mcpServers: checkMcpServers(
+        list.map((entry) => {
+          const one = typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry : {};
+          const env = Array.isArray(one["env"]) ? one["env"] : undefined;
+          return {
+            name: one["name"],
+            command: one["command"],
+            args: one["args"],
+            ...(env === undefined
+              ? {}
+              : {
+                  env: Object.fromEntries(
+                    env.map((item) => {
+                      const variable = typeof item === "object" && item !== null && !Array.isArray(item) ? item : {};
+                      return [String(variable["name"]), typeof variable["value"] === "string" ? variable["value"] : null];
+                    }),
+                  ),
+                }),
+          };
+        }),
+      ),
+    };
+  } catch (error) {
+    if (error instanceof McpSettingsError) throw new BotFieldError("mcpServers", error.message);
+    throw error;
+  }
 }
 
 function botOptionsOf(options: ResourcesOptions): Json {
@@ -601,12 +649,26 @@ function projectChatAgent(options: ResourcesOptions, project: ServedProject): { 
 /** Opens a project's or a bot's chat on its first message; a bot's chat is brought in line with its settings at each one. */
 async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
   if (target.kind === "bot") {
-    await syncBotChat(options.chats, target.bot, id);
+    await syncBotChat(options.chats, target.bot, id, options.home);
     return;
   }
-  if ((await options.chats.get(id)) !== undefined) return;
+  const chat = await options.chats.get(id);
+  if (chat !== undefined) {
+    if (target.kind !== "project") return;
+    // A chat opened before the home's files were protected takes the rule at its next message, as it is.
+    const access = withHomeFilesProtected(chat.access, options.home);
+    if (JSON.stringify(access) !== JSON.stringify(chat.access)) {
+      options.chats.configure(id, { agent: chat.agent, folder: chat.folder, access, ...(chat.model === undefined ? {} : { model: chat.model }) });
+    }
+    return;
+  }
   if (target.kind === "project") {
-    options.chats.open({ id, folder: target.project.projects.projectPath, ...projectChatAgent(options, target.project) });
+    options.chats.open({
+      id,
+      folder: target.project.projects.projectPath,
+      access: withHomeFilesProtected(defaultAccess(), options.home),
+      ...projectChatAgent(options, target.project),
+    });
   }
 }
 
@@ -1160,6 +1222,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
       ...(given.folder === undefined ? {} : { folder: given.folder }),
       ...(given.access === undefined ? {} : { access: given.access }),
       ...(given.skillPaths === undefined ? {} : { skillPaths: given.skillPaths }),
+      ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
     };
     return botJson(await createBotInHome(botContext(options), made));
   },

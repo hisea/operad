@@ -17,6 +17,8 @@ import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
+import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
+import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
 import { expandMemoryPath } from "./memory.ts";
 import { botsSettingsPath, displayNameProblem, validateBotsSettings, type HomeBot } from "./settings.ts";
 
@@ -29,6 +31,7 @@ export interface NewBot {
   readonly folder?: string | undefined;
   readonly access?: AccessLevel | undefined;
   readonly skillPaths?: readonly string[] | undefined;
+  readonly mcpServers?: readonly McpServerGiven[] | undefined;
 }
 
 /** What a request to change a bot says; null clears a model or an effort. */
@@ -40,6 +43,8 @@ export interface BotChange {
   readonly folder?: string | undefined;
   readonly access?: AccessLevel | undefined;
   readonly skillPaths?: readonly string[] | undefined;
+  /** All the servers the bot has from now on; each secret is a text, or null to keep the stored one. */
+  readonly mcpServers?: readonly McpServerGiven[] | undefined;
 }
 
 /** What the server does besides writing the file; the runner supplies it. */
@@ -144,6 +149,20 @@ function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.access === undefined ? {} : { access: bot.access }),
     ...(folder === undefined ? {} : { folder }),
     ...(bot.skillPaths.length === 0 ? {} : { skillPaths: [...bot.skillPaths] }),
+    ...((bot.mcpServers ?? []).length === 0
+      ? {}
+      : {
+          mcpServers: Object.fromEntries(
+            (bot.mcpServers ?? []).map((server) => [
+              server.name,
+              {
+                command: server.command,
+                ...(server.args.length === 0 ? {} : { args: [...server.args] }),
+                ...(server.envNames.length === 0 ? {} : { envNames: [...server.envNames] }),
+              },
+            ]),
+          ),
+        }),
   };
 }
 
@@ -262,6 +281,48 @@ function checkSkillPaths(ctx: BotManageContext, given: unknown): string[] {
   return paths;
 }
 
+/** The servers a request gives, checked, with the secrets they will have; a null keeps the value stored for that name. */
+function checkMcp(ctx: BotManageContext, bot: string, given: unknown): { readonly servers: BotMcpServer[]; readonly secrets: BotMcpSecrets } {
+  let list: McpServerGiven[];
+  try {
+    list = checkMcpServers(given);
+  } catch (error) {
+    if (error instanceof McpSettingsError) return refuse("mcpServers", error.message);
+    throw error;
+  }
+  // What cannot be read is not needed when every value is given again: the person can repair the file that way.
+  let stored: BotMcpSecrets = {};
+  let unreadable: string | undefined;
+  try {
+    stored = readMcpSecrets(ctx.home, bot);
+  } catch (error) {
+    if (!(error instanceof McpSecretsError)) throw error;
+    unreadable = error.message;
+  }
+  const secrets: Record<string, Record<string, string>> = {};
+  for (const server of list) {
+    const row: Record<string, string> = {};
+    for (const [name, value] of Object.entries(server.env ?? {})) {
+      const kept = value ?? stored[server.name]?.[name];
+      if (kept === undefined) {
+        return refuse("mcpServers", unreadable ?? `server "${server.name}": ${name} has no value kept; give one`);
+      }
+      row[name] = kept;
+    }
+    secrets[server.name] = row;
+  }
+  return { servers: list.map(mcpServerOf), secrets };
+}
+
+/** The secrets a bot has now, for putting them back when a write fails. */
+function secretsNow(ctx: BotManageContext, bot: string): BotMcpSecrets {
+  try {
+    return readMcpSecrets(ctx.home, bot);
+  } catch {
+    return {};
+  }
+}
+
 // --- ids -------------------------------------------------------------------
 
 /** The id a name gives: ASCII letters and digits kept (lower case), every run of the rest one `-`; empty when nothing is left. */
@@ -311,6 +372,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         effort: bot.effort,
         access: bot.access,
         skillPaths: [...bot.skillPaths],
+        mcpServers: bot.mcpServers ?? [],
       })),
   );
 }
@@ -334,6 +396,7 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
       ctx.bots.find(id) !== undefined ||
       others.some((bot) => resolve(bot.folder) === resolve(botFolder(ctx.home, id)));
     const id = uniqueId(name, taken, ctx.random ?? randomPart);
+    const mcp = input.mcpServers === undefined ? undefined : checkMcp(ctx, id, input.mcpServers);
     const folder =
       input.folder === undefined ? resolve(botFolder(ctx.home, id)) : folderPath(ctx, input.folder);
     checkFolderFree(folder, others);
@@ -347,11 +410,15 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
       ...(effort === undefined ? {} : { effort }),
       access,
       skillPaths,
+      ...(mcp === undefined ? {} : { mcpServers: mcp.servers }),
     });
+    const secretsBefore = mcp === undefined ? undefined : secretsNow(ctx, id);
     try {
+      if (mcp !== undefined) await writeMcpSecrets(ctx.home, id, mcp.secrets);
       await writeFileState(ctx.home, state, { ...state.entries, [id]: entryOf(made, ctx.home) });
     } catch (error) {
       ctx.bots.remove(id);
+      if (secretsBefore !== undefined) await writeMcpSecrets(ctx.home, id, secretsBefore).catch(() => undefined);
       throw error;
     }
     await ctx.effects.applied(made, undefined);
@@ -387,6 +454,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
           ? checkAccess(agent, before.access ?? DEFAULT_BOT_ACCESS)
           : before.access;
     const skillPaths = change.skillPaths === undefined ? before.skillPaths : checkSkillPaths(ctx, change.skillPaths);
+    const mcp = change.mcpServers === undefined ? undefined : checkMcp(ctx, id, change.mcpServers);
     let folder = before.folder;
     if (change.folder !== undefined) {
       folder = folderPath(ctx, change.folder);
@@ -404,11 +472,15 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
       skillPaths,
+      ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });
+    const secretsBefore = mcp === undefined ? undefined : secretsNow(ctx, id);
     try {
+      if (mcp !== undefined) await writeMcpSecrets(ctx.home, id, mcp.secrets);
       await writeFileState(ctx.home, state, { ...state.entries, [id]: entryOf(next, ctx.home) });
     } catch (error) {
-      ctx.bots.apply({ ...before, skillPaths: before.skillPaths });
+      ctx.bots.apply({ ...before, skillPaths: before.skillPaths, ...(before.mcpServers === undefined ? {} : { mcpServers: before.mcpServers }) });
+      if (secretsBefore !== undefined) await writeMcpSecrets(ctx.home, id, secretsBefore).catch(() => undefined);
       throw error;
     }
     await ctx.effects.applied(next, before);
@@ -455,6 +527,8 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
       ctx.bots.apply({ ...bot, skillPaths: bot.skillPaths });
       throw error;
     }
+    // Its secrets go with it; a failure here leaves a value nobody reads.
+    await writeMcpSecrets(ctx.home, id, {}).catch(() => undefined);
     await ctx.effects.removed(id);
     return bot;
   });

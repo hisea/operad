@@ -32,6 +32,8 @@ import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
 import { MessageItemBuilder } from "./items.ts";
+import { maskedFactPayload } from "./mask-fact.ts";
+import { SecretMask } from "./secret-mask.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -75,6 +77,7 @@ import {
   type ChatMessageItem,
   type ChatOutput,
   type ChatMessageSender,
+  type ChatMcp,
   type ChatSessionTools,
   type ChatStreamOptions,
   type Chats,
@@ -226,8 +229,12 @@ class ChatService implements Chats {
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
   private readonly toolsFor: ChatsOptions["toolsFor"];
+  private readonly mcpFor: ChatsOptions["mcpFor"];
+  private readonly mask: SecretMask;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
+  // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
+  private readonly liveRaw = new Map<string, string>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -254,8 +261,11 @@ class ChatService implements Chats {
     this.memoryFor = options.memoryFor;
     this.settingsFor = options.settingsFor;
     this.toolsFor = options.toolsFor;
+    this.mcpFor = options.mcpFor;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
+    this.mask = options.mask ?? new SecretMask();
+    if (this.secrets.length > 0) this.mask.begin("chats:options", this.secrets);
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
     this.newMessageId = options.newMessageId ?? (() => `m-${randomUUID()}`);
     recoverOpenQuestions(this.store);
@@ -352,7 +362,7 @@ class ChatService implements Chats {
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
-    const fresh = sender.type === "person" && this.takeFresh(id, input);
+    const fresh = sender.type === "person" && this.freshWanted(id, input);
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -364,7 +374,7 @@ class ChatService implements Chats {
     });
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
-    const result = this.store.append([
+    const result = this.appendFacts([
       ...released,
       {
         kind: MESSAGE_FACT,
@@ -435,7 +445,7 @@ class ChatService implements Chats {
       const messageId = this.newMessageId();
       // Taken before the append, so no drain sees it as unanswered.
       active.taken.add(messageId);
-      this.store.append([
+      this.appendFacts([
         {
           kind: MESSAGE_FACT,
           payload: messageFactPayload({
@@ -477,8 +487,10 @@ class ChatService implements Chats {
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = { type: "person" };
-    const fresh = this.takeFresh(id, input);
-    const result = this.store.append([
+    // A message that waits carries the request with it: it is taken here, and the round that sends it starts the session.
+    const fresh = this.freshWanted(id, input);
+    if (fresh) this.clearFresh(id);
+    const result = this.appendFacts([
       {
         kind: WAITING_FACT,
         payload: messageFactPayload({
@@ -518,7 +530,7 @@ class ChatService implements Chats {
       throw new ChatInputError("a message needs text or an attachment");
     }
     // Nothing is awaited between the check and the write, so a send cannot come between them.
-    this.store.append([
+    this.appendFacts([
       {
         kind: WAITING_EDIT_FACT,
         payload: { id: messageId, text },
@@ -533,7 +545,9 @@ class ChatService implements Chats {
     await this.requireChat(id);
     const found = this.findWaiting(id, messageId);
     if (!found.ok) return found;
-    this.store.append([this.waitingEnd(id, messageId, "withdrawn")]);
+    this.appendFacts([this.waitingEnd(id, messageId, "withdrawn")]);
+    // The request for a new session that the message carried is the person's still: the next message takes it.
+    if (found.message.newSession === true) this.startNewSession(id);
     await removeMessageFiles(found.message.attachments);
     return found;
   }
@@ -550,7 +564,7 @@ class ChatService implements Chats {
       if (active === undefined || active.ended) {
         // Nothing runs to take it: it goes as a turn of its own, unless a round is about to start or to end.
         if (this.busy(id)) return { ok: false, why: "refused" };
-        this.store.append(this.releasedFacts(id, [message]));
+        this.appendFacts(this.releasedFacts(id, [message]));
         void this.ensureDrain(id).catch(() => undefined);
         return found;
       }
@@ -565,7 +579,7 @@ class ChatService implements Chats {
         }
         // Taken before the write, so no round sees it as unanswered.
         active.taken.add(message.id);
-        this.store.append(this.releasedFacts(id, [message]));
+        this.appendFacts(this.releasedFacts(id, [message]));
         return true;
       })();
       // The round waits for this before it writes its reply.
@@ -743,7 +757,7 @@ class ChatService implements Chats {
     options?: { readonly sender?: ChatMessageSender | undefined },
   ): void {
     if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) throw new ChatNotFoundError(id);
-    this.store.append([
+    this.appendFacts([
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload({
@@ -839,16 +853,21 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
   }
 
-  /** Whether the next message of a person starts a new session; asking takes the request. */
-  private takeFresh(id: string, input: SendMessageInput): boolean {
+  /** Whether the next message of a person starts a new session. The request stays until a round has started one. */
+  private freshWanted(id: string, input: SendMessageInput): boolean {
     if (input.newSession === true) return true;
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
-    if (stored === undefined) return false;
+    return stored !== undefined && decodeChatMeta(stored).fresh === true;
+  }
+
+  /** A round has started a new session: the request is used up. */
+  private clearFresh(id: string): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) return;
     const meta = decodeChatMeta(stored);
-    if (meta.fresh !== true) return false;
+    if (meta.fresh !== true) return;
     const { fresh: _taken, ...rest } = meta;
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(rest), "chats:new-session-taken");
-    return true;
   }
 
   addServerQuestions(handler: ServerQuestions): void {
@@ -942,6 +961,47 @@ class ChatService implements Chats {
       current?.delete(listener);
       if (current?.size === 0) this.outputListeners.delete(chatId);
     };
+  }
+
+  // The one place a secret value is taken out of what a session says: everything that is stored or sent passes the one set.
+  private maskFor(text: string): string {
+    return this.mask.text(text);
+  }
+
+  private maskedFact(fact: NewFact): NewFact {
+    if (this.mask.values().length === 0) return fact;
+    return maskedFactPayload(fact, (text) => this.mask.text(text));
+  }
+
+  private appendFacts(facts: readonly NewFact[]): ReturnType<Store["append"]> {
+    return this.store.append(facts.map((fact) => this.maskedFact(fact)));
+  }
+
+  // An error as the person and the senders see it: its message and stack without a secret value.
+  private maskedError(error: unknown): unknown {
+    if (!(error instanceof Error) || this.mask.values().length === 0) return error;
+    const message = this.maskFor(error.message);
+    if (message === error.message) return error;
+    const copy = new Error(message);
+    copy.name = error.name;
+    if (error.stack !== undefined) copy.stack = this.maskFor(error.stack);
+    return copy;
+  }
+
+  // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
+  private pushOutput(chatId: string, piece: string): void {
+    const secrets = this.mask.values();
+    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
+    this.liveRaw.set(chatId, raw);
+    if (secrets.length === 0) {
+      this.addOutput(chatId, piece);
+      return;
+    }
+    const masked = this.mask.text(raw);
+    const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
+    const upto = masked.length - hold;
+    const sent = this.outputs.get(chatId)?.length ?? 0;
+    if (upto > sent) this.addOutput(chatId, masked.slice(sent, upto));
   }
 
   private addOutput(chatId: string, text: string): void {
@@ -1074,7 +1134,7 @@ class ChatService implements Chats {
       // The reply ended: what waited goes now, as one turn. A stop keeps it waiting.
       if (released && !this.stopping.has(chatId)) {
         const facts = this.releaseFacts(chatId);
-        if (facts.length > 0) this.store.append(facts);
+        if (facts.length > 0) this.appendFacts(facts);
       }
       const facts = await this.readFacts(chatId);
       const read = readChatFacts(facts);
@@ -1197,6 +1257,7 @@ class ChatService implements Chats {
     this.active.set(chatId, active);
     // A new reply starts from no live words or steps.
     this.outputs.delete(chatId);
+    this.liveRaw.delete(chatId);
     this.liveItems.delete(chatId);
     if (this.stopping.has(chatId)) active.abort.abort();
     let replyText = "";
@@ -1220,10 +1281,21 @@ class ChatService implements Chats {
       const adapter = this.adapters.get(meta.agent);
       if (adapter === undefined) throw new UnknownAgentError(meta.agent);
       const access = accessChosen(meta.access, meta.chosen?.access);
+      // The servers of other makers: one that is off does not stop the reply, the chat says it in a line.
+      let mcp: ChatMcp | undefined;
+      this.mask.refresh();
+      try {
+        mcp = await this.mcpFor?.(chatId, adapter.name);
+      } catch {
+        this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
+      }
+      // This session holds what is in the set now and what its servers were given, until it ends in any way.
+      this.mask.begin(chatId, [...this.mask.presentValues(), ...(mcp?.secrets ?? [])]);
+      for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       builder = new MessageItemBuilder({
         profile: access,
         cwd: meta.folder,
-        ...(this.secrets.length === 0 ? {} : { secrets: this.secrets }),
+        secrets: () => this.mask.values(),
         at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });
@@ -1251,6 +1323,7 @@ class ChatService implements Chats {
         ...(effort === undefined ? {} : { effort }),
         ...(skills.length === 0 ? {} : { skills }),
         ...(tools === undefined ? {} : { operad: tools.operad }),
+        ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
       };
       const held = this.placeFor?.(chatId);
       const options = {
@@ -1261,10 +1334,20 @@ class ChatService implements Chats {
           ? { place: held }
           : {}),
       };
-      const session =
-        sessionId === undefined
-          ? await this.sessions.start(adapter, request, options)
-          : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+      // The request is taken before the start, so one made while it starts is not lost; a start that fails puts it back.
+      const startsFresh = sessionId === undefined && pending.some((message) => message.newSession === true);
+      if (startsFresh) this.clearFresh(chatId);
+      let session: AgentSession | undefined;
+      try {
+        session =
+          sessionId === undefined
+            ? await this.sessions.start(adapter, request, options)
+            : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+      } catch (error) {
+        if (startsFresh) this.startNewSession(chatId);
+        throw error;
+      }
+      if (session === undefined && startsFresh) this.startNewSession(chatId);
       if (session === undefined) {
         if (!active.abort.signal.aborted) {
           throw new ChatError(`chat "${chatId}" did not get an agent session`);
@@ -1284,7 +1367,7 @@ class ChatService implements Chats {
             if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
             replyText += piece;
             lastPiece = this.clock();
-            this.addOutput(chatId, piece);
+            this.pushOutput(chatId, piece);
             afterTool = false;
           }
         } else if (event.type === "thinking") {
@@ -1309,7 +1392,7 @@ class ChatService implements Chats {
           active.ended = true;
           reason = event.reason;
           endSessionId = event.sessionId ?? undefined;
-          endMessage = event.message;
+          endMessage = event.message === undefined ? undefined : this.maskFor(event.message);
           endRetryable = event.retryable === true;
           endUsage = event.usage;
           lastPiece ??= this.clock();
@@ -1321,7 +1404,7 @@ class ChatService implements Chats {
         await Promise.allSettled([...active.delivering]);
       }
       this.closeQuestions(chatId, active);
-      const finalText = replyText.trim();
+      const finalText = this.maskFor(replyText.trim());
       const failed = reason !== "done";
       const replyId = this.newMessageId();
       const tookMs =
@@ -1354,8 +1437,9 @@ class ChatService implements Chats {
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
+    this.liveRaw.delete(chatId);
       this.liveItems.delete(chatId);
-      const appended = this.store.append([
+      const appended = this.appendFacts([
         {
           kind: MESSAGE_FACT,
           payload: replyPayload,
@@ -1393,7 +1477,8 @@ class ChatService implements Chats {
       }
       this.settleMessageOutcome(chatId, reply);
       settled = true;
-    } catch (error) {
+    } catch (caught) {
+      const error = this.maskedError(caught);
       active.ended = true;
       active.resolveSession(undefined);
       while (active.delivering.size > 0) {
@@ -1435,6 +1520,9 @@ class ChatService implements Chats {
       active.ended = true;
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
+      this.liveRaw.delete(chatId);
+      this.mask.end(chatId);
+      this.mask.refresh();
       this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }
@@ -1461,7 +1549,7 @@ class ChatService implements Chats {
       ...(built === undefined || built.items.length === 0 ? {} : { items: built.items }),
       ...(built === undefined || built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
     });
-    this.store.append([
+    this.appendFacts([
       {
         kind: MESSAGE_FACT,
         payload,
@@ -1495,13 +1583,14 @@ class ChatService implements Chats {
     if (claim === undefined) return false;
     try {
       if (!(await this.pending(chatId)).some((item) => item.id === questionId)) return false;
-      const end: NewFact = {
+      // The fact is masked here, once, before any handler is given it: no handler stores the person's answer as it was typed.
+      const end: NewFact = this.maskedFact({
         kind: QUESTION_END_FACT,
         payload: questionEndFactPayload(questionId, "answered", answer),
         cause: "chats:answer",
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
-      };
-      if (!(await handler.answer(chatId, questionId, answer, end))) this.store.append([end]);
+      });
+      if (!(await handler.answer(chatId, questionId, answer, end))) this.appendFacts([end]);
       await handler.settle(chatId, questionId);
       return true;
     } finally {
@@ -1521,7 +1610,7 @@ class ChatService implements Chats {
   }
 
   private appendQuestion(chatId: string, question: AgentQuestion): PendingQuestion | undefined {
-    const result = this.store.append([
+    const result = this.appendFacts([
       {
         kind: QUESTION_FACT,
         payload: questionFactPayload(question),
@@ -1559,7 +1648,7 @@ class ChatService implements Chats {
   ): boolean {
     if (!active.questions.has(questionId)) return false;
     active.questions.delete(questionId);
-    this.store.append([
+    this.appendFacts([
       {
         kind: QUESTION_END_FACT,
         payload: questionEndFactPayload(questionId, reason, answer, relayedBy),
@@ -1595,10 +1684,6 @@ function requireText(value: unknown, label: string): string {
   return value;
 }
 
-/**
- * What the chat's latest session was started with. A chat stored before this
- * was kept had its agent as it is stored and no skills, since none were sent.
- */
 /** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
 function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
   if (level === undefined) return profile;
@@ -1608,6 +1693,10 @@ function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): A
   return withAccessLevel(copy as unknown as AccessProfile, level);
 }
 
+/**
+ * What the chat's latest session was started with. A chat stored before this
+ * was kept had its agent as it is stored and no skills, since none were sent.
+ */
 function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
   return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };

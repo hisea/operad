@@ -678,7 +678,7 @@
         "description": "Why a request was refused, in one line a person reads.",
         "properties": {
           "message": { "type": "string" },
-          "field": { "type": "string", "description": "The setting the refusal is about (name, agent, model, effort, folder, access or skillPaths), so a form can show the line there." }
+          "field": { "type": "string", "description": "The setting the refusal is about (name, agent, model, effort, folder, access, skillPaths or mcpServers), so a form can show the line there." }
         },
         "required": ["message"],
         "additionalProperties": false
@@ -694,9 +694,44 @@
           "folder": { "type": "string", "description": "The bot's own folder." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "The skill folders given to the bot." },
+          "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServer" }, "description": "The tool servers of other makers given to the bot. Absent when it has none. No secret value is ever given back: only the names." },
           "chat": { "type": "string", "description": "The id of the bot's chat." }
         },
         "required": ["id", "name", "agent", "chat"],
+        "additionalProperties": false
+      },
+      "McpServer": {
+        "type": "object",
+        "description": "A tool server of another maker: a program that runs on this computer.",
+        "properties": {
+          "name": { "type": "string" },
+          "command": { "type": "string", "description": "The program, such as npx." },
+          "args": { "type": "array", "items": { "type": "string" }, "description": "Its arguments. A package runner has the exact version of its package." },
+          "envNames": { "type": "array", "items": { "type": "string" }, "description": "The names of the environment values the server is given. Their values are kept apart and never given back." }
+        },
+        "required": ["name", "command", "args", "envNames"],
+        "additionalProperties": false
+      },
+      "McpServerInput": {
+        "type": "object",
+        "description": "A tool server as a person gives it: a person's client adding, changing or removing one is the consent to it.",
+        "properties": {
+          "name": { "type": "string", "description": "Letters, digits, - and _, up to 40." },
+          "command": { "type": "string", "description": "The program that runs on this computer. A package runner (npx, bunx, uvx, pnpm dlx and the like) needs the exact version of its package; @latest, a range or none is refused with the reason. A web address is refused." },
+          "args": { "type": "array", "items": { "type": "string" } },
+          "env": { "type": "array", "items": { "$ref": "#/components/schemas/McpEnvInput" }, "description": "The environment values the server is given." }
+        },
+        "required": ["name", "command"],
+        "additionalProperties": false
+      },
+      "McpEnvInput": {
+        "type": "object",
+        "description": "One environment value of a tool server. The value is kept in a file only the person's account reads, and is never given back.",
+        "properties": {
+          "name": { "type": "string" },
+          "value": { "type": "string", "description": "The value. Without it the value already kept for this name of this server is kept; it is refused when none is." }
+        },
+        "required": ["name"],
         "additionalProperties": false
       },
       "BotAccess": {
@@ -714,7 +749,9 @@
           "effort": { "type": "string" },
           "folder": { "type": "string", "description": "The bot's own folder; without it the default folder of the options, as <folder>/<id>." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
-          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "Skill folders, each with a SKILL.md." }
+          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "Skill folders, each with a SKILL.md." },
+          "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "The tool servers the bot has." },
+          "serversText": { "type": "string", "description": "The tool servers as the mcpServers JSON people paste, instead of servers." }
         },
         "required": ["name", "agent"],
         "additionalProperties": false
@@ -729,7 +766,9 @@
           "effort": { "type": "string", "nullable": true, "description": "Null clears the effort." },
           "folder": { "type": "string" },
           "access": { "$ref": "#/components/schemas/BotAccess" },
-          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." }
+          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." },
+          "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "All the tool servers the bot has from now on; one left out is removed. A person's client changing one is the consent to it; tools it later offers that differ from the first are asked about again." },
+          "serversText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of servers." }
         },
         "additionalProperties": false
       },

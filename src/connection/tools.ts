@@ -4,6 +4,7 @@
  * authorised opener, and writes no authorisation itself.
  */
 
+import type { SecretMask } from "../chats/secret-mask.ts";
 import type { AgentAnswer } from "../agents/index.ts";
 import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
@@ -57,6 +58,8 @@ export interface ToolContext {
   readonly log: (message: string) => void;
   /** What a bot's search reads; absent when the server keeps no index. */
   readonly ownSearch?: OwnSearch | undefined;
+  /** The one set of secret values: every text of the arguments of a call is masked with it where the call arrives. */
+  readonly mask?: SecretMask | undefined;
   /** The home, where `projects.json` is; absent when the server has none, and a bot cannot add a project. */
   readonly home?: string | undefined;
   /** The agents this server can run, for the agent of a project a bot proposes. */

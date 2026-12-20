@@ -4,8 +4,8 @@
 export interface Refusal {
   readonly message: string;
   /**
-   * The setting the refusal is about (name, agent, model, effort, folder, access or
-   * skillPaths), so a form can show the line there.
+   * The setting the refusal is about (name, agent, model, effort, folder, access, skillPaths
+   * or mcpServers), so a form can show the line there.
    */
   readonly field?: string;
 }
@@ -21,8 +21,58 @@ export interface Bot {
   readonly access?: BotAccess;
   /** The skill folders given to the bot. */
   readonly skillPaths?: readonly string[];
+  /**
+   * The tool servers of other makers given to the bot. Absent when it has none. No secret
+   * value is ever given back: only the names.
+   */
+  readonly mcpServers?: readonly McpServer[];
   /** The id of the bot's chat. */
   readonly chat: string;
+}
+
+/** A tool server of another maker: a program that runs on this computer. */
+export interface McpServer {
+  readonly name: string;
+  /** The program, such as npx. */
+  readonly command: string;
+  /** Its arguments. A package runner has the exact version of its package. */
+  readonly args: readonly string[];
+  /**
+   * The names of the environment values the server is given. Their values are kept apart and
+   * never given back.
+   */
+  readonly envNames: readonly string[];
+}
+
+/**
+ * A tool server as a person gives it: a person's client adding, changing or removing one is
+ * the consent to it.
+ */
+export interface McpServerInput {
+  /** Letters, digits, - and _, up to 40. */
+  readonly name: string;
+  /**
+   * The program that runs on this computer. A package runner (npx, bunx, uvx, pnpm dlx and the
+   * like) needs the exact version of its package; @latest, a range or none is refused with the
+   * reason. A web address is refused.
+   */
+  readonly command: string;
+  readonly args?: readonly string[];
+  /** The environment values the server is given. */
+  readonly env?: readonly McpEnvInput[];
+}
+
+/**
+ * One environment value of a tool server. The value is kept in a file only the person's
+ * account reads, and is never given back.
+ */
+export interface McpEnvInput {
+  readonly name: string;
+  /**
+   * The value. Without it the value already kept for this name of this server is kept; it is
+   * refused when none is.
+   */
+  readonly value?: string;
 }
 
 /**
@@ -43,6 +93,10 @@ export interface NewBot {
   readonly access?: BotAccess;
   /** Skill folders, each with a SKILL.md. */
   readonly skillPaths?: readonly string[];
+  /** The tool servers the bot has. */
+  readonly servers?: readonly McpServerInput[];
+  /** The tool servers as the mcpServers JSON people paste, instead of servers. */
+  readonly serversText?: string;
 }
 
 /** The settings to change; what is not named stays. */
@@ -57,6 +111,17 @@ export interface BotUpdate {
   readonly access?: BotAccess;
   /** All the skill folders the bot has from now on. */
   readonly skillPaths?: readonly string[];
+  /**
+   * All the tool servers the bot has from now on; one left out is removed. A person's client
+   * changing one is the consent to it; tools it later offers that differ from the first are
+   * asked about again.
+   */
+  readonly servers?: readonly McpServerInput[];
+  /**
+   * All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
+   * of servers.
+   */
+  readonly serversText?: string;
 }
 
 export interface AgentOption {

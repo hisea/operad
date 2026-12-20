@@ -73,6 +73,20 @@
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
             "description": "Extra skill directories, the older name of skillPaths."
+          },
+          "mcpServers": {
+            "type": "object",
+            "description": "Servers of other makers given to the bot, by name. Each is a program that runs on this computer; a package runner needs the exact version of the package. The values of the secrets are not here: they are kept in mcp-secrets.json.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["command"],
+              "properties": {
+                "command": { "type": "string", "minLength": 1, "description": "The program, such as npx." },
+                "args": { "type": "array", "items": { "type": "string" }, "description": "Its arguments, such as [\"-y\", \"some-server@1.2.3\"]." },
+                "envNames": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "The names of the environment values the server is given; their values are kept apart." }
+              }
+            }
           }
         }
       }
