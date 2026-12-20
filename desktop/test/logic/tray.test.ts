@@ -222,7 +222,7 @@ describe("the panel's agent rows", () => {
 
   test("old numbers without a reason say when they were read", () => {
     const old: Usage = { ...CODEX_FRESH, stale: true, checkedAt: T0 - 25 * MINUTE };
-    expect(panelAgent(old, T0).note).toBe("Not current: read 25m ago");
+    expect(panelAgent(old, T0).note).toBe("Not current, read 25m ago");
     expect(panelAgent({ ...old, checkedAt: undefined } as unknown as Usage, T0).note).toBe("Not current: no numbers yet");
     expect(panelAgent(CODEX_FRESH, T0).note).toBeUndefined();
   });

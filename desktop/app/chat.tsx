@@ -8,12 +8,15 @@
 // the right with no name; session/server full width under their name, folded
 // after six lines); agent messages have no box with name and time once per run.
 // While a question is open, it docks at the chat's foot in place of the message field.
-import { cleanup, Clipboard, computed, effect, Image, keymap, List, signal, Text, token, untracked, View } from "nsh";
+// A task with a chain lists its links under its title (./chain.tsx) and shows one of
+// them: its own chat, the chat of the task that ran the link, or what is not a chat.
+import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
-import type { InputRef, ListRef } from "nsh/types";
+import type { InputRef, JSX, ListRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskSummary } from "../src/api/operad-api";
+import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
+import { asksSomething, currentLink, linkCommand, linkPills, linkRunTime, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   agentMark,
   chatFootKind,
@@ -62,6 +65,7 @@ import {
   type RiskKind,
   type Route,
 } from "./pages";
+import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } from "./chain";
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
@@ -84,6 +88,18 @@ export interface ChatPageProps {
   readonly onQuestionClosed?: (chat: string, question: string) => void;
   /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
   readonly bare?: boolean;
+  /** The chat of a chain's link inside the opened chain: drawn under the chain's header, with the chain's message field below. */
+  readonly inChain?: {
+    readonly header: () => JSX.Element;
+    /** Whether a question is open here: it takes the place of the chain's message field. */
+    readonly onAsking: (asking: boolean) => void;
+    /** What stands in place of this chat's messages, when the link shows something else: a question open here is still asked under it. */
+    readonly body?: () => JSX.Element;
+  };
+  /** Whether the app knows of an open question of a task, or of the agent of a link of its chain. */
+  readonly isAsking?: (task: TaskSummary) => boolean;
+  /** A count that moves when this page is opened again while it is open. */
+  readonly reset?: () => number;
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
   readonly schedule?: Schedule;
 }
@@ -138,7 +154,7 @@ export async function selectedTexts(): Promise<readonly string[]> {
 }
 
 /** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
-function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
+export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
   const rootClass =
     props.quiet === true
       ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
@@ -651,6 +667,7 @@ type WorkingSource = {
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
+  readonly command?: string;
   readonly asking: boolean;
 };
 
@@ -677,6 +694,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
       steps: now.steps,
       output: now.output,
       ...(now.detail === undefined ? {} : { detail: now.detail }),
+      ...(now.command === undefined ? {} : { command: now.command }),
       now: tick(),
     });
   };
@@ -805,8 +823,8 @@ function ContextRing(props: { readonly context: Context | undefined }) {
 
 /** The parts of a task's detail the page shows: its check and review, how long the check took, its brief and instructions. */
 function shownOfDetail(detail: TaskDetail): unknown {
-  const { check, review, links, chain, brief, instructions, instructionMessages, createdAt } = detail;
-  return { check, review, links, chain, brief, instructions, instructionMessages, createdAt };
+  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt } = detail;
+  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt };
 }
 
 type DetailLoad =
@@ -946,6 +964,7 @@ export function ChatPage(props: ChatPageProps) {
       return task;
     },
     check: () => detail()?.check,
+    mayAccept: () => detail()?.mayAccept === true,
     dependents: () => dependents(),
     client,
     onChange: (changed) => {
@@ -1044,20 +1063,66 @@ export function ChatPage(props: ChatPageProps) {
     },
     { equals: sameContext },
   );
+  // Whether the chat of the chain's shown link has an open question.
+  const innerAsking = signal(false);
   // Whether the task waits for an answer: the bars stand still then. A value, so a stream event leaves the header alone.
   const askingNow = computed(() => {
     const task = view()?.task;
-    return task !== undefined && taskIsAsking(task, { chatQuestions: view()?.questions ?? [] });
+    return innerAsking() || (task !== undefined && taskIsAsking(task, { chatQuestions: view()?.questions ?? [] }));
   });
+  effect(() => props.inChain?.onAsking((view()?.questions ?? []).length > 0));
+  // The opened chain: its detail, the link chosen in its list, and the one shown.
+  const chain = computed((): TaskDetail | undefined => {
+    const now = detail();
+    return props.bare !== true && taskNow()?.progress !== undefined && now?.links !== undefined ? now : undefined;
+  });
+  // The link whose agent asks is shown when it begins to, and when the page is opened again; another may be chosen after.
+  const linkAsks = computed((): boolean => {
+    const task = taskNow();
+    return askingNow() || (task !== undefined && props.isAsking?.(task) === true);
+  });
+  const askTurns = computed((previous: { readonly asks: boolean; readonly opened: number; readonly count: number } | undefined) => {
+    const asks = linkAsks();
+    const opened = props.reset?.() ?? 0;
+    const again = previous !== undefined && asks && (!previous.asks || previous.opened !== opened);
+    return { asks, opened, count: (previous?.count ?? 0) + (again ? 1 : 0) };
+  });
+  const askTurn = computed(() => askTurns().count);
+  const chosenLink = linkedSignal((): number | undefined => {
+    askTurn();
+    return undefined;
+  });
+  const linkNow = computed((): TaskLink | undefined => {
+    const now = chain();
+    return now === undefined ? undefined : shownLink(now, chosenLink());
+  });
+  /** What shows the link, as a value that changes only when another view must take its place. */
+  const linkBody = computed((): string => {
+    const now = chain();
+    const link = linkNow();
+    if (now === undefined || link === undefined) return "own";
+    const shows = linkView(now, link);
+    // An open review is read for its questions too.
+    if (shows === "review" && link.state === "open" && link.reviewTaskId !== undefined) return `${shows}:${link.number}:${link.reviewTaskId}`;
+    return shows === "own" ? shows : shows === "agent" ? `${shows}:${link.number}:${link.taskId ?? ""}` : `${shows}:${link.number}`;
+  });
+  /** The working line stands under the link that works now, not under an earlier one. */
+  const worksHere = (): boolean => {
+    const now = chain();
+    return now === undefined || linkNow()?.number === presentLink(now)?.number;
+  };
   const workingSource = (): WorkingSource | undefined => {
     const now = view();
-    if (now?.task === undefined) return undefined;
+    if (now?.task === undefined || !worksHere()) return undefined;
     const loaded = detail();
+    const link = linkNow();
+    const command = loaded === undefined || link === undefined ? undefined : linkCommand(loaded, link);
     return {
       task: now.task,
       steps: now.steps,
       output: now.output,
       ...(loaded === undefined ? {} : { detail: loaded }),
+      ...(command === undefined ? {} : { command }),
       asking: askingNow(),
     };
   };
@@ -1146,7 +1211,59 @@ export function ChatPage(props: ChatPageProps) {
     );
   };
 
-  const header = (
+  /** The links of an opened chain and the line of the shown one, with the images it made. */
+  const chainHead = (): JSX.Element => {
+    const tick = signal(Date.now());
+    const timer = setInterval(() => tick.set(Date.now()), 1000);
+    cleanup(() => clearInterval(timer));
+    const made = computed((): number | undefined => {
+      const link = linkNow();
+      const now = chain();
+      if (now === undefined || link === undefined || link.state === "open" || link.endedAt === undefined) return undefined;
+      const shows = linkView(now, link);
+      return shows === "own" || shows === "agent" ? link.number : undefined;
+    });
+    return (
+      <View testID="chain" class="mt-[calc(var(--u)*15)] gap-[calc(var(--u)*12)]">
+        <LinkPills
+          pills={() => {
+            const now = chain();
+            const task = taskNow();
+            return now === undefined || task === undefined ? [] : linkPills(task, now);
+          }}
+          shown={() => linkNow()?.number}
+          onChoose={(number) => {
+            const now = chain();
+            // The present link is followed as the chain goes on; another one stays.
+            chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
+            scrollOffset.set(0);
+          }}
+        />
+        {() => {
+          const now = chain();
+          const link = linkNow();
+          const task = taskNow();
+          if (now === undefined || link === undefined || task === undefined) return null;
+          const person = linkView(now, link) === "person";
+          const waits = person && link.state === "open" ? WORDS.waitingForYou : person && link.state === "passed" ? WORDS.approvedByYou : undefined;
+          return (
+            <LinkLine
+              id={`${task.id}-${link.number}`}
+              command={linkCommand(now, link)}
+              note={waits ?? linkRunTime(now, link, link.state === "open" ? tick() : 0)}
+            />
+          );
+        }}
+        {() => {
+          const number = made();
+          const task = untracked(taskNow);
+          return number === undefined || task === undefined ? null : <LinkImages client={client} task={task.id} number={number} />;
+        }}
+      </View>
+    );
+  };
+
+  const header = () => (
     <View testID="chat-header" class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
       <View class="gap-[calc(var(--u)*11)]">
         <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*8)]">
@@ -1163,7 +1280,10 @@ export function ChatPage(props: ChatPageProps) {
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
           const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
-          const shownCheck = visibleCheck(task, check);
+          const chained = chain() !== undefined;
+          // A chain says in its links what was checked and reviewed; only a check of the merged content has none.
+          const shownCheck = !chained || (check?.passed === false && check.current && currentLink(task) === undefined) ? visibleCheck(task, check) : undefined;
+          const ownReview = chained && loadedDetail.state === "loaded" && loadedDetail.value.links?.some((link) => link.reviewTaskId === review?.id) === true ? undefined : review;
           const deps = dependents();
           return (
             <View testID="task">
@@ -1186,13 +1306,13 @@ export function ChatPage(props: ChatPageProps) {
                   <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
                 </View>
               ) : null}
-              {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
+              {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(ownReview === undefined ? {} : { review: ownReview }), dependents: deps }) ? (
                 <View class="mt-[calc(var(--u)*26)]">
                   <TaskMetadata
                     taskId={task.id}
                     {...(shownCheck === undefined ? {} : { check: shownCheck })}
                     {...(took === undefined ? {} : { checkTook: took })}
-                    {...(review === undefined ? {} : { review, onOpenReview: openReview })}
+                    {...(ownReview === undefined ? {} : { review: ownReview, onOpenReview: openReview })}
                     dependents={deps}
                   />
                 </View>
@@ -1200,9 +1320,37 @@ export function ChatPage(props: ChatPageProps) {
             </View>
           );
         }}
+        {() => (hasChain() ? chainHead() : null)}
       </View>
     </View>
   );
+  const hasChain = computed(() => (chain()?.links ?? []).length > 0);
+
+  /** The shown link when no chat shows it, under the header in one scroll: its commands' output, its approval or its findings, else its record. */
+  const linkPanel = (): JSX.Element => {
+    const ended = untracked(linkNow);
+    const task = untracked(taskNow);
+    const now = untracked(chain);
+    if (ended === undefined || task === undefined || now === undefined) return null;
+    const shows = linkView(now, ended);
+    return (
+      <Scroll testID="link-scroll" class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+        {header()}
+        <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
+          {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} />} /> : null}
+          {() => {
+            const link = linkNow();
+            if (link === undefined || shows === "exec") return null;
+            const { asks } = link;
+            if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} />;
+            const review = shows === "review" ? reviewOfLink(link) : undefined;
+            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} />;
+          }}
+          <WorkingLineView source={workingSource} />
+        </View>
+      </Scroll>
+    );
+  };
 
   return (
     <View class="flex-1 min-h-0 flex-col">
@@ -1254,6 +1402,7 @@ export function ChatPage(props: ChatPageProps) {
       }}
       <View class="flex-1 min-h-0 flex-col">
         {() => {
+          if (props.inChain?.body !== undefined) return props.inChain.body();
           const line = failure();
           if (line !== undefined) {
             return (
@@ -1267,6 +1416,25 @@ export function ChatPage(props: ChatPageProps) {
               <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
                 <Muted text="…" />
               </View>
+            );
+          }
+          const body = linkBody();
+          if (body !== "own") {
+            innerAsking.set(false);
+            const inner = body.split(":").slice(2).join(":");
+            if (inner === "") return linkPanel();
+            // The link's own chat, read from the task that ran it, under this page's header.
+            return (
+              <ChatPage
+                client={client}
+                chat={inner}
+                go={props.go}
+                bare
+                inChain={{ header, onAsking: (asking) => innerAsking.set(asking), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
+                {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })}
+                {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
+                {...(props.schedule === undefined ? {} : { schedule: props.schedule })}
+              />
             );
           }
           builds.list += 1;
@@ -1283,7 +1451,7 @@ export function ChatPage(props: ChatPageProps) {
               onScroll={({ offset }) => scrollOffset.set(offset.y)}
               each={rows()}
               keyExtractor={(item) => item.key}
-              footer={props.bare === true ? undefined : header}
+              footer={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -1309,7 +1477,18 @@ export function ChatPage(props: ChatPageProps) {
       </View>
       {() => {
         const now = foot();
-        if (now === undefined || failure() !== undefined) return null;
+        const failed = failure();
+        if (failed !== undefined && props.inChain?.body !== undefined) {
+          return (
+            <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*8)] ${columnClass}`}>
+              <LoadFailed testID="chat-error" retryTestID="retry-chat" text={failed} onRetry={loadChat} />
+            </View>
+          );
+        }
+        if (now === undefined || failed !== undefined) return null;
+        // The chain's message field stands under the chat of its link; a question open there takes its place.
+        if (props.inChain !== undefined && now.kind !== "question") return null;
+        if (innerAsking() && now.kind !== "question") return null;
         builds.foot += 1;
         if (now.kind === "question") {
           return (

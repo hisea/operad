@@ -31,10 +31,12 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## 261219-fucu (nsh-tailnet as a package)
 
-- minor `scripts/verify-ios-nsh.sh:32` The phone check runs the probe but never the package's own `check/` app (`cd ios/native/nsh-tailnet/check && nsh check && nsh test`), so the example can break unnoticed.
-- minor `ios/native/nsh-tailnet/tests/build_rs.rs` No test covers the `nsh-source-dir` layout, where the manifest lies elsewhere than the package (a module installed from GitHub).
 - before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.
 
 ## 261219-ctzb (a task that changed nothing, 2026-12-19)
 
 - `src/tasks/tasks.ts` `applyCheckPassed`: with the fixed steps and done by acceptance, a task that changed nothing runs the whole check and then waits for acceptance. ADR 0002 says it is done with its last message as the result, and a chain from `kinds` does that. It should also skip the check.
+
+## 261219-cek7 (chains in the desktop, 2026-12-19)
+
+- `desktop/app/menubar.ts` `Tray.set`: while the machine is busy `nsh test` can log "unhandled rejection: Error: host.call("nsh/desktop#Tray.set"): the embedding app did not answer", with every test passing; nothing catches the call's failure.

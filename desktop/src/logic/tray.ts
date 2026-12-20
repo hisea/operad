@@ -4,7 +4,7 @@ import { messageOf, type OpenTarget } from "./host";
 import { MARK_SVG, svgColor } from "./icons";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { ago } from "./steps";
-import { withoutReviews } from "./tasks";
+import { itemChat, taskNote, withoutReviews } from "./tasks";
 import { WORDS } from "./words";
 
 /** One entry of the native menu (a secondary click, and a system that does not say where its icon is); `nativeMenu` turns it into nsh's tray menu. */
@@ -108,15 +108,21 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
   });
 }
 
-/** The native menu line of one inbox item and the chat it opens. */
+/** Why a task waits: its reason, or for a chain what its row says. */
+function waitLine(task: TaskSummary): string | undefined {
+  return task.progress === undefined ? task.reason : taskNote(task);
+}
+
+/** The native menu line of one inbox item and the chat it opens: a chain's says what it waits for, as its row does. */
 export function itemEntry(item: InboxItem): TrayEntry {
   if (item.kind === "task") {
     const title = item.task.title ?? item.task.id;
-    const reason = item.task.reason === undefined ? "" : ` · ${item.task.reason}`;
+    const note = waitLine(item.task);
+    const reason = note === undefined ? "" : ` · ${note}`;
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
   if (item.kind === "login") return { type: "normal", label: cut(item.prompt), action: "open-login" };
-  return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: item.chat } };
+  return { type: "normal", label: cut(item.question.text), action: "open-chat", data: { chat: itemChat(item) } };
 }
 
 /** A time span the way the panel says it: `45m`, `2h 5m`, `3d 4h`. */
@@ -164,7 +170,7 @@ function windowName(window: UsageWindow): string {
 export function staleLine(row: Usage, now: number): string | undefined {
   if (!row.stale && row.error === undefined) return undefined;
   if (row.error !== undefined) return WORDS.notCurrentLine(row.error);
-  return WORDS.notCurrentLine(row.checkedAt === undefined ? WORDS.noNumbers : WORDS.readAgo(span(now - row.checkedAt)));
+  return row.checkedAt === undefined ? WORDS.notCurrentLine(WORDS.noNumbers) : WORDS.notCurrentRead(span(now - row.checkedAt));
 }
 
 /** The title in the menu bar: how many things wait, and the share left in the tightest window of all. */
@@ -249,11 +255,12 @@ export const EMPTY_PANEL: PanelModel = { title: "", waiting: [], agents: [] };
 /** The inbox item as the panel shows it. */
 export function panelItem(item: InboxItem, now: number, taskOfChat?: (chat: string) => TaskSummary | undefined): PanelItem {
   if (item.kind === "task") {
+    const line = waitLine(item.task);
     return {
       key: `task:${item.task.id}`,
       title: item.task.title ?? item.task.id,
       age: ago(now, item.task.updatedAt),
-      ...(item.task.reason === undefined ? {} : { line: item.task.reason }),
+      ...(line === undefined ? {} : { line }),
       task: item.task,
       action: "open-chat",
       chat: item.task.chat,
@@ -269,7 +276,7 @@ export function panelItem(item: InboxItem, now: number, taskOfChat?: (chat: stri
     ...(task === undefined ? {} : { line: item.question.text, task }),
     asking: true,
     action: "open-chat",
-    chat: item.chat,
+    chat: itemChat(item),
   };
 }
 

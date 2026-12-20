@@ -550,6 +550,8 @@ export interface Tasks {
   reviewFinished(id: string, findings: readonly TaskFinding[] | undefined): Task;
   /** Moves a task waiting for acceptance into the review step while its review is open. */
   reviewStarted(id: string, reviewTaskId?: string): Task;
+  /** Records the commit the task's own link begins on; `fresh` when the branch has no commits of its own. */
+  ownLinkStarted(id: string, commit: string, fresh: boolean): Task;
   agentLinkStarted(id: string, taskId: string, commit: string): Task;
   agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string, work?: WorkResult): Task;
   /** Stores one move of a chain in one write; `move` is a function of `chain-run.ts`. */

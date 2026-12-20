@@ -307,6 +307,26 @@ describe("the files an approval is asked for", () => {
     }
   });
 
+  test("say which are not committed: an image changed after its commit, and a new one", async () => {
+    const w = await personWorld(["image", "look"]);
+    try {
+      const task = w.open("one");
+      const image = await w.adapter.session();
+      commitFile(image.request.cwd, "kept.png");
+      commitFile(image.request.cwd, "changed.png");
+      writeFileSync(join(image.request.cwd, "changed.png"), "another picture");
+      writeFileSync(join(image.request.cwd, "new.png"), "a new picture");
+      says(image, "Drawn.");
+      await w.asked(task.id);
+      expect(approvalAsked(w.project(), w.store, w.task(task.id))).toMatchObject({
+        files: ["changed.png", "kept.png", "new.png"],
+        notCommitted: ["changed.png", "new.png"],
+      });
+    } finally {
+      await w.close();
+    }
+  });
+
   test("name work that is not committed, which the approval does not merge", async () => {
     const w = await personWorld(["code", "look"]);
     try {

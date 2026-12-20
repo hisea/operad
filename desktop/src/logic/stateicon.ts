@@ -51,6 +51,9 @@ const COLOR: Readonly<Record<StateIconName, ColorToken>> = {
 
 const icon = (name: StateIconName): StateIcon => ({ name, color: COLOR[name] });
 
+/** One of the drawings in its color, for a link of a chain. */
+export const namedStateIcon = icon;
+
 /**
  * The icon of a task. `checksFailed` is a pending task whose latest check
  * failed; `asking` a working task with a question open for the person. The

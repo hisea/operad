@@ -6,18 +6,20 @@
 import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef } from "nsh/types";
-import type { CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { ApprovalAsked, CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import { httpsLink } from "../src/logic/links";
 import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
+import { askedApproval, chainFailed, chainRows } from "../src/logic/chain";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { inboxItemKey, inboxWithout, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { inboxItemKey, inboxWithout, itemChat, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
+import { Approval, ChainRowLinks } from "./chain";
 import { changes, readClock } from "./changes";
-import type { Tickets } from "../src/logic/heldinbox";
+import { readInbox, type Tickets } from "../src/logic/heldinbox";
 import { Answers, CoalescedRead, keepSame, touchesInbox, touchesTasks, type Change } from "../src/logic/changes";
 import { FindingsList } from "./findings";
 import type { FollowState } from "../src/logic/chatstate";
@@ -481,6 +483,8 @@ export type TaskMemory = Map<
 export function useTaskControls(options: {
   readonly task: () => TaskSummary;
   readonly check?: () => CheckResult | undefined;
+  /** Whether the person may end a working chain now, as its detail says. */
+  readonly mayAccept?: () => boolean;
   readonly dependents?: () => readonly TaskSummary[];
   readonly client: OperadClient;
   readonly onChange: (task: TaskSummary) => void;
@@ -497,12 +501,22 @@ export function useTaskControls(options: {
   const confirmClose = kept?.confirmClose ?? signal(false);
   if (kept === undefined) options.memory?.set(options.task().id, { refusal, status, confirmDone, confirmClose });
 
+  const actionsOf = (task: TaskSummary): readonly TaskAction[] =>
+    taskActions(task.state, task.step, {
+      ...(task.progress === undefined ? {} : { progress: task.progress }),
+      mayAccept: options.mayAccept?.() === true,
+    });
+  /** Done is the one solid button where the person's word is what the task waits for. */
+  const doneKind = (task: TaskSummary): "pri" | "fill" =>
+    checksFailed(task, options.check?.()) || chainFailed(task) || task.state === "working" ? "fill" : "pri";
+  /** Why a Done goes past failed checks: a chain's own reason, as an older check may say another. */
+  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : task.reason);
+
   if (options.initialRisk === "close") {
     confirmClose.set(true);
   } else if (options.initialRisk === "failedChecks") {
-    const check = options.check?.();
     confirmDone.set({
-      reason: check?.reason,
+      reason: knownReason(options.task()),
       body: { pastFailedChecks: true },
     });
   }
@@ -549,7 +563,7 @@ export function useTaskControls(options: {
       refusal.set(undefined);
       confirmClose.set(false);
       confirmDone.set({
-        reason: check?.reason,
+        reason: knownReason(task),
         body: { pastFailedChecks: true },
       });
       return;
@@ -575,7 +589,7 @@ export function useTaskControls(options: {
 
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
-    const available = taskActions(task.state, task.step);
+    const available = actionsOf(task);
     if (available.length === 0) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
@@ -584,7 +598,7 @@ export function useTaskControls(options: {
     if (available.includes("close")) {
       moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
     }
-    const failed = checksFailed(task, options.check?.());
+    const kind = doneKind(task);
     return (
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
         <MoreMenu taskId={task.id} items={moreItems} />
@@ -592,7 +606,7 @@ export function useTaskControls(options: {
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
         ) : null}
         {available.includes("done") && !showingRisk() ? (
-          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed || isReviewStep(task) ? "fill" : "pri"} onPress={requestDone} />
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={kind} onPress={requestDone} />
         ) : null}
       </View>
     );
@@ -600,7 +614,7 @@ export function useTaskControls(options: {
 
   const tableActions = (): JSX.Element => {
     const task = options.task();
-    const available = taskActions(task.state, task.step);
+    const available = actionsOf(task);
     if (available.length === 0) return <View class="w-[84px] shrink-0" />;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("runChecksAgain")) {
@@ -612,11 +626,11 @@ export function useTaskControls(options: {
     if (available.includes("close")) {
       moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
     }
-    const failed = checksFailed(task, options.check?.());
+    const kind = doneKind(task);
     return (
       <View class="w-[84px] shrink-0 flex-row items-center justify-end gap-[calc(var(--u)*4)]">
         {available.includes("done") ? (
-          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={failed || isReviewStep(task) ? "fill" : "pri"} sm onPress={requestDone} />
+          <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={kind} sm onPress={requestDone} />
         ) : null}
         <MoreMenu taskId={task.id} items={moreItems} sm />
       </View>
@@ -641,7 +655,7 @@ export function useTaskControls(options: {
         }
         const pendingDone = confirmDone();
         if (pendingDone !== undefined) {
-          const reason = pendingDone.reason ?? options.check?.()?.reason ?? WORDS.checksFailed;
+          const reason = pendingDone.reason ?? knownReason(task) ?? WORDS.checksFailed;
           return (
             <Notice text={reason} risk testID={`risk-done:${task.id}`}>
               <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
@@ -663,7 +677,7 @@ export function useTaskControls(options: {
 
   const hasPrimaryAction = (): boolean => {
     const task = options.task();
-    return task.state === "pending" && !checksFailed(task, options.check?.()) && !showingRisk();
+    return task.state === "pending" && doneKind(task) === "pri" && !showingRisk();
   };
 
   return { toolbarActions, tableActions, notice, noticeContent, showingRisk, hasPrimaryAction };
@@ -683,13 +697,27 @@ export function StateLine(props: { readonly task: TaskSummary; readonly check?: 
   );
 }
 
-/** A bounded, internally scrolling check log (about 12 lines tall) that opens at the end where failed tests appear. */
-function CheckLog(props: { readonly logTail: string }) {
+/**
+ * A bounded, internally scrolling log that opens at its end, where failed tests
+ * appear, and stays there as it grows, until the person scrolls away from it.
+ */
+export function LogTail(props: {
+  readonly testID: string;
+  readonly text: () => string;
+  /** The box's largest height. */
+  readonly class: string;
+  readonly contentClass?: string;
+  /** Text of 12 in place of 13. */
+  readonly small?: boolean;
+}) {
   let scrollRef: ScrollRef | undefined;
   let scrolledFor: string | undefined;
+  let atEnd = true;
+  let height = 0;
   const scrollToBottom = (): void => {
-    if (scrolledFor === props.logTail) return;
-    scrolledFor = props.logTail;
+    const text = props.text();
+    if (scrolledFor === text || !atEnd) return;
+    scrolledFor = text;
     scrollRef?.scrollToEnd({ animated: false });
   };
   return (
@@ -697,15 +725,20 @@ function CheckLog(props: { readonly logTail: string }) {
       ref={(el) => {
         scrollRef = el;
       }}
-      testID="check-log-scroll"
-      class="max-h-[240px]"
-      contentClass="pl-[calc(var(--u)*22)]"
+      testID={`${props.testID}-scroll`}
+      class={props.class}
+      contentClass={props.contentClass ?? ""}
+      onScroll={({ offset, size, contentSize }) => {
+        // Where the person is only counts while the text stands still: text that arrives moves the end away.
+        if (contentSize.height === height) atEnd = offset.y + size.height >= contentSize.height - 24;
+        height = contentSize.height;
+      }}
     >
       <View onLayout={scrollToBottom}>
-        <Text style={codeStyle()} testID="check-log" class="font-mono text-(length:--fs-code-13) leading-5 text-mid">
-          {props.logTail}
+        <Text style={codeStyle()} testID={props.testID} class={`font-mono ${props.small === true ? "text-(length:--fs-code-12)" : "text-(length:--fs-code-13)"} leading-5 text-mid`}>
+          {() => props.text()}
         </Text>
-        <View testID="check-log-end" class="h-px" />
+        <View testID={`${props.testID}-end`} class="h-px" />
       </View>
     </Scroll>
   );
@@ -794,7 +827,7 @@ export function TaskMetadata(props: {
               <Text class="flex-1 text-sm font-medium text-ink">{check.reason}</Text>
             </View>
           )}
-          {check.logTail === undefined ? null : <CheckLog logTail={check.logTail} />}
+          {check.logTail === undefined ? null : <LogTail testID="check-log" text={() => check.logTail ?? ""} class="max-h-[240px]" contentClass="pl-[calc(var(--u)*22)]" />}
         </View>
       ) : null}
     </View>
@@ -959,7 +992,7 @@ function itemTitle(item: InboxItem): string {
 
 function itemLine(item: InboxItem): string | undefined {
   if (item.kind === "login") return undefined;
-  if (item.kind === "task") return item.task.state === "queued" ? undefined : taskNote(item.task);
+  if (item.kind === "task") return item.task.state === "queued" && item.task.progress === undefined ? undefined : taskNote(item.task);
   return item.question.text;
 }
 
@@ -1009,6 +1042,9 @@ function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => 
  * - Drops model first, then id when narrow.
  * - No row lines; focusable button opens task on click or Return.
  */
+/** The chains whose row was opened or folded by hand; a waiting one is open until then, as the board shows it. */
+const openChains = signal<ReadonlyMap<string, boolean>>(new Map());
+
 function TableRow(props: {
   readonly task: TaskSummary;
   readonly check?: () => CheckResult | undefined;
@@ -1053,6 +1089,12 @@ function TableRow(props: {
   };
   const model = shortModel(task.model);
   const selected = props.selected === true;
+  const chained = task.progress !== undefined;
+  const expanded = (): boolean => chained && (openChains().get(task.id) ?? task.state === "pending");
+  const fold = (): void => {
+    const next = !expanded();
+    openChains.update((now) => new Map(now).set(task.id, next));
+  };
   return (
     <View
       testID={`task:${task.id}`}
@@ -1069,15 +1111,31 @@ function TableRow(props: {
         >
           <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*12)]">
             {/* A task summary does not say whether a question is open, so a task list never draws state-asking: a working task shows its step's icon. */}
-            {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) })} />}
+            {() => <StateMark icon={stateIcon(task, { checksFailed: checksFailed(task, props.check?.()) || chainFailed(task) })} />}
             <View class="min-w-0 flex-1">
               <Text testID={`title:${task.id}`} class="text-(length:--fs-ui-15) leading-[21px] font-medium tracking-[-0.006em] text-ink line-clamp-1">
                 {task.title ?? task.id}
               </Text>
               {(() => {
                 const line = subline();
-                return line === undefined ? null : (
-                  <IdLine testID={`subline:${task.id}`} line={line} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
+                const text =
+                  line === undefined ? null : (
+                    <IdLine testID={`subline:${task.id}`} line={line} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
+                  );
+                if (!chained) return text;
+                return (
+                  <View class="flex-row items-center gap-[calc(var(--u)*6)]">
+                    <BaseButton
+                      testID={`fold:${task.id}`}
+                      accessibilityLabel={task.title ?? task.id}
+                      expanded={expanded()}
+                      onPress={fold}
+                      class="my-[calc(var(--u)*-4)] ml-[calc(var(--u)*-4)] size-[calc(var(--u)*20)] shrink-0 items-center justify-center rounded-(--radius-6) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+                    >
+                      {() => <Icon name={expanded() ? "down" : "right"} color={token("weak")} size={12} />}
+                    </BaseButton>
+                    <View class="min-w-0 flex-1">{text}</View>
+                  </View>
                 );
               })()}
             </View>
@@ -1101,6 +1159,7 @@ function TableRow(props: {
         </BaseButton>
         {() => controls.tableActions()}
       </View>
+      {() => (expanded() ? <ChainRowLinks task={task} /> : null)}
       <View class="pb-[calc(var(--u)*4)]">
         {controls.notice()}
         {props.statusText === undefined ? null : <Notice text={props.statusText} testID={`status:${task.id}`} />}
@@ -1127,6 +1186,7 @@ function InboxTaskSheet(props: {
   readonly checkOf: (task: TaskSummary) => CheckResult | undefined;
   readonly reviewOf: (task: TaskSummary) => Review | undefined;
   readonly tookOf: (task: TaskSummary) => string | undefined;
+  readonly detailOf: (task: TaskSummary) => TaskDetail | undefined;
   readonly dependentsOf: (taskId: string) => readonly TaskSummary[];
   readonly nameOf: (owner: Owner) => string;
   readonly client: OperadClient;
@@ -1141,6 +1201,22 @@ function InboxTaskSheet(props: {
   const first = props.item();
   const initialTask = first.task;
   const currentTask = (): TaskSummary | undefined => props.item().task ?? initialTask;
+  // What a chain asks approval of, as its detail says it. While the detail of a chain that stands where it stood is read
+  // again, what was read stays, so the pictures and the scroll do too; a chain that went on shows nothing older.
+  let stoodAt = "";
+  let known: ApprovalAsked | undefined;
+  const asks = computed(
+    (): ApprovalAsked | undefined => {
+      const task = currentTask();
+      if (task === undefined) return undefined;
+      const at = JSON.stringify(task.progress);
+      const detail = props.detailOf(task);
+      if (detail !== undefined || at !== stoodAt) known = askedApproval(detail);
+      stoodAt = at;
+      return known;
+    },
+    { equals: (before, next) => JSON.stringify(before) === JSON.stringify(next) },
+  );
   const agent = signal<string | undefined>(undefined);
   const chatRead =
     first.kind === "question"
@@ -1179,7 +1255,7 @@ function InboxTaskSheet(props: {
                 onPress={() =>
                   props.go({
                     page: "chat",
-                    chat: first.kind === "question" ? first.chat : (initialTask?.chat ?? ""),
+                    chat: itemChat(props.item()),
                     from: { page: "inbox" },
                   })
                 }
@@ -1245,6 +1321,14 @@ function InboxTaskSheet(props: {
                     </View>
                   );
                 }}
+                {() => {
+                  const asked = asks();
+                  return asked === undefined ? null : (
+                    <View class="mt-[calc(var(--u)*26)]">
+                      <Approval client={props.client} task={initialTask.id} asks={asked} />
+                    </View>
+                  );
+                }}
               </View>
             )}
           </View>
@@ -1305,7 +1389,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
 
   const itemSignals = new Map<string, Signal<InboxItem>>();
   const { loaded, reload, set, adopt } = load(
-    async () => withoutReviews(await props.client.readInbox()),
+    async () => withoutReviews(await readInbox(props.client)),
     { relevant: touchesInbox, same: sameInbox },
     // What is shown is what the app and the menu bar hold too, and only an answer that is shown gets there.
     (visible) => {
@@ -1492,6 +1576,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
             checkOf={checks.checkOf}
             reviewOf={checks.reviewOf}
             tookOf={checks.tookOf}
+            detailOf={checks.detailOf}
             dependentsOf={dependentsOf}
             nameOf={nameOf}
             client={props.client}
@@ -1533,7 +1618,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
                   {() => {
                     const workState = working.loaded();
                     if (workState.state !== "loaded") return null;
-                    const tasks = workState.value.tasks.filter((task) => !isReviewStep(task));
+                    const tasks = chainRows(workState.value.tasks).filter((task) => !isReviewStep(task));
                     if (tasks.length === 0) return null;
                     return (
                       <Group testID="inbox-working" title={STATE_WORDS.working} count={tasks.length}>
@@ -1592,9 +1677,9 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
       const rowTasks = new Map<string, Signal<TaskSummary>>();
       const read = load(
         async () => {
-          const list = await props.client.listTasks(queryOf(state));
-          checks.ensure(list.tasks);
-          return list;
+          const tasks = chainRows((await props.client.listTasks(queryOf(state))).tasks);
+          checks.ensure(tasks);
+          return { tasks };
         },
         { relevant: (change) => filter() === state && touchesTasks(change, owner), same: sameTasks },
         (list) =>
@@ -1838,9 +1923,9 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   const rowFoot = new Map<string, Signal<string | undefined>>();
   const { loaded, reload } = load(
     async () => {
-      const list = await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id });
-      checks.ensure(list.tasks);
-      return list;
+      const tasks = chainRows((await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id })).tasks);
+      checks.ensure(tasks);
+      return { tasks };
     },
     followTasks(props.kind === "project" ? { project: props.id } : { bot: props.id }),
     (list) =>
@@ -1905,7 +1990,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
               const task = rowTasks.get(id)?.();
               if (task === undefined) return null;
               const queued = task.state === "queued";
-              const line = queued ? task.reason : taskNote(task);
+              const line = taskNote(task);
             return (
               <Row
                 testID={`row:${task.id}`}

@@ -70,15 +70,26 @@ fn write_archive(path: &Path, bytes: &[u8]) {
     fs::write(path, bytes).expect("write archive");
 }
 
+fn make_manifest(dir: &Path, package: &Path) -> PathBuf {
+    let manifest = dir.join("manifest");
+    fs::create_dir_all(&manifest).expect("create manifest dir");
+    fs::write(
+        manifest.join("nsh-source-dir"),
+        format!("{}\n", package.display()),
+    )
+    .expect("write nsh-source-dir");
+    manifest
+}
+
 fn run_build_rs(
     binary: &Path,
-    crate_dir: &Path,
+    manifest_dir: &Path,
     home: &Path,
     cache: Option<&Path>,
 ) -> String {
     let mut command = Command::new(binary);
     command
-        .env("CARGO_MANIFEST_DIR", crate_dir)
+        .env("CARGO_MANIFEST_DIR", manifest_dir)
         .env("CARGO_CFG_TARGET_OS", "ios")
         .env("CARGO_CFG_TARGET_ABI", "sim")
         .env("CARGO_CFG_TARGET_ARCH", "aarch64")
@@ -213,6 +224,69 @@ fn missing_archive_warns_with_the_package_command_and_links_nothing() {
         "cargo:warning=libtailscale_ios_sim_arm64.a is missing in {}; run `bash scripts/build-libtailscale.sh` in {}",
         vendor.display(),
         crate_dir.display()
+    )));
+    assert!(!out.contains("cargo:rustc-cfg=tailnet_linked"));
+    assert!(!out.contains("cargo:rustc-link-lib=static=tailscale_ios_sim_arm64"));
+}
+
+#[test]
+fn nsh_source_dir_package_archive_is_linked() {
+    let temp = TempDir::new("source-dir-vendor");
+    let binary = compile_build_rs(temp.path());
+    let package = make_crate(temp.path());
+    let manifest = make_manifest(temp.path(), &package);
+    let vendor = package.join("vendor");
+    write_archive(&vendor.join("libtailscale_ios_sim_arm64.a"), b"vendor");
+    let home = temp.path().join("home");
+    let cache = temp.path().join("cache");
+
+    let out = run_build_rs(&binary, &manifest, &home, Some(&cache));
+    assert!(out.contains(&format!(
+        "cargo:rustc-link-search=native={}",
+        vendor.display()
+    )));
+    assert!(!out.contains(&format!(
+        "cargo:rustc-link-search=native={}",
+        manifest.join("vendor").display()
+    )));
+    assert!(out.contains("cargo:rustc-cfg=tailnet_linked"));
+    assert!(!out.contains("cargo:warning="));
+}
+
+#[test]
+fn nsh_source_dir_package_finds_the_pinned_cache_archive_when_vendor_is_missing() {
+    let temp = TempDir::new("source-dir-cache");
+    let binary = compile_build_rs(temp.path());
+    let package = make_crate(temp.path());
+    let manifest = make_manifest(temp.path(), &package);
+    let cache = temp.path().join("cache");
+    let archive_dir = cache.join("libtailscale-ios").join(COMMIT);
+    write_archive(&archive_dir.join("libtailscale_ios_sim_arm64.a"), b"cache");
+
+    let out = run_build_rs(&binary, &manifest, &temp.path().join("home"), Some(&cache));
+    assert!(out.contains(&format!(
+        "cargo:rustc-link-search=native={}",
+        archive_dir.display()
+    )));
+    assert!(out.contains("cargo:rustc-cfg=tailnet_linked"));
+    assert!(!out.contains("cargo:warning="));
+}
+
+#[test]
+fn nsh_source_dir_package_without_archive_or_cache_warns_with_the_package_command() {
+    let temp = TempDir::new("source-dir-missing");
+    let binary = compile_build_rs(temp.path());
+    let package = make_crate(temp.path());
+    let manifest = make_manifest(temp.path(), &package);
+    let home = temp.path().join("home");
+    let cache = temp.path().join("cache");
+
+    let out = run_build_rs(&binary, &manifest, &home, Some(&cache));
+    let vendor = package.join("vendor");
+    assert!(out.contains(&format!(
+        "cargo:warning=libtailscale_ios_sim_arm64.a is missing in {}; run `bash scripts/build-libtailscale.sh` in {}",
+        vendor.display(),
+        package.display()
     )));
     assert!(!out.contains("cargo:rustc-cfg=tailnet_linked"));
     assert!(!out.contains("cargo:rustc-link-lib=static=tailscale_ios_sim_arm64"));

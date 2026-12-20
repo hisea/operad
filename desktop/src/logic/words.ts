@@ -90,8 +90,8 @@ const en = {
     `${name} ${percent}% left${reset === undefined ? "" : ` · resets in ${reset}`}`,
   /** The heading row over the usage rows. */
   resetsIn: "resets in",
-  /** `read 5m ago`. */
-  readAgo: (span: string): string => `read ${span} ago`,
+  /** `Not current, read 5m ago`: a row whose numbers are old. */
+  notCurrentRead: (span: string): string => `Not current, read ${span} ago`,
   /** `5m ago`, in the Tasks list. */
   agoLine: (span: string): string => `${span} ago`,
   /** A short time span ahead or behind, as one text: `45m`, `2h 5m`, `3d 4h`. */
@@ -188,6 +188,14 @@ const en = {
   editing: "Editing",
   running: "Running",
 
+  // ADR 0002 D2: the words of a chain (owner, 2026-12-19). A kind's name is the project's own.
+  waitingForYou: "waiting for you",
+  waitingForPlace: "waiting for a place",
+  secondTime: "second time",
+  failedTimes: (count: number): string => `failed ${count} times`,
+  sentBack: (count: number): string => `sent back ${count} ${count === 1 ? "time" : "times"}`,
+  approvedByYou: "approved by you",
+
   // ADR 0002 D2: the settings page (owner, 2026-12-19).
   settings: "Settings",
   language: "Language",
@@ -278,7 +286,7 @@ const zhHans: Words = {
 
   usageLine: (name, percent, reset) => `${name} 剩余 ${percent}%${reset === undefined ? "" : ` · ${reset}后重置`}`,
   resetsIn: "重置时间",
-  readAgo: (span) => `${span}前读取`,
+  notCurrentRead: (span) => `数据不是最新，${span}前读取`,
   agoLine: (span) => `${span}前`,
   spanText: (parts) =>
     [
@@ -354,6 +362,13 @@ const zhHans: Words = {
   searching: "搜索",
   editing: "编辑",
   running: "运行",
+
+  waitingForYou: "等你处理",
+  waitingForPlace: "等待空位",
+  secondTime: "第二次",
+  failedTimes: (count) => `失败 ${count} 次`,
+  sentBack: (count) => `退回 ${count} 次`,
+  approvedByYou: "你已批准",
 
   settings: "设置",
   language: "语言",
