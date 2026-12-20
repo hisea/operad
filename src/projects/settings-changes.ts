@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isMissingFile } from "../platform/support.ts";
-import type { Fact, JsonObject, Store } from "../store/index.ts";
+import type { Fact, JsonObject, NewFact, Store } from "../store/index.ts";
 import { textHash } from "../tasks/settings-change.ts";
 
 export const SETTINGS_CHANGE_OBJECT_TYPE = "settings-change";
@@ -89,15 +89,17 @@ function encode(record: SettingsChangeRecord): JsonObject {
   };
 }
 
+function indexFact(id: string, state: SettingsChangeState): NewFact {
+  return {
+    kind: SETTINGS_CHANGE_FACT,
+    payload: { state },
+    cause: `projects:settings-change-${state}`,
+    object: { type: SETTINGS_CHANGE_OBJECT_TYPE, id },
+  };
+}
+
 function appendIndexFact(store: Store, record: SettingsChangeRecord): void {
-  store.append([
-    {
-      kind: SETTINGS_CHANGE_FACT,
-      payload: { state: record.state },
-      cause: `projects:settings-change-${record.state}`,
-      object: { type: SETTINGS_CHANGE_OBJECT_TYPE, id: record.id },
-    },
-  ]);
+  store.append([indexFact(record.id, record.state)]);
 }
 
 /** Stores a change that waits for the person. */
@@ -108,8 +110,10 @@ export function recordSettingsChange(
 ): SettingsChangeRecord {
   ensureSettingsChangeIndex(store);
   const record: SettingsChangeRecord = { ...input, state: "pending", createdAt: clock() };
-  store.insert(SETTINGS_CHANGE_OBJECT_TYPE, record.id, encode(record), "projects:settings-change-proposed");
-  appendIndexFact(store, record);
+  // One write: a change is never stored without its index fact.
+  store.insert(SETTINGS_CHANGE_OBJECT_TYPE, record.id, encode(record), "projects:settings-change-proposed", [
+    indexFact(record.id, record.state),
+  ]);
   return record;
 }
 
@@ -211,17 +215,15 @@ function move(
   from: SettingsChangeState,
   to: SettingsChangeState,
   clock: () => number,
+  alongside: readonly NewFact[] = [],
 ): boolean {
-  const changed = store.update(
+  return store.update(
     SETTINGS_CHANGE_OBJECT_TYPE,
     id,
     (data) => (data["state"] === from ? { ...data, state: to, decidedAt: clock() } : undefined),
     `projects:settings-change-${to}`,
+    [indexFact(id, to), ...alongside],
   );
-  if (!changed) return false;
-  const record = getSettingsChange(store, id);
-  if (record !== undefined) appendIndexFact(store, record);
-  return true;
 }
 
 /** What deciding a change did. */
@@ -279,6 +281,21 @@ export function answerSettingsChange(
   const clock = deps.clock ?? Date.now;
   const to = apply ? "approved" : "declined";
   return move(deps.store, record.id, "pending", to, clock) ? to : "declined";
+}
+
+/**
+ * The answer and the facts that record it in the chat, in one write: a server
+ * killed between the two never leaves an answer the chat does not show. False
+ * when the change was no longer waiting, and nothing is written.
+ */
+export function answerSettingsChangeWith(
+  deps: SettingsChangeDeps,
+  record: SettingsChangeRecord,
+  apply: boolean,
+  alongside: readonly NewFact[],
+): boolean {
+  const clock = deps.clock ?? Date.now;
+  return move(deps.store, record.id, "pending", apply ? "approved" : "declined", clock, alongside);
 }
 
 /** Writes an approved change, unless the file is no longer the one it was worked out against. */

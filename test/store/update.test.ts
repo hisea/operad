@@ -130,3 +130,34 @@ describe("Store.insert", () => {
     }
   });
 });
+
+describe("facts written along with an object", () => {
+  const extra = { kind: "note.index", payload: { n: 1 }, cause: "edit", object: { type: "note", id: "a" } };
+
+  test("insert and update store them in the same write, and only when the object changed", async () => {
+    const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+    try {
+      store.insert("note", "a", { title: "One" }, "seed", [extra]);
+      expect(store.readSync({ kinds: ["note.index"] })).toHaveLength(1);
+      expect(store.update("note", "a", (data) => ({ ...data, title: "Two" }), "edit", [extra])).toBe(true);
+      expect(store.readSync({ kinds: ["note.index"] })).toHaveLength(2);
+      expect(store.update("note", "a", () => undefined, "edit", [extra])).toBe(false);
+      expect(store.readSync({ kinds: ["note.index"] })).toHaveLength(2);
+      expect(() => store.insert("note", "a", { title: "Again" }, "seed", [extra])).toThrow(AlreadyExistsError);
+      expect(store.readSync({ kinds: ["note.index"] })).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a reserved kind among them is refused and nothing is written", async () => {
+    const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
+    try {
+      const reserved = { ...extra, kind: OBJECT_PUT_FACT };
+      expect(() => store.insert("note", "a", { title: "One" }, "seed", [reserved])).toThrow();
+      expect(store.get("note", "a")).toBeUndefined();
+    } finally {
+      store.close();
+    }
+  });
+});

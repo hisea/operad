@@ -10,7 +10,7 @@ import type {
   AgentsSettings,
 } from "../agents/index.ts";
 import type { AccessProfile } from "../agents/index.ts";
-import type { Store } from "../store/index.ts";
+import type { NewFact, Store } from "../store/index.ts";
 
 /** The store object type of a chat. */
 export const CHAT_OBJECT_TYPE = "chat";
@@ -74,10 +74,6 @@ export interface AttachmentInput {
   readonly caption?: string | undefined;
 }
 
-/**
- * One message of a chat, stored as a fact. The server's `appended` text is
- * part of what a client shows, as the message's `added` text.
- */
 /** How much of the model's context a reply left used, in tokens. */
 export interface ChatContext {
   readonly used: number;
@@ -85,6 +81,10 @@ export interface ChatContext {
   readonly window: number;
 }
 
+/**
+ * One message of a chat, stored as a fact. The server's `appended` text is
+ * part of what a client shows, as the message's `added` text.
+ */
 export interface ChatMessage {
   readonly id: string;
   readonly role: ChatMessageRole;
@@ -289,8 +289,12 @@ export interface AnswerQuestionOptions {
  */
 export interface ServerQuestions {
   owns(chatId: string, questionId: string): boolean;
-  /** Stores the answer; it changes nothing else. The answered question is recorded right after. */
-  answer(chatId: string, questionId: string, answer: AgentAnswer): Promise<void> | void;
+  /**
+   * Stores the answer; it changes nothing else. `end` is the fact that records
+   * the question as answered: store it in the same write as the answer and
+   * return true, or return false and the chat records it right after.
+   */
+  answer(chatId: string, questionId: string, answer: AgentAnswer, end: NewFact): Promise<boolean> | boolean;
   /** Acts on a stored answer, after the question is recorded as answered. */
   settle(chatId: string, questionId: string): Promise<void> | void;
 }
