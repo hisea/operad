@@ -26,6 +26,7 @@ import { Answers, CoalescedRead, touchesInbox } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { startMenuBar } from "./menubar";
+import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { loadedListWidth } from "./listedge";
@@ -341,6 +342,7 @@ function sameRoute(a: Route, b: Route): boolean {
   if (a.page !== b.page) return false;
   if (a.page === "project" && b.page === "project") return a.project === b.project;
   if (a.page === "bot" && b.page === "bot") return a.bot === b.bot;
+  if (a.page === "botsettings" && b.page === "botsettings") return a.bot === b.bot;
   if (a.page === "tasks" && b.page === "tasks") return a.project === b.project && a.bot === b.bot;
   if (a.page === "chat" && b.page === "chat") return a.chat === b.chat && sameOrigin(a.from, b.from) && a.risk === b.risk;
   return true;
@@ -356,10 +358,17 @@ function openPage(target: Route): void {
   route.set(target);
 }
 
+/** The plus of the Bots group: the New bot page on the sheet, with the page the person is on to go back to. */
+function openNewBot(): void {
+  const here = route();
+  openPage({ page: "botnew", back: here.page === "botnew" ? here.back : here });
+}
+
 /** The sidebar on the glass ground: the pages, the projects, the bots, and the server connection dot. */
 function Sidebar() {
   const effective = (): Route => {
     const now = route();
+    if (now.page === "botsettings") return { page: "bot", bot: now.bot, name: now.name, chat: now.chat };
     return now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
   };
   const at = (page: Route["page"], id?: string): boolean => {
@@ -424,7 +433,7 @@ function Sidebar() {
                     });
               // The 72px sidebar has no groups, no lines and no closing: every item is shown, as an icon or the project's initial.
               if (rail) {
-                return items().map((item) => (
+                const rows = items().map((item) => (
                   <SidebarItem
                     label={item.label}
                     testID={item.testID}
@@ -435,6 +444,10 @@ function Sidebar() {
                     onPress={item.onPress}
                   />
                 ));
+                // The plus has its place in the 72px sidebar too: the first of the bots, there with none.
+                return bot
+                  ? [<SidebarItem label={WORDS.newBot} testID="new-bot" icon="plus" rail on={at("botnew")} onPress={openNewBot} />, ...rows]
+                  : rows;
               }
               return (
                 <SidebarGroup
@@ -444,7 +457,7 @@ function Sidebar() {
                   open={() => groups().open[group]}
                   onToggle={() => onToggleGroup(group)}
                   items={items}
-                  reserveEnd={bot}
+                  {...(bot ? { add: { testID: "new-bot", label: WORDS.newBot, onPress: openNewBot } } : {})}
                 />
               );
             })}
@@ -552,6 +565,33 @@ function Page(props: { readonly client: OperadClient }) {
                 {...(now.risk === undefined ? {} : { initialRisk: now.risk })}
               />
             </Sheet>
+          );
+        }
+        if (now.page === "botnew") {
+          const back = now.back;
+          return (
+            <NewBotPage
+              client={props.client}
+              back={() => go(back)}
+              created={(bot) => {
+                void readBots().catch(() => undefined);
+                go({ page: "bot", bot: bot.id, name: bot.name, chat: bot.chat });
+              }}
+            />
+          );
+        }
+        if (now.page === "botsettings") {
+          const bot = now;
+          return (
+            <BotSettingsPage
+              client={props.client}
+              bot={{ id: bot.bot, name: bot.name }}
+              back={() => go({ page: "bot", bot: bot.bot, name: bot.name, chat: bot.chat })}
+              removed={() => {
+                void readBots().catch(() => undefined);
+                go({ page: "inbox" });
+              }}
+            />
           );
         }
         if (now.page === "settings") return <SettingsPage client={props.client} computer={() => computerOf(server())} reset={pageReset} />;

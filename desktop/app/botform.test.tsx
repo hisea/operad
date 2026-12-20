@@ -1,0 +1,753 @@
+// `nsh test`: the New bot page and a bot's settings in the app (the plus in the sidebar, the rows, what is sent, where a
+// refusal stands), in a light and a dark theme, in Chinese and at 640px. The server is stubbed route by route; the app's
+// clock is manual: a wait moves it, no test waits in real time.
+import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+
+const HOME = "/Users/p";
+const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
+const SERVE = `${HOME}/.operad-next/serve.json`;
+const LOCAL = "http://127.0.0.1:8766";
+
+const OPTIONS = {
+  agents: [
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "medium", "high"], skills: true, models: ["opus", "sonnet"] },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+  ],
+  folder: `${HOME}/.operad-next/bots`,
+  skills: [
+    { name: "better-colors", description: "Builds and checks color systems", path: `${HOME}/.agents/skills/better-colors` },
+    { name: "better-layout", description: "Sets grouping and alignment", path: `${HOME}/.agents/skills/better-layout` },
+    { name: "writing", description: "Writes interface copy", path: `${HOME}/.agents/skills/writing` },
+  ],
+};
+
+const BOT = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: `${HOME}/.operad-next/bots/research`, access: "edits", skillPaths: [] as string[] };
+
+interface World {
+  readonly files: Map<string, string>;
+  readonly items: Map<string, string>;
+  bots: Record<string, unknown>[];
+  options: unknown;
+  /** The options route answers after this many milliseconds of the app's clock. */
+  optionsDelay: number;
+  optionsReads: number;
+  /** What each route got, in order. */
+  readonly made: unknown[];
+  readonly changed: { readonly id: string; readonly body: Record<string, unknown> }[];
+  readonly removed: string[];
+  /** The answers: a function, or a refusal as [status, message, field]. */
+  make: (body: Record<string, unknown>) => StubResponse;
+  change: (id: string, body: Record<string, unknown>) => StubResponse;
+  remove: (id: string) => StubResponse;
+  changeStreams: StubResponse[];
+  /** What the person picks in the system's file dialog; the form never opens it. */
+  readonly pickOptions: unknown[];
+}
+
+function world(): World {
+  const w: World = {
+    files: new Map([[SERVE, JSON.stringify({ url: LOCAL })]]),
+    items: new Map([[LOCAL, "t-local"]]),
+    bots: [],
+    options: OPTIONS,
+    optionsDelay: 0,
+    optionsReads: 0,
+    made: [],
+    changed: [],
+    removed: [],
+    make: (body) => {
+      const bot = { id: String(body["name"]).toLowerCase(), name: body["name"], agent: body["agent"], chat: `chat-${String(body["name"]).toLowerCase()}`, ...body };
+      w.bots = [...w.bots, bot];
+      return { status: 201, body: bot };
+    },
+    change: (id, body) => {
+      const found = w.bots.find((bot) => bot["id"] === id);
+      const next = { ...found, ...Object.fromEntries(Object.entries(body).map(([key, value]) => [key, value === null ? undefined : value])) };
+      w.bots = w.bots.map((bot) => (bot["id"] === id ? next : bot));
+      return { body: next };
+    },
+    remove: (id) => {
+      const found = w.bots.find((bot) => bot["id"] === id);
+      w.bots = w.bots.filter((bot) => bot["id"] !== id);
+      return { body: found };
+    },
+    changeStreams: [],
+    pickOptions: [],
+  };
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  return w;
+}
+
+/** A refusal as the server sends it. */
+const refused = (message: string, field?: string, status = 409): StubResponse => ({ status, body: field === undefined ? { message } : { message, field } });
+
+function routes(w: World): Record<string, (request: StubRequest) => StubResponse> {
+  const lastPart = (request: StubRequest): string => decodeURIComponent(request.url.split("/").at(-1) ?? "");
+  return {
+    [`GET ${LOCAL}/v1/projects`]: () => ({ body: { projects: [] } }),
+    [`GET ${LOCAL}/v1/bots`]: () => ({ body: { bots: w.bots } }),
+    [`POST ${LOCAL}/v1/bots`]: (request) => {
+      const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      w.made.push(body);
+      return w.make(body);
+    },
+    [`GET ${LOCAL}/v1/bots/*`]: (request) => {
+      if (lastPart(request) === "options") {
+        w.optionsReads += 1;
+        return { body: w.options, delay: w.optionsDelay };
+      }
+      return { body: w.bots.find((bot) => bot["id"] === lastPart(request)) ?? { message: "no such bot" } };
+    },
+    [`PATCH ${LOCAL}/v1/bots/*`]: (request) => {
+      const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
+      w.changed.push({ id: lastPart(request), body });
+      return w.change(lastPart(request), body);
+    },
+    [`DELETE ${LOCAL}/v1/bots/*`]: (request) => {
+      w.removed.push(lastPart(request));
+      return w.remove(lastPart(request));
+    },
+    [`GET ${LOCAL}/v1/inbox`]: () => ({ body: { items: [] } }),
+    [`GET ${LOCAL}/v1/tasks*`]: () => ({ body: { tasks: [] } }),
+    [`GET ${LOCAL}/v1/settings/agents/usage`]: () => ({ body: { usage: [] } }),
+    [`GET ${LOCAL}/v1/events`]: () => {
+      const next = w.changeStreams.length > 1 ? w.changeStreams.shift() : w.changeStreams[0];
+      return next ?? { status: 404, body: { message: "there is no such stream" } };
+    },
+    [`GET ${LOCAL}/v1/chats/*/events`]: () => ({ body: "", open: true }),
+    [`GET ${LOCAL}/v1/chats/*`]: (request) => ({
+      body: { id: lastPart(request), kind: "bot", owner: "research", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" },
+    }),
+  };
+}
+
+interface Launch {
+  readonly width?: number;
+  readonly colorScheme?: "light" | "dark";
+  readonly languages?: string[];
+}
+
+async function launch(w: World, options: Launch = {}) {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: options.width ?? 1280,
+    height: 900,
+    colorScheme: options.colorScheme ?? "light",
+    clock: {},
+    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
+    network: routes(w),
+    modules: {
+      os: { homedir: () => HOME },
+      "fs/promises": {
+        readFile: (path: string) => {
+          const text = w.files.get(path);
+          if (text === undefined) throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+          return text;
+        },
+        writeFile: (path: string, text: string) => void w.files.set(path, text),
+        mkdir: () => undefined,
+        stat: () => {
+          throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+        },
+        lstat: () => {
+          throw Object.assign(new Error("no such file"), { code: "ENOENT" });
+        },
+        unlink: () => undefined,
+        readdir: () => {
+          throw Object.assign(new Error("no such folder"), { code: "ENOENT" });
+        },
+      },
+      process: { env: {}, run: () => ({ code: 0, stdout: "t-local\n", stderr: "" }) },
+      "nsh-keychain": {
+        "Keychain.get": (_service: string, account: string) => w.items.get(account) ?? null,
+        "Keychain.set": () => undefined,
+        "Keychain.delete": () => undefined,
+      },
+      "nsh/base": { "AlertDialog.show": () => ({ action: "yes" }) },
+      "nsh/desktop": { "Tray.set": () => undefined, "Menu.popup": () => Promise.resolve() },
+    },
+  });
+  app.onPick((request) => {
+    w.pickOptions.push(request);
+    return null;
+  });
+  return app;
+}
+
+type Opened = Awaited<ReturnType<typeof launch>>;
+
+const frame = (app: Opened, id: string) => {
+  const box = app.layout(id);
+  if (box === null) throw new Error(`no view ${id}`);
+  return box;
+};
+
+/** Opens the New bot page by the plus, with the window in `options`. */
+async function newBotPage(w: World, options: Launch = {}): Promise<Opened> {
+  const app = await launch(w, options);
+  await app.waitFor("id:new-bot");
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-fields");
+  return app;
+}
+
+const THEMES = [
+  { scheme: "light", lift: "#ffffffff", pri: "#1a1a1eff", hov: "#dadae1ff", now: "#35569eff", errbg: "#fcefefff", err: "#c3242cff" },
+  { scheme: "dark", lift: "#34343cff", pri: "#ededf0ff", hov: "#222228ff", now: "#8faef0ff", errbg: "#3a2023ff", err: "#f58086ff" },
+] as const;
+
+// The name of the control that has the keyboard focus, found by its ring (`now`), among `ids`.
+function focusedOf(app: Opened, ids: readonly string[]): string | undefined {
+  return ids.find((id) => (app.viewStyle(`id:${id}`)?.boxShadow ?? []).some((shadow) => shadow.color.startsWith("#35569e")));
+}
+
+const CONTROLS = ["field:name", "agent", "model", "effort", "access:plan", "access:edits", "access:full", "change-folder", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "add-folder", "cancel", "create"];
+
+// --- the sidebar's plus ---------------------------------------------------------------------------------------------
+
+test("the plus stands at the right of the Bots heading: 22px, with a bot or none, with the group closed and in the 72px sidebar; it does not toggle the group", async () => {
+  const none = await launch(world());
+  await none.waitFor("id:new-bot");
+  const heading = frame(none, "id:group-heading:bots");
+  const plus = frame(none, "id:new-bot");
+  expect(plus).toMatchObject({ width: 22, height: 22 });
+  expect(plus.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+  expect(plus.y + plus.height / 2).toBe(heading.y + heading.height / 2);
+  expect(none.accessibility("id:new-bot")).toMatchObject({ label: "New bot" });
+  expect(none.count("id:new-bot")).toBe(1);
+
+  const some = world();
+  some.bots = [BOT];
+  const withBot = await launch(some);
+  await withBot.waitFor("id:nav:bot:research");
+  expect(withBot.shows("id:new-bot")).toBe(true);
+  // Closed, the heading keeps its plus.
+  await withBot.press("id:group-heading:bots");
+  expect(withBot.accessibility("id:group-heading:bots")?.expanded).toBe(false);
+  expect(withBot.shows("id:nav:bot:research")).toBe(false);
+  expect(withBot.shows("id:new-bot")).toBe(true);
+  // A press on the plus opens the page and leaves the group as it is.
+  await withBot.press("id:new-bot");
+  await withBot.waitFor("id:bot-new");
+  expect(withBot.accessibility("id:group-heading:bots")?.expanded).toBe(false);
+
+  const narrow = await launch(some, { width: 700 });
+  await narrow.waitFor("id:new-bot");
+  expect(narrow.shows("id:group-heading:bots")).toBe(false);
+  expect(narrow.accessibility("id:new-bot")).toMatchObject({ label: "New bot" });
+  await narrow.press("id:new-bot");
+  await narrow.waitFor("id:bot-new");
+  expect(narrow.shows("id:bot-fields")).toBe(true);
+});
+
+for (const theme of THEMES) {
+  test(`${theme.scheme}: the plus stands out under the pointer and with the keyboard focus`, async () => {
+    const app = await launch(world(), { colorScheme: theme.scheme });
+    await app.waitFor("id:new-bot");
+    expect(app.viewStyle("id:new-bot")?.backgroundColor ?? "").not.toBe(theme.hov);
+    expect(app.viewStyle("id:new-bot")?.boxShadow ?? []).toHaveLength(0);
+    await app.hover("id:new-bot");
+    expect(app.viewStyle("id:new-bot")?.backgroundColor).toBe(theme.hov);
+    await app.hover("id:nav:tasks");
+    // The sidebar's toggle, Inbox, Tasks, Terminal, the Bots heading, then the plus.
+    for (let stop = 0; stop < 6; stop += 1) await app.keyboard.press("tab");
+    const ring = app.viewStyle("id:new-bot")?.boxShadow ?? [];
+    expect(ring.length).toBeGreaterThan(0);
+    expect(ring.every((layer) => layer.color === theme.now)).toBe(true);
+    expect(app.viewStyle("id:new-bot")?.backgroundColor).toBe(theme.hov);
+    await app.keyboard.press("enter");
+    await app.waitFor("id:bot-new");
+  });
+}
+
+test("the plus opens New bot on the sheet, in the place of the page, with no dialog", async () => {
+  const w = world();
+  const app = await launch(w);
+  await app.waitFor("id:new-bot");
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-new");
+  expect(app.dialogs()).toHaveLength(0);
+  const sheet = frame(app, "id:bot-new");
+  const sidebar = frame(app, "id:sidebar");
+  expect(sheet.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
+  expect(app.accessibility("id:nav:inbox")?.selected).toBe(false);
+  expect(app.texts()).toContain("New bot");
+  expect(w.optionsReads).toBe(1);
+});
+
+// --- the page ---------------------------------------------------------------------------------------------------------
+
+for (const theme of THEMES) {
+  test(`${theme.scheme}: the rows as drawn: name, agent, model, effort, access, folder and skills in 680px cards, Cancel and Create at the foot`, async () => {
+    const app = await newBotPage(world(), { colorScheme: theme.scheme });
+    const column = frame(app, "id:bot-column");
+    expect(column.width).toBe(680);
+    const order = ["row:name", "row:agent", "row:model", "row:effort", "section:access", "section:folder", "section:skills"].map((id) => frame(app, `id:${id}`).y);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // The identity card: rows 52 high; the name field 280 by 32, the pills 190 by 30.
+    expect(frame(app, "id:row:name").height).toBe(52);
+    expect(frame(app, "id:field:name")).toMatchObject({ width: 280, height: 32 });
+    for (const id of ["agent", "model", "effort"]) expect(frame(app, `id:${id}`)).toMatchObject({ width: 190, height: 30 });
+    expect(app.viewStyle("id:section:identity")?.backgroundColor).toBe(theme.lift);
+    expect(app.viewStyle("id:section:identity")?.cornerRadii).toEqual([16, 16, 16, 16]);
+    // Access: three levels, Edit its folder chosen.
+    expect(app.accessibility("role:radiogroup")).toMatchObject({ label: "Access" });
+    expect(app.accessibility("id:access:plan")).toMatchObject({ checked: "false" });
+    expect(app.accessibility("id:access:edits")).toMatchObject({ checked: "true" });
+    expect(app.accessibility("id:access:full")).toMatchObject({ checked: "false" });
+    expect(frame(app, "id:access:edits").height).toBe(58);
+    // The folder is a line of mono with Change….
+    expect(app.texts()).toContain("~/.operad-next/bots/");
+    expect(frame(app, "id:change-folder").height).toBe(26);
+    // The foot: 60 high, Cancel and Create at its right, Create not active without a name, in the well.
+    expect(frame(app, "id:bot-foot").height).toBe(60);
+    expect(frame(app, "id:create").x).toBeGreaterThan(frame(app, "id:cancel").x);
+    expect(app.enabled("id:create")).toBe(false);
+    expect(app.viewStyle("id:create")?.backgroundColor).not.toBe(theme.pri);
+    await app.type("id:name", "Research");
+    expect(app.enabled("id:create")).toBe(true);
+    expect(app.viewStyle("id:create")?.backgroundColor).toBe(theme.pri);
+  });
+}
+
+test("what can be chosen is what the options route says, read when the page opens: the agents, each agent's models and efforts", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(w.optionsReads).toBe(1);
+  await app.press("id:agent");
+  expect(app.texts().slice(-3)).toEqual(["claude", "codex", "pi"]);
+  await app.press("text:claude >> nth=1");
+  await app.press("id:model");
+  expect(app.texts().slice(-3)).toEqual(["Default", "opus", "sonnet"]);
+  await app.press("text:sonnet");
+  expect(app.accessibility("id:model")?.value).toBe("sonnet");
+  await app.press("id:effort");
+  expect(app.texts().slice(-4)).toEqual(["Default", "low", "medium", "high"]);
+  await app.press("text:medium");
+  expect(app.accessibility("id:effort")?.value).toBe("medium");
+  expect(w.optionsReads).toBe(1);
+});
+
+test("a different agent: a model, an effort or a level it does not know goes back to Default; the efforts and models follow the agent", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.press("id:model");
+  await app.press("text:opus");
+  await app.press("id:effort");
+  await app.press("text:high");
+  await app.press("id:access:plan");
+  expect(app.accessibility("id:access:plan")?.checked).toBe("true");
+  await app.press("id:agent");
+  await app.press("text:codex");
+  // opus is not codex's: Default; high is: it stays; plan is not carried: the level goes to the one codex has.
+  expect(app.accessibility("id:model")?.value).toBe("Default");
+  expect(app.accessibility("id:effort")?.value).toBe("high");
+  expect(app.accessibility("id:access:full")?.checked).toBe("true");
+  await app.press("id:effort");
+  expect(app.texts().slice(-3)).toEqual(["Default", "low", "high"]);
+  await app.press("text:low");
+  await app.press("id:model");
+  expect(app.texts().slice(-2)).toEqual(["Default", "gpt-5"]);
+  await app.press("text:gpt-5");
+  await app.press("id:agent");
+  await app.press("text:claude");
+  // gpt-5 is not claude's: Default again.
+  expect(app.accessibility("id:model")?.value).toBe("Default");
+});
+
+test("an agent with no efforts shows no Effort row, and one whose models the server cannot list takes a typed model in the same row", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.shows("id:row:effort")).toBe(true);
+  await app.press("id:agent");
+  await app.press("text:pi");
+  expect(app.shows("id:row:effort")).toBe(false);
+  expect(app.shows("id:effort")).toBe(false);
+  // The model is a field now, in the row of Model, as wide as the pill was.
+  expect(app.accessibility("id:model")).toMatchObject({ label: "Model" });
+  expect(frame(app, "id:field:model").width).toBe(190);
+  expect(frame(app, "id:field:model").y).toBeGreaterThan(frame(app, "id:row:model").y);
+  expect(frame(app, "id:field:model").y).toBeLessThan(frame(app, "id:row:model").y + frame(app, "id:row:model").height);
+  await app.type("id:name", "Scout");
+  await app.type("id:model", "deepseek-v4.1-flash");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toEqual({ name: "Scout", agent: "pi", model: "deepseek-v4.1-flash", access: "edits", skillPaths: [] });
+});
+
+test("an agent that carries only full access: the other levels cannot be chosen, and one line says why, with the agent's own name", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.shows("id:only-full")).toBe(false);
+  await app.press("id:agent");
+  await app.press("text:codex");
+  expect(app.texts()).toContain("codex works only with full access.");
+  expect(app.accessibility("id:access:full")).toMatchObject({ checked: "true", disabled: false });
+  expect(app.accessibility("id:access:plan")).toMatchObject({ checked: "false", disabled: true });
+  expect(app.accessibility("id:access:edits")).toMatchObject({ checked: "false", disabled: true });
+  expect(app.enabled("id:access:plan")).toBe(false);
+  expect(app.accessibility("id:access:full")?.checked).toBe("true");
+  await app.type("id:name", "Coder");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toMatchObject({ agent: "codex", access: "full" });
+});
+
+test("Create sends the draft and opens the bot's chat; the sidebar lists the bot", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.type("id:name", "  Scout ");
+  await app.press("id:access:full");
+  await app.press("id:create");
+  await app.waitFor("id:chat:scout");
+  expect(w.made).toEqual([{ name: "Scout", agent: "claude", access: "full", skillPaths: [] }]);
+  expect(app.shows("id:bot-new")).toBe(false);
+  await app.waitFor("id:nav:bot:scout");
+  expect(app.accessibility("id:nav:bot:scout")?.selected).toBe(true);
+});
+
+test("Return in the name creates the bot too, and Create is asked of the server once while it waits", async () => {
+  const w = world();
+  w.make = (body) => ({ status: 201, body: { id: "x", name: body["name"], agent: "claude", chat: "chat-x" }, delay: 2_000 });
+  const app = await newBotPage(w);
+  await app.type("id:name", "X");
+  await app.submit("id:name");
+  await app.submit("id:name");
+  expect(app.enabled("id:create")).toBe(false);
+  await app.clock?.runFor(3_000);
+  await app.waitFor("id:chat:x");
+  expect(w.made).toHaveLength(1);
+});
+
+test("Cancel goes back to where the person was: the inbox, a page of Tasks, a bot's page", async () => {
+  const w = world();
+  w.bots = [BOT];
+  const app = await launch(w);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-new");
+  await app.press("id:cancel");
+  expect(app.shows("id:bot-new")).toBe(false);
+  expect(app.accessibility("id:nav:inbox")?.selected).toBe(true);
+  await app.press("id:nav:tasks");
+  await app.press("id:new-bot");
+  await app.press("id:cancel");
+  expect(app.accessibility("id:nav:tasks")?.selected).toBe(true);
+  await app.press("id:nav:bot:research");
+  await app.press("id:new-bot");
+  await app.press("id:cancel");
+  expect(app.accessibility("id:nav:bot:research")?.selected).toBe(true);
+  expect(app.shows("id:chat:research")).toBe(true);
+  // The plus again, while the page is open, is the same page, and Cancel still goes back to the bot's page.
+  await app.press("id:new-bot");
+  await app.press("id:new-bot");
+  await app.press("id:cancel");
+  expect(app.accessibility("id:nav:bot:research")?.selected).toBe(true);
+});
+
+test("what was typed stays while the page is open, also when the lists change under it", async () => {
+  const w = world();
+  w.changeStreams = [{ body: `id: 1\ndata: ${JSON.stringify({ type: "bot", bot: "scout" })}\n\n`, open: true }];
+  const app = await newBotPage(w);
+  await app.type("id:name", "Draft name");
+  await app.press("id:agent");
+  await app.press("text:codex");
+  await app.press("id:effort");
+  await app.press("text:low");
+  w.bots = [{ id: "scout", name: "Scout", agent: "claude", chat: "chat-scout" }];
+  await app.clock?.runFor(30_000);
+  await app.waitFor("id:nav:bot:scout");
+  expect(app.value("id:name")).toBe("Draft name");
+  expect(app.accessibility("id:agent")?.value).toBe("codex");
+  expect(app.accessibility("id:effort")?.value).toBe("low");
+  expect(app.shows("id:bot-new")).toBe(true);
+  expect(w.optionsReads).toBe(1);
+});
+
+test("an answer that comes after the page was left is dropped: options read late, and a Create answered late", async () => {
+  const w = world();
+  w.optionsDelay = 5_000;
+  const app = await launch(w);
+  await app.waitFor("id:new-bot");
+  await app.press("id:new-bot");
+  await app.press("id:cancel");
+  await app.clock?.runFor(6_000);
+  expect(app.shows("id:bot-new")).toBe(false);
+  expect(app.shows("id:bot-fields")).toBe(false);
+  expect(app.accessibility("id:nav:inbox")?.selected).toBe(true);
+
+  const slow = world();
+  slow.make = (body) => ({ status: 201, body: { id: "late", name: body["name"], agent: "claude", chat: "chat-late" }, delay: 5_000 });
+  const second = await newBotPage(slow);
+  await second.type("id:name", "Late");
+  await second.press("id:create");
+  await second.press("id:cancel");
+  await second.clock?.runFor(6_000);
+  // The bot was made, but the app did not follow the answer to the page of its chat.
+  expect(slow.made).toHaveLength(1);
+  expect(second.shows("id:chat:late")).toBe(false);
+  expect(second.accessibility("id:nav:inbox")?.selected).toBe(true);
+});
+
+const THE_BOT = { ...BOT };
+
+/** Opens Settings of the bot Research from the bar of its chat. */
+async function settingsPage(w: World, options: Launch = {}): Promise<Opened> {
+  w.bots = [{ ...THE_BOT }];
+  const app = await launch(w, options);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:nav:bot:research");
+  await app.waitFor("id:settings:research");
+  await app.press("id:settings:research");
+  await app.waitFor("id:bot-fields");
+  return app;
+}
+
+test("a refusal stands under its own field, with the server's name for it in the owner's words; the draft stays and a change of the field clears it", async () => {
+  const w = world();
+  w.make = () => refused('there is already a bot named "Scout"', "name");
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:agent");
+  await app.press("text:pi");
+  await app.press("id:create");
+  await app.waitFor("id:problem:name");
+  expect(app.texts()).toContain("A bot with this name exists.");
+  // Under its field: the line is inside the Name row, below the field, and nothing stands above the buttons.
+  const row = frame(app, "id:row:name");
+  const line = frame(app, "id:problem:name");
+  expect(line.y).toBeLessThan(row.y + row.height + 1);
+  expect(app.shows("id:form-problem") && frame(app, "id:form-problem").height > 0).toBe(false);
+  // The field is marked, and the line is announced and tied to it.
+  expect(app.viewStyle("id:field:name")?.backgroundColor).toBe("#fcefefff");
+  expect(app.accessibility("id:problem:name")).toMatchObject({ role: "alert", name: "A bot with this name exists." });
+  expect(app.accessibility("id:name")?.description).toBe("A bot with this name exists.");
+  // The draft is kept.
+  expect(app.value("id:name")).toBe("Scout");
+  expect(app.accessibility("id:agent")?.value).toBe("pi");
+  await app.type("id:name", "2");
+  expect(app.texts()).not.toContain("A bot with this name exists.");
+  expect(app.accessibility("id:name")?.description ?? "").toBe("");
+});
+
+test("an agent this computer does not have is said with the agent's own name; a folder another bot uses in the owner's words; any other refusal in the server's words", async () => {
+  const w = world();
+  w.make = () => refused('this server does not run an agent named "codex"', "agent", 404);
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:agent");
+  await app.press("text:codex");
+  await app.press("id:create");
+  await app.waitFor("id:problem:agent");
+  expect(app.texts()).toContain("codex is not installed on this computer.");
+  w.make = () => refused('bot "Other" uses this folder', "folder");
+  await app.press("id:create");
+  await app.waitFor("id:problem:folder");
+  expect(app.texts()).toContain("Another bot uses this folder.");
+  w.make = () => refused("effort high is not one of low", "effort", 400);
+  await app.press("id:create");
+  await app.waitFor("id:problem:effort");
+  expect(app.texts()).toContain("effort high is not one of low");
+});
+
+test("a refusal with no field of its own stands above the buttons; the draft is kept", async () => {
+  const w = world();
+  w.make = () => refused("the server cannot write there", undefined, 500);
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitFor("id:form-problem");
+  expect(app.texts()).toContain("the server cannot write there");
+  expect(app.accessibility("text:the server cannot write there")?.role).toBe("alert");
+  const line = frame(app, "id:form-problem");
+  expect(line.y + line.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
+  expect(app.value("id:name")).toBe("Scout");
+  expect(app.shows("id:bot-new")).toBe(true);
+});
+
+test("skills: name and one line, none ticked first, filtered by the name typed, with the count of the ticked", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  for (const name of ["better-colors", "better-layout", "writing"]) {
+    expect(app.accessibility(`id:skill:${name}`)).toMatchObject({ role: "checkbox", checked: "false", label: name });
+  }
+  expect(app.texts()).toContain("Builds and checks color systems");
+  await app.press("id:skill:writing");
+  await app.press("id:skill:better-colors");
+  expect(app.accessibility("id:skill:writing")?.checked).toBe("true");
+  expect(app.texts()).toContain("2 / 3");
+  await app.type("id:find-skill", "lay");
+  expect(app.shows("id:skill:better-layout")).toBe(true);
+  expect(app.shows("id:skill:writing")).toBe(false);
+  expect(app.shows("id:skill:better-colors")).toBe(false);
+  // The ticks stay under the filter and go to the server as the paths.
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toMatchObject({ skillPaths: [`${HOME}/.agents/skills/writing`, `${HOME}/.agents/skills/better-colors`] });
+});
+
+test("Add a folder… asks for a path in a field, the system file chooser is not used", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.shows("id:skill-folder")).toBe(false);
+  await app.press("id:add-folder");
+  await app.waitFor("id:skill-folder");
+  expect(w.pickOptions).toEqual([]);
+  expect(app.accessibility("id:skill-folder")).toMatchObject({ label: "Add a folder…" });
+});
+
+test("the list of skills scrolls with the page: Cancel and Create stay at the foot", async () => {
+  const w = world();
+  w.options = { ...OPTIONS, skills: Array.from({ length: 40 }, (_, index) => ({ name: `skill-${String(index).padStart(2, "0")}`, description: "One line", path: `${HOME}/.agents/skills/skill-${index}` })) };
+  const app = await newBotPage(w, { width: 1280 });
+  const foot = frame(app, "id:bot-foot").y;
+  const before = frame(app, "id:skill:skill-39").y;
+  expect(before).toBeGreaterThan(foot);
+  await app.scroll("id:bot-scroll", 100000);
+  expect(frame(app, "id:skill:skill-39").y).toBeLessThan(foot);
+  expect(frame(app, "id:bot-foot").y).toBe(foot);
+  expect(frame(app, "id:create").y).toBeGreaterThanOrEqual(foot);
+});
+
+test("Settings: from the bar of the bot's chat, the same page with no Create and the bot's values; Cancel is not there", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  expect(app.shows("id:bot-settings")).toBe(true);
+  expect(app.shows("id:create")).toBe(false);
+  expect(app.value("id:name")).toBe("Research");
+  expect(app.accessibility("id:agent")?.value).toBe("claude");
+  expect(app.accessibility("id:access:edits")?.checked).toBe("true");
+  // The place of the later groups is between Skills and Remove, empty; Remove is the last row.
+  expect(frame(app, "id:section:remove").y).toBeGreaterThan(frame(app, "id:section:skills").y);
+  // The new-chat line stands with the Agent row before the agent is changed.
+  expect(app.texts()).toContain("Changing the agent starts a new chat. The bot keeps its memory.");
+});
+
+test("Settings: a choice takes effect at once, a name when the field is left or Return is pressed, a typed model likewise", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.press("id:access:full");
+  expect(w.changed).toEqual([{ id: "research", body: { access: "full" } }]);
+  await app.press("id:effort");
+  await app.press("text:high");
+  await app.waitUntil(() => w.changed.length === 2);
+  expect(w.changed[1]).toEqual({ id: "research", body: { effort: "high" } });
+  await app.type("id:name", "2");
+  expect(w.changed).toHaveLength(2);
+  await app.submit("id:name");
+  await app.waitUntil(() => w.changed.length === 3);
+  expect(w.changed[2]).toEqual({ id: "research", body: { name: "Research2" } });
+  await app.press("id:agent");
+  await app.press("text:pi");
+  await app.waitUntil(() => w.changed.length === 4);
+  expect(w.changed[3]?.body).toMatchObject({ agent: "pi" });
+  await app.type("id:model", "deepseek");
+  expect(w.changed).toHaveLength(4);
+  await app.submit("id:model");
+  await app.waitUntil(() => w.changed.length === 5);
+  expect(w.changed[4]?.body).toEqual({ model: "deepseek" });
+});
+
+test("Settings: a refused change puts the old value back and says why under its field", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  w.change = () => refused('there is already a bot named "Taken"', "name");
+  await app.type("id:name", "X");
+  await app.submit("id:name");
+  await app.waitFor("id:problem:name");
+  expect(app.value("id:name")).toBe("Research");
+  expect(app.texts()).toContain("A bot with this name exists.");
+  w.change = () => refused("full access is not allowed here", "access", 400);
+  await app.press("id:access:full");
+  await app.waitFor("id:problem:access");
+  expect(app.accessibility("id:access:edits")?.checked).toBe("true");
+  expect(app.accessibility("id:access:full")?.checked).toBe("false");
+  expect(app.texts()).toContain("full access is not allowed here");
+});
+
+test("Remove is the last row and asks in place; after it the app leaves the bot's pages and the sidebar loses the bot", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  expect(frame(app, "id:remove").y).toBeGreaterThan(frame(app, "id:add-folder").y);
+  expect(w.removed).toEqual([]);
+  await app.press("id:remove");
+  expect(app.texts()).toContain("Remove this bot? Its folder stays on this computer.");
+  expect(app.accessibility("id:remove-ask")?.role).toBe("alertdialog");
+  expect(w.removed).toEqual([]);
+  await app.press("id:remove-cancel");
+  expect(app.shows("id:remove")).toBe(true);
+  expect(w.removed).toEqual([]);
+  await app.press("id:remove");
+  await app.press("id:remove-confirm");
+  await app.waitUntil(() => w.removed.length === 1);
+  expect(w.removed).toEqual(["research"]);
+  await app.waitFor("id:nav:inbox");
+  expect(app.shows("id:bot-settings")).toBe(false);
+  expect(app.shows("id:nav:bot:research")).toBe(false);
+});
+
+test("Remove refused: the reason stands in the row and the page stays", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  w.remove = () => refused("the bot is busy", undefined, 409);
+  await app.press("id:remove");
+  await app.press("id:remove-confirm");
+  await app.waitFor("id:remove-problem");
+  expect(app.texts()).toContain("the bot is busy");
+  expect(app.shows("id:bot-settings")).toBe(true);
+});
+
+test("Chinese: the words of the page are the approved ones", async () => {
+  const w = world();
+  const app = await newBotPage(w, { languages: ["zh-Hans"] });
+  for (const word of ["新建 Bot", "先问我", "添加文件夹…", "取消", "新建"]) expect(app.texts()).toContain(word);
+  expect(app.accessibility("id:create")?.name).toBe("新建");
+  w.make = () => refused('there is already a bot named "Scout"', "name");
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitFor("id:problem:name");
+  expect(app.texts()).toContain("已有同名的 Bot。");
+});
+
+test("640px: the page fits the window, the rows keep their width and Create stays at the foot", async () => {
+  const w = world();
+  const app = await newBotPage(w, { width: 640 });
+  const fields = frame(app, "id:bot-column");
+  expect(fields.width).toBeLessThanOrEqual(640);
+  expect(frame(app, "id:create").x + frame(app, "id:create").width).toBeLessThanOrEqual(640);
+  expect(frame(app, "id:bot-foot").width).toBeLessThanOrEqual(640);
+  for (const id of ["field:name", "agent", "access:full", "skill:writing"]) {
+    const box = frame(app, `id:${id}`);
+    expect(box.x + box.width).toBeLessThanOrEqual(640);
+  }
+});
+
+test("keyboard: every row is reached by Tab in the reading order, each control has the name of its label, the choices move by the arrow keys", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.accessibility("id:name")?.label).toBe("Name");
+  expect(app.accessibility("id:agent")?.label).toBe("Agent");
+  expect(app.accessibility("id:model")?.label).toBe("Model");
+  expect(app.accessibility("id:effort")?.label).toBe("Effort");
+  expect(app.accessibility("id:access:plan")?.label).toBe("Ask first");
+  expect(app.accessibility("id:find-skill")?.label).toBe("Find a skill");
+  // Tab from the window's start: the sidebar first, then the page in reading order. A ring shows on the controls
+  // that draw one on the view found here; the pills, Change… and Add a folder… are the unnamed stops between.
+  const seen: string[] = [];
+  for (let step = 0; step < 24; step += 1) {
+    await app.keyboard.press("Tab");
+    seen.push(focusedOf(app, CONTROLS) ?? "?");
+  }
+  const start = seen.indexOf("field:name");
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(seen.slice(start, start + 13)).toEqual(["field:name", "?", "?", "?", "access:edits", "?", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "?", "cancel", "?"]);
+  // The radio group: an arrow key moves the choice.
+  for (let step = 0; step < 30 && focusedOf(app, CONTROLS) !== "access:edits"; step += 1) await app.keyboard.press("Tab");
+  expect(focusedOf(app, CONTROLS)).toBe("access:edits");
+  await app.keyboard.press("ArrowDown");
+  expect(app.accessibility("id:access:full")?.checked).toBe("true");
+  await app.keyboard.press("ArrowUp");
+  expect(app.accessibility("id:access:edits")?.checked).toBe("true");
+});

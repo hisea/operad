@@ -157,7 +157,7 @@ export function Mark() {
 
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
-  const dim = props.size === 12 ? "size-3" : props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
+  const dim = props.size === 12 ? "size-3" : props.size === 14 ? "size-3.5" : props.size === 15 ? "size-[15px]" : props.size === 17 ? "size-[17px]" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;
 }
 

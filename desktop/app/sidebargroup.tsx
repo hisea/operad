@@ -2,11 +2,11 @@
 // open, the items with a branch line from the heading's icon into each. Bots and Projects are the two; the 72px sidebar
 // draws neither (it shows every item as before, in App.tsx). Sizes that the interface scale multiplies are written with
 // `--u`, so the line, drawn on a 32 by 31 grid per item, grows with the rows it joins.
-import { Image, Text, token, View } from "nsh";
+import { Image, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import { svgColor, type IconName } from "../src/logic/icons";
-import { branchSvg, headingOn, type GroupKey } from "../src/logic/sidegroups";
+import { branchSvg, headingOn, leadSvg, type GroupKey } from "../src/logic/sidegroups";
 import { Icon } from "./ui";
 
 export interface GroupItem {
@@ -20,7 +20,7 @@ export interface GroupItem {
 /** The piece of the branch line for one item, from the grid it is drawn on. */
 function Branch(props: { readonly id: string; readonly last: boolean }) {
   return (
-    <View class="absolute top-0 left-2 ml-[calc(var(--u)*-8)]">
+    <View class="absolute top-0 left-0">
       {() => (
         <Image
           testID={`branch:${props.id}`}
@@ -37,7 +37,7 @@ function Item(props: { readonly item: GroupItem; readonly last: boolean }) {
   return (
     <View class={`relative ${props.last ? "" : "pb-[calc(var(--u)*1)]"}`}>
       <Branch id={item.testID} last={props.last} />
-      <View class="ml-[calc(var(--u)*22)] pl-2.5">
+      <View class="ml-[calc(var(--u)*22)] pl-[calc(var(--u)*10)]">
         <BaseButton
           testID={item.testID}
           accessibilityLabel={item.label}
@@ -52,10 +52,35 @@ function Item(props: { readonly item: GroupItem; readonly last: boolean }) {
   );
 }
 
+/** The plus at the right of a heading (board SidebarNoBots): 22px, outside the heading's press area, so a click on it does not toggle the group. */
+export interface GroupAdd {
+  readonly testID: string;
+  /** What a screen reader says of it. */
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+/** The button: weak, and ink on a `hov` fill under the pointer and with the keyboard focus. */
+function AddButton(props: { readonly add: GroupAdd }) {
+  const near = signal(false);
+  return (
+    <BaseButton
+      testID={props.add.testID}
+      accessibilityLabel={props.add.label}
+      onPress={props.add.onPress}
+      onMouseEnter={() => near.set(true)}
+      onMouseLeave={() => near.set(false)}
+      class="size-[calc(var(--u)*22)] shrink-0 items-center justify-center rounded-[calc(var(--u)*7)] hover:bg-hov focus-visible:bg-hov focus-visible:ring-2 focus-visible:ring-now"
+    >
+      {() => <Icon name="plus" color={token(near() ? "ink" : "weak")} size={15} />}
+    </BaseButton>
+  );
+}
+
 /**
  * The group: `open` says whether its items show, `onToggle` is a click, Return or Space on the heading. A closed group
  * draws no item, so none is in the Tab order, and the heading takes the current item's look while the open page is one
- * of them. `reserveEnd` keeps the place at the right of the heading, outside its press area, for a button that comes later.
+ * of them. `add` is the plus at the right of the heading, there also when the group is closed or has no item.
  */
 export function SidebarGroup(props: {
   readonly group: GroupKey;
@@ -64,7 +89,7 @@ export function SidebarGroup(props: {
   readonly open: () => boolean;
   readonly onToggle: () => void;
   readonly items: () => readonly GroupItem[];
-  readonly reserveEnd?: boolean;
+  readonly add?: GroupAdd;
 }): JSX.Element {
   let heading: ViewRef | undefined;
   // Whether the keyboard focus is on one of the items: closing the group takes the items away, and the focus goes to the heading.
@@ -76,7 +101,7 @@ export function SidebarGroup(props: {
   };
   return (
     <View testID={`group:${props.group}`}>
-      <View class="mt-[calc(var(--u)*14)] h-[calc(var(--u)*30)] flex-row items-center pr-1">
+      <View class="mt-[calc(var(--u)*14)] h-[calc(var(--u)*30)] flex-row items-center pr-[calc(var(--u)*4)]">
         {() => (
           <BaseButton
             testID={`group-heading:${props.group}`}
@@ -86,14 +111,14 @@ export function SidebarGroup(props: {
             accessibilityLabel={props.label}
             expanded={props.open()}
             onPress={toggle}
-            class={`h-full min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-1.5 pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-hov" : "hover:bg-hov"}`}
+            class={`h-full min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-hov" : "hover:bg-hov"}`}
           >
             <Icon name={props.icon} color={token(on() ? "ink" : "weak")} />
             <Text class={`text-(length:--fs-ui-13) ${on() ? "font-medium text-ink" : "text-weak"}`}>{props.label}</Text>
             <Icon name={props.open() ? "down" : "right"} color={token("weak")} size={12} />
           </BaseButton>
         )}
-        {props.reserveEnd === true ? <View testID={`group-end:${props.group}`} class="size-[22px] shrink-0" /> : null}
+        {props.add === undefined ? null : <AddButton add={props.add} />}
       </View>
       {() => {
         if (!props.open()) return null;
@@ -102,6 +127,7 @@ export function SidebarGroup(props: {
         return (
           <View
             testID={`group-items:${props.group}`}
+            class="relative mt-[calc(var(--u)*1)]"
             onFocusIn={() => {
               inside = true;
             }}
@@ -109,6 +135,16 @@ export function SidebarGroup(props: {
               inside = false;
             }}
           >
+            {/* The 1px between the heading and the first item: the line goes on through it, so it starts at the heading. */}
+            <View class="absolute top-[calc(var(--u)*-1)] left-0">
+              {() => (
+                <Image
+                  testID={`branch-lead:${props.group}`}
+                  src={`data:image/svg+xml,${encodeURIComponent(leadSvg(svgColor(token("faint"))))}`}
+                  class="h-[calc(var(--u)*1)] w-[calc(var(--u)*32)]"
+                />
+              )}
+            </View>
             {items.map((item, at) => (
               <Item item={item} last={at === items.length - 1} />
             ))}

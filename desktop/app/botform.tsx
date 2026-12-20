@@ -1,0 +1,727 @@
+// The New bot page and a bot's settings (boards BotNew, BotNewErrors, BotSettings, BotSettingsEnd, BotNewZh, BotNewNarrow):
+// the 680px column on the sheet with its rows, as the Settings page has them. A bot's settings are the same rows with
+// no Create: a choice takes effect at once, and Remove is the last row. What the form holds and sends is
+// ../src/logic/botform.ts; this draws it. Each row reads its own part of the form, so typing in a field or ticking a
+// skill makes no other row again, and the keyboard focus stays where it is.
+import { cleanup, computed, Image, Scroll, signal, Text, token, View } from "nsh";
+import { Button as BaseButton, Checkbox, Input, Radio, RadioGroup, Select } from "nsh/base";
+import type { JSX, ViewRef } from "nsh/types";
+import type { AgentOption, Bot, BotAccess, BotOptions, SkillOption } from "../src/api/operad-api";
+import {
+  accessChoices,
+  addedSkill,
+  BotSettingsForm,
+  canCreate,
+  carriesOnlyFull,
+  countText,
+  hasEffort,
+  NewBotForm,
+  type NewBotClient,
+  type Problems,
+  type SettingsClient,
+  type BotDraft,
+  shownPath,
+  skillGroups,
+  type SkillGroup,
+  takesTypedModel,
+  toggledSkill,
+  type FormField,
+} from "../src/logic/botform";
+import { svgColor } from "../src/logic/icons";
+import { WORDS } from "../src/logic/words";
+import { BackButton } from "./pages";
+import { shadow } from "./raised";
+import { codeStyle } from "./typeface";
+import { Button, Icon, LoadFailed, Sheet, Toolbar } from "./ui";
+
+/** What the rows ask of the form under them: the New bot form and a bot's settings differ in when a typed value is sent. */
+interface Ops {
+  readonly mode: "new" | "settings";
+  readonly draft: () => BotDraft | undefined;
+  readonly options: () => BotOptions | undefined;
+  readonly problems: () => Problems;
+  readonly agent: () => AgentOption | undefined;
+  /** The text of the name or of a typed model, as it is typed. */
+  readonly type: (key: "name" | "model", text: string) => void;
+  /** The field was left, or Return was pressed in it. */
+  readonly leave: (key: "name" | "model") => void;
+  readonly choose: (change: Partial<BotDraft>) => void;
+  readonly chooseAgent: (name: string) => void;
+  /** Return in the name: Create. */
+  readonly submit: () => void;
+}
+
+const CARD = "rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]";
+const HAIRLINE = "border-t border-ink/9";
+/** Stands for "Default" in a list of choices: no model or effort has this name. */
+const DEFAULT_CHOICE = "\u0001default";
+
+function Heading(props: { readonly text: string }) {
+  return (
+    <Text role="header" class="px-[calc(var(--u)*4)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink">
+      {props.text}
+    </Text>
+  );
+}
+
+function Card(props: { readonly children?: JSX.Element; readonly testID?: string; readonly class?: string }) {
+  return (
+    <View testID={props.testID} style={{ boxShadow: shadow("lift") }} class={`${CARD} ${props.class ?? ""}`}>
+      {props.children}
+    </View>
+  );
+}
+
+/** A refusal under its field: announced when it comes, and named by the control it belongs to as its description. */
+function Refusal(props: { readonly field: FormField; readonly text: () => string | undefined; readonly onRef?: (el: ViewRef) => void; readonly class?: string }) {
+  return (
+    <Text
+      role="alert"
+      testID={`problem:${props.field}`}
+      ref={(el: ViewRef) => props.onRef?.(el)}
+      class={`text-(length:--fs-ui-13) leading-[18px] text-err ${props.text() === undefined ? "hidden" : ""} ${props.class ?? ""}`}
+    >
+      {() => props.text() ?? ""}
+    </Text>
+  );
+}
+
+/**
+ * A row of a card: its label at the left, its control at the right, and under the label a line that is always there
+ * (`hint`) and a refusal. `control` gets what names the refusal as the control's description.
+ */
+function Line(props: {
+  readonly field: FormField;
+  readonly label: string;
+  readonly first?: boolean;
+  readonly hint?: string;
+  readonly problem: () => string | undefined;
+  readonly control: (describedBy: () => ViewRef | undefined) => JSX.Element;
+}) {
+  const alert = signal<ViewRef | undefined>(undefined);
+  const tall = (): boolean => props.hint !== undefined || props.problem() !== undefined;
+  return (
+    <View
+      testID={`row:${props.field}`}
+      class={`min-h-[calc(var(--u)*52)] flex-row items-center gap-[calc(var(--u)*12)] ${tall() ? "py-[calc(var(--u)*8)]" : ""} ${props.first === true ? "" : HAIRLINE}`}
+    >
+      <View class="min-w-0 flex-1">
+        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+        {props.hint === undefined ? null : <Text testID={`hint:${props.field}`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{props.hint}</Text>}
+        <Refusal field={props.field} text={props.problem} onRef={(el) => alert.set(el)} />
+      </View>
+      {props.control(() => alert())}
+    </View>
+  );
+}
+
+/** The pill that opens a list of choices: its value and a chevron, 190px wide. */
+function Pill(props: { readonly testID: string; readonly value: string }) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      style={{ boxShadow: shadow("lift") }}
+      class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
+    >
+      <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
+      <Icon name="down" color={token("weak")} size={14} />
+    </BaseButton>
+  );
+}
+
+/** A list of choices in a pill; the arrow keys move in the list, Return chooses. It is made once and follows its props. */
+function Choice(props: {
+  readonly testID: string;
+  readonly label: string;
+  readonly items: () => readonly { readonly value: string; readonly title: string }[];
+  readonly value: () => string;
+  readonly onChoose: (value: string) => void;
+  readonly describedBy: () => ViewRef | undefined;
+}) {
+  const shown = (): string => props.items().find((item) => item.value === props.value())?.title ?? props.value();
+  return (
+    <Select
+      testID={`${props.testID}:list`}
+      accessibilityLabel={props.label}
+      accessibilityDescribedBy={props.describedBy()}
+      items={[...props.items()]}
+      value={props.value()}
+      onChange={({ value }) => {
+        if (value !== null) props.onChoose(value);
+      }}
+      popupClass="rounded-(--radius-14) bg-lift p-[calc(var(--u)*4)]"
+      popupStyle={{ boxShadow: shadow("lift") }}
+      itemClass="h-8 rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium"
+      trigger={<Pill testID={props.testID} value={shown()} />}
+    />
+  );
+}
+
+/** A text field in the well, its border in err while it has a refusal; Return and leaving the field are told. */
+function Field(props: {
+  readonly testID: string;
+  readonly label: string;
+  readonly width: string;
+  readonly value: () => string;
+  readonly bad: () => boolean;
+  readonly mono?: boolean;
+  readonly round?: boolean;
+  readonly placeholder?: string;
+  readonly onType: (text: string) => void;
+  readonly onSubmit?: () => void;
+  readonly onLeave?: () => void;
+  readonly describedBy?: () => ViewRef | undefined;
+  readonly autoFocus?: boolean;
+}) {
+  return (
+    <View
+      testID={`field:${props.testID}`}
+      class={`${props.width} ${props.round === true ? "h-(--size-control) rounded-full" : "h-[calc(var(--u)*32)] rounded-(--radius-10)"} shrink-0 justify-center border px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.bad() ? "border-err bg-errbg" : "border-transparent bg-well"}`}
+    >
+      <Input
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        accessibilityDescribedBy={props.describedBy?.()}
+        placeholder={props.placeholder ?? ""}
+        value={props.value()}
+        {...(props.autoFocus === true ? { autoFocus: true } : {})}
+        onChange={({ value }) => props.onType(value)}
+        onSubmit={() => props.onSubmit?.()}
+        onBlur={() => props.onLeave?.()}
+        {...(props.mono === true ? { style: codeStyle() } : {})}
+        class={`${props.mono === true ? "font-mono text-(length:--fs-code-13)" : "text-(length:--fs-ui-14)"} text-ink placeholder:text-weak`}
+      />
+    </View>
+  );
+}
+
+const ACCESS_WORDS: Readonly<Record<BotAccess, { readonly title: () => string; readonly line: () => string }>> = {
+  plan: { title: () => WORDS.accessAsk, line: () => WORDS.accessAskLine },
+  edits: { title: () => WORDS.accessEdits, line: () => WORDS.accessEditsLine },
+  full: { title: () => WORDS.accessFull, line: () => WORDS.accessFullLine },
+};
+
+function AccessSection(props: { readonly ops: Ops }) {
+  const { ops } = props;
+  const alert = signal<ViewRef | undefined>(undefined);
+  const problem = (): string | undefined => ops.problems().fields.access;
+  return (
+    <View testID="section:access">
+      <Heading text={WORDS.access} />
+      <Card>
+        <RadioGroup axis="vertical" accessibilityLabel={WORDS.access} accessibilityDescribedBy={alert()}>
+          {() =>
+            accessChoices(ops.agent()).map((choice, at) => {
+              const words = ACCESS_WORDS[choice.level];
+              const on = (): boolean => ops.draft()?.access === choice.level;
+              return (
+                <Radio
+                  testID={`access:${choice.level}`}
+                  accessibilityLabel={words.title()}
+                  checked={on()}
+                  disabled={!choice.carried}
+                  onChange={() => ops.choose({ access: choice.level })}
+                  class={`min-h-[calc(var(--u)*58)] w-full flex-row items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : HAIRLINE} ${choice.carried ? "" : "opacity-45"}`}
+                >
+                  <View class="min-w-0 flex-1">
+                    <Text class={`text-(length:--fs-ui-145) leading-5 text-ink ${on() ? "font-medium" : ""}`}>{words.title()}</Text>
+                    <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.line()}</Text>
+                  </View>
+                  {() => (on() ? <Icon name="check" color={token("now")} /> : null)}
+                </Radio>
+              );
+            })
+          }
+        </RadioGroup>
+      </Card>
+      {() =>
+        carriesOnlyFull(ops.agent()) ? (
+          <Text testID="only-full" class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)] text-(length:--fs-ui-13) leading-[18px] text-weak">
+            {WORDS.onlyFull(ops.draft()?.agent ?? "")}
+          </Text>
+        ) : null
+      }
+      <Refusal field="access" text={problem} onRef={(el) => alert.set(el)} class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)]" />
+    </View>
+  );
+}
+
+/** The folder: a line of mono, and Change… that turns the line into a field for the path (the system's folder chooser gives the app no path). */
+function FolderSection(props: { readonly ops: Ops }) {
+  const { ops } = props;
+  const editing = signal(false);
+  const text = signal("");
+  const alert = signal<ViewRef | undefined>(undefined);
+  const problem = (): string | undefined => ops.problems().fields.folder;
+  const shown = (): string => {
+    const folder = ops.draft()?.folder;
+    if (folder !== undefined) return shownPath(folder);
+    const base = ops.options()?.folder;
+    return base === undefined ? "" : `${shownPath(base)}/`;
+  };
+  const commit = (): void => {
+    if (!editing()) return;
+    editing.set(false);
+    const typed = text().trim();
+    if (typed !== "") ops.choose({ folder: typed });
+    else if (ops.mode === "new") ops.choose({ folder: undefined });
+  };
+  return (
+    <View testID="section:folder">
+      <Heading text={WORDS.folder} />
+      <Card>
+        <View
+          testID="row:folder"
+          class={`min-h-[calc(var(--u)*52)] flex-row items-center gap-[calc(var(--u)*12)] ${problem() === undefined ? "" : "py-[calc(var(--u)*8)]"}`}
+        >
+          <View class="min-w-0 flex-1">
+            {() =>
+              editing() ? (
+                <Field
+                  testID="folder"
+                  label={WORDS.folder}
+                  width="w-full"
+                  mono
+                  value={text}
+                  bad={() => problem() !== undefined}
+                  onType={(value) => text.set(value)}
+                  onSubmit={commit}
+                  onLeave={commit}
+                  describedBy={() => alert()}
+                  autoFocus
+                />
+              ) : (
+                <Text testID="folder-path" style={codeStyle()} class="font-mono text-(length:--fs-code-13) leading-5 text-mid line-clamp-1">
+                  {shown()}
+                </Text>
+              )
+            }
+            <Refusal field="folder" text={problem} onRef={(el) => alert.set(el)} />
+          </View>
+          <Button
+            label={WORDS.changeFolder}
+            testID="change-folder"
+            sm
+            kind="fill"
+            onPress={() => {
+              text.set(ops.draft()?.folder ?? "");
+              editing.set(true);
+            }}
+          />
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+/** A magnifier for the field that finds a skill: the design's glyph, which the icon set does not have. */
+function searchSource(color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${svgColor(color)}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function SkillsSection(props: { readonly ops: Ops }) {
+  const { ops } = props;
+  const query = signal("");
+  const adding = signal(false);
+  const folder = signal("");
+  const alert = signal<ViewRef | undefined>(undefined);
+  const problem = (): string | undefined => ops.problems().fields.skills;
+  const paths = computed((): readonly string[] => ops.draft()?.skillPaths ?? [], {
+    equals: (before, next) => before.length === next.length && before.every((path, at) => path === next[at]),
+  });
+  const skills = (): readonly SkillOption[] => ops.options()?.skills ?? [];
+  // What is drawn: the folders and their skills. The rows are kept while skills are ticked or the filter changes; only a folder added makes them again.
+  const live = computed(() => skillGroups(skills(), paths(), query()));
+  const known = (): Set<string> => new Set(skills().map((skill) => skill.path.replace(/\/+$/, "")));
+  const extras = computed((): readonly string[] => paths().filter((path) => !known().has(path.replace(/\/+$/, ""))), {
+    equals: (before, next) => before.length === next.length && before.every((path, at) => path === next[at]),
+  });
+  const commit = (): void => {
+    if (!adding()) return;
+    adding.set(false);
+    const next = addedSkill(paths(), folder());
+    folder.set("");
+    if (next !== paths()) ops.choose({ skillPaths: next });
+  };
+  return (
+    <View testID="section:skills">
+      <Heading text={WORDS.skills} />
+      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*14)] pb-[calc(var(--u)*2)]">
+        <View testID="field:find-skill" class="mb-[calc(var(--u)*10)] h-[calc(var(--u)*32)] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now">
+          <Image src={searchSource(token("weak"))} class="size-[15px] shrink-0" />
+          <Input
+            testID="find-skill"
+            accessibilityLabel={WORDS.findSkill}
+            placeholder={WORDS.findSkill}
+            value={query()}
+            onChange={({ value }) => query.set(value)}
+            class="flex-1 text-(length:--fs-ui-14) text-ink placeholder:text-weak"
+          />
+        </View>
+        {() => {
+          const structure = skillGroups(skills(), extras(), "");
+          if (structure.length === 0) return <Text class="py-[calc(var(--u)*10)] text-(length:--fs-ui-13) text-weak">{WORDS.empty}</Text>;
+          return structure.map((group) => {
+            const mine = (): SkillGroup | undefined => live().find((other) => other.folder === group.folder);
+            return (
+              <View testID={`skill-group:${group.folder}`} class={mine() === undefined ? "hidden" : ""}>
+                <View class="h-[calc(var(--u)*30)] flex-row items-center gap-[calc(var(--u)*8)] border-t border-ink/9">
+                  <Text style={codeStyle()} class="flex-1 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">{shownPath(group.folder)}</Text>
+                  <Text testID={`skill-count:${group.folder}`} class="text-xs tabular-nums text-weak">{() => {
+                    const now = mine();
+                    return now === undefined ? "" : countText(now);
+                  }}</Text>
+                </View>
+                {group.rows.map((row) => {
+                  const ticked = (): boolean => mine()?.rows.find((other) => other.path === row.path)?.ticked ?? false;
+                  const shown = (): boolean => mine()?.rows.some((other) => other.path === row.path) ?? false;
+                  return (
+                    <View class={shown() ? "" : "hidden"}>
+                      <Checkbox
+                        testID={`skill:${row.name}`}
+                        accessibilityLabel={row.name}
+                        checked={ticked()}
+                        onChange={() => ops.choose({ skillPaths: toggledSkill(paths(), row.path) })}
+                        indicatorClass="size-4 shrink-0 items-center justify-center rounded-[5px]"
+                        indicatorStyle={ticked() ? { backgroundColor: token("now") } : { boxShadow: `inset 0 0 0 1.5px ${token("faint")}` }}
+                        indicator={<View>{() => (ticked() ? <Icon name="check" color={token("onpri")} size={12} /> : null)}</View>}
+                        class="min-h-[calc(var(--u)*40)] w-full flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9 focus-visible:ring-2 focus-visible:ring-now"
+                      >
+                        <Text class="w-[calc(var(--u)*176)] shrink-0 text-sm font-medium text-ink line-clamp-1">{row.name}</Text>
+                        <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{row.description}</Text>
+                      </Checkbox>
+                    </View>
+                  );
+                })}
+              </View>
+            );
+          });
+        }}
+      </View>
+      <Refusal field="skills" text={problem} onRef={(el) => alert.set(el)} class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)]" />
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)]">
+        {() =>
+          adding() ? (
+            <Field
+              testID="skill-folder"
+              label={WORDS.addFolder}
+              width="w-full"
+              mono
+              round
+              value={folder}
+              bad={() => problem() !== undefined}
+              onType={(value) => folder.set(value)}
+              onSubmit={commit}
+              onLeave={commit}
+              describedBy={() => alert()}
+              autoFocus
+            />
+          ) : (
+            <View class="flex-row">
+              <Button label={WORDS.addFolder} testID="add-folder" kind="fill" onPress={() => adding.set(true)} />
+            </View>
+          )
+        }
+      </View>
+    </View>
+  );
+}
+
+function modelItems(agent: AgentOption | undefined, current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
+  const models = agent?.models ?? [];
+  // A model the bot has that the list does not name is still shown as chosen.
+  const named = current !== undefined && current !== "" && !models.includes(current) ? [current] : [];
+  return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...models, ...named].map((model) => ({ value: model, title: model }))];
+}
+
+function effortItems(agent: AgentOption | undefined, current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
+  const efforts = agent?.efforts ?? [];
+  const named = current !== undefined && !efforts.includes(current) ? [current] : [];
+  return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...efforts, ...named].map((effort) => ({ value: effort, title: effort }))];
+}
+
+/** Name, agent, model and effort. */
+function IdentitySection(props: { readonly ops: Ops }) {
+  const { ops } = props;
+  const problems = (field: FormField) => (): string | undefined => ops.problems().fields[field];
+  const agentName = computed(() => ops.draft()?.agent ?? "");
+  const typed = computed(() => takesTypedModel(ops.agent()));
+  const efforts = computed(() => hasEffort(ops.agent()));
+  const leave = (key: "name" | "model") => () => ops.leave(key);
+  return (
+    <Card testID="section:identity">
+      <Line
+        field="name"
+        label={WORDS.tailnetName}
+        first
+        problem={problems("name")}
+        control={(described) => (
+          <Field
+            testID="name"
+            label={WORDS.tailnetName}
+            width="w-[calc(var(--u)*280)]"
+            value={() => ops.draft()?.name ?? ""}
+            bad={() => problems("name")() !== undefined}
+            onType={(text) => ops.type("name", text)}
+            onSubmit={() => (ops.mode === "new" ? ops.submit() : ops.leave("name"))}
+            onLeave={leave("name")}
+            describedBy={described}
+          />
+        )}
+      />
+      <Line
+        field="agent"
+        label={WORDS.agent}
+        problem={problems("agent")}
+        {...(ops.mode === "settings" ? { hint: WORDS.newChatLine } : {})}
+        control={(described) => (
+          <Choice
+            testID="agent"
+            label={WORDS.agent}
+            items={() => (ops.options()?.agents ?? []).map((agent) => ({ value: agent.name, title: agent.name }))}
+            value={agentName}
+            onChoose={(name) => ops.chooseAgent(name)}
+            describedBy={described}
+          />
+        )}
+      />
+      <Line
+        field="model"
+        label={WORDS.model}
+        problem={problems("model")}
+        control={(described) =>
+          typed() ? (
+            <Field
+              testID="model"
+              label={WORDS.model}
+              width="w-[calc(var(--u)*190)]"
+              round
+              value={() => ops.draft()?.model ?? ""}
+              bad={() => problems("model")() !== undefined}
+              onType={(text) => ops.type("model", text)}
+              onSubmit={() => ops.leave("model")}
+              onLeave={leave("model")}
+              describedBy={described}
+            />
+          ) : (
+            <Choice
+              testID="model"
+              label={WORDS.model}
+              items={() => modelItems(ops.agent(), ops.draft()?.model)}
+              value={() => ops.draft()?.model ?? DEFAULT_CHOICE}
+              onChoose={(value) => ops.choose({ model: value === DEFAULT_CHOICE ? undefined : value })}
+              describedBy={described}
+            />
+          )
+        }
+      />
+      {() =>
+        efforts() ? (
+          <Line
+            field="effort"
+            label={WORDS.effort}
+            problem={problems("effort")}
+            control={(described) => (
+              <Choice
+                testID="effort"
+                label={WORDS.effort}
+                items={() => effortItems(ops.agent(), ops.draft()?.effort)}
+                value={() => ops.draft()?.effort ?? DEFAULT_CHOICE}
+                onChoose={(value) => ops.choose({ effort: value === DEFAULT_CHOICE ? undefined : value })}
+                describedBy={described}
+              />
+            )}
+          />
+        ) : null
+      }
+    </Card>
+  );
+}
+
+function Fields(props: { readonly ops: Ops; readonly children?: JSX.Element }) {
+  return (
+    <View testID="bot-fields">
+      <IdentitySection ops={props.ops} />
+      <AccessSection ops={props.ops} />
+      <FolderSection ops={props.ops} />
+      <SkillsSection ops={props.ops} />
+      {props.children}
+    </View>
+  );
+}
+
+/** The 680px column in the scrolling part of the sheet. */
+function Column(props: { readonly children?: JSX.Element }) {
+  return (
+    <Scroll testID="bot-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*32)]">
+      <View testID="bot-column" class="w-full max-w-[680px] self-center">
+        {props.children}
+      </View>
+    </Scroll>
+  );
+}
+
+/** A refusal with no field of its own, above the buttons. */
+function FormLine(props: { readonly text: () => string | undefined }) {
+  return (
+    <View testID="form-problem" class={`px-[calc(var(--u)*26)] pb-[calc(var(--u)*8)] ${props.text() === undefined ? "hidden" : ""}`}>
+      <Text role="alert" class="text-(length:--fs-ui-13) leading-[18px] text-err">{() => props.text() ?? ""}</Text>
+    </View>
+  );
+}
+
+function reader(tick: () => number) {
+  return <T,>(get: () => T): (() => T) =>
+    computed(() => {
+      tick();
+      return get();
+    });
+}
+
+/** The New bot page: the rows, and Cancel and Create at the foot. Cancel goes back to where the person was; Create opens the bot's chat. */
+export function NewBotPage(props: { readonly client: NewBotClient; readonly back: () => void; readonly created: (bot: Bot) => void }) {
+  const tick = signal(0);
+  const form = new NewBotForm(props.client, () => tick.update((count) => count + 1), props.created);
+  cleanup(() => form.dispose());
+  void form.load();
+  const read = reader(tick);
+  const draft = read(() => form.draft);
+  const ready = read(() => form.draft !== undefined);
+  const failed = read(() => form.loadFailed);
+  const create = (): void => void form.create();
+  const ops: Ops = {
+    mode: "new",
+    draft,
+    options: read(() => form.options),
+    problems: read(() => form.problems),
+    agent: read(() => form.agent()),
+    type: (key, text) => form.choose(key === "name" ? { name: text } : { model: text }),
+    leave: () => undefined,
+    choose: (change) => form.choose(change),
+    chooseAgent: (name) => form.chooseAgent(name),
+    submit: create,
+  };
+  const can = computed(() => {
+    const now = draft();
+    return now !== undefined && canCreate(now);
+  });
+  const busy = read(() => form.busy);
+  return (
+    <Sheet testID="bot-new">
+      <Toolbar line>
+        <Text role="header" class="text-sm font-semibold text-ink">{WORDS.newBot}</Text>
+      </Toolbar>
+      <Column>
+        {() => {
+          const line = failed();
+          if (line !== undefined) return <LoadFailed text={line} onRetry={() => void form.load()} />;
+          return ready() ? <Fields ops={ops} /> : null;
+        }}
+      </Column>
+      <FormLine text={() => ops.problems().form} />
+      <View testID="bot-foot" class="h-[calc(var(--u)*60)] shrink-0 flex-row items-center justify-end gap-[calc(var(--u)*8)] border-t border-edge px-[calc(var(--u)*26)]">
+        <Button label={WORDS.cancel} testID="cancel" kind="gho" onPress={props.back} />
+        {() =>
+          can() && !busy() ? (
+            <Button label={WORDS.create} testID="create" kind="pri" onPress={create} />
+          ) : (
+            <Button label={WORDS.create} testID="create" kind="well" disabled onPress={create} />
+          )
+        }
+      </View>
+    </Sheet>
+  );
+}
+
+/** Remove, the last row: a line that asks "Remove this bot?" in place, with Cancel and Remove. */
+function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: () => boolean; readonly problem: () => string | undefined }) {
+  let cancel: ViewRef | undefined;
+  return (
+    <Card testID="section:remove" class="mt-[calc(var(--u)*30)]">
+      {() =>
+        props.removing() ? (
+          <View role="alertdialog" accessibilityLabel={WORDS.remove} testID="remove-ask" class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*8)] py-[calc(var(--u)*8)]">
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.removeBotLine}</Text>
+            <Button label={WORDS.cancel} testID="remove-cancel" kind="gho" onPress={() => props.form.cancelRemove()} />
+            <Button label={WORDS.remove} testID="remove-confirm" kind="dng" onPress={() => void props.form.remove()} />
+            <Text role="alert" testID="remove-problem" class={`w-full text-(length:--fs-ui-13) leading-[18px] text-err ${props.problem() === undefined ? "hidden" : ""}`}>
+              {() => props.problem() ?? ""}
+            </Text>
+          </View>
+        ) : (
+          <BaseButton
+            testID="remove"
+            accessibilityLabel={WORDS.remove}
+            onPress={() => {
+              props.form.askRemove();
+              void Promise.resolve().then(() => cancel?.focus());
+            }}
+            class="min-h-14 w-full flex-row items-center focus-visible:ring-2 focus-visible:ring-now"
+          >
+            <Text class="text-(length:--fs-ui-145) leading-5 text-err">{WORDS.remove}</Text>
+          </BaseButton>
+        )
+      }
+      <View class="hidden" ref={(el: ViewRef) => (cancel = el)} />
+    </Card>
+  );
+}
+
+/**
+ * A bot's settings: the same page with no Create. `back` goes to the bot's pages, `removed` leaves them; both are the
+ * app's. Between Skills and Remove stands the place of two later groups, with nothing in it.
+ */
+export function BotSettingsPage(props: {
+  readonly client: SettingsClient;
+  readonly bot: { readonly id: string; readonly name: string };
+  readonly back: () => void;
+  readonly removed: () => void;
+}) {
+  const tick = signal(0);
+  const form = new BotSettingsForm(props.client, props.bot.id, () => tick.update((count) => count + 1), props.removed);
+  cleanup(() => form.dispose());
+  void form.load();
+  const read = reader(tick);
+  const draft = read(() => form.draft);
+  const failed = read(() => form.loadFailed);
+  const ready = read(() => form.draft !== undefined);
+  const removing = read(() => form.removing);
+  const problems = read(() => form.problems);
+  const name = read(() => form.bot?.name ?? props.bot.name);
+  const ops: Ops = {
+    mode: "settings",
+    draft,
+    options: read(() => form.options),
+    problems,
+    agent: read(() => form.agent()),
+    type: (key, text) => form.type(key, text),
+    leave: (key) => form.leave(key),
+    choose: (change) => form.choose(change),
+    chooseAgent: (agent) => form.chooseAgent(agent),
+    submit: () => form.leave("name"),
+  };
+  return (
+    <Sheet testID="bot-settings">
+      <Toolbar line>
+        <BackButton label={name()} onPress={props.back} />
+        <View class="w-[calc(var(--u)*10)]" />
+        <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
+      </Toolbar>
+      <Column>
+        {() => {
+          const line = failed();
+          if (line !== undefined) return <LoadFailed text={line} onRetry={() => void form.load()} />;
+          if (!ready()) return null;
+          return (
+            <Fields ops={ops}>
+              <View testID="bot-later" />
+              <RemoveRow form={form} removing={removing} problem={() => problems().form} />
+            </Fields>
+          );
+        }}
+      </Column>
+      <FormLine text={() => (removing() ? undefined : problems().form)} />
+    </Sheet>
+  );
+}

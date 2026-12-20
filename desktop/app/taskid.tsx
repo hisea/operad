@@ -35,6 +35,9 @@ function markState(key: string | undefined): { readonly copied: Signal<boolean>;
  * a copy the check mark and the word stand in place of the invisible id, at the
  * pill's own width and height.
  */
+/** The copied word, in the pill and in the hidden copy that measures it: one look, so what is measured is what is shown. */
+const COPIED_WORD = "font-sans text-xs leading-none font-medium text-ink";
+
 export function TaskId(props: {
   readonly id: string;
   /** What is drawn when it is not the whole id (a long host name); the copy and its label always have the whole id. */
@@ -90,7 +93,7 @@ export function TaskId(props: {
             const fits = measured && width <= idWidth();
             return (
               <View
-                class="flex-row items-center gap-[calc(var(--u)*3)]"
+                class="flex-row items-center gap-[calc(var(--u)*4)]"
                 onLayout={({ bounds }) => {
                   const current = fullWidth();
                   if ((!measured || fits) && (current?.key !== key || current.width !== bounds.size.width)) {
@@ -100,11 +103,11 @@ export function TaskId(props: {
               >
                 <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)] shrink-0" />
                 {fits ? (
-                  <Text testID={`copied-word:${props.id}`} class="font-sans text-xs leading-none text-ink">
+                  <Text testID={`copied-word:${props.id}`} class={COPIED_WORD}>
                     {word}
                   </Text>
                 ) : measured ? null : (
-                  <Text class="font-sans text-xs leading-none text-ink opacity-0">{word}</Text>
+                  <Text class={`${COPIED_WORD} opacity-0`}>{word}</Text>
                 )}
               </View>
             );
