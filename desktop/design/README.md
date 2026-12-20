@@ -137,8 +137,9 @@ The owner's decisions after the raised look, each on the boards named.
   Reading, Searching, Editing, Running, and Working when the agent does
   not say.
 - A task's id outside a chat is a small pill (`TaskId`): mono, radius 5,
-  a 6% `ink` tint, no steps. A click copies it and a check mark stands
-  before it for a second. In a chat the id chip keeps its steps
+  a 6% `ink` tint, no steps. A click copies it, and for a second a check mark in
+  `ok` and the word "Copied" (已复制) in `ink` stand centered in place of the
+  id, in a pill of the same size (owner, 2026-12-20). In a chat the id chip keeps its steps
   (`ChipCopy`): a click on the id opens the task; under the pointer the
   steps turn into a copy mark, and a click there copies the id. The chip
   does not change its width. A row of the menu bar panel is one target that
@@ -204,3 +205,26 @@ the words in English and Chinese.
 Open: how long the server keeps runs. The words go
 into ADR 0002 D2 with the code that shows them. Folder paths, models, skills
 and task names on the boards are made up.
+
+## The sidebar's groups and the icons, later on 2026-12-20
+
+From canvas version 1797748253-0c72 and design system version
+1797748256-120a. Copied: `SidebarTree` (the rule for the sidebar),
+`ProjectIcon` (the candidates; C was chosen), `SidebarNoBots`, `BotSettings`,
+the design system's README, its SidebarItem and six icons. Every board
+here was copied again from canvas version 1797748415-db8b, so each shows
+this sidebar and these icons.
+
+- Bots stand above Projects, in the 72px sidebar too, and in the phone's
+  tab bar (owner, 2026-12-20).
+- Projects and Bots open and close. The heading has an icon, the name and a
+  12px arrow, down when open and right when closed; a click on it toggles.
+- Open, a 1.5px line in `faint` runs down from the heading's icon and turns
+  into each item with a curve of radius 8, ending 2px before it. Items have no
+  icon and stand 32px in. The current page's item has the `hov` fill.
+- The Bots heading keeps its plus, also when closed and with no bot.
+- Projects' icon is `stack`; `folder` is gone, in the phone's tab bar and the
+  New terminal dialog too.
+- The corners of inbox, bot, side, copy, file and stack are 2.5 on the 24 grid.
+- When the current page is in a closed group, its heading takes the `hov`
+  fill, `ink` and weight 500. The 72px sidebar has no lines.
