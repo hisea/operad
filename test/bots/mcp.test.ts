@@ -73,6 +73,24 @@ describe("a package runner needs the exact version of its package", () => {
     ["uvx", ["--index-url", "https://example.com", "some-server==1.2.3"]],
     ["uvx", ["--with-requirements", "r.txt", "some-server==1.2.3"]],
     ["bunx", ["--unknown", "some-server@1.2.3"]],
+    // A package manager is given one of its known forms and nothing else: no option before the subcommand, no other subcommand.
+    ["pnpm", ["--dir", "/tmp", "dlx", "some-server@latest"]],
+    ["pnpm", ["--dir", "/tmp", "dlx", "some-server@1.2.3"]],
+    ["pnpm", ["start"]],
+    ["pnpm", []],
+    ["npm", ["--prefix", "/tmp", "exec", "some-server@1.2.3"]],
+    ["npm", ["run", "x"]],
+    ["npm", ["install", "some-server@1.2.3"]],
+    ["yarn", ["--cwd", "/tmp", "dlx", "some-server@1.2.3"]],
+    ["yarn", ["run", "x"]],
+    ["bun", ["--cwd", "/tmp", "x", "some-server@1.2.3"]],
+    ["bun", ["run", "x.ts"]],
+    ["uv", ["--directory", "/tmp", "tool", "run", "some-server==1.2.3"]],
+    ["uv", ["run", "x.py"]],
+    ["uv", ["tool", "install", "some-server==1.2.3"]],
+    ["pipx", ["--python", "3.12", "run", "some-server==1.2.3"]],
+    ["pipx", ["install", "some-server==1.2.3"]],
+    ["/usr/local/bin/pnpm", ["--dir", "/tmp", "dlx", "some-server@1.2.3"]],
   ];
   for (const [command, args] of refused) {
     test(`${[command, ...args].join(" ")} is refused`, () => {
@@ -101,12 +119,30 @@ describe("a package runner needs the exact version of its package", () => {
     ["npx", ["--package=a@1.0.0", "--package=b@2.0.0", "run-it", "--registry", "x"]],
     ["pnpm", ["dlx", "-p", "a@1.0.0", "-p", "b@2.0.0", "run-it"]],
     ["bunx", ["--bun", "some-server@1.2.3"]],
+    // One accepted form of each package manager.
+    ["pnpx", ["some-server@1.2.3"]],
+    ["pnpm", ["exec", "some-server@1.2.3"]],
+    ["yarn", ["dlx", "some-server@1.2.3"]],
+    ["npm", ["exec", "some-server@1.2.3"]],
+    ["npm", ["x", "-y", "some-server@1.2.3"]],
+    ["bun", ["x", "some-server@1.2.3"]],
+    ["uv", ["tool", "run", "some-server==1.2.3"]],
+    ["pipx", ["run", "some-server==1.2.3"]],
+    ["/usr/local/bin/yarn", ["dlx", "some-server@1.2.3"]],
   ];
   for (const [command, args] of accepted) {
     test(`${[command, ...args].join(" ")} is accepted`, () => {
       expect(mcpCommandProblem(command, args)).toBeUndefined();
     });
   }
+
+  test("a form of a package manager that is not known says how to write one that is", () => {
+    expect(mcpCommandProblem("pnpm", ["--dir", "/tmp", "dlx", "x@1.2.3"])).toBe(
+      "the option --dir of pnpm is not supported: the package it runs cannot be checked; write pnpm dlx name@1.2.3",
+    );
+    expect(mcpCommandProblem("npm", ["run", "x"])).toBe('"npm run" is not supported: the package it runs cannot be checked; write npm exec name@1.2.3');
+    expect(mcpCommandProblem("uv", ["run", "x.py"])).toContain("uv tool run name==1.2.3");
+  });
 
   test("the line says what to write", () => {
     expect(mcpCommandProblem("npx", ["some-server@latest"])).toContain("some-server@1.2.3");

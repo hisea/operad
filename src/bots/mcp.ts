@@ -74,18 +74,38 @@ function baseName(command: string): string {
   return last.replace(/\.(?:cmd|exe|ps1|bat)$/i, "").toLowerCase();
 }
 
-function runnerOf(command: string, args: readonly string[]): { readonly runner: Runner; readonly rest: readonly string[] } | undefined {
+// The forms of the package managers that are known: the arguments that name the subcommand, and a way to write it.
+const MANAGER_FORMS: Readonly<Record<string, { readonly kind: Runner["kind"]; readonly subcommands: readonly (readonly string[])[]; readonly advice: string }>> = {
+  npm: { kind: "node", subcommands: [["exec"], ["x"]], advice: "npm exec name@1.2.3" },
+  pnpm: { kind: "node", subcommands: [["dlx"], ["exec"]], advice: "pnpm dlx name@1.2.3" },
+  yarn: { kind: "node", subcommands: [["dlx"]], advice: "yarn dlx name@1.2.3" },
+  bun: { kind: "node", subcommands: [["x"]], advice: "bun x name@1.2.3" },
+  pipx: { kind: "python", subcommands: [["run"]], advice: "pipx run name==1.2.3" },
+  uv: { kind: "python", subcommands: [["tool", "run"]], advice: "uv tool run name==1.2.3" },
+};
+
+/** Programs that run a package with no subcommand. */
+const DIRECT_RUNNERS: Readonly<Record<string, Runner["kind"]>> = { npx: "node", bunx: "node", pnpx: "node", uvx: "python" };
+
+/**
+ * How a command runs a package. A program that is a known package manager must be given one of the
+ * forms that are known, and nothing else (no option before the subcommand, no other subcommand):
+ * a form that cannot be checked is refused with the way to write one that can.
+ */
+function runnerOf(
+  command: string,
+  args: readonly string[],
+): { readonly runner: Runner; readonly rest: readonly string[] } | { readonly problem: string } | undefined {
   const program = baseName(command);
+  const direct = DIRECT_RUNNERS[program];
+  if (direct !== undefined) return { runner: { kind: direct, prefix: [] }, rest: args };
+  const manager = MANAGER_FORMS[program];
+  if (manager === undefined) return undefined;
+  const form = manager.subcommands.find((names) => names.every((name, index) => args[index] === name));
+  if (form !== undefined) return { runner: { kind: manager.kind, prefix: form }, rest: args.slice(form.length) };
   const first = args[0];
-  if (program === "npx" || program === "bunx" || program === "pnpx") return { runner: { kind: "node", prefix: [] }, rest: args };
-  if (program === "uvx") return { runner: { kind: "python", prefix: [] }, rest: args };
-  if (program === "bun" && first === "x") return { runner: { kind: "node", prefix: ["x"] }, rest: args.slice(1) };
-  if (program === "pnpm" && (first === "dlx" || first === "exec")) return { runner: { kind: "node", prefix: [first] }, rest: args.slice(1) };
-  if (program === "yarn" && first === "dlx") return { runner: { kind: "node", prefix: ["dlx"] }, rest: args.slice(1) };
-  if (program === "npm" && (first === "exec" || first === "x")) return { runner: { kind: "node", prefix: [first] }, rest: args.slice(1) };
-  if (program === "pipx" && first === "run") return { runner: { kind: "python", prefix: ["run"] }, rest: args.slice(1) };
-  if (program === "uv" && first === "tool" && args[1] === "run") return { runner: { kind: "python", prefix: ["tool", "run"] }, rest: args.slice(2) };
-  return undefined;
+  const given = first === undefined ? program : first.startsWith("-") ? `the option ${first} of ${program}` : `"${program} ${first}"`;
+  return { problem: `${given} is not supported: the package it runs cannot be checked; write ${manager.advice}` };
 }
 
 // What a runner is allowed to be given before its program: a list of what is allowed, and anything else is refused.
@@ -183,6 +203,7 @@ export function mcpCommandProblem(command: unknown, args: readonly string[]): st
   if (baseName(program) === "mcp-remote") return remote;
   const found = runnerOf(program, args);
   if (found === undefined) return undefined;
+  if ("problem" in found) return found.problem;
   const scanned = scanRunner(baseName(program), found.runner.kind, found.rest);
   if (scanned.problem !== undefined) return scanned.problem;
   const packages = scanned.packages;
