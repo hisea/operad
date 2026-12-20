@@ -4902,6 +4902,61 @@ test("a question that ends in an opened chat leaves the held inbox at once", asy
   await app.waitUntil(() => w.trays.at(-1) === "");
 });
 
+test("in a task's chat a question stays where it was asked: open it keeps the dock while messages come, ended it sits between the reply before it and the next message, and after reading the chat again", async () => {
+  const frame = (id: number, data: unknown) => `id: ${id}\ndata: ${JSON.stringify(data)}\n\n`;
+  const said = (id: string, from: string, text: string) => ({ id, from, text, attachments: [], time: 1 });
+  const w = askedWorld();
+  const read = w.chats.get("chat-t2");
+  if (read === undefined) throw new Error("no chat");
+  w.chats.set("chat-t2", { ...read, messages: [said("m1", "person", "Go"), said("m2", "agent", "Which one?")], questions: [{ id: "q1", text: "Keep going?", askedAt: 2, after: "m2" }] });
+  w.chatStreams.set("chat-t2", {
+    body: "",
+    open: true,
+    parts: [
+      { delay: 1000, body: frame(2, { type: "message", message: said("m3", "person", "Sent from elsewhere") }) },
+      { delay: 1000, body: frame(3, { type: "question-end", question: "q1", reason: "answered" }) },
+      { delay: 1000, body: frame(4, { type: "message", message: said("m4", "agent", "On it") }) },
+      { delay: 1000, body: frame(5, { type: "message", message: said("m5", "person", "And then?") }) },
+      { delay: 1000, body: frame(6, { type: "message", message: said("m6", "agent", "Done") }) },
+    ],
+  });
+  const app = await openApp(w);
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:question-card:q1");
+  await app.clock?.runFor(1000);
+  await app.waitFor("id:message:m3");
+  // Open: the card stays in the dock, below the chat that went on; nothing of it is in the chat.
+  expect(app.shows("id:question-card:q1")).toBe(true);
+  expect(app.shows("id:ended:q1")).toBe(false);
+  await app.clock?.runFor(4000);
+  await app.waitFor("id:message:m6");
+  const order = ["message:m2", "ended:q1", "message:m3", "message:m4", "message:m5", "message:m6"];
+  const placed = (): string[] =>
+    order
+      .map((id) => ({ id, y: app.layout(`id:${id}`)?.y }))
+      .filter((row): row is { id: string; y: number } => row.y !== undefined)
+      .sort((a, b) => a.y - b.y)
+      .map((row) => row.id);
+  expect(placed()).toEqual(order);
+  // Read again from the server: the same places.
+  const again = w.chats.get("chat-t2");
+  if (again === undefined) throw new Error("no chat");
+  w.chats.set("chat-t2", {
+    ...again,
+    messages: [said("m1", "person", "Go"), said("m2", "agent", "Which one?"), said("m3", "person", "Sent from elsewhere"), said("m4", "agent", "On it"), said("m5", "person", "And then?"), said("m6", "agent", "Done")],
+    questions: [],
+    answered: [{ id: "q1", text: "Keep going?", answer: { choices: ["Yes"] }, after: "m2", answeredAt: 3 }],
+    lastEventId: "6",
+  });
+  w.chatStreams.set("chat-t2", { body: "", open: true, parts: [] });
+  await app.press("id:nav:inbox");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t2");
+  await app.waitFor("id:message:m6");
+  expect(placed()).toEqual(order);
+});
+
 test("a refused answer keeps the question in the held inbox", async () => {
   const w = askedWorld();
   w.refuseAnswer = true;

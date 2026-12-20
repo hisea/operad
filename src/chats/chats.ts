@@ -217,6 +217,8 @@ class ChatService implements Chats {
   private readonly newId: () => string;
   private readonly newMessageId: () => string;
   private readonly active = new Map<string, ActiveRun>();
+  /** The id of each chat's last stored message, as far as this process has seen one. */
+  private readonly lastMessages = new Map<string, string>();
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
@@ -883,7 +885,7 @@ class ChatService implements Chats {
     if (this.serverQuestions.length === 0) {
       throw new ChatError("nothing answers the server's questions");
     }
-    const pending = this.appendQuestion(chatId, question);
+    const pending = await this.appendQuestion(chatId, question);
     if (pending === undefined) throw new ChatError(`the question was not stored in chat "${chatId}"`);
     return pending;
   }
@@ -974,7 +976,13 @@ class ChatService implements Chats {
   }
 
   private appendFacts(facts: readonly NewFact[]): ReturnType<Store["append"]> {
-    return this.store.append(facts.map((fact) => this.maskedFact(fact)));
+    const result = this.store.append(facts.map((fact) => this.maskedFact(fact)));
+    for (const fact of result.facts) {
+      if (fact.kind !== MESSAGE_FACT || fact.object?.type !== CHAT_OBJECT_TYPE) continue;
+      if (!isRecord(fact.payload) || typeof fact.payload.id !== "string") continue;
+      this.lastMessages.set(fact.object.id, fact.payload.id);
+    }
+    return result;
   }
 
   // An error as the person and the senders see it: its message and stack without a secret value.
@@ -1603,17 +1611,27 @@ class ChatService implements Chats {
     active: ActiveRun,
     question: AgentQuestion,
   ): Promise<void> {
-    const pending = this.appendQuestion(chatId, question);
+    const pending = await this.appendQuestion(chatId, question);
     if (pending === undefined) return;
     active.questions.delete(pending.id);
     active.questions.set(pending.id, pending);
   }
 
-  private appendQuestion(chatId: string, question: AgentQuestion): PendingQuestion | undefined {
+  // Reads the chat's last stored message id once, for a chat this process has not seen a message of.
+  private async loadLastMessage(chatId: string): Promise<void> {
+    const read = readChatFacts(await this.readFacts(chatId));
+    // A message stored while the chat was read has set it already, and is newer.
+    if (!this.lastMessages.has(chatId)) this.lastMessages.set(chatId, read.messages.at(-1)?.id ?? "");
+  }
+
+  private async appendQuestion(chatId: string, question: AgentQuestion): Promise<PendingQuestion | undefined> {
+    if (!this.lastMessages.has(chatId)) await this.loadLastMessage(chatId);
+    // Taken with no wait before the write: a question sits after the newest message stored.
+    const after = this.lastMessages.get(chatId) ?? "";
     const result = this.appendFacts([
       {
         kind: QUESTION_FACT,
-        payload: questionFactPayload(question),
+        payload: questionFactPayload(question, {}, after),
         cause: "chats:question",
         object: { type: CHAT_OBJECT_TYPE, id: chatId },
       },
@@ -1632,6 +1650,7 @@ class ChatService implements Chats {
       ...(choices === undefined ? {} : { choices }),
       ...(question.multiple === undefined ? {} : { multiple: question.multiple }),
       ...(question.freeText === undefined ? {} : { freeText: question.freeText }),
+      after,
       askedAt: fact.time,
       seq: fact.seq,
     };
