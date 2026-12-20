@@ -223,10 +223,33 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | needs login | 需要登录 |
 | running | 运行中 |
 | stopped | 已停止 |
+| New bot | 新建 Bot |
+| Effort | 思考强度 |
+| Default | 默认 |
+| Access | 权限 |
+| Ask first | 先问我 |
+| Reads files and runs read-only commands. Asks before it writes. | 可以读文件、运行只读的命令；要写入时先问你。 |
+| Edit its folder | 可改自己的文件夹 |
+| Reads and writes files in its own folder. Asks before a command. | 可以读写自己文件夹里的文件；运行命令前先问你。 |
+| Full access | 完全放开 |
+| Does everything that is not forbidden, without asking. | 除了明确禁止的，都直接做，不问。 |
+| codex works only with full access. (codex) | codex 只能用"完全放开"。 |
+| Folder | 文件夹 |
+| Change… | 更换… |
+| Skills | 技能 |
+| Find a skill | 查找技能 |
+| Add a folder… | 添加文件夹… |
+| Create | 新建 |
+| Changing the agent starts a new chat. The bot keeps its memory. | 更换 Agent 会开始新的对话，Bot 的记忆会保留。 |
+| Remove this bot? Its folder stays on this computer. | 移除这个 Bot？它的文件夹会留在这台电脑上。 |
+| A bot with this name exists. | 已有同名的 Bot。 |
+| Another bot uses this folder. | 这个文件夹已被另一个 Bot 使用。 |
+| pi is not installed on this computer. (pi) | 这台电脑没有安装 pi。 |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 - The tailnet node's state and buttons in Chinese: "Log in" (登录), "Log out" (退出登录), "needs login" (需要登录), "running" (运行中) and "stopped" (已停止); owner, 2026-12-20. They are not the working line's "Running" (运行).
+- The words of the New bot page and a bot's settings: "New bot", "Effort", "Default", "Access", the three levels "Ask first", "Edit its folder" and "Full access" with their lines, "Folder", "Change…", "Skills", "Find a skill", "Add a folder…", "Create", the line about a new chat when the agent changes, the question before a bot is removed, and the refusals "A bot with this name exists.", "Another bot uses this folder.", "<agent> works only with full access." and "<agent> is not installed on this computer." (the agent's own name in the last two; any other refusal is shown in the server's words); owner, 2026-12-20. "Name", "Model", "Agent", "Cancel", "Remove" and "Settings" are the words above. "Add a folder…" means the folder of one skill, the one that holds its `SKILL.md`; a folder that holds several is refused by the server and its reason is shown under Skills in the server's words (the lead's decision, 2026-12-20).
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
