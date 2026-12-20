@@ -36,6 +36,8 @@ function markState(key: string | undefined): { readonly copied: Signal<boolean>;
  */
 export function TaskId(props: {
   readonly id: string;
+  /** What is drawn when it is not the whole id (a long host name); the copy and its label always have the whole id. */
+  readonly shown?: string;
   readonly testID?: string;
   readonly line?: boolean;
   readonly inRow?: boolean;
@@ -64,7 +66,7 @@ export function TaskId(props: {
         {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : null)}
         {() => (
           <Text style={codeStyle()} class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${copied() ? "text-ink" : "text-mid group-hover:text-ink"}`}>
-            {props.id}
+            {props.shown ?? props.id}
           </Text>
         )}
       </BaseButton>

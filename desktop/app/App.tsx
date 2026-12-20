@@ -17,6 +17,7 @@ import { Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
 import { HeldInbox, readInbox } from "../src/logic/heldinbox";
+import { computerOf } from "../src/logic/tailnetpage";
 import { Terminals } from "../src/logic/terminals";
 import { WORDS } from "../src/logic/words";
 import type { FollowState } from "../src/logic/chatstate";
@@ -515,7 +516,7 @@ function Page(props: { readonly client: OperadClient }) {
             </Sheet>
           );
         }
-        if (now.page === "settings") return <SettingsPage reset={pageReset} />;
+        if (now.page === "settings") return <SettingsPage client={props.client} computer={() => computerOf(server())} reset={pageReset} />;
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {
           return (
