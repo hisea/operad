@@ -43,7 +43,7 @@ export function QuestionCard(props: {
     sending.set(true);
     refusal.set(undefined);
     try {
-      if (await session.answer(id, given)) drafts.drop(chat, id);
+      if (await session.answer(id, given, untracked(props.question))) drafts.drop(chat, id);
     } catch (error) {
       if (!session.aborted) refusal.set(messageOf(error));
     } finally {

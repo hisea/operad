@@ -898,6 +898,6 @@ test("a question that changes into one with a single choice and no words loses i
   expect(app.shows("id:choice:q1:1")).toBe(false);
   await app.press("id:choice:q1:0");
   await app.waitUntil(() => w.posts.length === 1);
-  // The press is a single choice's: it sends at once, with no second press on a submit button.
-  expect(w.posts.length).toBe(1);
+  // The press is a single choice's: it sends at once, in the shape of the question as it is now (one choice, not several).
+  expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Second" });
 });

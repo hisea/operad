@@ -3,7 +3,7 @@
 // detail, and what the person sends and answers. Every read that ends after
 // the page was left is dropped.
 import { signal } from "nsh";
-import type { Answer, ChatEvent, MessageReceipt, OperadClient, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
+import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
 import { perFrame, type PerFrame, type Schedule } from "../../desktop/src/logic/frames";
@@ -169,10 +169,11 @@ export class ChatSession {
   }
 
   /** Answers an open question and shows the answer in place; throws the server's refusal. */
-  async answer(question: string, given: Parameters<typeof answerFor>[1]): Promise<boolean> {
-    const open = this.view()?.questions.find((item) => item.id === question);
+  async answer(question: string, given: Parameters<typeof answerFor>[1], item?: Question): Promise<boolean> {
+    const open = this.view()?.questions.find((seen) => seen.id === question);
     if (open === undefined) return false;
-    const answer: { readonly body: Answer; readonly shown: string } = answerFor(open, given);
+    // The answer is made for the question as the person sees it now: the card's item, when it has one.
+    const answer: { readonly body: Answer; readonly shown: string } = answerFor(item ?? open, given);
     await this.client.answerQuestion(this.chat, question, answer.body, this.stop.signal);
     if (this.aborted) return false;
     this.change((now) => rememberAnswer(now, question, answer.shown));
