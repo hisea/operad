@@ -2218,3 +2218,4 @@ merge.
 | 261219-mdyb-M31 | desktop/app/chat.tsx | the padding of the person's message was a fixed class, not the scaled pixel | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
 | 261219-mdyb-M33 | desktop/app/settings.tsx | the padding of the Fonts card was a fixed class, not the scaled pixel | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
 | 261219-mdyb-M34 | desktop/src/logic/fonts.ts | the scale multiplied the chat column's width | scale: at 100 every gap and padding is what the views drew before, and at 125 and 90 percent each is that times the scale |
+| 261219-mdyb-M35 | desktop/app/terminal.tsx | the terminal command field, drawn in the Code font, lost the Code weight (the same for the form field in ui.tsx) | every text input drawn in the Code font takes codeStyle() |
