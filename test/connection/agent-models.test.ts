@@ -52,6 +52,11 @@ describe("what an agent's models are", () => {
     expect(agentChoices("fake", settings, "tiny")).toMatchObject({ models: ["small", "tiny"], typed: false });
   });
 
+  test("while the list is on its way and nothing names a model, a model may be typed, as the form already allows", () => {
+    expect(agentChoices("pi", { agents: {} }, undefined, said({}))).toMatchObject({ models: [], typed: true });
+    expect(agentChoices("pi", { agents: {} }, undefined, said({ pi: { kind: "listed", models: ["a/b"] } }))).toMatchObject({ typed: false });
+  });
+
   test("an agent that has no list of its own keeps what the settings name and takes a typed model", () => {
     const catalog = said({ fake: { kind: "none" } });
     expect(agentChoices("fake", settings, undefined, catalog)).toMatchObject({ models: ["small"], typed: true });

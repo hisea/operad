@@ -280,7 +280,7 @@ describe("what a form needs", () => {
     expect(options).toEqual({
       agents: [
         { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"], typed: false },
-        { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], typed: false },
+        { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], typed: true },
       ],
       folder: join(a.home, "bot"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],

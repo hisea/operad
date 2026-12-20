@@ -3324,3 +3324,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-5ruu-M16 | desktop/src/logic/botmenu.ts | the chosen model of a long list stayed in its place, out of view when the list opens | desktop/test/logic/botmenu.test.ts: a long list of models opens on the chosen one |
 | 261220-5ruu-M17 | desktop/app/botform.tsx | the form's list had no greatest height | desktop/app/botform.test.tsx: a long list of models scrolls inside the list at a fixed greatest height |
 | 261220-5ruu-M18 | desktop/app/botmenu.tsx | the menu on the model's name had no greatest height | desktop/chat-check/Chat.test.tsx: a long list of models scrolls in the menu at its greatest height |
+| 261220-5ruu-M19 | src/bots/manage.ts | an agent with no model named yet and its list still on its way was not marked typed | test/connection/agent-models.test.ts: while the list is on its way and nothing names a model |

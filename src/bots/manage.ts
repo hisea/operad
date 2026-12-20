@@ -554,7 +554,7 @@ export interface AgentChoices {
   readonly efforts: readonly string[];
   /** The models the agent itself says it has, then its settings' model and the one a bot of it has; none twice. */
   readonly models: readonly string[];
-  /** A model's name may be typed: the agent has no way to list its models, or its program did not answer. */
+  /** A model's name may be typed: the agent has no way to list its models, its program did not answer, or there is no model to name yet. */
   readonly typed: boolean;
 }
 
@@ -575,7 +575,7 @@ export function agentChoices(
     access: carries.access.filter(isBotAccess),
     efforts: [...carries.efforts],
     models,
-    typed: answer.kind === "none",
+    typed: answer.kind === "none" || models.length === 0,
   };
 }
 
