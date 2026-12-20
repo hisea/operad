@@ -6,6 +6,19 @@ import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 
 export const HOME_PROJECTS_FILE = "projects.json";
 
+/** The object that stands for the list of served projects: a fact about it says the list changed. */
+export const SERVED_PROJECTS_OBJECT_TYPE = "served-projects";
+
+/** The fact the server stores when it takes up a changed `projects.json`, so the apps read the projects again. */
+export function servedProjectsFact(): { readonly kind: string; readonly payload: Record<string, never>; readonly cause: string; readonly object: { readonly type: string; readonly id: string } } {
+  return {
+    kind: "projects:served-changed",
+    payload: {},
+    cause: "projects:served-changed",
+    object: { type: SERVED_PROJECTS_OBJECT_TYPE, id: "list" },
+  };
+}
+
 export interface HomeProject {
   readonly id: string;
   /** The absolute repository folder. */

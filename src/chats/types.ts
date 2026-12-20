@@ -151,6 +151,7 @@ export interface PendingQuestion {
   readonly id: string;
   readonly chatId: string;
   readonly prompt: string;
+  readonly details?: AgentQuestion["details"] | undefined;
   readonly choices?: AgentQuestion["choices"] | undefined;
   readonly multiple?: boolean | undefined;
   readonly freeText?: boolean | undefined;

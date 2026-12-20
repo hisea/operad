@@ -57,6 +57,10 @@ export interface ToolContext {
   readonly log: (message: string) => void;
   /** What a bot's search reads; absent when the server keeps no index. */
   readonly ownSearch?: OwnSearch | undefined;
+  /** The home, where `projects.json` is; absent when the server has none, and a bot cannot add a project. */
+  readonly home?: string | undefined;
+  /** The agents this server can run, for the agent of a project a bot proposes. */
+  readonly agentNames?: readonly string[] | undefined;
   readonly clock?: (() => number) | undefined;
 }
 

@@ -74,6 +74,10 @@ export interface McpServerOptions {
   readonly now?: (() => number) | undefined;
   /** What a bot's session searches; without it the search tools say so. */
   readonly ownSearch?: OwnSearch | undefined;
+  /** The home, where `projects.json` is; defaults to the resources' home. Without one a bot cannot add a project. */
+  readonly home?: string | undefined;
+  /** The agents this server can run; defaults to the resources'. */
+  readonly agentNames?: readonly string[] | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -90,6 +94,14 @@ export interface McpServer {
 
 interface Stream {
   readonly close: () => void;
+}
+
+function homeOf(options: McpServerOptions): string | undefined {
+  return options.home ?? options.resources?.home;
+}
+
+function agentNamesOf(options: McpServerOptions): readonly string[] | undefined {
+  return options.agentNames ?? options.resources?.agentNames;
 }
 
 export function startMcpServer(options: McpServerOptions): McpServer {
@@ -198,6 +210,8 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       grant,
       log,
       ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
+      ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
+      ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
       ...(options.now === undefined ? {} : { clock: options.now }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}

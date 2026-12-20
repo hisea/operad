@@ -75,6 +75,8 @@ export async function fixture(options: FixtureOptions = {}) {
     chats,
     projects: served,
     tasks: home,
+    home: join(root, "home"),
+    agentNames: ["fake", "claude", "pi"],
     log: (line) => logged.push(line),
     ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
   });
