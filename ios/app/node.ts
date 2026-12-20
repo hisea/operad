@@ -15,6 +15,8 @@ import {
 
 /** The storage key of the switch. */
 export const TAILNET_ENABLED_KEY = "tailnet.enabled";
+// Set once the node has run (a login was made), cleared by Log out: the node keeps its login while it is stopped.
+export const TAILNET_LOGIN_KEY = "tailnet.login";
 
 /** The network's path as the node knows it: a change of kind is a change of path. */
 class NshNetworkPathSource implements NetworkPathSource {
@@ -88,7 +90,23 @@ export const nodeEnabled = signal(tailnetManager.isEnabled);
 export const nodeState = signal<TailnetNodeState>(tailnetManager.state);
 export const nodeMessage = signal<string | undefined>(tailnetManager.message);
 
+/** Whether there is a login to leave: the node ran since the last Log out, so its login is kept even while it is stopped. */
+export const nodeLoggedIn = signal(false);
+
+function keepLogin(kept: boolean): void {
+  if (nodeLoggedIn() === kept) return;
+  nodeLoggedIn.set(kept);
+  void (kept ? Storage.setItem(TAILNET_LOGIN_KEY, "1") : Storage.removeItem(TAILNET_LOGIN_KEY));
+}
+
+/** Log out: the node forgets its login, and so does the mark. */
+export async function leaveLogin(): Promise<void> {
+  await tailnetManager.logOut();
+  keepLogin(false);
+}
+
 tailnetManager.subscribe(() => {
+  if (tailnetManager.state.state === "running") keepLogin(true);
   nodeEnabled.set(tailnetManager.isEnabled);
   nodeState.set(tailnetManager.state);
   nodeMessage.set(tailnetManager.message);
@@ -106,6 +124,7 @@ export function openLoginLink(): void {
 
 /** Reads the switch and starts the node when it is on. Awaited before the app reads its server, so a first request to a tailnet address waits for the node. */
 export async function loadNode(): Promise<void> {
+  nodeLoggedIn.set((await Storage.getItem(TAILNET_LOGIN_KEY)) === "1");
   const saved = await Storage.getItem(TAILNET_ENABLED_KEY);
   if (saved !== "1") return;
   savedEnabled = true;

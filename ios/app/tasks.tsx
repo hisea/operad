@@ -22,7 +22,7 @@ import { Checks } from "./checks";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
 import type { Opened } from "./inbox";
-import { GroupHeading, PageHeader, ReconnectingLine } from "./ui";
+import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -81,7 +81,7 @@ function TaskRow(props: {
         return (
           <BaseButton
             testID={`row:${task.id}`}
-            accessibilityLabel={task.title ?? task.id}
+            accessibilityLabel={rowName(task.title, task.id)}
             onPress={() => props.onPress(task)}
             class={`min-h-[62px] w-full flex-row items-center gap-3 py-[10px] focus-visible:ring-2 focus-visible:ring-now ${props.last ? "" : "border-b border-ink/9"}`}
           >
@@ -95,6 +95,9 @@ function TaskRow(props: {
                   {() => rowLine(task, props.now())}
                 </Text>
               )}
+              <View class="mt-1">
+                <IdPill id={task.id} />
+              </View>
             </View>
           </BaseButton>
         );

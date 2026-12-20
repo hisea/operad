@@ -1086,6 +1086,6 @@ describe("the node's words follow the language", () => {
     } finally {
       setWordsLanguage("en");
     }
-    expect(tailnetStateText({ state: "running" })).toBe("running");
+    expect(tailnetStateText({ state: "running" })).toBe("Running");
   });
 });

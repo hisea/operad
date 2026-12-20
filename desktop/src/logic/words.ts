@@ -246,9 +246,9 @@ const en = {
   // The node's state and its two buttons (owner, 2026-12-20). Not the working line's "Running".
   tailnetLogIn: "Log in",
   tailnetLogOut: "Log out",
-  tailnetNeedsLogin: "needs login",
-  tailnetRunning: "running",
-  tailnetStopped: "stopped",
+  tailnetNeedsLogin: "Needs login",
+  tailnetRunning: "Running",
+  tailnetStopped: "Stopped",
   // The phone's own node (ADR 0002 D2, approved in advance for the phone line, owner, 2026-12-20).
   tailnetPhoneCaption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",
   // The line of a request to a tailnet address while the node is off: `host` is the address's host.
@@ -662,9 +662,9 @@ export const TAILNET_WORDS = {
   logOut: "Log out",
   connected: "Connected",
   unpair: "Unpair",
-  stopped: "stopped",
-  needsLogin: "needs login",
-  running: "running",
+  stopped: "Stopped",
+  needsLogin: "Needs login",
+  running: "Running",
   nodeOff: (host: string): string => `the tailnet node is off, so ${host} cannot be reached`,
   notRunning: "the tailnet node is not running",
 } as const;
