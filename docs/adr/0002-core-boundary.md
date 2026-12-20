@@ -38,6 +38,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "Copied" (已复制), shown with the check mark in place of a task's id for a second after it is copied; owner, 2026-12-20. It replaces the mark before the id on the task id pill.
 - The words of an agent's steps in a task's chat: "1 step" and "31 steps", "1 failed", "1 refused", "failed" at the end of a call, "refused" over a refused call, and "Thinking"; owner, 2026-12-17.
 - The iPhone design's words: "Theme", "Connected", and the Tasks rows' second lines "asks a question", "waiting for acceptance", "checks failed" and "reading the change"; owner, 2026-12-18.
+- "Connected" and "Unpair" in Chinese, 已连接 and 取消配对, on the iPhone's Settings page; owner, 2026-12-20 (approved in advance for the phone line).
 - More words of the desktop task view: "Brief" on the folded line that holds a task's brief, "Review" as the label of the review's result, and "2 tasks wait for this" as the plural of "1 task waits for this"; owner, 2026-12-18.
 - "in review", the step of a task whose automatic review is open ("Working, in review"); owner, 2026-12-18.
 - "Active", the first filter of the Tasks page: pending, working and queued tasks. It replaces "All" and is the one the page opens with; done and closed tasks show only under their own filters; owner, 2026-12-18. The page has three filters, Active, Done and Closed, in this order, and no filter of its own for pending, working or queued tasks; owner, 2026-12-19.
@@ -79,6 +80,8 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Server | 服务器 |
 | This computer | 这台电脑 |
 | Pair | 配对 |
+| Connected | 已连接 |
+| Unpair | 取消配对 |
 | Pairing link | 配对链接 |
 | Address | 地址 |
 | Token | Token |
