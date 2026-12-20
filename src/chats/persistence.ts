@@ -359,6 +359,9 @@ export function questionFactPayload(question: AgentQuestion, options: QuestionOp
       ...(choice.description === undefined ? {} : { description: choice.description }),
     }));
   }
+  if (question.details !== undefined) {
+    data.details = question.details.map((detail) => ({ label: detail.label, value: detail.value }));
+  }
   if (question.multiple !== undefined) data.multiple = question.multiple;
   if (question.freeText !== undefined) data.freeText = question.freeText;
   if (options.localOnly === true) data.localOnly = true;
@@ -378,6 +381,17 @@ function decodeChoices(value: unknown): AgentQuestion["choices"] | undefined {
   return choices;
 }
 
+function decodeDetails(value: unknown): AgentQuestion["details"] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const details: { readonly label: string; readonly value: string }[] = [];
+  for (const item of value) {
+    if (isRecord(item) && typeof item.label === "string" && typeof item.value === "string") {
+      details.push({ label: item.label, value: item.value });
+    }
+  }
+  return details;
+}
+
 function decodeQuestion(fact: Fact): PendingQuestion | undefined {
   if (fact.kind !== QUESTION_FACT || !isRecord(fact.payload)) return undefined;
   const data = fact.payload;
@@ -386,10 +400,12 @@ function decodeQuestion(fact: Fact): PendingQuestion | undefined {
   const chatId = fact.object?.id;
   if (chatId === undefined) return undefined;
   const choices = decodeChoices(data.choices);
+  const details = decodeDetails(data.details);
   return {
     id: data.id,
     chatId,
     prompt: data.prompt,
+    ...(details === undefined ? {} : { details }),
     ...(choices === undefined ? {} : { choices }),
     ...(typeof data.multiple === "boolean" ? { multiple: data.multiple } : {}),
     ...(typeof data.freeText === "boolean" ? { freeText: data.freeText } : {}),

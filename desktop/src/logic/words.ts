@@ -296,6 +296,13 @@ const en = {
   tooLarge: "Too large, 25 MB at most",
   // The size of a file: its amount and its unit, B, KB or MB.
   fileSize: (amount: string, unit: "B" | "KB" | "MB"): string => `${amount} ${unit}`,
+
+  // ADR 0002 D2: a bot's question to add a project (the first four owner, 2026-12-20; the last, not yet approved). "Folder", "Agent", "Remove" and "Cancel" are the words above.
+  addProjectQuestion: "Add this project?",
+  testCommand: "Test command",
+  add: "Add",
+  dontAdd: "Don't add",
+  removeProjectLine: "Remove this project? Its folder stays on this computer.",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -518,6 +525,11 @@ const zhHans: Words = {
   uploading: "正在上传…",
   tooLarge: "文件太大，最大 25 MB",
   fileSize: (amount, unit) => `${amount} ${unit}`,
+  addProjectQuestion: "添加这个项目？",
+  testCommand: "测试命令",
+  add: "添加",
+  dontAdd: "不添加",
+  removeProjectLine: "移除这个项目？它的文件夹会留在这台电脑上。",
 };
 
 /** The words of each language, for a test or a table to read whole. */

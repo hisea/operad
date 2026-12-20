@@ -1,0 +1,527 @@
+/** A bot adds a folder as a project, or takes one out of the list, by asking the person once in its chat. */
+
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  ADD_CHOICE,
+  ADD_QUESTION,
+  answerProjectRequestWith,
+  createBot,
+  createSessionToken,
+  DONT_ADD_CHOICE,
+  getProjectRequest,
+  KEEP_CHOICE,
+  openProjectQuestions,
+  recoverProjectRequests,
+  REMOVE_CHOICE,
+  REMOVE_QUESTION,
+  requestWorld,
+  type Bot,
+  type ProjectQuestions,
+  defaultAccess,
+  withAccessLevel,
+} from "../../src/index.ts";
+import { commitFile, git } from "../fixtures/runner-world.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { httpFixture } from "./http-support.ts";
+import { call, fixture, ok, post, refused, type Fixture } from "./support.ts";
+
+afterAll(cleanupTempRoots);
+
+let open: Fixture | undefined;
+
+afterEach(async () => {
+  await open?.stop();
+  open = undefined;
+});
+
+interface World extends Fixture {
+  readonly ada: Bot;
+  readonly token: string;
+  readonly lead: string;
+  readonly homeFolder: string;
+  readonly questions: ProjectQuestions;
+}
+
+async function world(): Promise<World> {
+  const f = await fixture();
+  open = f;
+  const home = join(f.root, "home");
+  mkdirSync(home, { recursive: true });
+  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const questions = openProjectQuestions({
+    store: f.store,
+    chats: f.chats,
+    served: () => f.served,
+    home,
+    agentNames: ["fake", "claude", "pi"],
+    log: (line) => f.logged.push(line),
+  });
+  f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
+  const token = createSessionToken(f.store, { session: "bot:ada", projects: [], bot: "ada" }).token;
+  const lead = createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token;
+  return Object.assign(f, { ada, token, lead, homeFolder: home, questions });
+}
+
+/** A git repository with one commit, in a folder of the test's root. */
+function repository(f: Fixture, name: string, files: Record<string, string> = {}): string {
+  const folder = join(f.root, name);
+  mkdirSync(folder, { recursive: true });
+  git(folder, ["init", "-q", "-b", "main"]);
+  git(folder, ["config", "user.name", "test"]);
+  git(folder, ["config", "user.email", "test@example.com"]);
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(join(folder, file, ".."), { recursive: true });
+    writeFileSync(join(folder, file), text);
+  }
+  commitFile(folder, "start.txt");
+  return realpathSync(folder);
+}
+
+const OWN = { agent: "claude", model: "opus", test_command: "bun test" };
+
+async function asked(f: Fixture, chat = "bot-ada") {
+  const question = ((await f.chats.get(chat))?.pending ?? [])[0];
+  if (question === undefined) throw new Error("no question");
+  return question;
+}
+
+/** Waits, on the store's own facts, until a chat has this many messages, and gives their texts. */
+async function sent(f: Fixture, chat: string, count: number): Promise<string[]> {
+  let stop: (() => void) | undefined;
+  const reached = new Promise<void>((resolve) => {
+    const check = (): void => {
+      void f.chats.get(chat).then((found) => {
+        if ((found?.messages.length ?? 0) >= count) resolve();
+      });
+    };
+    stop = f.store.watch(check);
+    check();
+  });
+  try {
+    await reached;
+  } finally {
+    stop?.();
+  }
+  return ((await f.chats.get(chat))?.messages ?? []).map((message) => message.text);
+}
+
+function listed(f: World): Record<string, { path: string }> {
+  const file = join(f.homeFolder, "projects.json");
+  if (!existsSync(file)) return {};
+  return (JSON.parse(readFileSync(file, "utf8")) as { projects?: Record<string, { path: string }> }).projects ?? {};
+}
+
+describe("proposing a project", () => {
+  test("asks once with the folder, the command and the agent as they will be written, and writes nothing", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    const receipt = await ok(f, "add_project", { folder, ...OWN }, f.token);
+    expect(receipt).toMatchObject({ asked: true, waits_for: "person", project: "tkrs", folder, settings_file: "new" });
+    expect(String(receipt.note)).toContain("nothing is committed");
+    const question = await asked(f);
+    expect(question.id).toBe(receipt.question as string);
+    expect(question.prompt.split("\n")[0]).toBe(ADD_QUESTION);
+    expect(question.details?.slice(0, 3)).toEqual([
+      { label: "Folder", value: folder },
+      { label: "Test command", value: "bun test" },
+      { label: "Agent", value: "claude · opus" },
+    ]);
+    const file = question.details?.[3];
+    expect(file?.label).toBe(".operad/project.json");
+    expect(question.prompt).toContain(`Folder: ${folder}`);
+    expect(question.choices?.map((choice) => choice.label)).toEqual([ADD_CHOICE, DONT_ADD_CHOICE]);
+    expect(question.freeText).toBe(false);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
+  });
+
+  test("Add writes the list and the settings file as shown, leaves the repository uncommitted, and tells the bot", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    const before = git(folder, ["rev-parse", "HEAD"]);
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    const shown = question.details?.[3]?.value ?? "";
+    expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] })).toBe(true);
+    const messages = await sent(f, "bot-ada", 1);
+    expect(messages[0]).toContain("Added: project tkrs");
+    expect(messages[0]).toContain("is a new file in that repository and nothing is committed there");
+    expect(listed(f)).toEqual({ tkrs: { path: folder } });
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8").trimEnd()).toBe(shown);
+    expect(JSON.parse(shown)).toEqual({
+      checks: ["bun test"],
+      queues: { default: { agents: [{ agent: "claude", models: ["opus"] }], places: 1 } },
+    });
+    expect(git(folder, ["rev-parse", "HEAD"])).toBe(before);
+    expect(git(folder, ["status", "--porcelain"])).toContain(".operad/");
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("applied");
+  });
+
+  test("Don't add writes nothing, and the bot is told", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [DONT_ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toBe(`Not added: ${folder}.`);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(existsSync(join(folder, ".operad"))).toBe(false);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("declined");
+  });
+
+  test("a main branch that is not main is written into the new file", async () => {
+    const f = await world();
+    const folder = repository(f, "old");
+    git(folder, ["branch", "-m", "master"]);
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    expect(JSON.parse((await asked(f)).details?.[3]?.value ?? "{}")).toMatchObject({ mainBranch: "master" });
+  });
+
+  test("a folder with its own settings file keeps it, shows it, and ignores the proposed agent", async () => {
+    const f = await world();
+    const own = `${JSON.stringify({ checks: ["make test"], queues: { default: { agents: ["pi"], places: 2 } } }, null, 2)}\n`;
+    const folder = repository(f, "kept", { ".operad/project.json": own });
+    const receipt = await ok(f, "add_project", { folder, ...OWN }, f.token);
+    expect(receipt.settings_file).toBe("kept");
+    const question = await asked(f);
+    expect(question.details).toEqual([
+      { label: "Folder", value: folder },
+      { label: "Test command", value: "make test" },
+      { label: "Agent", value: "pi" },
+      { label: ".operad/project.json", value: own.trimEnd() },
+    ]);
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(own);
+    expect(listed(f)).toEqual({ kept: { path: folder } });
+  });
+
+  test("a link is resolved and the person sees the real path", async () => {
+    const f = await world();
+    const folder = repository(f, "real");
+    const link = join(f.root, "link");
+    symlinkSync(folder, link);
+    const receipt = await ok(f, "add_project", { folder: link, name: "linked", ...OWN }, f.token);
+    expect(receipt.folder).toBe(folder);
+    expect((await asked(f)).details?.[0]).toEqual({ label: "Folder", value: folder });
+  });
+});
+
+describe("what is refused before anyone is asked", () => {
+  async function refusedWith(f: World, args: Record<string, unknown>): Promise<string> {
+    const text = await refused(f, "add_project", args, f.token);
+    expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    return text;
+  }
+
+  test("a folder that is not there", async () => {
+    const f = await world();
+    expect(await refusedWith(f, { folder: join(f.root, "nowhere"), ...OWN })).toContain("does not exist");
+  });
+
+  test("a folder that is not a git repository", async () => {
+    const f = await world();
+    const folder = join(f.root, "plain");
+    mkdirSync(folder);
+    expect(await refusedWith(f, { folder, ...OWN })).toContain("is not a git repository");
+  });
+
+  test("a repository with no commit", async () => {
+    const f = await world();
+    const folder = join(f.root, "empty");
+    mkdirSync(folder);
+    git(folder, ["init", "-q", "-b", "main"]);
+    expect(await refusedWith(f, { folder, ...OWN })).toContain("has no commit yet");
+  });
+
+  test("a folder inside a repository is not the repository", async () => {
+    const f = await world();
+    const folder = repository(f, "outer");
+    mkdirSync(join(folder, "inner"));
+    expect(await refusedWith(f, { folder: join(folder, "inner"), ...OWN })).toContain("not a git repository");
+  });
+
+  test("a folder that is a project already, by its folder or its name", async () => {
+    const f = await world();
+    expect(await refusedWith(f, { folder: realpathSync(join(f.root, "alpha")), name: "zzz", ...OWN })).toContain(
+      'is a project already, named "alpha"',
+    );
+    const folder = repository(f, "fresh");
+    expect(await refusedWith(f, { folder, name: "alpha", ...OWN })).toContain('a project named "alpha"');
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { listed: { path: folder } } }));
+    expect(await refused(f, "add_project", { folder, ...OWN }, f.token)).toContain('is a project already, named "listed"');
+    expect(await refused(f, "add_project", { folder: repository(f, "other"), name: "listed", ...OWN }, f.token)).toContain(
+      'a project named "listed"',
+    );
+  });
+
+  test("a folder inside operad's own folder", async () => {
+    const f = await world();
+    const folder = join(f.homeFolder, "inside");
+    mkdirSync(folder);
+    git(folder, ["init", "-q", "-b", "main"]);
+    git(folder, ["config", "user.name", "test"]);
+    git(folder, ["config", "user.email", "test@example.com"]);
+    commitFile(folder, "start.txt");
+    expect(await refused(f, "add_project", { folder, ...OWN }, f.token)).toContain("inside operad's own folder");
+  });
+
+  test("a folder inside another project's worktrees", async () => {
+    const f = await world();
+    const folder = join(f.root, "alpha", ".operad-worktrees", "t1");
+    mkdirSync(folder, { recursive: true });
+    git(folder, ["init", "-q", "-b", "main"]);
+    git(folder, ["config", "user.name", "test"]);
+    git(folder, ["config", "user.email", "test@example.com"]);
+    commitFile(folder, "start.txt");
+    expect(await refused(f, "add_project", { folder, ...OWN }, f.token)).toContain('inside the worktrees of project "alpha"');
+  });
+
+  test("a linked worktree of a repository", async () => {
+    const f = await world();
+    const main = repository(f, "main-repo");
+    const tree = join(f.root, "linked-tree");
+    git(main, ["worktree", "add", "-q", "-b", "other", tree]);
+    expect(await refused(f, "add_project", { folder: tree, ...OWN }, f.token)).toContain("linked worktree");
+  });
+
+  test("settings that break the schema or name an agent the server lacks, and a file of the folder that is refused", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    expect(await refusedWith(f, { folder, ...OWN, agent: "nobody" })).toContain("the agent is one of: fake, claude, pi");
+    expect(await refusedWith(f, { folder, agent: "claude" })).toContain("name the agent and the model");
+    const broken = repository(f, "broken", { ".operad/project.json": "{ nope" });
+    expect(await refusedWith(f, { folder: broken, ...OWN })).toContain("is not valid JSON");
+    const odd = repository(f, "odd", { ".operad/project.json": JSON.stringify({ queues: { default: { agents: ["pi"], places: 0 } } }) });
+    expect(await refusedWith(f, { folder: odd, ...OWN })).toContain("is refused");
+    expect(await refusedWith(f, { folder: "relative/path", ...OWN })).toContain("name the folder whole");
+    expect(await refusedWith(f, { folder: repository(f, "bad name"), name: "bad name", ...OWN })).toContain("is not a project name");
+  });
+
+  test("only a bot's own session may call it", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await expect(call(f, "add_project", { folder, ...OWN }, f.lead)).rejects.toThrow('unknown tool "add_project"');
+    await expect(call(f, "remove_project", { project: "alpha" }, f.lead)).rejects.toThrow('unknown tool "remove_project"');
+    expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
+  });
+});
+
+describe("the question cannot be skipped or relayed", () => {
+  test("a bot with full access is asked all the same, and a relayed or skipped answer writes nothing", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    f.chats.configure("bot-ada", { agent: "fake", folder: f.ada.folder, access: withAccessLevel(defaultAccess(), "full") });
+    expect((await f.chats.get("bot-ada"))?.access.level).toBe("full");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] }, { relayedBy: "session" })).toBe(false);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect((await f.chats.get("bot-ada"))?.pending).toHaveLength(1);
+    // Any answer that is not Add is a refusal.
+    await f.chats.answerQuestion("bot-ada", question.id, { skipped: true });
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("declined");
+  });
+
+  test("a bot is not offered answer_question", async () => {
+    const f = await world();
+    await expect(call(f, "answer_question", { task: "x", question: "y", allow: true }, f.token)).rejects.toThrow(
+      'unknown tool "answer_question"',
+    );
+  });
+});
+
+describe("what was shown is what is written", () => {
+  test("a settings file that changed after the question writes nothing, and the bot is told to ask again", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    mkdirSync(join(folder, ".operad"));
+    writeFileSync(join(folder, ".operad", "project.json"), "{}\n");
+    const question = await asked(f);
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    expect(told).toContain("Not added:");
+    expect(told).toContain("changed after it was shown");
+    expect(told).toContain("Ask again");
+    expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("{}\n");
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("out-of-date");
+  });
+
+  test("a kept file that changed after the question writes nothing", async () => {
+    const f = await world();
+    const own = JSON.stringify({ queues: { default: { agents: ["pi"], places: 1 } } });
+    const folder = repository(f, "kept", { ".operad/project.json": own });
+    await ok(f, "add_project", { folder }, f.token);
+    writeFileSync(join(folder, ".operad", "project.json"), `${own}\n`);
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("changed after it was shown");
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+  });
+
+  test("a folder that became a project meanwhile writes nothing", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { other: { path: folder } } }));
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("is a project already");
+    expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
+  });
+
+  test("a folder that is gone writes nothing", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    await Bun.$`rm -rf ${folder}`.quiet();
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("is gone");
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+  });
+
+  test("the other entries of projects.json stay", async () => {
+    const f = await world();
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { old: { path: join(f.root, "alpha") } } }));
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
+    await sent(f, "bot-ada", 1);
+    expect(listed(f)).toEqual({ old: { path: join(f.root, "alpha") }, tkrs: { path: folder } });
+  });
+});
+
+describe("after a restart", () => {
+  test("an answered request is finished and an unanswered one is dropped", async () => {
+    const f = await world();
+    const done = repository(f, "done");
+    const dropped = repository(f, "dropped");
+    await ok(f, "add_project", { folder: done, ...OWN }, f.token);
+    const approved = (await asked(f)).id;
+    await ok(f, "add_project", { folder: dropped, ...OWN }, f.token);
+    const waiting = ((await f.chats.get("bot-ada"))?.pending ?? []).find((question) => question.id !== approved)?.id ?? "";
+    const record = getProjectRequest(f.store, approved);
+    if (record === undefined) throw new Error("no request");
+    // The answer is stored and the server is gone before it writes.
+    const world_ = requestWorld(f.homeFolder, () => f.served, ["fake", "claude", "pi"]);
+    expect(answerProjectRequestWith({ store: f.store, world: world_ }, record, true, [])).toBe(true);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    const recovered = recoverProjectRequests({ store: f.store, world: world_ });
+    expect(recovered.finished.map((item) => item.result.outcome)).toEqual(["applied"]);
+    expect(recovered.expired.map((item) => item.id)).toEqual([waiting]);
+    expect(listed(f)).toEqual({ done: { path: done } });
+    expect(getProjectRequest(f.store, waiting)?.state).toBe("expired");
+    // Starting again leaves both as they are.
+    expect(recoverProjectRequests({ store: f.store, world: world_ })).toEqual({ finished: [], expired: [] });
+  });
+
+  test("starting the answering tells the bot what came of each", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    await f.questions.recover();
+    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not done: the server started again before an answer.");
+  });
+});
+
+describe("taking a project out of the list", () => {
+  async function listedAlpha(f: World): Promise<void> {
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { alpha: { path: join(f.root, "alpha") } } }));
+  }
+
+  test("asks, and Remove takes it from the list and leaves the folder", async () => {
+    const f = await world();
+    await listedAlpha(f);
+    const receipt = await ok(f, "remove_project", { project: "alpha" }, f.token);
+    expect(receipt).toMatchObject({ asked: true, project: "alpha" });
+    const question = await asked(f);
+    expect(question.prompt.split("\n")[0]).toBe(REMOVE_QUESTION);
+    expect(question.choices?.map((choice) => choice.label)).toEqual([REMOVE_CHOICE, KEEP_CHOICE]);
+    expect(listed(f)).toHaveProperty("alpha");
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("Removed: project alpha.");
+    expect(listed(f)).toEqual({});
+    expect(existsSync(join(f.root, "alpha", ".operad", "project.json"))).toBe(true);
+  });
+
+  test("Cancel leaves the list as it is", async () => {
+    const f = await world();
+    await listedAlpha(f);
+    await ok(f, "remove_project", { project: "alpha" }, f.token);
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [KEEP_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not removed: alpha.");
+    expect(listed(f)).toHaveProperty("alpha");
+  });
+
+  test("is refused while a task of the project has not ended, and when asked it is checked again", async () => {
+    const f = await world();
+    await listedAlpha(f);
+    const opened = await ok(f, "open_task", { project: "alpha", title: "t", text: "work" });
+    expect(await refused(f, "remove_project", { project: "alpha" }, f.token)).toContain("has a task that has not ended");
+    expect((await f.chats.get("bot-ada"))?.pending).toEqual([]);
+    expect(opened.task).toBeDefined();
+  });
+
+  test("a task opened after the question stops the removal", async () => {
+    const f = await world();
+    await listedAlpha(f);
+    await ok(f, "remove_project", { project: "alpha" }, f.token);
+    await ok(f, "open_task", { project: "alpha", title: "t", text: "work" });
+    await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [REMOVE_CHOICE] });
+    expect((await sent(f, "bot-ada", 1))[0]).toContain("has a task that has not ended");
+    expect(listed(f)).toHaveProperty("alpha");
+  });
+
+  test("a project that is not in the list is refused", async () => {
+    const f = await world();
+    expect(await refused(f, "remove_project", { project: "alpha" }, f.token)).toContain("no project");
+  });
+});
+
+describe("the question in the inbox", () => {
+  test("is an item with its rows and choices, and a person's client answers it", async () => {
+    const f = await httpFixture();
+    try {
+      openProjectQuestions({
+        store: f.store,
+        chats: f.chats,
+        served: () => [{ id: "alpha", projects: f.alpha }],
+        home: f.root,
+        agentNames: ["fake", "pi"],
+        log: () => undefined,
+      });
+      const bot = f.bots.find("helper");
+      if (bot === undefined) throw new Error("no bot");
+      f.chats.open({ id: "bot-helper", agent: "fake", folder: bot.folder });
+      const token = createSessionToken(f.store, { session: "bot:helper", projects: [], bot: "helper" }).token;
+      // The home is the fixture's root: the repository is somewhere else.
+      const folder = join(await tempRoot(), "tkrs");
+      mkdirSync(folder);
+      git(folder, ["init", "-q", "-b", "main"]);
+      git(folder, ["config", "user.name", "test"]);
+      git(folder, ["config", "user.email", "test@example.com"]);
+      commitFile(folder, "start.txt");
+      const response = await post(f.server.url, token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "add_project", arguments: { folder, agent: "pi", model: "small", test_command: "bun test" } },
+      });
+      expect(response.status).toBe(200);
+      const item = (await f.api.readInbox()).items.find((entry) => entry.kind === "question" && entry.chat === "bot-helper");
+      if (item?.kind !== "question") throw new Error("no question in the inbox");
+      expect(item.question.text.split("\n")[0]).toBe(ADD_QUESTION);
+      expect(item.question.details?.map((detail) => detail.label)).toEqual(["Folder", "Test command", "Agent", ".operad/project.json"]);
+      expect(item.question.choices?.map((choice) => choice.label)).toEqual([ADD_CHOICE, DONT_ADD_CHOICE]);
+      await f.api.answerQuestion("bot-helper", item.question.id, { choice: ADD_CHOICE });
+      expect((await f.api.readInbox()).items.filter((entry) => entry.kind === "question")).toEqual([]);
+      expect(JSON.parse(readFileSync(join(f.root, "projects.json"), "utf8"))).toEqual({ projects: { tkrs: { path: realpathSync(folder) } } });
+    } finally {
+      await f.stop();
+    }
+  });
+});

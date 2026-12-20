@@ -550,9 +550,16 @@ export interface Choice {
   readonly description?: string;
 }
 
+export interface QuestionDetail {
+  readonly label: string;
+  readonly value: string;
+}
+
 export interface Question {
   readonly id: string;
   readonly text: string;
+  /** The facts a question of the server is about, one row each; text says the same in words. */
+  readonly details?: readonly QuestionDetail[];
   readonly choices?: readonly Choice[];
   readonly multiple?: boolean;
   readonly freeText?: boolean;

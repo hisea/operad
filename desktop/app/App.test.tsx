@@ -2117,6 +2117,59 @@ test("an inbox question keeps its typed answer and pick after another item is op
   expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choices: ["Keep them"], text: "half-written" });
 });
 
+const ADD_QUESTION = {
+  id: "q1",
+  text: "Add this project?\n\nFolder: code/tkrs\n\nTest command: bun test",
+  askedAt: 1,
+  choices: [{ label: "Add" }, { label: "Don't add" }],
+  details: [
+    { label: "Folder", value: "code/tkrs" },
+    { label: "Test command", value: "bun test" },
+    { label: "Agent", value: "claude · opus" },
+    { label: ".operad/project.json", value: '{\n  "checks": ["bun test"]\n}' },
+  ],
+};
+
+test("a question with rows shows its title, then the folder, the test command, the agent and the file as rows, and Add answers it", async () => {
+  const w = running();
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: ADD_QUESTION }];
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  expect(app.shows("id:question-card:q1 >> text:Add this project?")).toBe(true);
+  expect(app.shows("id:question-card:q1 >> text:Folder: code/tkrs")).toBe(false);
+  for (const [at, label, value] of [
+    [0, "Folder", "code/tkrs"],
+    [1, "Test command", "bun test"],
+    [2, "Agent", "claude · opus"],
+    [3, ".operad/project.json", undefined],
+  ] as const) {
+    expect(app.shows(`id:question-row:q1:${at} >> text:${label}`)).toBe(true);
+    if (value !== undefined) expect(app.shows(`id:question-row:q1:${at} >> text:${value}`)).toBe(true);
+  }
+  expect(app.shows("id:answer-box:q1")).toBe(false);
+  expect(app.shows("id:choice:q1:0 >> text:Add")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:Don't add")).toBe(true);
+  await app.press("id:choice:q1:0");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Add" });
+});
+
+test("a question with rows is in Chinese where the words are approved, and the answer is still the English choice", async () => {
+  const w = speaking("zh-Hans");
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: ADD_QUESTION }];
+  const app = await openApp(w, { languages: ["en-US"] });
+  await app.waitFor("id:question-card:q1");
+  expect(app.shows("id:question-card:q1 >> text:添加这个项目？")).toBe(true);
+  expect(app.shows("id:question-row:q1:0 >> text:文件夹")).toBe(true);
+  expect(app.shows("id:question-row:q1:1 >> text:测试命令")).toBe(true);
+  expect(app.shows("id:question-row:q1:2 >> text:Agent")).toBe(true);
+  expect(app.shows("id:choice:q1:0 >> text:添加")).toBe(true);
+  expect(app.shows("id:choice:q1:1 >> text:不添加")).toBe(true);
+  await app.press("id:choice:q1:1");
+  await app.waitUntil(() => w.answers.length === 1);
+  expect(JSON.parse(w.answers[0] ?? "{}")).toEqual({ choice: "Don't add" });
+});
+
 test("opening a task from the menu bar marks Inbox in the sidebar and shows Back to Inbox", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Review parser" }) }];

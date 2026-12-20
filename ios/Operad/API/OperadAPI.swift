@@ -916,17 +916,30 @@ public struct Choice: Codable, Sendable, Equatable {
     }
 }
 
+public struct QuestionDetail: Codable, Sendable, Equatable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
 public struct Question: Codable, Sendable, Equatable {
     public var id: String
     public var text: String
+    /// The facts a question of the server is about, one row each; text says the same in words.
+    public var details: [QuestionDetail]?
     public var choices: [Choice]?
     public var multiple: Bool?
     public var freeText: Bool?
     public var askedAt: Int
 
-    public init(id: String, text: String, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, askedAt: Int) {
+    public init(id: String, text: String, details: [QuestionDetail]? = nil, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, askedAt: Int) {
         self.id = id
         self.text = text
+        self.details = details
         self.choices = choices
         self.multiple = multiple
         self.freeText = freeText

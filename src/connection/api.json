@@ -1183,11 +1183,18 @@
         "required": ["label"],
         "additionalProperties": false
       },
+      "QuestionDetail": {
+        "type": "object",
+        "properties": { "label": { "type": "string" }, "value": { "type": "string" } },
+        "required": ["label", "value"],
+        "additionalProperties": false
+      },
       "Question": {
         "type": "object",
         "properties": {
           "id": { "type": "string" },
           "text": { "type": "string" },
+          "details": { "type": "array", "items": { "$ref": "#/components/schemas/QuestionDetail" }, "description": "The facts a question of the server is about, one row each; text says the same in words." },
           "choices": { "type": "array", "items": { "$ref": "#/components/schemas/Choice" } },
           "multiple": { "type": "boolean" },
           "freeText": { "type": "boolean" },

@@ -1539,6 +1539,7 @@ class ChatService implements Chats {
       id: question.id,
       chatId,
       prompt: question.prompt,
+      ...(question.details === undefined ? {} : { details: question.details }),
       ...(choices === undefined ? {} : { choices }),
       ...(question.multiple === undefined ? {} : { multiple: question.multiple }),
       ...(question.freeText === undefined ? {} : { freeText: question.freeText }),
