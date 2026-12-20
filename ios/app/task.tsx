@@ -331,6 +331,7 @@ function TaskBody(props: {
               contentClass="gap-4 px-5 pt-[6px] pb-3"
               inverted
               keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
               each={rows()}
               keyExtractor={(item) => item.key}
               footer={header()}
@@ -365,7 +366,7 @@ function TaskBody(props: {
             const questions = computed(() => view()?.questions ?? []);
             return (
               <View testID="question-dock" style={{ maxHeight: dockMax() }}>
-                <Scroll keyboardDismissMode="interactive" class="shrink">
+                <Scroll keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" class="shrink">
                   <View class="gap-2">
                     <Each of={questions()} key={(question) => question.id}>
                       {(question) => <QuestionCard session={session} drafts={connection.drafts} question={question} />}

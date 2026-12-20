@@ -725,3 +725,13 @@ test("the keyboard lifts the message field and the question above it", async () 
   expect(lifted.y + lifted.height).toBeLessThanOrEqual(screen - 300);
   expect(card.y + card.height).toBeGreaterThan(screen - 300);
 });
+
+test("with the keyboard up, a press on an option of the question sends the answer at once", async () => {
+  const w = makeStandIn();
+  asking(w);
+  const app = await openAsking(w);
+  await app.setKeyboardHeight(300);
+  await app.press("id:choice:q1:1");
+  await app.waitUntil(() => w.posts.length === 1);
+  expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Keep them, read only" });
+});
