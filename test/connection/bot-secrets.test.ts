@@ -8,8 +8,10 @@ import {
   saveBot,
   createSessionToken,
   openBotMcp,
+  removeBot,
   writeMcpSecrets,
   type BotMcp,
+  type Store,
 } from "../../src/index.ts";
 import { tellBot } from "../../src/connection/bot-feed.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
@@ -21,12 +23,18 @@ const SECRET = "s3cret-value-9f2c";
 
 async function world(secretOnFile = true, sessions = 1) {
   let botMcp: BotMcp | undefined;
+  let storeRef: Store | undefined;
   const f = await fixture({
     secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
-    botOf: (chat) => botMcp?.botOf(chat),
+    // As the runner does: a chat has a bot only while the bot is there.
+    botOf: (chat) => {
+      const id = botMcp?.botOf(chat);
+      return id !== undefined && storeRef !== undefined && findBot(storeRef, id) !== undefined ? id : undefined;
+    },
     sessions,
     secretsOfGrant: (grant) => botMcp?.secretsOfGrant(grant) ?? [],
   });
+  storeRef = f.store;
   const home = join(f.root, "bot-home");
   createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   if (secretOnFile) await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET } });
@@ -218,4 +226,33 @@ describe("two sessions of one bot at once", () => {
       await f.stop();
     });
   }
+});
+
+describe("a bot taken out while its sessions run", () => {
+  test("their values stay masked under the key they started with, and are let go when they end", async () => {
+    const { f, home, token } = await world(true, 2);
+    const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
+    f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
+    const first = f.chats.sendMessage("bot-ada", { text: "go" });
+    const second = f.chats.sendMessage(task, { text: "go" });
+    await waitUntil(() => f.adapter.sessions.length === 2);
+    const [one, two] = f.adapter.sessions;
+    if (one === undefined || two === undefined) throw new Error("no sessions");
+    removeBot(f.store, "ada");
+    await writeMcpSecrets(home, "ada", {});
+    // The bot is gone, so a chat has no bot now: the part of each running session is still found and let go.
+    expect(f.chats.valuesToMask(task)).toContain(SECRET);
+    expect(f.chats.valuesToMask("bot-ada")).toContain(SECRET);
+    one.end("done", { sessionId: "s1" });
+    await first;
+    expect(f.chats.valuesToMask(task)).toContain(SECRET);
+    two.text(`it says ${SECRET.slice(0, 8)}`);
+    two.text(`${SECRET.slice(8)} and more text to push it out`);
+    two.end("done", { sessionId: "s2" });
+    await second;
+    expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
+    expect(f.chats.valuesToMask(task)).not.toContain(SECRET);
+    expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+    await f.stop();
+  });
 });
