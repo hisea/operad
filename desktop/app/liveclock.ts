@@ -2,11 +2,12 @@
 // what is shown can change, only while `active` says a shown time is running,
 // and through one signal so a tick redraws only the text that reads it. No
 // timer is made when nothing runs, and the effect's cleanup clears it when
-// the page is gone.
-import { effect, signal, untracked } from "nsh";
+// the page is gone. Reading it always gives the present time, so a new drawing
+// is right even while nothing ticks.
+import { effect, signal } from "nsh";
 
 export function liveClock(active: () => boolean, next: (now: number) => number | undefined): () => number {
-  const now = signal(Date.now());
+  const ticked = signal(0);
   effect(() => {
     if (!active()) return undefined;
     const at = Date.now();
@@ -18,19 +19,21 @@ export function liveClock(active: () => boolean, next: (now: number) => number |
       timer = setTimeout(() => {
         timer = undefined;
         if (stopped) return;
+        ticked.update((count) => count + 1);
         const current = Date.now();
-        now.set(current);
         const nextDelay = next(current);
         if (!stopped && nextDelay !== undefined) arm(Math.max(1, Math.ceil(nextDelay)));
       }, Math.max(1, Math.ceil(ms)));
     };
-    // A value read before the effect began is refreshed once, as a page saw it before its time was running.
-    arm(untracked(() => now()) === at ? delay : 1);
+    arm(delay);
     return () => {
       stopped = true;
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     };
   });
-  return () => now();
+  return () => {
+    ticked();
+    return Date.now();
+  };
 }

@@ -6708,6 +6708,106 @@ test("a running link whose row shows whole minutes ticks only when the minute ch
   expect(calm.workCounts().commits).toBe(idleBefore.commits);
 });
 
+test("done and closed rows take the present time when drawn again, after a task ends with the page open and in lists opened an hour later", async () => {
+  const t0 = 1_000_000;
+  const runningTask = task("t1", "working", {
+    title: "Running",
+    step: "work",
+    progress: [{ kind: "Image", doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: t0 - 30_000 }],
+    updatedAt: t0,
+  });
+  const done = task("t1", "done", { title: "Running", updatedAt: t0 + 10_000 });
+  const w = running();
+  w.tasks = [runningTask, task("d1", "done", { title: "Old done", updatedAt: t0 - 60_000 }), task("c1", "closed", { title: "Old closed", updatedAt: t0 - 2 * 3_600_000 })];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w, { time: t0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  w.tasks = [done, task("d1", "done", { title: "Old done", updatedAt: t0 - 60_000 }), task("c1", "closed", { title: "Old closed", updatedAt: t0 - 2 * 3_600_000 })];
+  await app.clock?.runFor(10_000);
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:t1");
+  // The task ended at this moment, never before its own end.
+  expect(says(app, "subline:t1", "0m ago")).toBe(true);
+  await app.clock?.runFor(15 * 60_000);
+  await app.press("id:filter:active");
+  await app.press("id:filter:done");
+  await app.waitFor("id:task:t1");
+  expect(says(app, "subline:t1", "15m ago")).toBe(true);
+
+  // A Done or Closed list opened an hour after the page did shows the present age.
+  const later = running();
+  later.tasks = [task("d1", "done", { title: "Old done", updatedAt: t0 - 60_000 }), task("c1", "closed", { title: "Old closed", updatedAt: t0 - 2 * 3_600_000 })];
+  const opened = await openApp(later, { time: t0 });
+  await opened.press("id:nav:tasks");
+  await opened.waitFor("id:filter:done");
+  await opened.clock?.runFor(3_600_000);
+  await opened.press("id:filter:done");
+  await opened.waitFor("id:task:d1");
+  expect(says(opened, "subline:d1", "1h ago")).toBe(true);
+  await opened.press("id:filter:closed");
+  await opened.waitFor("id:task:c1");
+  expect(says(opened, "subline:c1", "3h ago")).toBe(true);
+});
+
+test("an ended link's record time takes the present time when its row is drawn again", async () => {
+  const t0 = 1_000_000;
+  const endedAt = t0 - 60_000;
+  const progress = [link("Look", "person", "passed", { startedAt: endedAt - 60_000, endedAt }), link("Page", "agent", "passed", { startedAt: endedAt - 60_000, endedAt })];
+  const links = [
+    { number: 1, kind: "Look", state: "passed", startedAt: endedAt - 60_000, endedAt },
+    { number: 2, kind: "Page", state: "passed", startedAt: endedAt - 60_000, endedAt },
+  ];
+  const { w } = chainWorld("working", progress, links, { step: "work" });
+  const app = await openApp(w, { time: t0 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-panel:agent");
+  expect(says(app, "record-when", "1m ago")).toBe(true);
+  await app.clock?.runFor(10 * 60_000);
+  await app.press("id:link:1");
+  await app.waitFor("id:link-panel:person");
+  await app.press("id:link:2");
+  await app.waitFor("id:link-panel:agent");
+  expect(says(app, "record-when", "11m ago")).toBe(true);
+});
+
+test("a running link's time in an Inbox row follows the manual clock", async () => {
+  const t0 = 1_000_000;
+  const runningTask = task("t1", "working", {
+    title: "Running chain",
+    step: "work",
+    progress: [{ kind: "Image", doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: t0 - 30_000 }],
+    updatedAt: t0,
+  });
+  const w = running();
+  w.tasks = [runningTask];
+  w.inbox = [{ kind: "task", task: runningTask }];
+  const app = await openApp(w, { time: t0 });
+  await app.waitFor("id:row:task:t1");
+  expect(app.shows("id:row:task:t1 >> text:Image · 30s")).toBe(true);
+  await app.clock?.runFor(500);
+  expect(app.shows("id:row:task:t1 >> text:Image · 31s")).toBe(true);
+});
+
+test("a running link's time in a project's list row follows the manual clock", async () => {
+  const t0 = 1_000_000;
+  const runningTask = task("t1", "working", {
+    title: "Running chain",
+    step: "work",
+    progress: [{ kind: "Image", doer: "agent", state: "running", runs: 1, failures: 0, sentBack: 0, startedAt: t0 - 30_000 }],
+    updatedAt: t0,
+  });
+  const w = running();
+  w.tasks = [runningTask];
+  const app = await openApp(w, { time: t0 });
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:t1 >> text:Image · 30s")).toBe(true);
+  await app.clock?.runFor(500);
+  expect(app.shows("id:row:t1 >> text:Image · 31s")).toBe(true);
+});
+
 test("After it: the check mark of an id in the line belongs to the task whose view shows it, not to the next task's view of the same id", async () => {
   const w = running();
   const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
