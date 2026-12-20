@@ -7,6 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import { isAccessLevel, type AccessLevel } from "../agents/access/index.ts";
 import { BOT_NAME_PATTERN, botFolder } from "./bots.ts";
 import { expandMemoryPath } from "./memory.ts";
 
@@ -27,7 +28,23 @@ export interface HomeBot {
   readonly agent: string;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
+  /** How far the bot may act without asking; absent is `edits`. */
+  readonly access?: AccessLevel | undefined;
   readonly skillPaths: readonly string[];
+}
+
+/** The longest name a person gives a bot, in characters. */
+export const BOT_DISPLAY_NAME_MAX = 60;
+
+/** Why a display name is refused, or undefined when it is one: 1 to 60 characters on one line. */
+export function displayNameProblem(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return "a name is 1 to 60 characters on one line";
+  }
+  if ([...value].length > BOT_DISPLAY_NAME_MAX || /[\r\n\u2028\u2029]/.test(value)) {
+    return "a name is 1 to 60 characters on one line";
+  }
+  return undefined;
 }
 
 export type HomeBotsRead =
@@ -70,6 +87,8 @@ function stringList(value: unknown, field: string): string[] {
 }
 
 export const BOT_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "access",
   "folder",
   "path",
   "cwd",
@@ -116,6 +135,13 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       optionalString(entry, "agent", `bots.${name}.agent`) ??
       optionalString(entry, "harness", `bots.${name}.harness`);
     if (agent === undefined) fail(`bots.${name}.agent`, "must be a non-empty string");
+    const displayName = Object.hasOwn(entry, "name") ? entry["name"] : name;
+    const nameProblem = displayNameProblem(displayName);
+    if (nameProblem !== undefined) fail(`bots.${name}.name`, nameProblem);
+    const written = entry["access"];
+    if (Object.hasOwn(entry, "access") && !isAccessLevel(written)) {
+      fail(`bots.${name}.access`, "must be one of plan, ask, edits, full");
+    }
     const model = optionalString(entry, "model", `bots.${name}.model`);
     const effort = optionalString(entry, "effort", `bots.${name}.effort`);
     const listedSkills = entry["skillPaths"] ?? entry["skills"];
@@ -129,11 +155,12 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
         : resolve(expandMemoryPath(writtenFolder, home));
     bots.push({
       id: name,
-      name,
+      name: String(displayName),
       folder,
       agent,
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
+      ...(isAccessLevel(written) ? { access: written } : {}),
       skillPaths,
     });
   }

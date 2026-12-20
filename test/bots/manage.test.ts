@@ -1,0 +1,512 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  botOptions,
+  botsSettingsPath,
+  botsSignature,
+  changeBotInHome,
+  createBotInHome,
+  idFromName,
+  openBots,
+  openStore,
+  readHomeBots,
+  removeBotFromHome,
+  type BotEffects,
+  type BotManageContext,
+  type Bot,
+} from "../../src/index.ts";
+import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+interface World {
+  readonly root: string;
+  readonly home: string;
+  readonly userHome: string;
+  readonly ctx: BotManageContext;
+  readonly applied: { readonly bot: Bot; readonly before: Bot | undefined }[];
+  readonly removed: string[];
+  readonly unended: Map<string, number>;
+  readonly file: () => unknown;
+  readonly close: () => void;
+}
+
+const AGENTS = ["claude", "codex", "grok", "pi", "fake"];
+
+async function world(text?: string): Promise<World> {
+  const root = await tempRoot();
+  const home = join(root, "home");
+  const userHome = join(root, "user");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(userHome, { recursive: true });
+  if (text !== undefined) writeFileSync(botsSettingsPath(home), text);
+  const store = openStore({ path: join(root, "store.sqlite") });
+  const clock = manualClock();
+  const bots = openBots({ store, home, clock: () => clock.now() });
+  const applied: World["applied"] = [];
+  const removed: string[] = [];
+  const unended = new Map<string, number>();
+  const effects: BotEffects = {
+    applied: (bot, before) => void applied.push({ bot, before }),
+    removed: (id) => {
+      removed.push(id);
+      return Promise.resolve();
+    },
+    unended: (id) => unended.get(id) ?? 0,
+  };
+  let counter = 0;
+  const ctx: BotManageContext = {
+    home,
+    bots,
+    agentNames: AGENTS,
+    effects,
+    userHome,
+    random: () => `r${(counter += 1)}`,
+  };
+  // The lists start from what the file says, as the server does at its start.
+  const read = await readHomeBots(home);
+  if (!read.ok) throw new Error(read.message);
+  for (const bot of read.bots) bots.apply({ ...bot });
+  return {
+    root,
+    home,
+    userHome,
+    ctx,
+    applied,
+    removed,
+    unended,
+    file: () => JSON.parse(readFileSync(botsSettingsPath(home), "utf8")),
+    close: () => store.close(),
+  };
+}
+
+async function refusal(work: Promise<unknown>): Promise<{ field: unknown; message: string }> {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof Error) return { field: Reflect.get(error, "field"), message: error.message };
+    throw error;
+  }
+  throw new Error("the request was not refused");
+}
+
+function skill(root: string, name: string, text: string): string {
+  const folder = join(root, name);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "SKILL.md"), text);
+  return folder;
+}
+
+describe("the file, as before and with the new fields", () => {
+  test("a file written before reads as before: the name is the key, the access is absent", async () => {
+    const w = await world(JSON.stringify({ bots: { old: { harness: "claude", cwd: "f", skills: ["s"] } } }));
+    const read = await readHomeBots(w.home);
+    expect(read).toEqual({
+      ok: true,
+      bots: [{ id: "old", name: "old", folder: join(w.home, "f"), agent: "claude", skillPaths: ["s"] }],
+    });
+    w.close();
+  });
+
+  test("name and access are read; a name of one line of 1 to 60 characters, Chinese too, and four access levels", async () => {
+    const w = await world(
+      JSON.stringify({ bots: { zh: { agent: "claude", name: "写作助手", access: "full" } } }),
+    );
+    const read = await readHomeBots(w.home);
+    expect(read.ok && read.bots[0]).toMatchObject({ id: "zh", name: "写作助手", access: "full" });
+    const bad = async (entry: Record<string, unknown>): Promise<string> => {
+      writeFileSync(botsSettingsPath(w.home), JSON.stringify({ bots: { b: { agent: "claude", ...entry } } }));
+      const again = await readHomeBots(w.home);
+      return again.ok ? "read" : again.message;
+    };
+    expect(await bad({ name: "" })).toContain("bots.b.name");
+    expect(await bad({ name: "   " })).toContain("bots.b.name");
+    expect(await bad({ name: "a\nb" })).toContain("bots.b.name");
+    expect(await bad({ name: "x".repeat(61) })).toContain("bots.b.name");
+    expect(await bad({ name: "字".repeat(60) })).toBe("read");
+    expect(await bad({ access: "root" })).toContain("bots.b.access");
+    w.close();
+  });
+});
+
+describe("making a bot", () => {
+  test("the id comes from the name: ASCII letters and digits kept (lower case), each run of the rest one dash", async () => {
+    expect(idFromName("My Helper #1")).toBe("my-helper-1");
+    expect(idFromName("  --\u00dcn\u00ef code--")).toBe("n-code");
+    expect(idFromName("写作助手")).toBe("");
+    const w = await world();
+    const first = await createBotInHome(w.ctx, { name: "Writer", agent: "claude" });
+    // Another name of the same id: the id is made unique.
+    const second = await createBotInHome(w.ctx, { name: "Writer!", agent: "claude" });
+    const third = await createBotInHome(w.ctx, { name: "writer?", agent: "claude" });
+    expect([first.id, second.id, third.id]).toEqual(["writer", "writer-2", "writer-3"]);
+    w.close();
+  });
+
+  test("an id taken by another name gets a number, and nothing left of the name gives bot- and a random part", async () => {
+    const w = await world(JSON.stringify({ bots: { notes: { agent: "claude", name: "Daily log" } } }));
+    const made = await createBotInHome(w.ctx, { name: "Notes!", agent: "claude" });
+    expect(made.id).toBe("notes-2");
+    const zh = await createBotInHome(w.ctx, { name: "写作助手", agent: "claude" });
+    expect(zh).toMatchObject({ id: "bot-r1", name: "写作助手" });
+    const zh2 = await createBotInHome(w.ctx, { name: "读书", agent: "claude" });
+    expect(zh2.id).toBe("bot-r2");
+    // `options` is the path of the options, so no bot has it as its id.
+    const options = await createBotInHome(w.ctx, { name: "Options", agent: "claude" });
+    expect(options.id).toBe("options-2");
+    w.close();
+  });
+
+  test("it is written whole into bots.json, the other bots' entries as they were, and the lists agree with the file", async () => {
+    const before = {
+      $schema: "https://operad.io/schemas/bots.schema.json",
+      bots: {
+        old: { harness: "claude", cwd: "elsewhere", skills: [] },
+        other: { agent: "pi", model: "m", name: "Other one" },
+      },
+    };
+    const w = await world(JSON.stringify(before, null, 4));
+    const made = await createBotInHome(w.ctx, {
+      name: "写作助手",
+      agent: "claude",
+      model: "opus",
+      effort: "high",
+      access: "ask",
+    });
+    const file = w.file();
+    expect(file).toEqual({
+      ...before,
+      bots: {
+        ...before.bots,
+        [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "ask" },
+      },
+    });
+    expect(made).toMatchObject({ folder: join(w.home, "bot", made.id), access: "ask", effort: "high" });
+    expect(existsSync(join(w.home, "bot", made.id, "memory"))).toBe(true);
+    expect(readdirSync(w.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    // What the watch reads is what the lists hold: the watch changes nothing.
+    const read = await readHomeBots(w.home);
+    expect(read.ok && botsSignature(read.bots)).toBe(botsSignature(w.ctx.bots.list()));
+    expect(w.applied).toEqual([{ bot: made, before: undefined }]);
+    w.close();
+  });
+
+  test("an access of nothing is edits, and a folder named is used as it is", async () => {
+    const w = await world();
+    const folder = join(w.root, "mine");
+    const made = await createBotInHome(w.ctx, { name: "Mine", agent: "claude", folder });
+    expect(made).toMatchObject({ folder });
+    expect((made.access ?? "edits")).toBe("edits");
+    expect(existsSync(join(folder, "memory"))).toBe(true);
+    expect(w.file()).toEqual({ bots: { mine: { name: "Mine", agent: "claude", access: "edits", folder } } });
+    w.close();
+  });
+
+  test("two requests at once are made one after the other, and both are in the file", async () => {
+    const w = await world();
+    const [one, two] = await Promise.all([
+      createBotInHome(w.ctx, { name: "One", agent: "claude" }),
+      createBotInHome(w.ctx, { name: "Two", agent: "claude" }),
+    ]);
+    expect(Object.keys((w.file() as { bots: object }).bots)).toEqual([one.id, two.id]);
+    w.close();
+  });
+});
+
+describe("refusals, each with the field it is about", () => {
+  test("a name that is not one line of 1 to 60 characters", async () => {
+    const w = await world();
+    for (const name of ["", "  ", "two\nlines", "x".repeat(61)]) {
+      expect(await refusal(createBotInHome(w.ctx, { name, agent: "claude" }))).toEqual({
+        field: "name",
+        message: "a name is 1 to 60 characters on one line",
+      });
+    }
+    w.close();
+  });
+
+  test("a name already used, compared without case, by a bot of the file or its key", async () => {
+    const w = await world(JSON.stringify({ bots: { helper: { agent: "claude" }, w2: { agent: "pi", name: "Writer" } } }));
+    for (const name of ["HELPER", "helper ", "wRiTeR"]) {
+      expect(await refusal(createBotInHome(w.ctx, { name, agent: "claude" }))).toMatchObject({ field: "name" });
+    }
+    expect((await refusal(createBotInHome(w.ctx, { name: "writer", agent: "claude" }))).message).toBe(
+      'there is already a bot named "Writer"',
+    );
+    // A bot's own name is not another's: a rename to the same name in other case is fine.
+    expect((await changeBotInHome(w.ctx, "w2", { name: "WRITER" })).name).toBe("WRITER");
+    expect(await refusal(changeBotInHome(w.ctx, "w2", { name: "Helper" }))).toMatchObject({ field: "name" });
+    w.close();
+  });
+
+  test("a folder another bot uses, or inside one", async () => {
+    const w = await world();
+    const shared = join(w.root, "shared");
+    await createBotInHome(w.ctx, { name: "Owner", agent: "claude", folder: shared });
+    expect(await refusal(createBotInHome(w.ctx, { name: "Same", agent: "claude", folder: shared }))).toEqual({
+      field: "folder",
+      message: 'bot "Owner" uses this folder',
+    });
+    expect(
+      await refusal(createBotInHome(w.ctx, { name: "Below", agent: "claude", folder: join(shared, "deeper", "still") })),
+    ).toEqual({ field: "folder", message: 'this folder is inside the folder of bot "Owner"' });
+    // The same folder given with a `..` and a trailing slash is still the same folder.
+    expect(
+      await refusal(createBotInHome(w.ctx, { name: "Dots", agent: "claude", folder: `${w.root}/x/../shared/` })),
+    ).toMatchObject({ field: "folder" });
+    await createBotInHome(w.ctx, { name: "Beside", agent: "claude", folder: join(w.root, "shared-two") });
+    expect(await refusal(changeBotInHome(w.ctx, "beside", { folder: shared }))).toMatchObject({ field: "folder" });
+    w.close();
+  });
+
+  test("an agent the server does not know", async () => {
+    const w = await world();
+    expect(await refusal(createBotInHome(w.ctx, { name: "X", agent: "nope" }))).toEqual({
+      field: "agent",
+      message: 'this server does not run an agent named "nope"',
+    });
+    w.close();
+  });
+
+  test("an access level the agent cannot carry: codex and grok only full, the others all four", async () => {
+    const w = await world();
+    expect(await refusal(createBotInHome(w.ctx, { name: "C", agent: "codex", access: "edits" }))).toEqual({
+      field: "access",
+      message: 'codex cannot carry the access level "edits"; it carries full',
+    });
+    // No access is edits, and codex cannot carry it.
+    expect(await refusal(createBotInHome(w.ctx, { name: "C", agent: "codex" }))).toMatchObject({ field: "access" });
+    expect(await refusal(createBotInHome(w.ctx, { name: "G", agent: "grok", access: "plan" }))).toMatchObject({ field: "access" });
+    expect((await createBotInHome(w.ctx, { name: "C", agent: "codex", access: "full" })).access).toBe("full");
+    expect((await createBotInHome(w.ctx, { name: "G", agent: "grok", access: "full" })).access).toBe("full");
+    for (const access of ["plan", "ask", "edits", "full"] as const) {
+      expect((await createBotInHome(w.ctx, { name: `Cl ${access}`, agent: "claude", access })).access).toBe(access);
+    }
+    // Changing the agent under a bot asks again what it already has.
+    expect(await refusal(changeBotInHome(w.ctx, "cl-ask", { agent: "codex" }))).toMatchObject({ field: "access" });
+    expect((await changeBotInHome(w.ctx, "cl-ask", { agent: "codex", access: "full" })).agent).toBe("codex");
+    w.close();
+  });
+
+  test("an effort the agent does not know, and any effort for an agent that has none", async () => {
+    const w = await world();
+    expect(await refusal(createBotInHome(w.ctx, { name: "E", agent: "claude", effort: "huge" }))).toEqual({
+      field: "effort",
+      message: 'claude has no effort "huge"; it knows low, medium, high, xhigh, max',
+    });
+    expect(await refusal(createBotInHome(w.ctx, { name: "E", agent: "pi", effort: "low" }))).toEqual({
+      field: "effort",
+      message: "pi has no effort levels",
+    });
+    expect((await createBotInHome(w.ctx, { name: "E", agent: "codex", effort: "minimal", access: "full" })).effort).toBe("minimal");
+    expect(await refusal(createBotInHome(w.ctx, { name: "F", agent: "claude", effort: "minimal" }))).toMatchObject({ field: "effort" });
+    w.close();
+  });
+
+  test("a skill folder without SKILL.md, and one whose SKILL.md is a link out of it", async () => {
+    const w = await world();
+    const skills = join(w.root, "skills");
+    const good = skill(skills, "good", "---\nname: good\n---\n");
+    const empty = join(skills, "empty");
+    mkdirSync(empty, { recursive: true });
+    const outside = join(w.root, "outside.md");
+    writeFileSync(outside, "text");
+    const linked = join(skills, "linked");
+    mkdirSync(linked);
+    symlinkSync(outside, join(linked, "SKILL.md"));
+    expect(await refusal(createBotInHome(w.ctx, { name: "S", agent: "claude", skillPaths: [good, empty] }))).toEqual({
+      field: "skillPaths",
+      message: `"${empty}" has no SKILL.md`,
+    });
+    expect(await refusal(createBotInHome(w.ctx, { name: "S", agent: "claude", skillPaths: [linked] }))).toMatchObject({
+      field: "skillPaths",
+    });
+    expect(await refusal(createBotInHome(w.ctx, { name: "S", agent: "claude", skillPaths: [join(skills, "missing")] }))).toMatchObject({
+      field: "skillPaths",
+    });
+    const made = await createBotInHome(w.ctx, { name: "S", agent: "claude", skillPaths: [good, "~/../skills/good"] });
+    expect(made.skillPaths).toEqual([good]);
+    w.close();
+  });
+
+  test("a folder that cannot be made", async () => {
+    const w = await world();
+    const file = join(w.root, "a-file");
+    writeFileSync(file, "x");
+    const refused = await refusal(createBotInHome(w.ctx, { name: "No", agent: "claude", folder: join(file, "inside") }));
+    expect(refused.field).toBe("folder");
+    expect(refused.message).toStartWith(`the folder "${join(file, "inside")}" cannot be made: `);
+    expect(w.ctx.bots.list()).toEqual([]);
+    expect(existsSync(botsSettingsPath(w.home))).toBe(false);
+    w.close();
+  });
+
+  test("a model that is empty", async () => {
+    const w = await world();
+    expect(await refusal(createBotInHome(w.ctx, { name: "M", agent: "claude", model: " " }))).toEqual({
+      field: "model",
+      message: "a model is not empty",
+    });
+    w.close();
+  });
+
+  test("a file that does not read is not written over, and the refusal says why", async () => {
+    for (const text of ["{ nope", JSON.stringify({ bots: { b: { folder: "f" } } }), "[]", JSON.stringify({ bots: { b: { agent: "claude", name: "" } } })]) {
+      const w = await world();
+      writeFileSync(botsSettingsPath(w.home), text);
+      const refused = await refusal(createBotInHome(w.ctx, { name: "New", agent: "claude" }));
+      expect(refused.field).toBeUndefined();
+      expect(refused.message).toStartWith(`${botsSettingsPath(w.home)} `);
+      expect(refused.message).toEndWith(", so nothing was changed");
+      expect(readFileSync(botsSettingsPath(w.home), "utf8")).toBe(text);
+      expect(w.ctx.bots.list()).toEqual([]);
+      w.close();
+    }
+  });
+});
+
+describe("changing a bot", () => {
+  test("any of the fields; null clears a model and an effort; a rename keeps the id and the folder", async () => {
+    const w = await world();
+    const made = await createBotInHome(w.ctx, { name: "Writer", agent: "claude", model: "opus", effort: "high" });
+    const renamed = await changeBotInHome(w.ctx, made.id, { name: "写作助手" });
+    expect(renamed).toMatchObject({ id: "writer", name: "写作助手", folder: made.folder });
+    const cleared = await changeBotInHome(w.ctx, made.id, { model: null, effort: null, access: "plan" });
+    expect(cleared.model).toBeUndefined();
+    expect(cleared.effort).toBeUndefined();
+    expect(cleared.access).toBe("plan");
+    expect((w.file() as { bots: Record<string, unknown> }).bots["writer"]).toEqual({
+      name: "写作助手",
+      agent: "claude",
+      access: "plan",
+    });
+    const moved = await changeBotInHome(w.ctx, made.id, { folder: join(w.root, "moved"), agent: "pi", access: "full" });
+    expect(moved).toMatchObject({ agent: "pi", folder: join(w.root, "moved") });
+    expect(existsSync(join(w.root, "moved", "memory"))).toBe(true);
+    // The folder the bot had stays on the disk.
+    expect(existsSync(join(w.home, "bot", "writer", "memory"))).toBe(true);
+    expect(w.applied.map((item) => item.before?.agent)).toEqual([undefined, "claude", "claude", "claude"]);
+    expect(await refusal(changeBotInHome(w.ctx, "nobody", { name: "x" }))).toMatchObject({ message: 'there is no bot "nobody"' });
+    w.close();
+  });
+
+  test("only that bot's entry changes; an old entry of another bot is left as it was", async () => {
+    const before = { bots: { old: { harness: "claude", cwd: "f" }, mine: { agent: "claude" } } };
+    const w = await world(JSON.stringify(before));
+    await changeBotInHome(w.ctx, "mine", { model: "m" });
+    expect(w.file()).toEqual({ bots: { old: before.bots.old, mine: { name: "mine", agent: "claude", model: "m" } } });
+    w.close();
+  });
+
+  test("a bot the file does not name gets its entry on its first change", async () => {
+    const w = await world();
+    w.ctx.bots.create({ name: "lone", agent: "claude" });
+    await changeBotInHome(w.ctx, "lone", { model: "m" });
+    expect(w.file()).toEqual({ bots: { lone: { name: "lone", agent: "claude", model: "m" } } });
+    w.close();
+  });
+});
+
+describe("removing a bot", () => {
+  test("it leaves bots.json and the lists and its reply is stopped; the folder stays", async () => {
+    const before = { bots: { keep: { agent: "claude" }, gone: { agent: "claude" } } };
+    const w = await world(JSON.stringify(before));
+    const gone = w.ctx.bots.get("gone");
+    mkdirSync(gone.folder, { recursive: true });
+    writeFileSync(join(gone.folder, "note.md"), "x");
+    const answer = await removeBotFromHome(w.ctx, "gone");
+    expect(answer.id).toBe("gone");
+    expect(w.file()).toEqual({ bots: { keep: before.bots.keep } });
+    expect(w.ctx.bots.find("gone")).toBeUndefined();
+    expect(w.removed).toEqual(["gone"]);
+    expect(readFileSync(join(gone.folder, "note.md"), "utf8")).toBe("x");
+    expect(await refusal(removeBotFromHome(w.ctx, "gone"))).toMatchObject({ message: 'there is no bot "gone"' });
+    w.close();
+  });
+
+  test("it is refused while the bot has a task that has not ended, and nothing changes", async () => {
+    const text = JSON.stringify({ bots: { busy: { agent: "claude" } } });
+    const w = await world(text);
+    w.unended.set("busy", 1);
+    expect(await refusal(removeBotFromHome(w.ctx, "busy"))).toEqual({
+      field: undefined,
+      message: 'bot "busy" has a task that has not ended, so it stays',
+    });
+    expect(readFileSync(botsSettingsPath(w.home), "utf8")).toBe(text);
+    expect(w.ctx.bots.find("busy")).toBeDefined();
+    expect(w.removed).toEqual([]);
+    w.unended.set("busy", 0);
+    await removeBotFromHome(w.ctx, "busy");
+    expect(w.ctx.bots.find("busy")).toBeUndefined();
+    w.close();
+  });
+});
+
+describe("what a form needs", () => {
+  test("each agent with what its adapter carries, its efforts and the models the settings name; no agent is started", async () => {
+    const w = await world();
+    const options = botOptions({
+      home: w.home,
+      agentNames: AGENTS,
+      settings: { agents: { claude: { sessions: 1, wallTimeSecs: 1, stallSecs: 1, model: "opus" } } },
+      userHome: w.userHome,
+    });
+    expect(options.folder).toBe(join(w.home, "bot"));
+    const byName = Object.fromEntries(options.agents.map((agent) => [agent.name, agent]));
+    expect(byName["claude"]).toEqual({
+      name: "claude",
+      access: ["plan", "ask", "edits", "full"],
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      models: ["opus"],
+    });
+    expect(byName["codex"]).toEqual({
+      name: "codex",
+      access: ["full"],
+      efforts: ["minimal", "low", "medium", "high", "xhigh"],
+      models: [],
+    });
+    expect(byName["grok"]).toMatchObject({ access: ["full"], efforts: ["low", "medium", "high", "xhigh"] });
+    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "ask", "edits", "full"], efforts: [], models: [] });
+    expect(options.agents.map((agent) => agent.name)).toEqual(AGENTS);
+    w.close();
+  });
+
+  test("the skills of ~/.agents/skills: name, the first line of the description, path; never through a link out", async () => {
+    const w = await world();
+    const root = join(w.userHome, ".agents", "skills");
+    skill(root, "plain", "---\nname: plain-skill\ndescription: First line.\n  Second line.\n---\nBody\n");
+    skill(root, "folded", "---\ndescription: >\n  Folded first line\n  and more\n---\n");
+    skill(root, "quoted", '---\ndescription: "Quoted: yes"\n---\n');
+    skill(root, "bare", "no front matter\n");
+    mkdirSync(join(root, "no-file"), { recursive: true });
+    skill(root, ".hidden", "---\ndescription: hidden\n---\n");
+    // A folder reached through a link inside the skills folder is read; one outside is not.
+    const elsewhere = skill(join(w.root, "elsewhere"), "away", "---\ndescription: away\n---\n");
+    symlinkSync(elsewhere, join(root, "away"));
+    const inside = join(root, "real");
+    skill(root, "real", "---\ndescription: real one\n---\n");
+    symlinkSync(inside, join(root, "alias"));
+    // A SKILL.md that is a link to a file outside its folder is not read.
+    const secret = join(w.root, "secret.md");
+    writeFileSync(secret, "---\ndescription: secret\n---\n");
+    mkdirSync(join(root, "leak"));
+    symlinkSync(secret, join(root, "leak", "SKILL.md"));
+    const options = botOptions({ home: w.home, agentNames: [], settings: { agents: {} }, userHome: w.userHome });
+    expect(options.skills).toEqual([
+      { name: "alias", description: "real one", path: join(root, "alias") },
+      { name: "bare", description: "", path: join(root, "bare") },
+      { name: "folded", description: "Folded first line", path: join(root, "folded") },
+      { name: "plain-skill", description: "First line.", path: join(root, "plain") },
+      { name: "quoted", description: "Quoted: yes", path: join(root, "quoted") },
+      { name: "real", description: "real one", path: join(root, "real") },
+    ]);
+    w.close();
+  });
+
+  test("no skills folder is no skills", async () => {
+    const w = await world();
+    expect(botOptions({ home: w.home, agentNames: [], settings: { agents: {} }, userHome: w.userHome }).skills).toEqual([]);
+    w.close();
+  });
+});

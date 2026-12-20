@@ -4,7 +4,7 @@
  * the description's schemas, and answers with the operation's handler.
  */
 
-import { BotError, BotNotFoundError } from "../bots/index.ts";
+import { BotError, BotFieldError, BotNotFoundError } from "../bots/index.ts";
 import { ChatError, ChatInputError, ChatNotFoundError } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TaskError, TaskNotFoundError } from "../tasks/errors.ts";
@@ -81,8 +81,16 @@ export function bearer(request: Request): string | undefined {
   return header === null ? undefined : /^Bearer +(\S+)$/i.exec(header)?.[1];
 }
 
-function refusal(status: number, message: string, headers: Record<string, string> = {}): Response {
-  return Response.json({ message }, { status, headers: { "cache-control": "no-store", ...headers } });
+function refusal(
+  status: number,
+  message: string,
+  headers: Record<string, string> = {},
+  field?: string,
+): Response {
+  return Response.json(
+    { message, ...(field === undefined ? {} : { field }) },
+    { status, headers: { "cache-control": "no-store", ...headers } },
+  );
 }
 
 /** The status of an error from a module, and whether a person may read its message. */
@@ -234,7 +242,10 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
       });
     } catch (error) {
       const status = statusOf(error);
-      if (status !== undefined) return refusal(status, messageOf(error));
+      if (status !== undefined) {
+        const field = error instanceof BotFieldError ? error.field : undefined;
+        return refusal(status, messageOf(error), {}, field);
+      }
       options.log(`${operation.operationId} failed: ${messageOf(error)}`);
       return refusal(500, "the request failed");
     }

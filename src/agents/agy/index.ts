@@ -17,6 +17,7 @@ import {
   readProfile,
   withDefaultAccess,
 } from "../access/index.ts";
+import type { AccessLevel } from "../access/index.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
 import { isPassingFailureMessage } from "../failures.ts";
 import {
@@ -43,6 +44,8 @@ export * from "./tools.ts";
 export const AGY_FLOOR = "1.5.30";
 /** Antigravity's own command that signs a person in. */
 export const SIGN_IN_COMMAND = "agy login";
+/** The access levels agy carries: `plan` runs read-only, and `full` asks for nothing; the levels between cannot be enforced. */
+export const ACCESS_LEVELS_CARRIED: readonly AccessLevel[] = ["plan", "full"];
 /** The reasoning levels Antigravity's `thought_level` option offers. */
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh"] as const;
 
@@ -171,7 +174,7 @@ export class AgyAdapter implements AgentAdapter {
       return;
     }
     const readOnly = profile.readOnly === true;
-    if (!readOnly && profile.level !== undefined && profile.level !== "full") {
+    if (!readOnly && profile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(profile.level)) {
       runtime.end("failed", {
         sessionId: resumeSession ?? null,
         message:

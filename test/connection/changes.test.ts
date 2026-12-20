@@ -99,9 +99,9 @@ describe("the change stream", () => {
     const f = await httpFixture();
     const bot = f.bots.create({ name: "first", agent: "fake", model: "small" });
     const stream = await followChanges(f);
-    // The same model saved again, and a setting the list does not show: facts are stored, nothing is sent.
+    // The same model saved again, and a save that changes nothing the list shows: facts are stored, nothing is sent.
     f.bots.update(bot.id, { model: "small" });
-    f.bots.update(bot.id, { effort: "high" });
+    f.bots.update(bot.id, {});
     // A new model is what the list shows, and the first event: the two silent changes before it sent none.
     f.bots.update(bot.id, { model: "large" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });

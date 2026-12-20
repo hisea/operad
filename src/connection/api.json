@@ -15,6 +15,25 @@
           "200": { "description": "The bots.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BotList" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
+      },
+      "post": {
+        "operationId": "makeBot",
+        "summary": "Make a bot. The server makes its id from the name and writes the bot into bots.json. An app's token only.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewBot" } } } },
+        "responses": {
+          "201": { "description": "The bot made.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bot" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/bots/options": {
+      "get": {
+        "operationId": "readBotOptions",
+        "summary": "What a form to make or change a bot offers: each agent with the access levels, efforts and models it has, the default folder and the skills in the person's skills folder.",
+        "responses": {
+          "200": { "description": "The options.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BotOptions" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
       }
     },
     "/v1/bots/{bot}": {
@@ -24,6 +43,25 @@
         "parameters": [{ "$ref": "#/components/parameters/bot" }],
         "responses": {
           "200": { "description": "The bot.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bot" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "patch": {
+        "operationId": "changeBot",
+        "summary": "Change a bot's settings. A null model or effort clears it. Renaming changes neither the id nor the folder. An app's token only.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BotUpdate" } } } },
+        "responses": {
+          "200": { "description": "The bot as changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bot" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteBot",
+        "summary": "Remove a bot from bots.json and the lists and stop its running reply. Its folder and its chat stay. Refused while it has a task that has not ended. An app's token only.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "responses": {
+          "200": { "description": "The bot removed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bot" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -454,7 +492,10 @@
       "Refusal": {
         "type": "object",
         "description": "Why a request was refused, in one line a person reads.",
-        "properties": { "message": { "type": "string" } },
+        "properties": {
+          "message": { "type": "string" },
+          "field": { "type": "string", "description": "The setting the refusal is about (name, agent, model, effort, folder, access or skillPaths), so a form can show the line there." }
+        },
         "required": ["message"],
         "additionalProperties": false
       },
@@ -465,9 +506,78 @@
           "name": { "type": "string" },
           "agent": { "type": "string" },
           "model": { "type": "string" },
+          "effort": { "type": "string" },
+          "folder": { "type": "string", "description": "The bot's own folder." },
+          "access": { "$ref": "#/components/schemas/BotAccess" },
+          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "The skill folders given to the bot." },
           "chat": { "type": "string", "description": "The id of the bot's chat." }
         },
         "required": ["id", "name", "agent", "chat"],
+        "additionalProperties": false
+      },
+      "BotAccess": {
+        "type": "string",
+        "description": "How far a bot may act without asking: plan reads only, ask asks before every write and command, edits writes in its own folder, full asks for nothing.",
+        "enum": ["plan", "ask", "edits", "full"]
+      },
+      "NewBot": {
+        "type": "object",
+        "description": "What a new bot is made from. Without access the bot gets edits.",
+        "properties": {
+          "name": { "type": "string", "description": "What a person sees: 1 to 60 characters on one line." },
+          "agent": { "type": "string" },
+          "model": { "type": "string" },
+          "effort": { "type": "string" },
+          "folder": { "type": "string", "description": "The bot's own folder; without it the default folder of the options, as <folder>/<id>." },
+          "access": { "$ref": "#/components/schemas/BotAccess" },
+          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "Skill folders, each with a SKILL.md." }
+        },
+        "required": ["name", "agent"],
+        "additionalProperties": false
+      },
+      "BotUpdate": {
+        "type": "object",
+        "description": "The settings to change; what is not named stays.",
+        "properties": {
+          "name": { "type": "string" },
+          "agent": { "type": "string" },
+          "model": { "type": "string", "nullable": true, "description": "Null clears the model: the agent's own default is used." },
+          "effort": { "type": "string", "nullable": true, "description": "Null clears the effort." },
+          "folder": { "type": "string" },
+          "access": { "$ref": "#/components/schemas/BotAccess" },
+          "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." }
+        },
+        "additionalProperties": false
+      },
+      "AgentOption": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
+          "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent knows; none when it has none." },
+          "models": { "type": "array", "items": { "type": "string" }, "description": "The models the settings name for the agent; none when they name none." }
+        },
+        "required": ["name", "access", "efforts", "models"],
+        "additionalProperties": false
+      },
+      "SkillOption": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "description": "The first line of the skill's description." },
+          "path": { "type": "string" }
+        },
+        "required": ["name", "description", "path"],
+        "additionalProperties": false
+      },
+      "BotOptions": {
+        "type": "object",
+        "properties": {
+          "agents": { "type": "array", "items": { "$ref": "#/components/schemas/AgentOption" } },
+          "folder": { "type": "string", "description": "The default folder: a new bot's own folder is made in it, as <folder>/<id>." },
+          "skills": { "type": "array", "items": { "$ref": "#/components/schemas/SkillOption" } }
+        },
+        "required": ["agents", "folder", "skills"],
         "additionalProperties": false
       },
       "BotList": {

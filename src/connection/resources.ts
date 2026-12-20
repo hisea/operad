@@ -12,7 +12,19 @@ import {
   type AgentsSettings,
   type SubscriptionUsage,
 } from "../agents/index.ts";
-import type { Bot, Bots } from "../bots/index.ts";
+import {
+  botAccess,
+  botOptions,
+  changeBotInHome,
+  createBotInHome,
+  removeBotFromHome,
+  type Bot,
+  type BotChange,
+  type BotEffects,
+  type BotManageContext,
+  type Bots,
+  type NewBot,
+} from "../bots/index.ts";
 import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
@@ -67,6 +79,12 @@ export interface ResourcesOptions {
   /** The tasks of the home, for the bots' tasks; a project's tasks are read through its project. */
   readonly tasks?: Tasks | undefined;
   readonly bots?: Bots | undefined;
+  /** The home, where `bots.json` is; without it, with the effects or the bots, no bot is made, changed or removed. */
+  readonly home?: string | undefined;
+  /** What a bot change does besides writing the file (the runner's). */
+  readonly botEffects?: BotEffects | undefined;
+  /** The person's own home folder, where `.agents/skills` is; defaults to the machine's. */
+  readonly userHome?: string | undefined;
   /** The home's agent settings and the agents it uses. */
   readonly agents: AgentsSettings;
   readonly agentNames: readonly string[];
@@ -252,7 +270,59 @@ export function botJson(bot: Bot): Json {
     name: bot.name,
     agent: bot.agent,
     ...optional("model", bot.model),
+    ...optional("effort", bot.effort),
+    folder: bot.folder,
+    access: botAccess(bot),
+    skillPaths: [...bot.skillPaths],
     chat: botChatId(bot.id),
+  };
+}
+
+/** What a change to a bot needs; a server without a home or the effects keeps its bots as they are. */
+function botContext(options: ResourcesOptions): BotManageContext {
+  if (options.bots === undefined || options.home === undefined || options.botEffects === undefined) {
+    throw new HttpRefusal(404, "this server keeps no bots to change");
+  }
+  return {
+    home: options.home,
+    bots: options.bots,
+    agentNames: options.agentNames,
+    effects: options.botEffects,
+    ...(options.userHome === undefined ? {} : { userHome: options.userHome }),
+  };
+}
+
+/** The settings a body names; the schema has checked their types. */
+function botSettingsOf(given: Json): BotChange {
+  const text = (key: string): string | undefined => {
+    const value = given[key];
+    return typeof value === "string" ? value : undefined;
+  };
+  const nullable = (key: string): string | null | undefined => (given[key] === null ? null : text(key));
+  const paths = Array.isArray(given.skillPaths)
+    ? given.skillPaths.filter((item): item is string => typeof item === "string")
+    : undefined;
+  const access = text("access");
+  return {
+    name: text("name"),
+    agent: text("agent"),
+    model: nullable("model"),
+    effort: nullable("effort"),
+    folder: text("folder"),
+    ...(access === "plan" || access === "ask" || access === "edits" || access === "full" ? { access } : {}),
+    skillPaths: paths,
+  };
+}
+
+function botOptionsOf(options: ResourcesOptions): Json {
+  if (options.home === undefined) throw new HttpRefusal(404, "this server keeps no bots to change");
+  return {
+    ...botOptions({
+      home: options.home,
+      agentNames: options.agentNames,
+      settings: options.agents,
+      ...(options.userHome === undefined ? {} : { userHome: options.userHome }),
+    }),
   };
 }
 
@@ -747,6 +817,23 @@ async function logOutTailnet(input: HandlerInput, options: ResourcesOptions): Pr
 export const HANDLERS: Readonly<Record<string, Handler>> = {
   listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map(botJson) }),
   readBot: (input, options) => botJson(botNamed(options, param(input, "bot"))),
+  readBotOptions: (_input, options) => botOptionsOf(options),
+  makeBot: async (input, options) => {
+    const given = botSettingsOf(body(input));
+    const made: NewBot = {
+      name: String(given.name),
+      agent: String(given.agent),
+      ...(typeof given.model === "string" ? { model: given.model } : {}),
+      ...(typeof given.effort === "string" ? { effort: given.effort } : {}),
+      ...(given.folder === undefined ? {} : { folder: given.folder }),
+      ...(given.access === undefined ? {} : { access: given.access }),
+      ...(given.skillPaths === undefined ? {} : { skillPaths: given.skillPaths }),
+    };
+    return botJson(await createBotInHome(botContext(options), made));
+  },
+  changeBot: async (input, options) =>
+    botJson(await changeBotInHome(botContext(options), param(input, "bot"), botSettingsOf(body(input)))),
+  deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot"))),
   listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
   readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
   openTask,

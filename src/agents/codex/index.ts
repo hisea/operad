@@ -41,6 +41,7 @@ import {
   type AppServerError,
   type AppServerQuestionAnswers,
 } from "./app-server.ts";
+import type { AccessLevel } from "../access/index.ts";
 import { decideAccess } from "./access.ts";
 import { CodexEvents } from "./events.ts";
 
@@ -49,6 +50,9 @@ export const SANDBOX_MODE = "workspace-write";
 
 /** The approval policy that makes Codex ask operad instead of deciding. */
 export const APPROVAL_POLICY = "on-request";
+
+/** The access levels Codex carries: it runs inside its own workspace sandbox, so only `full` can be enforced. */
+export const ACCESS_LEVELS_CARRIED: readonly AccessLevel[] = ["full"];
 
 /** The reasoning efforts Codex knows. */
 export const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as const;
@@ -443,7 +447,7 @@ export class CodexAdapter implements AgentAdapter {
     const grants = this.grants;
     if (
       startProfile.readOnly === true ||
-      (startProfile.level !== undefined && startProfile.level !== "full")
+      (startProfile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(startProfile.level))
     ) {
       runtime.end("failed", {
         sessionId: resumeSession ?? null,

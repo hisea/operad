@@ -20,14 +20,17 @@ import {
 } from "../agents/index.ts";
 import {
   botsSettingsPath,
+  botsSignature,
   findBot,
   listBots,
   readHomeBots,
+  removeBot,
   saveBot,
   sessionMemoryPrefix,
+  takeBotOut,
   type Bot,
+  type BotEffects,
   type Bots,
-  type HomeBot,
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
@@ -178,6 +181,8 @@ export interface Runner {
   readonly served: readonly { readonly id: string; readonly projects: Projects }[];
   /** The home's agent settings as last read. */
   currentAgentsSettings(): AgentsSettings;
+  /** What the HTTP changes to a bot do besides writing `bots.json`. */
+  readonly botEffects: BotEffects;
   /** A reply to a task: to its running session when the agent takes it. */
   reply(taskId: string, text: string): Promise<Task>;
   /** Accept a pending task as done, which merges it. */
@@ -314,22 +319,6 @@ function findingField(text: string): string {
 
 function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
   return JSON.stringify(projects.map((project) => [project.id, project.path]));
-}
-
-function homeBotsSignature(bots: readonly HomeBot[]): string {
-  return JSON.stringify(
-    [...bots]
-      .sort((left, right) => left.id.localeCompare(right.id))
-      .map((bot) => ({
-        id: bot.id,
-        name: bot.name,
-        folder: bot.folder,
-        agent: bot.agent,
-        model: bot.model,
-        effort: bot.effort,
-        skillPaths: [...bot.skillPaths],
-      })),
-  );
 }
 
 function isClock(value: unknown): value is Clock {
@@ -591,6 +580,41 @@ class TaskRunner implements Runner {
     return this.agentsSettings;
   }
 
+  readonly botEffects: BotEffects = {
+    applied: (bot, before) => this.botApplied(bot, before),
+    removed: (id) => this.chats.stop(`bot-${id}`),
+    unended: (id) => this.unendedTasksOf(id),
+  };
+
+  private unendedTasksOf(id: string): number {
+    return this.tasks
+      .list({ owner: { type: "bot", id } })
+      .filter((task) => task.state !== "done" && task.state !== "closed").length;
+  }
+
+  /** A bot made or changed through HTTP: its task queue now, and its chat when it already has one. */
+  private async botApplied(bot: Bot, before: Bot | undefined): Promise<void> {
+    this.applyBotSettings(bot);
+    if (
+      before === undefined ||
+      (before.agent === bot.agent && before.model === bot.model && before.folder === bot.folder)
+    ) {
+      return;
+    }
+    const chat = await this.chats.get(`bot-${bot.id}`);
+    if (chat === undefined) return;
+    try {
+      this.chats.configure(chat.id, {
+        agent: bot.agent,
+        folder: bot.folder,
+        access: chat.access,
+        ...(bot.model === undefined ? {} : { model: bot.model }),
+      });
+    } catch (error) {
+      this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
+    }
+  }
+
   private botsList(): readonly Bot[] {
     const given = this.botsSource;
     if (given === undefined) return listBots(this.store);
@@ -823,7 +847,7 @@ class TaskRunner implements Runner {
       return;
     }
     this.noteGoodRead(path);
-    if (homeBotsSignature(read.bots) === homeBotsSignature(this.botsList())) return;
+    if (botsSignature(read.bots) === botsSignature(this.botsList())) return;
     const options = {
       store: this.store,
       home,
@@ -831,14 +855,23 @@ class TaskRunner implements Runner {
     };
     for (const given of read.bots) {
       const saved = saveBot(options, {
+        id: given.id,
         name: given.name,
         folder: given.folder,
         agent: given.agent,
         ...(given.model === undefined ? {} : { model: given.model }),
         ...(given.effort === undefined ? {} : { effort: given.effort }),
+        ...(given.access === undefined ? {} : { access: given.access }),
         skillPaths: given.skillPaths,
       });
       this.applyBotSettings(saved);
+    }
+    // A bot taken out of the file by hand is taken out of the lists, as DELETE does.
+    const wanted = new Set(read.bots.map((bot) => bot.id));
+    for (const bot of listBots(this.store)) {
+      if (wanted.has(bot.id)) continue;
+      const stays = await takeBotOut({ remove: (id) => removeBot(this.store, id) }, this.botEffects, bot.id);
+      if (stays !== undefined) this.log(`${path}: ${stays}, so it stays although the file no longer names it`);
     }
     if (this.botsSource !== undefined && isBotArray(this.botsSource)) {
       this.botsSource = undefined;

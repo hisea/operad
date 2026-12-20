@@ -19,6 +19,17 @@
           { "required": ["harness"] }
         ],
         "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "pattern": "^[^\\r\\n\\u2028\\u2029]*[^\\s][^\\r\\n\\u2028\\u2029]*$",
+            "description": "What a person sees: 1 to 60 characters on one line, any language. Without it the bot's key is its name."
+          },
+          "access": {
+            "enum": ["plan", "ask", "edits", "full"],
+            "description": "How far the bot may act without asking: plan reads only, ask asks before every write and command, edits writes in its own folder, full asks for nothing. Without it: edits."
+          },
           "folder": {
             "type": "string",
             "minLength": 1,

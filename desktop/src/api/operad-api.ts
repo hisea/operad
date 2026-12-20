@@ -3,6 +3,11 @@
 /** Why a request was refused, in one line a person reads. */
 export interface Refusal {
   readonly message: string;
+  /**
+   * The setting the refusal is about (name, agent, model, effort, folder, access or
+   * skillPaths), so a form can show the line there.
+   */
+  readonly field?: string;
 }
 
 export interface Bot {
@@ -10,8 +15,72 @@ export interface Bot {
   readonly name: string;
   readonly agent: string;
   readonly model?: string;
+  readonly effort?: string;
+  /** The bot's own folder. */
+  readonly folder?: string;
+  readonly access?: BotAccess;
+  /** The skill folders given to the bot. */
+  readonly skillPaths?: readonly string[];
   /** The id of the bot's chat. */
   readonly chat: string;
+}
+
+/**
+ * How far a bot may act without asking: plan reads only, ask asks before every write and
+ * command, edits writes in its own folder, full asks for nothing.
+ */
+export type BotAccess = "plan" | "ask" | "edits" | "full";
+
+/** What a new bot is made from. Without access the bot gets edits. */
+export interface NewBot {
+  /** What a person sees: 1 to 60 characters on one line. */
+  readonly name: string;
+  readonly agent: string;
+  readonly model?: string;
+  readonly effort?: string;
+  /** The bot's own folder; without it the default folder of the options, as <folder>/<id>. */
+  readonly folder?: string;
+  readonly access?: BotAccess;
+  /** Skill folders, each with a SKILL.md. */
+  readonly skillPaths?: readonly string[];
+}
+
+/** The settings to change; what is not named stays. */
+export interface BotUpdate {
+  readonly name?: string;
+  readonly agent?: string;
+  /** Null clears the model: the agent's own default is used. */
+  readonly model?: string | null;
+  /** Null clears the effort. */
+  readonly effort?: string | null;
+  readonly folder?: string;
+  readonly access?: BotAccess;
+  /** All the skill folders the bot has from now on. */
+  readonly skillPaths?: readonly string[];
+}
+
+export interface AgentOption {
+  readonly name: string;
+  /** The access levels the agent can carry. */
+  readonly access: readonly BotAccess[];
+  /** The efforts the agent knows; none when it has none. */
+  readonly efforts: readonly string[];
+  /** The models the settings name for the agent; none when they name none. */
+  readonly models: readonly string[];
+}
+
+export interface SkillOption {
+  readonly name: string;
+  /** The first line of the skill's description. */
+  readonly description: string;
+  readonly path: string;
+}
+
+export interface BotOptions {
+  readonly agents: readonly AgentOption[];
+  /** The default folder: a new bot's own folder is made in it, as <folder>/<id>. */
+  readonly folder: string;
+  readonly skills: readonly SkillOption[];
 }
 
 export interface BotList {
@@ -750,10 +819,13 @@ export interface OperadClientOptions {
 /** A refused or failed request, with the server's line for a person. */
 export class OperadApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The setting the refusal is about, when it names one. */
+  readonly field: string | undefined;
+  constructor(status: number, message: string, field?: string) {
     super(message);
     this.name = "OperadApiError";
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -794,6 +866,11 @@ export interface OperadClient {
   /** Answer a question the chat's agent asks, as the person. */
   answerQuestion(chat: string, question: string, body: Answer, signal?: AbortSignal): Promise<AnswerReceipt>;
   /**
+   * Change a bot's settings. A null model or effort clears it. Renaming changes neither the id
+   * nor the folder. An app's token only.
+   */
+  changeBot(bot: string, body: BotUpdate, signal?: AbortSignal): Promise<Bot>;
+  /**
    * The live stream of changes in what the lists show, as server-sent events. Each event's
    * data is one ChangeEvent: it says what changed and carries no content, so a client reads
    * the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a
@@ -816,6 +893,11 @@ export interface OperadClient {
    * unless the request comes straight from the computer the server runs on.
    */
   closeTerminal(terminal: string, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Remove a bot from bots.json and the lists and stop its running reply. Its folder and its
+   * chat stay. Refused while it has a task that has not ended. An app's token only.
+   */
+  deleteBot(bot: string, signal?: AbortSignal): Promise<Bot>;
   /**
    * Done: accept the task, which merges what it changed. A task whose checks failed is merged
    * only with pastFailedChecks, and a task whose latest review has a major or critical finding
@@ -845,6 +927,11 @@ export interface OperadClient {
    * through the tailnet is refused.
    */
   logOutTailnet(signal?: AbortSignal): Promise<TailnetStatus>;
+  /**
+   * Make a bot. The server makes its id from the name and writes the bot into bots.json. An
+   * app's token only.
+   */
+  makeBot(body: NewBot, signal?: AbortSignal): Promise<Bot>;
   /** Move to front: put the task before the other queued tasks of its queue. */
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a task in a project. The project's chat is recorded as its opener. */
@@ -858,6 +945,11 @@ export interface OperadClient {
   readAgentUsage(signal?: AbortSignal): Promise<UsageList>;
   /** One bot. */
   readBot(bot: string, signal?: AbortSignal): Promise<Bot>;
+  /**
+   * What a form to make or change a bot offers: each agent with the access levels, efforts and
+   * models it has, the default folder and the skills in the person's skills folder.
+   */
+  readBotOptions(signal?: AbortSignal): Promise<BotOptions>;
   /**
    * One chat of a project, a bot or a task: its messages and questions, and the event id to
    * follow it from.
@@ -972,18 +1064,22 @@ export function operadClient(options: OperadClientOptions): OperadClient {
     });
     if (response.ok) return response;
     let message = `the server answered ${response.status}`;
+    let field: string | undefined;
     try {
-      const refusal = (await response.json()) as { readonly message?: unknown };
+      const refusal = (await response.json()) as { readonly message?: unknown; readonly field?: unknown };
       if (typeof refusal.message === "string") message = refusal.message;
+      if (typeof refusal.field === "string") field = refusal.field;
     } catch {
       // The status line stands.
     }
-    throw new OperadApiError(response.status, message);
+    throw new OperadApiError(response.status, message, field);
   };
   const json = async <T>(response: Promise<Response>): Promise<T> => (await (await response).json()) as T;
   return {
     answerQuestion: (chat, question, body, signal) =>
       json<AnswerReceipt>(send("POST", `/v1/chats/${segment(chat)}/questions/${segment(question)}/answer`, body, {}, signal)),
+    changeBot: (bot, body, signal) =>
+      json<Bot>(send("PATCH", `/v1/bots/${segment(bot)}`, body, {}, signal)),
     changeEvents: (lastEventId, signal) =>
       send("GET", "/v1/events", undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     chatEvents: (chat, lastEventId, signal) =>
@@ -992,6 +1088,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/close`, undefined, {}, signal)),
     closeTerminal: (terminal, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/close`, undefined, {}, signal)),
+    deleteBot: (bot, signal) =>
+      json<Bot>(send("DELETE", `/v1/bots/${segment(bot)}`, undefined, {}, signal)),
     doneTask: (task, body, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/done`, body ?? {}, {}, signal)),
     listBots: (signal) =>
@@ -1008,6 +1106,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
     logOutTailnet: (signal) =>
       json<TailnetStatus>(send("POST", "/v1/settings/tailnet/log-out", undefined, {}, signal)),
+    makeBot: (body, signal) =>
+      json<Bot>(send("POST", "/v1/bots", body, {}, signal)),
     moveTaskToFront: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/move-to-front`, undefined, {}, signal)),
     openTask: (project, body, signal) =>
@@ -1018,6 +1118,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<UsageList>(send("GET", "/v1/settings/agents/usage", undefined, {}, signal)),
     readBot: (bot, signal) =>
       json<Bot>(send("GET", `/v1/bots/${segment(bot)}`, undefined, {}, signal)),
+    readBotOptions: (signal) =>
+      json<BotOptions>(send("GET", "/v1/bots/options", undefined, {}, signal)),
     readChat: (chat, signal) =>
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
     readInbox: (signal) =>
