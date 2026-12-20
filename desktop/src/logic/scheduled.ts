@@ -7,6 +7,7 @@
  */
 import type { Owner, Scheduled, ScheduledRun, StartRule, TaskSummary } from "../api/operad-api";
 import type { StateIconName } from "./icons";
+import type { ColorToken } from "./theme";
 import { STATE_WORDS, WORDS, wordsLanguage, type Language } from "./words";
 
 const DAY = 86_400_000;
@@ -153,6 +154,16 @@ export function runIcon(run: RunKind): StateIconName {
   if (run.state === "pending") return "state-pending";
   if (run.state === "closed") return "state-later";
   return "state-queued";
+}
+
+/**
+ * The colour of a run's mark (second drawing of the scheduled tasks): a run that went well is quiet, in `faint`; a failed one is
+ * `err`; the other states keep the colours they had: `faint` for a closed one, `step` for one that is going or waits.
+ */
+export function runMark(run: RunKind): ColorToken {
+  if (runFailed(run)) return "err";
+  if (run.state === "done" || run.state === "closed") return "faint";
+  return "step";
 }
 
 /** What a run says of how it is: "Checks failed" when its checks failed, else the word its task row has for its state. */
