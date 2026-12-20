@@ -103,9 +103,9 @@ export function rowShown(agent: AgentOption | undefined, field: FormField): bool
   return field !== "effort" || hasEffort(agent);
 }
 
-/** An agent whose models the server cannot list takes a model's name typed in the row. */
+/** An agent whose models the server cannot list (it says so, or it names none) takes a model's name typed in the row. */
 export function takesTypedModel(agent: AgentOption | undefined): boolean {
-  return agent === undefined || agent.models.length === 0;
+  return agent === undefined || agent.typed || agent.models.length === 0;
 }
 
 export interface AccessChoice {
@@ -333,6 +333,59 @@ export function shownPath(path: string): string {
   if (home === undefined) return path;
   const rest = path.slice(home.length);
   return rest === "" || rest.startsWith("/") ? `~${rest}` : path;
+}
+
+/** A path with a leading `~` written out with the home folder of `like` (a path of the same machine); as it is when there is none. */
+export function expandedPath(path: string, like: string | undefined): string {
+  const home = like === undefined ? undefined : homeOf(like);
+  if (home === undefined) return path;
+  return path === "~" || path.startsWith("~/") ? `${home}${path.slice(1)}` : path;
+}
+
+function withoutSlashes(path: string): string {
+  let end = path.length;
+  while (end > 1 && path[end - 1] === "/") end -= 1;
+  return path.slice(0, end);
+}
+
+/**
+ * The text the Folder field starts with: what the line showed. In a new bot the folder already chosen, or else the default
+ * folder of the options with its slash at the end (nothing while the options are not there); in a bot's settings its
+ * present folder. The home folder is written `~`.
+ */
+export function folderStart(mode: "new" | "settings", chosen: string | undefined, defaultFolder: string | undefined): string {
+  if (chosen !== undefined) return shownPath(chosen);
+  if (mode === "settings" || defaultFolder === undefined) return "";
+  return `${shownPath(defaultFolder)}/`;
+}
+
+/**
+ * What the open Folder field holds and where its caret is given: until something is typed (`typed` undefined) the text is
+ * the start, so the default folder of options that come later fills it, with the caret at its end; what was typed stays as
+ * it is and the caret is the person's own (`undefined`).
+ */
+export function folderField(
+  typed: string | undefined,
+  mode: "new" | "settings",
+  chosen: string | undefined,
+  defaultFolder: string | undefined,
+): { readonly text: string; readonly caret: number | undefined } {
+  if (typed !== undefined) return { text: typed, caret: undefined };
+  const text = folderStart(mode, chosen, defaultFolder);
+  return { text, caret: text.length };
+}
+
+/**
+ * What a typed Folder text means. In a new bot: nothing chosen (`undefined`) for an emptied field or the default folder
+ * unchanged, with or without its slash; else the folder as typed, `~` written out. In a bot's settings: the folder as
+ * typed, `~` written out; an emptied field means no change (`undefined`).
+ */
+export function folderTyped(mode: "new" | "settings", typed: string, defaultFolder: string | undefined, present: string | undefined): string | undefined {
+  const text = typed.trim();
+  if (text === "") return undefined;
+  const folder = expandedPath(text, defaultFolder ?? present);
+  if (mode === "new" && defaultFolder !== undefined && withoutSlashes(folder) === withoutSlashes(defaultFolder)) return undefined;
+  return folder;
 }
 
 // --- the forms -------------------------------------------------------------

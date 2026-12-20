@@ -9,6 +9,10 @@ import {
   carriesOnlyFull,
   changedKeys,
   countText,
+  expandedPath,
+  folderField,
+  folderStart,
+  folderTyped,
   hasEffort,
   newBotBody,
   NewBotForm,
@@ -28,9 +32,9 @@ import { setWordsLanguage } from "../../src/logic/words";
 
 const OPTIONS: BotOptions = {
   agents: [
-    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "high"], skills: true, models: ["opus", "sonnet"] },
-    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
-    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "high"], skills: true, models: ["opus", "sonnet"], typed: false },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
   folder: "/Users/p/.operad-next/bots",
   skills: [
@@ -92,6 +96,8 @@ describe("what the form holds", () => {
     expect(hasEffort(pi)).toBe(false);
     expect(takesTypedModel(claude)).toBe(false);
     expect(takesTypedModel(pi)).toBe(true);
+    // An agent that has models but could not list them for itself keeps the typed row as well.
+    expect(takesTypedModel({ name: "claude", access: ["plan"], efforts: [], skills: true, models: ["opus"], typed: true })).toBe(true);
   });
 
   test("an agent that carries only full access leaves the other levels out and says why", () => {
@@ -536,5 +542,57 @@ describe("a bot's settings", () => {
     expect(form.problems.form).toBe('bot "research" has a task that has not ended, so it stays');
     form.cancelRemove();
     expect(form.problems.form).toBeUndefined();
+  });
+});
+
+describe("the Folder field's text", () => {
+  const HOME_DIR = "/Users/p";
+  const BASE = `${HOME_DIR}/.operad-next/bots`;
+
+  test("a new bot starts with the default folder and its slash, written with ~; the folder already chosen without one", () => {
+    expect(folderStart("new", undefined, BASE)).toBe("~/.operad-next/bots/");
+    expect(folderStart("new", `${HOME_DIR}/Work/notes`, BASE)).toBe("~/Work/notes");
+    expect(folderStart("new", undefined, undefined)).toBe("");
+  });
+
+  test("a bot's settings start with its present folder", () => {
+    expect(folderStart("settings", `${BASE}/research`, BASE)).toBe("~/.operad-next/bots/research");
+    expect(folderStart("settings", undefined, BASE)).toBe("");
+  });
+
+  test("a leading ~ is written out with the home folder of the same machine, and only a leading one", () => {
+    expect(expandedPath("~/Work", BASE)).toBe(`${HOME_DIR}/Work`);
+    expect(expandedPath("~", BASE)).toBe(HOME_DIR);
+    expect(expandedPath("~x/Work", BASE)).toBe("~x/Work");
+    expect(expandedPath("/a/~/b", BASE)).toBe("/a/~/b");
+    expect(expandedPath("~/Work", undefined)).toBe("~/Work");
+  });
+
+  test("new bot: the default folder unchanged, with or without its slash, or an emptied field, chooses nothing", () => {
+    expect(folderTyped("new", "~/.operad-next/bots/", BASE, undefined)).toBeUndefined();
+    expect(folderTyped("new", "~/.operad-next/bots", BASE, undefined)).toBeUndefined();
+    expect(folderTyped("new", `${BASE}/`, BASE, undefined)).toBeUndefined();
+    expect(folderTyped("new", "  ", BASE, undefined)).toBeUndefined();
+  });
+
+  test("new bot: anything longer is the folder as typed, with ~ written out", () => {
+    expect(folderTyped("new", "~/.operad-next/bots/scout", BASE, undefined)).toBe(`${BASE}/scout`);
+    expect(folderTyped("new", "/srv/work", BASE, undefined)).toBe("/srv/work");
+    expect(folderTyped("new", "~/Work/notes/", BASE, undefined)).toBe(`${HOME_DIR}/Work/notes/`);
+  });
+
+  test("settings: the folder as typed with ~ written out, the same as the one written out; an emptied field is no change", () => {
+    const present = `${BASE}/research`;
+    expect(folderTyped("settings", "~/.operad-next/bots/research", BASE, present)).toBe(present);
+    expect(folderTyped("settings", BASE, BASE, present)).toBe(BASE);
+    expect(folderTyped("settings", "", BASE, present)).toBeUndefined();
+  });
+
+  test("options that come while the field is open and nothing is typed fill it with the default, caret at the end; what was typed stays", () => {
+    expect(folderField(undefined, "new", undefined, undefined)).toEqual({ text: "", caret: 0 });
+    expect(folderField(undefined, "new", undefined, BASE)).toEqual({ text: "~/.operad-next/bots/", caret: 20 });
+    expect(folderField("~/Wo", "new", undefined, undefined)).toEqual({ text: "~/Wo", caret: undefined });
+    expect(folderField("~/Wo", "new", undefined, BASE)).toEqual({ text: "~/Wo", caret: undefined });
+    expect(folderField("", "new", undefined, BASE)).toEqual({ text: "", caret: undefined });
   });
 });

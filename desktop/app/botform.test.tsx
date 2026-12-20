@@ -11,9 +11,9 @@ const REMOTE = "http://10.0.0.5:8766";
 
 const OPTIONS = {
   agents: [
-    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "medium", "high"], skills: true, models: ["opus", "sonnet"] },
-    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
-    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "medium", "high"], skills: true, models: ["opus", "sonnet"], typed: false },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
   folder: `${HOME}/.operad-next/bots`,
   skills: [
@@ -765,6 +765,7 @@ test("New bot: Change… opens a path field, Return puts the folder in the row, 
   await app.press("id:change-folder");
   await app.waitFor("id:folder");
   expect(app.accessibility("id:folder")).toMatchObject({ label: "Folder" });
+  await app.clear("id:folder");
   await app.type("id:folder", `${HOME}/Work/notes`);
   await app.submit("id:folder");
   expect(app.shows("id:folder")).toBe(false);
@@ -778,16 +779,92 @@ test("New bot: Change… opens a path field, Return puts the folder in the row, 
   await app.waitFor("id:bot-fields");
   await app.type("id:name", "Scout");
   await app.press("id:change-folder");
+  await app.clear("id:folder");
   await app.type("id:folder", `${HOME}/Work/notes`);
   await app.press("id:create");
   await app.waitUntil(() => w.made.length === 1);
   expect(w.made[0]).toMatchObject({ name: "Scout", folder: `${HOME}/Work/notes` });
 });
 
+test("New bot: Change… opens the field with the line's text, ~ and the slash included, and the caret at its end with nothing selected", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.texts()).toContain("~/.operad-next/bots/");
+  await app.press("id:change-folder");
+  await app.waitFor("id:folder");
+  expect(app.value("id:folder")).toBe("~/.operad-next/bots/");
+  // A Backspace takes the one character before the caret: with the caret at the end and nothing selected, only the slash goes.
+  await app.keyboard.press("Backspace");
+  expect(app.value("id:folder")).toBe("~/.operad-next/bots");
+  await app.type("id:folder", "/scout");
+  expect(app.value("id:folder")).toBe("~/.operad-next/bots/scout");
+});
+
+test("New bot: the default folder left as it is, with or without its slash, or an emptied field, sends no folder; a longer one is sent as typed with ~ written out", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:change-folder");
+  await app.submit("id:folder");
+  expect(app.shows("id:folder")).toBe(false);
+  expect(app.texts()).toContain("~/.operad-next/bots/");
+  await app.press("id:change-folder");
+  await app.keyboard.press("Backspace");
+  await app.submit("id:folder");
+  expect(app.texts()).toContain("~/.operad-next/bots/");
+  await app.press("id:change-folder");
+  await app.clear("id:folder");
+  await app.submit("id:folder");
+  expect(app.texts()).toContain("~/.operad-next/bots/");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(Object.keys(w.made[0] ?? {})).not.toContain("folder");
+
+  const other = world();
+  const second = await newBotPage(other);
+  await second.type("id:name", "Scout");
+  await second.press("id:change-folder");
+  await second.type("id:folder", "scout");
+  await second.submit("id:folder");
+  expect(second.texts()).toContain("~/.operad-next/bots/scout");
+  await second.press("id:create");
+  await second.waitUntil(() => other.made.length === 1);
+  expect(other.made[0]).toMatchObject({ folder: `${HOME}/.operad-next/bots/scout` });
+});
+
+test("New bot: a folder already chosen is what the field starts with", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.press("id:change-folder");
+  await app.type("id:folder", "Work");
+  await app.submit("id:folder");
+  await app.press("id:change-folder");
+  expect(app.value("id:folder")).toBe("~/.operad-next/bots/Work");
+});
+
+test("Settings: leaving the field as it is sends nothing, and the same folder written with ~ or out in full changes nothing", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.press("id:change-folder");
+  await app.submit("id:folder");
+  expect(w.changed).toEqual([]);
+  await app.press("id:change-folder");
+  await app.clear("id:folder");
+  await app.type("id:folder", "~/.operad-next/bots/research");
+  await app.submit("id:folder");
+  expect(w.changed).toEqual([]);
+  await app.press("id:change-folder");
+  await app.type("id:folder", "/deeper");
+  await app.submit("id:folder");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({ id: "research", body: { folder: `${HOME}/.operad-next/bots/research/deeper` } });
+});
+
 test("New bot: a path typed in the folder field is kept when the field is left, not only on Return", async () => {
   const w = world();
   const app = await newBotPage(w);
   await app.press("id:change-folder");
+  await app.clear("id:folder");
   await app.type("id:folder", `${HOME}/Work/other`);
   await app.press("id:agent");
   await app.waitUntil(() => !app.shows("id:folder"));
@@ -800,6 +877,7 @@ test("New bot: a refused folder stands under Folder, is tied to Change…, and t
   const app = await newBotPage(w);
   await app.type("id:name", "Scout");
   await app.press("id:change-folder");
+  await app.clear("id:folder");
   await app.type("id:folder", `${HOME}/Work/notes`);
   await app.submit("id:folder");
   await app.press("id:create");
@@ -815,7 +893,7 @@ test("Settings: Change… sends the folder when the field is left, and a refused
   expect(app.texts()).toContain("~/.operad-next/bots/research");
   await app.press("id:change-folder");
   await app.waitFor("id:folder");
-  expect(app.value("id:folder")).toBe(`${HOME}/.operad-next/bots/research`);
+  expect(app.value("id:folder")).toBe("~/.operad-next/bots/research");
   w.change = () => refused('this folder is inside the folder of bot "Other"', "folder");
   await app.type("id:folder", "/x");
   await app.submit("id:folder");
@@ -1152,7 +1230,7 @@ test("a bot renamed elsewhere: its page, its list and the sidebar say the name o
 // --- another server while a page is open -----------------------------------------------------------------------------------
 
 const REMOTE_OPTIONS = {
-  agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"] }],
+  agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"], typed: false }],
   folder: "/Users/p/.operad-next/bots",
   skills: [{ name: "remote-skill", description: "Only on the other server", path: "/Users/p/.agents/skills/remote-skill" }],
 };
@@ -1371,3 +1449,32 @@ for (const [name, languages] of [["English", undefined], ["Chinese", ["zh-Hans"]
     });
   }
 }
+
+const LONG = Array.from({ length: 300 }, (_, at) => `provider/model-${String(at).padStart(3, "0")}`);
+
+test("a long list of models scrolls inside the list at a fixed greatest height, the keys move in it, and the chosen model is in view when it opens", async () => {
+  const w = world();
+  w.options = { ...OPTIONS, agents: [...OPTIONS.agents, { name: "long", access: ["plan", "edits", "full"], efforts: [], skills: true, models: LONG, typed: false }] };
+  w.bots = [{ ...BOT, agent: "long", model: "provider/model-250" }];
+  const app = await launch(w);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:nav:bot:research");
+  await app.waitFor("id:settings:research");
+  await app.press("id:settings:research");
+  await app.waitFor("id:bot-fields");
+  await app.press("id:model");
+  const rows = app.texts().filter((text) => text.startsWith("provider/")).slice(1);
+  // Only the rows near the view are made, and those in view stand within the greatest height of 320px.
+  expect(rows.length).toBeLessThan(60);
+  const inView = rows.filter((row) => row !== "provider/model-250" && frame(app, `text:${row}`).clipped !== true);
+  expect(inView).toContain("provider/model-249");
+  expect(inView).not.toContain("provider/model-000");
+  const top = frame(app, `text:${inView[0] ?? ""}`);
+  const bottom = frame(app, `text:${inView[inView.length - 1] ?? ""}`);
+  expect(bottom.y + bottom.height - top.y).toBeLessThanOrEqual(320);
+  await app.keyboard.press("end");
+  expect(app.shows("text:provider/model-299")).toBe(true);
+  await app.keyboard.press("return");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({ id: "research", body: { model: "provider/model-299" } });
+});

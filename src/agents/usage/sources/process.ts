@@ -25,6 +25,7 @@ export async function runCommand(
   argv: readonly string[],
   timeoutMs: number,
   clock: Clock = systemClock,
+  cwd: string = process.cwd(),
 ): Promise<CommandRun> {
   const [program, ...args] = argv;
   if (program === undefined) return { ok: false, reason: "the command could not be started" };
@@ -45,7 +46,7 @@ export async function runCommand(
   try {
     const outcome = await runLine({
       line: `${words.map(shellWord).join(" ")} 2> ${shellWord(errors)}`,
-      cwd: process.cwd(),
+      cwd,
       signal: new AbortController().signal,
       timeoutMs,
       clock,

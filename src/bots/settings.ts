@@ -8,7 +8,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
-import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolder, isBotAccess } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, isBotAccess, listedBotFolder } from "./bots.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
 import { expandMemoryPath } from "./memory.ts";
 
@@ -156,7 +156,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
     const folder =
       writtenFolder === undefined
-        ? resolve(botFolder(home, name))
+        ? resolve(listedBotFolder(home, name))
         : resolve(expandMemoryPath(writtenFolder, home));
     bots.push({
       id: name,
