@@ -1,24 +1,35 @@
 # How a bot's memory and skills are kept to proposals
 
-A bot changes its memory and its skills only through a proposal the person
-accepts (ADR 0001 D6, ADR 0002 D12). Three things hold this, and only the first
-two can stop a write:
+A bot's memory and skills, its own or another bot's, change only through a
+proposal the person accepts (ADR 0001 D6, ADR 0002 D12). Bots share one working
+folder, `<home>/bots/`, and each keeps its memory and skills in its own
+subfolder `<home>/bots/<bot>/` (a bot that names a folder keeps them in that
+folder), so every bot's memory is within reach of every bot. Three things hold
+this, and only the first two can stop a write:
 
 1. **The access profile.** `botAccessProfile` (`src/bots/chat.ts`) puts the
-   folder's `memory/`, its own `skills/` and each skill folder the bot was given
-   in `denyPaths` (a write there is refused) and in `readPaths` (the agent still
-   reads them), in the chat and in the bot's tasks.
-2. **The proposal's own paths.** A path a bot gives a proposal stays inside the
-   bot's folder, symbolic links included: a link that leads out, a file that is
-   a link, and a `memory/` or skill folder that is a link out of the bot folder
-   are refused when the proposal is made and again when it is written. A
+   bot's own `memory/` and `skills/`, each skill folder the bot was given, and
+   the `memory/` and `skills/` of every bot's own subfolder in the shared folder
+   (`sharedProtectedFolders`) in `denyPaths` (a write there is refused) and in
+   `readPaths` (the agent still reads them), in the chat and in the bot's tasks.
+   The memory of a bot that names a folder outside the shared folder is in the
+   profile of that bot only; for the others the check after a round covers it.
+2. **The proposal's own paths.** A bot proposes changes to its own memory and
+   skills only. A path a bot gives a proposal stays inside the bot's own
+   folder, symbolic links included: a link that leads out, a file that is a
+   link, and a `memory/` or skill folder that is a link out of the bot's own
+   folder are refused when the proposal is made and again when it is written. A
    proposal writes only when every file is still as it was when the proposal was
    made; otherwise nothing is written and the bot is told.
 3. **The check after a round** (`src/connection/bot-files.ts`), which stops
-   nothing: when a round of a bot ends and a file of its memory or skills
-   differs from what was accepted, one line in the chat says which files. It
-   changes nothing back. "Accepted" is the state when the server first saw the
-   bot's chat speak, and after each proposal the person accepted.
+   nothing: when a round of a bot ends and a file of any bot's memory or skills,
+   its own or another's, differs from what was accepted, one line in the chat of
+   that round says which files (by path from the folder the bot works in, so
+   `<bot>/memory/…`, or whole when the file is outside it). It changes nothing
+   back. "Accepted" is the state when the server first saw the bot's chat speak
+   (for a bot made later, when the round first saw it), and after each proposal
+   the person accepted. A change is told once, in the first round that ends
+   after it.
 
 ## What the profile does, for each agent and level
 
@@ -31,15 +42,16 @@ refuses to start at it.
 | claude | enforced: Bash, Read, Write, Edit, MultiEdit, NotebookEdit, Grep and Glob are each judged before they run; a tool of another MCP server is judged by the profile's `allowMcp` list (a bot given tool servers has an empty one: it asks first at `plan` and `edits` and goes at `full`; with no list it is refused while the profile has rules), and a tool in neither the judged nor the inert list (a tool added later) is refused while the profile has rules | enforced, same | enforced, same (a deny holds at `full`) |
 | pi | enforced, in pi's own `tool_call` hook; a tool of another MCP server is judged by the profile's `allowMcp` list (for a bot given tool servers, empty: it asks first at `plan` and `edits` and goes at `full`) and refused while the profile has rules and no list; an unknown tool of an extension is refused only when the person's own settings are on | enforced, same | enforced, same |
 | radian | enforced: shell, patch (every path it names), read, glob, grep, list and MCP calls are judged; its own tools that run no command and write no file (`ask_user`, `skill`, `subagent`, `goal`, `job`, `memory_search`) are not | enforced, same | enforced, same |
-| codex | does not start | does not start | **not enforced** for `memory/` and the bot's own `skills/` |
+| codex | does not start | does not start | **not enforced** for the `memory/` and `skills/` of every bot in the folder it works in, its own included |
 | grok | does not start | does not start | enforced for what grok asks about: its writes, edits, commands that write and MCP tools are judged by the profile. Its read-only tools never ask and are held by grok's own `--deny` rules |
 | agy | the whole folder is read only | does not start | `write_file`, `edit_file` and `run_command` ask operad and are judged by the profile (an artifact `write_file` may not ask, and agy's own write deny stops it); `read_file` does not ask and is held by agy's own deny rules only; `invoke_subagent`, `swarm`, `define_subagent`, `manage_task` and `schedule` are neither asked nor judged |
 
 - **codex at `full`.** Codex runs in its own `workspace-write` sandbox over the
-  bot's folder and its write approvals are asked only for what leaves that
-  workspace. `memory/` and `skills/` are inside it, so codex writes them with no
-  question and the profile is never asked. A skill folder the bot was *given*
-  outside its own folder is outside the workspace and is protected. This is not
+  folder the bot works in and its write approvals are asked only for what leaves
+  that workspace. In the shared folder every bot's `memory/` and `skills/` are
+  inside it, so codex writes them with no question and the profile is never
+  asked. A skill folder the bot was *given* outside that folder is outside the
+  workspace and is protected. This is not
   fixed: codex 0.177 has permission profiles with a `deny` or `read` mode for a
   path (`FileSystemSandboxEntry` in its app-server protocol) that might make a
   folder inside the workspace read only, but they are chosen through codex's
