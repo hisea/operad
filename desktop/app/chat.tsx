@@ -159,9 +159,11 @@ export async function selectedTexts(): Promise<readonly string[]> {
 }
 
 /** Markdown as the chat shows it: headings, lists, code, mermaid diagrams and review findings. */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv }) {
+export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv; readonly rootClass?: string }) {
   const rootClass =
-    props.quiet === true
+    props.rootClass !== undefined
+      ? props.rootClass
+      : props.quiet === true
       ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   // With the ids of tasks the app holds in the text, the document is read here and those ids are chips in it (the view
@@ -199,7 +201,7 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
-          if (parsed !== undefined) return <FindingsList findings={parsed} />;
+          if (parsed !== undefined) return <FindingsList findings={parsed} {...(props.env === undefined ? {} : { env: props.env })} />;
         }
         return props.streaming !== true && isDiagram(block) ? <Diagram block={block} /> : <Code block={block} />;
       }}

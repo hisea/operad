@@ -478,6 +478,18 @@ test("a chip in a task's brief is a chip too, in the brief's small text, and doe
   expect(app.layout("id:brief-body:m1")?.height).toBe(other.app.layout("id:brief-body:m1")?.height);
 });
 
+test("a task's id in a finding's summary or fix is a chip; the file name is not", async () => {
+  const findingsJson = JSON.stringify([{ severity: "major", file: `desktop/app/${A}.tsx`, line: 3, summary: `Breaks what ${A} did`, fix: `Ask ${B} first.` }]);
+  const w = world(chat({ messages: [message("m1", ["Look.", "", "```findings", findingsJson, "```"].join("\n"))] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:findings-list");
+  await app.host.send("known", [held(A, "done"), held(B, "working", { step: "work" })]);
+  await app.waitUntil(() => app.count(`id:finding:0 >> ${chipOf(A)}`) === 1 && app.count(`id:finding:0 >> ${chipOf(B)}`) === 1);
+  expect(app.shows(`id:finding:0 >> text:desktop/app/${A}.tsx:3`)).toBe(true);
+  await app.press(`id:finding:0 >> ${idOf(A)}`);
+  expect(w.routes).toHaveLength(1);
+});
+
 test("a review findings block renders as an ordered list (not raw JSON), and empty renders no findings", async () => {
   const findingsJson = JSON.stringify([
     { severity: "minor", file: "desktop/app/pages.tsx", line: 341, summary: "Model name is cut", fix: "Show after last slash." },
