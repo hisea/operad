@@ -5,8 +5,13 @@ import { cleanLine, cleanName } from "./untrusted";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["language", "theme", "fonts"] as const;
+export const SECTIONS = ["language", "theme", "fonts", "tailnet"] as const;
 export type Section = (typeof SECTIONS)[number];
+
+/** The sections the list shows: Tailnet only when the paired server has the tailnet routes. */
+export function listedSections(tailnet: boolean): readonly Section[] {
+  return tailnet ? SECTIONS : SECTIONS.filter((section) => section !== "tailnet");
+}
 
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   get language() {
@@ -17,6 +22,9 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   },
   get fonts() {
     return WORDS.fonts;
+  },
+  get tailnet() {
+    return WORDS.tailnet;
   },
 };
 

@@ -233,6 +233,19 @@ const en = {
   sample: "Sample",
   /** The ring of a chat's message field: `Context used: 38%`. */
   contextUsed: (percent: number): string => `Context used: ${percent}%`,
+  // The settings page's Tailnet section.
+  tailnet: "Tailnet",
+  tailnetNode: "Tailnet node",
+  /** The switch's caption: `computer` is "This computer", or the paired computer's name as the app shows it. */
+  tailnetCaption: (computer: string): string => `${computer} joins your tailnet as a device of its own, so the phone reaches it away from home.`,
+  tailnetLoginOpens: "The login page opens in the browser.",
+  tailnetName: "Name",
+  // The node's state and its two buttons (owner, 2026-12-20). Not the working line's "Running".
+  tailnetLogIn: "Log in",
+  tailnetLogOut: "Log out",
+  tailnetNeedsLogin: "needs login",
+  tailnetRunning: "running",
+  tailnetStopped: "stopped",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -404,6 +417,16 @@ const zhHans: Words = {
   textAndSpacing: "文字和间距一起缩放",
   sample: "示例",
   contextUsed: (percent) => `已用上下文：${percent}%`,
+  tailnet: "Tailnet",
+  tailnetNode: "Tailnet 节点",
+  tailnetCaption: (computer) => `${computer}作为一台独立设备加入你的 tailnet，手机不在家时也能连上它。`,
+  tailnetLoginOpens: "登录页会在浏览器里打开。",
+  tailnetName: "名称",
+  tailnetLogIn: "登录",
+  tailnetLogOut: "退出登录",
+  tailnetNeedsLogin: "需要登录",
+  tailnetRunning: "运行中",
+  tailnetStopped: "已停止",
 };
 
 /** The words of each language, for a test or a table to read whole. */
