@@ -4958,6 +4958,29 @@ test("a chain's head row has the id pill: a press on it copies the id, neither o
   expect(app.shows("id:col-id:261217-xpwm")).toBe(true);
 });
 
+test("the id of the shown link is the shared pill: a click on it copies it, a check mark stands a second, and the separate copy button is gone", async () => {
+  const progress = [link("Page", "agent", "passed"), link("Test", "exec", "running", { runs: 1, failures: 0, startedAt: 0 })];
+  const links = [
+    { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
+    { number: 2, kind: "Test", state: "open", startedAt: 100_000 },
+  ];
+  const { w } = chainWorld("working", progress, links, { step: "check" }, { chain: CHAIN.slice(2) });
+  w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "open", output: "x" } }));
+  w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
+  const app = await openApp(w, { time: 230_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-id");
+  expect(app.count("id:copy-link-id")).toBe(0);
+  expect(app.accessibility("id:link-id")?.label).toBe("Copy t1-2");
+  expect(app.count("id:link-line >> id:copied:t1-2")).toBe(0);
+  await app.press("id:link-id");
+  expect(app.clipboard()).toBe("t1-2");
+  expect(app.count("id:link-line >> id:copied:t1-2")).toBe(1);
+  await app.clock?.runFor(1_000);
+  expect(app.count("id:link-line >> id:copied:t1-2")).toBe(0);
+});
+
 test("an opened chain lists its links and shows the output of the commands that run, live, until they end", async () => {
   const progress = [link("Page", "agent", "passed"), link("Test", "exec", "running", { runs: 2, failures: 1, startedAt: 0 }), link("Review", "agent", "later")];
   const links = [
