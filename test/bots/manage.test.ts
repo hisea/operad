@@ -415,6 +415,14 @@ describe("changing a bot", () => {
     w.close();
   });
 
+  test("a bot whose entry names the old folder keeps naming it when another field changes, (it is not turned into an entry with no folder)", async () => {
+    const w = await world(JSON.stringify({ bots: { mine: { agent: "claude", folder: "bot/mine" } } }));
+    mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
+    await changeBotInHome(w.ctx, "mine", { model: "m" });
+    expect((w.file() as { bots: Record<string, { folder?: string }> }).bots["mine"]?.folder).toBe(join(w.home, "bot", "mine"));
+    w.close();
+  });
+
   test("only that bot's entry changes; an old entry of another bot is left as it was", async () => {
     const before = { bots: { old: { harness: "claude", cwd: "f" }, mine: { agent: "claude" } } };
     const w = await world(JSON.stringify(before));

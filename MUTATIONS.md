@@ -3416,3 +3416,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-v5x8-M4 | src/bots/search/sources.ts | the search of memories did not read the old place `<home>/bot` | test/bots/bots-folder.test.ts: memory directories of both places are found; two names for one folder give one memory directory |
 | 261220-v5x8-M5 | src/bots/search/sources.ts | the search of memories did not read the new place `<home>/bots` | test/bots/bots-folder.test.ts: memory directories of both places are found |
 | 261220-v5x8-M6 | src/bots/search/sources.ts | two names for one folder (a link) counted as two | test/bots/bots-folder.test.ts: two names for one folder give one memory directory |
+| 261220-v5x8-M7 | src/bots/manage.ts | a rewrite of `bots.json` left out the folder of a bot that named the old `<home>/bot/<id>`, so it was no longer named | test/bots/manage.test.ts: a bot whose entry names the old folder keeps naming it when another field changes |

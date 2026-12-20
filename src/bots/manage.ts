@@ -15,7 +15,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { agentCapabilities, type AccessLevel, type AgentsSettings } from "../agents/index.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
-import { BOT_ACCESS_LEVELS, botFolder, botsFolder, listedBotFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, botFolder, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
 import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
@@ -140,7 +140,7 @@ async function writeFileState(home: string, state: FileState, entries: Record<st
 
 /** The entry a bot has in the file, in the file's canonical names. */
 function entryOf(bot: Bot, home: string): Record<string, unknown> {
-  const folder = resolve(bot.folder) === resolve(listedBotFolder(home, bot.id)) ? undefined : bot.folder;
+  const folder = resolve(bot.folder) === resolve(botFolder(home, bot.id)) ? undefined : bot.folder;
   return {
     name: bot.name,
     agent: bot.agent,
