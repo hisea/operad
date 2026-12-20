@@ -40,7 +40,9 @@ import {
   type ChatRow,
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
-import { applyEvent, chatView, followChat, rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { applyEvent, chatView, followChat, rememberAnswer, withFresh, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { changeOf, type MenuList } from "../src/logic/botmenu";
+import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
@@ -945,6 +947,8 @@ export function ChatPage(props: ChatPageProps) {
           client,
           chat,
           from: read.lastEventId,
+          // A server that tells of waiting messages sends their events to a client that asks.
+          ...(read.waiting === undefined ? {} : { include: "waiting" as const }),
           signal: stop.signal,
           onEvent: (event) => {
             events.push(event);
@@ -1024,6 +1028,9 @@ export function ChatPage(props: ChatPageProps) {
       }
       const sent = receipt.message;
       if (sent !== undefined) change((current) => withSent(current, sent));
+      // A message sent while a reply runs waits: it is shown above the field.
+      const waits = receipt.waiting;
+      if (waits !== undefined) change((current) => withWaiting(current, waits));
     } catch (error) {
       // The text and the files stay in the field.
       if (!stop.signal.aborted) {
@@ -1034,6 +1041,71 @@ export function ChatPage(props: ChatPageProps) {
     } finally {
       sending.set(false);
     }
+  };
+
+  /** A refusal of the menu, a command or a waiting message: the server's line under the field; what was asked stays as it was. */
+  const refuse = (error: unknown): void => {
+    if (stop.signal.aborted) return;
+    const line = messageOf(error);
+    refusal.set(line);
+    props.onRefusal?.(line);
+  };
+
+  /** A choice of the menu holds for this chat only; the page then shows what the server says it runs with. */
+  const choose = (list: MenuList, value: string | null): void => {
+    refusal.set(undefined);
+    client.changeChatSettings(chat, changeOf(list, value), stop.signal).then(
+      (settings) => {
+        if (!stop.signal.aborted) change((current) => withSettings(current, settings));
+      },
+      refuse,
+    );
+  };
+
+  /** /new: the next message starts a new session, and the chat shows where. */
+  const newChat = (): void => {
+    refusal.set(undefined);
+    client.startNewSession(chat, stop.signal).then(() => {
+      if (!stop.signal.aborted) change(withFresh);
+    }, refuse);
+  };
+
+  /** What each waiting message's buttons ask; each says whether it was done. */
+  const waitingActions: WaitingActions = {
+    edit: async (id, text) => {
+      refusal.set(undefined);
+      try {
+        const changed = await client.changeWaiting(chat, id, { text }, stop.signal);
+        if (!stop.signal.aborted) change((current) => (current.waiting === undefined ? current : { ...current, waiting: current.waiting.map((one) => (one.id === id ? changed : one)) }));
+        return true;
+      } catch (error) {
+        refuse(error);
+        return false;
+      }
+    },
+    withdraw: async (id) => {
+      refusal.set(undefined);
+      try {
+        await client.withdrawWaiting(chat, id, stop.signal);
+        if (!stop.signal.aborted) change((current) => withoutWaiting(current, id));
+        return true;
+      } catch (error) {
+        refuse(error);
+        return false;
+      }
+    },
+    sendNow: async (id) => {
+      refusal.set(undefined);
+      try {
+        const receipt = await client.sendWaiting(chat, id, stop.signal);
+        // Sent, it is one of the chat's messages; if the agent could not take it now, it stays waiting.
+        if (receipt.sent && !stop.signal.aborted) change((current) => withSent(current, receipt.message));
+        return receipt.sent;
+      } catch (error) {
+        refuse(error);
+        return false;
+      }
+    },
   };
 
   /** One stop: a press while the stop is asked for does nothing, and once it is answered the reply is over. */
@@ -1277,6 +1349,15 @@ export function ChatPage(props: ChatPageProps) {
           return (
             <View class={`w-full self-center ${columnClass}`}>
               <WorkingLineView source={workingSource} now={runningNow} />
+            </View>
+          );
+        }
+        if (current.kind === "begin") {
+          return (
+            <View testID="session-begins" class={`w-full flex-row items-center gap-[calc(var(--u)*12)] self-center ${columnClass}`}>
+              <View class="h-px flex-1 bg-edge" />
+              <Text class="text-xs text-weak">{WORDS.newChat}</Text>
+              <View class="h-px flex-1 bg-edge" />
             </View>
           );
         }
@@ -1653,6 +1734,11 @@ export function ChatPage(props: ChatPageProps) {
               onStop={() => void stopReply()}
               refusal={refusal}
               columnClass={columnClass}
+              settings={() => view()?.settings}
+              onChoose={choose}
+              onNewChat={newChat}
+              waiting={() => view()?.waiting}
+              waitingActions={waitingActions}
             />
           );
         }

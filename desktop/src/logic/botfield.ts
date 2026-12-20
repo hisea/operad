@@ -152,6 +152,19 @@ export function pictureUrl(bytes: Uint8Array, type: string): string | undefined 
   return isPictureType(type) && bytes.length > 0 ? `data:${type};base64,${base64Of(bytes)}` : undefined;
 }
 
+/**
+ * A message's file as a picture to draw, or undefined when it cannot be had: the request failed or was aborted, or its
+ * body broke or was aborted after the answer came (that is the request's failure too), or it is no picture. It never rejects.
+ */
+export async function readPicture(read: () => Promise<Response>, type: string): Promise<string | undefined> {
+  try {
+    const response = await read();
+    return pictureUrl(new Uint8Array(await response.arrayBuffer()), type);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Where the keyboard focus goes when a chip is removed: the chip after it, else the one before it, else (undefined) the text. */
 export function focusAfterRemoval(chips: readonly Chip[], removed: string): string | undefined {
   const at = chips.findIndex((chip) => chip.key === removed);
