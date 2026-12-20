@@ -14,10 +14,12 @@ import type { LanguageChoice } from "../src/logic/language";
 import { ensureService, serverHome, type CommandResult, type Keychain, type LocalResult } from "../src/logic/service";
 import type { SessionPorts } from "../src/logic/session";
 import { listWidthOf, withListWidth } from "../src/logic/listwidth";
+import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
 import {
   askedOf,
   choiceOf,
   fontChoiceOf,
+  groupsOpenOf,
   languageChoiceOf,
   scaleOf,
   settingsFileIn,
@@ -26,6 +28,7 @@ import {
   withAsked,
   withChoice,
   withFontChoice,
+  withGroupOpen,
   withLanguageChoice,
   withScale,
   withSidebarClosed,
@@ -139,6 +142,16 @@ export async function readSidebarClosed(): Promise<boolean> {
 /** Persists the sidebar choice in `desktop.json`, keeping every other key. */
 export async function writeSidebarClosed(closed: boolean): Promise<void> {
   await updateSettings((current) => withSidebarClosed(current, closed));
+}
+
+/** Which of the sidebar's groups `desktop.json` saves as open; both when it holds nothing. */
+export async function readGroupsOpen(): Promise<GroupsOpen> {
+  return groupsOpenOf(await readSettings());
+}
+
+/** Persists one group's choice in `desktop.json`, keeping the other group's and every other key. */
+export async function writeGroupOpen(group: GroupKey, open: boolean): Promise<void> {
+  await updateSettings((current) => withGroupOpen(current, group, open));
 }
 
 /** The list width saved in `desktop.json`: 316 when missing or broken, brought into range when out of it. */

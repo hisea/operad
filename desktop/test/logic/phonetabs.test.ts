@@ -6,14 +6,14 @@ import { wordsFrom } from "../../src/logic/words";
 afterEach(() => wordsFrom(() => "en"));
 
 test("the tabs are the boards' five, in their order", () => {
-  expect(PHONE_TABS.map((entry) => entry.tab)).toEqual(["inbox", "projects", "bots", "tasks", "settings"]);
-  expect(PHONE_TABS.map((entry) => entry.icon)).toEqual(["inbox", "stack", "bot", "tasks", "gear"]);
+  expect(PHONE_TABS.map((entry) => entry.tab)).toEqual(["inbox", "bots", "projects", "tasks", "settings"]);
+  expect(PHONE_TABS.map((entry) => entry.icon)).toEqual(["inbox", "bot", "stack", "tasks", "gear"]);
 });
 
 test("each tab is named by its word of the language in use", () => {
-  expect(PHONE_TABS.map((entry) => tabTitle(entry.tab))).toEqual(["Inbox", "Projects", "Bots", "Tasks", "Settings"]);
+  expect(PHONE_TABS.map((entry) => tabTitle(entry.tab))).toEqual(["Inbox", "Bots", "Projects", "Tasks", "Settings"]);
   wordsFrom(() => "zh-Hans");
-  expect(PHONE_TABS.map((entry) => tabTitle(entry.tab))).toEqual(["收件箱", "项目", "Bot", "任务", "设置"]);
+  expect(PHONE_TABS.map((entry) => tabTitle(entry.tab))).toEqual(["收件箱", "Bot", "项目", "任务", "设置"]);
 });
 
 test("only the Inbox's tab has a mark, a dot while something waits", () => {
