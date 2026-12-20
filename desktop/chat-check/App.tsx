@@ -88,7 +88,17 @@ async function chatEvents(...args: readonly unknown[]): Promise<Response> {
 
 /** A file of a message: the test answers with its bytes as numbers. */
 async function messageFile(...args: readonly unknown[]): Promise<Response> {
-  const answer = (await request("readMessageFile", args)) as { readonly bytes?: readonly number[] };
+  const answer = (await request("readMessageFile", args)) as { readonly bytes?: readonly number[]; readonly breaks?: boolean };
+  // A body that fails when it is read, after the answer came.
+  if (answer.breaks === true) {
+    return new Response(
+      new ReadableStream({
+        pull: (controller) => {
+          controller.error(new Error("the body broke"));
+        },
+      }),
+    );
+  }
   return new Response(new Uint8Array(answer.bytes ?? []));
 }
 

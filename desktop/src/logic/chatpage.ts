@@ -3,7 +3,7 @@
 // bottom), the reply this window sent, the draft it may send and which code
 // blocks are diagrams.
 import type { Message, TaskDetail } from "../api/operad-api";
-import type { ChatView, EndedQuestion } from "./chatstate";
+import { withMessage, type ChatView, type EndedQuestion } from "./chatstate";
 import { livePieces, reusePieces, type Piece } from "./transcript";
 import { WORDS } from "./words";
 
@@ -258,6 +258,8 @@ export type ChatRow =
       readonly continued: boolean;
       readonly first: boolean;
     }
+  /** Where a new session of a bot's chat begins: a line between what was said before and after. */
+  | { readonly kind: "begin"; readonly key: string }
   | { readonly kind: "output"; readonly key: string; readonly text: string; readonly index: number; readonly pieces: readonly Piece[] }
   | { readonly kind: "ended"; readonly key: string; readonly ended: EndedQuestion }
   /** The working line of a running task: after the last message, a view of its own that reads the chat itself. */
@@ -295,14 +297,22 @@ export function speakerOf(message: Message, view: ChatView): string {
  */
 export function chatRows(view: ChatView): readonly ChatRow[] {
   const firstPersonIndex = view.messages.findIndex((message) => message.from === "person");
-  const rows: ChatRow[] = view.messages.map((message, index) => ({
-    kind: "message",
-    key: `message:${message.id}`,
-    message,
-    index,
-    continued: sameSenderRun(view.messages[index - 1], message),
-    first: index === firstPersonIndex,
-  }));
+  const begin = (after: string): ChatRow => ({ kind: "begin", key: `begin:${after}` });
+  const rows: ChatRow[] = [];
+  if (view.begins.includes("")) rows.push(begin(""));
+  view.messages.forEach((message, index) => {
+    rows.push({
+      kind: "message",
+      key: `message:${message.id}`,
+      message,
+      index,
+      continued: sameSenderRun(view.messages[index - 1], message),
+      first: index === firstPersonIndex,
+    });
+    // A new session began after this message, or begins with the next one.
+    if (view.begins.includes(message.id) || (view.fresh === true && index === view.messages.length - 1)) rows.push(begin(message.id));
+  });
+  if (view.fresh === true && view.messages.length === 0) rows.push(begin(""));
   // The reply being written: its words so far and the steps it has taken, even before any words.
   if (view.output !== "" || view.steps.length > 0) {
     rows.push({ kind: "output", key: "output", text: view.output, index: view.messages.length, pieces: livePieces(view.steps, view.output) });
@@ -331,6 +341,7 @@ export function reuseRows(previous: readonly ChatRow[], next: readonly ChatRow[]
     }
     if (old.kind === "ended" && row.kind === "ended") return old.ended === row.ended ? old : row;
     if (old.kind === "working" && row.kind === "working") return old;
+    if (old.kind === "begin" && row.kind === "begin") return old;
     return row;
   });
   return rows.length === previous.length && rows.every((row, index) => row === previous[index]) ? previous : rows;
@@ -338,8 +349,7 @@ export function reuseRows(previous: readonly ChatRow[], next: readonly ChatRow[]
 
 /** The reply this window sent, added once: the stream may have brought it already. */
 export function withSent(view: ChatView, sent: Message): ChatView {
-  if (view.messages.some((message) => message.id === sent.id)) return view;
-  return { ...view, messages: [...view.messages, sent] };
+  return withMessage(view, sent);
 }
 
 /** The text to send, or undefined while nothing is typed or an input method still composes. */

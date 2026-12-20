@@ -2,18 +2,21 @@
 // the files as chips with their size, progress and reason, a button that adds files, the model's name, the ring
 // for the context used, and one round button that sends, or stops a running reply while the field is empty.
 // What the field holds is kept by chat (./botfiles.ts), so it is there when the page is left and opened again.
-import { Image, Picker, Text, token, View } from "nsh";
+import { computed, effect, Image, keymap, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh/types";
-import type { Context, OperadClient } from "../src/api/operad-api";
+import type { ChatSettings, Context, Message, OperadClient } from "../src/api/operad-api";
+import { commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
 import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, type Chip } from "../src/logic/botfield";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { WORDS } from "../src/logic/words";
 import { addFiles, heldOf, incomingOfPaste, incomingOfPicked, removeFile } from "./botfiles";
 import { shadow } from "./raised";
+import { CommandList, ModelMenu } from "./botmenu";
 import { Refusal } from "./pages";
 import { Icon, IconButton } from "./ui";
+import { WaitingList, type WaitingActions } from "./waiting";
 
 /**
  * How much of the model's context is used: a 14px ring, `faint` with the used
@@ -87,12 +90,52 @@ export function BotField(props: {
   readonly onStop: () => void;
   readonly refusal: () => string | undefined;
   readonly columnClass: string;
+  /** What the chat runs with and what can be chosen; none from an older server: then the model's name is only a name and "/" lists nothing. */
+  readonly settings?: () => ChatSettings | undefined;
+  /** A choice of the menu: it is for this chat only. */
+  readonly onChoose?: (list: MenuList, value: string | null) => void;
+  /** /new: the next message starts a new session. */
+  readonly onNewChat?: () => void;
+  /** The messages that wait, none from an older server. */
+  readonly waiting?: () => readonly Message[] | undefined;
+  readonly waitingActions?: WaitingActions;
 }) {
   const held = heldOf(props.chat);
   let inputRef: InputRef | undefined;
-  const buttons = new Map<string, ViewRef>();
   // The chip whose Remove button takes the focus once the chips are drawn again.
   let focusNext: string | undefined;
+  // The menu on the model's name, open at a list when a command asked for it.
+  const menu = signal<MenuList | "menu" | undefined>(undefined);
+  // "/" at the start of the line: the commands it lists, the one marked, and whether Esc put the list away for this text.
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.()));
+  const marked = linkedSignal(() => {
+    commands();
+    return 0;
+  });
+  const away = signal<string | undefined>(undefined);
+  const listed = computed((): boolean => commands().length > 0 && away() !== held.text());
+  const run = (command: Command): void => {
+    held.text.set("");
+    if (command.name === "/new") props.onNewChat?.();
+    else menu.set(command.name === "/model" ? "model" : "effort");
+  };
+  // Return sends the text, or confirms the command that is marked while the list is shown.
+  const submit = (): void => {
+    const command = listed() ? commands()[untracked(marked)] : undefined;
+    if (command === undefined) props.onSend();
+    else run(command);
+  };
+  effect(() => {
+    if (!listed()) return undefined;
+    return keymap.bind(
+      {
+        up: () => marked.set(moved(untracked(marked), untracked(commands).length, "up")),
+        down: () => marked.set(moved(untracked(marked), untracked(commands).length, "down")),
+        escape: () => away.set(untracked(held.text)),
+      },
+      { when: "always" },
+    );
+  });
   const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
 
   const pick = async (): Promise<void> => {
@@ -128,12 +171,19 @@ export function BotField(props: {
         </BaseButton>
       );
     }
-    return <IconButton icon="send" label={WORDS.send} testID="send" big kind={empty ? "well" : "pri"} disabled={uploading(held.chips())} onPress={props.onSend} />;
+    return <IconButton icon="send" label={WORDS.send} testID="send" big kind={empty ? "well" : "pri"} disabled={uploading(held.chips())} onPress={submit} />;
   };
 
   return (
     <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*20)] pt-[calc(var(--u)*8)]">
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
+        <View class="relative">
+        <CommandList commands={() => (listed() ? commands() : [])} selected={marked} onChoose={(index) => {
+            const command = untracked(commands)[index];
+            if (command !== undefined) run(command);
+          }}
+        />
+        {props.waiting === undefined || props.waitingActions === undefined ? null : <WaitingList messages={props.waiting} actions={props.waitingActions} />}
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
@@ -150,7 +200,6 @@ export function BotField(props: {
                     chip={chip}
                     onRemove={remove}
                     onButton={(key, el) => {
-                      buttons.set(key, el);
                       if (focusNext !== key) return;
                       focusNext = undefined;
                       void Promise.resolve().then(() => el.focus());
@@ -173,7 +222,7 @@ export function BotField(props: {
             pasteMaxSize={MAX_FILE_BYTES}
             onChange={({ value }) => held.text.set(value)}
             onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
-            onSubmit={props.onSend}
+            onSubmit={submit}
             onPaste={(paste) => {
               if (paste.files.length + paste.tooLarge.length + paste.uris.length === 0) return;
               void incomingOfPaste(paste).then((found) => addFiles(props.client, props.chat, found));
@@ -184,15 +233,23 @@ export function BotField(props: {
             <View class="-ml-2">
               <IconButton icon="plus" label={WORDS.addFile} testID="add-file" big color={token("mid")} onPress={() => void pick()} />
             </View>
-            {shortModel(props.model) === "" ? null : (
-              <Text testID="model-name" class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
-                {shortModel(props.model)}
-              </Text>
-            )}
+            {() => {
+              const settings = props.settings?.();
+              const choose = props.onChoose;
+              if (settings !== undefined && choose !== undefined) {
+                return <ModelMenu settings={settings} agent={props.agent} model={props.model} context={props.context} open={menu} onChoose={choose} />;
+              }
+              return shortModel(props.model) === "" ? null : (
+                <Text testID="model-name" class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
+                  {shortModel(props.model)}
+                </Text>
+              );
+            }}
             <ContextRing context={props.context} />
             <View class="flex-1" />
             {sendButton}
           </View>
+        </View>
         </View>
         {() => {
           const line = props.refusal();

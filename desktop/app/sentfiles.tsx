@@ -4,7 +4,7 @@
 import { cleanup, Image, signal, Text, token, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { Attachment, Message, OperadClient } from "../src/api/operad-api";
-import { isPictureType, pictureUrl, sizeText } from "../src/logic/botfield";
+import { isPictureType, readPicture, sizeText } from "../src/logic/botfield";
 import { Icon } from "./ui";
 
 /** The pictures read so far, by the message's file: scrolling back to a message does not read it again. */
@@ -42,15 +42,12 @@ function Picture(props: { readonly client: OperadClient; readonly chat: string; 
   const stop = new AbortController();
   cleanup(() => stop.abort());
   if (source() === undefined) {
-    void props.client.readMessageFile(props.chat, props.message, String(props.index), stop.signal).then(
-      async (response) => {
-        const url = pictureUrl(new Uint8Array(await response.arrayBuffer()), props.attachment.type);
-        if (url === undefined || stop.signal.aborted) return;
-        remember(key, url);
-        source.set(url);
-      },
-      () => undefined,
-    );
+    // The body may fail or be aborted after the answer came: that leaves the file, as a refused request does.
+    void readPicture(() => props.client.readMessageFile(props.chat, props.message, String(props.index), stop.signal), props.attachment.type).then((url) => {
+      if (url === undefined || stop.signal.aborted) return;
+      remember(key, url);
+      source.set(url);
+    });
   }
   const id = `${props.message}:${props.index}`;
   return (
