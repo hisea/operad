@@ -7,18 +7,17 @@
 import { signal } from "nsh";
 import { ChoiceStore } from "../src/logic/choicestore";
 import { chooseFamily, chooseSize, chooseWeight, type FontChoice, type FontPart, type FontWeight, type Scale } from "../src/logic/fonts";
+import { scale } from "./scale";
 import { readFontChoice, readScale, writeFontChoice, writeScale } from "./ports";
 
 const choice = signal<FontChoice>({});
-const scale = signal<Scale>(100);
 const choices = new ChoiceStore<FontChoice>({}, readFontChoice, writeFontChoice, (next) => choice.set(next));
 const scales = new ChoiceStore<Scale>(100, readScale, writeScale, (next) => scale.set(next));
 
 /** What the person chose for each part (nothing for a part that follows the theme). */
 export const fontChoice = (): FontChoice => choice();
 
-/** The interface scale in percent. */
-export const interfaceScale = (): Scale => scale();
+export { interfaceScale } from "./scale";
 
 /** Reads the choices from desktop.json; a missing or broken field is the theme's. */
 export async function loadFonts(): Promise<void> {

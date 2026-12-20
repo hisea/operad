@@ -117,7 +117,9 @@ export function checkDescription(api: ApiDescription): string[] {
         problems.push(`${where}: path parameter ${parameter.name} is not in the path`);
       }
       if (!["path", "query", "header"].includes(parameter.in)) problems.push(`${where}: ${parameter.name} is in ${parameter.in}`);
-      const target = parameter.schema.$ref === undefined ? parameter.schema : (resolveRef(api, parameter.schema.$ref) as Schema | undefined);
+      // A query parameter may be repeated: an array whose items are strings.
+      const single = parameter.in === "query" && parameter.schema.type === "array" && parameter.schema.items !== undefined ? parameter.schema.items : parameter.schema;
+      const target = single.$ref === undefined ? single : (resolveRef(api, single.$ref) as Schema | undefined);
       if (target?.type !== "string") problems.push(`${where}: parameter ${parameter.name} is a string`);
     }
     if (operation.requestBody !== undefined) {
@@ -337,9 +339,12 @@ export function generateTypeScript(api: ApiDescription): string {
     "export function operadClient(options: OperadClientOptions): OperadClient {",
     "  const base = options.baseUrl.replace(/\\/+$/, \"\");",
     "  const segment = (value: string): string => encodeURIComponent(value);",
-    "  const search = (query: Readonly<Record<string, string | undefined>> = {}): string => {",
+    "  const search = (query: Readonly<Record<string, string | readonly string[] | undefined>> = {}): string => {",
     "    const params = new URLSearchParams();",
-    "    for (const [key, value] of Object.entries(query)) if (value !== undefined) params.set(key, value);",
+    "    for (const [key, value] of Object.entries(query)) {",
+    "      if (typeof value === \"string\") params.append(key, value);",
+    "      else for (const each of value ?? []) params.append(key, each);",
+    "    }",
     "    const text = params.toString();",
     "    return text.length === 0 ? \"\" : `?${text}`;",
     "  };",
@@ -531,14 +536,21 @@ export function generateSwift(api: ApiDescription): string {
     }
     for (const item of shape.query) params.push(`${swiftName(camel(item.name))}: ${swiftType(item.schema)}? = nil`);
     const path = shape.route.path.replace(/\{([^}]+)\}/g, (_match, name: string) => `\\(Self.segment(${swiftName(camel(name))}))`);
+    const scalars = shape.query.filter((item) => item.schema.type !== "array");
+    const repeated = shape.query.filter((item) => item.schema.type === "array");
     const query = shape.query.length === 0
       ? "[]"
-      : `Self.query([${shape.query
+      : `Self.query([${scalars
           .map((item) => {
             const value = swiftName(camel(item.name));
             return `(${JSON.stringify(item.name)}, ${value}${isEnumRef(api, item.schema) ? "?.rawValue" : ""})`;
           })
-          .join(", ")}])`;
+          .join(", ")}]${repeated
+          .map((item) => {
+            const value = swiftName(camel(item.name));
+            return ` + Self.repeated(${JSON.stringify(item.name)}, ${value}${item.schema.items !== undefined && isEnumRef(api, item.schema.items) ? "?.map { $0.rawValue }" : ""})`;
+          })
+          .join("")})`;
     out.push(...swiftDoc(shape.operation.summary, "    "));
     if (shape.answer.stream) {
       out.push(
@@ -573,6 +585,10 @@ export function generateSwift(api: ApiDescription): string {
     "",
     "    private static func query(_ items: [(String, String?)]) -> [URLQueryItem] {",
     "        items.compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }",
+    "    }",
+    "",
+    "    private static func repeated(_ name: String, _ values: [String]?) -> [(String, String?)] {",
+    "        (values ?? []).map { (name, $0) }",
     "    }",
     "",
     "    private func makeRequest(_ method: String, path: String, query: [URLQueryItem]) -> URLRequest {",
