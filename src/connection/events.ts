@@ -9,7 +9,7 @@ import { isRecord, messageOf } from "../platform/support.ts";
 import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Task } from "../tasks/types.ts";
-import type { SessionGrant } from "./tokens.ts";
+import { grantSees, type SessionGrant } from "./tokens.ts";
 import { clipEvent, type ServedProject } from "./tools.ts";
 
 /** The experimental capability Claude Code reads a channel declaration from. */
@@ -128,12 +128,12 @@ export function openFeed(options: FeedOptions): Feed {
       options.revoked();
       return;
     }
-    const project = options.served.find((item) => grant.projects.includes(item.id));
+    const project = options.served.find((item) => grantSees(grant, item.id));
     const task = project?.projects.tasks.get(id);
     if (
       task === undefined ||
       task.owner.type !== "project" ||
-      !grant.projects.includes(task.owner.id) ||
+      !grantSees(grant, task.owner.id) ||
       task.opener.type !== "session" ||
       task.opener.id !== grant.session
     ) {
@@ -197,7 +197,7 @@ export function openFeed(options: FeedOptions): Feed {
   });
   const grant = options.grant();
   for (const project of options.served) {
-    if (grant === undefined || !grant.projects.includes(project.id)) continue;
+    if (grant === undefined || !grantSees(grant, project.id)) continue;
     const mine = project.projects.tasks.list({
       owner: { type: "project", id: project.id },
       opener: { type: "session", id: grant.session },

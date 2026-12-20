@@ -1,6 +1,8 @@
 /** The connection module: the apps' HTTP resources, MCP over HTTP, their tokens and the stdio bridge. */
 
 export * from "./tokens.ts";
+export { botOfSession, botSessionId, clearBotCredentials, issueBotTools, BOT_SESSION_PREFIX, type BotToolsOptions } from "./bot-session.ts";
+export { openBotFeeds, type BotFeeds, type BotFeedsOptions } from "./bot-feed.ts";
 export * from "./link.ts";
 export * from "./server.ts";
 export * from "./listen.ts";

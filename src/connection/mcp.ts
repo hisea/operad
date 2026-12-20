@@ -8,6 +8,10 @@ import { isRefusal, type ToolContext } from "./tools.ts";
 
 export const PROTOCOL_VERSION = "2025-06-18";
 
+/** What a bot's session is told: its tasks' events come as messages, not channel blocks. */
+export const BOT_INSTRUCTIONS =
+  "These tools open and follow tasks in the person's projects. You are recorded as the opener of a task you open. What happens to it later (a question, a report, that it is done) arrives as a message in this chat; read the task with the tools for more.";
+
 export const INSTRUCTIONS = `These tools lead the tasks of your projects. Propose tasks and open them when the person agrees.\n\n${CHANNEL_INSTRUCTIONS}`;
 
 export const RPC_ERRORS = {
@@ -74,7 +78,7 @@ async function dispatch(method: string, params: unknown, context: ToolContext): 
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: true }, experimental: { [CHANNEL_CAPABILITY]: {} } },
         serverInfo: { name: "operad", version: "0.1.0" },
-        instructions: INSTRUCTIONS,
+        instructions: context.grant.bot === undefined ? INSTRUCTIONS : BOT_INSTRUCTIONS,
       };
     case "ping":
       return {};

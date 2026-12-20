@@ -911,6 +911,16 @@ describe("the MCP servers of a request", () => {
     });
   }
 
+  test("the server's own tools reach claude as the server named operad, with the credential in a file the command names", async () => {
+    const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
+    const operad = { command: "/bin/operad", args: ["mcp", "--url", "http://127.0.0.1:1/mcp", "--token-file", "/run/credential"] };
+    await runSession(await h.adapter.start({ ...request(join(h.root, "work")), operad }));
+    const spawned = h.lines().find((line) => line["spawn"] !== undefined)?.["spawn"] as { args: string[] };
+    expect(JSON.parse(flagValue(spawned.args, "--mcp-config") ?? "null")).toEqual({
+      mcpServers: { operad: { type: "stdio", command: "/bin/operad", args: operad.args } },
+    });
+  });
+
   test("are refused when one is named operad, and claude is not started", async () => {
     for (const mcpServers of [[{ name: "operad", command: "/bin/x", args: [] }], { operad: { command: "/bin/x" } }]) {
       const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });

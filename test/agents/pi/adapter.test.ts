@@ -661,20 +661,6 @@ describe("pi prune wiring", () => {
 });
 
 describe("the MCP servers of a request to pi", () => {
-  test("are refused with the reason, before the model is asked", async () => {
-    for (const mcpServers of [[{ name: "notes", command: "/bin/x", args: [] }], { notes: { command: "/bin/x" } }]) {
-      const h = setup([{ text: "not reached" }]);
-      const resumed = { ...request(h), sessionId: "an-earlier-session", mcpServers };
-      const { end } = await runSession(await h.adapter.resume(resumed));
-      expect(end).toMatchObject({
-        reason: "failed",
-        sessionId: "an-earlier-session",
-        message: "the pi agent cannot use MCP servers",
-      });
-      expect(h.provider.contexts).toHaveLength(0);
-    }
-  });
-
   test("may be an empty list", async () => {
     const h = setup([{ text: "hi" }]);
     const { end } = await runSession(await h.adapter.start({ ...request(h), mcpServers: [] }));

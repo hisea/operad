@@ -24,6 +24,12 @@ export const CLIENT_TOKEN_RENAMED_CAUSE = "connection:client-token-renamed";
 export interface SessionGrant {
   readonly session: string;
   readonly projects: readonly string[];
+  /**
+   * The bot this token was made for, when it is the session of a bot's chat. A
+   * bot's token sees every project and gets the bot's tools, never more; it is
+   * the token's own record, not a name the session chose.
+   */
+  readonly bot?: string;
   readonly createdAt: number;
   readonly lastUsedAt?: number;
 }
@@ -45,7 +51,7 @@ function storedGrants(store: Store): StoredGrant[] {
       limit: 1000,
     });
     for (const object of page.objects) {
-      const { hash, projects, createdAt, lastUsedAt } = object.data;
+      const { hash, projects, createdAt, lastUsedAt, bot } = object.data;
       if (typeof hash !== "string" || !Array.isArray(projects) || typeof createdAt !== "number") {
         continue;
       }
@@ -54,6 +60,7 @@ function storedGrants(store: Store): StoredGrant[] {
         hash,
         createdAt,
         projects: projects.filter((item): item is string => typeof item === "string"),
+        ...(typeof bot === "string" && bot.length > 0 ? { bot } : {}),
         ...(typeof lastUsedAt === "number" ? { lastUsedAt } : {}),
       });
     }
@@ -67,26 +74,47 @@ function publicGrant(grant: StoredGrant): SessionGrant {
     session: grant.session,
     projects: grant.projects,
     createdAt: grant.createdAt,
+    ...(grant.bot === undefined ? {} : { bot: grant.bot }),
     ...(grant.lastUsedAt === undefined ? {} : { lastUsedAt: grant.lastUsedAt }),
   };
+}
+
+/** Whether a grant may see a project: one it names, or any project for a bot's token. */
+export function grantSees(grant: SessionGrant, project: string): boolean {
+  return grant.bot !== undefined || grant.projects.includes(project);
 }
 
 /** Makes a session's token. A session has one: an earlier token stops working. */
 export function createSessionToken(
   store: Store,
-  input: { readonly session: string; readonly projects: readonly string[] },
+  input: { readonly session: string; readonly projects: readonly string[]; readonly bot?: string },
   clock: () => number = Date.now,
 ): { readonly token: string; readonly grant: SessionGrant } {
   if (input.session.trim().length === 0) throw new Error("a token needs a session id");
-  if (input.projects.length === 0 || input.projects.some((id) => id.trim().length === 0)) {
-    throw new Error("a token needs at least one project");
+  if (input.bot === undefined) {
+    if (input.projects.length === 0 || input.projects.some((id) => id.trim().length === 0)) {
+      throw new Error("a token needs at least one project");
+    }
+  } else if (input.bot.trim().length === 0 || input.projects.length > 0) {
+    // A bot's token names no project: it sees them all.
+    throw new Error("a bot's token needs the bot and no project");
   }
   const token = `operad_${randomBytes(32).toString("base64url")}`;
-  const grant = { session: input.session, projects: [...input.projects], createdAt: clock() };
+  const grant: SessionGrant = {
+    session: input.session,
+    projects: [...input.projects],
+    createdAt: clock(),
+    ...(input.bot === undefined ? {} : { bot: input.bot }),
+  };
   store.put(
     TOKEN_OBJECT_TYPE,
     grant.session,
-    { hash: hashOf(token), projects: grant.projects, createdAt: grant.createdAt },
+    {
+      hash: hashOf(token),
+      projects: [...grant.projects],
+      createdAt: grant.createdAt,
+      ...(grant.bot === undefined ? {} : { bot: grant.bot }),
+    },
     "connection:token-created",
   );
   return { token, grant };
@@ -124,6 +152,13 @@ export function markSessionTokenUsed(
 export function revokeSessionToken(store: Store, session: string): void {
   if (store.get(TOKEN_OBJECT_TYPE, session) === undefined) return;
   store.remove(TOKEN_OBJECT_TYPE, session, TOKEN_REVOKED_CAUSE);
+}
+
+/** Takes away every token made for a bot's chat: none outlives the server that made it. */
+export function revokeBotTokens(store: Store): void {
+  for (const grant of listSessionTokens(store)) {
+    if (grant.bot !== undefined) revokeSessionToken(store, grant.session);
+  }
 }
 
 /** The grant a token gives now, or undefined for an unknown or revoked one. */

@@ -4,6 +4,7 @@ import type {
   AgentAdapter,
   AgentAnswer,
   AgentEndReason,
+  AgentOperadServer,
   AgentPlace,
   AgentQuestion,
   AgentSessions,
@@ -260,6 +261,16 @@ export interface ChatAgentSettings {
   readonly skills?: readonly string[] | undefined;
 }
 
+/**
+ * The server's own tools for one session of a chat: the server to start for the
+ * agent, and what to call when the session is over, so its credential ends with
+ * it. The credential is in the server's environment and nowhere else.
+ */
+export interface ChatSessionTools {
+  readonly operad: AgentOperadServer;
+  end(): void;
+}
+
 /** What the chats module needs to know. */
 export interface ChatsOptions {
   readonly store: Store;
@@ -278,6 +289,12 @@ export interface ChatsOptions {
    * change holds from the next message. Unset for a chat that has none.
    */
   readonly settingsFor?: ((chatId: string) => ChatAgentSettings | undefined) | undefined;
+  /**
+   * The server's own tools for the next session of a chat run by this agent,
+   * asked for at each session. Unset, or undefined for a chat, leaves it with
+   * none. The module calls `end` once the session is over, however it ended.
+   */
+  readonly toolsFor?: ((chatId: string, agent: string) => ChatSessionTools | undefined) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */

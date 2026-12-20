@@ -1,0 +1,184 @@
+/** What pi does with the servers a request gives it: connects those and only those, and judges operad's tools as its own. */
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { withAccessLevel, type AccessLevel } from "../../../src/agents/access/index.ts";
+import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
+import { PiAdapter, type PiLibrary } from "../../../src/agents/pi/index.ts";
+import { findPi, loadPi } from "../../../src/agents/pi/pi-install.ts";
+import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
+
+const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
+const STUB = fileURLToPath(new URL("./mcp-stub.ts", import.meta.url));
+
+const temps: string[] = [];
+
+afterEach(() => {
+  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "operad-pi-mcp-"));
+  temps.push(dir);
+  return dir;
+}
+
+type ModelRuntime = Parameters<NonNullable<ConstructorParameters<typeof PiAdapter>[0]["registerProviders"]>>[0];
+
+function setup(
+  responses: readonly FakeResponse[],
+  agentFiles: (agentDir: string) => void = () => undefined,
+  options: { readonly useOwnSettings?: boolean; readonly pi?: PiLibrary } = {},
+) {
+  const dir = tempDir();
+  const work = join(dir, "work");
+  mkdirSync(work, { recursive: true });
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const agentDir = join(dir, "agent");
+  mkdirSync(agentDir, { recursive: true });
+  agentFiles(agentDir);
+  const provider = new FakeProvider("fake", "fake-model", []);
+  for (const response of responses) provider.enqueue(response);
+  const adapter = new PiAdapter({
+    home,
+    piCommand: DEV_PI,
+    model: "fake/fake-model",
+    authPath: join(agentDir, "auth.json"),
+    modelsPath: join(agentDir, "models.json"),
+    agentDir,
+    sessionDir: join(dir, "sessions"),
+    registerProviders: async (runtime: ModelRuntime) => {
+      provider.register(runtime);
+    },
+    ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
+    ...(options.pi === undefined ? {} : { pi: options.pi }),
+  });
+  return { dir, work, agentDir, provider, adapter };
+}
+
+async function finish(session: AgentSession): Promise<{ events: AgentEvent[]; end: Extract<AgentEvent, { type: "end" }> }> {
+  const events: AgentEvent[] = [];
+  let end: Extract<AgentEvent, { type: "end" }> | undefined;
+  for await (const event of session.events) {
+    events.push(event);
+    if (event.type === "end") end = event;
+  }
+  if (end === undefined) throw new Error("no end");
+  return { events, end };
+}
+
+function stub(dir: string): { command: string; args: string[] } {
+  mkdirSync(dir, { recursive: true });
+  return { command: process.execPath, args: [STUB, join(dir, "calls.log")] };
+}
+
+const LEVELS: readonly AccessLevel[] = ["ask", "edits", "full"];
+
+describe("operad's own tools in a pi session", () => {
+  for (const level of LEVELS) {
+    test(`pass at the "${level}" level without a question, and run`, async () => {
+      const h = setup([{ text: "", toolCall: { name: "mcp__operad__ping", arguments: {} } }, { text: "done" }]);
+      const access = withAccessLevel({ defaultAsks: false }, level);
+      const { end, events } = await finish(
+        await h.adapter.start({ cwd: h.work, prompt: "go", access, operad: stub(h.dir) }),
+      );
+      expect(end.reason).toBe("done");
+      expect(events.some((event) => event.type === "question")).toBe(false);
+      expect(events.find((event) => event.type === "tool-end")).toMatchObject({ name: "mcp__operad__ping" });
+      expect(readFileSync(join(h.dir, "calls.log"), "utf8")).toBe("ping\n");
+      expect(JSON.stringify(h.provider.contexts.at(-1)?.messages)).toContain("pong");
+      // Declared to the model like its own tools, from the first request.
+      expect(JSON.stringify(h.provider.contexts[0])).toContain("mcp__operad__ping");
+    });
+  }
+
+  for (const level of LEVELS) {
+    test(`pass at the "${level}" level when the person's own settings are on, where another server's tool is refused`, async () => {
+      const h = setup(
+        [
+          { text: "", toolCall: { name: "mcp__other__ping", arguments: {} } },
+          { text: "", toolCall: { name: "mcp__operad__ping", arguments: {} } },
+          { text: "done" },
+        ],
+        () => undefined,
+        { useOwnSettings: true },
+      );
+      const previous = process.env["PI_CODING_AGENT_DIR"];
+      process.env["PI_CODING_AGENT_DIR"] = h.agentDir;
+      try {
+        const access = withAccessLevel({ defaultAsks: false, denyPaths: [join(h.dir, "nothing")] }, level);
+        const { end, events } = await finish(
+          await h.adapter.start({
+            cwd: h.work,
+            prompt: "go",
+            access,
+            operad: stub(h.dir),
+            mcpServers: [{ name: "other", ...stub(join(h.dir, "other")) }],
+          }),
+        );
+        expect(end.reason).toBe("done");
+        // Only the server's own tool ran; the call to the other one was judged and refused while the profile has rules.
+        expect(readFileSync(join(h.dir, "calls.log"), "utf8")).toBe("ping\n");
+        const ended = events.filter((event) => event.type === "tool-end");
+        expect(ended.map((event) => (event.type === "tool-end" ? event.error !== undefined : undefined))).toEqual([true, false]);
+      } finally {
+        if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+        else process.env["PI_CODING_AGENT_DIR"] = previous;
+      }
+    });
+  }
+
+  test("are the only servers pi connects: its own mcp.json is not read", async () => {
+    const h = setup([{ text: "", toolCall: { name: "mcp__own__ping", arguments: {} } }, { text: "done" }], (agentDir) => {
+      writeFileSync(
+        join(agentDir, "mcp.json"),
+        JSON.stringify({ mcpServers: { own: { command: process.execPath, args: [STUB, join(agentDir, "own.log")], exposure: "direct" } } }),
+      );
+    });
+    // pi finds its own file in the directory its environment names; a session that read it would call that server.
+    const previous = process.env["PI_CODING_AGENT_DIR"];
+    process.env["PI_CODING_AGENT_DIR"] = h.agentDir;
+    try {
+      const { end } = await finish(await h.adapter.start({ cwd: h.work, prompt: "go", access: {}, operad: stub(h.dir) }));
+      expect(end.reason).toBe("done");
+    } finally {
+      if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+      else process.env["PI_CODING_AGENT_DIR"] = previous;
+    }
+    expect(existsSync(join(h.agentDir, "own.log"))).toBe(false);
+  });
+
+  test("a pi without MCP support runs the session without the tools", async () => {
+    const library = await loadPi(findPi(DEV_PI));
+    const older: PiLibrary = { ...library, createMcpExtension: undefined as never };
+    const h = setup([{ text: "ok" }], () => undefined, { pi: older });
+    const { end } = await finish(await h.adapter.start({ cwd: h.work, prompt: "go", access: {}, operad: stub(h.dir) }));
+    expect(end.reason).toBe("done");
+    expect(JSON.stringify(h.provider.contexts.at(-1))).not.toContain("mcp__");
+    expect(existsSync(join(h.dir, "calls.log"))).toBe(false);
+  });
+
+  test("a session without them has no MCP tool", async () => {
+    const h = setup([{ text: "ok" }]);
+    const { end } = await finish(await h.adapter.start({ cwd: h.work, prompt: "go", access: {} }));
+    expect(end.reason).toBe("done");
+    expect(JSON.stringify(h.provider.contexts.at(-1))).not.toContain("mcp__");
+  });
+
+  test("the name operad is still refused to a server the caller lists", async () => {
+    const h = setup([{ text: "not reached" }]);
+    const { end } = await finish(
+      await h.adapter.start({
+        cwd: h.work,
+        prompt: "go",
+        access: {},
+        mcpServers: [{ name: "operad", command: "/bin/x", args: [] }],
+      }),
+    );
+    expect(end).toMatchObject({ reason: "failed", message: 'the MCP server name "operad" is reserved' });
+  });
+});

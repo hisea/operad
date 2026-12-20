@@ -43,6 +43,14 @@ function serverOf(value: unknown, name: string): AgentMcpServer | undefined {
 /** The MCP servers one request gives its agent, in order. */
 export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServer[] {
   const servers: AgentMcpServer[] = [];
+  const own = request.operad;
+  if (own !== undefined) {
+    servers.push({
+      name: "operad",
+      command: own.command,
+      args: [...own.args],
+    });
+  }
   const raw = request.mcpServers;
   if (Array.isArray(raw)) {
     for (const entry of raw) {

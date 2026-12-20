@@ -2,6 +2,7 @@
  * The wire shapes of the pi session runner.
  */
 
+import type { AgentMcpServer } from "../adapter.ts";
 import type { ImageInput } from "../worker/images.ts";
 import type { SharedLine, WorkerUsage } from "../worker/lines.ts";
 
@@ -33,6 +34,8 @@ export interface WorkerInput {
   readonly offeredModels?: readonly string[] | undefined;
   readonly thinkingLevel?: WorkerThinkingLevel | undefined;
   readonly access?: unknown;
+  /** The only MCP servers pi connects; pi's own `mcp.json` is not read. */
+  readonly mcpServers?: readonly AgentMcpServer[] | undefined;
   readonly bashTimeoutSecs?: number | undefined;
   readonly secretValues?: readonly string[] | undefined;
   readonly images?: readonly ImageInput[] | undefined;

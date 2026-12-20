@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { withAccessLevel, type AccessLevel, type AccessProfile } from "../../../src/agents/access/index.ts";
+import { defaultAccess, withAccessLevel, type AccessLevel, type AccessProfile } from "../../../src/agents/access/index.ts";
 import { INERT_TOOLS, TOOL_TABLE, decideAccess, hasRules, translate } from "../../../src/agents/claude/access.ts";
 
 const CWD = "/work/project";
@@ -297,6 +297,21 @@ describe("operad's own tools", () => {
     const other = await decideAccess(profile, "mcp__other__list", {}, CWD);
     expect(other.allow).toBe(false);
   });
+
+  for (const level of ["plan", "edits", "full"] as const) {
+    test(`pass at the "${level}" level without a question, as the default's deny rules stand`, async () => {
+      const profile = withAccessLevel(defaultAccess(), level);
+      const asked: unknown[] = [];
+      for (const tool of ["list_projects", "open_task", "close_task"]) {
+        const verdict = await decideAccess(profile, `mcp__operad__${tool}`, { task: "t" }, CWD, undefined, async (question) => {
+          asked.push(question);
+          return { decision: "deny" };
+        });
+        expect(verdict).toEqual({ allow: true });
+      }
+      expect(asked).toEqual([]);
+    });
+  }
 
   test("another server's tool is judged by server and tool when the profile has allowMcp: a listed one runs, any other asks", async () => {
     const profile: AccessProfile = { denyPaths: ["~/.ssh"], allowMcp: ["notes.echo"] };
