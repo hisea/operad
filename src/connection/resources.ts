@@ -572,6 +572,12 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
       ...optional("relayedBy", question.relayedBy),
       answeredAt: question.answeredAt,
     })),
+    closed: (chat?.closed ?? []).map((question) => ({
+      id: question.id,
+      text: question.prompt,
+      ...optional("after", question.after),
+      closedAt: question.closedAt,
+    })),
     ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task) } : {}),
     lastEventId: String(lastEventId),
   };

@@ -297,6 +297,20 @@ test("a chat read again puts an answered question after the message before it", 
   expect(orderOf(app, SIX)).toEqual(SIX);
 });
 
+test("a chat read again puts a question the agent closed after the message before it, with its line", async () => {
+  const w = world(
+    chat({
+      messages: [message("m1", "Fix the login page", { from: "person" }), message("m2", "Fixed it."), message("m3", "Next?", { from: "person" })],
+      closed: [{ id: "q1", text: "Keep it?", after: "m2", closedAt: 2 }],
+    }),
+  );
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m3");
+  expect(app.shows("id:ended:q1 >> text:No longer open")).toBe(true);
+  const order = ["message:m2", "ended:q1", "message:m3"];
+  expect(orderOf(app, ["message:m1", ...order])).toEqual(["message:m1", ...order]);
+});
+
 test("a reply is sent once and shown once; a reply that opened a new task opens its chat", async () => {
   const w = world();
   w.answers["sendMessage"] = (args) => {

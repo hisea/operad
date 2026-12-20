@@ -690,6 +690,21 @@ export interface AnsweredQuestion {
   readonly answeredAt: number;
 }
 
+/**
+ * A question that ended without an answer: the agent closed it, or the server did. It stays
+ * in the transcript where it was asked.
+ */
+export interface ClosedQuestion {
+  readonly id: string;
+  readonly text: string;
+  /**
+   * The id of the message before the question in the chat, empty when it was asked before any
+   * message.
+   */
+  readonly after?: string;
+  readonly closedAt: number;
+}
+
 export interface Chat {
   readonly id: string;
   readonly kind: ChatKind;
@@ -704,6 +719,8 @@ export interface Chat {
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
+  /** The questions that ended without an answer. Absent from older servers. */
+  readonly closed?: readonly ClosedQuestion[];
   /**
    * The messages that wait for the reply to end, in the order they are sent. Absent from older
    * servers; a chat of a task has none.

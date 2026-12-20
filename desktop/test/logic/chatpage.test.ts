@@ -68,6 +68,18 @@ describe("the chat page's rows", () => {
     expect(chatRows(first).map((row) => row.key)).toEqual(["message:m1", "ended:q0"]);
   });
 
+  test("keep a question the agent closed where it was asked, with the line for a question no longer open, when the chat is read again", () => {
+    const view = chatView(
+      chat({
+        messages: [message({ id: "m1", from: "person" }), message({ id: "m2", from: "agent" }), message({ id: "m3", from: "person" })],
+        answered: [{ id: "q1", text: "Port?", answer: { text: "80" }, after: "m1", answeredAt: 5 }],
+        closed: [{ id: "q2", text: "Keep it?", after: "m2", closedAt: 6 }],
+      }),
+    );
+    expect(chatRows(view).map((row) => row.key)).toEqual(["message:m3", "ended:q2", "message:m2", "ended:q1", "message:m1"]);
+    expect(view.ended.map((one) => one.reason)).toEqual(["answered", "closed"]);
+  });
+
   test("have a reply row for steps alone, before any words, with the steps in its pieces", () => {
     let view = applyEvent(chatView(chat()), { data: { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } } });
     expect(chatRows(view).map((row) => row.key)).toEqual(["output", "message:m1"]);

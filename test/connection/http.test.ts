@@ -559,6 +559,28 @@ describe("the stream", () => {
     await f.stop();
   });
 
+  test("a question that ended without an answer is read again with the message it follows and stays out of the answered ones", async () => {
+    const f = await httpFixture();
+    const stream = await follow(f, "project-alpha");
+    await f.api.sendMessage("project-alpha", { text: "hello" });
+    const sent = await stream.next();
+    const first = sent?.data.type === "message" ? sent.data.message.id : "";
+    await f.adapter.session();
+    const session = f.adapter.lastSession;
+    if (session === undefined) throw new Error("no session");
+    session.ask({ id: "q1", prompt: "Which one?", freeText: true });
+    await stream.next();
+    session.end();
+    await chatEvent(f, "project-alpha", "message", 2);
+    await f.api.sendMessage("project-alpha", { text: "and then" });
+    const read = await f.api.readChat("project-alpha");
+    expect(read.questions).toEqual([]);
+    expect(read.answered).toEqual([]);
+    expect(read.closed).toEqual([expect.objectContaining({ id: "q1", text: "Which one?", after: first })]);
+    stream.close();
+    await f.stop();
+  });
+
   test("streams each step of the running reply as an item event", async () => {
     const f = await httpFixture();
     const stream = await follow(f, "project-alpha");

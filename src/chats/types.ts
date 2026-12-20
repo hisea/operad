@@ -173,6 +173,11 @@ export interface AnsweredQuestion extends PendingQuestion {
   readonly answeredAt: number;
 }
 
+/** A question that ended without an answer: the agent closed it, or a restart did. */
+export interface ClosedQuestion extends PendingQuestion {
+  readonly closedAt: number;
+}
+
 /** A chat with its agent, folder, messages and questions. */
 export interface Chat {
   readonly id: string;
@@ -189,6 +194,8 @@ export interface Chat {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  /** The questions that ended without an answer, oldest first. */
+  readonly closed: readonly ClosedQuestion[];
   /** Messages sent while a reply ran, which wait to be sent, in their order. */
   readonly waiting: readonly ChatMessage[];
   readonly createdAt: number;

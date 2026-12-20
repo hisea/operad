@@ -1617,18 +1617,17 @@ class ChatService implements Chats {
     active.questions.set(pending.id, pending);
   }
 
-  // The id of the chat's last stored message ("" when none): a question sits after it in the transcript.
-  private async lastMessageId(chatId: string): Promise<string> {
-    if (!this.lastMessages.has(chatId)) {
-      const read = readChatFacts(await this.readFacts(chatId));
-      // A message stored while the chat was read has set it already, and is newer.
-      if (!this.lastMessages.has(chatId)) this.lastMessages.set(chatId, read.messages.at(-1)?.id ?? "");
-    }
-    return this.lastMessages.get(chatId) ?? "";
+  // Reads the chat's last stored message id once, for a chat this process has not seen a message of.
+  private async loadLastMessage(chatId: string): Promise<void> {
+    const read = readChatFacts(await this.readFacts(chatId));
+    // A message stored while the chat was read has set it already, and is newer.
+    if (!this.lastMessages.has(chatId)) this.lastMessages.set(chatId, read.messages.at(-1)?.id ?? "");
   }
 
   private async appendQuestion(chatId: string, question: AgentQuestion): Promise<PendingQuestion | undefined> {
-    const after = await this.lastMessageId(chatId);
+    if (!this.lastMessages.has(chatId)) await this.loadLastMessage(chatId);
+    // Taken with no wait before the write: a question sits after the newest message stored.
+    const after = this.lastMessages.get(chatId) ?? "";
     const result = this.appendFacts([
       {
         kind: QUESTION_FACT,

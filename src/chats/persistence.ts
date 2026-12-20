@@ -20,6 +20,7 @@ import {
   WAITING_END_FACT,
   WAITING_FACT,
   type AnsweredQuestion,
+  type ClosedQuestion,
   type Chat,
   type ChatChoice,
   type ChatEvent,
@@ -457,6 +458,7 @@ export interface ChatFactRead {
   readonly messages: readonly ChatMessage[];
   readonly pending: readonly PendingQuestion[];
   readonly answered: readonly AnsweredQuestion[];
+  readonly closed: readonly ClosedQuestion[];
   readonly waiting: readonly ChatMessage[];
 }
 
@@ -466,6 +468,7 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
   const questionFacts = new Map<string, PendingQuestion>();
   const openQuestions = new Map<string, PendingQuestion>();
   const answered: AnsweredQuestion[] = [];
+  const closed: ClosedQuestion[] = [];
   const waiting = new Map<string, ChatMessage>();
   for (const fact of facts) {
     if (fact.kind === WAITING_FACT) {
@@ -505,7 +508,11 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       openQuestions.delete(id);
       const question = questionFacts.get(id);
       questionFacts.delete(id);
-      if (fact.payload.reason !== "answered" || question === undefined) continue;
+      if (question === undefined) continue;
+      if (fact.payload.reason !== "answered") {
+        closed.push({ ...question, closedAt: fact.time });
+        continue;
+      }
       const answer = decodeAnswer(fact.payload.answer);
       if (answer === undefined) continue;
       const relayedBy =
@@ -520,7 +527,7 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       });
     }
   }
-  return { messages, pending: [...openQuestions.values()], answered, waiting: [...waiting.values()] };
+  return { messages, pending: [...openQuestions.values()], answered, closed, waiting: [...waiting.values()] };
 }
 
 /** The person messages no agent reply answers yet, oldest first. */
@@ -549,6 +556,7 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     messages: read.messages,
     pending: read.pending,
     answered: read.answered,
+    closed: read.closed,
     waiting: read.waiting,
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,

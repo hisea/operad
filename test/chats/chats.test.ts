@@ -296,6 +296,54 @@ describe("chats and their messages", () => {
     }
   });
 
+  test("a question whose chat is still being read takes the message stored meanwhile as the one it follows", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const first = f.chats.sendMessage(chat.id, { text: "first" });
+      const session = await waitForSession(f.adapter, 1);
+      session.end("done", { sessionId: "session-1" });
+      await first;
+      // The restarted chats read the next chat read late: the test lets it go when it wants.
+      const gate = Promise.withResolvers<void>();
+      let held = false;
+      const slow = new Proxy(f.store, {
+        get(target, name) {
+          const value: unknown = Reflect.get(target, name, target);
+          if (name === "read" && typeof value === "function") {
+            return (options: Parameters<Store["read"]>[0]) => {
+              const read = value.call(target, options) as AsyncIterable<Fact>;
+              if (!held) return read;
+              held = false;
+              return (async function* () {
+                await gate.promise;
+                yield* read;
+              })();
+            };
+          }
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const restartedAdapter = new AwaitedAdapter("fake");
+      const restarted = openChats({ store: slow, adapters: [restartedAdapter], attachmentsDir: f.attachmentsDir, clock: () => 5_000 });
+      restarted.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+      await restarted.get(chat.id);
+      held = true;
+      const asking = restarted.ask(chat.id, { id: "sq1", prompt: "Add it?" });
+      // A message is stored while the question's chat read waits.
+      const second = restarted.sendMessage(chat.id, { text: "second" });
+      const newest = (await waitForSession(restartedAdapter, 1)) && (await restarted.get(chat.id))?.messages.at(-1)?.id;
+      expect(newest).toBeDefined();
+      gate.resolve();
+      const asked = await asking;
+      expect(asked.after).toBe(newest ?? "");
+      restartedAdapter.sessions[0]?.end("done", { sessionId: "session-2" });
+      await second;
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("after a restart a recorded reply is not given twice", async () => {
     const f = await setup();
     try {

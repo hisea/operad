@@ -84,16 +84,28 @@ export function chatView(chat: Chat): ChatView {
     ...(chat.newSession === true ? { fresh: true } : {}),
     begins: beginsOf(chat.messages),
     questions: chat.questions,
-    ended: chat.answered.map((answered) => {
-      const answer = answerText(answered);
-      return {
-        id: answered.id,
-        text: answered.text,
-        reason: "answered" as const,
-        ...(answer === undefined ? {} : { answer }),
-        ...(answered.after === undefined ? {} : { after: answered.after }),
-      };
-    }),
+    // The questions that ended, in the order they ended.
+    ended: [
+      ...chat.answered.map((answered) => {
+        const answer = answerText(answered);
+        return {
+          at: answered.answeredAt,
+          ended: {
+            id: answered.id,
+            text: answered.text,
+            reason: "answered" as const,
+            ...(answer === undefined ? {} : { answer }),
+            ...(answered.after === undefined ? {} : { after: answered.after }),
+          },
+        };
+      }),
+      ...(chat.closed ?? []).map((closed) => ({
+        at: closed.closedAt,
+        ended: { id: closed.id, text: closed.text, reason: "closed" as const, ...(closed.after === undefined ? {} : { after: closed.after }) },
+      })),
+    ]
+      .sort((a, b) => a.at - b.at)
+      .map((one) => one.ended),
     ...(chat.task === undefined ? {} : { task: chat.task }),
     output: "",
     steps: [],

@@ -632,6 +632,18 @@ test("in a bot's chat an open question keeps its card in the dock while messages
   expect(placed(app, PLACES)).toEqual(PLACES);
 });
 
+test("a bot's chat read again puts a question the agent closed between the same two messages, with its line", async () => {
+  const w = botWorld(
+    { closed: [{ id: "q1", text: "Add the project?", after: "m2", closedAt: NOW - 4 * MINUTE }] },
+    [person("m1", "Anything tomorrow morning?"), agent("m2", "Added."), person("m3", "And then?")],
+  );
+  const app = await openBot(w);
+  await app.waitFor("id:message:m3");
+  expect(app.texts()).toContain("No longer open");
+  const order = ["message:m1", "message:m2", "ended:q1", "message:m3"];
+  expect(placed(app, order)).toEqual(order);
+});
+
 test("a bot's chat read again puts an answered question after the message before it", async () => {
   const w = botWorld(
     {
