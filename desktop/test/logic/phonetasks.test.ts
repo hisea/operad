@@ -67,10 +67,13 @@ test("the number beside a project counts what waits on it", () => {
     items: [
       { kind: "task", task: task("a") },
       { kind: "task", task: task("b", { owner: { type: "bot", id: "b1" } }) },
+      // A bot with the id of a project is another owner.
+      { kind: "task", task: task("e", { owner: { type: "bot", id: "p1" } }) },
       { kind: "question", chat: "c", question: { id: "q", text: "?", askedAt: 1 }, task: task("c") },
     ],
   };
   expect(waitingOn(inbox, { type: "project", id: "p1" })).toBe(2);
   expect(waitingOn(inbox, { type: "bot", id: "b1" })).toBe(1);
+  expect(waitingOn(inbox, { type: "bot", id: "p1" })).toBe(1);
   expect(waitingOn(inbox, { type: "project", id: "zz" })).toBe(0);
 });
