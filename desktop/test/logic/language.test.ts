@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { isLanguageChoice, isSimplifiedChinese, languageOf, systemLanguage } from "../../src/logic/language";
 import { languageChoiceOf, withLanguageChoice } from "../../src/logic/settings";
-import { span, usageEntries, windowLine } from "../../src/logic/tray";
+import { panelAgent, span, windowLine } from "../../src/logic/tray";
 import { formatTook, formatTokens } from "../../src/logic/chatpage";
 import { notUsedLine } from "../../src/logic/settingspage";
 import { ago, formatDuration } from "../../src/logic/steps";
@@ -129,8 +129,9 @@ describe("times in the menu and the lists", () => {
     expect(windowLine({ label: "5h", leftPercent: 62 }, 0)).toBe("5h 剩余 62%");
     expect(WORDS.readAgo(span(5 * minute))).toBe("5 分钟前读取");
     expect(WORDS.agoLine(ago(10 * minute, 0))).toBe("10 分钟前");
-    const labels = usageEntries({ agent: "x", title: "Grok", windows: [], stale: true, error: "e" } as never, 0).map((entry) => ("label" in entry ? entry.label : ""));
-    expect(labels).toEqual(["Grok · 还没有数据", "  数据不是最新：e"]);
+    const grok = panelAgent({ id: "x", title: "Grok", windows: [], stale: true, error: "e" }, 0);
+    expect([grok.shareText, grok.note]).toEqual(["还没有数据", "数据不是最新：e"]);
+    expect(panelAgent({ id: "c", title: "Claude", windows: [{ label: "5h", leftPercent: 12 }], stale: false }, 0).shareText).toBe("剩余 12%");
   });
 });
 
