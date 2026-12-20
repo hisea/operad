@@ -5,7 +5,7 @@
  */
 
 import { BotError, BotFieldError, BotNotFoundError } from "../bots/index.ts";
-import { ChatError, ChatInputError, ChatNotFoundError } from "../chats/index.ts";
+import { ChatError, ChatInputError, ChatNotFoundError, ChatUploadLimitError } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TaskError, TaskNotFoundError } from "../tasks/errors.ts";
 import {
@@ -83,6 +83,7 @@ function statusOf(error: unknown): number | undefined {
     return 404;
   }
   if (error instanceof ChatInputError) return 400;
+  if (error instanceof ChatUploadLimitError) return 413;
   if (error instanceof TaskError || error instanceof ChatError || error instanceof BotError) return 409;
   if (error instanceof Error && error.name === "ProjectSettingsError") return 409;
   return undefined;
@@ -137,9 +138,13 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         if (parameter.in !== "query") continue;
         // A repeated parameter is an array of strings: each given value is checked against its items.
         const each = parameter.schema.type === "array" && parameter.schema.items !== undefined ? parameter.schema.items : parameter.schema;
+        // A parameter the description requires is named when it is missing, before any body is read.
+        if (parameter.required === true && !url.searchParams.has(parameter.name)) {
+          throw new HttpRefusal(400, `the request needs "${parameter.name}"`, parameter.name);
+        }
         for (const value of url.searchParams.getAll(parameter.name)) {
           const problem = schemaProblem(api, each, value, parameter.name);
-          if (problem !== undefined) throw new HttpRefusal(400, problem);
+          if (problem !== undefined) throw new HttpRefusal(400, problem, parameter.name);
         }
       }
       let body: unknown;

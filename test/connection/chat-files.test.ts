@@ -3,6 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { MAX_UPLOAD_BYTES, UPLOAD_TTL_MS, openChats } from "../../src/chats/index.ts";
+import { UPLOAD_STALL_MS } from "../../src/connection/resources.ts";
 import { messageFactPayload } from "../../src/chats/persistence.ts";
 import { MESSAGE_FACT, CHAT_OBJECT_TYPE } from "../../src/chats/types.ts";
 import { revokeClientToken, createClientToken } from "../../src/index.ts";
@@ -35,6 +36,21 @@ function rawUpload(f: HttpFixture, chat: string, name: string, body: RequestInit
     duplex: "half",
   };
   return fetch(`${f.server.origin}/v1/chats/${chat}/uploads?name=${encodeURIComponent(name)}`, init);
+}
+
+/** A body that never ends: it counts the bytes taken from it, and may send nothing after a first piece. */
+function endless(piece: number, stallAfterFirst = false): { stream: ReadableStream<Uint8Array>; taken: () => number } {
+  let bytes = 0;
+  const chunk = new Uint8Array(piece);
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (stallAfterFirst && bytes > 0) return new Promise<void>(() => undefined);
+      bytes += piece;
+      controller.enqueue(chunk);
+      return undefined;
+    },
+  });
+  return { stream, taken: () => bytes };
 }
 
 function uploadsOnDisk(f: HttpFixture): string[] {
@@ -292,7 +308,7 @@ describe("the upload's limits", () => {
       await f.api.uploadFile("bot-helper", bytesOf("x"), { name: `f${index}.txt` });
     }
     const error = await refusal(f.api.uploadFile("bot-helper", bytesOf("x"), { name: "one-more.txt" }));
-    expect(error.status).toBe(400);
+    expect(error.status).toBe(413);
     expect(error.message).toBe("a message may carry at most 10 files");
     // Another chat has its own room.
     await f.api.uploadFile("project-alpha", bytesOf("x"), { name: "a.txt" });
@@ -306,6 +322,98 @@ describe("the upload's limits", () => {
     );
     expect(tries.filter((item) => item.status === "fulfilled")).toHaveLength(10);
     expect(uploadsOnDisk(f)).toHaveLength(10);
+    await f.stop();
+  });
+
+  test("parallel uploads to a nearly full chat are refused with 413, and none reads more of its body than its claim allows", async () => {
+    const f = await httpFixture();
+    // 99 MiB held: 1 MiB of room is left.
+    for (let index = 0; index < 3; index += 1) {
+      await f.api.uploadFile("bot-helper", zeros(MAX_UPLOAD_BYTES), { name: `p${index}.bin` });
+    }
+    await f.api.uploadFile("bot-helper", zeros(MAX_UPLOAD_BYTES - 1024 * 1024), { name: "q.bin" });
+    const piece = 64 * 1024;
+    const bodies = [endless(piece), endless(piece), endless(piece)];
+    const answers = await Promise.all(bodies.map((body, index) => rawUpload(f, "bot-helper", `r${index}.bin`, body.stream)));
+    expect(answers.map((answer) => answer.status)).toEqual([413, 413, 413]);
+    const slack = 1024 * 1024;
+    // One claimed the 1 MiB that was left and was cut off there; the others had no room and read next to nothing.
+    const taken = bodies.map((body) => body.taken()).sort((left, right) => left - right);
+    expect(taken[0]).toBeLessThan(slack);
+    expect(taken[1]).toBeLessThan(slack);
+    expect(taken[2]).toBeLessThan(2 * slack + 1024 * 1024);
+    // A declared length over the room is refused at once, whatever follows.
+    const declared = endless(piece);
+    const over = await rawUpload(f, "bot-helper", "d.bin", declared.stream, { "content-length": String(2 * 1024 * 1024) });
+    expect(over.status).toBe(413);
+    expect(declared.taken()).toBeLessThan(slack);
+    // What fits still goes in, beside the refused ones.
+    const small = await rawUpload(f, "bot-helper", "ok.bin", zeros(100 * 1024));
+    expect(small.status).toBe(201);
+    await f.stop();
+  });
+
+  test("an upload that sends nothing for a time is refused with 408 on the injected clock, and gives its place back", async () => {
+    const f = await httpFixture();
+    for (let index = 0; index < 9; index += 1) await f.api.uploadFile("bot-helper", bytesOf("x"), { name: `f${index}.txt` });
+    const stalled = endless(1024, true);
+    const pending = rawUpload(f, "bot-helper", "slow.bin", stalled.stream);
+    await f.beats.when(() => f.beats.timers.some((timer) => timer.live && timer.ms === UPLOAD_STALL_MS));
+    // The tenth place is claimed: another upload finds none.
+    expect((await rawUpload(f, "bot-helper", "late.bin", bytesOf("x"))).status).toBe(413);
+    f.beats.fireTimeoutsOf(UPLOAD_STALL_MS);
+    expect((await pending).status).toBe(408);
+    expect((await rawUpload(f, "bot-helper", "again.bin", bytesOf("x"))).status).toBe(201);
+    await f.stop();
+  });
+
+  test("an upload whose connection breaks gives its place back", async () => {
+    const f = await httpFixture();
+    for (let index = 0; index < 9; index += 1) await f.api.uploadFile("bot-helper", bytesOf("x"), { name: `f${index}.txt` });
+    const abort = new AbortController();
+    const stalled = endless(1024, true);
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers: { authorization: `Bearer ${f.token}` },
+      body: stalled.stream,
+      duplex: "half",
+      signal: abort.signal,
+    };
+    const broken = fetch(`${f.server.origin}/v1/chats/bot-helper/uploads?name=gone.bin`, init).catch(() => undefined);
+    await f.beats.when(() => f.beats.timers.some((timer) => timer.live && timer.ms === UPLOAD_STALL_MS));
+    expect((await rawUpload(f, "bot-helper", "late.bin", bytesOf("x"))).status).toBe(413);
+    abort.abort();
+    await broken;
+    // The server notices the closed connection on its own time: each try is one more request, not a wait.
+    let answer = 413;
+    for (let tries = 0; tries < 2000 && answer === 413; tries += 1) {
+      answer = (await rawUpload(f, "bot-helper", "after.bin", bytesOf("x"))).status;
+    }
+    expect(answer).toBe(201);
+    await f.stop();
+  });
+
+  test("a missing or blank name is refused with 400 naming it, before any of the body is read", async () => {
+    const f = await httpFixture();
+    const missing = endless(64 * 1024);
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers: { authorization: `Bearer ${f.token}` },
+      body: missing.stream,
+      duplex: "half",
+    };
+    const none = await fetch(`${f.server.origin}/v1/chats/bot-helper/uploads`, init);
+    expect(none.status).toBe(400);
+    expect(await none.json()).toEqual({ message: 'the request needs "name"', field: "name" });
+    expect(missing.taken()).toBeLessThan(1024 * 1024);
+    for (const name of ["", "   "]) {
+      const blank = endless(64 * 1024);
+      const response = await rawUpload(f, "bot-helper", name, blank.stream);
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as { field?: string }).field).toBe("name");
+      expect(blank.taken()).toBeLessThan(1024 * 1024);
+    }
+    expect(uploadsOnDisk(f)).toEqual([]);
     await f.stop();
   });
 
@@ -360,7 +468,8 @@ describe("an upload no message takes", () => {
     expect(before).toHaveLength(1);
     const again = openChats({ store: f.store, adapters: [f.adapter], attachmentsDir: f.attachmentsDir });
     // The new module's first upload waits for the clean-up of what the run before left.
-    await again.upload("bot-helper", "next.txt", new TextEncoder().encode("n"));
+    const claim = await again.beginUpload("bot-helper");
+    await claim.store("next.txt", new TextEncoder().encode("n"));
     const after = uploadsOnDisk(f);
     expect(after).toHaveLength(1);
     expect(after).not.toEqual(before);

@@ -27,8 +27,8 @@ import {
   type Bots,
   type NewBot,
 } from "../bots/index.ts";
-import { chatContext, type ChatUpload, isPicture, MAX_UPLOAD_BYTES, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
-import type { Clock } from "../platform/index.ts";
+import { chatContext, isPicture, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
+import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
   acceptProjectTask,
@@ -61,6 +61,9 @@ import {
 } from "./tokens.ts";
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
 import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
+
+/** How long an upload may send nothing before it is refused and its place given back, in milliseconds. */
+export const UPLOAD_STALL_MS = 60_000;
 
 /** The chat of a project and of a bot have these ids; a task's chat has the task's id. */
 export const PROJECT_CHAT_PREFIX = "project-";
@@ -129,6 +132,8 @@ export async function readBytes(
   request: Request,
   limit: number,
   refusal: string = `the body is larger than ${limit} bytes`,
+  /** With it, a body that sends nothing for `ms` is refused with 408 on this clock. */
+  stall?: { readonly clock: Clock; readonly ms: number },
 ): Promise<Uint8Array> {
   const tooLarge = (): HttpRefusal => new HttpRefusal(413, refusal);
   const declared = Number(request.headers.get("content-length") ?? "");
@@ -138,14 +143,33 @@ export async function readBytes(
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
+    const next = reader.read();
+    let timer: unknown;
+    const waiting =
+      stall === undefined
+        ? next
+        : Promise.race([
+            next,
+            new Promise<never>((_resolve, reject) => {
+              timer = stall.clock.setTimeout(() => reject(new HttpRefusal(408, "the file stopped arriving")), stall.ms);
+            }),
+          ]);
+    let chunk: Awaited<typeof next>;
+    try {
+      chunk = await waiting;
+    } catch (error) {
+      await reader.cancel().catch(() => undefined);
+      throw error;
+    } finally {
+      if (timer !== undefined) stall?.clock.clearTimeout(timer);
+    }
+    if (chunk.done) break;
+    total += chunk.value.byteLength;
     if (total > limit) {
       await reader.cancel();
       throw tooLarge();
     }
-    chunks.push(value);
+    chunks.push(chunk.value);
   }
   return new Uint8Array(Buffer.concat(chunks));
 }
@@ -565,7 +589,7 @@ async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise
   if (target.kind === "task") throw new HttpRefusal(409, "a task is ended by closing it");
   // A chat not begun yet runs nothing.
   if ((await options.chats.get(id)) === undefined) return { chat: id, stopped: false };
-  const stopped = options.chats.running(id);
+  const stopped = await options.chats.running(id);
   await options.chats.stop(id);
   return { chat: id, stopped };
 }
@@ -575,18 +599,22 @@ function uploadJson(upload: ChatUpload): Json {
 }
 
 async function uploadFile(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
-  // The chat and the room are judged before the body is read.
+  // The chat, the name and the room are judged before the body is read.
   const id = await ownChat(input, options, "a task's chat takes no files");
   const name = input.query.get("name") ?? "";
-  const room = options.chats.uploadRoom(id);
-  if (room.files <= 0) throw new HttpRefusal(400, "a message may carry at most 10 files");
-  const limit = Math.min(MAX_UPLOAD_BYTES, room.bytes);
-  const refusal =
-    room.bytes < MAX_UPLOAD_BYTES
-      ? "the files of a message may add up to at most 100 MB"
-      : "a file may be at most 25 MB";
-  const bytes = await readBytes(input.request, limit, refusal);
-  return uploadJson(await options.chats.upload(id, name, bytes));
+  const length = input.request.headers.get("content-length");
+  const declared = length !== null && /^\d+$/.test(length) ? Number(length) : undefined;
+  const claim = await options.chats.beginUpload(id, declared);
+  try {
+    const bytes = await readBytes(input.request, claim.limit, "the file is larger than its place", {
+      clock: options.clock ?? systemClock,
+      ms: UPLOAD_STALL_MS,
+    });
+    return uploadJson(await claim.store(name, bytes));
+  } finally {
+    // One place gives the room back, whatever ended the upload.
+    claim.release();
+  }
 }
 
 async function removeUpload(input: HandlerInput, options: ResourcesOptions): Promise<Json> {

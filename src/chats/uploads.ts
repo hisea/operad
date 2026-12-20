@@ -11,7 +11,7 @@ import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { mediaTypeOf, safeFileName } from "./attachments.ts";
-import { ChatAttachmentError, ChatInputError } from "./errors.ts";
+import { ChatAttachmentError, ChatInputError, ChatUploadLimitError } from "./errors.ts";
 
 /** The most a file may be, in bytes (25 MB). */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -31,6 +31,16 @@ export interface ChatUpload {
   readonly size: number;
   /** Whether the file is a picture. */
   readonly picture: boolean;
+}
+
+/** One place of a chat's ten, claimed for a file still arriving. */
+export interface UploadClaim {
+  /** The most bytes the body may have. */
+  readonly limit: number;
+  /** Keeps the whole body under the claim; the claim is then the file's. */
+  store(name: string, bytes: Uint8Array): Promise<ChatUpload>;
+  /** Gives the place back; it does nothing once the file is stored or the claim was given back. */
+  release(): void;
 }
 
 interface Held extends ChatUpload {
@@ -74,7 +84,7 @@ export class Uploads {
     return [...this.held.values()].filter((item) => item.chat === chat).map(publicUpload);
   }
 
-  /** How many more files, and bytes, a chat may hold. */
+  /** How many more files, and bytes, a chat may hold, claims of uploads still arriving included. */
   room(chat: string): { readonly files: number; readonly bytes: number } {
     const waiting = this.waiting(chat);
     const claimed = this.reserved.get(chat) ?? { files: 0, bytes: 0 };
@@ -84,42 +94,65 @@ export class Uploads {
     };
   }
 
-  async add(chat: string, name: string, bytes: Uint8Array): Promise<ChatUpload> {
+  /**
+   * Claims one place of the ten and its bytes for a file about to arrive, before
+   * any of its body is read. With a declared length the claim is that many bytes;
+   * without one it is what is left for one file. Past the room it throws, so a
+   * refusal never costs a read. The claim is given back by `release`, which the
+   * caller runs on every end; `store` turns it into the held file.
+   */
+  async begin(chat: string, declared?: number): Promise<UploadClaim> {
     await this.ready;
-    if (bytes.byteLength === 0) throw new ChatInputError("a file must not be empty");
-    if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new ChatInputError("a file may be at most 25 MB");
     const room = this.room(chat);
-    if (room.files <= 0) throw new ChatInputError(`a message may carry at most ${MAX_UPLOADS} files`);
-    if (bytes.byteLength > room.bytes) throw new ChatInputError("the files of a message may add up to at most 100 MB");
-    const id = `u-${randomUUID()}`;
-    const path = join(this.root, id);
-    // Claimed before the first await below: no other upload to this chat can count the same room.
-    const claim = this.reserved.get(chat) ?? { files: 0, bytes: 0 };
-    claim.files += 1;
-    claim.bytes += bytes.byteLength;
-    this.reserved.set(chat, claim);
-    const release = (): void => {
-      claim.files -= 1;
-      claim.bytes -= bytes.byteLength;
-      if (claim.files === 0) this.reserved.delete(chat);
-    };
-    try {
-      await mkdir(this.root, { recursive: true });
-      await writeFile(path, bytes);
-    } catch (error) {
-      release();
-      await rm(path, { force: true });
-      throw new ChatAttachmentError(`the file could not be stored: ${error instanceof Error ? error.message : String(error)}`);
+    if (room.files <= 0) throw new ChatUploadLimitError(`a message may carry at most ${MAX_UPLOADS} files`);
+    if (declared !== undefined && declared > MAX_UPLOAD_BYTES) throw new ChatUploadLimitError("a file may be at most 25 MB");
+    const wanted = declared ?? MAX_UPLOAD_BYTES;
+    if (declared !== undefined ? declared > room.bytes : room.bytes <= 0) {
+      throw new ChatUploadLimitError("the files of a message may add up to at most 100 MB");
     }
-    const shown = safeFileName(name);
-    const type = mediaTypeOf(shown);
-    const timer = this.clock.setTimeout(() => this.drop(id), this.ttlMs);
-    unref(timer);
-    const held: Held = { id, chat, name: shown, type, size: bytes.byteLength, picture: isPicture(type), path, timer };
-    // Held and released in one step, so the room is never counted twice or not at all.
-    this.held.set(id, held);
-    release();
-    return publicUpload(held);
+    let size = Math.min(wanted, room.bytes);
+    const reserved = this.reserved.get(chat) ?? { files: 0, bytes: 0 };
+    reserved.files += 1;
+    reserved.bytes += size;
+    this.reserved.set(chat, reserved);
+    let open = true;
+    const release = (): void => {
+      if (!open) return;
+      open = false;
+      reserved.files -= 1;
+      reserved.bytes -= size;
+      if (reserved.files === 0) this.reserved.delete(chat);
+    };
+    return {
+      limit: size,
+      release,
+      store: async (name, bytes) => {
+        if (!open) throw new ChatAttachmentError("the file's place was given back");
+        if (bytes.byteLength === 0) throw new ChatInputError("a file must not be empty");
+        if (bytes.byteLength > size) throw new ChatUploadLimitError("a file may be at most 25 MB");
+        // The body is whole: the claim shrinks to what arrived.
+        reserved.bytes -= size - bytes.byteLength;
+        size = bytes.byteLength;
+        const id = `u-${randomUUID()}`;
+        const path = join(this.root, id);
+        try {
+          await mkdir(this.root, { recursive: true });
+          await writeFile(path, bytes);
+        } catch (error) {
+          await rm(path, { force: true });
+          throw new ChatAttachmentError(`the file could not be stored: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const shown = safeFileName(name);
+        const type = mediaTypeOf(shown);
+        const timer = this.clock.setTimeout(() => this.drop(id), this.ttlMs);
+        unref(timer);
+        const held: Held = { id, chat, name: shown, type, size, picture: isPicture(type), path, timer };
+        // Held and released in one step, so the room is never counted twice or not at all.
+        this.held.set(id, held);
+        release();
+        return publicUpload(held);
+      },
+    };
   }
 
   /** Deletes an upload; undefined when the chat holds none of that id. */

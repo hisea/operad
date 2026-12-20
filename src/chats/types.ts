@@ -12,7 +12,7 @@ import type {
 import type { AccessProfile } from "../agents/index.ts";
 import type { Clock } from "../platform/index.ts";
 import type { NewFact, Store } from "../store/index.ts";
-import type { ChatUpload } from "./uploads.ts";
+import type { ChatUpload, UploadClaim } from "./uploads.ts";
 
 /** The store object type of a chat. */
 export const CHAT_OBJECT_TYPE = "chat";
@@ -345,12 +345,14 @@ export interface Chats {
   run(id: string): Promise<void>;
   /** Stops the running reply, if any, and resolves when its round has ended. What it wrote so far stays. */
   stop(id: string): Promise<void>;
-  /** Whether a reply is running in the chat now. */
-  running(id: string): boolean;
-  /** Keeps a file for the next message of the chat to take; refused when it is too large or the chat holds too many. */
-  upload(id: string, name: string, bytes: Uint8Array): Promise<ChatUpload>;
-  /** How many more files, and how many bytes, the chat may hold for its next message. */
-  uploadRoom(id: string): { readonly files: number; readonly bytes: number };
+  /** Whether a reply is running in the chat, or about to start for a message waiting for one. */
+  running(id: string): Promise<boolean>;
+  /**
+   * Claims a place for a file about to arrive, before its body is read: `declared` is
+   * its length when the sender said it. Refused with a `ChatUploadLimitError` when the
+   * chat has no room. The caller gives the claim back with `release` on every end.
+   */
+  beginUpload(id: string, declared?: number): Promise<UploadClaim>;
   /** Deletes an upload no message has taken; undefined when the chat holds none of that id. */
   removeUpload(id: string, upload: string): Promise<ChatUpload | undefined>;
   /** A file a message of the chat carries; undefined when the chat has no such file. */

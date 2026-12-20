@@ -26,7 +26,7 @@ import {
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
-import { moveUpload, Uploads, type ChatUpload } from "./uploads.ts";
+import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
 import { MessageItemBuilder } from "./items.ts";
 import {
   ChatAttachmentError,
@@ -439,17 +439,17 @@ class ChatService implements Chats {
     await this.ensureDrain(requireText(id, "chat id"));
   }
 
-  running(id: string): boolean {
-    return this.drains.has(id);
+  async running(id: string): Promise<boolean> {
+    const active = this.active.get(id);
+    if (active !== undefined && !active.ended) return true;
+    // A round about to start: its drain exists and a message waits for it.
+    if (!this.drains.has(id)) return false;
+    return unansweredMessages(readChatFacts(await this.readFacts(id)).messages).length > 0;
   }
 
-  async upload(id: string, name: string, bytes: Uint8Array): Promise<ChatUpload> {
+  async beginUpload(id: string, declared?: number): Promise<UploadClaim> {
     await this.requireChat(id);
-    return await this.uploadsOrRefuse().add(id, name, bytes);
-  }
-
-  uploadRoom(id: string): { readonly files: number; readonly bytes: number } {
-    return this.uploadsOrRefuse().room(id);
+    return await this.uploadsOrRefuse().begin(id, declared);
   }
 
   async removeUpload(id: string, upload: string): Promise<ChatUpload | undefined> {
