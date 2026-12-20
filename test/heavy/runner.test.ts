@@ -167,6 +167,23 @@ describe("a started task", () => {
     }
   });
 
+  test("a task done by acceptance that changed nothing is done with its last message and runs no check", async () => {
+    const marker = join(await tempRoot(), "check-ran");
+    const w = await world({ checks: [`touch ${marker} && false`], doneBy: "accept" });
+    try {
+      const task = w.open("one");
+      const session = await w.adapter.session();
+      session.text("nothing needed changing");
+      session.end("done");
+      const ended = await w.reach(task.id, done);
+      expect(ended.result).toBe("nothing needed changing");
+      expect(ended.changed).toBe(false);
+      expect(existsSync(marker)).toBe(false);
+    } finally {
+      await w.runner.stop();
+    }
+  });
+
   test("in a project with no checks merges once accepted", async () => {
     const w = await world({ doneBy: "checks" });
     const task = w.open("one");
