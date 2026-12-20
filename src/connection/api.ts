@@ -22,6 +22,8 @@ export interface Schema {
   readonly additionalProperties?: boolean;
   readonly items?: Schema;
   readonly enum?: readonly string[];
+  /** `binary` on a string: the bytes of a file, in a body or an answer that is not JSON. */
+  readonly format?: "binary";
   readonly minLength?: number;
   readonly maxLength?: number;
   /** A string property that may also be null in a request body. */
@@ -250,6 +252,11 @@ export function bodySchema(operation: Operation): { schema: Schema; required: bo
   const media = operation.requestBody?.content["application/json"];
   if (media === undefined) return undefined;
   return { schema: media.schema, required: operation.requestBody?.required === true };
+}
+
+/** True when an operation's body is a file's raw bytes, which its handler reads itself. */
+export function bytesBody(operation: Operation): boolean {
+  return operation.requestBody?.content["application/octet-stream"] !== undefined;
 }
 
 /** The success status and schema of an operation's answer. */

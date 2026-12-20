@@ -27,7 +27,7 @@ import {
   type Bots,
   type NewBot,
 } from "../bots/index.ts";
-import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
+import { chatContext, type ChatUpload, isPicture, MAX_UPLOAD_BYTES, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -118,6 +118,36 @@ export class HttpRefusal extends Error {
     super(message);
     this.name = "HttpRefusal";
   }
+}
+
+/**
+ * A request's body as bytes, refused with 413 and `refusal`'s words once it is
+ * larger than `limit`: by its Content-Length before anything is read, else as
+ * soon as what was read passes the limit, so a larger body is never held.
+ */
+export async function readBytes(
+  request: Request,
+  limit: number,
+  refusal: string = `the body is larger than ${limit} bytes`,
+): Promise<Uint8Array> {
+  const tooLarge = (): HttpRefusal => new HttpRefusal(413, refusal);
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > limit) throw tooLarge();
+  const reader = request.body?.getReader();
+  if (reader === undefined) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(Buffer.concat(chunks));
 }
 
 export interface HandlerInput {
@@ -388,6 +418,7 @@ export function messageJson(message: ChatMessage): Json {
       name: file.name,
       type: file.type,
       size: file.size,
+      picture: isPicture(file.type),
       ...optional("caption", file.caption),
     })),
     ...(message.failed === true ? { failed: true } : {}),
@@ -490,9 +521,13 @@ async function ensureOwnChat(options: ResourcesOptions, id: string, target: Chat
 
 async function sendMessage(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
-  const text = String(body(input).text);
+  const given = body(input);
+  const text = typeof given.text === "string" ? given.text : "";
+  const uploads = Array.isArray(given.uploads) ? given.uploads.filter((item): item is string => typeof item === "string") : [];
   const target = chatTarget(options, id);
   if (target.kind === "task") {
+    if (uploads.length > 0) throw new HttpRefusal(409, "a reply to a task takes no files");
+    if (text.trim().length === 0) throw new HttpRefusal(400, 'the body needs "text"', "text");
     const { task, tasks, project } = target.found;
     let delivered = false;
     if (task.state === "working" && task.step === "work" && (await options.chats.get(task.id)) !== undefined) {
@@ -503,12 +538,85 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after) };
   }
   await ensureOwnChat(options, id, target);
-  if (await options.chats.deliver(id, text)) return { chat: id, delivered: true };
-  const message = await options.chats.post(id, { text });
+  // Files go with a message of their own, which waits for the next reply when one runs.
+  if (uploads.length === 0 && text.trim().length > 0 && (await options.chats.deliver(id, text))) {
+    return { chat: id, delivered: true };
+  }
+  const message = await options.chats.post(id, { text, uploads });
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
   return { chat: id, delivered: false, message: messageJson(message) };
+}
+
+/** The chat of a bot or a project, opened; a task's chat is refused with the words of `why`. */
+async function ownChat(input: HandlerInput, options: ResourcesOptions, why: string): Promise<string> {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  if (target.kind === "task") throw new HttpRefusal(409, why);
+  await ensureOwnChat(options, id, target);
+  return id;
+}
+
+async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  if (target.kind === "task") throw new HttpRefusal(409, "a task is ended by closing it");
+  // A chat not begun yet runs nothing.
+  if ((await options.chats.get(id)) === undefined) return { chat: id, stopped: false };
+  const stopped = options.chats.running(id);
+  await options.chats.stop(id);
+  return { chat: id, stopped };
+}
+
+function uploadJson(upload: ChatUpload): Json {
+  return { id: upload.id, name: upload.name, type: upload.type, size: upload.size, picture: upload.picture };
+}
+
+async function uploadFile(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  // The chat and the room are judged before the body is read.
+  const id = await ownChat(input, options, "a task's chat takes no files");
+  const name = input.query.get("name") ?? "";
+  const room = options.chats.uploadRoom(id);
+  if (room.files <= 0) throw new HttpRefusal(400, "a message may carry at most 10 files");
+  const limit = Math.min(MAX_UPLOAD_BYTES, room.bytes);
+  const refusal =
+    room.bytes < MAX_UPLOAD_BYTES
+      ? "the files of a message may add up to at most 100 MB"
+      : "a file may be at most 25 MB";
+  const bytes = await readBytes(input.request, limit, refusal);
+  return uploadJson(await options.chats.upload(id, name, bytes));
+}
+
+async function removeUpload(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = await ownChat(input, options, "a task's chat takes no files");
+  const upload = param(input, "upload");
+  const removed = await options.chats.removeUpload(id, upload);
+  if (removed === undefined) throw new HttpRefusal(404, `there is no file "${upload}" waiting in chat "${id}"`);
+  return uploadJson(removed);
+}
+
+/** A file a message carries, served as a download of no known type: a browser never runs it. */
+async function readMessageFile(input: HandlerInput, options: ResourcesOptions): Promise<Response> {
+  const id = param(input, "chat");
+  chatTarget(options, id);
+  const message = param(input, "message");
+  const place = param(input, "file");
+  const index = /^\d{1,6}$/.test(place) ? Number(place) : -1;
+  const file = await options.chats.readAttachment(id, message, index);
+  if (file === undefined) throw new HttpRefusal(404, `there is no file ${place} in message "${message}" of chat "${id}"`);
+  const stored = Bun.file(file.path);
+  if (!(await stored.exists())) throw new HttpRefusal(404, "the file is no longer kept");
+  const plain = file.name.replace(/[^\x20-\x7e]/g, "_");
+  return new Response(stored, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "content-disposition": `attachment; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox; default-src 'none'",
+      "cache-control": "no-store",
+    },
+  });
 }
 
 async function answerQuestion(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -874,6 +982,10 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   readChat,
   sendMessage,
+  stopChat,
+  uploadFile,
+  removeUpload,
+  readMessageFile,
   answerQuestion,
   readInbox,
   readAgentSettings,

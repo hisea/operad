@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import {
   API,
   bodySchema,
+  bytesBody,
   parameterOf,
   refName,
   resolveRef,
@@ -122,7 +123,12 @@ export function checkDescription(api: ApiDescription): string[] {
       const target = single.$ref === undefined ? single : (resolveRef(api, single.$ref) as Schema | undefined);
       if (target?.type !== "string") problems.push(`${where}: parameter ${parameter.name} is a string`);
     }
-    if (operation.requestBody !== undefined) {
+    if (operation.requestBody !== undefined && bytesBody(operation)) {
+      const media = operation.requestBody.content["application/octet-stream"];
+      if (Object.keys(operation.requestBody.content).length !== 1 || media?.schema.type !== "string" || media.schema.format !== "binary") {
+        problems.push(`${where}: a body of bytes is the only body, a binary string`);
+      }
+    } else if (operation.requestBody !== undefined) {
       const body = bodySchema(operation);
       if (body === undefined || body.schema.$ref === undefined) problems.push(`${where}: a body is JSON with a named schema`);
       else refOk(where, body.schema.$ref, "schemas");
@@ -135,10 +141,12 @@ export function checkDescription(api: ApiDescription): string[] {
     else {
       try {
         const success = successOf(api, operation);
-        if (!["application/json", "text/event-stream"].includes(success.type)) {
+        if (!["application/json", "text/event-stream", "application/octet-stream"].includes(success.type)) {
           problems.push(`${where}: answers ${success.type}`);
         }
-        if (success.schema.$ref === undefined) problems.push(`${where}: answers a named schema`);
+        if (success.type === "application/octet-stream") {
+          if (success.schema.type !== "string" || success.schema.format !== "binary") problems.push(`${where}: answers bytes as a binary string`);
+        } else if (success.schema.$ref === undefined) problems.push(`${where}: answers a named schema`);
         else refOk(where, success.schema.$ref, "schemas");
       } catch (error) {
         problems.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
@@ -172,7 +180,9 @@ interface OperationShape {
   readonly query: readonly Parameter[];
   readonly headers: readonly Parameter[];
   readonly body: { readonly name: string; readonly required: boolean } | undefined;
-  readonly answer: { readonly name: string; readonly stream: boolean };
+  /** The body is a file's bytes. */
+  readonly bytesIn: boolean;
+  readonly answer: { readonly name: string; readonly stream: boolean; readonly bytes: boolean };
 }
 
 function shapes(api: ApiDescription): OperationShape[] {
@@ -193,9 +203,11 @@ function shapes(api: ApiDescription): OperationShape[] {
           body === undefined || body.schema.$ref === undefined
             ? undefined
             : { name: refName(body.schema.$ref), required: body.required },
+        bytesIn: bytesBody(operation),
         answer: {
           name: success.schema.$ref === undefined ? "unknown" : refName(success.schema.$ref),
           stream: success.type === "text/event-stream",
+          bytes: success.type === "application/octet-stream",
         },
       };
     })
@@ -328,6 +340,7 @@ export function generateTypeScript(api: ApiDescription): string {
     const params: string[] = shape.path.map((item) => `${camel(item.name)}: string`);
     for (const header of shape.headers) params.push(`${camel(header.name)}?: ${tsType(header.schema)}`);
     if (shape.body !== undefined) params.push(`body${shape.body.required ? "" : "?"}: ${shape.body.name}`);
+    if (shape.bytesIn) params.push("bytes: Blob");
     if (shape.query.length > 0) {
       const fields = shape.query.map((item) => `readonly ${item.name}?: ${tsType(item.schema)}`).join("; ");
       params.push(`query?: { ${fields} }`);
@@ -337,7 +350,7 @@ export function generateTypeScript(api: ApiDescription): string {
   };
   for (const shape of all) {
     out.push(...tsDoc(shape.operation.summary, "  "));
-    const answer = shape.answer.stream ? "Response" : shape.answer.name;
+    const answer = shape.answer.stream || shape.answer.bytes ? "Response" : shape.answer.name;
     out.push(`  ${shape.operation.operationId}${signature(shape)}: Promise<${answer}>;`);
   }
   out.push(
@@ -361,14 +374,17 @@ export function generateTypeScript(api: ApiDescription): string {
     "    body: unknown,",
     "    headers: Readonly<Record<string, string | undefined>>,",
     "    signal: AbortSignal | undefined,",
+    "    bytes?: Blob,",
     "  ): Promise<Response> => {",
     "    const sent: Record<string, string> = { authorization: `Bearer ${options.token}` };",
     "    for (const [key, value] of Object.entries(headers)) if (value !== undefined) sent[key] = value;",
     "    if (body !== undefined) sent[\"content-type\"] = \"application/json\";",
+    "    if (bytes !== undefined) sent[\"content-type\"] = \"application/octet-stream\";",
     "    const response = await (options.fetch ?? fetch)(`${base}${path}`, {",
     "      method,",
     "      headers: sent,",
     "      ...(body === undefined ? {} : { body: JSON.stringify(body) }),",
+    "      ...(bytes === undefined ? {} : { body: bytes }),",
     "      ...(signal === undefined ? {} : { signal }),",
     "    });",
     "    if (response.ok) return response;",
@@ -390,6 +406,7 @@ export function generateTypeScript(api: ApiDescription): string {
     const names = shape.path.map((item) => camel(item.name));
     for (const header of shape.headers) names.push(camel(header.name));
     if (shape.body !== undefined) names.push("body");
+    if (shape.bytesIn) names.push("bytes");
     if (shape.query.length > 0) names.push("query");
     names.push("signal");
     const path = shape.query.length > 0 ? `${tsPath(shape)} + search(query)` : tsPath(shape);
@@ -397,10 +414,10 @@ export function generateTypeScript(api: ApiDescription): string {
     const headers = shape.answer.stream
       ? `{ accept: "text/event-stream", ${shape.headers.map((item) => `${JSON.stringify(item.name)}: ${camel(item.name)}`).join(", ")} }`
       : `{ ${shape.headers.map((item) => `${JSON.stringify(item.name)}: ${camel(item.name)}`).join(", ")} }`;
-    const call = `send(${JSON.stringify(shape.route.method.toUpperCase())}, ${path}, ${body}, ${headers.replace("{  }", "{}")}, signal)`;
+    const call = `send(${JSON.stringify(shape.route.method.toUpperCase())}, ${path}, ${body}, ${headers.replace("{  }", "{}")}, signal${shape.bytesIn ? ", bytes" : ""})`;
     out.push(
       `    ${shape.operation.operationId}: (${names.join(", ")}) =>`,
-      shape.answer.stream ? `      ${call},` : `      json<${shape.answer.name}>(${call}),`,
+      shape.answer.stream || shape.answer.bytes ? `      ${call},` : `      json<${shape.answer.name}>(${call}),`,
     );
   }
   out.push("  };", "}", "");
@@ -566,12 +583,15 @@ export function generateSwift(api: ApiDescription): string {
           })
           .join("")})`;
     out.push(...swiftDoc(shape.operation.summary, "    "));
-    if (shape.answer.stream) {
+    if (shape.answer.stream || shape.answer.bytes || shape.bytesIn) {
+      // A stream, or a file's bytes in or out: the app makes the request, and sends or reads the bytes itself.
       out.push(
         `    public func ${shape.operation.operationId}Request(${params.join(", ")}) -> URLRequest {`,
-        `        var request = makeRequest(${JSON.stringify(shape.route.method.toUpperCase())}, path: "${path}", query: ${query})`,
-        "        request.setValue(\"text/event-stream\", forHTTPHeaderField: \"Accept\")",
-        "        request.timeoutInterval = .infinity",
+        `        ${shape.answer.stream || shape.bytesIn || shape.headers.length > 0 ? "var" : "let"} request = makeRequest(${JSON.stringify(shape.route.method.toUpperCase())}, path: "${path}", query: ${query})`,
+        ...(shape.answer.stream
+          ? ["        request.setValue(\"text/event-stream\", forHTTPHeaderField: \"Accept\")", "        request.timeoutInterval = .infinity"]
+          : []),
+        ...(shape.bytesIn ? ["        request.setValue(\"application/octet-stream\", forHTTPHeaderField: \"Content-Type\")"] : []),
       );
       for (const header of shape.headers) {
         const value = swiftName(camel(header.name));

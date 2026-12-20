@@ -19,7 +19,7 @@ import {
   type ApiDescription,
   type Route,
 } from "./api.ts";
-import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
+import { HANDLERS, HttpRefusal, readBytes, terminalsFor, type ResourcesOptions } from "./resources.ts";
 import { changeEventStream, chatEventStream, type OpenStream } from "./stream.ts";
 import { isTailnetRequest } from "./tailnet/mark.ts";
 import { TERMINAL_BODY_BYTES, terminalEventStream } from "./terminals.ts";
@@ -56,24 +56,7 @@ export const TERMINAL_OPERATIONS: ReadonlySet<string> = new Set([
  */
 export async function readBody(request: Request, limit?: number): Promise<string> {
   if (limit === undefined) return await request.text();
-  const tooLarge = (): HttpRefusal => new HttpRefusal(413, `the body is larger than ${limit} bytes`);
-  const declared = Number(request.headers.get("content-length") ?? "");
-  if (Number.isFinite(declared) && declared > limit) throw tooLarge();
-  const reader = request.body?.getReader();
-  if (reader === undefined) return "";
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel();
-      throw tooLarge();
-    }
-    chunks.push(value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return new TextDecoder().decode(await readBytes(request, limit));
 }
 
 export function bearer(request: Request): string | undefined {
@@ -240,6 +223,8 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         },
         options,
       );
+      // A handler that serves a file answers with the whole response.
+      if (result instanceof Response) return result;
       return Response.json(result, {
         status: successOf(api, operation).status,
         headers: { "cache-control": "no-store" },
