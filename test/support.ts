@@ -261,6 +261,9 @@ export function groupOf(pid: number): number | undefined {
  * Resolves when no process is left in the group, a zombie not yet reaped
  * included. A run's sentinel and the helper beside it end a moment after the
  * line they ran, so a test that leaves them for the check to find waits here.
+ * There is no event to wait on for the end of a group that is not this process's
+ * child (as for a pid, see `waitForGone`), so this looks on a short bound and
+ * throws when the group is still there.
  */
 export async function waitForGroupGone(pgid: number, timeoutMs = 5000): Promise<void> {
   const valid = checkedPid(pgid, "waitForGroupGone");

@@ -77,6 +77,32 @@ describe("the parts of a check", () => {
     expect(left).toContain(LINT_SERVER_COMMAND);
   });
 
+  test("the two parts plan what the whole check plans, for a server, a documents and a desktop change", () => {
+    const changes = {
+      server: ["src/a.ts"],
+      documents: ["docs/a.md"],
+      desktop: ["desktop/src/a.ts"],
+    };
+    // The lint of the two parts is the whole lint; the apps part's commands carry the flag.
+    const plain = (command: string): string =>
+      (command === LINT_SERVER_COMMAND || command === LINT_APPS_COMMAND
+        ? ALWAYS_COMMANDS[2] ?? ""
+        : command
+      ).replace(` ${REQUIRE_TOOLS_FLAG}`, "");
+    for (const [name, files] of Object.entries(changes)) {
+      const classification = classifyChanges(files);
+      const planned = (side: "server" | "apps" | undefined): string[] =>
+        planForClassification(classification, { side, phoneNshExists: true }).commands.map(
+          (entry) => entry.command,
+        );
+      const whole = new Set(planned(undefined));
+      const together = new Set([...planned("server"), ...planned("apps")].map(plain));
+      expect([name, [...together].sort()]).toEqual([name, [...whole].sort()]);
+      // The Native Shell lint is in the apps part whatever changed.
+      expect([name, planned("apps").includes(LINT_APPS_COMMAND)]).toEqual([name, true]);
+    }
+  });
+
   test("the tests of the two parts are the whole suite, and none belongs to both", () => {
     const whole = checkedTestFiles(ROOT);
     const server = testFilesOfSide(whole, "server");

@@ -380,12 +380,9 @@ export function planForClassification(
         reason: "left to the apps part: the Native Shell folders need nsh",
       });
     } else if (command === LINT_COMMAND && apps) {
-      // The apps part lints the Native Shell folders when it runs the apps, and leaves the rest.
-      if (selected.has("desktop") || selected.has("phone")) {
-        commands.push({ command: LINT_APPS_COMMAND, reason: "desktop or phone files are checked" });
-      } else {
-        skipped.push({ command: LINT_APPS_COMMAND, reason: "no desktop or phone check is planned" });
-      }
+      // The whole check always lints, so the apps part always lints the Native Shell
+      // folders: with the server part's lint, every path of the whole lint is covered.
+      commands.push({ command: LINT_APPS_COMMAND, reason: "always" });
       left.push({ command: LINT_SERVER_COMMAND, reason: "left to the server part" });
     } else if (apps && command !== ALWAYS_COMMANDS[0]) {
       left.push({ command, reason: "left to the server part" });
