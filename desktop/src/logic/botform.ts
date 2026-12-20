@@ -103,9 +103,9 @@ export function rowShown(agent: AgentOption | undefined, field: FormField): bool
   return field !== "effort" || hasEffort(agent);
 }
 
-/** An agent whose models the server cannot list takes a model's name typed in the row. */
+/** An agent whose models the server cannot list (it says so, or it names none) takes a model's name typed in the row. */
 export function takesTypedModel(agent: AgentOption | undefined): boolean {
-  return agent === undefined || agent.models.length === 0;
+  return agent === undefined || agent.typed || agent.models.length === 0;
 }
 
 export interface AccessChoice {

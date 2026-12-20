@@ -107,15 +107,21 @@ public struct AgentOption: Codable, Sendable, Equatable {
     /// False when the agent cannot take skills: the skills of a bot on it do nothing, and a form
     /// says so.
     public var skills: Bool
-    /// The models the settings name for the agent; none when they name none.
+    /// The models the agent itself says it has, in its order, then the one the settings name when
+    /// it is not among them; none when there are none. Until the agent has answered, only what
+    /// the settings name.
     public var models: [String]
+    /// True when the agent has no way to list its models, or did not answer: a model may then be
+    /// typed, and the server does not refuse one.
+    public var typed: Bool
 
-    public init(name: String, access: [BotAccess], efforts: [String], skills: Bool, models: [String]) {
+    public init(name: String, access: [BotAccess], efforts: [String], skills: Bool, models: [String], typed: Bool) {
         self.name = name
         self.access = access
         self.efforts = efforts
         self.skills = skills
         self.models = models
+        self.typed = typed
     }
 }
 
@@ -1060,15 +1066,20 @@ public struct ChatSettingValue: Codable, Sendable, Equatable {
 }
 
 public struct ChatChoices: Codable, Sendable, Equatable {
-    /// The models of the bot's agent.
+    /// The models of the bot's agent: what it says it has, then the settings' model and the bot's
+    /// own when they are not among them.
     public var models: [String]
+    /// True when the agent has no way to list its models, or did not answer: any model's name is
+    /// accepted.
+    public var typed: Bool
     /// The efforts the agent takes; none when it takes none.
     public var efforts: [String]
     /// The access levels the agent can carry.
     public var access: [BotAccess]
 
-    public init(models: [String], efforts: [String], access: [BotAccess]) {
+    public init(models: [String], typed: Bool, efforts: [String], access: [BotAccess]) {
         self.models = models
+        self.typed = typed
         self.efforts = efforts
         self.access = access
     }

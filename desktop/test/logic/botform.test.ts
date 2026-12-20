@@ -28,9 +28,9 @@ import { setWordsLanguage } from "../../src/logic/words";
 
 const OPTIONS: BotOptions = {
   agents: [
-    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "high"], skills: true, models: ["opus", "sonnet"] },
-    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
-    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "high"], skills: true, models: ["opus", "sonnet"], typed: false },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
   folder: "/Users/p/.operad-next/bots",
   skills: [
@@ -92,6 +92,8 @@ describe("what the form holds", () => {
     expect(hasEffort(pi)).toBe(false);
     expect(takesTypedModel(claude)).toBe(false);
     expect(takesTypedModel(pi)).toBe(true);
+    // An agent that has models but could not list them for itself keeps the typed row as well.
+    expect(takesTypedModel({ name: "claude", access: ["plan"], efforts: [], skills: true, models: ["opus"], typed: true })).toBe(true);
   });
 
   test("an agent that carries only full access leaves the other levels out and says why", () => {

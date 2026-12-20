@@ -9,6 +9,7 @@ export { agentCapabilities, type AgentCapabilities } from "./capabilities.ts";
 export * from "./fake.ts";
 export * from "./failures.ts";
 export * from "./limits.ts";
+export { createModelCatalog, NO_MODEL_CATALOG, type ModelAnswer, type ModelCatalog, type ModelCatalogOptions } from "./models.ts";
 export * from "./settings.ts";
 export * from "./usage/index.ts";
 export { ClaudeAdapter, createClaudeAdapter } from "./claude/index.ts";

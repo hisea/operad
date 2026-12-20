@@ -740,9 +740,10 @@
           "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent knows; none when it has none." },
           "skills": { "type": "boolean", "description": "False when the agent cannot take skills: the skills of a bot on it do nothing, and a form says so." },
-          "models": { "type": "array", "items": { "type": "string" }, "description": "The models the settings name for the agent; none when they name none." }
+          "models": { "type": "array", "items": { "type": "string" }, "description": "The models the agent itself says it has, in its order, then the one the settings name when it is not among them; none when there are none. Until the agent has answered, only what the settings name." },
+          "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: a model may then be typed, and the server does not refuse one." }
         },
-        "required": ["name", "access", "efforts", "skills", "models"],
+        "required": ["name", "access", "efforts", "skills", "models", "typed"],
         "additionalProperties": false
       },
       "SkillOption": {
@@ -1288,11 +1289,12 @@
       "ChatChoices": {
         "type": "object",
         "properties": {
-          "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the bot's agent." },
+          "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the bot's agent: what it says it has, then the settings' model and the bot's own when they are not among them." },
+          "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: any model's name is accepted." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent takes; none when it takes none." },
           "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." }
         },
-        "required": ["models", "efforts", "access"],
+        "required": ["models", "typed", "efforts", "access"],
         "additionalProperties": false
       },
       "ChatSettings": {

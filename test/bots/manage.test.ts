@@ -501,6 +501,7 @@ describe("what a form needs", () => {
       efforts: ["low", "medium", "high", "xhigh", "max"],
       skills: true,
       models: ["opus"],
+      typed: false,
     });
     expect(byName["codex"]).toEqual({
       name: "codex",
@@ -508,9 +509,10 @@ describe("what a form needs", () => {
       efforts: ["minimal", "low", "medium", "high", "xhigh"],
       skills: false,
       models: [],
+      typed: false,
     });
     expect(byName["grok"]).toMatchObject({ access: ["full"], efforts: ["low", "medium", "high", "xhigh"] });
-    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [] });
+    expect(byName["pi"]).toEqual({ name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], typed: false });
     expect(options.agents.map((agent) => agent.name)).toEqual(AGENTS);
     w.close();
   });

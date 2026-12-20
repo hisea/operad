@@ -1,0 +1,374 @@
+import { describe, expect, test } from "bun:test";
+import { parseAgyModels } from "../../src/agents/agy/models.ts";
+import { askClaudeModels, parseClaudeModels } from "../../src/agents/claude/models.ts";
+import { askCodexModels, parseCodexModels } from "../../src/agents/codex/models.ts";
+import { parseGrokModels } from "../../src/agents/grok/models.ts";
+import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
+import { createModelCatalog } from "../../src/agents/models.ts";
+import { parsePiModels } from "../../src/agents/pi/models.ts";
+import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
+import { manualClock } from "../manual-clock.ts";
+
+// What each program printed on this computer (claude 2.1.353, codex-cli 0.177.4, pi 1.10.0, agy 1.6.1, grok 2.0.25),
+// cut to a few entries and with the account left out. One model of codex's is marked hidden by hand.
+
+const CLAUDE_INITIALIZE = {
+  commands: [{ name: "init", description: "Set up a project", argumentHint: "", source: "builtin" }],
+  models: [
+    { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", description: "Opus 5.5", supportsEffort: true },
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "Opus 5.5", supportsEffort: true },
+    { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "Fable 5.2", supportsEffort: true },
+    { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", description: "Sonnet 5.5", supportsEffort: true },
+    { value: "haiku", resolvedModel: "claude-haiku-5-5", displayName: "Haiku", description: "Haiku 5.5", supportsEffort: true },
+  ],
+  pid: 4242,
+};
+
+const CODEX_LIST = {
+  data: [
+    { id: "gpt-6.3-astra", model: "gpt-6.3-astra", displayName: "GPT-6.3-Astra", hidden: false, isDefault: true },
+    { id: "gpt-6.2-sol", model: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", hidden: false, isDefault: false },
+    { id: "gpt-old", model: "gpt-old", displayName: "Old", hidden: true, isDefault: false },
+    { id: "gpt-6-luna", model: "gpt-6-luna", displayName: "GPT-6-Luna", hidden: false, isDefault: false },
+  ],
+  nextCursor: null,
+};
+
+const PI_TABLE = [
+  "provider      model                               context  max-out  thinking  images",
+  "google        gemini-2.5-flash                    1.0M     65.5K    yes       yes   ",
+  "google        gemini-2.5-pro                      1.0M     65.5K    yes       yes   ",
+  "lmstudio      qwen/qwen3.6-27b                    128K     8.2K     yes       no    ",
+  "opencode-go   claude-haiku-5-5                    1M       128K     yes       yes   ",
+  "opencode-go   claude-haiku-5-5                    1M       128K     yes       yes   ",
+  "",
+].join("\n");
+
+const AGY_LIST = [
+  "gemini-4-neon-high\tGemini Neon (High)",
+  "gemini-4-neon-low\tGemini Neon (Low)",
+  "claude-opus-5-5-low\tClaude Opus 5.5 (Low)",
+  "",
+].join("\n");
+
+const GROK_LIST = [
+  "You are logged in with example.com.",
+  "",
+  "Default model: grok-4.7",
+  "",
+  "Available models:",
+  "  - default",
+  "  * grok-4.7 (default)",
+  "  - grok-4.6",
+  "  - composer-2.5",
+  "  - gpt-6.2-sol",
+  "",
+].join("\n");
+
+describe("what each agent's own program says", () => {
+  test("claude: the names of the models of its initialize answer, `default` left out and no other field read", () => {
+    expect(parseClaudeModels(CLAUDE_INITIALIZE)).toEqual(["opus", "fable", "sonnet", "haiku"]);
+    expect(parseClaudeModels({ models: "none" })).toEqual([]);
+    expect(parseClaudeModels(null)).toEqual([]);
+  });
+
+  test("codex: the names of its model list in its order, a hidden one left out, and the next page's cursor", () => {
+    expect(parseCodexModels(CODEX_LIST)).toEqual({ models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"] });
+    expect(parseCodexModels({ data: [], nextCursor: "page-2" })).toEqual({ models: [], next: "page-2" });
+    expect(parseCodexModels("nothing")).toEqual({ models: [] });
+  });
+
+  test("pi: provider/model of each row of its table, the header left out and a model that repeats named once; a slash in the model stays", () => {
+    expect(parsePiModels(PI_TABLE)).toEqual([
+      "google/gemini-2.5-flash",
+      "google/gemini-2.5-pro",
+      "lmstudio/qwen/qwen3.6-27b",
+      "opencode-go/claude-haiku-5-5",
+    ]);
+    expect(parsePiModels("")).toEqual([]);
+  });
+
+  test("agy: the name before the tab; a line without a tab is not a model", () => {
+    expect(parseAgyModels(`Fetching available models...\nLoading\n${AGY_LIST}`)).toEqual(["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"]);
+  });
+
+  test("grok: the names under Available models, with the star and the mark taken off, and `default` left out", () => {
+    expect(parseGrokModels(GROK_LIST)).toEqual(["grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"]);
+    expect(parseGrokModels("You are logged in.\n")).toEqual([]);
+  });
+});
+
+/** A runner that starts nothing real: a command prints what the script says, a talk answers each line by the script. */
+interface Script {
+  /** What `run` answers by the program's words. */
+  readonly printed?: Readonly<Record<string, CommandResult>>;
+  /** What a started program prints for each line written to it; a return of undefined prints nothing. */
+  readonly answer?: (line: Record<string, unknown>, print: (message: unknown) => void, close: () => void) => void;
+  /** The started program never says anything. */
+  readonly silent?: boolean;
+}
+
+function fakeRunner(script: Script) {
+  const started: { argv: readonly string[]; written: Record<string, unknown>[]; stopped: boolean }[] = [];
+  const ran: string[][] = [];
+  const runner: CommandRunner = {
+    exists: () => true,
+    run: (argv) => {
+      ran.push([...argv]);
+      return Promise.resolve(script.printed?.[argv.join(" ")] ?? { ok: false, reason: "the command could not be started" });
+    },
+    start: (options: StartCommandOptions): StartedCommand => {
+      const entry = { argv: options.argv, written: [] as Record<string, unknown>[], stopped: false };
+      started.push(entry);
+      const print = (message: unknown): void => options.onLine(JSON.stringify(message));
+      return {
+        writeLine: (line) => {
+          const message: unknown = JSON.parse(line);
+          if (typeof message !== "object" || message === null) return;
+          const record: Record<string, unknown> = { ...message };
+          entry.written.push(record);
+          if (script.silent !== true) script.answer?.(record, print, () => options.onClose({ code: 1, signal: null }));
+        },
+        stop: () => {
+          entry.stopped = true;
+          return Promise.resolve();
+        },
+      };
+    },
+  };
+  return { runner, started, ran };
+}
+
+function envOf(runner: CommandRunner, clock = manualClock()): AskEnv & { clock: ReturnType<typeof manualClock> } {
+  return { runner, clock, timeoutMs: 1000, cwd: "/tmp" };
+}
+
+describe("the talks with claude and codex", () => {
+  test("claude: the initialize request is written once and the program is stopped when the answer is read", async () => {
+    const { runner, started } = fakeRunner({
+      answer: (line, print) => {
+        const request = line.request as { subtype?: string } | undefined;
+        if (line.type === "control_request" && request?.subtype === "initialize") {
+          print({ type: "system", subtype: "hook_started" });
+          print({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: CLAUDE_INITIALIZE } });
+        }
+      },
+    });
+    expect(await askClaudeModels(envOf(runner), "claude")).toEqual(["opus", "fable", "sonnet", "haiku"]);
+    expect(started).toHaveLength(1);
+    expect(started[0]?.argv).toEqual(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
+    expect(started[0]?.written).toHaveLength(1);
+    expect(started[0]?.stopped).toBe(true);
+  });
+
+  test("claude: an answer that names no model, or one that refuses, is a failure", async () => {
+    const none = fakeRunner({
+      answer: (line, print) => print({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models: [] } } }),
+    });
+    await expect(askClaudeModels(envOf(none.runner))).rejects.toThrow("it named no model");
+    const refused = fakeRunner({
+      answer: (line, print) => print({ type: "control_response", response: { subtype: "error", request_id: line.request_id, error: "no" } }),
+    });
+    await expect(askClaudeModels(envOf(refused.runner))).rejects.toThrow("it refused the question");
+  });
+
+  test("codex: initialize, then initialized and the list; every page is read and the program is stopped", async () => {
+    const { runner, started } = fakeRunner({
+      answer: (line, print) => {
+        if (line.method === "initialize") print({ id: line.id, result: { userAgent: "x" } });
+        if (line.method === "model/list") {
+          const cursor = (line.params as { cursor?: string }).cursor;
+          if (cursor === undefined) print({ id: line.id, result: { data: CODEX_LIST.data, nextCursor: "page-2" } });
+          else print({ id: line.id, result: { data: [{ model: "gpt-7", hidden: false }, { model: "gpt-6-luna", hidden: false }], nextCursor: null } });
+        }
+      },
+    });
+    expect(await askCodexModels(envOf(runner), "codex")).toEqual(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-7"]);
+    expect(started[0]?.argv).toEqual(["codex", "app-server"]);
+    expect(started[0]?.written.map((line) => line.method)).toEqual(["initialize", "initialized", "model/list", "model/list"]);
+    expect(started[0]?.stopped).toBe(true);
+  });
+
+  test("codex: a refused start, a program that ends without an answer and a silent one are three failures; the silent one is cut at the limit on the injected clock", async () => {
+    const refused = fakeRunner({ answer: (line, print) => print({ id: line.id, error: { message: "no" } }) });
+    await expect(askCodexModels(envOf(refused.runner))).rejects.toThrow("it refused to start");
+    const ended = fakeRunner({ answer: (_line, _print, close) => close() });
+    await expect(askCodexModels(envOf(ended.runner))).rejects.toThrow("it ended without an answer");
+    const silent = fakeRunner({ silent: true });
+    const env = envOf(silent.runner);
+    const asked = askCodexModels(env);
+    const failure = asked.then(
+      () => "answered",
+      (error: unknown) => (error instanceof AskFailed ? error.message : "other"),
+    );
+    expect(env.clock.pending).toBe(1);
+    env.clock.fireTimeouts();
+    expect(await failure).toBe("it took too long");
+    expect(silent.started[0]?.stopped).toBe(true);
+  });
+});
+
+/** A catalog over a runner and a clock that tests drive, with the program of each agent a name a test can change. */
+function catalogOf(script: Script, programs: Record<string, string | undefined> = { claude: "claude:1", codex: "codex:1", pi: "pi:1", agy: "agy:1", grok: "grok:1", radian: "radian:1" }) {
+  const fake = fakeRunner(script);
+  const clock = manualClock();
+  const logged: string[] = [];
+  let now = 0;
+  const catalog = createModelCatalog({
+    log: (line) => void logged.push(line),
+    clock,
+    now: () => now,
+    timeoutMs: 1000,
+    refreshMs: 10_000,
+    runner: fake.runner,
+    cwd: "/tmp",
+    program: (agent) => programs[agent],
+  });
+  return {
+    catalog,
+    clock,
+    logged,
+    programs,
+    ...fake,
+    later(ms: number): void {
+      now += ms;
+    },
+  };
+}
+
+const PRINTED = { "pi --list-models": { ok: true, stdout: PI_TABLE } } as const;
+
+/** Lets the question that is running end. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+}
+
+describe("the catalog of the agents' models", () => {
+  test("until the answer is there the agent is waiting, and nothing waits for it; then its list stands", async () => {
+    let release: (value: CommandResult) => void = () => undefined;
+    const held = new Promise<CommandResult>((resolve) => {
+      release = resolve;
+    });
+    const f = catalogOf({});
+    const slow: CommandRunner = { ...f.runner, run: () => held };
+    const catalog = createModelCatalog({ log: () => undefined, clock: f.clock, now: () => 0, runner: slow, program: () => "pi:1" });
+    expect(catalog.read("pi")).toEqual({ kind: "waiting" });
+    expect(catalog.read("pi")).toEqual({ kind: "waiting" });
+    release({ ok: true, stdout: PI_TABLE });
+    await settle();
+    expect(catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
+  });
+
+  test("one question at a time: reads while it runs ask nothing more, and a list is kept in memory until the time is up", async () => {
+    const f = catalogOf({ printed: PRINTED });
+    f.catalog.read("pi");
+    f.catalog.read("pi");
+    f.catalog.read("pi");
+    await settle();
+    expect(f.ran).toHaveLength(1);
+    f.catalog.read("pi");
+    f.later(9_999);
+    f.catalog.read("pi");
+    await settle();
+    expect(f.ran).toHaveLength(1);
+  });
+
+  test("asked again after the refresh time, the old list standing meanwhile", async () => {
+    const f = catalogOf({ printed: PRINTED });
+    f.catalog.read("pi");
+    await settle();
+    f.later(10_000);
+    expect(f.catalog.read("pi").kind).toBe("listed");
+    await settle();
+    expect(f.ran).toHaveLength(2);
+  });
+
+  test("asked again when the agent's program is another file, and the list of the old one is not the new one's", async () => {
+    const f = catalogOf({ printed: PRINTED });
+    f.catalog.read("pi");
+    await settle();
+    expect(f.catalog.read("pi").kind).toBe("listed");
+    f.programs["pi"] = "pi:2";
+    expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
+    await settle();
+    expect(f.ran).toHaveLength(2);
+    expect(f.catalog.read("pi").kind).toBe("listed");
+  });
+
+  test("a failure is one line in the log and the agent has no list of its own; it is asked again after the refresh time", async () => {
+    const f = catalogOf({ printed: { "pi --list-models": { ok: false, reason: "pi is not signed in" } } });
+    expect(f.catalog.read("pi")).toEqual({ kind: "waiting" });
+    await settle();
+    expect(f.catalog.read("pi")).toEqual({ kind: "none" });
+    expect(f.logged).toEqual(["the models of pi could not be read: pi is not signed in"]);
+    f.catalog.read("pi");
+    await settle();
+    expect(f.ran).toHaveLength(1);
+    f.later(10_000);
+    f.catalog.read("pi");
+    await settle();
+    expect(f.ran).toHaveLength(2);
+    expect(f.logged).toHaveLength(2);
+  });
+
+  test("a program that does not answer in time is a failure on the injected clock, one line in the log", async () => {
+    const f = catalogOf({ silent: true });
+    expect(f.catalog.read("codex")).toEqual({ kind: "waiting" });
+    expect(f.clock.pending).toBe(1);
+    f.clock.fireTimeouts();
+    await settle();
+    expect(f.catalog.read("codex")).toEqual({ kind: "none" });
+    expect(f.logged).toEqual(["the models of codex could not be read: it took too long"]);
+  });
+
+  test("an answer with no model is a failure; a list that was had stays when a later question fails", async () => {
+    const empty = catalogOf({ printed: { "pi --list-models": { ok: true, stdout: "provider model\n" } } });
+    empty.catalog.read("pi");
+    await settle();
+    expect(empty.catalog.read("pi")).toEqual({ kind: "none" });
+    expect(empty.logged).toEqual(["the models of pi could not be read: it named no model"]);
+    const printed: Record<string, CommandResult> = { "pi --list-models": { ok: true, stdout: PI_TABLE } };
+    const f = catalogOf({ printed });
+    f.catalog.read("pi");
+    await settle();
+    printed["pi --list-models"] = { ok: false, reason: "gone" };
+    f.later(10_000);
+    expect(f.catalog.read("pi").kind).toBe("listed");
+    await settle();
+    expect(f.catalog.read("pi")).toEqual({ kind: "listed", models: parsePiModels(PI_TABLE) });
+    expect(f.logged).toEqual(["the models of pi could not be read: gone"]);
+  });
+
+  test("an agent with no way to say, an unknown agent and one whose program is not there have no list, and nothing is started for them", async () => {
+    const f = catalogOf({ printed: PRINTED }, { pi: undefined, radian: "radian:1" });
+    expect(f.catalog.read("radian")).toEqual({ kind: "none" });
+    expect(f.catalog.read("nobody")).toEqual({ kind: "none" });
+    expect(f.catalog.read("pi")).toEqual({ kind: "none" });
+    await settle();
+    expect(f.ran).toEqual([]);
+    expect(f.started).toEqual([]);
+  });
+
+  test("each agent is asked its own way: claude and codex by talk, pi, agy and grok by command", async () => {
+    const f = catalogOf({
+      printed: {
+        "pi --list-models": { ok: true, stdout: PI_TABLE },
+        "agy models": { ok: true, stdout: AGY_LIST },
+        "grok models": { ok: true, stdout: GROK_LIST },
+      },
+      answer: (line, print) => {
+        if (line.method === "initialize") print({ id: line.id, result: {} });
+        if (line.method === "model/list") print({ id: line.id, result: CODEX_LIST });
+        if (line.type === "control_request") print({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: CLAUDE_INITIALIZE } });
+      },
+    });
+    for (const agent of ["claude", "codex", "pi", "agy", "grok"]) f.catalog.read(agent);
+    await settle();
+    expect(f.catalog.read("claude")).toEqual({ kind: "listed", models: ["opus", "fable", "sonnet", "haiku"] });
+    expect(f.catalog.read("codex")).toEqual({ kind: "listed", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"] });
+    expect(f.catalog.read("pi")).toMatchObject({ kind: "listed" });
+    expect(f.catalog.read("agy")).toEqual({ kind: "listed", models: ["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"] });
+    expect(f.catalog.read("grok")).toEqual({ kind: "listed", models: ["grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"] });
+    expect(f.ran.map((argv) => argv.join(" ")).sort()).toEqual(["agy models", "grok models", "pi --list-models"]);
+  });
+});

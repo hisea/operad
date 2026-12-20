@@ -11,9 +11,9 @@ const REMOTE = "http://10.0.0.5:8766";
 
 const OPTIONS = {
   agents: [
-    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "medium", "high"], skills: true, models: ["opus", "sonnet"] },
-    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
-    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "medium", "high"], skills: true, models: ["opus", "sonnet"], typed: false },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
   folder: `${HOME}/.operad-next/bots`,
   skills: [
@@ -1152,7 +1152,7 @@ test("a bot renamed elsewhere: its page, its list and the sidebar say the name o
 // --- another server while a page is open -----------------------------------------------------------------------------------
 
 const REMOTE_OPTIONS = {
-  agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"] }],
+  agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"], typed: false }],
   folder: "/Users/p/.operad-next/bots",
   skills: [{ name: "remote-skill", description: "Only on the other server", path: "/Users/p/.agents/skills/remote-skill" }],
 };
@@ -1346,4 +1346,33 @@ test("640px: Create opens the new bot's chat, not its list of tasks, and Back go
   expect(app.texts()).toContain("Scout");
   await app.press("id:back");
   await app.waitFor("id:open-owner:scout");
+});
+
+const LONG = Array.from({ length: 300 }, (_, at) => `provider/model-${String(at).padStart(3, "0")}`);
+
+test("a long list of models scrolls inside the list at a fixed greatest height, the keys move in it, and the chosen model is in view when it opens", async () => {
+  const w = world();
+  w.options = { ...OPTIONS, agents: [...OPTIONS.agents, { name: "long", access: ["plan", "edits", "full"], efforts: [], skills: true, models: LONG, typed: false }] };
+  w.bots = [{ ...BOT, agent: "long", model: "provider/model-250" }];
+  const app = await launch(w);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:nav:bot:research");
+  await app.waitFor("id:settings:research");
+  await app.press("id:settings:research");
+  await app.waitFor("id:bot-fields");
+  await app.press("id:model");
+  const rows = app.texts().filter((text) => text.startsWith("provider/")).slice(1);
+  // Only the rows near the view are made, and those in view stand within the greatest height of 320px.
+  expect(rows.length).toBeLessThan(60);
+  const inView = rows.filter((row) => row !== "provider/model-250" && frame(app, `text:${row}`).clipped !== true);
+  expect(inView).toContain("provider/model-249");
+  expect(inView).not.toContain("provider/model-000");
+  const top = frame(app, `text:${inView[0] ?? ""}`);
+  const bottom = frame(app, `text:${inView[inView.length - 1] ?? ""}`);
+  expect(bottom.y + bottom.height - top.y).toBeLessThanOrEqual(320);
+  await app.keyboard.press("end");
+  expect(app.shows("text:provider/model-299")).toBe(true);
+  await app.keyboard.press("return");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({ id: "research", body: { model: "provider/model-299" } });
 });

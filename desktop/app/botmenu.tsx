@@ -38,7 +38,7 @@ export function ModelMenu(props: {
       offset={8}
       open={open() !== undefined}
       onOpenChange={({ open: now }) => open.set(now ? (open() ?? "menu") : undefined)}
-      popupClass="w-[248px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
+      popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-sheet p-[calc(var(--u)*6)]"
       popupStyle={{ boxShadow: shadow("pop") }}
       trigger={
         <BaseButton

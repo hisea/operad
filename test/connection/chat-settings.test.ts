@@ -34,7 +34,7 @@ describe("the model, effort and access of one bot's chat", () => {
       model: { value: "small", isDefault: true },
       effort: { isDefault: true },
       access: { value: "edits", isDefault: true },
-      options: { models: ["small"], efforts: [], access: ["plan", "edits", "full"] },
+      options: { models: ["small"], typed: false, efforts: [], access: ["plan", "edits", "full"] },
     });
     await f.stop();
   });

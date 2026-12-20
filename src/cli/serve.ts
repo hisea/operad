@@ -5,7 +5,7 @@
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
+import { createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -32,7 +32,7 @@ import {
   type TailnetControl,
   type TailscaleBinding,
 } from "../connection/index.ts";
-import type { Clock } from "../platform/process-group.ts";
+import { systemClock, type Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
 import { withLockFile, LockTimeoutError } from "../platform/file-lock.ts";
 import { messageOf, repeatEvery } from "../platform/support.ts";
@@ -56,6 +56,8 @@ export interface ServeOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The clock of settings and tasks; a clock with timers also drives the repeat tick. */
   readonly clock?: (() => number) | Clock | undefined;
+  /** Test injection: what the agents say of their models; production asks the agents' own programs in the background. */
+  readonly models?: ModelCatalog | undefined;
   /** Test injection: the interfaces the listen addresses are checked against; production asks the machine. */
   readonly interfaces?: Interfaces | undefined;
   /** Test injection: starts the server's listeners; production uses Bun.serve. */
@@ -415,6 +417,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           botEffects: runner.botEffects,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
+          models: options.models ?? createModelCatalog({ log, clock: systemClock }),
           readUsage: () =>
             readAgentUsage({
               settings: runner.currentAgentsSettings(),
