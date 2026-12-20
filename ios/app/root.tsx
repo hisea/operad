@@ -14,6 +14,7 @@ import { ProjectPage } from "./project";
 import { SettingsPage } from "./settings";
 import { TasksPage } from "./tasks";
 import { followSystemLanguage } from "./language";
+import { loadNode, observeNode } from "./node";
 import { PairPage } from "./pair";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { TaskPage } from "./task";
@@ -105,7 +106,9 @@ export function Root(props: { readonly onChoose?: (choose: (tab: PhoneTab) => vo
   followSystemLanguage();
   applyTheme();
   void loadTheme();
-  void connection.start();
+  // The node first (when the person turned it on), so that a saved tailnet address finds it starting.
+  observeNode();
+  void loadNode().then(() => connection.start());
   // The app comes back from the background, or the network does: read again and open the stream again.
   let wasAway = false;
   effect(() => {
@@ -118,12 +121,15 @@ export function Root(props: { readonly onChoose?: (choose: (tab: PhoneTab) => vo
       }
     });
   });
+  // A network that came back, or another one (Wi-Fi to cellular): the stream of the old path is dead.
   let wasOnline = network().online;
+  let wasKind = network().kind;
   effect(() => {
-    const online = network().online;
+    const { online, kind } = network();
     untracked(() => {
-      if (online && !wasOnline) connection.resume();
+      if (online && (!wasOnline || kind !== wasKind)) connection.resume();
       wasOnline = online;
+      wasKind = kind;
     });
   });
   const shown = computed((): "blank" | "shell" | "pair" => {

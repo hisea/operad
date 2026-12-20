@@ -64,6 +64,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     joined: [["two parts", words.joined([words.states.working, words.stepNames.review])]],
     contextUsed: [["38%", words.contextUsed(38)]],
     tailnetCaption: [["this computer", words.tailnetCaption(words.thisComputer)]],
+    tailnetNodeOff: [["a host", words.tailnetNodeOff("mac.example.ts.net")]],
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
     onlyFull: [["codex", words.onlyFull("codex")]],
     notInstalled: [["pi", words.notInstalled("pi")]],
