@@ -1,16 +1,18 @@
-// Tasks (board Tasks): three filters, Active (first, the default; Pending, Working and Queued), Done and Closed.
+// Tasks (board Tasks): three filters, Active (first, the default; Pending, Working and Queued), Done and Closed, and
+// Scheduled as a fourth when the server lists scheduled tasks (as the desktop has it; a task that waits for its time is in it only).
 // The rows are one list with the group headings among them, the headings held at the top while their rows
 // scroll; only the rows near the screen are made. Each filter keeps its last answer, so a press shows it at
 // once and a quiet read brings it up to date; a filter reads only while it is the one shown. The server
 // answers a filter whole, so the list takes its rows in parts as the person comes near the end. Used for
 // the Tasks tab and for the Tasks of a project or a bot.
-import { cleanup, computed, effect, List, network, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { cleanup, computed, effect, List, network, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import type { TaskList, TaskSummary } from "../../desktop/src/api/operad-api";
+import type { Scheduled, ScheduledList, TaskList, TaskSummary } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { liveClock } from "../../desktop/app/liveclock";
 import { shadow } from "../../desktop/app/raised";
 import { heldClient, isHeld } from "../../desktop/app/taskbook";
+import { belongsTo, withoutTemplates } from "../../desktop/src/logic/scheduled";
 import { chainFailed, chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { entryKey, headingIndices, nextShown, PART, rowLine, taskEntries, type TaskEntries, type TaskEntry } from "../../desktop/src/logic/phonetasks";
@@ -22,6 +24,7 @@ import { Checks } from "./checks";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
 import type { Opened } from "./inbox";
+import { ScheduledRow } from "./scheduled";
 import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -33,18 +36,20 @@ export interface TasksScope {
 }
 
 // The filter a scope was left on: a page made again (after a task was opened from a project) comes back to it.
-const remembered = new Map<string, TasksFilter>();
+/** The filters of the page: the three of the tasks, and Scheduled when the server has the list. */
+type PhoneFilter = TasksFilter | "scheduled";
+const remembered = new Map<string, PhoneFilter>();
 const scopeKey = (scope: TasksScope): string => (scope.project !== undefined ? `project:${scope.project}` : scope.bot !== undefined ? `bot:${scope.bot}` : "all");
 
-function filterWord(filter: TasksFilter): string {
-  return filter === "active" ? WORDS.active : STATE_WORDS[filter];
+function filterWord(filter: PhoneFilter): string {
+  return filter === "scheduled" ? WORDS.scheduled : filter === "active" ? WORDS.active : STATE_WORDS[filter];
 }
 
-/** The three filters: the desktop's pill tabs in a `well` track (radius 25), 44 tall buttons of radius 22, the active one raised. */
-function FilterTabs(props: { readonly chosen: Signal<TasksFilter>; readonly onChoose: (filter: TasksFilter) => void }) {
+/** The filters: the desktop's pill tabs in a `well` track (radius 25), 44 tall buttons of radius 22, the active one raised. */
+function FilterTabs(props: { readonly chosen: Signal<PhoneFilter>; readonly options: () => readonly PhoneFilter[]; readonly onChoose: (filter: PhoneFilter) => void }) {
   return (
     <View testID="tasks-filter" role="tablist" class="mx-5 mb-[14px] shrink-0 flex-row gap-[2px] self-start bg-well p-[3px]" style={{ borderRadius: 25 }}>
-      {TASKS_FILTERS.map((filter) => (
+      {() => props.options().map((filter) => (
         <BaseButton
           testID={`filter:${filter}`}
           role="tab"
@@ -118,7 +123,7 @@ function TasksBody(props: {
   const { connection, scope } = props;
   const read = heldClient(props.client);
   const key = scopeKey(scope);
-  const filter = signal<TasksFilter>(remembered.get(key) ?? "active");
+  const filter = signal<PhoneFilter>(remembered.get(key) ?? "active");
   const checks = new Checks(connection);
   // Each row reads its own task: a row whose task did not change is not made again.
   const rowTasks = new Map<string, Signal<TaskSummary>>();
@@ -153,6 +158,22 @@ function TasksBody(props: {
       ),
     ]),
   );
+  // The scheduled tasks: read while the page is in view, whatever the filter, for Active leaves them out. A server that has no
+  // list refuses the read: the list stays unread and there is no Scheduled filter.
+  const scheduledFeed = new Feed<ScheduledList>(
+    () => (props.active() ? read.listScheduled() : undefined),
+    () => connection.client(),
+    (change) => touchesTasks(change),
+    connection.changes,
+    clock,
+  );
+  cleanup(() => scheduledFeed.dispose());
+  const scheduledIds = computed((): ReadonlySet<string> => new Set(scheduledFeed.value()?.scheduled.map((item) => item.id) ?? []), {
+    equals: (before, next) => before.size === next.size && [...before].every((id) => next.has(id)),
+  });
+  const supported = (): boolean => scheduledFeed.value() !== undefined;
+  const options = (): readonly PhoneFilter[] => (supported() ? [...TASKS_FILTERS, "scheduled"] : TASKS_FILTERS);
+  const scheduledRows = computed((): readonly Scheduled[] => (scheduledFeed.value()?.scheduled ?? []).filter((item) => belongsTo(item.owner, scope)), { equals: sameJson });
   const feedOf = (state: TasksFilter): Feed<TaskList> => {
     const found = feeds.get(state);
     if (found === undefined) throw new Error(`no list for ${state}`);
@@ -165,7 +186,10 @@ function TasksBody(props: {
   effect(() => {
     const state = filter();
     props.active();
-    untracked(() => feedOf(state).reload());
+    untracked(() => {
+      scheduledFeed.reload();
+      if (state !== "scheduled") feedOf(state).reload();
+    });
   });
   // How many rows each filter takes so far.
   const shown = new Map(TASKS_FILTERS.map((state) => [state, signal(PART)]));
@@ -178,14 +202,15 @@ function TasksBody(props: {
   const current = computed(
     (): TaskEntries | undefined => {
       const state = filter();
+      if (state === "scheduled") return undefined;
       const list = feedOf(state).value();
-      return list === undefined ? undefined : taskEntries(list.tasks, state, shownOf(state)(), { asking, known: isHeld });
+      return list === undefined ? undefined : taskEntries(withoutTemplates(list.tasks, scheduledIds()), state, shownOf(state)(), { asking, known: isHeld });
     },
     { equals: (before, next) => (before === undefined || next === undefined ? before === next : before.total === next.total && sameJson(before.entries, next.entries)) },
   );
   const entries = computed((): readonly TaskEntry[] => current()?.entries ?? []);
   const sticky = computed(() => headingIndices(entries()), { equals: sameJson });
-  const empty = computed(() => current() !== undefined && current()?.total === 0);
+  const empty = computed(() => (filter() === "scheduled" ? supported() && scheduledRows().length === 0 : current() !== undefined && current()?.total === 0));
 
   const changeIn = (at: number): number | undefined => {
     let best: number | undefined;
@@ -198,12 +223,13 @@ function TasksBody(props: {
   const liveNow = liveClock(() => changeIn(Date.now()) !== undefined, changeIn);
   const away = (): boolean => connection.waiting() || !connection.live() || !network().online;
 
-  const choose = (state: TasksFilter): void => {
+  const choose = (state: PhoneFilter): void => {
     remembered.set(key, state);
     filter.set(state);
   };
   const more = (): void => {
     const state = filter();
+    if (state === "scheduled") return;
     const total = untracked(current)?.total ?? 0;
     shownOf(state).update((now) => nextShown(now, total));
   };
@@ -211,7 +237,7 @@ function TasksBody(props: {
   return (
     <View testID="tasks" class="min-h-0 flex-1">
       {() => (away() ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
-      <FilterTabs chosen={filter} onChoose={choose} />
+      <FilterTabs chosen={filter} options={options} onChoose={choose} />
       {() =>
         empty() ? (
           <Text testID="tasks-empty" class="mx-5 text-base leading-6 text-mid">
@@ -219,9 +245,23 @@ function TasksBody(props: {
           </Text>
         ) : null
       }
+      {() =>
+        filter() === "scheduled" ? (
+          <Scroll testID="scheduled-list" class="min-h-0 flex-1" contentClass="px-5 pb-6">
+            {scheduledRows().map((item, at, all) => (
+              <ScheduledRow
+                task={item}
+                last={at === all.length - 1}
+                now={Date.now()}
+                onPress={(chosen) => props.onOpen({ chat: chosen.id, title: chosen.title ?? chosen.id, task: chosen.id, from: props.from, scheduled: true })}
+              />
+            ))}
+          </Scroll>
+        ) : null
+      }
       <List
         testID="tasks-list"
-        class="min-h-0 flex-1"
+        class={filter() === "scheduled" ? "hidden" : "min-h-0 flex-1"}
         contentClass="px-3 pb-6"
         each={entries()}
         keyExtractor={(entry) => entryKey(entry)}
