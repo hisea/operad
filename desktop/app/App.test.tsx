@@ -1593,6 +1593,83 @@ test("a task in review shows under Working in Tasks and the project page, and no
   expect(app.shows("id:row:t5 >> text:in review")).toBe(true);
 });
 
+test("a review is not a row or a count on a project's page until it needs the person", async () => {
+  const w = running();
+  const parent = task("t1", "pending", { title: "Parent task" });
+  const review = (state: string, extra: Record<string, unknown> = {}) =>
+    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+  const working = review("working", { step: "work" });
+  const pending = review("pending", { reason: "waiting for acceptance" });
+  const rest = Array.from({ length: 20 }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
+  w.tasks = [parent, working, ...rest];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("r1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:r1")).toBe(false);
+  expect(app.shows("text:21")).toBe(true);
+
+  w.tasks = [parent, pending, ...rest];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:r1");
+  expect(app.shows("text:22")).toBe(true);
+  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+  expect(app.count("id:row:r1 >> id:bar:done")).toBe(0);
+});
+
+test("a review is not a row or a count on a bot's page until it needs the person", async () => {
+  const w = running();
+  const parent = task("t1", "pending", { title: "Parent task" });
+  const review = (state: string, extra: Record<string, unknown> = {}) =>
+    task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
+  const working = review("working", { step: "work" });
+  const pending = review("pending", { reason: "waiting for acceptance" });
+  w.tasks = [parent, working];
+  w.changeStreams = [changesAt({ after: 10_000, event: { type: "task", task: "r1", owner: { type: "bot", id: "b1" } } })];
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:row:t1");
+  expect(app.shows("id:row:r1")).toBe(false);
+  expect(app.shows("text:1")).toBe(true);
+  w.tasks = [parent, pending];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:row:r1");
+  expect(app.shows("text:2")).toBe(true);
+  expect(app.count("id:row:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+});
+
+test("an opened review task shows one bar, and opening it by the task's Review link marks Tasks in the sidebar", async () => {
+  const w = running();
+  const reviewed = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
+  const review = task("r1", "working", { title: "Review of Reviewed task", step: "work", reviewOf: "t1" });
+  w.tasks = [reviewed, review];
+  w.taskDetails.set("t1", {
+    ...reviewed,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    review: { id: "r1", state: "working", commit: "abc" },
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t1");
+  expect(app.shows("id:task:r1")).toBe(false);
+  await app.press("id:open:t1");
+  await app.waitFor("id:meta-review");
+  await app.press("id:meta-review");
+  await app.waitFor("id:id:r1");
+  expect(app.accessibility("id:nav:tasks")?.selected).toBe(true);
+  expect(app.count("id:state-line:r1 >> id:steps:r1 >> id:bar:now")).toBe(1);
+  expect(app.count("id:state-line:r1 >> id:bar:done")).toBe(0);
+  expect(app.count("id:state-line:r1 >> id:bar:todo")).toBe(0);
+});
+
 test("Done on a task with check.passed === false is secondary, opens the risk notice and accepts only via Done anyway", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { reason: "waiting" })];

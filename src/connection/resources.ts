@@ -261,6 +261,7 @@ export function taskSummary(tasks: Tasks, task: Task): Json {
     queue: task.rules.queue,
     ...optional("model", tasks.modelOf(task)),
     chat: task.id,
+    ...optional("reviewOf", task.review?.of),
     ...optional("progress", chainProgress(task)),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,

@@ -15,7 +15,7 @@ import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel
 import { askedApproval, chainFailed, chainLineChangeIn, chainRowLinksChangeIn, chainRows } from "../src/logic/chain";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { inboxItemKey, inboxWithout, itemChat, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { inboxItemKey, inboxWithout, itemChat, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { Approval, ChainRowLinks } from "./chain";
 import { changes, readClock } from "./changes";
@@ -29,6 +29,7 @@ import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { interfaceScale } from "./scale";
 import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
+import { isHeld } from "./taskbook";
 import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
@@ -73,7 +74,7 @@ export interface PageProps {
 export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
-/** How often the Tasks page made a row and drew its list: what a test counts to see that a switch does little. */
+/** How often a task list made a row and drew its list: what a test counts to see that a switch does little. */
 export const builds = { rows: 0, list: 0, waits: 0 };
 
 /** The states Active shows: the tasks that are open. */
@@ -337,7 +338,7 @@ function RowList<T>(props: {
 /** The list column inside the one sheet: its heading + count, then rows separated by 10px, with a right `edge` divider on wide. */
 function ListColumn(props: {
   readonly heading: string;
-  readonly count?: number;
+  readonly count?: number | (() => number);
   readonly action?: JSX.Element;
   readonly children?: JSX.Element;
   /** The children are a list that scrolls itself. */
@@ -358,9 +359,12 @@ function ListColumn(props: {
         <Text role="header" class="text-(length:--fs-ui-15) leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
-        {props.count === undefined || props.count === 0 ? null : (
-          <Text testID="list-count" class="text-(length:--fs-ui-13) font-normal tabular-nums text-weak">{String(props.count)}</Text>
-        )}
+        {() => {
+          const count = typeof props.count === "function" ? props.count() : props.count;
+          return count === undefined || count === 0 ? null : (
+            <Text testID="list-count" class="text-(length:--fs-ui-13) font-normal tabular-nums text-weak">{String(count)}</Text>
+          );
+        }}
         <View class="flex-1" />
         {props.action}
       </View>
@@ -1745,12 +1749,20 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   };
   const loaded = (): Loaded<TaskList> => viewOf(filter()).loaded();
   const set = (value: TaskList): void => viewOf(filter()).set(value);
+  const askingOf = (task: TaskSummary): boolean => taskIsAsking(task, { inbox: props.inbox?.() });
+  const rows = computed(
+    (): readonly TaskSummary[] => {
+      const now = loaded();
+      if (now.state !== "loaded") return [];
+      return taskListRows(filterTasks(now.value.tasks, filter()), { asking: askingOf, known: isHeld });
+    },
+  );
   // What the list is made of: the groups and the order of their rows. A change inside a row leaves it as it is.
   const layout = computed(
     (): Loaded<TasksLayout> => {
       const now = loaded();
       if (now.state !== "loaded") return now;
-      return { state: "loaded", value: groupByState(filterTasks(now.value.tasks, filter())).map((group) => ({ state: group.state, ids: group.tasks.map((task) => task.id) })) };
+      return { state: "loaded", value: groupByState(rows()).map((group) => ({ state: group.state, ids: group.tasks.map((task) => task.id) })) };
     },
     { equals: sameLayout },
   );
@@ -1840,10 +1852,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
     ...(props.project === undefined ? {} : { project: props.project }),
     ...(props.bot === undefined ? {} : { bot: props.bot }),
   };
-  const shownTasks = (): readonly TaskSummary[] => {
-    const state = loaded();
-    return state.state === "loaded" ? state.value.tasks : [];
-  };
+  const shownTasks = (): readonly TaskSummary[] => rows();
   const tasksChangeIn = (at: number): number | undefined => tableTasksChangeIn(shownTasks(), at);
   const liveNow = liveClock(
     () => tasksChangeIn(Date.now()) !== undefined,
@@ -1916,7 +1925,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
                                     task={task}
                                     check={() => checks.checkOf(task)}
                                     dependents={() => waiting()(task.id)}
-                                    asking={() => taskIsAsking(task, { inbox: props.inbox?.() })}
+                                    asking={() => askingOf(task)}
                                     onStatus={(line) => statusNotice.set({ taskId: task.id, text: line })}
                                     {...(activeNotice !== undefined && activeNotice.taskId === task.id ? { statusText: activeNotice.text } : {})}
                                     {...(waitText === undefined ? {} : { waitingText: waitText })}
@@ -1994,12 +2003,19 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         }
       }),
   );
+  const askingOf = (task: TaskSummary): boolean => taskIsAsking(task, { inbox: props.inbox?.() });
+  const rows = computed(
+    (): readonly TaskSummary[] => {
+      const now = loaded();
+      return now.state === "loaded" ? taskListRows(now.value.tasks, { asking: askingOf, known: isHeld }) : [];
+    },
+  );
   // What the list is made of: the ids of its rows in order. A change inside a row leaves it as it is.
   const layout = computed(
     (): Loaded<readonly string[]> => {
       const now = loaded();
       if (now.state !== "loaded") return now;
-      return { state: "loaded", value: groupByState(now.value.tasks).flatMap((group) => group.tasks.map((task) => task.id)) };
+      return { state: "loaded", value: groupByState(rows()).flatMap((group) => group.tasks.map((task) => task.id)) };
     },
     { equals: (before, next) => before.state === "loaded" && next.state === "loaded" ? before.value.length === next.value.length && before.value.every((id, index) => id === next.value[index]) : before.state === next.state && before.state !== "failed" },
   );
@@ -2015,14 +2031,9 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   }, { equals: (before, next) => before.length === next.length && before.every((id, index) => id === next[index]) });
 
   // The list is made again when how many tasks it has changes, not with every read.
-  const taskCount = computed((): number => {
-    const now = loaded();
-    return now.state === "loaded" ? now.value.tasks.length : 0;
-  });
-  const ownerChangeIn = (at: number): number | undefined => {
-    const state = loaded();
-    return state.state === "loaded" ? soonest(state.value.tasks.map((task) => chainLineChangeIn(task, at))) : undefined;
-  };
+  const taskCount = computed((): number => rows().length);
+  const ownerChangeIn = (at: number): number | undefined =>
+    soonest(rows().map((task) => chainLineChangeIn(task, at)));
   const liveNow = liveClock(
     () => ownerChangeIn(Date.now()) !== undefined,
     ownerChangeIn,
@@ -2031,7 +2042,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   const list = (): JSX.Element => (
     <ListColumn
       heading={props.name}
-      count={taskCount()}
+      count={() => taskCount()}
       bare
       sidebarClosed={props.sidebarClosed}
       saveListWidth={props.saveListWidth}
@@ -2048,6 +2059,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
               const id = item();
               const task = rowTasks.get(id)?.();
               if (task === undefined) return null;
+              builds.rows += 1;
               const queued = task.state === "queued";
             return (
               <Row
@@ -2062,7 +2074,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
                       const footText = rowFoot.get(id)?.();
                       return (
                         <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
-                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: props.inbox?.() })} />
+                          <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingOf(task)} />
                           {footText === undefined ? null : <Text class="min-w-0 flex-1 text-xs text-weak line-clamp-1">{footText}</Text>}
                         </View>
                       );

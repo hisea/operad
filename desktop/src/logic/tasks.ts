@@ -26,6 +26,34 @@ export function withoutReviews(inbox: Inbox): Inbox {
   };
 }
 
+/** What a task list knows besides its own tasks: whether a task asks the person, and whether the app knows a task id. */
+export interface TaskListOptions {
+  /** Whether the task has an open question for the person. */
+  readonly asking?: ((task: TaskSummary) => boolean) | undefined;
+  /** Whether the app knows the task of an id; the tasks in the list are always known. */
+  readonly known?: ((id: string) => boolean) | undefined;
+}
+
+/**
+ * The tasks a task list draws as rows. A review stays a row only while it
+ * needs the person (pending or asks a question) or while the task it reviews
+ * is not known to the app, as nothing else would show it. A server before
+ * `reviewOf` keeps every task as it was.
+ */
+export function taskListRows(
+  tasks: readonly TaskSummary[],
+  options: TaskListOptions = {},
+): readonly TaskSummary[] {
+  const inList = new Set(tasks.map((task) => task.id));
+  return tasks.filter((task) => {
+    const reviewed = task.reviewOf;
+    if (reviewed === undefined) return true;
+    if (task.state === "pending") return true;
+    if (options.asking?.(task) === true) return true;
+    return !inList.has(reviewed) && options.known?.(reviewed) !== true;
+  });
+}
+
 /** An inbox item with a question of a link's agent under its chain, when `tasks` has it; the question keeps its own chat. */
 export function underChain(item: InboxItem, tasks: readonly TaskSummary[]): InboxItem {
   if (item.kind !== "question" || item.task === undefined) return item;
