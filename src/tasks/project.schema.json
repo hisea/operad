@@ -93,7 +93,7 @@
             "changes": {
               "type": "boolean",
               "default": true,
-              "description": "False when the agent reads only; reviews true also makes it read-only."
+              "description": "False when the agent reads only; a review (reviews true) is told to change nothing and is not held to it by its access."
             },
             "reviews": {
               "type": "boolean",

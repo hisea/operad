@@ -2198,3 +2198,6 @@ merge.
 | 261219-h52d-M10 | scripts/check.ts | did not make a missing nsh or cargo a failure in the apps part | the parts of a check > the apps part installs and runs the desktop and phone checks, and fails on a missing nsh or cargo |
 | 261219-h52d-M11 | scripts/verify-desktop.sh | skipped the early failure for a missing nsh or cargo with the flag | the parts of a check > the desktop check with the flag fails when nsh or cargo is missing |
 | 261219-h52d-M12 | src/projects/check-groups.ts | joined the caller signal with AbortSignal.any, which refuses a signal that is not a real AbortSignal | projects rework fixes > cancelling between check commands is not a passing check and records no pass |
+| 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
+| 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |
+| 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |

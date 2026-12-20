@@ -1135,7 +1135,7 @@ describe("claude background runs", () => {
     expect(end?.reason).toBe("done");
   });
 
-  test("a review runs read-only grep, git show and git log without a question", async () => {
+  test("a read-only link runs grep, git show and git log without a question", async () => {
     const command =
       "grep -n need src/a.ts | head -20; git show 0123456789abcdef -- src/a.ts; git log --oneline -3";
     const h = harness(tempDir(), {
@@ -1383,7 +1383,7 @@ describe("claude background runs", () => {
     expect(output.some((line) => line["type"] === "result" && line["result"] === "failed")).toBe(false);
   });
 
-  test("a review runs read-only grep, git show and git log without a question", async () => {
+  test("a read-only link runs grep, git show and git log without a question", async () => {
     const command =
       "grep -n need src/a.ts | head -20; git show 0123456789abcdef -- src/a.ts; git log --oneline -3";
     const reviewAccess = taskAccess(defaultProjectSettings(), true);
@@ -1391,7 +1391,7 @@ describe("claude background runs", () => {
     expect(reviewAccess.denyCommands).toContain("sudo");
     const cases: readonly { readonly name: string; readonly access: AccessProfile }[] = [
       { name: "read-only background", access: { background: true, readOnly: true } },
-      { name: "task review profile", access: reviewAccess },
+      { name: "task read-only link profile", access: reviewAccess },
     ];
     for (const item of cases) {
       const h = harness(tempDir(), {
