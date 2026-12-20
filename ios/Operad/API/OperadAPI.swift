@@ -1044,15 +1044,20 @@ public struct Question: Codable, Sendable, Equatable {
     public var choices: [Choice]?
     public var multiple: Bool?
     public var freeText: Bool?
+    /// The id of the message before the question in the chat, empty when it was asked before any
+    /// message; the question sits there in the transcript. Absent from older servers and on a
+    /// question of no chat.
+    public var after: String?
     public var askedAt: Int
 
-    public init(id: String, text: String, details: [QuestionDetail]? = nil, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, askedAt: Int) {
+    public init(id: String, text: String, details: [QuestionDetail]? = nil, choices: [Choice]? = nil, multiple: Bool? = nil, freeText: Bool? = nil, after: String? = nil, askedAt: Int) {
         self.id = id
         self.text = text
         self.details = details
         self.choices = choices
         self.multiple = multiple
         self.freeText = freeText
+        self.after = after
         self.askedAt = askedAt
     }
 }
@@ -1073,16 +1078,38 @@ public struct AnsweredQuestion: Codable, Sendable, Equatable {
     public var id: String
     public var text: String
     public var answer: GivenAnswer
+    /// The id of the message before the question in the chat, empty when it was asked before any
+    /// message; the question sits there in the transcript. Absent from older servers.
+    public var after: String?
     /// The session that passed the person's answer on, when one did.
     public var relayedBy: String?
     public var answeredAt: Int
 
-    public init(id: String, text: String, answer: GivenAnswer, relayedBy: String? = nil, answeredAt: Int) {
+    public init(id: String, text: String, answer: GivenAnswer, after: String? = nil, relayedBy: String? = nil, answeredAt: Int) {
         self.id = id
         self.text = text
         self.answer = answer
+        self.after = after
         self.relayedBy = relayedBy
         self.answeredAt = answeredAt
+    }
+}
+
+/// A question that ended without an answer: the agent closed it, or the server did. It stays
+/// in the transcript where it was asked.
+public struct ClosedQuestion: Codable, Sendable, Equatable {
+    public var id: String
+    public var text: String
+    /// The id of the message before the question in the chat, empty when it was asked before any
+    /// message.
+    public var after: String?
+    public var closedAt: Int
+
+    public init(id: String, text: String, after: String? = nil, closedAt: Int) {
+        self.id = id
+        self.text = text
+        self.after = after
+        self.closedAt = closedAt
     }
 }
 
@@ -1100,6 +1127,8 @@ public struct Chat: Codable, Sendable, Equatable {
     public var messages: [Message]
     public var questions: [Question]
     public var answered: [AnsweredQuestion]
+    /// The questions that ended without an answer. Absent from older servers.
+    public var closed: [ClosedQuestion]?
     /// The messages that wait for the reply to end, in the order they are sent. Absent from older
     /// servers; a chat of a task has none.
     public var waiting: [Message]?
@@ -1108,7 +1137,7 @@ public struct Chat: Codable, Sendable, Equatable {
     /// read.
     public var lastEventId: String
 
-    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, settings: ChatSettings? = nil, newSession: Bool? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
+    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, settings: ChatSettings? = nil, newSession: Bool? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], closed: [ClosedQuestion]? = nil, waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
         self.id = id
         self.kind = kind
         self.owner = owner
@@ -1120,6 +1149,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.messages = messages
         self.questions = questions
         self.answered = answered
+        self.closed = closed
         self.waiting = waiting
         self.task = task
         self.lastEventId = lastEventId

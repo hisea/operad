@@ -35,6 +35,8 @@ export interface Opened {
   readonly from?: string;
   /** The project or the bot whose own chat this is: the page then has its name at the top, not a task's id. */
   readonly owner?: Owner;
+  /** The task is a scheduled one: the page is its own (its rule, Pause or Resume and its runs), not a chat. */
+  readonly scheduled?: boolean;
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

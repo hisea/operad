@@ -24,6 +24,12 @@ export interface StandIn {
   /** An answer of its own for a read of the tasks, by its query; undefined leaves the read to the list. */
   tasksHook?: (query: URLSearchParams) => Answer | undefined;
   queued: unknown[];
+  /** The scheduled tasks as the list answers them; undefined is a server that has no such list (it answers 404). */
+  scheduled?: Record<string, unknown>[];
+  /** The runs of each scheduled task, newest first, by task id: a read answers a page of `limit` after the run `after`. */
+  scheduledRuns: Record<string, Record<string, unknown>[]>;
+  /** The query of each read of the runs, as the URL has it. */
+  runQueries: string[];
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
   /** Chats by id, as a read of a chat answers them. */
@@ -70,6 +76,8 @@ export function makeStandIn(): StandIn {
     tasks: [],
     taskQueries: [],
     queued: [],
+    scheduledRuns: {},
+    runQueries: [],
     details: {},
     chats: {},
     chatDelay: 0,
@@ -137,6 +145,19 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     [`PATCH ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`DELETE ${server}/v1/chats/*`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/tasks/*`]: guard((request) => called(w, request)),
+    [`GET ${server}/v1/scheduled`]: guard(() => (w.scheduled === undefined ? { status: 404, body: { message: "no such call" } } : { body: { scheduled: w.scheduled } })),
+    [`GET ${server}/v1/scheduled/*/runs*`]: guard((request) => {
+      const url = new URL(request.url);
+      w.runQueries.push(url.search);
+      const id = url.pathname.split("/").at(-2) ?? "";
+      const all = w.scheduledRuns[id] ?? [];
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const after = url.searchParams.get("after");
+      const from = after === null ? 0 : all.findIndex((run) => run["id"] === after) + 1;
+      const page = all.slice(from, from + limit);
+      const last = page.at(-1);
+      return { body: { runs: page, ...(from + limit < all.length && last !== undefined ? { next: String(last["id"]) } : {}) } };
+    }),
     [`GET ${server}/v1/tasks*`]: guard((request) => {
       const url = new URL(request.url);
       if (url.pathname === "/v1/tasks") {
