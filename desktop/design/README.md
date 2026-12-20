@@ -281,8 +281,30 @@ boards of the same names and what is said of them above where it differs:
   word and the date in `ink`, the word in weight 500). The faint check is under
   3:1 on purpose: the word beside it says the state.
 
-These four already have the shadows the owner chose on 2026-12-20 ("a border,
-almost no shadow"); the other boards get them when that change is in the app.
+These four had the shadows the owner chose on 2026-12-20 ("a border, almost no
+shadow") first; every board has them now, see the next section.
+
+## A border, almost no shadow, 2026-12-20
+
+Every board here is copied again from desktop canvas version 1797787854-252c,
+and every phone board from phone canvas version 1797787385-8a77, with the
+shadows the owner chose on `DarkShadows` (the fourth way; the board stays as
+the record, its other columns headed "Before"). It replaces what "Raised look"
+says of shadows above.
+
+- A card is the ground `lift` with a ring and a slight dark edge below. In the
+  dark themes `lift` is a small step above `sheet` (dark #212126, paper-dark
+  #28231D).
+- A control (a button, the chosen pill of a filter, the selected row) has the
+  same ground and a ring a little stronger than a card's, so it shows on a card
+  of its own colour. In the dark themes it has no shadow at all.
+- The message field and the question card have a ring and the slight edge.
+- Only a menu, a popover and a dialog have a spread shadow, on a ground of
+  their own (`menu`: dark #27272D, paper-dark #2F2922; in light and paper the
+  same as `lift`).
+
+The values are in the themes; the boards carry them as `--cardsh`, `--liftsh`,
+`--softsh`, `--pop` and `--menu`.
 
 ## Motion, 2026-12-20
 
