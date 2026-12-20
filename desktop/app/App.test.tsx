@@ -620,6 +620,9 @@ test("Escape closes the panel; opening it does not bring the main window forward
   expect(main()?.mode).toBe(before?.mode);
   expect(main()?.bounds).toEqual(before?.bounds);
   expect(main()?.visible).toBe(before?.visible);
+  // The next click on the icon, at once, opens it again: Escape was the panel's own close.
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => app.windowIds().includes("menubar-panel"));
 });
 
 test("a system that does not say where its icon is gets the native menu from a click", async () => {

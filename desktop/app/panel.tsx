@@ -184,6 +184,8 @@ export function Panel(props: {
   } catch {
     // The system keeps Command+Q for itself and quits the app.
   }
+  // Escape closes the panel here, not by the window's flag: the panel asked for it, so the next click on the icon opens it again.
+  keymap.bind("escape", () => props.close());
   // The arrows move the focus from row to row; Tab goes through the same rows.
   for (const key of ["up", "down"] as const) {
     keymap.bind(key, () => {

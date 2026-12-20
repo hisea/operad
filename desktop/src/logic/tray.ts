@@ -351,7 +351,8 @@ export const PANEL_WINDOW = {
   resizable: false,
   taskbar: false,
   closeOnBlur: true,
-  closeOnEscape: true,
+  // Escape is the panel's own key (app/panel.tsx), so the panel can tell it from a click elsewhere.
+  closeOnEscape: false,
 } as const;
 
 /** The panel's width and the gap it keeps to the edges of the screen. */
@@ -437,10 +438,12 @@ export function topFor(place: PanelPlace, height: number): number {
 
 /**
  * A click on the icon while the panel is open closes it, but a panel that
- * closes on losing the focus has already closed when that click arrives. The
- * click opens the panel only when it is not open and did not close just now.
+ * closes on losing the focus has already closed when that click arrives, in
+ * the same moment. A click that follows the close by this long or more is a
+ * new one and opens the panel. The panel's own closes (Escape, a choice, the
+ * icon) never start this: only a close it did not ask for does.
  */
-export const CLOSED_BY_CLICK_MS = 300;
+export const CLOSED_BY_CLICK_MS = 100;
 
 export class PanelToggle {
   private closedAt: number | undefined;
@@ -477,6 +480,8 @@ export class MenuBar {
   private usageFailure: string | undefined;
   private readonly timers: unknown[] = [];
   private started = false;
+  private inboxGeneration = 0;
+  private usageGeneration = 0;
   private readonly clock: MenuClock;
 
   constructor(private readonly options: MenuBarOptions) {
@@ -506,6 +511,7 @@ export class MenuBar {
 
   /** The inbox was read elsewhere (the inbox page): show it without reading again. */
   inboxRead(inbox: Inbox): void {
+    this.inboxGeneration += 1;
     this.inbox = inbox;
     this.show();
   }
@@ -548,17 +554,22 @@ export class MenuBar {
   }
 
   private async readInbox(): Promise<void> {
+    // Reads may overlap (the panel opens while a timer's read is out): only the latest started read counts.
+    const generation = ++this.inboxGeneration;
     const reading = this.options.readInbox();
+    let inbox: Inbox | undefined;
     try {
-      this.inbox = reading === undefined ? undefined : await reading;
+      inbox = reading === undefined ? undefined : await reading;
     } catch (error) {
-      this.log(`inbox: ${messageOf(error)}`);
-      this.inbox = undefined;
+      if (generation === this.inboxGeneration) this.log(`inbox: ${messageOf(error)}`);
     }
+    if (generation !== this.inboxGeneration) return;
+    this.inbox = inbox;
     this.show();
   }
 
   private async readUsage(): Promise<void> {
+    const generation = ++this.usageGeneration;
     const reading = this.options.readUsage();
     if (reading === undefined) {
       this.usage = [];
@@ -567,9 +578,12 @@ export class MenuBar {
       return;
     }
     try {
-      this.usage = (await reading).usage;
+      const list = (await reading).usage;
+      if (generation !== this.usageGeneration) return;
+      this.usage = list;
       this.usageFailure = undefined;
     } catch (error) {
+      if (generation !== this.usageGeneration) return;
       // The rows read before stay, marked as not current.
       const failure = messageOf(error);
       this.usageFailure = failure;

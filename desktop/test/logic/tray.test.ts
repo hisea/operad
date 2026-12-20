@@ -543,8 +543,8 @@ describe("where the panel goes", () => {
 });
 
 describe("the panel's window", () => {
-  test("is a popup that closes on Escape and on losing the focus, with no frame, no shadow of its own and no taskbar button", () => {
-    expect(PANEL_WINDOW).toMatchObject({ kind: "popup", closeOnEscape: true, closeOnBlur: true, frame: "none", transparent: true, shadow: false, taskbar: false });
+  test("is a popup that closes on losing the focus (Escape is the panel's own key), with no frame, no shadow of its own and no taskbar button", () => {
+    expect(PANEL_WINDOW).toMatchObject({ kind: "popup", closeOnEscape: false, closeOnBlur: true, frame: "none", transparent: true, shadow: false, taskbar: false });
   });
 });
 
@@ -560,6 +560,74 @@ describe("a click on the icon", () => {
     expect(toggle.clicked(false)).toBe("none");
     clock.advance(1);
     expect(toggle.clicked(false)).toBe("open");
+  });
+
+  test("a click after a click elsewhere closed the panel opens it again, once the closing click's moment is past", () => {
+    const clock = manualClock();
+    const toggle = new PanelToggle(clock);
+    toggle.closed();
+    clock.advance(CLOSED_BY_CLICK_MS);
+    expect(toggle.clicked(false)).toBe("open");
+  });
+});
+
+describe("overlapping reads", () => {
+  function later<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (error: Error) => void = () => undefined;
+    const promise = new Promise<T>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+
+  test("a slower earlier inbox read does not overwrite the fresh one", async () => {
+    const slow = later<Inbox>();
+    const fresh = later<Inbox>();
+    const answers = [slow, fresh];
+    let at = 0;
+    const t = setup({ inbox: () => answers[at++]?.promise });
+    // One read is out; the panel opens and reads again.
+    const first = t.bar.refresh();
+    const second = t.bar.refresh();
+    fresh.resolve({ items: [] });
+    await second;
+    expect(t.panel().waiting.length).toBe(0);
+    slow.resolve({ items: [{ kind: "task", task: WORKING_TASK }] });
+    await first;
+    // The old answer came last and was dropped.
+    expect(t.panel().waiting.length).toBe(0);
+  });
+
+  test("a slower earlier usage read does not overwrite the fresh one, and an earlier failure does not mark it stale", async () => {
+    const slow = later<UsageList>();
+    const fresh = later<UsageList>();
+    const answers = [slow, fresh];
+    let at = 0;
+    const t = setup({ usage: () => answers[at++]?.promise });
+    const first = t.bar.refresh();
+    const second = t.bar.refresh();
+    fresh.resolve({ usage: [CODEX_FRESH] });
+    await second;
+    expect(t.panel().agents.map((agent) => agent.id)).toEqual(["codex"]);
+    slow.resolve({ usage: [CLAUDE] });
+    await first;
+    expect(t.panel().agents.map((agent) => agent.id)).toEqual(["codex"]);
+
+    const late = later<UsageList>();
+    const newer = later<UsageList>();
+    const more = [late, newer];
+    let index = 0;
+    const u = setup({ usage: () => more[index++]?.promise });
+    const a = u.bar.refresh();
+    const b = u.bar.refresh();
+    newer.resolve({ usage: [CODEX_FRESH] });
+    await b;
+    late.reject(new Error("the server does not answer"));
+    await a;
+    expect(u.panel().failure).toBeUndefined();
+    expect(u.panel().agents[0]?.note).toBeUndefined();
   });
 });
 
