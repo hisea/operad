@@ -4,8 +4,8 @@
  * again after a failed check, `check` while the check itself runs.
  */
 
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeMarker } from "../marker.ts";
 import { commits, openChainWorld } from "./chain-world.ts";
 import { commitFile } from "./runner-world.ts";
 
@@ -15,17 +15,17 @@ if (root === undefined || stage === undefined) throw new Error("give the test's 
 
 const world = openChainWorld(root);
 const task = world.open("restart");
-writeFileSync(join(root, "task"), task.id);
+writeMarker(join(root, "task"), task.id);
 commits(await world.adapter.session(), "image.txt", "Drawn.");
 const code = await world.adapter.session();
 if (stage === "working") {
   commitFile(code.request.cwd, "half.txt");
-  writeFileSync(join(root, "reached"), task.id);
+  writeMarker(join(root, "reached"), task.id);
 } else {
   commits(code, stage === "returned" ? "bad.txt" : "code.txt", "Written.");
   if (stage === "returned") {
     await world.adapter.session();
-    writeFileSync(join(root, "reached"), task.id);
+    writeMarker(join(root, "reached"), task.id);
   }
 }
 // Keep the process alive until the test kills it.

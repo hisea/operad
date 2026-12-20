@@ -2511,3 +2511,4 @@ merge.
 | 261219-bcyt-M24 | desktop/src/logic/phonetheme.ts | the paper-dark theme set the light appearance for the system's own parts | the two dark themes set the dark appearance and the others the light one (desktop/test/logic/phonetheme.test.ts) |
 | 261219-bcyt-M25 | ios/app/connection.ts | a late 401 of a request from before a new pairing unpaired the new one | a late 401 of a request from before a new pairing does not unpair the new one (ios/app/connection.test.tsx) |
 | 261219-bcyt-M26 | ios/app/theme.ts | the chosen theme did not set the system's appearance | the phone's theme code sets the system's appearance from the chosen theme (desktop/test/logic/phonetheme.test.ts) |
+| 261219-mjn7-M1 | test/marker.ts | wrote the marker in place instead of beside and renaming it | a marker is never seen without its whole content |

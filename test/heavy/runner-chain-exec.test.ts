@@ -101,7 +101,7 @@ describe("an exec link", () => {
     const release = join(root, "release");
     makeChainProject(root, {
       chain: ["code", "package", "check"],
-      exec: { package: [`echo run >> '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`] },
+      exec: { package: [`(cat '${started}' 2>/dev/null || true; echo run) > '${started}.next' && mv '${started}.next' '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`] },
       settings: BY_CHECKS,
     });
     const w = openChainWorld(root);

@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   CHECK_ALL_ENV,
   FAILED_TEST_LINE,
@@ -349,17 +350,18 @@ describe("the run's leftover processes", () => {
     const root = await tempRoot();
     const pidFile = join(root, "leftover.pid");
     const path = join(root, "test", "leaves.test.ts");
+    const marker = pathToFileURL(join(import.meta.dir, "..", "marker.ts")).href;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(
       path,
       [
         'import { test } from "bun:test";',
         'import { spawn } from "node:child_process";',
-        'import { writeFileSync } from "node:fs";',
+        `import { writeMarker } from ${JSON.stringify(marker)};`,
         'test("leaves a child", () => {',
         `  const child = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { detached: true, stdio: "ignore", env: process.env });`,
         "  child.unref();",
-        `  writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
+        `  writeMarker(${JSON.stringify(pidFile)}, String(child.pid));`,
         "});",
         "",
       ].join("\n"),

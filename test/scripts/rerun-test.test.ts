@@ -8,6 +8,7 @@ import { cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support
 afterAll(cleanupTempRoots);
 
 const SCRIPT = join(import.meta.dir, "..", "..", "scripts", "rerun-test.ts");
+const MARKER = join(import.meta.dir, "..", "marker.ts");
 
 // Runs scripts/rerun-test.ts in a folder holding one fake test file.
 async function rerun(
@@ -92,7 +93,7 @@ describe("scripts/rerun-test.ts", () => {
       'import { test } from "bun:test";',
       `test("lingering case", () => {`,
       `  Bun.spawn([process.execPath, "-e", ${JSON.stringify(
-        `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => undefined, 1000);`,
+        `const { writeMarker } = require(${JSON.stringify(MARKER)}); writeMarker(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => undefined, 1000);`,
       )}], { env: { ...process.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore" }).unref();`,
       "});",
       "",
