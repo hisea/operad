@@ -20,6 +20,8 @@
       "selected",
       "ask-selection",
       "ask-builds",
+      "known",
+      "forget",
       "builds"
     ],
     "windows": {

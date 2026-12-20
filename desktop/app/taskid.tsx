@@ -9,7 +9,7 @@ import { checkMarkSource, copyId, type CopyMark, copyLabel, copyMark, idFits, li
 import { codeStyle } from "./typeface";
 import { WORDS } from "../src/logic/words";
 
-const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
+export const TIMERS = { set: (run: () => void, ms: number) => setTimeout(run, ms), clear: (handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 const standing = new Map<string, { readonly copied: Signal<boolean>; readonly mark: CopyMark }>();
 
 /** The mark of one pill: its own, or (with a slot) the one standing for that place and id, which is dropped when its second is over. */

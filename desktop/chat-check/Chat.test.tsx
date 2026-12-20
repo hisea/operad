@@ -63,7 +63,7 @@ interface Drawing {
 async function openChat(
   w: World,
   drawing?: Drawing,
-  viewport?: { readonly width?: number; readonly height?: number; readonly time?: number; readonly reducedMotion?: boolean },
+  viewport?: { readonly width?: number; readonly height?: number; readonly time?: number; readonly reducedMotion?: boolean; readonly clipboardFails?: boolean },
 ) {
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -71,16 +71,22 @@ async function openChat(
     ...(viewport?.height === undefined ? {} : { height: viewport.height }),
     ...(viewport?.reducedMotion === undefined ? {} : { reducedMotion: viewport.reducedMotion }),
     clock: viewport?.time === undefined ? {} : { time: viewport.time },
-    ...(drawing === undefined
+    ...(drawing === undefined && viewport?.clipboardFails !== true
       ? {}
       : {
           modules: {
-            "nsh-mermaid": {
-              "Mermaid.render": (source: string) => {
-                drawing.sources.push(source);
-                return drawing.draw(source);
-              },
-            },
+            ...(drawing === undefined
+              ? {}
+              : {
+                  "nsh-mermaid": {
+                    "Mermaid.render": (source: string) => {
+                      drawing.sources.push(source);
+                      return drawing.draw(source);
+                    },
+                  },
+                }),
+            // A clipboard that says it could not write.
+            ...(viewport?.clipboardFails === true ? { nsh: { "Clipboard.writeText": () => "failed" } } : {}),
           },
         }),
     host: {
@@ -443,6 +449,45 @@ test("the brief embedded in the first task message folds into one Brief line and
   await app.waitFor("id:brief-body:m1");
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(true);
   expect(app.texts().some((line) => line.includes("Commit your changes before finishing."))).toBe(true);
+});
+
+test("a chip in a task's brief is a chip too, in the brief's small text, and does not make its line taller", async () => {
+  const brief = (text: string) =>
+    world(
+      chat({
+        kind: "task",
+        owner: "t9",
+        task: task("working", { step: "work" }),
+        messages: [message("m1", "Fix the bug", { from: "person", added: text })],
+      }),
+    );
+  const w = brief(`After ${A}.`);
+  w.answers["readTask"] = () => ({ value: { ...task("working", { step: "work" }), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [] } });
+  const { app } = await openChat(w);
+  await app.host.send("known", [held(A, "done")]);
+  await app.waitFor("id:brief:m1");
+  await app.press("id:brief:m1");
+  await app.waitFor("id:brief-body:m1");
+  await app.waitFor(chipOf(A));
+  const plain = brief("After 261219-cccc.");
+  plain.answers["readTask"] = w.answers["readTask"] ?? (() => ({ value: {} }));
+  const other = await openChat(plain);
+  await other.app.waitFor("id:brief:m1");
+  await other.app.press("id:brief:m1");
+  await other.app.waitFor("id:brief-body:m1");
+  expect(app.layout("id:brief-body:m1")?.height).toBe(other.app.layout("id:brief-body:m1")?.height);
+});
+
+test("a task's id in a finding's summary or fix is a chip; the file name is not", async () => {
+  const findingsJson = JSON.stringify([{ severity: "major", file: `desktop/app/${A}.tsx`, line: 3, summary: `Breaks what ${A} did`, fix: `Ask ${B} first.` }]);
+  const w = world(chat({ messages: [message("m1", ["Look.", "", "```findings", findingsJson, "```"].join("\n"))] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:findings-list");
+  await app.host.send("known", [held(A, "done"), held(B, "working", { step: "work" })]);
+  await app.waitUntil(() => app.count(`id:finding:0 >> ${chipOf(A)}`) === 1 && app.count(`id:finding:0 >> ${chipOf(B)}`) === 1);
+  expect(app.shows(`id:finding:0 >> text:desktop/app/${A}.tsx:3`)).toBe(true);
+  await app.press(`id:finding:0 >> ${idOf(A)}`);
+  expect(w.routes).toHaveLength(1);
 });
 
 test("a review findings block renders as an ordered list (not raw JSON), and empty renders no findings", async () => {
@@ -1508,4 +1553,297 @@ test("the working line is inside the scrolling list after the last message, foll
   await app.scroll("id:messages", 100_000);
   await app.waitUntil(() => app.layout("id:working-line")?.clipped === false);
   expect(app.accessibility("id:working-line")?.role).toBe("status");
+});
+
+// A task's id in a chat's text is a chip (boards Chat and ChipCopy; 261219-7tv3).
+const held = (id: string, state: string, extra: Record<string, unknown> = {}) => task(state, { id, chat: `chat-${id}`, ...extra });
+const A = "261219-aaaa";
+const B = "261219-bbbb";
+const chipOf = (id: string) => `id:chip:${id}`;
+const idOf = (id: string) => `id:chip-id:${id}`;
+const stepsOf = (id: string) => `id:chip-steps:${id}`;
+
+/** A chat whose first message is `text`, shown with the tasks the app holds. */
+async function openChips(text: string, tasks: readonly Record<string, unknown>[], messages: readonly unknown[] = [], clipboardFails = false) {
+  const w = world(chat({ messages: [message("m1", text), ...messages] }));
+  const opened = await openChat(w, undefined, { width: 900, height: 600, time: 1_000_000, ...(clipboardFails ? { clipboardFails } : {}) });
+  await opened.app.waitFor("id:message:m1");
+  if (tasks.length > 0) {
+    await opened.app.host.send("known", tasks);
+    await opened.app.waitFor(chipOf(String((tasks[0] as { id: unknown }).id)));
+  }
+  return { ...opened, w };
+}
+
+type Layouts = ReturnType<Awaited<ReturnType<typeof openChat>>["app"]["layoutTree"]>;
+
+/** The frames of the bars inside the steps of a task, left to right. */
+function barFrames(tree: Layouts, id: string): readonly { readonly testID: string | null | undefined; readonly width: number; readonly height: number; readonly x: number }[] {
+  const find = (nodes: Layouts): Layouts[number] | undefined => {
+    for (const node of nodes) {
+      if (node.testID === `steps:${id}`) return node;
+      const inner = find(node.children);
+      if (inner !== undefined) return inner;
+    }
+    return undefined;
+  };
+  const steps = find(tree);
+  return (steps?.children ?? []).map((bar) => ({ testID: bar.testID, width: bar.frame.width, height: bar.frame.height, x: bar.frame.x }));
+}
+
+test("a task's id in the text, or the whole of an inline code span, is a chip when the app holds the task; nothing else is", async () => {
+  const text = `See ${A} and \`${B}\` but not 261219-cccc, work/${A}, ${A}-M24, \`work/${A}\`, ${A}.ts or a [link ${A}](https://example.com).\n\n\`\`\`\n${A}\n\`\`\``;
+  const { app } = await openChips(text, [held(A, "working", { step: "check" }), held(B, "done")]);
+  expect(app.count(chipOf(A))).toBe(1);
+  expect(app.count(chipOf(B))).toBe(1);
+  expect(app.count("id:chip-id:261219-cccc")).toBe(0);
+  // The words stay as written, a mark standing where a chip does.
+  const line = app.texts().find((item) => item.startsWith("See "));
+  expect(line).toContain(`but not 261219-cccc, work/${A}, ${A}-M24, work/${A}, ${A}.ts or a link ${A}.`);
+});
+
+test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 2 apart in 34px, the id 7px after them, mono 12px", async () => {
+  const { app } = await openChips(`See ${A}.`, [held(A, "working", { step: "check" })]);
+  const chip = app.layout(chipOf(A));
+  const steps = app.layout(`${chipOf(A)} >> id:steps:${A}`);
+  const id = app.layout(`${chipOf(A)} >> text:${A}`);
+  expect(chip?.height).toBe(21);
+  expect(app.viewStyle(chipOf(A))).toMatchObject({ backgroundColor: "#f4f4f6ff", cornerRadii: [6, 6, 6, 6] });
+  expect(chip !== null && steps !== null && id !== null).toBe(true);
+  if (chip !== null && steps !== null && id !== null) {
+    expect(steps.x).toBe(chip.x + 7);
+    expect(steps.width).toBe(34);
+    expect(id.x).toBe(steps.x + steps.width + 7);
+    expect(chip.width).toBe(id.x + id.width + 7 - chip.x);
+  }
+  const bars = barFrames(app.layoutTree(), A);
+  expect(bars.map((bar) => bar.testID)).toEqual(["bar:done", "bar:done", "bar:now", "bar:todo"]);
+  for (const [index, bar] of bars.entries()) {
+    expect([bar.width, bar.height]).toEqual([7, 4]);
+    if (index > 0) expect(bar.x - (bars[index - 1]?.x ?? 0)).toBe(9);
+  }
+  expect(app.spanStyle(`${chipOf(A)} >> text:${A}`)).toMatchObject({ fontFamily: "JetBrains Mono", fontSize: 12, color: "#1a1a1eff" });
+});
+
+test("a chip does not make its line taller", async () => {
+  const withChip = await openChips(`See ${A}.`, [held(A, "done")]);
+  const without = await openChips(`See ${A}.`, []);
+  expect(withChip.app.layout("id:message:m1")?.height).toBe(without.app.layout("id:message:m1")?.height);
+});
+
+test("the steps and their colors are the task's now, and follow it while the chat is open", async () => {
+  const { app } = await openChips(`See ${A}.`, [held(A, "working", { step: "work", updatedAt: 2 })]);
+  const color = (selector: string) => app.viewStyle(selector)?.backgroundColor;
+  const bars = (kind: string) => app.count(`${chipOf(A)} >> id:bar:${kind}`);
+  // Working at its second step: one bar done, one now, two to come; the bars are the colors of the other steps' (past, step, faint).
+  expect([bars("done"), bars("now"), bars("todo")]).toEqual([1, 1, 2]);
+  expect(color(`${chipOf(A)} >> id:bar:done`)).toBe("#7e7e88ff");
+  expect(color(`${chipOf(A)} >> id:bar:now`)).toBe("#35569eff");
+  expect(app.accessibility(chipOf(A))?.children[0]?.label).toBe(`${A}, Working`);
+  await app.host.send("known", [held(A, "pending", { updatedAt: 3, reason: "waits" })]);
+  await app.waitUntil(() => bars("done") === 3);
+  expect([bars("now"), bars("todo")]).toEqual([0, 1]);
+  expect(color(`${chipOf(A)} >> id:bar:todo`)).toBe("#dcdce2ff");
+  expect(app.accessibility(chipOf(A))?.children[0]?.label).toBe(`${A}, Pending`);
+  await app.host.send("known", [held(A, "done", { updatedAt: 4 })]);
+  await app.waitUntil(() => bars("done") === 4);
+  expect(app.accessibility(chipOf(A))?.children[0]?.label).toBe(`${A}, Done`);
+});
+
+test("a click on the id opens the task with the way back to this chat; Return and Space do too, and the chip is one stop of the keyboard", async () => {
+  const { app, w } = await openChips(`See ${A}.`, [held(A, "working", { step: "work" })]);
+  await app.press(idOf(A));
+  expect(w.routes).toHaveLength(1);
+  expect(w.routes[0]).toMatchObject({ page: "chat", chat: `chat-${A}`, from: { page: "task", chat: "chat-task-aaaa" } });
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(w.routes).toHaveLength(2);
+  expect(w.routes[1]).toEqual(w.routes[0]);
+  await app.keyboard.press("tab");
+  await app.keyboard.press("enter");
+  expect(w.routes).toHaveLength(2);
+  await app.keyboard.press("shift+tab");
+  await app.keyboard.press("space");
+  expect(w.routes).toHaveLength(3);
+  // The second stop is the reply's own Copy: the id was never copied.
+  expect(app.clipboard()).not.toBe(A);
+});
+
+test("under the pointer the chip is tinted; over the steps they become the copy mark and the width does not move; leaving brings the steps back", async () => {
+  const { app } = await openChips(`See ${A}, then more words after it.`, [held(A, "working", { step: "work", updatedAt: 2 })]);
+  const rest = app.layout(chipOf(A));
+  const after = app.layout("id:message:m1");
+  expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(1);
+  await app.hover(idOf(A));
+  expect(app.viewStyle(chipOf(A))?.backgroundColor).toBe("#1a1a1e1c");
+  expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(1);
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(0);
+  await app.hover(stepsOf(A));
+  expect(app.viewStyle(chipOf(A))?.backgroundColor).toBe("#1a1a1e1c");
+  expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(0);
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
+  const mark = app.layout(`id:chip-copy-mark:${A}`);
+  const part = app.layout(stepsOf(A));
+  expect(mark?.width).toBe(12);
+  expect(mark?.height).toBe(12);
+  // Centered in the 34px the steps take, which stay where they were.
+  expect(part !== null && mark !== null && mark.x - (part.x + 7)).toBe(11);
+  expect(app.layout(chipOf(A))).toEqual(rest);
+  expect(app.layout("id:message:m1")).toEqual(after);
+  await app.hover(idOf(A));
+  expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(1);
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(0);
+  await app.hover("id:messages");
+  expect(app.viewStyle(chipOf(A))?.backgroundColor).toBe("#f4f4f6ff");
+});
+
+test("a click on the steps copies the id and opens nothing; the check mark stands a second, a second click starts the second again, and the width never moves", async () => {
+  const { app, w } = await openChips(`See ${A}, then more words after it.`, [held(A, "working", { step: "work" })]);
+  const rest = app.layout(chipOf(A));
+  await app.press(stepsOf(A));
+  expect(app.clipboard()).toBe(A);
+  expect(w.routes).toHaveLength(0);
+  expect(app.count(`id:chip-copied:${A}`)).toBe(1);
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(0);
+  expect(app.layout(chipOf(A))).toEqual(rest);
+  // The check mark is `ok`, the id stays ink.
+  expect(app.spanStyle(`${chipOf(A)} >> text:${A}`).color).toBe("#1a1a1eff");
+  await app.wait(600);
+  await app.press(stepsOf(A));
+  await app.wait(600);
+  expect(app.count(`id:chip-copied:${A}`)).toBe(1);
+  await app.wait(400);
+  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+  // With the pointer on the steps: the copy mark, then the steps once it leaves.
+  await app.hover(stepsOf(A));
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
+  expect(app.layout(chipOf(A))).toEqual(rest);
+  await app.hover("id:messages");
+  expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(1);
+  expect(app.layout(chipOf(A))).toEqual(rest);
+  expect(w.routes).toHaveLength(0);
+});
+
+test("when the copy fails there is no check mark, and one a copy before left goes", async () => {
+  const { app } = await openChips(`See ${A}.`, [held(A, "working", { step: "work" })], [], true);
+  await app.press(stepsOf(A));
+  expect(app.clipboard()).toBeNull();
+  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+  await app.rightClick(chipOf(A));
+  await app.press("id:chip-copy:" + A);
+  expect(app.clipboard()).toBeNull();
+  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+});
+
+test("the steps may change while the pointer is on them: the copy mark stays until it leaves", async () => {
+  const { app } = await openChips(`See ${A}.`, [held(A, "working", { step: "work", updatedAt: 2 })]);
+  await app.hover(stepsOf(A));
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
+  await app.host.send("known", [held(A, "done", { updatedAt: 3 })]);
+  await app.wait(50);
+  expect(app.count(`id:chip-copy-mark:${A}`)).toBe(1);
+  expect(app.count(`${chipOf(A)} >> id:bar:done`)).toBe(0);
+  await app.hover(idOf(A));
+  expect(app.count(`${chipOf(A)} >> id:bar:done`)).toBe(4);
+});
+
+test("the chip's menu has Copy, which copies the id and opens nothing", async () => {
+  const { app, w } = await openChips(`See ${A}.`, [held(A, "working", { step: "work" })]);
+  await app.rightClick(chipOf(A));
+  expect(app.count("id:chip-copy:" + A)).toBe(1);
+  expect(app.texts()).toContain("Copy");
+  await app.press("id:chip-copy:" + A);
+  expect(app.clipboard()).toBe(A);
+  expect(w.routes).toHaveLength(0);
+  expect(app.count(`id:chip-copied:${A}`)).toBe(1);
+  await app.wait(1000);
+  expect(app.count(`id:chip-copied:${A}`)).toBe(0);
+});
+
+// How often the page made its parts, as it counts them, once the test asked.
+async function built(
+  app: { readonly host: { send(name: string, data?: unknown): Promise<void> }; waitUntil(condition: () => boolean): Promise<void> },
+  w: World,
+): Promise<Record<string, number>> {
+  const before = w.builds.length;
+  await app.host.send("ask-builds", null);
+  await app.waitUntil(() => w.builds.length > before);
+  return w.builds.at(-1) ?? {};
+}
+
+test("a reply being written: a chip appears once the id is whole, and no event makes an earlier chip again", async () => {
+  const { app, w, push } = await openChips(`Earlier ${A} and ${B}.`, [held(A, "done"), held(B, "working", { step: "work" })]);
+  await app.waitUntil(() => w.calls.some((call) => call.name === "chatEvents"));
+  const start = await built(app, w);
+  expect(start["chips"]).toBe(2);
+  await push(1, { type: "output", from: 0, text: "Now looking at 261219-aa" });
+  await app.waitFor("text:Now looking at 261219-aa");
+  expect(app.count(chipOf(A))).toBe(1);
+  await push(1, { type: "output", from: 24, text: "aa, then more" });
+  await app.waitUntil(() => app.count(chipOf(A)) === 2);
+  const whole = await built(app, w);
+  expect(whole["chips"]).toBe(3);
+  let at = 37;
+  for (let n = 0; n < 80; n += 1) {
+    const text = ` word${n}`;
+    await push(1, { type: "output", from: at, text });
+    at += text.length;
+  }
+  await app.waitUntil(() => app.texts().some((line) => line.endsWith("word79")));
+  const after = await built(app, w);
+  console.log(`CHIPS ${JSON.stringify(after)}`);
+  // 80 events of the reply: no chip of the earlier message was made again, and the one in the reply was not either.
+  expect(after["chips"]).toBe(3);
+  expect(app.count(chipOf(A))).toBe(2);
+});
+
+test("the person's messages, the agent's replies and operad's messages show chips; an id the app does not know stays text, and goes back to text when the app forgets it", async () => {
+  const { app } = await openChips(`Agent: ${A}.`, [], [
+    message("m2", `Person: ${A}.`, { from: "person" }),
+    message("m3", `Session: ${A}, and 261219-cccc.`, { from: "session" }),
+    message("m4", `Server: \`${A}\`.`, { from: "server" }),
+  ]);
+  await app.waitFor("id:message:m4");
+  expect(app.count(chipOf(A))).toBe(0);
+  await app.host.send("known", [held(A, "done")]);
+  await app.waitUntil(() => app.count(chipOf(A)) === 4);
+  expect(app.count("id:chip-id:261219-cccc")).toBe(0);
+  expect(app.texts().some((line) => line.includes("261219-cccc"))).toBe(true);
+  await app.host.send("forget", null);
+  await app.waitUntil(() => app.count(chipOf(A)) === 0);
+  expect(app.texts().filter((line) => line.includes(A)).length).toBe(4);
+});
+
+test("selecting and copying text over a chip gives the id as it was written, with a code span's too", async () => {
+  const { app, w } = await openChips(`Before ${A} and \`${B}\` after.`, [held(A, "done"), held(B, "done")]);
+  const line = app.texts().find((item) => item.startsWith("Before ")) ?? "";
+  await app.drag(`id:message:m1 >> text:${line}`, { x: -400, y: 0 });
+  const before = w.selected.length;
+  await app.host.send("ask-selection", null);
+  await app.waitUntil(() => w.selected.length > before);
+  const chosen = w.selected.at(-1) ?? [];
+  expect(chosen).toHaveLength(1);
+  expect(chosen[0]).toContain(`Before ${A} and ${B} after.`);
+});
+
+test("a task's event draws the steps of that task's chips and nothing else of the messages", async () => {
+  const { app, w } = await openChips(`Earlier ${A} and ${B}, and ${A} again.\n\nA second paragraph with \`${A}\`.`, [held(A, "working", { step: "work", updatedAt: 2 }), held(B, "working", { step: "check", updatedAt: 2 })]);
+  const before = await built(app, w);
+  expect(before["chips"]).toBe(4);
+  const work0 = work(app);
+  await app.host.send("known", [held(A, "done", { updatedAt: 3 })]);
+  await app.waitUntil(() => app.count(`${chipOf(A)} >> id:bar:done`) === 12);
+  const used = { ops: work(app).ops - work0.ops, mountItems: work(app).mountItems - work0.mountItems, layouts: work(app).layouts - work0.layouts };
+  console.log(`TASKEVENT ${JSON.stringify(used)}`);
+  const after = await built(app, w);
+  // Three chips of A drew their steps again; the chip of B, the messages, the list and the rows did not, and no text was read again.
+  expect(after["steps"]).toBe((before["steps"] ?? 0) + 3);
+  expect(after["read"]).toBe(before["read"]);
+  for (const part of ["chips", "list", "rows", "header", "toolbar", "foot"]) expect([part, after[part]]).toEqual([part, before[part]]);
+  expect(app.count(`${chipOf(B)} >> id:bar:done`)).toBe(2);
+  // The same task noted again, or noted with what no chip shows, draws nothing.
+  const quiet = work(app);
+  await app.host.send("known", [held(A, "done", { updatedAt: 3 }), held(A, "done", { updatedAt: 3, model: "other" }), held(B, "working", { step: "check", updatedAt: 1 })]);
+  expect(work(app).ops).toBe(quiet.ops);
+  expect((await built(app, w))["steps"]).toBe(after["steps"]);
 });

@@ -7,8 +7,17 @@ import { cleanup, host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { builds, ChatPage, selectedTexts } from "../app/chat";
+import { forgetTasks, noteTasks } from "../app/taskbook";
+import { chipBuilds } from "../app/taskchip";
+import type { TaskSummary } from "../src/api/operad-api";
 
-host.on("ask-builds", () => host.post("builds", { ...builds }));
+host.on("ask-builds", () => host.post("builds", { ...builds, ...chipBuilds }));
+
+// What the app holds of tasks besides the chat's own: the test plays the lists the app has read.
+host.on("known", (payload) => {
+  if (Array.isArray(payload)) noteTasks(payload as unknown as readonly TaskSummary[]);
+});
+host.on("forget", () => forgetTasks());
 
 host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));
