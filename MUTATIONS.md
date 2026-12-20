@@ -2231,3 +2231,4 @@ merge.
 | 261219-mdyb-M42 | desktop/app/ui.tsx | the row's middle line stayed 18 high at every scale | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |
 | 261219-mdyb-M43 | desktop/app/ui.tsx | the row's title line stayed 20 high at every scale | scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent |
 | 261219-mdyb-M44 | desktop/app/chat.tsx | inline code in a quiet text (an opened brief) took no Code weight | fonts: inline code in an opened brief takes the Code weight, and the rest of the quiet text keeps its own |
+| 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |
