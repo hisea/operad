@@ -4,6 +4,7 @@
 import { Image, safeAreaInsets, Text, token, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
+import type { PairKeyboard } from "../../desktop/src/logic/phonefields";
 import { iconSource, type IconName } from "../../desktop/src/logic/icons";
 import { shadow } from "../../desktop/app/raised";
 
@@ -48,6 +49,7 @@ export function Field(props: {
   readonly testID: string;
   readonly placeholder?: string;
   readonly onSubmit?: () => void;
+  readonly keyboard?: PairKeyboard;
 }) {
   return (
     <View class="gap-[6px]">
@@ -57,6 +59,7 @@ export function Field(props: {
           testID={props.testID}
           accessibilityLabel={props.label}
           placeholder={props.placeholder ?? ""}
+          {...props.keyboard}
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
           onSubmit={() => props.onSubmit?.()}

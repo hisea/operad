@@ -4,6 +4,7 @@
 // QR scanner: its place is left out, not drawn dead.
 import { keyboardFrame, safeAreaInsets, Scroll, signal, Text, View } from "nsh";
 import { pairInputOf } from "../../desktop/src/logic/pairing";
+import { pairKeyboard } from "../../desktop/src/logic/phonefields";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import { Field, PrimaryButton } from "./ui";
@@ -38,8 +39,8 @@ export function PairPage(props: { readonly connection: Connection }) {
         <Text testID="page-title" role="header" class="text-(length:--size-title) leading-[34px] font-semibold tracking-[-0.018em] text-ink">
           {WORDS.pair}
         </Text>
-        <Field label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} onSubmit={() => void pair()} placeholder={ADDRESS_EXAMPLE} />
-        <Field label={WORDS.token} testID="token" value={token} onChange={(value) => token.set(value)} onSubmit={() => void pair()} />
+        <Field label={WORDS.address} testID="address" value={address} onChange={(value) => address.set(value)} onSubmit={() => void pair()} placeholder={ADDRESS_EXAMPLE} keyboard={pairKeyboard("address")} />
+        <Field label={WORDS.token} testID="token" value={token} onChange={(value) => token.set(value)} onSubmit={() => void pair()} keyboard={pairKeyboard("token")} />
         {() => {
           const line = problem();
           return line === undefined ? null : (

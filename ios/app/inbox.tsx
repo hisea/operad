@@ -170,14 +170,14 @@ export function InboxPage(props: { readonly connection: Connection; readonly onO
   // The tasks that wait for another (to say "1 task waits for this") and, with nothing waiting, the working ones.
   const has = computed(() => items().length > 0);
   const queued = new Feed(
-    () => (has() ? connection.client()?.listTasks({ state: "queued" }) : undefined),
+    () => (has() ? connection.client()?.listTasks({ state: ["queued"] }) : undefined),
     () => connection.client(),
     (change) => touchesTasks(change),
     connection.changes,
     clock,
   );
   const working = new Feed(
-    () => (empty() ? connection.client()?.listTasks({ state: "working" }) : undefined),
+    () => (empty() ? connection.client()?.listTasks({ state: ["working"] }) : undefined),
     () => connection.client(),
     (change) => touchesTasks(change),
     connection.changes,

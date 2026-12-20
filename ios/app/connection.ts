@@ -52,6 +52,8 @@ export class Connection {
   /** Counts connects and sign-outs: an answer of an earlier one is dropped. */
   private generation = 0;
   private stopFollowing: (() => void) | undefined;
+  /** A forget still under way: a pairing waits for it, or it would be undone by the next one. */
+  private forgetting: Promise<void> = Promise.resolve();
   private retryTimer: unknown;
   private attempts = 0;
 
@@ -103,6 +105,8 @@ export class Connection {
     this.generation += 1;
     const generation = this.generation;
     this.cancelRetry();
+    await this.forgetting;
+    if (generation !== this.generation) return;
     const state = await start();
     if (generation !== this.generation) return;
     this.stopFollowing?.();
@@ -160,7 +164,7 @@ export class Connection {
     this.loaded.set(false);
     this.client.set(undefined);
     this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });
-    void this.ports.forget(current);
+    this.forgetting = this.ports.forget(current).catch(() => undefined);
   }
 
   private async readInbox(): Promise<void> {

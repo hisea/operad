@@ -3,7 +3,7 @@
 // not how bytes travel (./ports.ts). Not paired: Pair. Paired: the five tabs
 // on the system's tab bar; a tab whose page comes in a later step shows its
 // title only.
-import { computed, effect, lifecycle, mount, network, signal, untracked, View } from "nsh";
+import { computed, effect, lifecycle, mount, network, signal, untracked, View, type Signal } from "nsh";
 import { TabBar, Icon as TabIcon } from "nsh/mobile";
 import { iconSvg } from "../../desktop/src/logic/icons";
 import { PHONE_TABS, tabBadge, tabTitle, type PhoneTab } from "../../desktop/src/logic/phonetabs";
@@ -18,12 +18,9 @@ import { PageHeader } from "./ui";
 
 const connection = new Connection({ ...sessionPorts, forget: clearSavedPairing });
 
-const tab = signal<PhoneTab>("inbox");
-/** The task or chat page opened over the tabs. */
-const opened = signal<Opened | undefined>(undefined);
-
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
-function Tabs() {
+function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly opened: Signal<Opened | undefined> }) {
+  const { tab, opened } = props;
   return (
     <TabBar
       testID="tabs"
@@ -41,7 +38,13 @@ function Tabs() {
   );
 }
 
+// The tab and the opened page belong to the shell: when the connection is
+// unpaired (a 401 while a page is open) the shell goes and the next pairing
+// opens on the Inbox.
 function Shell() {
+  const tab = signal<PhoneTab>("inbox");
+  /** The task or chat page opened over the tabs. */
+  const opened = signal<Opened | undefined>(undefined);
   return (
     <View testID="shell" class="flex-1 bg-sheet">
       <View class="flex-1">
@@ -60,7 +63,7 @@ function Shell() {
           );
         }}
       </View>
-      <Tabs />
+      <Tabs tab={tab} opened={opened} />
     </View>
   );
 }

@@ -15,6 +15,7 @@ import "./fonts/Geist-Medium.ttf";
 import "./fonts/Geist-SemiBold.ttf";
 import "./fonts/Newsreader-Regular.ttf";
 import "./fonts/Newsreader-SemiBold.ttf";
+import "./fonts/JetBrainsMono-Regular.ttf";
 
 const themes = loadThemes(builtInThemes(), new Map()).themes;
 const choice = signal<BuiltInId>("light");

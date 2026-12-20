@@ -360,3 +360,44 @@ for (const [id, ground] of [
     expect(JSON.stringify(style).toLowerCase()).toContain(ground);
   });
 }
+
+test("a 401 while a task page is open goes back to Pair, and the next pairing opens on the Inbox", async () => {
+  const w = withWaiting();
+  const { storage, keychain } = paired();
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t2", owner: { type: "project", id: "p1" } }), delay: 5_000 }] });
+  const app = await openApp(w, { storage, keychain });
+  await app.waitFor("text:Telegram: send a long report as one message");
+  await app.press("id:row:task:t2");
+  await app.waitFor("id:task-page");
+  w.refuse = true;
+  if (app.clock === null) throw new Error("the test needs a clock");
+  await app.clock.runFor(5_000);
+  await app.waitFor("id:pair");
+  expect(app.shows("id:task-page")).toBe(false);
+  w.refuse = false;
+  await app.type("id:address", SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox-list");
+  expect(app.shows("id:task-page")).toBe(false);
+  expect(app.texts()).toContain("Inbox");
+});
+
+for (const [id, ground] of [
+  ["light", "#ffffff"],
+  ["dark", "#1c1c21"],
+  ["paper", "#fbf8f2"],
+  ["paper-dark", "#231e19"],
+] as const) {
+  test(`Pair and an opened page in the ${id} theme are drawn on that theme's sheet`, async () => {
+    const pairing = await openApp(makeStandIn(), { storage: { theme: id } });
+    await pairing.waitFor("id:pair");
+    expect(JSON.stringify(pairing.viewStyle("id:pair")).toLowerCase()).toContain(ground);
+    const w = withWaiting();
+    const app = await openApp(w, paired({ theme: id }));
+    await app.waitFor("text:Telegram: send a long report as one message");
+    await app.press("id:row:task:t2");
+    await app.waitFor("id:task-page");
+    expect(JSON.stringify(app.viewStyle("id:task-page")).toLowerCase()).toContain(ground);
+  });
+}
