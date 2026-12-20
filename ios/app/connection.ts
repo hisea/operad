@@ -9,6 +9,7 @@ import { ChangeHub, CoalescedRead, touchesInbox, type ReadClock } from "../../de
 import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
+import { QuestionDrafts } from "./drafts";
 import { Feed } from "./feed";
 import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 
@@ -40,6 +41,8 @@ export class Connection {
   /** The server has answered for the inbox since the app connected to it. */
   readonly loaded = signal(false);
   readonly changes = new ChangeHub();
+  /** What the person half-wrote for the questions of this server. */
+  readonly drafts = new QuestionDrafts();
   /** The projects and the bots of the server, for the names of the groups. */
   private readonly projects: Feed<ProjectList>;
   private readonly bots: Feed<BotList>;
@@ -122,7 +125,10 @@ export class Connection {
     const url = state.state === "running" ? state.url : undefined;
     // Another server: what the app held of the one before goes at once. The same server again keeps what is held.
     if (url !== undefined && url === this.url) this.held.restart();
-    else this.held.reset();
+    else {
+      this.held.reset();
+      this.drafts.clear();
+    }
     this.url = url;
     this.loaded.set(false);
     this.live.set(true);
@@ -168,6 +174,7 @@ export class Connection {
     this.stopFollowing?.();
     this.stopFollowing = undefined;
     this.held.reset();
+    this.drafts.clear();
     this.loaded.set(false);
     this.client.set(undefined);
     this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });

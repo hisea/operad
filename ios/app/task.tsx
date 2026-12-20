@@ -1,29 +1,430 @@
-// An opened task: for now an empty page with the task's title and the way back
-// (step 2 fills it with the task and its chat).
-import { safeAreaInsets, Text, View } from "nsh";
-import { Title } from "../../desktop/app/ui";
+// An opened task or chat (boards Task, TaskPaper, TaskDark, TaskPaperDark,
+// TaskPending, TaskSteps): the way back, the task's id and More at the top;
+// under them the title, the state line, the card of a pending task and the
+// chat as one list that rests at its end; at the foot the open question, or
+// the buttons of a pending task above the message field. The chat is live from
+// its stream. The list draws only what is near the screen, a new message does
+// not move a person who reads further up, and a downward drag closes the
+// keyboard. A task that runs a chain shows what the server gives for a plain
+// task and the state of the chain; its links are not drawn here.
+import { cleanup, computed, effect, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize } from "nsh";
+import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
+import type { ListRef } from "nsh/types";
+import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
+import { Icon, Steps, Title } from "../../desktop/app/ui";
+import { currentLink } from "../../desktop/src/logic/chain";
+import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
+import type { ChatView } from "../../desktop/src/logic/chatstate";
+import type { Schedule } from "../../desktop/src/logic/frames";
+import { checkDuration, shortModel, visibleCheck } from "../../desktop/src/logic/steps";
+import { taskIsAsking, taskStateLine } from "../../desktop/src/logic/tasks";
+import type { Piece } from "../../desktop/src/logic/transcript";
 import { WORDS } from "../../desktop/src/logic/words";
+import { ChatSession, type DetailLoad } from "./chat";
+import { TaskControls } from "./controls";
+import type { Connection } from "./connection";
+import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
-import { BackButton } from "./ui";
+import { hasCard, TaskCard } from "./taskcard";
+import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
+import { ActionButton, BackButton, ReconnectingLine } from "./ui";
 
-export function TaskPage(props: { readonly opened: Opened; readonly onBack: () => void }) {
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
+function visibleMessages(view: ChatView, loaded: DetailLoad): readonly Message[] {
+  if (view.messages.length > 0 || loaded.state !== "loaded") return view.messages;
+  return instructionMessages(loaded.value);
+}
+
+/** The bottom of the page: clear of the home indicator at rest, of the keyboard while it is up. */
+function footPadding(insetBottom: number, keyboard: number): number {
+  return keyboard > 0 ? keyboard + 8 : Math.max(insetBottom - 4, 10);
+}
+
+function MoreMenu(props: { readonly controls: TaskControls }) {
+  const { controls } = props;
+  return (
+    <View class="size-11">
+      {() => {
+        const actions = controls.actions();
+        const items = [
+          ...(actions.includes("moveToFront") ? [{ id: "moveToFront", label: WORDS.moveToFront, select: () => controls.moveToFront() }] : []),
+          ...(actions.includes("close") ? [{ id: "close", label: WORDS.close, select: () => controls.requestClose() }] : []),
+        ];
+        if (items.length === 0) return null;
+        return (
+          <Menu
+            placement="bottom"
+            align="end"
+            offset={4}
+            popupClass="w-[220px] rounded-(--radius-16) bg-sheet p-[6px]"
+            trigger={
+              <BaseButton testID="more" accessibilityLabel="…" class="size-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now">
+                <Icon name="more" color={token("mid")} size={17} />
+              </BaseButton>
+            }
+          >
+            {items.map((item) => (
+              <MenuItem testID={`more:${item.id}`} onSelect={item.select} class="min-h-11 w-full justify-center rounded-(--radius-8) px-3 focus:bg-fill">
+                <Text class="text-base text-ink">{item.label}</Text>
+              </MenuItem>
+            ))}
+          </Menu>
+        );
+      }}
+    </View>
+  );
+}
+
+/** The line under the title: the step bars, the state said once (a chain says where it stands), and the model at the right end. */
+function StateLine(props: { readonly session: ChatSession; readonly asking: () => boolean }) {
+  const task = computed(() => props.session.view()?.task);
+  const check = computed(() => {
+    const loaded = props.session.detail();
+    return loaded.state === "loaded" ? visibleCheck(task() ?? { state: "done" }, loaded.value.check) : undefined;
+  });
+  return (
+    <View testID="state-wrap">
+      {() => {
+        const now = task();
+        if (now === undefined) return null;
+        const model = shortModel(now.model);
+        const found = check();
+        return (
+          <View testID={`state-line:${now.id}`} class="mt-[10px] flex-row items-center gap-[10px]">
+            <Steps task={now} {...(found === undefined ? {} : { check: found })} asking={props.asking()} />
+            <Text testID={`state-text:${now.id}`} class="min-w-0 shrink text-sm leading-5 text-mid line-clamp-1">
+              {taskStateLine(now)}
+            </Text>
+            <View class="flex-1" />
+            {model === "" ? null : (
+              <Text testID={`state-model:${now.id}`} class="shrink-0 text-sm text-weak">
+                {model}
+              </Text>
+            )}
+          </View>
+        );
+      }}
+    </View>
+  );
+}
+
+function TaskBody(props: {
+  readonly connection: Connection;
+  readonly opened: Opened;
+  readonly session: ChatSession;
+  readonly onBack: () => void;
+  readonly onOpen: (opened: Opened) => void;
+}) {
+  const { connection, opened, session } = props;
   const insets = safeAreaInsets();
+  const controls = new TaskControls(session);
+  const draft = signal("");
+  const composing = signal(false);
+  const openBlocks = signal<ReadonlySet<string>>(new Set());
+  const folds: Folds = {
+    open: (key) => openBlocks().has(key),
+    toggle: (key) =>
+      openBlocks.update((now) => {
+        const next = new Set(now);
+        if (next.has(key)) next.delete(key);
+        else next.add(key);
+        return next;
+      }),
+  };
+  let listRef: ListRef | undefined;
+  const foldTick = signal(0);
+  const foldIndex = signal(0);
+  effect(() => {
+    if (foldTick() === 0) return;
+    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 1, animated: false });
+  });
+  const returnToRun = (listIndex: number): void => {
+    foldIndex.set(listIndex);
+    foldTick.update((count) => count + 1);
+  };
+
+  const { view, detail } = session;
+  const loaded = computed(() => view() !== undefined);
+  const taskNow = computed(() => view()?.task);
+  const detailValue = (): TaskDetail | undefined => {
+    const now = detail();
+    return now.state === "loaded" ? now.value : undefined;
+  };
+  const titleNow = computed(() => view()?.task?.title ?? opened.title);
+  const asking = computed(() => {
+    const task = view()?.task;
+    return task !== undefined && taskIsAsking(task, { chatQuestions: view()?.questions ?? [], inbox: connection.inbox() });
+  });
+  const rowContext = computed(
+    (): RowContext | undefined => {
+      const now = view();
+      return now === undefined ? undefined : rowContextOf(now, (owner: Owner) => connection.ownerName(owner));
+    },
+    { equals: sameContext },
+  );
+  const rows = computed((previous: readonly ChatRow[] | undefined): readonly ChatRow[] => {
+    const now = view();
+    if (now === undefined) return [];
+    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detail()) }));
+  });
+  // What the card of a pending task shows, as a value that changes only when the card does.
+  const card = computed(
+    () => {
+      const task = taskNow();
+      const loadedDetail = detailValue();
+      if (task === undefined || loadedDetail === undefined) return undefined;
+      const { check, review } = loadedDetail;
+      const chained = task.progress !== undefined && loadedDetail.links !== undefined;
+      // A chain says in its links what was checked and reviewed; only a check of the merged content has none.
+      const shownCheck = !chained || (check?.passed === false && check.current && currentLink(task) === undefined) ? visibleCheck(task, check) : undefined;
+      const ownReview = chained && loadedDetail.links?.some((link) => link.reviewTaskId === review?.id) === true ? undefined : review;
+      const took = checkDuration(loadedDetail);
+      return { check: shownCheck, review: ownReview, took, dependents: session.dependents() };
+    },
+    { equals: sameJson },
+  );
+
+  const keyboard = computed(() => keyboardFrame().height);
+  const dockMax = computed(() => Math.max(160, windowSize().height - keyboard() - insets().top - 44 - 96));
+
+  const send = async (): Promise<void> => {
+    const result = await session.send(draft(), composing());
+    if (result.kind === "sent") draft.set("");
+    if (result.kind === "moved") {
+      draft.set("");
+      const task = result.receipt.task;
+      props.onOpen({ chat: result.receipt.chat, title: task?.title ?? opened.title, ...(task === undefined ? {} : { task: task.id }) });
+    }
+  };
+
+  const header = () => (
+    <View testID="chat-header" class="w-full gap-4">
+      <View>
+        <Title text={titleNow()} />
+        {() => (session.live() === "reconnecting" ? <View class="mt-[10px]"><ReconnectingLine text={WORDS.reconnecting} /></View> : null)}
+        <StateLine session={session} asking={asking} />
+      </View>
+      {() => {
+        const now = detail();
+        return now.state === "failed" ? (
+          <View testID="detail-error" class="flex-row flex-wrap items-center gap-3">
+            <Text role="alert" class="text-sm text-err">
+              {now.message}
+            </Text>
+            <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-detail" onPress={() => { const task = taskNow(); if (task !== undefined) session.loadDetail(task.id); }} />
+          </View>
+        ) : null;
+      }}
+      {() => {
+        const shown = card();
+        if (shown === undefined || !hasCard({ ...(shown.check === undefined ? {} : { check: shown.check }), ...(shown.review === undefined ? {} : { review: shown.review }), dependents: shown.dependents })) return null;
+        return (
+          <TaskCard
+            {...(shown.check === undefined ? {} : { check: shown.check })}
+            {...(shown.took === undefined ? {} : { checkTook: shown.took })}
+            {...(shown.review === undefined ? {} : { review: shown.review })}
+            dependents={shown.dependents}
+          />
+        );
+      }}
+    </View>
+  );
+
+  const workingSource = (): WorkingSource | undefined => {
+    const now = view();
+    if (now?.task === undefined) return undefined;
+    const loadedDetail = detailValue();
+    return { task: now.task, steps: now.steps, output: now.output, ...(loadedDetail === undefined ? {} : { detail: loadedDetail }), asking: asking() };
+  };
+
+  /** A finished message, or an ended question: made once and made again only when its own row changes. */
+  const staticRow = (item: () => ChatRow, listIndex: () => number) => (
+    <>
+      {() => {
+        const current = item();
+        if (current.kind === "working") return <WorkingLineView source={workingSource} />;
+        const context = rowContext();
+        if (context === undefined) return null;
+        if (current.kind === "message") {
+          const taskDetail = current.first ? detailValue() : undefined;
+          return (
+            <MessageRow
+              message={current.message}
+              view={context}
+              index={current.index}
+              continued={current.continued}
+              first={current.first}
+              folds={folds}
+              onFold={() => returnToRun(untracked(listIndex))}
+              {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
+              {...(taskDetail === undefined ? {} : { detail: taskDetail })}
+            />
+          );
+        }
+        if (current.kind === "output") return null;
+        const { ended } = current;
+        return <EndedRow id={ended.id} text={ended.text} line={WORDS.questionEnded(ended.reason === "answered", ended.answer)} />;
+      }}
+    </>
+  );
+
+  /** The reply being written: made once, its pieces follow it as it grows. */
+  const outputRow = (item: () => ChatRow, first: Extract<ChatRow, { readonly kind: "output" }>, listIndex: () => number) => {
+    const pieces = (): readonly Piece[] => {
+      const current = item();
+      return current.kind === "output" ? current.pieces : first.pieces;
+    };
+    return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
+  };
+
+  const foot = computed(() => {
+    const now = view();
+    return now === undefined ? undefined : now.questions.length > 0 ? ("question" as const) : ("message" as const);
+  });
+
   return (
     <View testID="task-page" class="flex-1 bg-sheet">
       <View class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
         <BackButton label={WORDS.inbox} accessibilityLabel={WORDS.backTo(WORDS.inbox)} onPress={props.onBack} />
         <View class="flex-1" />
-        {props.opened.task === undefined ? null : (
+        {opened.task === undefined ? null : (
           <Text testID="task-id" class="font-mono text-xs text-weak">
-            {props.opened.task}
+            {opened.task}
           </Text>
         )}
         <View class="flex-1" />
-        <View class="w-11" />
+        <MoreMenu controls={controls} />
       </View>
-      <View class="px-5 pt-[6px]">
-        <Title text={props.opened.title} />
+      <View class="min-h-0 flex-1">
+        {() => {
+          const failed = session.failure();
+          if (failed !== undefined) {
+            return (
+              <View class="gap-3 px-5 pt-[6px]">
+                <Title text={titleNow()} />
+                <View testID="chat-error" class="flex-row flex-wrap items-center gap-3">
+                  <Text role="alert" class="text-sm text-err">
+                    {failed}
+                  </Text>
+                  <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-chat" onPress={() => session.load()} />
+                </View>
+              </View>
+            );
+          }
+          if (!loaded()) {
+            return (
+              <View class="px-5 pt-[6px]">
+                <Title text={titleNow()} />
+              </View>
+            );
+          }
+          // The list is made once: events change `rows`, and the rows that did not change are not made again.
+          return (
+            <List
+              ref={(el) => {
+                listRef = el;
+              }}
+              testID="messages"
+              class="min-h-0 flex-1"
+              contentClass="gap-4 px-5 pt-[6px] pb-3"
+              inverted
+              keyboardDismissMode="interactive"
+              each={rows()}
+              keyExtractor={(item) => item.key}
+              footer={header()}
+            >
+              {(item, index) => {
+                // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
+                const cell = computed(() => {
+                  const current = item();
+                  return current.kind === "output" ? `output:${current.index}` : current.key;
+                });
+                return (
+                  <View class="w-full">
+                    {() => {
+                      cell();
+                      return untracked(() => {
+                        const first = item();
+                        return first.kind === "output" ? outputRow(item, first, index) : staticRow(item, index);
+                      });
+                    }}
+                  </View>
+                );
+              }}
+            </List>
+          );
+        }}
+      </View>
+      <View testID="foot" class="shrink-0 px-2" style={{ paddingBottom: footPadding(insets().bottom, keyboard()) }}>
+        {() => {
+          const now = foot();
+          if (now === undefined || session.failure() !== undefined) return null;
+          if (now === "question") {
+            const questions = computed(() => view()?.questions ?? []);
+            return (
+              <View testID="question-dock" style={{ maxHeight: dockMax() }}>
+                <Scroll keyboardDismissMode="interactive" class="shrink">
+                  <View class="gap-2">
+                    <Each of={questions()} key={(question) => question.id}>
+                      {(question) => <QuestionCard session={session} drafts={connection.drafts} question={question} />}
+                    </Each>
+                  </View>
+                </Scroll>
+              </View>
+            );
+          }
+          return (
+            <View>
+              <TaskActions controls={controls} session={session} />
+              {() => {
+                const refusal = session.refusal();
+                return refusal === undefined ? null : (
+                  <Text testID="send-refusal" role="alert" class="mb-2 px-3 text-sm leading-5 text-err">
+                    {refusal}
+                  </Text>
+                );
+              }}
+              <MessageField
+                agent={() => view()?.agent}
+                draft={draft}
+                onChange={(value) => draft.set(value)}
+                onComposition={(state) => composing.set(state)}
+                onSend={() => void send()}
+                quiet={() => controls.hasPrimary()}
+              />
+            </View>
+          );
+        }}
       </View>
     </View>
+  );
+}
+
+export function TaskPage(props: {
+  readonly connection: Connection;
+  readonly opened: Opened;
+  readonly onBack: () => void;
+  readonly onOpen: (opened: Opened) => void;
+  /** When the stream's events are shown: the next display frame, unless a test brings its own. */
+  readonly schedule?: Schedule;
+}) {
+  // The page is made again when the server changes (a new client): what an older one still reads is dropped.
+  return (
+    <>
+      {() => {
+        const client = props.connection.client();
+        if (client === undefined) return <View testID="task-page" class="flex-1 bg-sheet" />;
+        return untracked(() => {
+          const session = new ChatSession(client, props.opened.chat, {
+            ...(props.schedule === undefined ? {} : { schedule: props.schedule }),
+            onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
+          });
+          cleanup(() => session.dispose());
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} />;
+        });
+      }}
+    </>
   );
 }
