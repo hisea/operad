@@ -3511,3 +3511,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-brg2-M12 | ios/app/lists.tsx | the Projects and Bots pages drew no "Reconnecting…" line | ios/app/pages.test.tsx: Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… … |
 | 261220-brg2-M13 | ios/app/root.tsx | a change of network did not end a request that hangs | ios/app/tailnet.test.tsx: a change of network ends a request that hangs and the app asks again at once |
 | 261220-brg2-M14 | ios/app/root.tsx | the way back from the background did not read again | ios/app/tailnet.test.tsx: the node stops when the app goes to the background and starts on return, … |
+| 261220-bwhx-M1 | desktop/src/logic/sidegroups.ts | the branch line colour lost its see-through alpha (opaque ink-coloured line) | desktop/test/logic/sidegroups.test.ts: `<theme>: the branch line is the see-through tint of ink (16 %), not the opaque faint` (all four themes) |
