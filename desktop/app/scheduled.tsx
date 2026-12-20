@@ -16,6 +16,7 @@ import {
   runFailed,
   runIcon,
   runLength,
+  runMark,
   runWord,
   runsByMonth,
   runTime,
@@ -105,17 +106,20 @@ function useEnd(client: OperadClient, id: string, ended: () => void) {
 function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; readonly first?: boolean; readonly open: (run: ScheduledRun) => void; readonly slot: string }) {
   const { run } = props;
   const length = runLength(run);
+  // The second drawing: a run that went well is quiet, a failed one stands out; the other states keep their look.
+  const failed = runFailed(run);
+  const well = run.state === "done" && !failed;
   return (
     <BaseButton
       testID={`run:${run.id}`}
       accessibilityLabel={runTime(run.startedAt)}
       onPress={() => props.open(run)}
-      class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : `min-h-[36px] ${props.first === true ? "" : "border-t border-ink/9"}`} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
+      class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : `min-h-[calc(var(--u)*36)] ${props.first === true ? "" : "border-t border-ink/9"}`} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
     >
-      <Text class={`${props.wide ? "w-[170px] text-sm" : "w-[150px] text-(length:--fs-ui-13)"} shrink-0 tabular-nums text-mid`}>{runTime(run.startedAt)}</Text>
+      <Text testID={`run-time:${run.id}`} class={`${props.wide ? "w-[170px] text-sm" : "w-[150px] text-(length:--fs-ui-13)"} shrink-0 tabular-nums ${failed ? "text-ink" : "text-mid"}`}>{runTime(run.startedAt)}</Text>
       <View class={`${props.wide ? "min-w-0 flex-1" : "w-[150px] shrink-0"} flex-row items-center gap-[calc(var(--u)*8)]`}>
-        <StateMark icon={{ name: runIcon(run), color: runFailed(run) ? "err" : run.state === "done" ? "ink" : run.state === "closed" ? "faint" : "step" }} />
-        <Text class={`${props.wide ? "text-sm" : "text-(length:--fs-ui-13)"} text-ink line-clamp-1`}>{runWord(run)}</Text>
+        <StateMark icon={{ name: runIcon(run), color: runMark(run) }} />
+        <Text testID={`run-word:${run.id}`} class={`${props.wide ? "text-sm" : "text-(length:--fs-ui-13)"} ${well ? "font-normal text-weak" : failed ? "font-medium text-ink" : "text-ink"} line-clamp-1`}>{runWord(run)}</Text>
       </View>
       <View class="w-[108px] shrink-0 flex-row">
         <TaskId id={run.id} testID={`run-id:${run.id}`} inRow slot={props.slot} />
@@ -196,7 +200,8 @@ function ScheduledRow(props: {
       {() => {
         if (!expanded() || runs.length === 0) return null;
         return (
-          <View testID={`runs:${task.id}`} role="list" accessibilityLabel={WORDS.earlierRuns} class="mr-[calc(var(--u)*10)] mb-[calc(var(--u)*8)] ml-[calc(var(--u)*28)] rounded-(--radius-12) border border-edge bg-sheet px-[calc(var(--u)*14)] py-[calc(var(--u)*2)]">
+          <View class="ml-4 mr-[calc(var(--u)*6)]">
+          <View testID={`runs:${task.id}`} role="list" accessibilityLabel={WORDS.earlierRuns} class="ml-[calc(var(--u)*12)] border-t border-ink/9">
             {runs.map((run, index) => (
               <RunLine run={run} wide={false} first={index === 0} slot={`scheduled:${task.id}:${run.id}`} open={(item) => props.go({ page: "chat", chat: item.id, from: { page: "tasks", ...props.scope } })} />
             ))}
@@ -204,12 +209,13 @@ function ScheduledRow(props: {
               <BaseButton
                 testID={`all-runs:${task.id}`}
                 onPress={open}
-                class="h-9 w-full flex-row items-center gap-1 border-t border-edge focus-visible:ring-2 focus-visible:ring-now"
+                class="h-[calc(var(--u)*36)] w-full flex-row items-center gap-1 border-t border-ink/9 focus-visible:ring-2 focus-visible:ring-now"
               >
                 <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.allRuns(task.runCount)}</Text>
                 <Icon name="right" color={token("weak")} size={14} />
               </BaseButton>
             ) : null}
+          </View>
           </View>
         );
       }}
