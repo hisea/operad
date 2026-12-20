@@ -230,9 +230,8 @@ async function permission(toolCall: Record<string, unknown>): Promise<boolean> {
 
 async function gated(): Promise<void> {
   if (marker !== undefined) writeFileSync(marker, String(process.pid));
-  const parent = process.ppid;
   while (release !== undefined && !existsSync(release)) {
-    if (waitingEnded(release, parent)) process.exit(0);
+    if (waitingEnded(release)) process.exit(0);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }

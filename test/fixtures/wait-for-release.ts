@@ -6,7 +6,7 @@
  */
 
 import { existsSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { waitingEnded } from "./waiting.ts";
 
 const [release, ready] = process.argv.slice(2);
 if (release === undefined) {
@@ -15,8 +15,7 @@ if (release === undefined) {
 }
 if (ready !== undefined) writeFileSync(ready, `${process.pid}\n`);
 
-const parent = process.ppid;
 while (!existsSync(release)) {
-  if (!existsSync(dirname(release)) || process.ppid !== parent) process.exit(0);
+  if (waitingEnded(release)) process.exit(0);
   await Bun.sleep(10);
 }
