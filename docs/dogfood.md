@@ -32,8 +32,8 @@ the old system, until the switch is complete. The old system keeps its home in
   server's machine, where entries share the task's one tree and take turns; on a
   worker node each place has its own tree, so entries there run side by side. It
   passes only when every entry passed. `bash scripts/verify.sh server` runs the server part
-  (install, type check, lint, the server suite without the tests that need a
-  Mac) and `bash scripts/verify.sh apps` runs install, the desktop and phone
+  (install, type check, the lint of what needs no nsh, the server suite without the tests that need a
+  Mac) and `bash scripts/verify.sh apps` runs install, the lint of the nsh folders, the desktop and phone
   checks and the tests that need a Mac; a missing nsh or cargo fails the apps
   part. With no part it runs both, as before. This repository does not name a
   worker node in its committed settings.

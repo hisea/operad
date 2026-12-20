@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
   ALWAYS_COMMANDS,
   CHECK_SIDES,
   DESKTOP_COMMAND,
+  LINT_APPS_COMMAND,
+  LINT_SERVER_COMMAND,
   MAC_TEST_FILES,
   PHONE_COMMAND,
   PHONE_NSH_COMMAND,
@@ -16,6 +18,7 @@ import {
   planForClassification,
   testFilesOfSide,
 } from "../../scripts/check.ts";
+import { NSH_FOLDERS, lintPathsOf } from "../../scripts/lint-paths.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -43,11 +46,18 @@ describe("the parts of a check", () => {
   });
 
   test("the server part runs install, type check, lint and the suite, and leaves the apps to the other part", () => {
-    expect(commandsOf("server")).toEqual([...ALWAYS_COMMANDS, SERVER_COMMAND]);
+    expect(commandsOf("server")).toEqual([
+      ALWAYS_COMMANDS[0] ?? "",
+      ALWAYS_COMMANDS[1] ?? "",
+      LINT_SERVER_COMMAND,
+      SERVER_COMMAND,
+    ]);
     const plan = planForClassification(EVERYTHING, { side: "server", phoneNshExists: true });
     const left = plan.left.map((entry) => entry.command);
     expect(left).toContain(DESKTOP_COMMAND);
     expect(left).toContain(PHONE_COMMAND);
+    // The Native Shell folders are never skipped silently: the server part names them as left.
+    expect(left).toContain(LINT_APPS_COMMAND);
     expect(left.some((line) => line.includes("serve-launchd"))).toBe(true);
     expect(formatPlan(plan).some((line) => line.startsWith("check: left: "))).toBe(true);
   });
@@ -55,6 +65,7 @@ describe("the parts of a check", () => {
   test("the apps part installs and runs the desktop and phone checks, and fails on a missing nsh or cargo", () => {
     expect(commandsOf("apps")).toEqual([
       ALWAYS_COMMANDS[0] ?? "",
+      LINT_APPS_COMMAND,
       SERVER_COMMAND,
       `${DESKTOP_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
       `${PHONE_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
@@ -63,7 +74,7 @@ describe("the parts of a check", () => {
     const plan = planForClassification(EVERYTHING, { side: "apps", phoneNshExists: true });
     const left = plan.left.map((entry) => entry.command);
     expect(left).toContain(ALWAYS_COMMANDS[1] ?? "");
-    expect(left).toContain(ALWAYS_COMMANDS[2] ?? "");
+    expect(left).toContain(LINT_SERVER_COMMAND);
   });
 
   test("the tests of the two parts are the whole suite, and none belongs to both", () => {
@@ -99,6 +110,36 @@ describe("the parts of a check", () => {
     });
     expect(run.exitCode).toBe(1);
     expect(run.stderr.toString()).toContain("nsh is not installed");
+  });
+
+  test("the lint of the two parts covers every path of the whole lint, and none twice", () => {
+    const server = lintPathsOf("server");
+    const apps = lintPathsOf("apps");
+    // The whole lint, written out: a path dropped from both parts is caught here.
+    const whole = [
+      "src",
+      "test",
+      "scripts",
+      "bin",
+      "desktop/src",
+      "desktop/test",
+      "desktop/app",
+      "desktop/chat-check",
+      "desktop/operad-path-check",
+      "ios/tailnet-probe",
+    ];
+    expect([...server, ...apps].sort()).toEqual([...whole].sort());
+    expect([...lintPathsOf(undefined)].sort()).toEqual([...whole].sort());
+    expect(server.filter((path) => apps.includes(path))).toEqual([]);
+    // What the server part lints needs no nsh.
+    expect(server.some((path) => NSH_FOLDERS.includes(path))).toBe(false);
+    for (const path of lintPathsOf(undefined)) expect(existsSync(join(ROOT, path))).toBe(true);
+    const run = Bun.spawnSync({
+      cmd: [process.execPath, join(ROOT, "scripts", "lint.ts"), "both"],
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(run.exitCode).toBe(2);
   });
 
   test("an unknown part is refused", () => {

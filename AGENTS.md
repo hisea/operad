@@ -106,9 +106,10 @@ unless it failed. A desktop
 change runs `bash scripts/verify-desktop.sh`; a phone change runs
 `bash scripts/verify-ios.sh` and the nsh phone check script when it exists;
 a documents-only change runs no suite. When the base or difference cannot be
-found, or `OPERAD_CHECK_ALL=1` is set, it runs everything. `bash scripts/verify.sh server` runs the install, the type check, the lint and
-the server suite without the tests that need a Mac (`MAC_TEST_FILES` in
-`scripts/check.ts`); `bash scripts/verify.sh apps` runs the install, the desktop
+found, or `OPERAD_CHECK_ALL=1` is set, it runs everything. `bash scripts/verify.sh server` runs the install, the type check, the lint of what needs no nsh
+(`bun scripts/lint.ts server`) and the server suite without the tests that need a Mac (`MAC_TEST_FILES` in
+`scripts/check.ts`); `bash scripts/verify.sh apps` runs the install, the lint of the Native Shell folders
+(`bun scripts/lint.ts apps`, when a desktop or phone check is planned), the desktop
 and phone checks and those tests, and a missing nsh or cargo fails it. Each
 prints what it ran, skipped and left to the other part; no part runs all of it.
 A server test run

@@ -99,6 +99,11 @@ export const ALWAYS_COMMANDS: readonly string[] = [
   "bun run lint",
 ];
 
+/** The lint of the server part (what needs no nsh) and of the apps part (the nsh folders). */
+export const LINT_COMMAND = ALWAYS_COMMANDS[2] ?? "bun run lint";
+export const LINT_SERVER_COMMAND = "bun scripts/lint.ts server";
+export const LINT_APPS_COMMAND = "bun scripts/lint.ts apps";
+
 export const SERVER_COMMAND = "bun test --timeout 30000";
 /** The environment variables that set the light and heavy worker counts. */
 export const LIGHT_PARALLEL_ENV = "OPERAD_TEST_PARALLEL";
@@ -367,8 +372,22 @@ export function planForClassification(
   const skipped: SkippedCommand[] = [];
   const left: SkippedCommand[] = [];
   for (const command of ALWAYS_COMMANDS) {
-    // The apps part installs, and leaves the type check and the lint to the server part.
-    if (apps && command !== ALWAYS_COMMANDS[0]) {
+    if (command === LINT_COMMAND && server) {
+      // The server part lints what needs no nsh, and says what it leaves.
+      commands.push({ command: LINT_SERVER_COMMAND, reason: "always" });
+      left.push({
+        command: LINT_APPS_COMMAND,
+        reason: "left to the apps part: the Native Shell folders need nsh",
+      });
+    } else if (command === LINT_COMMAND && apps) {
+      // The apps part lints the Native Shell folders when it runs the apps, and leaves the rest.
+      if (selected.has("desktop") || selected.has("phone")) {
+        commands.push({ command: LINT_APPS_COMMAND, reason: "desktop or phone files are checked" });
+      } else {
+        skipped.push({ command: LINT_APPS_COMMAND, reason: "no desktop or phone check is planned" });
+      }
+      left.push({ command: LINT_SERVER_COMMAND, reason: "left to the server part" });
+    } else if (apps && command !== ALWAYS_COMMANDS[0]) {
       left.push({ command, reason: "left to the server part" });
     } else commands.push({ command, reason: "always" });
   }
