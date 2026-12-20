@@ -502,6 +502,30 @@ describe("after a restart", () => {
     }
   });
 
+  test("a server killed between the settings file and projects.json leaves only the settings file, and finishes the list at the restart", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const done = repositoryIn(root, "answered-folder");
+    const dropped = repositoryIn(root, "dropped-folder");
+    const storePath = join(root, "store.sqlite");
+    const child = Bun.spawn(["bun", CHILD, storePath, home, done, dropped, "between"], { stdout: "ignore", stderr: "pipe" });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    // The file nobody serves is there; no project is listed without it.
+    expect(JSON.parse(readFileSync(join(done, ".operad", "project.json"), "utf8"))).toMatchObject({ checks: ["true"] });
+    expect(existsSync(join(home, "projects.json"))).toBe(false);
+    const store = openStore({ path: storePath });
+    try {
+      const recovered = recoverProjectRequests({ store, world: requestWorld(home, () => [], ["fake"]) });
+      expect(recovered.finished.map((item) => item.result)).toEqual([{ outcome: "applied", wroteSettings: true }]);
+      const file = JSON.parse(readFileSync(join(home, "projects.json"), "utf8")) as { projects: Record<string, { path: string }> };
+      expect(file.projects).toEqual({ "answered-folder": { path: done } });
+    } finally {
+      store.close();
+    }
+  });
+
   test("starting the answering tells the bot what came of each", async () => {
     const f = await world();
     const folder = repository(f, "tkrs");

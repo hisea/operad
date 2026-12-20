@@ -247,6 +247,8 @@ export interface ProjectQuestionsOptions {
   readonly clock?: (() => number) | undefined;
   /** Runs after an answer is stored and before a file is written. A test kills the process here. */
   readonly beforeWrite?: (() => void) | undefined;
+  /** Runs after the settings file is written and before `projects.json` is. A test kills the process here. */
+  readonly betweenWrites?: (() => void) | undefined;
 }
 
 /** What starting the answering gives back. */
@@ -282,6 +284,7 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
     },
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.beforeWrite === undefined ? {} : { beforeWrite: options.beforeWrite }),
+    ...(options.betweenWrites === undefined ? {} : { betweenWrites: options.betweenWrites }),
   };
   const tell = (record: ProjectRequest, result: ProjectRequestOutcome | "declined" | "expired", also = ""): Promise<void> =>
     tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`);

@@ -442,6 +442,8 @@ export interface ProjectRequestDeps {
   readonly clock?: (() => number) | undefined;
   /** Runs after the answer is stored and before a file is written. A test kills the process here. */
   readonly beforeWrite?: (() => void) | undefined;
+  /** Runs after the settings file is written and before `projects.json` is. A test kills the process here. */
+  readonly betweenWrites?: (() => void) | undefined;
 }
 
 /** What a request came to. */
@@ -518,6 +520,7 @@ export function finishProjectRequest(deps: ProjectRequestDeps, record: ProjectRe
       writeFileAtomicSync(file, record.settings);
     }
     wroteSettings = record.settings !== null;
+    deps.betweenWrites?.();
     writeProjectsFile(deps.world.home, (projects) => {
       const listed = projects[record.project];
       if (isRecord(listed) && listed["path"] === record.path) return false;

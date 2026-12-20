@@ -4,7 +4,7 @@
 // kills itself after the answer is stored and before anything is written.
 import { ADD_CHOICE, FakeAdapter, openChats, openProjectQuestions, openStore, PROJECT_TOOLS } from "../../src/index.ts";
 
-const [storePath, home, answered, unanswered] = process.argv.slice(2);
+const [storePath, home, answered, unanswered, killAt] = process.argv.slice(2);
 if (storePath === undefined || home === undefined || answered === undefined || unanswered === undefined) {
   process.stderr.write("usage: project-request-kill-child <store> <home> <folder answered> <folder not answered>\n");
   process.exit(2);
@@ -20,9 +20,10 @@ openProjectQuestions({
   home,
   agentNames: ["fake"],
   log: () => {},
-  beforeWrite: () => {
-    process.kill(process.pid, "SIGKILL");
-  },
+  // `between`: killed after the settings file is written and before projects.json is; otherwise before any write.
+  ...(killAt === "between"
+    ? { betweenWrites: () => process.kill(process.pid, "SIGKILL") }
+    : { beforeWrite: () => process.kill(process.pid, "SIGKILL") }),
 });
 const context = {
   store,
