@@ -269,3 +269,13 @@ test("Run now and its line are in the app's language", async () => {
   expect(app.texts()).toContain("上一次还在运行。");
   expect(app.texts()).not.toContain("Run now");
 });
+
+test("the page of one task: the back chevron's box starts at 32, the three dots' circle ends 22 from the edge", async () => {
+  const app = await onThePage();
+  const sheet = app.layout("id:sheet");
+  const chevron = app.layout("id:back >> id:icon:left");
+  const dots = app.layout("id:more:s-packages");
+  if (sheet === null || chevron === null || dots === null) throw new Error("no layout");
+  expect(chevron.x - (sheet.x + 1)).toBe(32);
+  expect(dots.x + dots.width - (sheet.x + sheet.width - 1)).toBe(-22);
+});

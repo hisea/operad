@@ -5160,7 +5160,7 @@ test("the scrolled top bar: back, the title, the id pill, the steps, the state, 
 });
 
 test("the scrolled top bar: only the title is cut, with an ellipsis; the id keeps its width", async () => {
-  const { app, at } = await openScrolled(740);
+  const { app, at } = await openScrolled(700);
   const title = at("toolbar-title");
   const id = at("id:261217-xpwm");
   const steps = at("steps:261217-xpwm");
@@ -9276,13 +9276,13 @@ test("Inbox right pane: the breadcrumb starts at 32 and the Done pill ends at 32
   }
 });
 
-test("Inbox right pane in the narrow layout: the back chevron's box starts at 32 and the Done pill ends at 32", async () => {
+test("Inbox right pane in the narrow layout is not changed: the old 13 and 13 for the back button, the Done pill 13 from the edge", async () => {
   const app = await openApp(inboxDetail(), { width: 640 });
   await app.waitFor("id:row:question:chat-t1:q1");
   await app.press("id:row:question:chat-t1:q1");
   await app.waitFor("id:back");
-  expect(inPane(app, "id:detail", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
-  expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
+  expect(inPane(app, "id:detail", "id:back").x).toBe(13);
+  expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-13);
 });
 
 test("an opened task and Chat: the back chevron's box starts at 32, the three dots and the Done pill end at 32, narrower and wider than 824", async () => {
@@ -9300,10 +9300,11 @@ test("an opened task and Chat: the back chevron's box starts at 32, the three do
   }
 });
 
-test("an opened task in the narrow layout: the back chevron's box starts at 32", async () => {
+test("an opened task in the narrow layout is not changed: the back button's box at 13", async () => {
   const app = await openTaskPage("pending", 640);
   await app.waitFor("id:back");
-  expect(inPane(app, "id:sheet", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+  expect(inPane(app, "id:sheet", "id:back").x).toBe(13);
+  expect(inPane(app, "id:sheet", "id:done:t1").right).toBe(-13);
 });
 
 test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill ends at 32, narrower and wider than 824", async () => {
@@ -9319,13 +9320,35 @@ test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill
   }
 });
 
-test("a project's chat in the narrow layout: the back chevron's box starts at 32", async () => {
+test("a project's chat in the narrow layout is not changed: the back button's box at 13, the Chat pill 13 from the edge", async () => {
   const app = await openApp(running(), { width: 640 });
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
   await app.waitFor("id:open-owner:p1");
   await app.press("id:open-owner:p1");
   await app.waitFor("id:back");
-  expect(inPane(app, "id:detail", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
-  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-TOOLBAR_SIDE);
+  expect(inPane(app, "id:detail", "id:back").x).toBe(13);
+  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-13);
+});
+
+test("Chat from a project's Chat button (no task): the back chevron's box starts at 32, narrower and wider than 824", async () => {
+  for (const [width, under] of [[1000, true], [1500, false]] as const) {
+    const app = await openApp(running(), { width });
+    await app.waitFor("id:nav:project:p1");
+    await app.press("id:nav:project:p1");
+    await app.waitFor("id:chat:p1");
+    await app.press("id:chat:p1");
+    await app.waitFor("id:toolbar");
+    expect((((app.layout("id:sheet")?.width ?? 0) - 2) < 824)).toBe(under);
+    expect(inPane(app, "id:sheet", "id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+  }
+});
+
+test("the scrolled top bar of a task with the steps strip pages: the chevron's box starts at 32 and the Done pill ends at 32, narrower and wider than 824", async () => {
+  for (const [width, under] of [[1000, true], [1500, false]] as const) {
+    const { app } = await openScrolled(width);
+    expect((((app.layout("id:sheet")?.width ?? 0) - 2) < 824)).toBe(under);
+    expect(inPane(app, "id:sheet", "id:toolbar >> id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
+    expect(inPane(app, "id:sheet", "id:toolbar >> id:done:261217-xpwm").right).toBe(-TOOLBAR_SIDE);
+  }
 });

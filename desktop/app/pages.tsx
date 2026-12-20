@@ -37,7 +37,7 @@ import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
-import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -82,8 +82,7 @@ export interface PageProps {
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
-export const NARROW_WIDTH = 900;
-export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
+export { NARROW_WIDTH, isNarrow };
 
 /** How often a task list made a row and drew its list: what a test counts to see that a switch does little. */
 export const builds = { rows: 0, list: 0, waits: 0 };
@@ -259,7 +258,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
       testID="back"
       accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      style={props.edge === true ? [FILL, { marginLeft: scaled(BACK_SHIFT, interfaceScale()) }] : FILL} class={`${props.edge === true ? "" : "ml-[calc(var(--u)*-13)] "}h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+      style={edgeOn(props.edge) ? [FILL, { marginLeft: scaled(BACK_SHIFT, interfaceScale()) }] : FILL} class={`${edgeOn(props.edge) ? "" : "ml-[calc(var(--u)*-13)] "}h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
     >
       <Icon name="left" color={token("mid")} />
       <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
@@ -464,7 +463,7 @@ export function MoreMenu(props: {
         <BaseButton
           testID={`more:${props.taskId}`}
           accessibilityLabel="…"
-          style={props.edge === true ? [FILL, { marginRight: scaled(ICON_END_SHIFT, interfaceScale()) }] : FILL} class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+          style={edgeOn(props.edge) ? [FILL, { marginRight: scaled(ICON_END_SHIFT, interfaceScale()) }] : FILL} class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="more" color={token("weak")} />
         </BaseButton>
