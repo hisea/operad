@@ -8885,3 +8885,15 @@ for (const language of ["en", "zh-Hans"] as const) {
     expect(app.spanStyle(`id:run-result:8 >> text:${words[0] ?? ""}`).color).toBe("#1a1a1eff");
   });
 }
+
+test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  w.chats.set("chat-b1", botChat());
+  const app = await openBotChat(w);
+  const name = app.layout("id:who:m2 >> text:A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  const row = app.layout("id:who:m2");
+  expect(name?.height).toBe(18);
+  expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
+  expect(app.shows("id:who:m2 >> text:19:00")).toBe(true);
+});

@@ -513,3 +513,13 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   expect(app.shows("text:Message Architect…")).toBe(true);
   expect(app.shows("id:who:m2 >> text:A")).toBe(true);
 });
+
+test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {
+  const app = await openBot(namedWorld("A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on"));
+  await app.waitFor("id:who:m2");
+  const name = app.layout("id:who:m2 >> text:A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  const row = app.layout("id:who:m2");
+  expect(name?.height).toBe(22);
+  expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
+  expect(app.shows("id:who:m2 >> text:06:55")).toBe(true);
+});
