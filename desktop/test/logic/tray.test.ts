@@ -600,6 +600,32 @@ describe("overlapping reads", () => {
     expect(t.panel().waiting.length).toBe(0);
   });
 
+  test("the inbox the app is told of is the accepted one: an older read ending last is not passed on", async () => {
+    const slow = later<Inbox>();
+    const fresh = later<Inbox>();
+    const answers = [slow, fresh];
+    let at = 0;
+    const told: number[] = [];
+    const bar = new MenuBar({
+      port: { setTitle: () => undefined, setMenu: () => undefined, setPanel: () => undefined },
+      readInbox: () => answers[at++]?.promise,
+      readUsage: () => undefined,
+      onInbox: (inbox) => told.push(inbox.items.length),
+      open: () => undefined,
+      openLink: () => undefined,
+      quit: () => undefined,
+      clock: manualClock(),
+      log: () => undefined,
+    });
+    const first = bar.refresh();
+    const second = bar.refresh();
+    fresh.resolve({ items: [] });
+    await second;
+    slow.resolve({ items: [{ kind: "task", task: WORKING_TASK }] });
+    await first;
+    expect(told).toEqual([0]);
+  });
+
   test("a slower earlier usage read does not overwrite the fresh one, and an earlier failure does not mark it stale", async () => {
     const slow = later<UsageList>();
     const fresh = later<UsageList>();

@@ -58,14 +58,8 @@ export function startMenuBar(options: {
       },
       setPanel: (model) => panel.set(model),
     },
-    readInbox: () => {
-      const reading = options.client()?.readInbox();
-      if (reading === undefined) return undefined;
-      return reading.then((inbox) => {
-        options.onInbox?.(inbox);
-        return inbox;
-      });
-    },
+    readInbox: () => options.client()?.readInbox(),
+    ...(options.onInbox === undefined ? {} : { onInbox: options.onInbox }),
     readUsage: () => options.client()?.readAgentUsage(),
     open: (target) => {
       options.open(target);

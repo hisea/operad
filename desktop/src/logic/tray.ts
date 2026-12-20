@@ -61,6 +61,8 @@ export interface MenuBarOptions {
   readonly readInbox: () => Promise<Inbox> | undefined;
   /** Reads the agents' usage from the server in use, or undefined when there is none. */
   readonly readUsage: () => Promise<UsageList> | undefined;
+  /** An inbox this bar accepted from a read of its own (never an older read that ended after a newer one). */
+  readonly onInbox?: (inbox: Inbox) => void;
   /** The task of a chat, when the app has it: the steps a question shows. */
   readonly taskOfChat?: (chat: string) => TaskSummary | undefined;
   readonly open: (target: OpenTarget) => void;
@@ -565,6 +567,7 @@ export class MenuBar {
     }
     if (generation !== this.inboxGeneration) return;
     this.inbox = inbox;
+    if (inbox !== undefined) this.options.onInbox?.(inbox);
     this.show();
   }
 
