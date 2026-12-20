@@ -57,9 +57,7 @@ function TerminalScreenView(props: { readonly terminals: Terminals; readonly id:
       onData={({ data }) => terminals.type(id, data)}
       onLayout={({ bounds }) => box.set({ width: bounds.size.width, height: bounds.size.height })}
       onResize={(size) => {
-        const now = input();
-        if (now === undefined) terminals.resize(id, size);
-        else sizer.platform(size, now);
+        sizer.platform(size, input());
       }}
     />
   );

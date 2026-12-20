@@ -44,31 +44,49 @@ export function terminalCells(input: TerminalSizeInput, calibration: { readonly 
 export interface TerminalSizer {
   /** The font, the scale or the box changed: report the new cells once if they differ from the last told (after the platform has measured once). */
   update(input: TerminalSizeInput): void;
-  /** The platform measured its own cells for `input`: they are the truth, told once if new, and the sum is made to agree with them. */
-  platform(size: TerminalCells, input: TerminalSizeInput): void;
+  /** The platform measured its own cells for `input`: they are the truth, told once if new, and the sum is made to agree with them. Without `input` (the layout is not known yet) the size is kept for the first `update`. */
+  platform(size: TerminalCells, input?: TerminalSizeInput): void;
+}
+
+/** The factor to put on a measured size so that it fits what the platform made of the box: `count` whole cells of it fit in `room`,
+ * and a whole cell more does not, so the cell is in (room / (count + 1), room / count]. The room left over at the edge is not part of
+ * a cell. A measure inside that interval is right as it is (1); outside it, the middle of the interval is taken. */
+function factorFor(room: number, count: number, measured: number): number {
+  const low = room / (count + 1) / measured;
+  const high = room / count / measured;
+  return 1 > low && 1 <= high + EPSILON ? 1 : (low + high) / 2;
 }
 
 /** A sizer that tells `report` each size once; nothing is told twice in a row. */
 export function terminalSizer(report: (size: TerminalCells) => void): TerminalSizer {
   let told: TerminalCells | undefined;
   let calibration: { readonly cell: number; readonly row: number } | undefined;
+  // What the platform told before the layout was known: kept, and made the sum's footing once a layout arrives.
+  let early: TerminalCells | undefined;
   const tell = (size: TerminalCells): void => {
     if (told !== undefined && told.cols === size.cols && told.rows === size.rows) return;
     told = size;
     report(size);
   };
+  const calibrate = (size: TerminalCells, input: TerminalSizeInput): void => {
+    const width = input.measure(input.family, input.size);
+    if (width === undefined || !(width > 0) || !(input.lineHeight > 0) || size.cols < 1 || size.rows < 1 || !(input.box.width > 0) || !(input.box.height > 0)) return;
+    const grow = input.scale / 100;
+    calibration = { cell: factorFor(input.box.width, size.cols, width * grow), row: factorFor(input.box.height, size.rows, input.lineHeight * grow) };
+  };
   return {
     update(input) {
+      if (calibration === undefined && early !== undefined) calibrate(early, input);
       // Before the platform has measured once, the sum has nothing to agree with: it tells nothing.
       if (calibration === undefined) return;
       const cells = terminalCells(input, calibration);
       if (cells !== undefined) tell(cells);
     },
     platform(size, input) {
-      const width = input.measure(input.family, input.size);
-      if (width !== undefined && width > 0 && input.lineHeight > 0 && size.cols > 0 && size.rows > 0 && input.box.width > 0 && input.box.height > 0) {
-        const grow = input.scale / 100;
-        calibration = { cell: input.box.width / size.cols / (width * grow), row: input.box.height / size.rows / (input.lineHeight * grow) };
+      if (input === undefined) early = size;
+      else {
+        early = undefined;
+        calibrate(size, input);
       }
       tell(size);
     },
