@@ -347,6 +347,8 @@ const en = {
   select: "Select",
   confirm: "Confirm",
   newChat: "New chat",
+  // ADR 0002 D2 (owner, 2026-12-20): the placeholder and the screen-reader name of the search field of the model list.
+  searchModels: "Search models",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -611,6 +613,7 @@ const zhHans: Words = {
   select: "选择",
   confirm: "确认",
   newChat: "新对话",
+  searchModels: "搜索模型",
 };
 
 /** The words of each language, for a test or a table to read whole. */
