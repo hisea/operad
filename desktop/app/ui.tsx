@@ -110,25 +110,33 @@ export function IconButton(props: {
 
 const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };
 
-/** A chain's bar is 100px wide whatever the number of its links; a task with no chain has the four step bars. A failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader. */
-export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
+/**
+ * A chain's bar is 100px wide whatever the number of its links; a task with no chain has the four step bars. A failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader.
+ * `small` is the chip's (board Chat): bars 7 by 4, 2px apart, in 34px whatever the number of bars.
+ */
+export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean; readonly small?: boolean }) {
   const pulsing = (): boolean => barPulses(props.task, { asking: props.asking === true });
   const pulse = pulseOpacity(pulsing);
   const chain = props.task.progress !== undefined;
-  const segment = chain ? "min-w-0 flex-1" : "w-(--size-step-w)";
+  const small = props.small === true;
+  const segment = chain ? "min-w-0 flex-1" : small ? "w-[calc(var(--u)*7)]" : "w-(--size-step-w)";
+  const gap = small ? "gap-[calc(var(--u)*2)]" : "gap-[calc(var(--u)*3)]";
+  const width = small ? "w-[calc(var(--u)*34)]" : chain ? "w-[calc(var(--u)*100)] max-w-full" : "";
+  const half = small ? "w-[calc(var(--u)*3)]" : "w-[9px]";
+  const apart = small ? "gap-[calc(var(--u)*1)]" : "gap-[calc(var(--u)*4)]";
   return (
     <View
       role="image"
       accessibilityLabel={STATE_WORDS[props.task.state]}
       accessibilityState={{ busy: pulsing() }}
       testID={`steps:${props.task.id}`}
-      class={`shrink-0 flex-row gap-[calc(var(--u)*3)] ${chain ? "w-[calc(var(--u)*100)] max-w-full" : ""}`}
+      class={`shrink-0 flex-row ${gap} ${width}`}
     >
       {stepBars(props.task, props.check).map((bar) =>
         bar === "bad" ? (
-          <View testID="bar:bad" class={`h-(--size-step-h) ${segment} flex-row justify-between gap-[calc(var(--u)*4)]`}>
-            <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
-            <View class={`h-full ${chain ? "flex-1" : "w-[9px]"} rounded-[1px] bg-err`} />
+          <View testID="bar:bad" class={`h-(--size-step-h) ${segment} flex-row justify-between ${apart}`}>
+            <View class={`h-full ${chain ? "flex-1" : half} rounded-[1px] bg-err`} />
+            <View class={`h-full ${chain ? "flex-1" : half} rounded-[1px] bg-err`} />
           </View>
         ) : (
           <View
