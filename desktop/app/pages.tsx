@@ -664,6 +664,8 @@ export function hasTaskMetadata(props: { readonly check?: CheckResult; readonly 
 }
 
 export function TaskMetadata(props: {
+  /** The task whose metadata this is: the slot of a check mark kept for an id in the After it line. */
+  readonly taskId: string;
   readonly check?: CheckResult;
   /** How long the latest finished check took; left out when the detail does not say. */
   readonly checkTook?: string;
@@ -716,7 +718,7 @@ export function TaskMetadata(props: {
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
             <View class="min-w-0 flex-1">
-              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1" tall slot="after" />
+              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1" tall slot={`after:${props.taskId}`} />
             </View>
           </View>
         ) : null}
@@ -1155,6 +1157,7 @@ function InboxTaskSheet(props: {
                   return (
                     <View class="mt-[calc(var(--u)*26)]">
                     <TaskMetadata
+                      taskId={task.id}
                       {...(check === undefined ? {} : { check })}
                       {...(took === undefined ? {} : { checkTook: took })}
                       {...(review === undefined

@@ -57,7 +57,7 @@ export function TaskId(props: {
         accessibilityLabel={copyLabel(WORDS.copy, props.id)}
         focusable={props.inRow === true ? false : true}
         onPress={copy}
-        class={`group ${high} flex-row items-center gap-[calc(var(--u)*4)] rounded-[5px] bg-ink/6 px-[calc(var(--u)*6)] hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
+        class={`group ${high} flex-row items-center gap-[calc(var(--u)*4)] rounded-[calc(var(--u)*5)] bg-ink/6 px-[calc(var(--u)*6)] hover:bg-ink/11 focus-visible:ring-2 focus-visible:ring-now`}
       >
         {() => (copied() ? <Image testID={`copied:${props.id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : null)}
         {() => (

@@ -1189,6 +1189,7 @@ export function ChatPage(props: ChatPageProps) {
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(review === undefined ? {} : { review }), dependents: deps }) ? (
                 <View class="mt-[calc(var(--u)*26)]">
                   <TaskMetadata
+                    taskId={task.id}
                     {...(shownCheck === undefined ? {} : { check: shownCheck })}
                     {...(took === undefined ? {} : { checkTook: took })}
                     {...(review === undefined ? {} : { review, onOpenReview: openReview })}

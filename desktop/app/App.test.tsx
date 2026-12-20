@@ -5722,6 +5722,11 @@ test("scale: at 90 and 125 percent the pill and the id in a line grow with the s
     await app.press("id:nav:inbox");
     await app.waitFor("id:row:task:261217-xpwm");
     const row = app.layout("id:row:task:261217-xpwm");
+    const line = app.layout("id:row:task:261217-xpwm >> id:row-line");
+    const inLine = app.layout("id:row:task:261217-xpwm >> id:id:261217-ndk3");
+    expect(Math.abs((inLine?.height ?? 0) - (18 * scale) / 100) <= 1).toBe(true);
+    expect(inside(inLine, line)).toBe(true);
+    expect(Math.abs(Number(app.viewStyle("id:row:task:261217-xpwm >> id:id:261217-ndk3")?.cornerRadii?.[0]) - (5 * scale) / 100) <= 0.1).toBe(true);
     const plain = running();
     const bare = task("261217-xpwm", "pending", { title: LONG_TITLE, reason: "waiting for review" });
     plain.tasks = [bare];
@@ -5733,4 +5738,28 @@ test("scale: at 90 and 125 percent the pill and the id in a line grow with the s
     expect(row?.height).toBe(other.layout("id:row:task:261217-xpwm")?.height);
   }
   expect(heights.length).toBe(3);
+});
+
+test("After it: the check mark of an id in the line belongs to the task whose view shows it, not to the next task's view of the same id", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  const t2 = task("t2", "pending", { title: "Desktop shell", reason: "Waiting for acceptance" });
+  const dep = task("261217-xpwm", "queued", { reason: "waiting for tasks: t1, t2" });
+  w.inbox = [
+    { kind: "task", task: t1 },
+    { kind: "task", task: t2 },
+  ];
+  w.tasks = [t1, t2, dep];
+  for (const t of [t1, t2]) {
+    w.taskDetails.set(t.id, { ...t, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  }
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:meta-after >> id:id:261217-xpwm");
+  await app.press("id:meta-after >> id:id:261217-xpwm");
+  expect(app.count("id:meta-after >> id:copied:261217-xpwm")).toBe(1);
+  await app.press("id:row:task:t2");
+  await app.waitFor("id:meta-after >> id:id:261217-xpwm");
+  expect(app.count("id:copied:261217-xpwm")).toBe(0);
 });
