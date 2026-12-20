@@ -311,6 +311,14 @@ const en = {
   tomorrow: "tomorrow",
   /** *The word for the same day. */
   today: "today",
+
+  // ADR 0002 D2: the message field of a bot's chat, files and Stop (not yet approved by the owner). "Send" and "Remove" are the words above.
+  addFile: "Add a file",
+  stop: "Stop",
+  uploading: "uploading…",
+  tooLarge: "Too large, 25 MB at most",
+  // The size of a file: its amount and its unit, B, KB or MB.
+  fileSize: (amount: string, unit: "B" | "KB" | "MB"): string => `${amount} ${unit}`,
 };
 
 /** The words of one language: the same keys in every language. */
@@ -547,6 +555,11 @@ const zhHans: Words = {
   dayAt: (day, time) => `${day} ${time}`,
   tomorrow: "明天",
   today: "今天",
+  addFile: "添加文件",
+  stop: "停止",
+  uploading: "正在上传…",
+  tooLarge: "文件太大，最大 25 MB",
+  fileSize: (amount, unit) => `${amount} ${unit}`,
 };
 
 /** The words of each language, for a test or a table to read whole. */

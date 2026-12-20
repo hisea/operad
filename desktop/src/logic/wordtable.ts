@@ -86,6 +86,11 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     onceAt: [["09:00", words.onceAt("09:00")]],
     nextLine: [["a time", words.nextLine("09:00")]],
     dayAt: [["tomorrow", words.dayAt(words.tomorrow, "09:00")]],
+    fileSize: [
+      ["12 bytes", words.fileSize("12", "B")],
+      ["482 kilobytes", words.fileSize("482", "KB")],
+      ["1.2 megabytes", words.fileSize("1.2", "MB")],
+    ],
   };
 }
 

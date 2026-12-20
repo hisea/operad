@@ -609,7 +609,11 @@ function Page(props: { readonly client: OperadClient }) {
                 },
               }}
               bot={{ id: bot.bot, name: presentName(bot.bot, bot.name) }}
-              back={() => go({ page: "bot", bot: bot.bot, name: bots().find((one) => one.id === bot.bot)?.name ?? bot.name, chat: bot.chat })}
+              back={() => {
+                const page = { page: "bot", bot: bot.bot, name: bots().find((one) => one.id === bot.bot)?.name ?? bot.name, chat: bot.chat } as const;
+                // In a narrow window Settings is opened from the bot's chat, which is the sheet: Back goes there, as Create does.
+                go(isNarrow() ? { page: "chat", chat: bot.chat, from: page } : page);
+              }}
               removed={() => {
                 void readBots().catch(() => undefined);
                 go({ page: "inbox" });

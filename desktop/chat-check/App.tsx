@@ -56,8 +56,18 @@ host.on("event", (payload) => {
   }
 });
 
+/** What the test is told of an argument: a file's bytes are told as their size, type and first byte, the abort signal not at all. */
+async function told(arg: unknown): Promise<unknown> {
+  if (arg instanceof Blob) {
+    const bytes = new Uint8Array(await arg.arrayBuffer());
+    return { blob: { size: bytes.length, type: arg.type, first: bytes.length === 0 ? -1 : (bytes[0] ?? -1) } };
+  }
+  return arg;
+}
+
 async function request(name: string, args: readonly unknown[]): Promise<unknown> {
-  const answer = (await host.call("call", { name, args: args.filter((arg) => !(arg instanceof AbortSignal)) })) as Answer;
+  const sent = await Promise.all(args.filter((arg) => !(arg instanceof AbortSignal)).map(told));
+  const answer = (await host.call("call", { name, args: sent })) as Answer;
   if ("refusal" in answer) throw new OperadApiError(answer.refusal.status, answer.refusal.message);
   return answer.value;
 }
@@ -76,17 +86,24 @@ async function chatEvents(...args: readonly unknown[]): Promise<Response> {
   return new Response(body);
 }
 
+/** A file of a message: the test answers with its bytes as numbers. */
+async function messageFile(...args: readonly unknown[]): Promise<Response> {
+  const answer = (await request("readMessageFile", args)) as { readonly bytes?: readonly number[] };
+  return new Response(new Uint8Array(answer.bytes ?? []));
+}
+
 const client = new Proxy(
   {},
   {
     get: (_target, name) =>
-      name === "chatEvents" ? chatEvents : (...args: readonly unknown[]) => request(String(name), args),
+      name === "chatEvents" ? chatEvents : name === "readMessageFile" ? messageFile : (...args: readonly unknown[]) => request(String(name), args),
   },
 ) as OperadClient;
 
 // The test's `leave` event leaves the page, as going to another page does.
 const shown = signal(true);
 host.on("leave", () => shown.set(false));
+host.on("return", () => shown.set(true));
 
 function Shown() {
   cleanup(() => {

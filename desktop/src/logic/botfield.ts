@@ -1,0 +1,160 @@
+// What the message field of a bot's chat decides without drawing anything: the chip of each file with its size
+// and its line, what a send takes, whether a reply runs (so the send button is a stop button), and the small
+// conversions the files need (a file URL to a path, bytes to a picture's data URL).
+import type { Message } from "../api/operad-api";
+import { speakerKindOf } from "./chatpage";
+import { WORDS } from "./words";
+
+/** The largest file a message takes (the server's limit): 25 MB. */
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/** Pictures up to this size show in their chip; a larger one has the file mark. */
+export const MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
+
+/** How a file stands in the field. */
+export type ChipState = "uploading" | "ready" | "failed";
+
+/** One file of the message being written. */
+export interface Chip {
+  /** Names the chip in this window; the server's id is `upload`. */
+  readonly key: string;
+  readonly name: string;
+  readonly size: number;
+  readonly picture: boolean;
+  readonly state: ChipState;
+  /** The server's id of the upload, once it is kept. */
+  readonly upload?: string;
+  /** Why the file cannot be sent, when it cannot. */
+  readonly line?: string;
+  /** A picture's own small image, as a data URL. */
+  readonly preview?: string;
+}
+
+/** `482 KB`, `1.2 MB`, `12 B`: a size as the chip says it. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return WORDS.fileSize(String(bytes), "B");
+  const kilo = bytes / 1024;
+  if (Math.round(kilo) < 1024) return WORDS.fileSize(String(Math.round(kilo)), "KB");
+  const mega = bytes / (1024 * 1024);
+  return WORDS.fileSize(mega < 10 ? mega.toFixed(1) : String(Math.round(mega)), "MB");
+}
+
+/** The second line of a chip: its size once it is kept, that it uploads, or why it cannot be sent. */
+export function chipLine(chip: Chip): string {
+  if (chip.state === "uploading") return WORDS.uploading;
+  if (chip.state === "failed") return chip.line ?? WORDS.failed;
+  return sizeText(chip.size);
+}
+
+/** Whether a media type is a picture. */
+export function isPictureType(type: string): boolean {
+  return type.toLowerCase().startsWith("image/");
+}
+
+const PICTURE_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+};
+
+/** The picture type a file's name says, or "" for any other file: the name is all a file read from a path has. */
+export function pictureTypeOfName(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : (PICTURE_TYPES[name.slice(dot + 1).toLowerCase()] ?? "");
+}
+
+/** Whether a refusal of the server is the one of a single file over 25 MB (it refuses with 413 also for too many files or too many bytes together). */
+export function isFileTooLargeLine(line: string): boolean {
+  return /\ba file may be at most\b/i.test(line);
+}
+
+/** Whether a message may not take a file this large. */
+export function tooLarge(size: number): boolean {
+  return size > MAX_FILE_BYTES;
+}
+
+/** Whether a file is still on its way to the server: the message cannot be sent yet. */
+export function uploading(chips: readonly Chip[]): boolean {
+  return chips.some((chip) => chip.state === "uploading");
+}
+
+/** What a send takes: the text and the files kept. Nothing while the files upload, while an input method composes, or when there is nothing to send. */
+export function outgoing(text: string, composing: boolean, chips: readonly Chip[]): { readonly text?: string; readonly uploads: readonly string[] } | undefined {
+  if (composing || uploading(chips)) return undefined;
+  const typed = text.trim();
+  const uploads = chips.flatMap((chip) => (chip.state === "ready" && chip.upload !== undefined ? [chip.upload] : []));
+  if (typed === "" && uploads.length === 0) return undefined;
+  return { ...(typed === "" ? {} : { text: typed }), uploads };
+}
+
+/** Whether the field holds nothing to send: no text and no file that is on its way or kept (a file that failed is only a line). */
+export function fieldEmpty(text: string, chips: readonly Chip[]): boolean {
+  return text.trim() === "" && chips.every((chip) => chip.state === "failed");
+}
+
+/**
+ * Whether a reply runs now: the stream brings its words or steps, or the last message is the person's and nothing
+ * answered it. `quiet` is the message a stop ended the reply to: its reply is over.
+ */
+export function replyRuns(view: { readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[] }, quiet: string | undefined): boolean {
+  if (view.output !== "" || view.steps.length > 0) return true;
+  const last = view.messages.at(-1);
+  return last !== undefined && speakerKindOf(last) === "person" && last.id !== quiet;
+}
+
+/** The path a `file:` URL names, or undefined for any other URL. */
+export function pathOfFileUrl(url: string): string | undefined {
+  if (!url.toLowerCase().startsWith("file:")) return undefined;
+  const rest = url.slice("file:".length).replace(/^\/\/(localhost)?/i, "");
+  const path = rest.split(/[?#]/)[0] ?? "";
+  try {
+    const decoded = decodeURIComponent(path);
+    // `/C:/Users/x` is a Windows path.
+    return /^\/[A-Za-z]:\//.test(decoded) ? decoded.slice(1) : decoded;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The last part of a path, whichever separator it uses. */
+export function nameOfPath(path: string): string {
+  return path.split(/[\\/]/).filter((part) => part !== "").at(-1) ?? path;
+}
+
+/** The name of a file that comes with none (a pasted picture): what its type says it is. */
+export function nameOfPasted(name: string, type: string): string {
+  if (name !== "") return name;
+  const kind = type.split("/")[1]?.split(/[+;]/)[0] ?? "";
+  return `image.${kind === "" ? "png" : kind}`;
+}
+
+const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** The bytes as base64, for a data URL (the runtime's own encoder is not relied on). */
+export function base64Of(bytes: Uint8Array): string {
+  const out: string[] = [];
+  for (let at = 0; at < bytes.length; at += 3) {
+    const a = bytes[at] ?? 0;
+    const b = bytes[at + 1] ?? 0;
+    const c = bytes[at + 2] ?? 0;
+    const group = (a << 16) | (b << 8) | c;
+    out.push(DIGITS.charAt((group >> 18) & 63), DIGITS.charAt((group >> 12) & 63), at + 1 < bytes.length ? DIGITS.charAt((group >> 6) & 63) : "=", at + 2 < bytes.length ? DIGITS.charAt(group & 63) : "=");
+  }
+  return out.join("");
+}
+
+/** A picture's data URL, or undefined when its type is not a picture's. */
+export function pictureUrl(bytes: Uint8Array, type: string): string | undefined {
+  return isPictureType(type) && bytes.length > 0 ? `data:${type};base64,${base64Of(bytes)}` : undefined;
+}
+
+/** Where the keyboard focus goes when a chip is removed: the chip after it, else the one before it, else (undefined) the text. */
+export function focusAfterRemoval(chips: readonly Chip[], removed: string): string | undefined {
+  const at = chips.findIndex((chip) => chip.key === removed);
+  if (at < 0) return undefined;
+  return (chips[at + 1] ?? chips[at - 1])?.key;
+}

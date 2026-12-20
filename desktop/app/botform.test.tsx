@@ -909,6 +909,16 @@ test("a rename in Settings: the sidebar, the bar of Settings and, after Back, th
   expect(app.texts().filter((text) => text === "Research2").length).toBeGreaterThanOrEqual(2);
 });
 
+test("640px: Back from Settings, opened from the bot's chat, goes to the chat again, not to the list of tasks", async () => {
+  const w = world();
+  const app = await settingsPage(w, { width: 640 });
+  await app.press("id:back");
+  await app.waitFor("id:draft");
+  expect(app.shows("id:bot-fields")).toBe(false);
+  // The chat's own Back goes to the bot, and Settings is on the bar of the bot's page.
+  expect(app.accessibility("id:back")?.name).toBe("Back: Research");
+});
+
 test("a rename Back: Settings opened from the page that was opened with the old name goes back with the name of the list", async () => {
   const w = world();
   const app = await settingsPage(w);

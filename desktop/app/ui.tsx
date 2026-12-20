@@ -96,6 +96,8 @@ export function IconButton(props: {
   readonly big?: boolean;
   readonly kind?: ButtonKind;
   readonly color?: string;
+  /** It takes no press and is drawn dimmed. */
+  readonly disabled?: boolean;
 }) {
   const size = props.sm === true ? "size-(--size-control-sm)" : props.big === true ? "size-8" : "size-(--size-control)";
   const look = props.kind === undefined ? undefined : BUTTON[props.kind];
@@ -106,8 +108,9 @@ export function IconButton(props: {
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
+      disabled={props.disabled === true}
       style={look === undefined ? undefined : shadowOf(look)}
-      class={`${size} shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${box}`}
+      class={`${size} shrink-0 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-now ${box} ${props.disabled === true ? "opacity-45" : ""}`}
     >
       <Icon name={props.icon} color={color} />
     </BaseButton>
