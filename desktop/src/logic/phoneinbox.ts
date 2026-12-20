@@ -25,10 +25,10 @@ export function itemTitle(item: InboxItem): string {
 }
 
 /** The text under the title: the question, or a task's note (what a queued task waits for is its reason). */
-export function itemLine(item: InboxItem): string | undefined {
+export function itemLine(item: InboxItem, now: number = Date.now()): string | undefined {
   if (item.kind === "login") return undefined;
   if (item.kind === "question") return item.question.text;
-  const line = taskNote(item.task);
+  const line = taskNote(item.task, now);
   return line === undefined || line === "" ? undefined : line;
 }
 
@@ -82,7 +82,7 @@ export function inboxItems(inbox: Inbox | undefined): readonly InboxItem[] {
  * The second line of a working task's row in the empty Inbox: the model's
  * short name, then the step's word (or the reason), joined as the words join.
  */
-export function workingLine(task: TaskSummary): string {
-  const parts = [shortModel(task.model), taskNote(task) ?? ""].filter((part) => part !== "");
+export function workingLine(task: TaskSummary, now: number = Date.now()): string {
+  const parts = [shortModel(task.model), taskNote(task, now) ?? ""].filter((part) => part !== "");
   return WORDS.joined(parts);
 }

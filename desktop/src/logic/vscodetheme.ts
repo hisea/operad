@@ -199,7 +199,8 @@ export interface Converted {
  */
 export function convertVsCodeTheme(value: unknown, id: string, bases: ReadonlyMap<string, ResolvedTheme>): Checked<Converted> {
   if (!isRecord(value)) return { ok: false, reason: THEME_REFUSAL_WORDS.notVsCode };
-  const colors = value.colors;
+  // A theme may leave `colors` out and say everything through `type` and `tokenColors`.
+  const colors = value.colors === undefined ? {} : value.colors;
   if (!isRecord(colors)) return { ok: false, reason: THEME_REFUSAL_WORDS.noColors };
   const first = (keys: readonly string[]): Rgba | undefined => {
     for (const key of keys) {
@@ -214,8 +215,13 @@ export function convertVsCodeTheme(value: unknown, id: string, bases: ReadonlyMa
   let scheme: "light" | "dark";
   if (type === "light" || type === "hc-light") scheme = "light";
   else if (type === "dark" || type === "hc" || type === "hc-black") scheme = "dark";
-  else if (opaqueBackground !== undefined) scheme = luminance(opaqueBackground) < 0.18 ? "dark" : "light";
-  else return { ok: false, reason: THEME_REFUSAL_WORDS.noScheme };
+  else {
+    // With no type and no editor background, the window and sidebar grounds say light or dark.
+    const schemeBackground = background ?? colorOf(colors["window.background"]) ?? colorOf(colors["sideBar.background"]);
+    const opaque = schemeBackground === undefined ? undefined : over(schemeBackground, WHITE);
+    if (opaque === undefined) return { ok: false, reason: THEME_REFUSAL_WORDS.noScheme };
+    scheme = luminance(opaque) < 0.18 ? "dark" : "light";
+  }
 
   const candidates: readonly BuiltInId[] = scheme === "light" ? ["light", "paper"] : ["dark", "paper-dark"];
   let base: ResolvedTheme | undefined;

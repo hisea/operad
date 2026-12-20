@@ -4,7 +4,7 @@
  * long the current step has run. Pure; the view draws it.
  */
 import type { TaskDetail, TaskSummary } from "../api/operad-api";
-import { formatDuration } from "./steps";
+import { durationChangeDelay, formatDuration } from "./steps";
 import type { LiveStep } from "./transcript";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
@@ -170,6 +170,13 @@ export function stepElapsed(detail: Pick<TaskDetail, "links"> | undefined, now: 
   const startedAt = currentStepStartedAt(detail);
   if (startedAt === undefined) return undefined;
   return formatDuration(now - startedAt);
+}
+
+/** How long until the running step's elapsed time changes; undefined when no open link gives it a start. */
+export function stepElapsedChangeIn(detail: Pick<TaskDetail, "links"> | undefined, now: number): number | undefined {
+  const startedAt = currentStepStartedAt(detail);
+  if (startedAt === undefined) return undefined;
+  return now < startedAt ? startedAt - now : durationChangeDelay(now - startedAt);
 }
 
 /** One line of the working line, ready for the view. */

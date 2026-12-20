@@ -4,6 +4,7 @@
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
+import { builds } from "./pages";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
@@ -32,6 +33,8 @@ interface World {
   readonly trayIcons: string[];
   /** The tray's menu each time it was set. */
   readonly menus: TrayItem[][];
+  /** How many of the next tray sets fail, as when the host does not answer while the machine is busy. */
+  trayFails: number;
   /** How often the native menu was popped up. */
   popups: number;
   inbox: unknown[];
@@ -114,6 +117,7 @@ function world(): World {
     trays: [],
     trayIcons: [],
     menus: [],
+    trayFails: 0,
     popups: 0,
     inbox: [],
     usage: [],
@@ -428,6 +432,10 @@ async function openApp(
       },
       "nsh/desktop": {
         "Tray.set": (options: { icon?: string; title?: { text: string }[]; menu?: TrayItem[]}) => {
+          if (w.trayFails > 0) {
+            w.trayFails -= 1;
+            throw new Error("the tray did not answer");
+          }
           w.trayIcons.push(options.icon ?? "");
           w.trays.push((options.title ?? []).map((run) => run.text).join(""));
           w.menus.push(options.menu ?? []);
@@ -659,6 +667,15 @@ test("the tray shows how many things wait, read again every 30 seconds", async (
   w.inbox = [...w.inbox, { kind: "task", task: task("t9", "pending") }, { kind: "task", task: task("t8", "pending") }];
   await app.wait(30_000);
   await app.waitUntil(() => w.trays.at(-1) === "3");
+});
+
+test("a tray set that fails is caught and dropped, and the next change sets the icon again", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.trayFails = 1;
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  expect(w.trays.at(-1)).toBe("1");
 });
 
 test("a click on the tray icon opens the panel under it, a second one closes it, and a choice in it closes it", async () => {
@@ -6564,6 +6581,133 @@ test("scale: at 90 and 125 percent the pill and the id in a line grow with the s
   expect(heights.length).toBe(3);
 });
 
+for (const scale of [100, 125]) {
+  for (const [language, word] of [["en", "Copied"], ["zh-Hans", "已复制"]] as const) {
+    test(`${scale}% ${language}: copying a pill keeps the pill, its row and its neighbour's frames before, during and after the second, in a table row, a line of text and the opened task's bar`, async () => {
+      const w = scrolledWorld();
+      w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale, language }));
+      const app = await openApp(w);
+      await app.waitFor("id:nav:tasks");
+      await app.press("id:nav:tasks");
+      await app.waitFor("id:col-id:261217-xpwm");
+      const copied = async (pill: string, id: string, frames: () => unknown): Promise<void> => {
+        const before = frames();
+        await app.press(pill);
+        expect(app.clipboard()).toBe(id);
+        expect(app.count(`id:copied-word:${id}`)).toBe(1);
+        expect(app.texts()).toContain(word);
+        expect(frames()).toEqual(before);
+        await app.wait(1100);
+        expect(app.count(`id:copied-word:${id}`)).toBe(0);
+        expect(frames()).toEqual(before);
+      };
+      await copied("id:col-id:261217-xpwm", "261217-xpwm", () => ({
+        pill: app.layout("id:col-id:261217-xpwm"),
+        row: app.layout("id:task:261217-xpwm"),
+        next: app.layout("id:col-model:261217-xpwm"),
+      }));
+      await app.press("id:nav:inbox");
+      await app.waitFor("id:row:task:261217-xpwm >> id:id:261217-ndk3");
+      await copied("id:row:task:261217-xpwm >> id:id:261217-ndk3", "261217-ndk3", () => ({
+        pill: app.layout("id:row:task:261217-xpwm >> id:id:261217-ndk3"),
+        row: app.layout("id:row:task:261217-xpwm"),
+        next: app.layout("id:row:task:261217-xpwm >> text:waiting for "),
+      }));
+      await app.press("id:nav:tasks");
+      await app.waitFor("id:col-id:261217-xpwm");
+      await app.press("id:open:261217-xpwm", { position: { x: 20, y: 10 } });
+      await app.waitFor("id:toolbar-task >> id:id:261217-xpwm");
+      await copied("id:toolbar-task >> id:id:261217-xpwm", "261217-xpwm", () => ({
+        pill: app.layout("id:toolbar-task >> id:id:261217-xpwm"),
+        row: app.layout("id:toolbar-task"),
+        next: app.layout("id:toolbar-task >> id:steps:261217-xpwm"),
+      }));
+    });
+  }
+}
+
+test("a running link's time follows the manual clock in the closed row, the opened row and the opened task, and a tick redraws only its text", async () => {
+  const t0 = 1_000_000;
+  const started = t0 - 30_000;
+  const progress = [link("Image", "agent", "running", { startedAt: started }), link("Test", "exec", "later")];
+  const links = [{ number: 1, kind: "Image", state: "open", startedAt: started }];
+  const { w } = chainWorld("working", progress, links, { step: "work" });
+  const app = await openApp(w, { time: t0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(says(app, "subline:t1", "Image · 30s")).toBe(true);
+  const rowFrame = app.layout("id:task:t1");
+  const rows = builds.rows;
+  const list = builds.list;
+  const before = app.workCounts();
+  await app.clock?.runFor(500);
+  expect(says(app, "subline:t1", "Image · 31s")).toBe(true);
+  expect(app.layout("id:task:t1")).toEqual(rowFrame);
+  expect(builds.rows).toBe(rows);
+  expect(builds.list).toBe(list);
+  const after = app.workCounts();
+  expect(after.commits - before.commits).toBe(1);
+  expect(after.ops - before.ops).toBeLessThanOrEqual(2);
+  // The expanded row's running link time also follows the clock, drawing only its text.
+  await app.press("id:fold:t1");
+  await app.waitFor("id:link-text:t1:1");
+  expect(says(app, "link-text:t1:1", "31s")).toBe(true);
+  const linkRow = app.layout("id:link-row:t1:1");
+  const rows2 = builds.rows;
+  const list2 = builds.list;
+  const rowBefore = app.workCounts();
+  await app.clock?.runFor(1_000);
+  expect(says(app, "link-text:t1:1", "32s")).toBe(true);
+  expect(app.layout("id:link-row:t1:1")).toEqual(linkRow);
+  expect(builds.rows).toBe(rows2);
+  expect(builds.list).toBe(list2);
+  expect(app.workCounts().commits - rowBefore.commits).toBe(1);
+  // The opened task's chain line and working line follow the same clock.
+  await app.press("id:open:t1");
+  await app.waitFor("id:link-note");
+  expect(says(app, "link-note", "32s")).toBe(true);
+  const linkLine = app.layout("id:link-line");
+  const chatBefore = app.workCounts();
+  await app.clock?.runFor(1_000);
+  expect(says(app, "link-note", "33s")).toBe(true);
+  expect(app.layout("id:link-line")).toEqual(linkLine);
+  expect(app.workCounts().commits - chatBefore.commits).toBe(1);
+});
+
+test("a running link whose row shows whole minutes ticks only when the minute changes; no clock runs without a running link or off the page", async () => {
+  const t0 = 1_000_000;
+  const progress = [link("Image", "agent", "running", { startedAt: t0 - 100_000 })];
+  const { w } = chainWorld("working", progress, [], { step: "work" });
+  const app = await openApp(w, { time: t0 });
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(says(app, "subline:t1", "Image · 1m")).toBe(true);
+  const before = app.workCounts();
+  await app.clock?.runFor(1_000);
+  expect(says(app, "subline:t1", "Image · 1m")).toBe(true);
+  expect(app.workCounts().commits).toBe(before.commits);
+  await app.clock?.runFor(19_000);
+  expect(says(app, "subline:t1", "Image · 2m")).toBe(true);
+  expect(app.workCounts().commits).toBe(before.commits + 1);
+  // Leaving the page stops its clock; returning shows the time that passed meanwhile.
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:theme:item");
+  const away = app.workCounts();
+  await app.clock?.runFor(5_000);
+  expect(app.workCounts().commits).toBe(away.commits);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  expect(says(app, "subline:t1", "Image · 2m")).toBe(true);
+  // A chain with no running link has no clock at all.
+  const idle = chainWorld("pending", [link("Image", "agent", "passed", { startedAt: 0, endedAt: 1_000 }), link("Look", "person", "waiting")], [], { reason: "waiting for acceptance" });
+  const calm = await openApp(idle.w, { time: 0 });
+  await calm.press("id:nav:tasks");
+  await calm.waitFor("id:task:t1");
+  const idleBefore = calm.workCounts();
+  await calm.clock?.runFor(10_000);
+  expect(calm.workCounts().commits).toBe(idleBefore.commits);
+});
+
 test("After it: the check mark of an id in the line belongs to the task whose view shows it, not to the next task's view of the same id", async () => {
   const w = running();
   const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
@@ -6890,6 +7034,52 @@ for (const scale of [100, 125]) {
     await app.press(`id:open:${B}`);
     await app.waitFor(`id:chip:${D}`);
     expect(tasksReads(app, "state=done")).toBe(1);
+  });
+
+  test("after a reconnect an open chat asks for the ended tasks once more for an id still unknown", async () => {
+    const w = running();
+    const Z = "261219-zzzz";
+    const first = opened(A, `Earlier ${D}, and ${Z}.`);
+    w.tasks = [first.own, task(D, "done", { updatedAt: 2 })];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.changeStreams = [
+      { body: "", parts: [{ delay: 10_000, body: changeFrame(1, { type: "question", chat: "chat-x" }) }] },
+      { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
+    ];
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor("id:message:m1");
+    await app.waitFor(`id:chip:${D}`);
+    expect(tasksReads(app, "state=done")).toBe(1);
+    expect(app.count(`id:chip:${Z}`)).toBe(0);
+    // The text does not change: the reconnection makes it ask once more, and the new answer makes Z a chip.
+    w.tasks = [first.own, task(D, "done", { updatedAt: 2 }), task(Z, "done", { updatedAt: 2 })];
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => tasksReads(app, "state=done") === 2);
+    await app.waitFor(`id:chip:${Z}`);
+    expect(tasksReads(app, "state=done")).toBe(2);
+  });
+
+  test("only an id that could become a chip starts the read of the ended tasks", async () => {
+    const w = running();
+    const Z = "261219-zzzz";
+    const first = opened(
+      A,
+      `work/${Z}, ${Z}-M24, ${Z}.ts, \`work/${Z}\`, \`${Z}-M24\`, [link ${Z}](https://example.com)\n\n\`\`\`\n${Z}\n\`\`\``,
+    );
+    w.tasks = [first.own];
+    w.chats.set(`chat-${A}`, first.chat);
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor("id:message:m1");
+    await app.wait(100);
+    expect(tasksReads(app, "state=done")).toBe(0);
   });
 
   test("an id in a finding's summary or fix under the header, and an id in the result an approval asks about, are chips", async () => {

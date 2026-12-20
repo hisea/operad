@@ -126,6 +126,21 @@ export function formatDuration(ms: number): string {
   return WORDS.durationText({ hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
+/** How long until `formatDuration` of an elapsed time changes, in milliseconds: every second with seconds shown, then every minute. */
+export function durationChangeDelay(elapsed: number): number {
+  const ms = Math.max(0, elapsed);
+  const seconds = Math.round(ms / 1000);
+  const target = seconds < 3600 ? seconds + 1 : (Math.floor(seconds / 60) + 1) * 60;
+  return Math.max(1, Math.ceil((target - 0.5) * 1000 - ms));
+}
+
+/** How long until `ago` of an elapsed time changes, in milliseconds: its whole minutes change at each minute. */
+export function agoChangeDelay(elapsed: number): number {
+  const ms = Math.max(0, elapsed);
+  const minutes = Math.floor(ms / 60_000);
+  return Math.max(1, Math.ceil((minutes + 1) * 60_000 - ms));
+}
+
 /**
  * How long the task's latest finished check took, from the detail's links: the last link
  * of the check kind (the chain's command link, or "check") that has ended. Undefined for a

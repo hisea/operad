@@ -37,7 +37,7 @@ const CUT = (path: string): string => `<path style="stroke:var(--mark,currentCol
  */
 export const STATE_ICONS = {
   "state-working": STATE_SVG('<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 0 0 14z" fill="currentColor"/>'),
-  "state-merging": STATE_SVG('<path d="M6 3.5v13M6 7c0 3.4 2.4 5.5 5.5 5.5H15M12.7 9.8l2.5 2.7-2.5 2.7"/>'),
+  "state-merging": STATE_SVG('<path d="M5.5 17c0-4.2 4.5-5 4.5-9M14.5 17c0-4.2-4.5-5-4.5-9M10 8V3.4M7.3 6L10 3.3 12.7 6"/>'),
   "state-checking": STATE_SVG('<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 1 0 7 7h-7z" fill="currentColor"/>'),
   "state-reviewing": STATE_SVG('<circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2L17 17"/>'),
   "state-waiting": STATE_SVG('<circle cx="10" cy="10" r="7" stroke-dasharray="2.6 3.2"/>'),

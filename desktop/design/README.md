@@ -138,7 +138,7 @@ The owner's decisions after the raised look, each on the boards named.
   not say.
 - A task's id outside a chat is a small pill (`TaskId`): mono, radius 5,
   a 6% `ink` tint, no steps. A click copies it and a check mark stands
-  before it for a second. In a chat the id chip keeps its steps
+  before it for a second. Updated 2026-12-20: this replaces the mark before the id on `TaskId`: the check mark and "Copied" (已复制) take the id's place for a second at the same width. In a chat the id chip keeps its steps
   (`ChipCopy`): a click on the id opens the task; under the pointer the
   steps turn into a copy mark, and a click there copies the id. The chip
   does not change its width. A row of the menu bar panel is one target that

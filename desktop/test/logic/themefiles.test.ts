@@ -206,18 +206,21 @@ describe("importThemeFile", () => {
 
   test("a VS Code theme's include and every path in it are not followed: nothing but the folder is read", async () => {
     const secret = join(root, "secret.json");
-    writeFileSync(secret, JSON.stringify({ colors: { "editor.background": "#000000" } }));
+    writeFileSync(secret, JSON.stringify({ colors: { "editor.background": "#010203" } }));
     const text = JSON.stringify({
       type: "light",
       include: secret,
-      name: secret,
+      name: "Fixed short",
       colors: { "editor.background": "#FAF6EC", "editor.foreground": "#2A2A33", "sideBar.background": "../secret.json" },
       tokenColors: secret,
     });
     expect(await importing("p.json", text)).toMatchObject({ ok: true });
     expect(reads).toEqual([]);
     const written = readFileSync(join(themes, "p.tokens"), "utf8");
-    expect(written.includes("secret")).toBe(false);
+    expect(written).toContain('"name": "Fixed short"');
+    // The included file's colour never reaches the converted theme.
+    expect(written).not.toContain("#010203");
+    expect(written).not.toContain("secret");
   });
 
   test("a VS Code theme that cannot pass on its own grounds is refused with the loader's line and writes nothing", async () => {
@@ -320,17 +323,17 @@ describe("the rows of the Theme files list", () => {
     });
   });
 
-  test("a file whose name is only characters that are removed never shows the raw name", () => {
+  test("a file whose name is only characters that are removed never shows the raw name, and shows its file name once", () => {
     const stems = ["\u202E", "\u0007", "\u200B\u202E"];
     const read = { names: stems.map((stem) => `${stem}.tokens`), fromVsCode: new Set<string>() };
     const set = loadThemes(builtIns, new Map(stems.map((stem) => [`${stem}.tokens`, "{nope"])));
     for (const row of fileRows(read, set)) {
-      expect(row.name).toBe(".tokens");
+      expect(row.name).toBe("");
       expect(row.shown).toBe(".tokens");
       expect(/[\u202E\u0007\u200B]/.test(`${row.name}${row.shown}${row.problem ?? ""}`)).toBe(false);
     }
     // A file the loader did not list as refused (not in the set at all) is the same.
-    for (const row of fileRows(read, { themes: new Map(), refused: [] })) expect(row.name).toBe(".tokens");
+    for (const row of fileRows(read, { themes: new Map(), refused: [] })) expect(row.name).toBe("");
   });
 
   test("a refusal line that repeats the file's text is cleaned and capped before it is shown", () => {
