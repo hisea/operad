@@ -288,8 +288,6 @@ describe("the project's checks queue", () => {
     const cases = ["fails", "stopped", "closed"] as const;
     const results = await Promise.allSettled(
       cases.map(async (how) => {
-        // One deadline for every wait and the cleanup, below the test's limit.
-        const budget = caseBudget(how, 20_000);
         const { root, repo } = await makeRepo({
           checksQueue: "checks",
           queues: baseQueues(1),
@@ -300,6 +298,9 @@ describe("the project's checks queue", () => {
         const startedA = join(root, "started-a");
         const startedB = join(root, "started-b");
         const releaseA = join(root, "release-a");
+        // The deadline begins after the setup, which can throw, and nothing
+        // between here and the try can: the timer ends on every way out.
+        const budget = caseBudget(how, 20_000);
         const runs: Promise<unknown>[] = [];
         let first: unknown;
         try {

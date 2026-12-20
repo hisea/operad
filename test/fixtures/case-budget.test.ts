@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { openStore, openWaitHandleCount } from "../../src/index.ts";
 import { caseBudget, fileExists } from "./case-budget.ts";
 import { until } from "./runner-world.ts";
-import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -26,6 +26,8 @@ test("a wait that never comes ends at the deadline, names its case and step, and
     await expect(
       fileCase.step("the file appears", (signal) => fileExists(file, signal)),
     ).rejects.toThrow('case "a file" is stuck: the file appears');
+    // The abort let go of the watcher and timer; nothing waits for the 100 ms look.
+    expect(openWaitHandleCount()).toBe(0);
 
     const taskCase = caseBudget("a task", 150);
     await expect(
@@ -41,8 +43,6 @@ test("a wait that never comes ends at the deadline, names its case and step, and
     );
     fileCase.end();
     taskCase.end();
-    // The file wait's last look ends by itself after the abort.
-    await waitUntil(() => openWaitHandleCount() === 0);
     expect(openWaitHandleCount()).toBe(0);
   } finally {
     store.close();

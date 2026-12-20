@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { waitForChange } from "../../src/platform/index.ts";
+import { waitForChange, watchDirectory } from "../../src/platform/index.ts";
 
 // One deadline for everything a test case waits for, cleanup included. When it
 // passes, the error names the wait in progress, every wait that took the
@@ -41,9 +41,23 @@ export function caseBudget(label: string, ms: number): CaseBudget {
   };
 }
 
-/** Resolves when the file exists, or without it once the signal aborts. */
+// Resolves when the file exists, or without it once the signal aborts. At the
+// abort the wait in progress lets go of its watcher and timer at once: the
+// change callback it gave the watch is called, which ends that wait.
 export async function fileExists(path: string, signal: AbortSignal): Promise<void> {
   while (!existsSync(path) && !signal.aborted) {
-    await waitForChange(dirname(path), basename(path), 100);
+    let wake: (() => void) | undefined;
+    const onAbort = (): void => wake?.();
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      await waitForChange(dirname(path), basename(path), 100, {
+        watch: (directory, onChange) => {
+          wake = () => onChange(null);
+          return watchDirectory(directory, onChange);
+        },
+      });
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
   }
 }
