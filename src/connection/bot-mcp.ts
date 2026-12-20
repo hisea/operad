@@ -352,7 +352,11 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       writePin(store, bot.id, server.name, { spec, tools, hash });
       return undefined;
     }
-    if (hash === (pin.hash ?? toolsHash(pin.tools))) return undefined;
+    if (hash === (pin.hash ?? toolsHash(pin.tools))) {
+      // The same tools. A value that became a secret since the pin was written is masked in the kept text now.
+      if (toolsHash(tools) !== toolsHash(pin.tools) || pin.hash !== hash) writePin(store, bot.id, server.name, { ...pin, tools, hash });
+      return undefined;
+    }
     if (pin.asked?.hash === hash) return "its tools changed and wait for you in the inbox";
     if (pin.declined === hash) return "its tools changed and you did not agree";
     const id = `mcp-${randomUUID().slice(0, 8)}`;
@@ -388,7 +392,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
           if (question.kind === "changed") await settle(question.id);
         }
         for (const question of questionsOf(store, "pending")) {
-          saveQuestion(store, { ...question, state: "expired" }, "expired");
+          save({ ...question, state: "expired" }, "expired");
           if (question.kind === "changed") {
             const pin = readPin(store, question.bot, question.server);
             if (pin !== undefined && pin.asked?.question === question.id) writePin(store, question.bot, question.server, { ...pin, asked: undefined });

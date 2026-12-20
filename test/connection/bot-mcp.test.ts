@@ -612,6 +612,23 @@ describe("the pin and a secret that comes or goes", () => {
     expect(servers(session)?.map((server) => server.name)).toEqual(["files"]);
     expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(0);
     expect(await w.notes()).toEqual([]);
+    // The text kept is masked now, with the hash it had.
+    expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe("reads with ***");
+    expect(JSON.stringify(w.store.list("bot-mcp-pin", {}).objects)).not.toContain(TOKEN);
+  });
+
+  test("a question that waits while a value becomes a secret is masked when the restart ends it", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools(described(`reads and sends to ${TOKEN}`));
+    await w.round("two");
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN } });
+    await w.botMcp.recover();
+    // What stands now; the log of the store keeps what was written before the value was a secret.
+    const questions = w.store.list("bot-mcp-question", {}).objects;
+    expect(questions).toHaveLength(1);
+    expect(JSON.stringify(questions)).toContain("expired");
+    expect(JSON.stringify(questions)).not.toContain(TOKEN);
   });
 
   test("a secret that is gone does not make a tool look changed either", async () => {
