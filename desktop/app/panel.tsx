@@ -26,7 +26,13 @@ import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 import { Steps } from "./ui";
 
-/** The transparent margin round the panel, in the window: room for the shadow, and the board's 6px under the menu bar. */
+/**
+ * The transparent margin round the panel, in the window: room for the shadow,
+ * and the board's 6px under the menu bar. The window may reach past the
+ * display's usable part by this margin; what lies outside is only the
+ * transparent margin. The card itself (at most `maxHeight`, from `placePanel`)
+ * stays within the usable part.
+ */
 export const MARGIN = { side: 24, top: 6, bottom: 36 } as const;
 
 const ROW = "w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3";
@@ -161,7 +167,11 @@ export function Panel(props: {
   const refs = new Map<string, ViewRef>();
   let focused: string | undefined;
   const reg = (key: string, node: ViewRef): void => void refs.set(key, node);
-  const seen = (key: string): void => void (focused = key);
+  const seen = (key: string): void => {
+    focused = key;
+    // A row the arrows or Tab reach comes into view in the scrolling part, moving it no more than it must.
+    refs.get(key)?.reveal({ vertical: "nearest", animated: false });
+  };
   const pick = (action: string, data?: unknown): void => {
     props.choose(action, data);
     props.close();

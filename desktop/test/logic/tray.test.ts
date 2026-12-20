@@ -523,6 +523,20 @@ describe("where the panel goes", () => {
     expect(topFor(place, 5000)).toBe(30);
   });
 
+  test("the card, at the most the place allows, lies inside the usable part: under the icon and over it", () => {
+    const area = PRIMARY.visibleBounds;
+    const top = area.origin.y;
+    const bottom = area.origin.y + area.size.height;
+    for (const place of [placePanel(icon(700), size, [PRIMARY]), placePanel(icon(700, 876), size, [PRIMARY])]) {
+      for (const height of [100, place.maxHeight, 5000]) {
+        const card = Math.min(height, place.maxHeight);
+        const from = topFor(place, card);
+        expect(from).toBeGreaterThanOrEqual(top);
+        expect(from + card).toBeLessThanOrEqual(bottom);
+      }
+    }
+  });
+
   test("an icon on no display is put on the nearest one", () => {
     expect(placePanel(icon(5000), size, [PRIMARY, RIGHT]).x).toBe(3360 - 8 - PANEL_WIDTH);
   });

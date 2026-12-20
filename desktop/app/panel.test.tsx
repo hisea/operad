@@ -261,3 +261,33 @@ test("a full panel on a short display: the card stops at the cap, the rows above
   await free.waitFor("id:action:quit");
   expect(free.layout("id:panel")?.height ?? 0).toBeGreaterThan(cap);
 });
+
+test("on a short display the rows out of view scroll into view and can be pressed, and the foot stays", async () => {
+  const app = await openPanel("full", { maxHeight: 300 });
+  await app.waitFor("id:action:quit");
+  const quitAt = app.layout("id:action:quit");
+  // The first agent row lies below the scrolling part.
+  expect(app.layout("id:agent:claude")?.clipped).toBe(true);
+  await app.scroll("id:panel-scroll", 500);
+  const row = app.layout("id:agent:claude");
+  const view = app.layout("id:panel-scroll");
+  expect(row?.clipped).toBe(false);
+  expect((row?.y ?? 0) + (row?.height ?? 0)).toBeLessThanOrEqual((view?.y ?? 0) + (view?.height ?? 0));
+  // It can be pressed: its windows open.
+  await app.press("id:agent:claude");
+  await app.waitFor("id:bar:claude:7d");
+  // The foot did not move and is still in view.
+  expect(app.layout("id:action:quit")).toEqual(quitAt);
+  expect(app.layout("id:action:quit")?.clipped).toBe(false);
+});
+
+test("on a short display the focus moves a row out of view into view", async () => {
+  const app = await openPanel("full", { maxHeight: 300 });
+  await app.waitFor("id:action:quit");
+  expect(app.layout("id:agent:pi")?.clipped).toBe(true);
+  // Tab reaches the first row; three items, a login, then the agents: Claude, Codex, Grok, pi.
+  await app.keyboard.press("tab");
+  for (let step = 0; step < 7; step += 1) await app.keyboard.press("down");
+  expect(app.layout("id:agent:pi")?.clipped).toBe(false);
+  expect(app.layout("id:action:quit")?.clipped).toBe(false);
+});
