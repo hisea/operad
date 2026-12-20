@@ -3,7 +3,8 @@
 // `chainProgress`, `taskChainView` and `taskLinksView`, kept equal to them by test/tasks/desktop-chain-fixture.test.ts.
 import { expect, open, test, type App } from "nsh/test";
 import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
-import { agent, chained, failedCheck, FOUND, MINUTE, NOW, person, sentOf, withFindings } from "./steps-fixture";
+import { stripFade } from "../../desktop/src/logic/chain";
+import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sentOf, visibleRow, withFindings } from "./steps-fixture";
 
 const SERVICE = "io.operad.ios.next";
 
@@ -425,4 +426,126 @@ test("a step not begun cannot be pressed and is dimmed for a screen reader", asy
   expect(app.enabled("id:step-later:check")).toBe(false);
   expect(shownTab(app, KINDS)).toBe("code");
   expect(app.shows("id:step-panel")).toBe(false);
+});
+
+test("the edge fade of the tabs: the measured widths of the tabs and of the strip decide it, by the shared stripFade", async () => {
+  const few = makeStandIn();
+  chained(few, "goneBack");
+  const narrow = await openTask(few);
+  await narrow.waitFor("id:step-tabs-row");
+  const rowNarrow = narrow.layout("id:step-tabs-row")?.width ?? 0;
+  const stripNarrow = narrow.layout("id:step-tabs-scroll")?.width ?? 0;
+  expect(stripNarrow).toBeGreaterThan(0);
+  expect(rowNarrow).toBeGreaterThan(0);
+  expect(rowNarrow).toBeLessThanOrEqual(stripNarrow);
+  expect(stripFade(rowNarrow, stripNarrow)).toBe(0);
+  const names = ["code", "check", "Screenshots in four themes", "review", "look", "docs", "merge", "close"];
+  const chain = names.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: kind === "review" }));
+  const progress = names.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  const many = makeStandIn();
+  chained(many, "first", { chain, progress });
+  const wide = await openTask(many);
+  await wide.waitFor("id:step-tabs-row");
+  const rowWide = wide.layout("id:step-tabs-row")?.width ?? 0;
+  const stripWide = wide.layout("id:step-tabs-scroll")?.width ?? 0;
+  expect(rowWide).toBeGreaterThan(stripWide);
+  expect(stripFade(rowWide, stripWide)).toBe(28);
+});
+
+/** The visible row of the list is the last of the sixty, or the one a message that came meanwhile makes the last. */
+const LAST = (row: { readonly id: string } | undefined): boolean => row?.id === "m59" || row?.id === "m60";
+
+for (const [where, distance] of [["at the end of the chat", 0], ["in the middle of the chat", -600]] as const) {
+  test(`the place of the chat ${where} is the same after another step, also when a message came meanwhile`, async () => {
+    for (const meanwhile of [false, true]) {
+      const w = makeStandIn();
+      longChat(w);
+      w.chatStreams["chat-t1"] = {
+        body: "",
+        parts: meanwhile ? [{ delay: 2_000, body: event(6, { type: "message", message: { id: "m60", from: "agent", text: "Message number 60", attachments: [], time: NOW } }) }] : [],
+      };
+      const app = await openTask(w);
+      await app.waitFor("id:message:m59");
+      if (distance !== 0) await app.scroll("id:messages", distance);
+      const before = visibleRow(app);
+      expect(before).toBeDefined();
+      await app.press("id:step:check");
+      await app.waitFor("id:link-log");
+      if (meanwhile) {
+        await app.clock?.runFor(2_500);
+      }
+      await app.press("id:step:code");
+      await app.waitFor("id:messages");
+      const after = visibleRow(app);
+      if (distance === 0) {
+        // At the end it stays at the end: the last message is the one in view.
+        expect(LAST(after)).toBe(true);
+      } else {
+        // In the middle: the same row, in the same place.
+        expect(before?.id).not.toBe("m59");
+        expect(after?.id).toBe(before?.id);
+        expect(Math.abs((after?.y ?? 0) - (before?.y ?? 0))).toBeLessThanOrEqual(1);
+      }
+      app.dispose();
+    }
+  });
+}
+
+test("the chat of a review opens above the task, and the way back returns to the task at the step that was shown", async () => {
+  const w = makeStandIn();
+  chained(w, "done", { links: withFindings(FOUND) });
+  const app = await openTask(w);
+  await app.press("id:step:review");
+  await app.waitFor("id:step-chat");
+  expect(app.count("id:task-page")).toBe(1);
+  await app.press("id:step-chat");
+  await app.waitFor("id:message:r1");
+  // Above the task: the task's page is still made, under it, and not in view.
+  expect(app.shows("id:step-tabs")).toBe(false);
+  expect(app.shows("id:step-line:review")).toBe(false);
+  expect(app.texts()).toContain("Task t1");
+  // The button.
+  await app.press("id:back");
+  await app.waitFor("id:step-line:review");
+  expect(app.shows("id:message:r1")).toBe(false);
+  expect(app.shows("id:findings-list")).toBe(true);
+  expect(shownTab(app, KINDS)).toBe("review");
+});
+
+test("the chat of an agent step opens above the task too, and back returns to that step", async () => {
+  const w = makeStandIn();
+  // The chain's own code step is the chat; make the check step an agent step that another task runs.
+  const agentLinks = sentOf("done").links.map((link) => (link["kind"] === "check" ? { ...link, taskId: "t-r1" } : link));
+  chained(w, "done", { links: agentLinks, chain: sentOf("done").chain.map((item) => (item["kind"] === "check" ? { kind: "check", doer: "agent", changes: false, reviews: false } : item)) });
+  const app = await openTask(w);
+  await app.press("id:step:check");
+  await app.waitFor("id:step-chat");
+  await app.press("id:step-chat");
+  await app.waitFor("id:message:r1");
+  expect(app.shows("id:step-tabs")).toBe(false);
+  await app.press("id:back");
+  await app.waitFor("id:step-line:check");
+  expect(shownTab(app, KINDS)).toBe("check");
+});
+
+test("an approval that was given says what the desktop says: approved by you; one that waits says waiting for you", async () => {
+  for (const [state, words] of [["passed", "approved by you"], ["open", "waiting for you"]] as const) {
+    const w = makeStandIn();
+    const progress = [
+      { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
+      { kind: "approve", doer: "person", state: state === "open" ? "waiting" : "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
+    ];
+    const links = [
+      { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
+      { number: 2, kind: "approve", state, startedAt: 2_100, ...(state === "open" ? { asks: { result: "The module is done.", commit: "c1", files: [] } } : { endedAt: 3_000 }) },
+    ];
+    chained(w, "done", { state: state === "open" ? "pending" : "working", chain: APPROVAL_CHAIN, progress, links });
+    const app = await openTask(w);
+    await app.waitFor("id:step-tabs");
+    if (state === "passed") await app.press("id:step:approve");
+    await app.waitFor("id:step-result");
+    expect(app.texts()).toContain(words);
+    expect(app.texts()).not.toContain("passed");
+    app.dispose();
+  }
 });

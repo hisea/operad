@@ -4,7 +4,7 @@
 // asserted about a picture; it is looked at. The server is the stand-in, never a real one.
 import { open, test, type App } from "nsh/test";
 import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-import { chained, failedCheck, FOUND, withFindings } from "./steps-fixture";
+import { chained, failedCheck, FOUND, pairByHand, withFindings } from "./steps-fixture";
 
 const DIR = "/tmp/operad-steps-look";
 
@@ -53,14 +53,7 @@ async function picture(app: App, path: string): Promise<boolean> {
   }
 }
 
-async function pair(app: App): Promise<void> {
-  await app.waitFor("id:pair", { timeout: 30000 });
-  await app.type("id:address", SERVER);
-  await app.type("id:token", TOKEN);
-  await app.press("id:pair-button");
-}
-
-for (const [theme, scale] of [["light", "100"], ["light", "125"], ["dark", "100"], ["dark", "125"]] as const) {
+for (const [theme, scale] of [["light", "100"], ["light", "125"], ["paper-dark", "100"], ["paper-dark", "125"]] as const) {
   test(`the steps on the simulator: ${theme}, ${scale} percent`, async () => {
     await forget();
     const w = makeStandIn();
@@ -68,7 +61,7 @@ for (const [theme, scale] of [["light", "100"], ["light", "125"], ["dark", "100"
     try {
       // The task is in the Inbox from the start; each scene changes what the page reads when it opens.
       SCENES[0]?.[1](w);
-      await pair(app);
+      if (!(await pairByHand(app, SERVER, TOKEN))) return;
       for (const [name, set, ready, tab] of SCENES) {
         set(w);
         await app.waitFor("id:row:task:t1", { timeout: 30000 });

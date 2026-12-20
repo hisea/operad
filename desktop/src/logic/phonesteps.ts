@@ -141,9 +141,11 @@ export interface StepLine {
 export function stepLine(detail: Detail, link: TaskLink, now: number): StepLine {
   const result = runResult(detail, link);
   const took = linkRunTime(detail, link, link.state === "open" ? now : 0);
+  // A person's step says what the desktop says of it ("waiting for you", "approved by you"): the record's words, not a run's result.
+  const person = linkView(detail, link) === "person";
   return {
     icon: recordIcon(detail, link),
-    text: result.text ?? linkRecord(detail, link, now).state,
+    text: person ? linkRecord(detail, link, now).state : (result.text ?? linkRecord(detail, link, now).state),
     failed: result.failed,
     ...(took === undefined ? {} : { took }),
     at: formatMessageTime(enteredAt(link)),

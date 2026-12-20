@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LinkProgress, TaskDetail, TaskLink } from "../../src/api/operad-api";
 import { chooseRun, chooseStep, fieldShown, logEnd, nameCut, NAME_WIDTH, otherRuns, shownStep, stepContent, stepLine, stepTabs } from "../../src/logic/phonesteps";
+import { linkRecord, runResult } from "../../src/logic/chain";
 import chains from "./server-chains.json";
 
 interface Sent {
@@ -132,4 +133,51 @@ describe("the end of a log", () => {
     expect(logEnd(text).split("\n")[11]).toBe("line 29");
     expect(logEnd("a\nb", 12)).toBe("a\nb");
   });
+});
+
+describe("the words of a step's line are the desktop's, for every kind and state", () => {
+  const chain = [
+    { kind: "code", doer: "agent", changes: true, reviews: false },
+    { kind: "check", doer: "exec", commands: ["bun test"], changes: false, reviews: false },
+    { kind: "approve", doer: "person", changes: false, reviews: false },
+    { kind: "review", doer: "agent", changes: false, reviews: true },
+  ] as unknown as NonNullable<TaskDetail["chain"]>;
+  const found = [{ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" }] as const;
+  const run = (kind: string, state: string, more: Partial<TaskLink> = {}): TaskLink => ({ number: 1, kind, state, startedAt: 1_000, ...(state === "open" ? {} : { endedAt: 2_000 }), ...more });
+  // [kind, state, extra, the words]
+  const TABLE: readonly (readonly [string, string, Partial<TaskLink>, string])[] = [
+    ["code", "open", {}, "Working"],
+    ["code", "passed", {}, "passed"],
+    ["code", "failed", {}, "failed"],
+    ["code", "returned", { returnedBy: "failure" }, "failed"],
+    ["code", "returned", { returnedBy: "person" }, "sent back 1 time"],
+    ["code", "stoppedByRestart", {}, "ended"],
+    ["check", "open", {}, "Working"],
+    ["check", "passed", {}, "passed"],
+    ["check", "failed", {}, "failed"],
+    ["check", "returned", { returnedBy: "failure" }, "failed"],
+    ["check", "stoppedByRestart", {}, "ended"],
+    ["approve", "open", {}, "waiting for you"],
+    ["approve", "passed", {}, "approved by you"],
+    ["approve", "failed", {}, "failed"],
+    ["approve", "returned", { returnedBy: "person" }, "sent back 1 time"],
+    ["approve", "stoppedByRestart", {}, "ended"],
+    ["review", "open", {}, "Working"],
+    ["review", "passed", {}, "passed"],
+    ["review", "passed", { findings: [] }, "no findings"],
+    ["review", "passed", { findings: found }, "1"],
+    ["review", "failed", {}, "failed"],
+    ["review", "returned", { returnedBy: "failure", findings: found }, "1"],
+    ["review", "stoppedByRestart", {}, "ended"],
+  ];
+  for (const [kind, state, more, words] of TABLE) {
+    test(`${kind} ${state}${more.findings === undefined ? "" : ` with ${more.findings.length} findings`}${more.returnedBy === undefined ? "" : ` by ${more.returnedBy}`}`, () => {
+      const link = run(kind, state, more);
+      const detail = { chain, links: [link] };
+      expect(stepLine(detail, link, 5_000).text).toBe(words);
+      // The same words as the desktop's functions say them: a person's step by the record's, the others by the run's result or the record's.
+      const desktop = kind === "approve" ? linkRecord(detail, link, 5_000).state : (runResult(detail, link).text ?? linkRecord(detail, link, 5_000).state);
+      expect(stepLine(detail, link, 5_000).text).toBe(desktop);
+    });
+  }
 });

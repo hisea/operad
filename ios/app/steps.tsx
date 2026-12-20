@@ -2,14 +2,14 @@
 // text tabs under the bar, and what a step shows when it is not the chat: its line, the end of its commands' log, a
 // review's findings and reviewer, an approval, and the earlier runs as rows. What is chosen and shown is decided in
 // desktop/src/logic/phonesteps.ts and chain.ts; this file only draws it.
-import { cleanup, effect, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../desktop/src/api/operad-api";
 import { StateMark } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { codeStyle } from "../../desktop/app/typeface";
-import { asksSomething, imageSource, imageType, linkCommand, linkRecord, reviewOfLink, STRIP_FADE, type LinkView } from "../../desktop/src/logic/chain";
+import { asksSomething, imageSource, imageType, linkCommand, linkRecord, reviewOfLink, stripFade, type LinkView } from "../../desktop/src/logic/chain";
 import { agentMark, orderFindings } from "../../desktop/src/logic/chatpage";
 import { messageOf } from "../../desktop/src/logic/host";
 import { iconSource } from "../../desktop/src/logic/icons";
@@ -23,8 +23,8 @@ const OUTPUT_READ_MS = 1_000;
 
 /**
  * The steps as text tabs, as a project's Chat and Tasks are: 44 tall, 15 wide a side, 24 between. The row scrolls sideways when
- * the tabs do not fit, brings the shown one into view and fades 28 at an edge that hides some (the native fade only shows
- * where there is more beyond the edge). A step not begun is `weak` and cannot be pressed.
+ * the tabs do not fit, brings the shown one into view and fades 28 (the shared `stripFade`, from the measured widths) only when
+ * they are wider than the strip; the native fade then shows at the edge that hides some. A step not begun is `weak` and cannot be pressed.
  */
 export function StepTabs(props: {
   readonly tabs: () => readonly StepTab[];
@@ -33,9 +33,14 @@ export function StepTabs(props: {
   /** A name drawn at its width limit is cut: its whole name heads the step's content. */
   readonly onWidth: (kind: string, width: number) => void;
 }) {
+  // The measured widths of the strip and of the tabs in it: the fade is there only where the tabs are wider than the strip.
+  const strip = signal(0);
+  const tabsWidth = signal(0);
+  const fade = computed(() => stripFade(tabsWidth(), strip()));
   return (
     <View role="tablist" testID="step-tabs" class="mt-[2px] shrink-0 border-b border-edge">
-      <Scroll horizontal fadingEdgeLength={STRIP_FADE} testID="step-tabs-scroll" scrollbar={false} contentClass="flex-row px-2">
+      <Scroll horizontal fadingEdgeLength={fade()} testID="step-tabs-scroll" scrollbar={false} onLayout={({ bounds }) => strip.set(bounds.size.width)}>
+        <View class="flex-row px-2" testID="step-tabs-row" onLayout={({ bounds }) => tabsWidth.set(bounds.size.width)}>
         {() => {
           const shown = props.shown();
           return props.tabs().map((tab) => {
@@ -80,6 +85,7 @@ export function StepTabs(props: {
             );
           });
         }}
+        </View>
       </Scroll>
     </View>
   );

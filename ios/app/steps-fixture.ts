@@ -2,6 +2,7 @@
 // `chainProgress`, `taskChainView` and `taskLinksView`, kept equal to them by test/tasks/desktop-chain-fixture.test.ts)
 // as a task t1 with its chat, its detail and its row in the Inbox.
 import chains from "../../desktop/test/logic/server-chains.json";
+import type { App } from "nsh/test";
 import { task, type StandIn } from "./stand-in";
 
 export const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -63,3 +64,33 @@ export function withFindings(findings: readonly Record<string, unknown>[] | unde
   return sentOf("done").links.map((link) => (link["kind"] === "review" ? { ...link, ...(findings === undefined ? {} : { findings }) } : link));
 }
 
+
+// A chain task whose chat is long: sixty messages.
+export function longChat(w: StandIn): void {
+  chained(w, "goneBack");
+  const chat = w.chats["chat-t1"] as { messages: unknown[] };
+  chat.messages = Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, from: i % 2 === 0 ? "person" : "agent", text: `Message number ${i}`, attachments: [], time: NOW - (100 - i) * MINUTE }));
+  w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "passed", output: "all passed" };
+}
+
+// The last message row whose box is inside the list's, and where it stands.
+export function visibleRow(app: App): { readonly id: string; readonly y: number } | undefined {
+  const box = app.layout("id:messages");
+  if (box === null) return undefined;
+  for (let i = 59; i >= 0; i -= 1) {
+    const at = app.layout(`id:message:m${i}`);
+    if (at !== null && at.y >= box.y && at.y + at.height <= box.y + box.height) return { id: `m${i}`, y: Math.round(at.y) };
+  }
+  return undefined;
+}
+
+// Pairs by hand, as simulator.test.tsx does. False when the keychain cannot be written: the headless runner has no module for it,
+// and a test for the simulator has nothing to look at there.
+export async function pairByHand(app: App, address: string, token: string): Promise<boolean> {
+  await app.waitFor("id:pair", { timeout: 30000 });
+  await app.type("id:address", address);
+  await app.type("id:token", token);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => app.shows("id:row:task:t1") || app.texts().includes("the keychain could not be written"), { timeout: 30000 });
+  return app.shows("id:row:task:t1");
+}

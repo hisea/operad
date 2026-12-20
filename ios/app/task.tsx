@@ -133,6 +133,8 @@ function TaskBody(props: {
   readonly session: ChatSession;
   readonly onBack: () => void;
   readonly onOpen: (opened: Opened) => void;
+  /** Opens a page above this one, with the way back to it as it is: the chat of a step that runs elsewhere. */
+  readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
   readonly tabs?: ProjectTabs | undefined;
 }) {
   const { connection, opened, session } = props;
@@ -408,7 +410,7 @@ function TaskBody(props: {
             cut={() => cutKinds().has(shown()?.kind ?? "")}
             now={runningNow}
             onRun={chooseEarlier}
-            onOpenChat={(chat) => props.onOpen({ chat, title: chat, task: chat, from: titleNow() })}
+            onOpenChat={(chat) => (props.onOpenAbove ?? props.onOpen)({ chat, title: chat, task: chat, from: titleNow() })}
           />
         )
       }
@@ -534,6 +536,8 @@ export function TaskPage(props: {
   readonly opened: Opened;
   readonly onBack: () => void;
   readonly onOpen: (opened: Opened) => void;
+  /** Opens a page above this one (see TaskBody). */
+  readonly onOpenAbove?: (opened: Opened) => void;
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
   readonly schedule?: Schedule;
   /** A project's page: its Chat and Tasks tabs. */
@@ -551,7 +555,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} tabs={props.tabs} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} />;
         });
       }}
     </>
