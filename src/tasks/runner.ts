@@ -191,6 +191,8 @@ export interface Runner {
   tick(): void;
   /** Cleans up ended tasks after the server is listening. */
   sweepEnded(): Promise<void>;
+  /** Resolves when every settings reload queued or running now has finished. */
+  settled(): Promise<void>;
   /** Stops running commands and sessions without recording them as failed. */
   stop(): Promise<void>;
 }
@@ -392,6 +394,7 @@ class TaskRunner implements Runner {
   private readonly projectUnwatches = new Map<string, () => void>();
   private readonly homeUnwatches: (() => void)[] = [];
   private readonly reloads = new Map<string, ReloadState>();
+  private readonly reloading = new Set<Promise<void>>();
   private readonly invalidLogged = new Map<string, string>();
   private readonly ignoredLogged = new Set<string>();
   private projectsKey = "";
@@ -760,9 +763,15 @@ class TaskRunner implements Runner {
     state.again = true;
     if (state.running) return;
     state.running = true;
-    queueMicrotask(() => {
-      void this.drainReload(key, state, run);
+    const finished = new Promise<void>((resolve) => {
+      queueMicrotask(() => {
+        void this.drainReload(key, state, run).finally(() => {
+          this.reloading.delete(finished);
+          resolve();
+        });
+      });
     });
+    this.reloading.add(finished);
   }
 
   private async drainReload(
@@ -978,6 +987,10 @@ class TaskRunner implements Runner {
     if (this.closed) return;
     this.tasks.fireRepeats();
     this.schedule();
+  }
+
+  async settled(): Promise<void> {
+    while (this.reloading.size > 0) await Promise.all([...this.reloading]);
   }
 
   stop(): Promise<void> {

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   botOptions,
@@ -449,6 +449,23 @@ describe("removing a bot", () => {
     w.close();
   });
 
+  test("when the file cannot be written the bot comes back to the lists, so the two are never apart", async () => {
+    const text = JSON.stringify({ bots: { stay: { agent: "claude" } } });
+    const w = await world(text);
+    chmodSync(w.home, 0o555);
+    try {
+      // A folder that cannot take a new file is not writable for the test's user only when it is not root.
+      if (process.getuid?.() === 0) return;
+      await expect(removeBotFromHome(w.ctx, "stay")).rejects.toThrow();
+    } finally {
+      chmodSync(w.home, 0o755);
+    }
+    expect(w.ctx.bots.find("stay")).toBeDefined();
+    expect(w.removed).toEqual([]);
+    expect(readFileSync(botsSettingsPath(w.home), "utf8")).toBe(text);
+    w.close();
+  });
+
   test("it is refused while the bot has a task that has not ended, and nothing changes", async () => {
     const text = JSON.stringify({ bots: { busy: { agent: "claude" } } });
     const w = await world(text);
@@ -501,6 +518,8 @@ describe("what a form needs", () => {
     const root = join(w.userHome, ".agents", "skills");
     skill(root, "plain", "---\nname: plain-skill\ndescription: First line.\n  Second line.\n---\nBody\n");
     skill(root, "folded", "---\ndescription: >\n  Folded first line\n  and more\n---\n");
+    const long = `${"A long first line. ".repeat(40)}end`;
+    skill(root, "long", `---\ndescription: ${long}\n---\n`);
     skill(root, "quoted", '---\ndescription: "Quoted: yes"\n---\n');
     skill(root, "bare", "no front matter\n");
     mkdirSync(join(root, "no-file"), { recursive: true });
@@ -521,6 +540,7 @@ describe("what a form needs", () => {
       { name: "alias", description: "real one", path: join(root, "alias") },
       { name: "bare", description: "", path: join(root, "bare") },
       { name: "folded", description: "Folded first line", path: join(root, "folded") },
+      { name: "long", description: long, path: join(root, "long") },
       { name: "plain-skill", description: "First line.", path: join(root, "plain") },
       { name: "quoted", description: "Quoted: yes", path: join(root, "quoted") },
       { name: "real", description: "real one", path: join(root, "real") },

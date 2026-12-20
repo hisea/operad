@@ -136,6 +136,27 @@ describe("a bot taken out of bots.json by hand", () => {
   });
 });
 
+describe("the watch after our own write", () => {
+  test("firing it after a POST, a PATCH and a DELETE changes nothing and logs nothing", async () => {
+    const h = await openHome({});
+    const ctx = { home: h.home, bots: h.bots, agentNames: ["fake"], effects: h.runner.botEffects, userHome: h.root };
+    const afterWatch = async (): Promise<void> => {
+      const seq = h.store.lastSeq();
+      h.clock.advance(60_000);
+      await h.runner.settled();
+      expect(h.store.lastSeq()).toBe(seq);
+      expect(h.logged.filter((line) => line.includes("settings changed"))).toEqual([]);
+    };
+    const made = await createBotInHome(ctx, { name: "Watched", agent: "fake", model: "m1" });
+    await afterWatch();
+    await changeBotInHome(ctx, made.id, { name: "Renamed", model: "m2" });
+    await afterWatch();
+    await removeBotFromHome(ctx, made.id);
+    await afterWatch();
+    expect(h.bots.list()).toEqual([]);
+  });
+});
+
 describe("a change through HTTP takes effect at once", () => {
   test("a bot made without the watch has its task queue, and the file agrees with the lists", async () => {
     const h = await openHome({});

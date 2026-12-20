@@ -111,6 +111,8 @@ export class HttpRefusal extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The property of the request the refusal is about, when it names one. */
+    readonly field?: string | undefined,
   ) {
     super(message);
     this.name = "HttpRefusal";

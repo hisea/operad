@@ -421,6 +421,9 @@ function swiftName(name: string): string {
   return SWIFT_KEYWORDS.has(name) ? `\`${name}\`` : name;
 }
 
+// `nullable` is dropped here on purpose: the Swift app in ios/Operad is being replaced by the app in
+// ios/app, which uses the TypeScript types, and no page of it changes a bot (lead, 2026-12-20). A
+// nullable property is a plain optional in Swift, so it cannot send an explicit null.
 function swiftType(schema: Schema): string {
   if (schema.$ref !== undefined) return refName(schema.$ref);
   switch (schema.type) {

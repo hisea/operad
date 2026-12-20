@@ -224,6 +224,12 @@ describe("refusals carry the field", () => {
     expect((await post({ agent: "fake" })).status).toBe(400);
     expect((await post({ name: "x", agent: "fake", access: "root" })).status).toBe(400);
     expect((await post({ name: "x", agent: "fake", model: null })).status).toBe(400);
+    // The check of the description names the setting too, so a form shows the line there.
+    const ask = await post({ name: "x", agent: "fake", access: "ask" });
+    expect(ask.status).toBe(400);
+    expect(await ask.json()).toEqual({ message: '"access" must be one of plan, edits, full', field: "access" });
+    const nameless = await post({ agent: "fake" });
+    expect(await nameless.json()).toEqual({ message: 'the body needs "name"', field: "name" });
     expect((await post({ name: "x", agent: "fake", colour: "red" })).status).toBe(400);
     const patch = (body: unknown) => raw(f, "PATCH", "/v1/bots/helper", f.token, JSON.stringify(body));
     expect((await patch({ name: null })).status).toBe(400);

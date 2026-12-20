@@ -174,7 +174,11 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
           }
         }
         const problem = schemaProblem(api, expected.schema, body);
-        if (problem !== undefined) throw new HttpRefusal(400, problem);
+        if (problem !== undefined) {
+          // A problem with a property names it first (`"access" must ...`) or after "needs".
+          const field = /^"([A-Za-z]+)"/.exec(problem)?.[1] ?? /needs "([A-Za-z]+)"/.exec(problem)?.[1];
+          throw new HttpRefusal(400, problem, field);
+        }
       }
       if (operation.operationId === STREAM_OPERATION) {
         const chat = params.chat ?? "";
@@ -243,7 +247,7 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
     } catch (error) {
       const status = statusOf(error);
       if (status !== undefined) {
-        const field = error instanceof BotFieldError ? error.field : undefined;
+        const field = error instanceof BotFieldError || error instanceof HttpRefusal ? error.field : undefined;
         return refusal(status, messageOf(error), {}, field);
       }
       options.log(`${operation.operationId} failed: ${messageOf(error)}`);

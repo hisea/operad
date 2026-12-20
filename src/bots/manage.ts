@@ -442,11 +442,20 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
   return serial(ctx.home, async () => {
     const bot = ctx.bots.find(id);
     if (bot === undefined) throw new BotNotFoundError(`there is no bot "${id}"`);
-    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
     const state = await readFileState(ctx.home);
-    const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));
-    await writeFileState(ctx.home, state, rest);
-    await takeBotOut(ctx.bots, ctx.effects, id);
+    // The check and the removal from the lists follow each other with nothing awaited between,
+    // so a task opened meanwhile either was seen or finds no bot. Then the file is written; when
+    // that fails the bot comes back, so the file and the lists are never left apart.
+    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
+    ctx.bots.remove(id);
+    try {
+      const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));
+      await writeFileState(ctx.home, state, rest);
+    } catch (error) {
+      ctx.bots.apply({ ...bot, skillPaths: bot.skillPaths });
+      throw error;
+    }
+    await ctx.effects.removed(id);
     return bot;
   });
 }
@@ -502,8 +511,6 @@ function frontMatter(text: string): Record<string, string> {
   return found;
 }
 
-const DESCRIPTION_CHARS = 300;
-
 /** The skills in a folder: each subfolder with a `SKILL.md`, none of them read through a link that leaves the folder. */
 export function listSkills(root: string): SkillOption[] {
   let rootReal: string;
@@ -530,7 +537,7 @@ export function listSkills(root: string): SkillOption[] {
     const first = (head["description"] ?? "").split("\n")[0]?.trim() ?? "";
     skills.push({
       name: head["name"] !== undefined && head["name"].length > 0 ? head["name"] : entry,
-      description: first.length > DESCRIPTION_CHARS ? `${first.slice(0, DESCRIPTION_CHARS - 1)}…` : first,
+      description: first,
       path: join(root, entry),
     });
   }
