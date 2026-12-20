@@ -392,7 +392,7 @@ describe("a review", () => {
     const reader = await w.adapter.session();
     expect(reader.request.cwd).toBe(session.request.cwd);
     expect(reader.request.access.background).toBe(true);
-    expect(reader.request.access.readOnly).toBe(true);
+    expect(reader.request.access.readOnly).toBeUndefined();
     reader.text("No races.");
     reader.end("done");
     const read = await w.reach(review.id, done);

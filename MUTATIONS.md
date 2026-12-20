@@ -2211,3 +2211,6 @@ merge.
 | 261219-zvsx-M23 | desktop/src/logic/changes.ts | a read that came quickly was followed at once by the next event's read, with no gap after it | events that come together make few reads > events a few milliseconds apart make a read each gap, not one each; the first after a quiet time reads at once |
 | 261219-zvsx-M24 | desktop/src/logic/tray.ts | a failed read of the working tasks emptied the rows shown | the menu bar and the change stream > a working read that fails keeps the rows shown |
 | 261219-zvsx-M25 | desktop/app/pages.tsx | an answer that came after its page was gone was shown | an answer of the Inbox page that comes after the page is gone is shown nowhere |
+| 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
+| 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |
+| 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |
