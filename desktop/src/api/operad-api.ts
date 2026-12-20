@@ -1362,6 +1362,12 @@ export interface OperadClient {
   /** Run checks again on the task's latest work. */
   runChecksAgain(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**
+   * Run a scheduled task now: it opens a new task from the same rules at once, as a run at its
+   * time does. The next time it is due does not move, and a paused task stays paused. Refused
+   * while the last run is still working.
+   */
+  runNowTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
+  /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
    * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
@@ -1567,6 +1573,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<SessionToken>(send("POST", `/v1/sessions/${segment(session)}/revoke`, undefined, {}, signal)),
     runChecksAgain: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
+    runNowTask: (task, signal) =>
+      json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

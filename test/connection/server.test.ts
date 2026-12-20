@@ -101,6 +101,7 @@ describe("the protocol", () => {
       "list_scheduled",
       "pause_scheduled",
       "resume_scheduled",
+      "run_scheduled_now",
       "change_schedule",
     ]);
     const notified = await post(f.server.url, f.token, {

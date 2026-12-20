@@ -302,6 +302,9 @@ const en = {
   pause: "Pause",
   /** *Going on after a pause. */
   resume: "Resume",
+  /** ADR 0002 D2 (owner, 2026-12-20): the button that opens a run now, and the line beside it while it is disabled. */
+  runNow: "Run now",
+  lastRunWorking: "The last run is still working.",
   earlierRuns: "Earlier runs",
   allRuns: (count: number): string => `All ${count} runs`,
   failedRuns: (count: number): string => `${count} failed`,
@@ -576,6 +579,8 @@ const zhHans: Words = {
   paused: "已暂停",
   pause: "暂停",
   resume: "继续",
+  runNow: "立即运行",
+  lastRunWorking: "上一次还在运行。",
   earlierRuns: "以前的运行",
   allRuns: (count) => `全部 ${count} 次`,
   failedRuns: (count) => `${count} 次失败`,

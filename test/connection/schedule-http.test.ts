@@ -88,6 +88,29 @@ describe("the scheduled tasks over HTTP", () => {
     await f.stop();
   });
 
+  test("run now opens a new task at once, shows under the runs, keeps the next time, and is refused while the last run works", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE })).id;
+    const next = (await f.api.listScheduled()).scheduled[0]?.next;
+    const after = await f.api.runNowTask(id);
+    expect(after).toMatchObject({ id, runCount: 1, next });
+    expect(after.runs).toHaveLength(1);
+    await expect(f.api.runNowTask(id)).rejects.toThrow("The last run is still working.");
+    expect((await f.api.listScheduled()).scheduled[0]?.runCount).toBe(1);
+    // A paused one runs now too, and stays paused.
+    const other = (await f.api.openTask("alpha", { title: "Other", text: "look", start: RULE })).id;
+    await f.api.pauseTask(other);
+    expect(await f.api.runNowTask(other)).toMatchObject({ id: other, paused: true, runCount: 1 });
+    await f.stop();
+  });
+
+  test("run now on a task that is not scheduled is refused", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;
+    await expect(f.api.runNowTask(id)).rejects.toThrow();
+    await f.stop();
+  });
+
   test("a task that is not scheduled is refused", async () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "p", text: "p" })).id;

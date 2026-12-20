@@ -2245,6 +2245,13 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-checks-again", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Run a scheduled task now: it opens a new task from the same rules at once, as a run at its
+    /// time does. The next time it is due does not move, and a paused task stays paused. Refused
+    /// while the last run is still working.
+    public func runNowTask(task: String) async throws -> Scheduled {
+        try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-now", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
     /// new task that follows it. In a chat of a bot or a project, a message sent while a reply
     /// runs waits: the answer carries it as `waiting`, and it is sent with the others when the
