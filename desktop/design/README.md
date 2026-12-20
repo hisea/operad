@@ -283,3 +283,26 @@ boards of the same names and what is said of them above where it differs:
 
 These four already have the shadows the owner chose on 2026-12-20 ("a border,
 almost no shadow"); the other boards get them when that change is in the app.
+
+## Motion, 2026-12-20
+
+`Motion`, copied from canvas version 1797787854-252c; the owner approved it on
+2026-12-20. The values are where to start: they are tuned in the app.
+
+| What moves | How | With reduced motion |
+|---|---|---|
+| Hover and press fill | 120 ms ease-out, colour only | the same |
+| The chosen pill to its new place (filter, step pills, the phone's tab underline) | 260 ms spring, damping ratio about 0.85 | jumps |
+| Open and close (task row, runs, steps) | height 220 ms cubic-bezier(.2,.8,.2,1), content fades in 120 ms | at once |
+| Menu and popover | in 140 ms, out 100 ms, scale 0.97 to 1 from its anchor with a fade, ease-out | fade only |
+| Dialog | 180 ms, as a menu; the scrim only fades | fade only |
+| The steps strip under the toolbar | fades in 120 ms, no travel, the text stays still | at once |
+| The check after a copy | in 120 ms, stays 1 s | the same |
+| A running step, the working dot | 1.6 s a round, opacity 1 to 0.4, ease-in-out | still |
+| Change of page (desktop) | none | none |
+| Numbers | tabular, changed in place | the same |
+
+Only what is running moves all the time: nothing follows the pointer, nothing
+loops when idle. Only position, size and opacity move (and the fill's colour).
+Nothing but the running pulse is longer than 260 ms, and one action starts one
+movement. The phone's push and sheet are the system's.
