@@ -1755,8 +1755,8 @@ test("keyboard Return opens a focused list row", async () => {
   const app = await openApp(w);
   await app.waitFor("id:row:task:t2");
   expect(app.shows("id:detail >> text:First item")).toBe(true);
-  // Tab past the 10 sidebar buttons (toggle, Inbox, Tasks, Terminal, the Bots heading, Scout, the Projects heading, Alpha, Settings, Server) and row 1 to focus row 2, then press Return.
-  for (let i = 0; i < 12; i += 1) {
+  // Tab past the 11 sidebar buttons (toggle, Inbox, Tasks, Terminal, the Bots heading, its plus, Scout, the Projects heading, Alpha, Settings, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 13; i += 1) {
     await app.keyboard.press("tab");
   }
   await app.keyboard.press("enter");
@@ -2914,8 +2914,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 10 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 16; i += 1) await app.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons and the three list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 17; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3103,8 +3103,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 10 sidebar buttons, the three list items and the eight swatches to Import a theme…
-  for (let i = 0; i < 22; i += 1) await first.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons, the three list items and the eight swatches to Import a theme…
+  for (let i = 0; i < 23; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3115,7 +3115,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 24; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 25; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3231,8 +3231,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 10 sidebar buttons and the three list items to the first row (the 12th stop), then two on to Chinese.
-  for (let i = 0; i < 16; i += 1) await app.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons and the three list items to the first row (the 13th stop), then two on to Chinese.
+  for (let i = 0; i < 17; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4069,8 +4069,8 @@ test("a double click on the edge, and Return, put the list back to 316; the arro
   await app.press("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(316);
   expect(settingsOf(w).listWidth).toBe(316);
-  // Tab past the sidebar's 10 buttons and the 4 rows: the next stop is the edge.
-  for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
+  // Tab past the sidebar's 11 buttons and the 4 rows: the next stop is the edge.
+  for (let stop = 0; stop < 16; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("right");
   await app.keyboard.press("right");
   expect(app.layout("id:list")?.width).toBe(348);
@@ -4137,8 +4137,8 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   const app = await openApp(w, { width: 1500 });
   await app.waitFor("id:row:task:t4");
   const focusEdge = async (): Promise<void> => {
-    // Tab past the sidebar's 10 buttons and the 4 rows: the next stop is the edge.
-    for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
+    // Tab past the sidebar's 11 buttons and the 4 rows: the next stop is the edge.
+    for (let stop = 0; stop < 16; stop += 1) await app.keyboard.press("tab");
     await app.keyboard.press("right");
     expect(app.layout("id:list")?.width).toBe(332);
   };
@@ -4159,7 +4159,7 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   expect(app.layout("id:list")?.width).toBe(332);
   // Another page while the edge has the focus.
   await app.keyboard.press("shift+tab");
-  for (let stop = 0; stop < 15; stop += 1) await app.keyboard.press("tab");
+  for (let stop = 0; stop < 16; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("left");
   expect(app.layout("id:list")?.width).toBe(316);
   const second = w.files.get(SETTINGS);
@@ -4476,8 +4476,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 10 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 14; i += 1) await app.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons and the three list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 15; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -7771,11 +7771,12 @@ for (const theme of [FOUR[0], FOUR[1]]) {
       expect(frame(app, "id:group-heading:bots >> id:icon:down").width).toBe(12);
       expect(app.shows("id:group-heading:bots >> id:icon:right")).toBe(false);
       expect(app.spanStyle("id:group-heading:bots >> text:Bots").color).toBe(theme.weak);
-      // The place of the plus is kept at the right, outside the heading's press area, and nothing is drawn in it.
-      const end = frame(app, "id:group-end:bots");
-      expect(end.width).toBe(22);
-      expect(end.x).toBeGreaterThanOrEqual(bots.x + bots.width);
-      expect(app.shows("id:group-end:projects")).toBe(false);
+      // The plus stands at the right of the Bots heading, 22 wide and outside the heading's press area; Projects has none.
+      const plus = frame(app, "id:new-bot");
+      expect(plus).toMatchObject({ width: 22, height: 22 });
+      expect(plus.x).toBeGreaterThanOrEqual(bots.x + bots.width);
+      expect(plus.y + plus.height / 2).toBe(bots.y + bots.height / 2);
+      expect(app.count("id:new-bot")).toBe(1);
       // Bots above Projects.
       expect(bots.y).toBeLessThan(projects.y);
       for (const kind of ["bot", "project"] as const) {
@@ -7786,7 +7787,10 @@ for (const theme of [FOUR[0], FOUR[1]]) {
           expect(app.shows(`id:group-items:${kind}s`)).toBe(false);
           continue;
         }
-        let top = heading.y + heading.height;
+        // 1px between the heading and the first item, and the line goes on through it: it starts at the heading.
+        let top = heading.y + heading.height + 1;
+        const lead = frame(app, `id:branch-lead:${kind}s`);
+        expect(lead).toMatchObject({ x: sidebar.x + 12, y: heading.y + heading.height, width: 32, height: 1 });
         for (const [at, id] of ids.entries()) {
           const item = frame(app, `id:${id}`);
           const last = at === ids.length - 1;
@@ -7867,14 +7871,18 @@ test("a heading is a Tab stop that Return and Space toggle, and a closed group's
   await app.keyboard.press("enter");
   expect(itemsShown(app, "bots")).toBe(false);
   expect(app.accessibility("id:group-heading:bots")?.expanded).toBe(false);
-  // The next stop is now the Projects heading, not a bot.
+  // The next stop is the plus, which stays whether the group is open or closed, then the Projects heading, not a bot.
+  await app.keyboard.press("tab");
+  expect(app.viewStyle("id:new-bot")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
   await app.keyboard.press("tab");
   expect(app.viewStyle("id:group-heading:projects")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
+  await app.keyboard.press("shift+tab");
   await app.keyboard.press("shift+tab");
   await app.keyboard.press("space");
   expect(itemsShown(app, "bots")).toBe(true);
   expect(app.accessibility("id:group-heading:bots")?.expanded).toBe(true);
-  // Open again: the next stop is the first bot.
+  // Open again: the next stop is the plus, then the first bot.
+  await app.keyboard.press("tab");
   await app.keyboard.press("tab");
   expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
 });
@@ -7883,8 +7891,8 @@ test("when the focus is on an item as its group closes, it goes to the heading",
   const w = withLists(themed(undefined), 2);
   const app = await openApp(w);
   await app.waitFor("id:nav:project:p2");
-  // Toggle, Inbox, Tasks, Terminal, Bots heading, Assistant, Research, Projects heading, operad-next.
-  for (let i = 0; i < 6; i += 1) await app.keyboard.press("tab");
+  // Toggle, Inbox, Tasks, Terminal, Bots heading, its plus, Assistant, Research, Projects heading, operad-next.
+  for (let i = 0; i < 7; i += 1) await app.keyboard.press("tab");
   expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
   await app.press("id:group-heading:bots");
   expect(itemsShown(app, "bots")).toBe(false);

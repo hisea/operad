@@ -65,6 +65,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     contextUsed: [["38%", words.contextUsed(38)]],
     tailnetCaption: [["this computer", words.tailnetCaption(words.thisComputer)]],
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
+    onlyFull: [["codex", words.onlyFull("codex")]],
+    notInstalled: [["pi", words.notInstalled("pi")]],
   };
 }
 

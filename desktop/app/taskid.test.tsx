@@ -213,12 +213,31 @@ for (const [scheme, now] of [["light", "#35569eff"], ["dark", "#8faef0ff"]] as c
   });
 }
 
-test("the copied state keeps 3px between the mark and the word, and the word is in normal weight", async () => {
-  const app = await open("./taskid-check.tsx", options);
-  await app.press(BAR);
-  const mark = app.layout(`id:copied:${ID}`);
-  const word = app.layout(`id:copied-word:${ID}`);
-  expect(mark === null || word === null).toBe(false);
-  expect((word?.x ?? 0) - ((mark?.x ?? 0) + (mark?.width ?? 0))).toBe(3);
-  expect(app.spanStyle(`${BAR} >> text:Copied`).fontWeight).toBe(400);
-});
+// The board TaskId: the copied state has 4px between the mark and the word, and the word is in weight 500.
+for (const [scale, language, word] of [
+  [100, "en", "Copied"],
+  [125, "en", "Copied"],
+  [100, "zh-Hans", "已复制"],
+  [125, "zh-Hans", "已复制"],
+] as const) {
+  test(`at ${scale}% in ${language}: the copied state keeps 4px between the mark and the word, the word is in weight 500 and fits the pill, which keeps its size`, async () => {
+    const app = await open("./taskid-check.tsx", {
+      ...options,
+      storage: { scale: String(scale) },
+      localeSettings: { languages: [language] },
+    });
+    const rest = app.layout(BAR);
+    expect(app.layout(BAR)?.height).toBe((20 * scale) / 100);
+    await app.press(BAR);
+    const mark = app.layout(`id:copied:${ID}`);
+    const text = app.layout(`id:copied-word:${ID}`);
+    expect(mark === null || text === null).toBe(false);
+    expect((text?.x ?? 0) - ((mark?.x ?? 0) + (mark?.width ?? 0))).toBe((4 * scale) / 100);
+    expect(app.spanStyle(`${BAR} >> text:${word}`).fontWeight).toBe(500);
+    // The word is whole, inside the pill, and the pill is the one it was.
+    const pill = app.layout(BAR);
+    expect(pill).toEqual(rest);
+    expect((mark?.x ?? 0) >= (pill?.x ?? 0)).toBe(true);
+    expect((text?.x ?? 0) + (text?.width ?? 0) <= (pill?.x ?? 0) + (pill?.width ?? 0)).toBe(true);
+  });
+}

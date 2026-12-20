@@ -2,9 +2,9 @@
 // only the theme's tokens (../src/logic/theme.ts), never a color of its own.
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
-import { Image, Text, token, untracked, View } from "nsh";
+import { Image, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
-import type { JSX } from "nsh/types";
+import type { JSX, ViewRef } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
@@ -62,6 +62,10 @@ export function Button(props: {
   readonly disabled?: boolean;
   /** The name a screen reader hears, when the label alone does not tell which one it is (a Remove on each row of a list). */
   readonly accessibilityLabel?: string;
+  /** The view that says why the button is not what it seems (a refusal that belongs to it): read with it as its description. */
+  readonly describedBy?: () => ViewRef | undefined;
+  /** The button's view, for a page that moves the focus to it. */
+  readonly onRef?: (el: ViewRef) => void;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
   const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
@@ -69,6 +73,8 @@ export function Button(props: {
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityDescribedBy={props.describedBy?.()}
+      ref={(el: ViewRef) => props.onRef?.(el)}
       onPress={props.onPress}
       disabled={props.disabled === true}
       style={shadowOf(kind)}
@@ -157,7 +163,7 @@ export function Mark() {
 
 /** An icon of the design's set on the 24-point grid, stroke 1.9, shown at 16, its colors filled in from the theme. */
 export function Icon(props: { readonly name: IconName; readonly color: string; readonly mark?: string; readonly size?: number }) {
-  const dim = props.size === 12 ? "size-3" : props.size === 14 ? "size-3.5" : props.size === 17 ? "size-[17px]" : "size-4";
+  const dim = props.size === 12 ? "size-3" : props.size === 14 ? "size-3.5" : props.size === 15 ? "size-[15px]" : props.size === 17 ? "size-[17px]" : "size-4";
   return <Image testID={`icon:${props.name}`} src={iconSource(props.name, props.color, props.mark)} class={dim} />;
 }
 
@@ -216,7 +222,11 @@ export function SidebarItem(props: {
   readonly count?: number;
   readonly rail?: boolean;
   readonly initial?: string;
+  /** The icon is ink under the pointer and with the keyboard focus (the plus of a group), weak otherwise. */
+  readonly lit?: boolean;
 }) {
+  const near = signal(false);
+  const focused = signal(false);
   return (
     <View>
       {() => {
@@ -228,9 +238,26 @@ export function SidebarItem(props: {
               accessibilityLabel={railItemLabel(props.label, props.count)}
               selected={props.on}
               onPress={props.onPress}
+              {...(props.lit === true
+                ? {
+                    onMouseEnter: () => near.set(true),
+                    onMouseLeave: () => near.set(false),
+                    onFocusIn: () => focused.set(true),
+                    onFocusOut: () => focused.set(false),
+                  }
+                : {})}
               class={`relative h-[34px] w-10 items-center justify-center rounded-(--radius-8) focus-visible:ring-2 focus-visible:ring-now ${props.on ? "bg-ink/9" : "hover:bg-hov"}`}
             >
-              {props.initial === undefined ? (
+              {props.lit === true ? (
+                <View>
+                  <View class={near() || focused() ? "hidden" : ""}>
+                    <Icon name={props.icon} size={17} color={token("weak")} />
+                  </View>
+                  <View testID={`${props.testID}:ink`} class={near() || focused() ? "" : "hidden"}>
+                    <Icon name={props.icon} size={17} color={token("ink")} />
+                  </View>
+                </View>
+              ) : props.initial === undefined ? (
                 <Icon name={props.icon} size={17} color={token(props.on ? "ink" : "weak")} {...(props.on ? { mark: token("now") } : {})} />
               ) : (
                 <View

@@ -10,6 +10,7 @@ import {
   branchHeight,
   branchPaths,
   branchSvg,
+  leadSvg,
   groupsOpenFrom,
   headingOn,
   loadedGroups,
@@ -92,4 +93,13 @@ test("the pieces of a list join: each one's vertical reaches the next one's top,
   expect(branchSvg(false, "#dcdce2")).toContain('d="M18 0V31"');
   expect(branchSvg(true, "#dcdce2")).not.toContain("V31");
   expect(branchSvg(true, "#dcdce2")).toContain('d="M18 0V7Q18 15 26 15H30"');
+});
+
+test("the 1px between the heading and the first item is drawn as the line's own piece: as wide as the others, 1 high, on the same vertical", () => {
+  const svg = leadSvg("#dcdce2");
+  expect(svg).toContain('width="32" height="1"');
+  expect(svg).toContain('viewBox="0 0 32 1"');
+  expect(svg).toContain('stroke="#dcdce2"');
+  expect(svg).toContain('stroke-width="1.5"');
+  expect(svg).toContain('d="M18 0V1"');
 });
