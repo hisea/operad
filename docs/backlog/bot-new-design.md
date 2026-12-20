@@ -38,6 +38,10 @@
 | `edits` | 读写自己文件夹里的文件;命令先问 | Edit its folder | 可改自己的文件夹 |
 | `full` | 除了明确禁止的,都直接做 | Full access | 完全放开 |
 
+codex 和 grok 只能用 `full`:选了它们,另外几档不能选,旁边写一行原因(Codex works only with full access. / Codex 只能用"完全放开"。)。
+
+**owner 定了三档(2026-12-20):** 先问我(`plan`)、可改自己的文件夹(`edits`,默认)、完全放开(`full`)。下面这句是当时的问题。
+
 `plan` 和 `ask` 差别很小(只读的命令问不问)。如果画出来觉得人分不清,请提议合并成三档。
 
 ## 文字(草案,owner 还没有批准)
