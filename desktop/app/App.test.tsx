@@ -9297,6 +9297,11 @@ test("an opened task and Chat: the back chevron's box starts at 32, the three do
     const pending = await openTaskPage("pending", width);
     await pending.waitFor("id:done:t1");
     expect(inPane(pending, "id:sheet", "id:done:t1").right).toBe(-TOOLBAR_SIDE);
+    // The dots are shifted only when they stand last: with Run checks again and Done after them they sit the 6 point gap left of the first.
+    const dots = pending.layout("id:toolbar >> id:more:t1");
+    const done = pending.layout("id:toolbar >> id:runChecksAgain:t1");
+    if (dots === null || done === null) throw new Error("no layout");
+    expect(done.x - (dots.x + dots.width)).toBe(6);
   }
 });
 

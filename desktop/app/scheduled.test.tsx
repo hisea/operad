@@ -270,12 +270,42 @@ test("Run now and its line are in the app's language", async () => {
   expect(app.texts()).not.toContain("Run now");
 });
 
-test("the page of one task: the back chevron's box starts at 32, the three dots' circle ends 22 from the edge", async () => {
-  const app = await onThePage();
+async function onThePageAt(width: number) {
+  const app = await open("./scheduled-check.tsx", { ...options, width });
+  await app.waitFor("id:filter:scheduled");
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:scheduled:s-packages");
+  await app.press("id:open:s-packages");
+  await app.waitFor("id:toggle:s-packages");
+  return app;
+}
+
+/** The back chevron's and the dots circle's boxes from the sheet's inner edges, and the sheet's inner width. */
+function barOf(app: Awaited<ReturnType<typeof opened>>) {
   const sheet = app.layout("id:sheet");
+  const back = app.layout("id:back");
   const chevron = app.layout("id:back >> id:icon:left");
   const dots = app.layout("id:more:s-packages");
-  if (sheet === null || chevron === null || dots === null) throw new Error("no layout");
-  expect(chevron.x - (sheet.x + 1)).toBe(32);
-  expect(dots.x + dots.width - (sheet.x + sheet.width - 1)).toBe(-22);
+  if (sheet === null || back === null || chevron === null || dots === null) throw new Error("no layout");
+  return {
+    pane: sheet.width - 2,
+    back: back.x - (sheet.x + 1),
+    chevron: chevron.x - (sheet.x + 1),
+    dotsRight: dots.x + dots.width - (sheet.x + sheet.width - 1),
+  };
+}
+
+test("the page of one task: the back chevron's box starts at 32 and the dots' circle ends 22 from the edge, in a pane narrower and wider than 824", async () => {
+  for (const [width, under] of [[1000, true], [1300, false]] as const) {
+    const bar = barOf(await onThePageAt(width));
+    expect(bar.pane < 824).toBe(under);
+    expect(bar.chevron).toBe(32);
+    expect(bar.dotsRight).toBe(-22);
+  }
+});
+
+test("the page of one task in the narrow layout is not changed: the back button's box at 13 and the dots' circle 13 from the edge", async () => {
+  const bar = barOf(await onThePageAt(800));
+  expect(bar.back).toBe(13);
+  expect(bar.dotsRight).toBe(-13);
 });
