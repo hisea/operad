@@ -4,6 +4,8 @@
 import type { StubRequest, StubResponse } from "nsh/test";
 
 export const SERVER = "http://stand-in.test:8766";
+/** A second stand-in, for a test that changes server. */
+export const OTHER_SERVER = "http://other-stand-in.test:8766";
 /** The made-up token the stand-in accepts. */
 export const TOKEN = "stand-in-token";
 
@@ -23,6 +25,9 @@ export interface StandIn {
   /** The `Last-Event-ID` of each open of the stream. */
   opened: string[];
   inboxReads: number;
+  /** How long the answers to the list of projects take, in milliseconds, after the first (the one pairing makes). */
+  projectsDelay: number;
+  projectsReads: number;
   /** Every request is refused with 401 while true. */
   refuse: boolean;
   /** The authorization headers seen, to check that the token goes only to this server. */
@@ -44,6 +49,8 @@ export function makeStandIn(): StandIn {
     streams: [],
     opened: [],
     inboxReads: 0,
+    projectsDelay: 0,
+    projectsReads: 0,
     refuse: false,
     seen: [],
   };
@@ -56,7 +63,10 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     return answer(request);
   };
   return {
-    [`GET ${server}/v1/projects`]: guard(() => ({ body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) } })),
+    [`GET ${server}/v1/projects`]: guard(() => ({
+      delay: (w.projectsReads += 1) === 1 ? 0 : w.projectsDelay,
+      body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },
+    })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
     [`GET ${server}/v1/inbox`]: guard(() => {
       w.inboxReads += 1;

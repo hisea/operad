@@ -2,7 +2,7 @@
 // in its states and themes, the way back from the background, a refused token.
 // The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -288,6 +288,48 @@ test("a read that ends after the server changed is dropped", async () => {
   await app.clock.runFor(20_000);
   expect(app.shows("text:Stale row")).toBe(false);
   expect(app.texts()).toContain("The new connection's row");
+});
+
+test("the names of the groups of a server are not the names of the next one while its own are on their way", async () => {
+  const w = withWaiting();
+  const other = makeStandIn();
+  other.projects = [{ id: "p1", name: "Elsewhere", chat: "chat-p1" }];
+  other.projectsDelay = 10_000;
+  other.inbox = () => ({ body: { items: [{ kind: "task", task: task("t7", { title: "The other server's row", reason: "Waiting for acceptance", updatedAt: NOW }) }] }, delay: 5_000 });
+  const { storage, keychain } = paired();
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t2", owner: { type: "project", id: "p1" } }), delay: 1_000 }] });
+  const app = await open("./App.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage,
+    network: { ...routes(w), ...routes(other, OTHER_SERVER) },
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
+        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
+        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
+      },
+    },
+  });
+  await app.waitFor("text:Telegram: send a long report as one message");
+  expect(startsWith(app, "operad-next")).toBe(true);
+  w.refuse = true;
+  if (app.clock === null) throw new Error("the test needs a clock");
+  await app.clock.runFor(1_000);
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:inbox");
+  // What the first server held is gone at once, before the other server has answered.
+  expect(app.shows("text:Telegram: send a long report as one message")).toBe(false);
+  await app.clock.runFor(5_000);
+  await app.waitFor("text:The other server's row");
+  // The other server's names are 10 seconds away: the first server's are not shown meanwhile.
+  expect(startsWith(app, "operad-next")).toBe(false);
+  expect(startsWith(app, "p1")).toBe(true);
+  await app.clock.runFor(5_000);
+  await app.waitUntil(() => startsWith(app, "Elsewhere"));
 });
 
 test("the Inbox in Chinese follows the phone's language", async () => {
