@@ -137,7 +137,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
               onPress={() => where.set(place.id)}
               class={`h-8 w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-8) px-[calc(var(--u)*10)] focus-visible:ring-2 focus-visible:ring-now ${where() === place.id ? "bg-tint" : ""}`}
             >
-              <Icon name="folder" color={token("weak")} size={16} />
+              <Icon name="stack" color={token("weak")} size={16} />
               <Text class="line-clamp-1 min-w-0 flex-1 text-(length:--fs-ui-13) text-ink">{place.name}</Text>
               {where() === place.id ? <Icon name="check" color={token("now")} size={16} /> : null}
             </BaseButton>

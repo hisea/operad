@@ -310,11 +310,13 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       });
       for (const bot of homeBots.bots) {
         opened.apply({
+          id: bot.id,
           name: bot.name,
           folder: bot.folder,
           agent: bot.agent,
           ...(bot.model === undefined ? {} : { model: bot.model }),
           ...(bot.effort === undefined ? {} : { effort: bot.effort }),
+          ...(bot.access === undefined ? {} : { access: bot.access }),
           skillPaths: bot.skillPaths,
         });
       }
@@ -377,6 +379,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         resources: {
           tasks: runner.tasks,
           bots,
+          home,
+          botEffects: runner.botEffects,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           readUsage: () =>

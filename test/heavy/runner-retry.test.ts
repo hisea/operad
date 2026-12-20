@@ -153,6 +153,7 @@ describe("a passing agent failure", () => {
       expect(hasTimer(w.clock, WAITS[0])).toBe(true);
       w.clock.advance(WAITS[0]);
       const second = await w.adapter.session();
+      commitFile(second.request.cwd, "other.txt");
       second.end("done");
       const third = await w.adapter.session();
       expect(third.request.prompt).toContain("The checks failed");

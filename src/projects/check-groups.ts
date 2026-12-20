@@ -136,23 +136,33 @@ export interface EntryLogger extends ProjectLogger {
   flush(): Promise<void>;
   /** Waits for every write to the shared log, whether or not it failed. */
   drain(): Promise<void>;
+  /** How many writes to the shared log have not settled; a settled one is not kept. */
+  pendingWrites(): number;
 }
+
+/** The most characters of a line without an end the shared log holds back; past it the part is written out. */
+export const MAX_OPEN_LINE = 16_384;
 
 export function entryLogger(shared: ProjectLogger, own: ProjectLogger): EntryLogger {
   let tag = "";
   let open = "";
-  const writes: Promise<unknown>[] = [];
+  // Only the writes still running: each leaves the set when it settles.
+  const writes = new Set<Promise<unknown>>();
   let failure: { readonly error: unknown } | undefined;
   const put = (text: string): void => {
-    writes.push(
-      shared.write(text).catch((error: unknown) => {
+    const write: Promise<unknown> = shared
+      .write(text)
+      .catch((error: unknown) => {
         failure ??= { error };
-      }),
-    );
+      })
+      .finally(() => {
+        writes.delete(write);
+      });
+    writes.add(write);
   };
   const drain = async (): Promise<void> => {
     // A write may start while another is awaited: look until none is left.
-    while (writes.length > 0) await Promise.all(writes.splice(0));
+    while (writes.size > 0) await Promise.all([...writes]);
   };
   return {
     path: own.path,
@@ -160,6 +170,10 @@ export function entryLogger(shared: ProjectLogger, own: ProjectLogger): EntryLog
       await own.write(text);
       const lines = (open + text).split("\n");
       open = lines.pop() ?? "";
+      while (open.length >= MAX_OPEN_LINE) {
+        lines.push(open.slice(0, MAX_OPEN_LINE));
+        open = open.slice(MAX_OPEN_LINE);
+      }
       if (lines.length > 0) put(lines.map((line) => `${tag}${line}\n`).join(""));
       return own.path;
     },
@@ -183,6 +197,7 @@ export function entryLogger(shared: ProjectLogger, own: ProjectLogger): EntryLog
       if (failure !== undefined) throw failure.error;
     },
     drain,
+    pendingWrites: () => writes.size,
   };
 }
 

@@ -641,9 +641,36 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
 
       openBasic(tasks, "accepted-review", { doneBy: "accept", checks: [] });
       tasks.start("accepted-review");
-      tasks.finishWork("accepted-review", { changed: false, result: "ok" });
-      expect(tasks.checkPassed("accepted-review").state).toBe("pending");
-      expect(tasks.accept("accepted-review", "person").state).toBe("done");
+      const unchanged = tasks.finishWork("accepted-review", { changed: false, result: "ok" });
+      // Done by acceptance, nothing changed: done with the result, and no check ran.
+      expect(unchanged.state).toBe("done");
+      expect(unchanged.result).toBe("ok");
+      expect(unchanged.step).toBeUndefined();
+      expect(unchanged.merged).toBe(-1);
+
+      openBasic(tasks, "no-result", { doneBy: "accept", checks: [] });
+      tasks.start("no-result");
+      const last = tasks.finishWork("no-result", { changed: false });
+      expect(last.state).toBe("done");
+      expect(last.result).toBe(last.messages.at(-1)?.text ?? "");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("done by acceptance, a task whose check found nothing changed is done with its last message", async () => {
+    const { tasks, store } = await setup({
+      checks: { run: () => ({ passed: true, reason: "", changed: false }) },
+    });
+    try {
+      openBasic(tasks, "same", { doneBy: "accept", checks: [] });
+      tasks.start("same");
+      tasks.finishWork("same");
+      const done = await tasks.runChecks("same");
+      expect(done.state).toBe("done");
+      expect(done.reason).toBeUndefined();
+      expect(done.result).toBe("do same");
+      expect(done.merged).toBe(-1);
     } finally {
       store.close();
     }
@@ -994,9 +1021,10 @@ describe("rework regressions", () => {
     try {
       openBasic(tasks, "a", { doneBy: "accept", checks: [] });
       tasks.start("a");
-      tasks.finishWork("a", { changed: false, result: "old result" });
+      // Done by acceptance, a round that changed nothing ends the task, so the
+      // clearing is shown by a task that stays open: a first round that changed.
+      tasks.finishWork("a", { result: "old result" });
       expect(tasks.checkPassed("a").state).toBe("pending");
-      expect(tasks.get("a")?.result).toBe("old result");
       tasks.reply("a", "now edit");
       tasks.start("a");
       tasks.finishWork("a");

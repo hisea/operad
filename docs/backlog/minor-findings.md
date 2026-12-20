@@ -26,13 +26,8 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
 
-- `src/tasks/links.ts:149`: a check link ended by the person or by a restart carries no commit; pass the work link's commit on.
 - `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.
 
 ## 261219-fucu (nsh-tailnet as a package)
 
 - before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.
-
-## 261219-ctzb (a task that changed nothing, 2026-12-19)
-
-- `src/tasks/tasks.ts` `applyCheckPassed`: with the fixed steps and done by acceptance, a task that changed nothing runs the whole check and then waits for acceptance. ADR 0002 says it is done with its last message as the result, and a chain from `kinds` does that. It should also skip the check.

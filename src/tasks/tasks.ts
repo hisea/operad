@@ -211,6 +211,18 @@ function lastMessage(task: Task): string {
   return last?.text ?? "";
 }
 
+/** A project task of the fixed steps, done by acceptance, that changed nothing: it is done with its last message and runs no check. */
+function doneUnchanged(task: Task): boolean {
+  return (
+    task.owner.type === "project" &&
+    task.chainRun === undefined &&
+    task.review === undefined &&
+    task.treeOf === undefined &&
+    task.rules.doneBy === "accept" &&
+    task.changed === false
+  );
+}
+
 function needsMerge(task: Task): boolean {
   return task.owner.type === "project" && task.changed !== false;
 }
@@ -1781,13 +1793,30 @@ class TaskService implements Tasks {
     const ended = endOpenLink(task, now, "passed", {
       ...(result.commit === undefined ? {} : { commit: result.commit }),
     });
+    const changed = accumulatedChanged(task.changed, result.changed);
+    if (doneUnchanged({ ...task, changed })) {
+      const done = changeTask(ended, now, {
+        head: task.head + 1,
+        unworked: undefined,
+        state: "done",
+        step: undefined,
+        reason: undefined,
+        mergingRevision: undefined,
+        agent: undefined,
+        changed,
+        result: result.result ?? lastMessage(task),
+      });
+      const saved = saveTask(this.store, done, "tasks:work-finished");
+      this.leaveWorking(id);
+      return saved;
+    }
     const next = changeTask(beginCheckLink(ended, now), now, {
       head: task.head + 1,
       unworked: undefined,
       step: "check",
       reason: undefined,
       mergingRevision: undefined,
-      changed: accumulatedChanged(task.changed, result.changed),
+      changed,
       result: result.result,
     });
     return saveTask(this.store, next, "tasks:work-finished");
@@ -2384,10 +2413,12 @@ class TaskService implements Tasks {
       this.leaveWorking(task.id);
       return saved;
     }
+    const unchanged = doneUnchanged(passed);
     const next = changeTask(passed, now, {
-      state: "pending",
+      state: unchanged ? "done" : "pending",
       step: undefined,
-      reason: "waiting for acceptance",
+      reason: unchanged ? undefined : "waiting for acceptance",
+      ...(unchanged ? { result: passed.result ?? lastMessage(passed) } : {}),
       agent: undefined,
       mergingRevision: undefined,
     });
