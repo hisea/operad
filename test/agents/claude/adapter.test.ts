@@ -922,7 +922,12 @@ describe("the MCP servers of a request", () => {
   });
 
   test("are refused when one is named operad, and claude is not started", async () => {
-    for (const mcpServers of [[{ name: "operad", command: "/bin/x", args: [] }], { operad: { command: "/bin/x" } }]) {
+    for (const mcpServers of [
+      [{ name: "operad", command: "/bin/x", args: [] }],
+      { operad: { command: "/bin/x" } },
+      [{ name: "operad_", command: "/bin/x", args: [] }],
+      { "operad-": { command: "/bin/x" } },
+    ]) {
       const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
       const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
       const { end } = await runSession(await h.adapter.resume(resumed));

@@ -434,7 +434,8 @@ export async function runWorker(
     if (operadToolNames.has(name) || name.startsWith(OPERAD_MCP_TOOL_PREFIX)) return { allow: true };
     const row = TOOL_FIELDS[name];
     if (row === undefined) {
-      return ownSettings && hasProfileRules(profile)
+      // Another server's tool cannot be placed either, with the person's settings or without.
+      return hasProfileRules(profile) && (ownSettings || name.startsWith("mcp__"))
         ? {
             allow: false,
             reason: `tool "${name}" is not one the access profile can check; it is refused while the profile has rules`,

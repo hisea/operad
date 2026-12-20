@@ -10,6 +10,15 @@ import type {
 } from "../adapter.ts";
 import { isRecord } from "../../platform/support.ts";
 
+/**
+ * Whether a name is the server's own or sanitises to it: a tool of a server
+ * called `operad_` or `operad-` would be named `mcp__operad___<tool>`, which the
+ * agents' checks take for the server's own.
+ */
+function isOperadName(name: string): boolean {
+  return name.toLowerCase().replace(/[^a-z0-9]+$/, "") === "operad";
+}
+
 function strings(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is string => typeof item === "string");
@@ -56,7 +65,7 @@ export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServe
     for (const entry of raw) {
       if (!isRecord(entry) || typeof entry["name"] !== "string") continue;
       const name = entry["name"];
-      if (name === "operad") {
+      if (isOperadName(name)) {
         throw new Error('the MCP server name "operad" is reserved');
       }
       const server = serverOf(entry, name);
@@ -64,7 +73,7 @@ export function mcpServersOf(request: AgentStartRequest): readonly AgentMcpServe
     }
   } else if (raw !== undefined) {
     for (const [name, entry] of Object.entries(raw)) {
-      if (name === "operad") {
+      if (isOperadName(name)) {
         throw new Error('the MCP server name "operad" is reserved');
       }
       const server = serverOf(entry, name);

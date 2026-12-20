@@ -90,7 +90,7 @@ function stub(dir: string): { command: string; args: string[] } {
   return { command: process.execPath, args: [STUB, join(dir, "calls.log")] };
 }
 
-const LEVELS: readonly AccessLevel[] = ["ask", "edits", "full"];
+const LEVELS: readonly AccessLevel[] = ["plan", "edits", "full"];
 
 describe("operad's own tools in a pi session", () => {
   for (const level of LEVELS) {
@@ -165,6 +165,41 @@ describe("operad's own tools in a pi session", () => {
     }
     expect(existsSync(join(h.agentDir, "own.log"))).toBe(false);
   });
+
+  for (const level of LEVELS) {
+    test(`with default settings, at the "${level}" level, another server's tool is refused where the server's own runs`, async () => {
+      const h = setup([
+        { text: "", toolCall: { name: "mcp__other__ping", arguments: {} } },
+        { text: "", toolCall: { name: "mcp__operad__ping", arguments: {} } },
+        { text: "done" },
+      ]);
+      const access = withAccessLevel({ defaultAsks: false, denyPaths: [join(h.dir, "nothing")] }, level);
+      const { end, events } = await finish(
+        await h.adapter.start({
+          cwd: h.work,
+          prompt: "go",
+          access,
+          operad: stub(h.dir),
+          mcpServers: [{ name: "other", ...stub(join(h.dir, "other")) }],
+        }),
+      );
+      expect(end.reason).toBe("done");
+      expect(readFileSync(join(h.dir, "calls.log"), "utf8")).toBe("ping\n");
+      expect(existsSync(join(h.dir, "other", "calls.log"))).toBe(false);
+      const ended = events.filter((event) => event.type === "tool-end");
+      expect(ended.map((event) => (event.type === "tool-end" ? event.error !== undefined : undefined))).toEqual([true, false]);
+    });
+  }
+
+  for (const name of ["operad_", "operad-", "Operad", "operad."]) {
+    test(`a listed server named "${name}" is refused, as its tools would pass for the server's own`, async () => {
+      const h = setup([{ text: "not reached" }]);
+      const { end } = await finish(
+        await h.adapter.start({ cwd: h.work, prompt: "go", access: {}, mcpServers: [{ name, command: "/bin/x", args: [] }] }),
+      );
+      expect(end).toMatchObject({ reason: "failed", message: 'the MCP server name "operad" is reserved' });
+    });
+  }
 
   test("a pi without MCP support runs the session without the tools", async () => {
     const library = await loadPi(findPi(DEV_PI));

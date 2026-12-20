@@ -2782,3 +2782,5 @@ merge.
 | 261220-a37j-M14 | desktop/app/App.tsx | a click on a heading toggled the group without keeping the choice | App.test.tsx: a click on a heading closes and opens its group |
 | 261220-a37j-M15 | desktop/app/App.tsx | the groups did not scroll in their own part of the sidebar, so a long list pushed Settings out of view | App.test.tsx: a long list and a changing list keep a line piece beside each item, and Settings stays in view |
 | 261220-a37j-M16 | desktop/app/taskid.tsx | the copied pill kept 4px between the mark and the word | taskid.test.tsx: the copied state keeps 3px between the mark and the word |
+| 261220-x343-M31 | src/agents/pi/worker.ts | pi: another server's tool allowed with default settings | operad's own tools in a pi session > with default settings, at the "plan" level, another server's tool is refused where the server's own runs |
+| 261220-x343-M32 | src/agents/runtime/mcp.ts | a server named like operad's own is allowed | the MCP servers of a request > are refused when one is named operad, and claude is not started |
