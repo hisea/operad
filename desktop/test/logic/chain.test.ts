@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { InboxItem, LinkProgress, TaskDetail, TaskLink, TaskSummary } from "../../src/api/operad-api";
 import {
   askedApproval,
@@ -7,11 +7,13 @@ import {
   chainFailed,
   chainIdOf,
   chainLine,
+  chainStateNote,
   chainRowLinks,
   chainRows,
   currentLink,
   imageSource,
   imageType,
+  kindName,
   linkCommand,
   linkPills,
   runRows,
@@ -26,6 +28,7 @@ import {
   reviewOfLink,
   shownLink,
 } from "../../src/logic/chain";
+import { setWordsLanguage } from "../../src/logic/words";
 import { checksFailed, stepBars, visibleCheck } from "../../src/logic/steps";
 import { itemChat, taskActions, taskIsAsking, taskNote, taskStateLine, underChain, withoutReviews } from "../../src/logic/tasks";
 import { readInbox } from "../../src/logic/heldinbox";
@@ -344,7 +347,7 @@ describe("an opened chain", () => {
       { number: 6, kind: "review", count: 2, dot: "failed" },
     ]);
     expect(runRows(runs, "review", 0).map((row) => [row.number, row.result, row.failed])).toEqual([
-      [6, "1", true],
+      [6, "1 finding", true],
       [5, "no findings", false],
     ]);
     expect(runRows(runs, "review", 0).map((row) => row.findings)).toEqual([1, 0]);
@@ -375,15 +378,15 @@ describe("an opened chain", () => {
     // Passed with minor findings: the count is not red, and the step has no cross.
     const passed = detail(link(1, "review", "returned", { returnedBy: "failure", findings: minor }), link(2, "review", "passed", { findings: minor }));
     expect(runRows(passed, "review", 0).map((row) => [row.key, row.result, row.failed])).toEqual([
-      ["2", "2", false],
-      ["1", "2", true],
+      ["2", "2 findings", false],
+      ["1", "2 findings", true],
     ]);
     expect(linkPills({ state: "pending", progress: [step("review", "passed", { runs: 2 })] }, passed)).toEqual([{ number: 2, kind: "review", count: 2 }]);
     // Failed with findings: red, and the cross on the pill; an earlier passed run with findings is not red.
     const failed = detail(link(1, "review", "passed", { findings: minor }), link(2, "review", "failed", { findings: minor }));
     expect(runRows(failed, "review", 0).map((row) => [row.key, row.result, row.failed])).toEqual([
-      ["2", "2", true],
-      ["1", "2", false],
+      ["2", "2 findings", true],
+      ["1", "2 findings", false],
     ]);
     expect(linkPills({ state: "pending", progress: [step("review", "failed", { runs: 2 })] }, failed)).toEqual([{ number: 2, kind: "review", count: 2, dot: "failed" }]);
   });
@@ -499,5 +502,45 @@ describe("the record of a link with nothing else to show", () => {
     expect(asksSomething({ result: "", files: [] })).toBe(false);
     expect(asksSomething({ result: "Two drafts.", files: [] })).toBe(true);
     expect(asksSomething({ files: ["a.png"] })).toBe(true);
+  });
+});
+
+describe("the name of a step's kind", () => {
+  afterEach(() => setWordsLanguage("en"));
+
+  test("the four built-in kinds have their names, every other kind is as the project named it", () => {
+    expect(["code", "check", "review", "merge"].map(kindName)).toEqual(["Code", "Checks", "Review", "Merge"]);
+    // A project's own step: its name is kept, also when it is spelled like a built-in name.
+    expect(["image", "look", "Test", "Code", "checks", "Review", "Merge"].map(kindName)).toEqual(["image", "look", "Test", "Code", "checks", "Review", "Merge"]);
+    setWordsLanguage("zh-Hans");
+    expect(["code", "check", "review", "merge"].map(kindName)).toEqual(["代码", "测试", "审查", "合并"]);
+    expect(["image", "Code", "Merge", "Review", "Checks"].map(kindName)).toEqual(["image", "Code", "Merge", "Review", "Checks"]);
+  });
+
+  test("the line of a chain and the state beside its bar say the name of a built-in kind", () => {
+    const now = 100 * MINUTE;
+    const running = working([step("code", "passed"), step("check", "running", { startedAt: now - 40_000 }), step("image", "later")]);
+    expect(chainLine(running, now)).toBe("Checks · 40s");
+    expect(chainStateNote(running)).toBe("Checks");
+    expect(chainLine(working([step("image", "running", { startedAt: now - 40_000 })]), now)).toBe("image · 40s");
+    setWordsLanguage("zh-Hans");
+    expect(chainLine(running, now)).toBe("测试 · 40 秒");
+  });
+
+  test("a review says its findings as a count, 1 finding or 2 findings, and no findings stays", () => {
+    const found = { severity: "minor" as const, file: "a.ts", line: 1, summary: "s", fix: "f" };
+    const run = (findings: readonly (typeof found)[]) =>
+      runRows(
+        { chain: [{ kind: "review", doer: "agent", changes: false, reviews: true }], links: [{ number: 1, kind: "review", state: "passed", startedAt: 1_000, endedAt: 1_500, findings }] },
+        "review",
+        0,
+      ).map((row) => [row.result, row.failed]);
+    expect(run([found])).toEqual([["1 finding", false]]);
+    expect(run([found, found])).toEqual([["2 findings", false]]);
+    expect(run([])).toEqual([["no findings", false]]);
+    setWordsLanguage("zh-Hans");
+    expect(run([found])).toEqual([["1 个问题", false]]);
+    expect(run([found, found])).toEqual([["2 个问题", false]]);
+    expect(run([])).toEqual([["没有发现问题", false]]);
   });
 });
