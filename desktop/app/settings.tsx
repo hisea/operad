@@ -3,8 +3,8 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { effect, Scroll, signal, Text, token, View } from "nsh";
-import { Button as BaseButton, Select } from "nsh/base";
+import { cleanup, effect, openUrl, Scroll, signal, Text, token, View, type Signal } from "nsh";
+import { Button as BaseButton, Select, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
 import {
   familiesOffered,
@@ -21,14 +21,18 @@ import {
   type Scale,
 } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
-import { notUsedLine, SECTION_WORDS, SECTIONS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
+import type { OperadClient } from "../src/api/operad-api";
+import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
+import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/tailnetpage";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
+import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
 import { BackButton, isNarrow } from "./pages";
 import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
 import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
+import { TaskId } from "./taskid";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar } from "./ui";
 
@@ -435,12 +439,113 @@ function FontsSection() {
   );
 }
 
-function SectionBody(props: { readonly section: Section }) {
-  return <SectionColumn>{props.section === "theme" ? <ThemeSection /> : props.section === "fonts" ? <FontsSection /> : <LanguageSection />}</SectionColumn>;
+/** The state's dot: warn while the node waits for a login, ok while it runs, err while it is stopped. */
+const DOT = { login: "bg-warn", running: "bg-ok", stopped: "bg-err" } as const;
+
+/** The row under the switch: a dot, the state and its line, and at the end a button when there is one. */
+function StateRow(props: { readonly testID: string; readonly dot: string; readonly title: string; readonly line?: string | undefined; readonly lineClass?: string; readonly children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
+      <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${props.dot}`} />
+      <View class="min-w-0 flex-1">
+        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.title}</Text>
+        {props.line === undefined ? null : <Text testID={`${props.testID}:line`} class={`text-(length:--fs-ui-13) leading-[18px] ${props.lineClass ?? "text-weak"}`}>{props.line}</Text>}
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/** Name or Address: its label and a pill that copies. */
+function CopyRow(props: { readonly testID: string; readonly label: string; readonly value: Shown }) {
+  return (
+    <View testID={props.testID} class="min-h-11 flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
+      <Text class="w-24 shrink-0 text-(length:--fs-ui-145) text-mid">{props.label}</Text>
+      <TaskId id={props.value.value} shown={props.value.shown} testID={`${props.testID}:pill`} />
+    </View>
+  );
+}
+
+/**
+ * The Tailnet section (boards SettingsTailnet*): the switch of the paired computer's tailnet node
+ * and under it the node's state. It follows the server while it is open. The switch is made once and
+ * follows the server's setting, so that the focus stays on it when a change is answered: while a change is on
+ * its way the switch takes a press and does nothing with it (it is not disabled, which would take the focus away).
+ */
+function TailnetSection(props: { readonly node: TailnetNode; readonly view: Signal<TailnetView>; readonly computer: () => string }) {
+  const { node, view } = props;
+  cleanup(node.follow((listener) => changes.subscribe(listener), readClock));
+  void node.read();
+  return (
+    <View testID="section:tailnet">
+      <Heading text={WORDS.tailnet} />
+      <View style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+        <View class="min-h-16 flex-row items-center gap-[calc(var(--u)*12)]">
+          <View class="min-w-0 flex-1">
+            <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.tailnetNode}</Text>
+            <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.tailnetCaption(props.computer())}</Text>
+          </View>
+          <Switch
+            testID="tailnet-switch"
+            accessibilityLabel={WORDS.tailnetNode}
+            checked={view().setting?.enabled === true}
+            disabled={view().setting === undefined}
+            onChange={({ checked }) => void node.change(checked)}
+            class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+            trackClass={`h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now disabled:opacity-45 ${view().busy ? "opacity-70" : ""}`}
+            thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+            thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+          />
+        </View>
+        {() => {
+          const now = view();
+          const setting = now.setting;
+          if (setting === undefined) return null;
+          const rows = rowsOf(setting);
+          if (rows.kind === "off") return null;
+          if (rows.kind === "login") {
+            return (
+              <StateRow testID="tailnet-state" dot={DOT.login} title={WORDS.tailnetNeedsLogin} line={WORDS.tailnetLoginOpens}>
+                <Button label={WORDS.tailnetLogIn} kind="pri" testID="tailnet-login" disabled={now.busy} onPress={() => void node.logIn((url) => void openUrl(url))} />
+              </StateRow>
+            );
+          }
+          if (rows.kind === "stopped") {
+            return <StateRow testID="tailnet-state" dot={DOT.stopped} title={WORDS.tailnetStopped} line={rows.note} lineClass="text-err" />;
+          }
+          return (
+            <View>
+              <StateRow testID="tailnet-state" dot={DOT.running} title={WORDS.tailnetRunning}>
+                <Button label={WORDS.tailnetLogOut} kind="fill" testID="tailnet-logout" disabled={now.busy} onPress={() => void node.logOut()} />
+              </StateRow>
+              {rows.name === undefined ? null : <CopyRow testID="tailnet-name" label={WORDS.tailnetName} value={rows.name} />}
+              {rows.address === undefined ? null : <CopyRow testID="tailnet-address" label={WORDS.address} value={rows.address} />}
+            </View>
+          );
+        }}
+      </View>
+      {() => {
+        const refused = view().refusal;
+        return refused === undefined || refused === "" ? null : (
+          <Text testID="tailnet-refused" class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)] text-(length:--fs-ui-13) leading-[18px] text-err">
+            {refused}
+          </Text>
+        );
+      }}
+    </View>
+  );
+}
+
+function SectionBody(props: { readonly section: Section; readonly tailnet: () => JSX.Element }) {
+  return (
+    <SectionColumn>
+      {props.section === "theme" ? <ThemeSection /> : props.section === "fonts" ? <FontsSection /> : props.section === "tailnet" ? props.tailnet() : <LanguageSection />}
+    </SectionColumn>
+  );
 }
 
 /** The list of sections: the chosen one is a raised pill. */
-function SectionList(props: { readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void }) {
+function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void }) {
   return (
     <View
       testID="settings-list"
@@ -448,7 +553,7 @@ function SectionList(props: { readonly chosen: () => Section | undefined; readon
       accessibilityLabel={WORDS.settings}
       class={`gap-[calc(var(--u)*2)] pt-[calc(var(--u)*18)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] ${isNarrow() ? "flex-1" : "w-[200px] shrink-0 border-r border-edge"}`}
     >
-      {SECTIONS.map((section) => {
+      {props.sections().map((section) => {
         const on = props.chosen() === section;
         return (
           <BaseButton
@@ -466,8 +571,23 @@ function SectionList(props: { readonly chosen: () => Section | undefined; readon
   );
 }
 
-export function SettingsPage(props: { readonly reset?: () => number }) {
-  const chosen = signal<Section>("theme");
+export function SettingsPage(props: { readonly client: OperadClient; readonly computer: () => string; readonly reset?: () => number }) {
+  const chosenSection = signal<Section>("theme");
+  const view = signal<TailnetView>({ available: false, setting: undefined, busy: false, refusal: undefined });
+  // Whether the section is listed is a signal of its own, so that the page is made again only when that changes, not at each answer of the server.
+  const available = signal(false);
+  const node = new TailnetNode(props.client, (next) => {
+    view.set(next);
+    available.set(next.available);
+  });
+  // Whether the paired server has the tailnet routes: one read when the page opens. A server that has not leaves the section out of the list.
+  void node.read();
+  // A read that failed for a passing reason is made again when the stream reconnects.
+  cleanup(node.retryOnReconnect((listener) => changes.subscribe(listener)));
+  const sections = (): readonly Section[] => listedSections(available());
+  // The section shown: Tailnet is not shown once the server cannot give it.
+  const chosen = (): Section => (chosenSection() === "tailnet" && !available() ? "theme" : chosenSection());
+  const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const opened = signal(false);
   let lastReset = props.reset?.() ?? 0;
   effect(() => {
@@ -487,8 +607,8 @@ export function SettingsPage(props: { readonly reset?: () => number }) {
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
-                <SectionList chosen={chosen} onChoose={(section) => chosen.set(section)} />
-                <SectionBody section={chosen()} />
+                <SectionList sections={sections} chosen={chosen} onChoose={(section) => chosenSection.set(section)} />
+                <SectionBody section={chosen()} tailnet={tailnet} />
               </View>
             </View>
           );
@@ -500,9 +620,10 @@ export function SettingsPage(props: { readonly reset?: () => number }) {
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <SectionList
+                sections={sections}
                 chosen={() => undefined}
                 onChoose={(section) => {
-                  chosen.set(section);
+                  chosenSection.set(section);
                   opened.set(true);
                 }}
               />
@@ -516,7 +637,7 @@ export function SettingsPage(props: { readonly reset?: () => number }) {
               <View class="w-2.5" />
               <Text role="header" class="text-sm font-semibold text-ink">{SECTION_WORDS[chosen()]}</Text>
             </Toolbar>
-            <SectionBody section={chosen()} />
+            <SectionBody section={chosen()} tailnet={tailnet} />
           </View>
         );
       }}
