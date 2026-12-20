@@ -244,7 +244,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
 // server added again is a first start.
 function writeBot(store: Store, bot: Bot, cause: string): void {
   store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), cause);
-  dropPins(store, bot.id, (bot.mcpServers ?? []).map((server) => server.name));
+  dropPins(store, bot.id, bot.mcpServers ?? []);
 }
 
 export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {

@@ -336,28 +336,6 @@ describe("messages that wait for a reply to end", () => {
 });
 
 describe("a message that is to start a new session", () => {
-  test("sending it now is refused while a reply runs, and it stays waiting with the request", async () => {
-    const f = await setup();
-    try {
-      const session = await running(f.chats, f.adapter);
-      f.chats.startNewSession("c1");
-      const held = await f.chats.enqueue("c1", { text: "fresh start" });
-      expect(held?.newSession).toBe(true);
-      expect(await f.chats.sendWaitingNow("c1", held?.id ?? "")).toEqual({ ok: false, why: "refused" });
-      expect(session.messages).toEqual([]);
-      expect((await f.chats.waiting("c1")).map((message) => message.text)).toEqual(["fresh start"]);
-      session.end("done", { sessionId: "s1" });
-      const next = await f.adapter.session();
-      expect(f.adapter.starts).toHaveLength(2);
-      expect(f.adapter.resumes).toHaveLength(0);
-      next.end("done", { sessionId: "s2" });
-      await f.chats.run("c1");
-      expect((await f.chats.get("c1"))?.fresh).toBeUndefined();
-    } finally {
-      f.store.close();
-    }
-  });
-
   test("withdrawing it keeps the request for the next message", async () => {
     const f = await setup();
     try {

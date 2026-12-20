@@ -486,7 +486,9 @@ class ChatService implements Chats {
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = { type: "person" };
+    // A message that waits carries the request with it: it is taken here, and the round that sends it starts the session.
     const fresh = this.freshWanted(id, input);
+    if (fresh) this.clearFresh(id);
     const result = this.appendFacts([
       {
         kind: WAITING_FACT,
@@ -543,6 +545,8 @@ class ChatService implements Chats {
     const found = this.findWaiting(id, messageId);
     if (!found.ok) return found;
     this.appendFacts([this.waitingEnd(id, messageId, "withdrawn")]);
+    // The request for a new session that the message carried is the person's still: the next message takes it.
+    if (found.message.newSession === true) this.startNewSession(id);
     await removeMessageFiles(found.message.attachments);
     return found;
   }
@@ -563,8 +567,6 @@ class ChatService implements Chats {
         void this.ensureDrain(id).catch(() => undefined);
         return found;
       }
-      // A message that is to start a new session cannot join the session that runs.
-      if (message.newSession === true) return { ok: false, why: "refused" };
       const attempt = (async (): Promise<boolean> => {
         // A round waiting for a place takes nothing; the caller must not wait with it.
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
@@ -963,6 +965,11 @@ class ChatService implements Chats {
   // The values to hide in a chat: the server's own, those the running session started with (kept until it ends,
   // so a value changed or removed meanwhile stays hidden), and, unless `kept` is asked for alone, those the bot
   // that owns the chat has now. Nothing depends on this chat having started a session before.
+  // The one list of values to hide in a chat, for everything the chat stores or sends and for what a session says through the tools.
+  valuesToMask(chatId: string): readonly string[] {
+    return this.secretsOf(chatId);
+  }
+
   private secretsOf(chatId: string, kept = false): readonly string[] {
     const now = kept ? [] : (this.secretsFor?.(chatId) ?? []);
     return [...new Set([...this.secrets, ...(this.chatSecrets.get(chatId) ?? []), ...now])];

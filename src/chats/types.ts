@@ -521,6 +521,12 @@ export interface Chats {
    * as the reply message when the round ends. A listener first gets what the
    * reply said so far, from 0, then each new piece.
    */
+  /**
+   * The values to hide in a chat: the bot's now, and those a running session of
+   * it started with, until that session ends. One list for what the session
+   * emits and for what it says through the tools.
+   */
+  valuesToMask(chatId: string): readonly string[];
   watchOutput(id: string, listener: (output: ChatOutput) => void): () => void;
 
   /** Each step of the running reply as it happens, before the reply is stored. */

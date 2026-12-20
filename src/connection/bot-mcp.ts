@@ -375,7 +375,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
   return {
     forChat,
     secretsFor: (chatId) => secretsOfBot(botIdOf(chatId)),
-    secretsOfGrant: (grant) => secretsOfBot(grant.bot ?? botIdOf(grant.session)),
+    secretsOfGrant: (grant) => chats.valuesToMask(grant.bot === undefined ? grant.session : `${BOT_CHAT_PREFIX}${grant.bot}`),
     async recover() {
       try {
         for (const question of questionsOf(store, "approved")) await settle(question.id);

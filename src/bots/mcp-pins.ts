@@ -107,14 +107,21 @@ export function writePin(store: Store, bot: string, server: string, pin: McpPin)
   store.put(MCP_PIN_TYPE, pinId(bot, server), data, `bot.mcp.pin:${bot}`);
 }
 
-/** Forgets the pins of a bot's servers that are not in `keep`. */
-export function dropPins(store: Store, bot: string, keep: readonly string[]): void {
+/**
+ * Forgets the pins of a bot's servers that are not in `keep` as they are now:
+ * a server taken out, or one whose command, arguments or secret names differ
+ * from what the pin was made for, starts again as a first start.
+ */
+export function dropPins(store: Store, bot: string, keep: readonly BotMcpServer[]): void {
+  const specs = new Map(keep.map((server) => [server.name, specOf(server)]));
   let cursor: string | undefined;
   do {
     const page = store.list(MCP_PIN_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
     for (const object of page.objects) {
       const [owner, server] = object.id.split("\u0000");
-      if (owner === bot && server !== undefined && !keep.includes(server)) store.remove(MCP_PIN_TYPE, object.id, `bot.mcp.unpin:${bot}`);
+      if (owner !== bot || server === undefined) continue;
+      const wanted = specs.get(server);
+      if (wanted === undefined || readPin(store, bot, server)?.spec !== wanted) store.remove(MCP_PIN_TYPE, object.id, `bot.mcp.unpin:${bot}`);
     }
     cursor = page.next;
   } while (cursor !== undefined);

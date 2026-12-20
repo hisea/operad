@@ -146,3 +146,38 @@ describe("the reason a server gives for being off", () => {
     await f.stop();
   });
 });
+
+describe("a value taken away or changed while a session runs", () => {
+  for (const [what, after] of [
+    ["removed", {}],
+    ["changed", { files: { API_KEY: "a-new-value-31ce" } }],
+  ] as const) {
+    test(`is still masked in what the session says through the tools until it ends, then no longer kept: ${what}`, async () => {
+      const { f, home, token } = await world();
+      const sending = f.chats.sendMessage("bot-ada", { text: "go" });
+      await waitUntil(() => f.adapter.lastSession !== undefined);
+      await writeMcpSecrets(home, "ada", after);
+      const during = await ok(f, "open_task", { title: `during ${SECRET}`, text: "x" }, token);
+      expect(f.home.get(String(during.task))?.title).toBe("during ***");
+      expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
+      f.adapter.lastSession?.end("done");
+      await sending;
+      expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+      const later = await ok(f, "open_task", { title: `later ${SECRET}`, text: "x" }, token);
+      expect(f.home.get(String(later.task))?.title).toBe(`later ${SECRET}`);
+      await f.stop();
+    });
+  }
+
+  test("a session that ends by a failure no longer keeps it either", async () => {
+    const { f } = await world();
+    const sending = f.chats.sendMessage("bot-ada", { text: "go" });
+    await waitUntil(() => f.adapter.lastSession !== undefined);
+    expect(f.chats.valuesToMask("bot-ada")).toContain(SECRET);
+    f.adapter.lastSession?.end("failed", { message: "broke" });
+    await sending.catch(() => undefined);
+    await writeMcpSecrets(join(f.root, "bot-home"), "ada", {});
+    expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+    await f.stop();
+  });
+});

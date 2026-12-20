@@ -329,6 +329,28 @@ describe("what a server offered is forgotten with the server", () => {
     expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe("changed");
   });
 
+  test("a spec changed to one that does not start and changed back is a first start", async () => {
+    const w = await declined();
+    const server = findBot(w.store, "ada")?.mcpServers?.[0];
+    if (server === undefined) throw new Error("no server");
+    withServers(w, [{ ...server, command: "/nonexistent/operad-test-server", args: [] }]);
+    const off = await w.round("three");
+    expect(servers(off)).toBeUndefined();
+    expect(readPin(w.store, "ada", "files")).toBeUndefined();
+    withServers(w, [server]);
+    const session = await w.round("four");
+    expect(servers(session)?.map((one) => one.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toEqual([]);
+  });
+
+  test("a change of the names of its secrets drops the pin too", async () => {
+    const w = await declined();
+    const server = findBot(w.store, "ada")?.mcpServers?.[0];
+    if (server === undefined) throw new Error("no server");
+    withServers(w, [{ ...server, envNames: [...server.envNames, "EXTRA"] }]);
+    expect(readPin(w.store, "ada", "files")).toBeUndefined();
+  });
+
   test("another server stays as it was when one is taken out", async () => {
     const w = await declined();
     const server = findBot(w.store, "ada")?.mcpServers?.[0];
