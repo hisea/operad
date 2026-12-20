@@ -207,6 +207,11 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Text and spacing together | 文字和间距一起缩放 |
 | Sample | 示例 |
 | Context used: 38% (38%) | 已用上下文：38% |
+| Tailnet | Tailnet |
+| Tailnet node | Tailnet 节点 |
+| This computer joins your tailnet as a device of its own, so the phone reaches it away from home. (this computer) | 这台电脑作为一台独立设备加入你的 tailnet，手机不在家时也能连上它。 |
+| The login page opens in the browser. | 登录页会在浏览器里打开。 |
+| Name | 名称 |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
