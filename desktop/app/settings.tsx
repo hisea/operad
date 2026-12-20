@@ -21,14 +21,14 @@ import {
   type Scale,
 } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
-import { notUsedLine, SECTION_WORDS, SECTIONS, type Section, type Swatch } from "../src/logic/settingspage";
+import { notUsedLine, SECTION_WORDS, SECTIONS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { chooseLanguage, languageChoice } from "./language";
 import { BackButton, isNarrow } from "./pages";
 import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
-import { appliedFonts, chooseTheme, currentTheme, themeRow, themeSwatches } from "./theme";
+import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar } from "./ui";
 
@@ -106,6 +106,70 @@ function ThemeRow(props: { readonly scheme: "light" | "dark"; readonly label: st
   );
 }
 
+/** One file of the themes folder: its theme's name, its file name, "VS Code theme" when it came from one, why it is not used if it is not, and Remove. */
+function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean }) {
+  const { row } = props;
+  return (
+    <View
+      testID={`theme-file:${row.file}`}
+      class={`flex-row items-center gap-[calc(var(--u)*12)] ${row.problem === undefined ? "min-h-12" : "min-h-14"} ${props.first ? "" : "border-t border-ink/9"}`}
+    >
+      <View class="min-w-0 flex-1 py-[calc(var(--u)*4)]">
+        <View class="flex-row flex-wrap items-baseline gap-x-[calc(var(--u)*10)]">
+          <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+          <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{row.shown}</Text>
+          {row.vsCode ? <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.vsCodeTheme}</Text> : null}
+        </View>
+        {row.problem === undefined ? null : (
+          <Text testID={`theme-file-problem:${row.file}`} class="text-(length:--fs-ui-13) leading-[18px] text-err">
+            {WORDS.notUsed(row.problem).trimEnd()}
+          </Text>
+        )}
+      </View>
+      <Button
+        label={WORDS.remove}
+        accessibilityLabel={`${WORDS.remove} ${row.name}`}
+        kind="gho"
+        sm
+        testID={`remove:${row.file}`}
+        onPress={() => void removeTheme(row.file)}
+      />
+    </View>
+  );
+}
+
+/** The Theme files list, the Import button and its hint, and the line of a file that was refused. */
+function ThemeFilesSection() {
+  return (
+    <View testID="section:theme-files" class="pt-[calc(var(--u)*22)]">
+      <Heading text={WORDS.themeFiles} />
+      {() => {
+        const rows = themeFiles();
+        return rows.length === 0 ? null : (
+          <View testID="theme-files" style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+            {rows.map((row, at) => (
+              <ThemeFileRow row={row} first={at === 0} />
+            ))}
+          </View>
+        );
+      }}
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*14)] flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
+        <Button label={WORDS.importTheme} kind="fill" testID="import-theme" onPress={() => void importTheme()} />
+        <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak">{WORDS.themeFileHint}</Text>
+      </View>
+      {() => {
+        const refused = themeNotice();
+        return refused === undefined ? null : (
+          <View testID="import-refused" class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)]">
+            <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{refused.name}</Text>
+            <Text class="text-(length:--fs-ui-13) leading-[18px] text-err">{notUsedLine(refused.line)}</Text>
+          </View>
+        );
+      }}
+    </View>
+  );
+}
+
 function ThemeSection() {
   return (
     <View testID="section:theme">
@@ -114,6 +178,7 @@ function ThemeSection() {
         <ThemeRow scheme="light" label={WORDS.whenSystemLight} first />
         <ThemeRow scheme="dark" label={WORDS.whenSystemDark} first={false} />
       </View>
+      <ThemeFilesSection />
     </View>
   );
 }

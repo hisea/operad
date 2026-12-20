@@ -4,14 +4,17 @@
 // refused file leaves the built-in theme and its one line in `themeProblem`.
 // The fonts ship with the app: Geist, Newsreader (both OFL) and JetBrains Mono.
 import process from "process";
-import { readdir, readFile } from "fs/promises";
+import { lstat, mkdir, readdir, readFile, stat, unlink, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { colorScheme, effect, setFontScale, setTheme, signal } from "nsh";
+import { colorScheme, effect, Picker, setFontScale, setTheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
 import { applyFonts, fontTokens, scaleTokens, textScale, type AppliedFonts } from "../src/logic/fonts";
-import { swatchesOf, type Swatch } from "../src/logic/settingspage";
+import { fileRows, swatchesOf, type FileRow, type Swatch } from "../src/logic/settingspage";
 import { settingsFileIn, settingsFolderOf } from "../src/logic/settings";
-import { loadThemes, nshTokens, themeChoiceOf, themeFor, THEME_FILE_SUFFIX, type ResolvedTheme, type ThemeChoice, type ThemeSet } from "../src/logic/theme";
+import { choiceAfterRemoval, importThemeFile, readThemeFolder, removeThemeFile, type Fs, type FolderRead } from "../src/logic/themefiles";
+import { loadThemes, nshTokens, themeChoiceOf, themeFor, type ResolvedTheme, type ThemeChoice, type ThemeSet } from "../src/logic/theme";
+import { cleanLine, cleanName, THEME_FILE_MAX_BYTES } from "../src/logic/untrusted";
+import { WORDS } from "../src/logic/words";
 import { fontChoice, interfaceScale } from "./fontchoice";
 import { writeThemeChoice } from "./ports";
 import { showTheme } from "./raised";
@@ -26,13 +29,20 @@ import "./fonts/JetBrainsMono-Regular.ttf";
 const builtIns = builtInThemes();
 const themes = signal<ThemeSet>(loadThemes(builtIns, new Map()));
 const choice = signal<ThemeChoice>({ light: "light", dark: "dark" });
+const folder = signal<FolderRead>({ files: new Map(), skipped: new Map(), names: [], fromVsCode: new Set() });
+// What the last import or removal refused: the file's name and its line; none after one that worked.
+const notice = signal<{ readonly name: string; readonly line: string } | undefined>(undefined);
 
 /** The theme shown now and why the chosen one is not, if it is not. */
 const shown = (): { readonly theme: ResolvedTheme; readonly problem?: string } => themeFor(colorScheme(), choice(), themes());
 
 export const currentTheme = (): ResolvedTheme => shown().theme;
 /** One line for each theme file refused, the chosen one's first. */
-export const themeProblem = (): string | undefined => shown().problem ?? themes().refused[0];
+export const themeProblem = (): string | undefined => {
+  const line = shown().problem ?? themes().refused[0];
+  // A refusal line may repeat what a file holds: it is cleaned and capped before it is shown.
+  return line === undefined ? undefined : cleanLine(line);
+};
 
 async function readText(path: string): Promise<string | undefined> {
   try {
@@ -42,25 +52,88 @@ async function readText(path: string): Promise<string | undefined> {
   }
 }
 
+// nsh's file functions, as the theme folder's port.
+const nshFs: Fs = { readFile, writeFile, readdir, lstat, stat, unlink, mkdir };
+
+const separator = (): string => (process.platform === "windows" ? "\\" : "/");
+
+async function settingsFolder(): Promise<string> {
+  // `homedir` is awaited: a test's stand-in answers with a promise.
+  return settingsFolderOf(process.platform, await Promise.resolve(homedir()));
+}
+
+async function themesFolder(): Promise<string> {
+  return `${await settingsFolder()}${separator()}themes`;
+}
+
+/** Reads the person's theme files; the themes follow at once. */
+async function readFolder(): Promise<void> {
+  const read = await readThemeFolder(nshFs, await themesFolder(), separator());
+  folder.set(read);
+  themes.set(loadThemes(builtIns, read.files, read.skipped));
+}
+
 /** Reads `desktop.json`'s choice and the person's theme files; the theme follows at once. */
 export async function loadTheme(): Promise<void> {
-  // `homedir` is awaited: a test's stand-in answers with a promise.
-  const folder = settingsFolderOf(process.platform, await Promise.resolve(homedir()));
-  const separator = process.platform === "windows" ? "\\" : "/";
-  choice.set(themeChoiceOf(await readText(settingsFileIn(folder, process.platform))));
-  const files = new Map<string, string>();
-  let names: readonly string[] = [];
+  choice.set(themeChoiceOf(await readText(settingsFileIn(await settingsFolder(), process.platform))));
+  await readFolder();
+}
+
+/** The files of the themes folder, each with its theme's name or why it is not used. */
+export const themeFiles = (): readonly FileRow[] => fileRows(folder(), themes());
+
+/** What the last import or removal refused, if it did. */
+export const themeNotice = (): { readonly name: string; readonly line: string } | undefined => notice();
+
+/**
+ * Opens the system's file dialog and adds the file picked as a theme. Only
+ * that file is read, by the dialog; a refused file writes nothing and its line
+ * shows under the list.
+ */
+export async function importTheme(): Promise<void> {
+  let picked: Awaited<ReturnType<typeof Picker.pickFiles>> = [];
   try {
-    names = await readdir(`${folder}${separator}themes`);
+    picked = await Picker.pickFiles({
+      multiple: false,
+      filters: [{ name: WORDS.themeFiles, extensions: ["tokens", "json"] }],
+      maxSize: THEME_FILE_MAX_BYTES,
+    });
   } catch {
-    names = [];
+    picked = [];
   }
-  for (const name of names) {
-    if (!name.endsWith(THEME_FILE_SUFFIX)) continue;
-    const text = await readText(`${folder}${separator}themes${separator}${name}`);
-    if (text !== undefined) files.set(name, text);
+  const one = picked[0];
+  if (one === undefined) return;
+  let text: string | undefined;
+  try {
+    text = one.status === "read" && one.file !== null ? await one.file.text() : undefined;
+  } catch {
+    text = undefined;
   }
-  themes.set(loadThemes(builtIns, files));
+  const done = await importThemeFile(nshFs, await themesFolder(), separator(), { name: one.name, size: one.size, text }, builtIns);
+  if (!done.ok) {
+    notice.set({ name: done.name, line: done.line });
+    return;
+  }
+  notice.set(undefined);
+  await readFolder();
+}
+
+/**
+ * Deletes one theme file. An appearance that had that theme chosen goes back
+ * to the built-in theme for it, in the window and in `desktop.json`.
+ */
+export async function removeTheme(file: string): Promise<void> {
+  const done = await removeThemeFile(nshFs, await themesFolder(), separator(), file);
+  if (!done.ok) {
+    notice.set({ name: cleanName(file), line: cleanLine(`${file}: ${done.reason}`) });
+    return;
+  }
+  notice.set(undefined);
+  const before = choice();
+  const after = choiceAfterRemoval(before, done.value);
+  choice.set(after);
+  for (const scheme of ["light", "dark"] as const) if (after[scheme] !== before[scheme]) await writeThemeChoice(scheme, after[scheme]);
+  await readFolder();
 }
 
 /** A swatch for each theme the app can use: the built-in ones, then the person's files. */
