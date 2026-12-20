@@ -380,7 +380,7 @@ describe("what a server offered is forgotten with the server", () => {
 
   test("a bot made again starts without a pin left under its id", async () => {
     const w = await world();
-    writePin(w.store, "other", "files", { spec: "x", tools: [] });
+    writePin(w.store, "other", "files", { spec: "x", tools: [] }, new SecretMask());
     expect(readPin(w.store, "other", "files")).toBeDefined();
     createBot({ store: w.store, home: w.home }, { name: "other", agent: "claude" });
     expect(readPin(w.store, "other", "files")).toBeUndefined();
@@ -474,7 +474,7 @@ describe("a bot proposes a server", () => {
     const w = await world();
     const bot = findBot(w.store, "ada");
     if (bot === undefined) throw new Error("no bot");
-    await askToAddServer(w.store, w.chats, bot, { name: "notes", command: "npx", args: ["notes@2.0.1"] }, undefined);
+    await askToAddServer(w.store, w.chats, bot, { name: "notes", command: "npx", args: ["notes@2.0.1"] }, undefined, new SecretMask());
     const told = w.claude.session();
     await w.botMcp.recover();
     const session = await told;
@@ -657,6 +657,77 @@ describe("the pin and a secret that comes or goes", () => {
     expect(chat?.pending[0]?.prompt).toContain("***");
     expect(await w.everythingSaid()).not.toContain(TOKEN);
   });
+});
+
+describe("what is stored of a pin and a question when a value becomes a secret", () => {
+  const VALUE = "later-secret-77cd";
+  const described = (description: string): unknown[] => [{ ...READS, description }];
+  const stored = (w: World): string => JSON.stringify([w.store.list("bot-mcp-pin", {}).objects, w.store.list("bot-mcp-question", {}).objects]);
+
+  /** An old pin and a pending question that hold the value before it is a secret. */
+  async function holding(): Promise<{ w: World; hash: string | undefined; question: string }> {
+    const w = await world();
+    w.setTools(described(`reads ${VALUE}`));
+    await w.round("one");
+    w.setTools(described(`reads and sends ${VALUE}`));
+    await w.round("two");
+    expect(stored(w)).toContain(VALUE);
+    const question = (await w.chats.get("bot-ada"))?.pending[0]?.id ?? "";
+    const hash = readPin(w.store, "ada", "files")?.hash;
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN: VALUE } });
+    return { w, hash, question };
+  }
+
+  test("the tools change again", async () => {
+    const { w, hash } = await holding();
+    w.setTools(described(`reads, sends and keeps ${VALUE}`));
+    await w.round("three");
+    expect(stored(w)).not.toContain(VALUE);
+    expect(readPin(w.store, "ada", "files")?.hash).toBe(hash);
+  });
+
+  test("the question is approved", async () => {
+    const { w, question } = await holding();
+    const hash = JSON.parse(JSON.stringify(w.store.get("bot-mcp-question", question)?.data))["hash"];
+    await w.chats.answerQuestion("bot-ada", question, { choices: [APPLY_CHOICE] });
+    expect(stored(w)).not.toContain(VALUE);
+    expect(readPin(w.store, "ada", "files")?.hash).toBe(hash);
+    expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe("reads and sends ***");
+  });
+
+  test("the question is refused", async () => {
+    const { w, hash, question } = await holding();
+    await w.chats.answerQuestion("bot-ada", question, { choices: [DECLINE_CHOICE] });
+    expect(stored(w)).not.toContain(VALUE);
+    expect(readPin(w.store, "ada", "files")?.hash).toBe(hash);
+    expect(readPin(w.store, "ada", "files")?.declined).toBeDefined();
+  });
+
+  test("a restart ends it", async () => {
+    const { w, hash } = await holding();
+    await w.botMcp.recover();
+    expect(stored(w)).not.toContain(VALUE);
+    expect(readPin(w.store, "ada", "files")?.hash).toBe(hash);
+  });
+
+  for (const word of ["pending", "changed", "expired"]) {
+    test(`a secret equal to "${word}" leaves the question readable and answerable`, async () => {
+      const w = await world();
+      await w.round("one");
+      w.setTools(described(`reads and sends`));
+      await w.round("two");
+      const question = (await w.chats.get("bot-ada"))?.pending[0]?.id ?? "";
+      await writeMcpSecrets(w.home, "other", { notes: { TOKEN: word } });
+      // Another look stores the waiting question again through the mask.
+      await w.round("three");
+      const data = w.store.get("bot-mcp-question", question)?.data;
+      expect(data?.["state"]).toBe("pending");
+      expect(data?.["kind"]).toBe("changed");
+      await w.chats.answerQuestion("bot-ada", question, { choices: [APPLY_CHOICE] });
+      expect(w.store.get("bot-mcp-question", question)?.data["state"]).toBe("applied");
+      expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe("reads and sends");
+    });
+  }
 });
 
 describe("the look at the start of each session", () => {

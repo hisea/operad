@@ -99,11 +99,18 @@ export function readPin(store: Store, bot: string, server: string): McpPin | und
   };
 }
 
-/** Keeps a pin. */
-export function writePin(store: Store, bot: string, server: string, pin: McpPin): void {
+/** What hides the secret values in a text. */
+export interface TextMask {
+  text(text: string): string;
+}
+
+// Keeps a pin: the only code that stores one. The texts that came from outside, the names, descriptions
+// and schemas of the tools, pass the mask here; the spec, the hashes and the question's id are the
+// module's own and are never touched.
+export function writePin(store: Store, bot: string, server: string, pin: McpPin, mask: TextMask): void {
   const data: JsonObject = {
     spec: pin.spec,
-    tools: pin.tools.map((tool) => ({ name: tool.name, description: tool.description, schema: tool.schema })),
+    tools: pin.tools.map((tool) => ({ name: mask.text(tool.name), description: mask.text(tool.description), schema: mask.text(tool.schema) })),
     ...(pin.hash === undefined ? {} : { hash: pin.hash }),
     ...(pin.asked === undefined ? {} : { asked: { hash: pin.asked.hash, question: pin.asked.question } }),
     ...(pin.declined === undefined ? {} : { declined: pin.declined }),

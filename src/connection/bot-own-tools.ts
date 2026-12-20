@@ -32,7 +32,7 @@ import {
   type McpServerGiven,
   type SearchScope,
 } from "../bots/index.ts";
-import type { Chats, ServerQuestions } from "../chats/index.ts";
+import { SecretMask, type Chats, type ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
@@ -217,7 +217,7 @@ async function proposeServer(args: Record<string, unknown>, context: ToolContext
   if ((bot.mcpServers ?? []).some((one) => one.name === server.name)) {
     throw new ToolRefused(`you already have a server named "${server.name}"`);
   }
-  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask);
+  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask());
   return { proposal: id, asked: true, waits_for: "person" };
 }
 
