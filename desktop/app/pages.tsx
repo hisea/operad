@@ -1055,7 +1055,8 @@ function tableAvailableWidth(closed: boolean): number {
  * reactive closure) ensures Close and failed-check Done risk notices persist.
  */
 function InboxTaskSheet(props: {
-  readonly item: Extract<InboxItem, { readonly kind: "task" | "question" }>;
+  // The item as it is now: the sheet is made once for its key and kind, and reads the item through this.
+  readonly item: () => Extract<InboxItem, { readonly kind: "task" | "question" }>;
   readonly backButton: JSX.Element | null;
   readonly checkOf: (task: TaskSummary) => CheckResult | undefined;
   readonly reviewOf: (task: TaskSummary) => Review | undefined;
@@ -1070,12 +1071,14 @@ function InboxTaskSheet(props: {
   readonly onStatus: (line: string) => void;
   readonly statusBanner: () => string | undefined;
 }) {
-  const { item } = props;
-  const task = item.task;
+  // What does not change while the sheet stands: its kind, its chat and question, and whether it has a task.
+  const first = props.item();
+  const initialTask = first.task;
+  const currentTask = (): TaskSummary | undefined => props.item().task ?? initialTask;
   const agent = signal<string | undefined>(undefined);
   const chatRead =
-    item.kind === "question"
-      ? props.client.readChat(item.chat).then(
+    first.kind === "question"
+      ? props.client.readChat(first.chat).then(
           (read) => {
             agent.set(read.agent);
             return read.agent;
@@ -1084,12 +1087,12 @@ function InboxTaskSheet(props: {
         )
       : undefined;
   const controls =
-    task === undefined
+    initialTask === undefined
       ? undefined
       : useTaskControls({
-          task: () => task,
-          check: () => props.checkOf(task),
-          dependents: () => props.dependentsOf(task.id),
+          task: () => currentTask() ?? initialTask,
+          check: () => props.checkOf(currentTask() ?? initialTask),
+          dependents: () => props.dependentsOf(initialTask.id),
           client: props.client,
           onChange: (changed) => (changed.state === "pending" ? props.onReplace(changed) : props.onRemove()),
           onStatus: props.onStatus,
@@ -1098,8 +1101,8 @@ function InboxTaskSheet(props: {
     <View class="flex-1 min-h-0">
       <Toolbar actions={controls === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
         {props.backButton}
-        {props.backButton !== null && task !== undefined ? <View class="w-2.5" /> : null}
-        {task === undefined ? null : <TaskBreadcrumb owner={props.nameOf(task.owner)} id={task.id} />}
+        {props.backButton !== null && initialTask !== undefined ? <View class="w-2.5" /> : null}
+        {initialTask === undefined ? null : <TaskBreadcrumb owner={props.nameOf(initialTask.owner)} id={initialTask.id} />}
       </Toolbar>
       <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[18px]">
         <Column>
@@ -1110,19 +1113,20 @@ function InboxTaskSheet(props: {
                 onPress={() =>
                   props.go({
                     page: "chat",
-                    chat: item.kind === "question" ? item.chat : (task?.chat ?? ""),
+                    chat: first.kind === "question" ? first.chat : (initialTask?.chat ?? ""),
                     from: { page: "inbox" },
                   })
                 }
                 class="rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now"
               >
-                <Title text={itemTitle(item)} />
+                {() => <Title text={itemTitle(props.item())} />}
               </BaseButton>
-              {task === undefined ? null : (
+              {initialTask === undefined ? null : (
                 <View>
                   {() => {
+                    const task = currentTask() ?? initialTask;
                     const check = props.checkOf(task);
-                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: [item] } })} />;
+                    return <StateLine task={task} {...(check === undefined ? {} : { check })} asking={taskIsAsking(task, { inbox: { items: [props.item()] } })} />;
                   }}
                 </View>
               )}
@@ -1139,9 +1143,10 @@ function InboxTaskSheet(props: {
                 </View>
               );
             }}
-            {task === undefined ? null : (
+            {initialTask === undefined ? null : (
               <View>
                 {() => {
+                  const task = currentTask() ?? initialTask;
                   const check = visibleCheck(task, props.checkOf(task));
                   const review = props.reviewOf(task);
                   const took = props.tookOf(task);
@@ -1179,20 +1184,20 @@ function InboxTaskSheet(props: {
         </Column>
       </Scroll>
       {/* The question waits under the scrolling part, as the board has it. */}
-      {item.kind === "question" ? (
+      {first.kind === "question" ? (
         <View testID="question-dock-pad" class="w-full shrink-0 px-8 pb-5">
         <View testID="question-dock" class="w-full max-w-(--size-chat-column) self-center">
           <QuestionCard
-            chat={item.chat}
-            question={item.question}
+            chat={first.chat}
+            question={first.question}
             client={props.client}
-            text={() => props.drafts.text(item.question.id)}
-            picked={() => props.drafts.picked(item.question.id)}
-            onText={(value) => props.drafts.setText(item.question.id, value)}
-            onPicked={(value) => props.drafts.setPicked(item.question.id, value)}
+            text={() => props.drafts.text(first.question.id)}
+            picked={() => props.drafts.picked(first.question.id)}
+            onText={(value) => props.drafts.setText(first.question.id, value)}
+            onPicked={(value) => props.drafts.setPicked(first.question.id, value)}
             onAnswered={() => {
-              props.drafts.drop(item.question.id);
-              if (item.task !== undefined) {
+              props.drafts.drop(first.question.id);
+              if (initialTask !== undefined) {
                 const known = agent();
                 if (known !== undefined) {
                   props.onStatus(WORDS.sentGoesOn(known));
@@ -1361,12 +1366,24 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
     </ListColumn>
   );
 
+  // The sheet is made once for each item (its key, its kind and whether it has a task) and reads the item as a signal:
+  // a change of the chosen item itself leaves the sheet, its answer field, its scroll and its confirmations as they are.
+  const sheetKey = computed((): string => {
+    const item = shown();
+    if (item === undefined) return "";
+    return `${item.kind}:${itemKey(item)}:${item.kind === "login" ? "" : item.task === undefined ? "no-task" : "task"}`;
+  });
   const sheet = (backButton: JSX.Element | null): JSX.Element => (
     <View class="flex-1 min-h-0 flex-col">
       {() => {
-        const item = shown();
+        sheetKey();
+        const item = untracked(shown);
         if (item === undefined) return <Toolbar>{backButton}</Toolbar>;
         const key = itemKey(item);
+        const itemNow = computed((): Extract<InboxItem, { readonly kind: "task" | "question" }> | undefined => {
+          const found = items().find((entry) => itemKey(entry) === key);
+          return found !== undefined && found.kind !== "login" ? found : undefined;
+        });
         if (item.kind === "login") {
           return (
             <View class="flex-1 min-h-0">
@@ -1388,7 +1405,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
         }
         return (
           <InboxTaskSheet
-            item={item}
+            item={() => itemNow() ?? item}
             backButton={backButton}
             checkOf={checks.checkOf}
             reviewOf={checks.reviewOf}

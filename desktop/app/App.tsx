@@ -126,7 +126,6 @@ const botsRead = new CoalescedRead(async () => {
 changes.subscribe((change) => {
   if (touchesInbox(change)) heldRead.request();
   if (change.reconnected || change.events.some((event) => event.type === "bot")) botsRead.request();
-  menuBar.changed();
 });
 changes.onLive = (live) => menuBar.setLive(live);
 

@@ -257,16 +257,12 @@ describe("following the change stream", () => {
 
 describe("the menu bar and the change stream", () => {
   function bar(clock: ReturnType<typeof manualClock>) {
-    const reads = { inbox: 0, working: 0 };
+    const reads = { inbox: 0 };
     const menu = new MenuBar({
-      port: { setTitle: () => undefined, setMenu: () => undefined },
+      port: { setTitle: () => undefined, setMenu: () => undefined, setPanel: () => undefined },
       readInbox: () => {
         reads.inbox += 1;
         return Promise.resolve({ items: [] });
-      },
-      readWorking: () => {
-        reads.working += 1;
-        return Promise.resolve({ tasks: [] });
       },
       readUsage: () => Promise.resolve({ usage: [] }),
       open: () => undefined,
@@ -283,56 +279,13 @@ describe("the menu bar and the change stream", () => {
     const { menu, reads } = bar(clock);
     menu.start();
     await menu.refresh();
-    expect(reads).toEqual({ inbox: 2, working: 2 });
+    expect(reads).toEqual({ inbox: 2 });
     menu.setLive(true);
     clock.advance(INBOX_READ_MS * 3);
-    expect(reads).toEqual({ inbox: 2, working: 2 });
+    expect(reads).toEqual({ inbox: 2 });
     menu.setLive(false);
     clock.advance(INBOX_READ_MS);
     expect(reads.inbox).toBe(3);
-    expect(reads.working).toBe(3);
-    menu.dispose();
-  });
-
-  test("a working read that fails keeps the rows shown", async () => {
-    const clock = manualClock();
-    let fail = false;
-    const shown: string[][] = [];
-    const menu = new MenuBar({
-      port: { setTitle: () => undefined, setMenu: (entries) => shown.push(entries.map((entry) => (entry.type === "normal" ? entry.label : "—"))) },
-      readInbox: () => Promise.resolve({ items: [] }),
-      readWorking: () => (fail ? Promise.reject(new Error("down")) : Promise.resolve({ tasks: [task({ id: "w1", title: "Busy one", state: "working", step: "review", reason: undefined })] })),
-      readUsage: () => Promise.resolve({ usage: [] }),
-      open: () => undefined,
-      openLink: () => undefined,
-      quit: () => undefined,
-      clock,
-      log: () => undefined,
-    });
-    await menu.refresh();
-    const before = shown.at(-1);
-    expect(before?.some((label) => label.includes("Busy one"))).toBe(true);
-    fail = true;
-    await menu.refresh();
-    expect(shown.at(-1)).toEqual(before);
-  });
-
-  test("a change reads the working tasks, however many came, and the app hands the inbox in", async () => {
-    const clock = manualClock();
-    const { menu, reads } = bar(clock);
-    menu.start();
-    menu.setLive(true);
-    await menu.refresh();
-    const before = { ...reads };
-    for (let event = 0; event < 20; event += 1) menu.changed();
-    await Promise.resolve();
-    await Promise.resolve();
-    clock.advance(READ_GAP_MS);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(reads.working - before.working).toBeLessThanOrEqual(2);
-    expect(reads.working - before.working).toBeGreaterThanOrEqual(1);
-    expect(reads.inbox).toBe(before.inbox);
     menu.dispose();
   });
 });

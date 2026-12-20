@@ -28,8 +28,12 @@ interface World {
   readonly items: Map<string, string>;
   readonly ran: string[][];
   readonly trays: string[];
+  /** The tray's icon each time it was set. */
+  readonly trayIcons: string[];
   /** The tray's menu each time it was set. */
   readonly menus: TrayItem[][];
+  /** How often the native menu was popped up. */
+  popups: number;
   inbox: unknown[];
   /** The agents' usage rows the server answers with, and how often it was asked. */
   usage: unknown[];
@@ -85,7 +89,9 @@ function world(): World {
     items: new Map(),
     ran: [],
     trays: [],
+    trayIcons: [],
     menus: [],
+    popups: 0,
     inbox: [],
     usage: [],
     usageReads: 0,
@@ -342,9 +348,14 @@ async function openApp(
         },
       },
       "nsh/desktop": {
-        "Tray.set": (options: { title?: { text: string }[]; menu?: TrayItem[] }) => {
+        "Tray.set": (options: { icon?: string; title?: { text: string }[]; menu?: TrayItem[]}) => {
+          w.trayIcons.push(options.icon ?? "");
           w.trays.push((options.title ?? []).map((run) => run.text).join(""));
           w.menus.push(options.menu ?? []);
+        },
+        "Menu.popup": () => {
+          w.popups += 1;
+          return Promise.resolve();
         },
       },
     },
@@ -565,6 +576,99 @@ test("the tray shows how many things wait, read again every 30 seconds", async (
   await app.waitUntil(() => w.trays.at(-1) === "3");
 });
 
+test("a click on the tray icon opens the panel under it, a second one closes it, and a choice in it closes it", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  w.usage = [CLAUDE];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1 · 20%");
+  const reads = w.usageReads;
+  const icon = { bounds: { origin: { x: 600, y: 0 }, size: { width: 80, height: 24 } } };
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => app.windowIds().includes("menubar-panel"));
+  const state = app.window("menubar-panel").state();
+  // It hangs under the icon: the card's top is the icon's bottom and a gap, the window starts the margin above it.
+  expect(state?.bounds.origin.y).toBe(24);
+  expect(state?.bounds.origin.x).toBe(640 - 392 / 2 - 24);
+  expect(state?.bounds.size.width).toBe(392 + 2 * 24);
+  // Opening the panel reads the usage again, and it shows what it has.
+  await app.waitUntil(() => w.usageReads > reads);
+  await app.waitFor("id:agent:claude");
+  expect(app.shows("id:waiting:task:t1")).toBe(true);
+  // When its content grows (a row opens its windows) the window grows with it, and its top edge stays under the icon.
+  const before = app.window("menubar-panel").state()?.bounds;
+  await app.press("id:agent:claude");
+  await app.waitFor("id:bar:claude:5h");
+  await app.waitUntil(() => (app.window("menubar-panel").state()?.bounds.size.height ?? 0) > (before?.size.height ?? 0));
+  expect(app.window("menubar-panel").state()?.bounds.origin.y).toBe(24);
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => !app.windowIds().includes("menubar-panel"));
+  expect(app.windowIds()).toContain("main");
+  // Choosing Settings opens the page in the main window and closes the panel.
+  await app.host.send("tray-click", { bounds: { origin: { x: 600, y: 0 }, size: { width: 80, height: 24 } } });
+  await app.waitFor("id:action:settings");
+  await app.press("id:action:settings");
+  await app.waitFor("id:section:language:item");
+  expect(app.windowIds()).not.toContain("menubar-panel");
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: the tray icon is drawn for the system's appearance, black on a light one and white on a dark one`, async () => {
+    const w = running();
+    const app = await openApp(w, { colorScheme: scheme });
+    await app.waitUntil(() => w.trayIcons.length > 0);
+    const icon = decodeURIComponent(w.trayIcons.at(-1) ?? "");
+    expect(icon).toContain(scheme === "dark" ? "#ffffff" : "#000000");
+    expect(icon).not.toContain(scheme === "dark" ? "#000000" : "#ffffff");
+  });
+}
+
+test("Escape closes the panel; opening it does not bring the main window forward and closing it leaves the main window as it was", async () => {
+  const w = running();
+  w.inbox = [{ kind: "task", task: task("t1", "pending") }];
+  const app = await openApp(w);
+  await app.waitUntil(() => w.trays.at(-1) === "1");
+  const icon = { bounds: { origin: { x: 600, y: 0 }, size: { width: 80, height: 24 } } };
+  const main = () => app.window("main").state();
+  const panel = () => app.window("menubar-panel").state();
+  const before = main();
+  expect(before?.focused).toBe(true);
+  // Opening: the panel has the focus, the main window gives it up and does not move or change its mode.
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => app.windowIds().includes("menubar-panel"));
+  expect(panel()?.focused).toBe(true);
+  expect(main()?.focused).toBe(false);
+  expect(main()?.mode).toBe(before?.mode);
+  expect(main()?.bounds).toEqual(before?.bounds);
+  // Escape closes it, and the main window is as it was before.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.windowIds().includes("menubar-panel"));
+  expect(main()?.focused).toBe(before?.focused);
+  expect(main()?.mode).toBe(before?.mode);
+  expect(main()?.bounds).toEqual(before?.bounds);
+  expect(main()?.visible).toBe(before?.visible);
+  // The next click on the icon, at once, opens it again: Escape was the panel's own close.
+  await app.host.send("tray-click", icon);
+  await app.waitUntil(() => app.windowIds().includes("menubar-panel"));
+});
+
+test("a system that does not say where its icon is gets the native menu from a click", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.waitUntil(() => w.menus.length > 0);
+  await app.host.send("tray-click", { bounds: null });
+  expect(w.popups).toBe(1);
+  expect(app.windowIds()).not.toContain("menubar-panel");
+});
+
+test("Settings in the menu bar opens the settings page in the main window", async () => {
+  const w = running();
+  const app = await openApp(w);
+  await app.waitFor("id:nav:inbox");
+  await app.host.send("tray-choose", { action: "open-settings" });
+  await app.waitFor("id:section:language:item");
+});
+
 test("a page's link to a chat opens the chat page, read and then live", async () => {
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
@@ -616,26 +720,14 @@ function running(): World {
   return w;
 }
 
-test("the menu bar has one row per agent with its tightest window; a failed one keeps its row and says why", async () => {
+test("the menu bar's native menu has the waiting items and the three entries; the usage is in the panel", async () => {
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending") }];
   w.usage = [CLAUDE, GROK];
   const app = await openApp(w);
   await app.waitUntil(() => w.trays.at(-1) === "1 · 20%");
   const menu = w.menus.at(-1) ?? [];
-  expect(labels(menu)).toEqual([
-    "Inbox (1)",
-    "task t1",
-    "—",
-    "resets in",
-    "Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 20% left",
-    "Grok · no numbers yet",
-    "  Not current: grok is not logged in",
-    "—",
-    "Open operad",
-    "Quit operad",
-  ]);
-  expect(labels(menu[4]?.submenu ?? [])).toEqual(["5h 60% left", "7d 20% left"]);
+  expect(labels(menu)).toEqual(["task t1", "—", "Open operad", "Settings", "Quit operad"]);
   expect(menu.at(-1)?.role).toBe("quit");
 });
 
@@ -1375,7 +1467,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
   });
 }
 
-test("a task in review shows under Working in Tasks, the project page and the menu bar, and not in the Inbox", async () => {
+test("a task in review shows under Working in Tasks and the project page, and not in the Inbox or the menu bar", async () => {
   const w = running();
   const reviewing = task("t5", "working", { title: "Reviewed change", step: "review" });
   const working = task("t6", "working", { title: "Other work", step: "work" });
@@ -1386,11 +1478,10 @@ test("a task in review shows under Working in Tasks, the project page and the me
   await app.waitFor("id:task:t6");
   expect(app.shows("id:task:t5")).toBe(false);
   expect(app.shows("id:row:task:t5")).toBe(false);
-  await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("Working"));
-  expect(labels(w.menus.at(-1) ?? [])).toContain("Reviewed change · in review");
-  // It is not counted as waiting: neither the Inbox's badge nor the menu bar's Inbox row.
+  await app.waitUntil(() => w.menus.length > 0 && w.trays.at(-1) === "");
+  // It is not counted as waiting: neither the Inbox's badge nor the menu bar's title and menu.
   expect(app.shows("id:nav:inbox >> text:1")).toBe(false);
-  expect(labels(w.menus.at(-1) ?? [])[0]).toBe("Inbox");
+  expect(labels(w.menus.at(-1) ?? [])).toEqual(["Open operad", "Settings", "Quit operad"]);
   await app.press("id:nav:tasks");
   await app.waitFor("id:task:t5");
   expect(app.shows("id:group:working")).toBe(true);
@@ -1851,7 +1942,7 @@ test("opening a task from the menu bar marks Inbox in the sidebar and shows Back
   const w = running();
   w.inbox = [{ kind: "task", task: task("t1", "pending", { title: "Review parser" }) }];
   const app = await openApp(w);
-  await app.waitUntil(() => (w.menus.at(-1)?.[1]?.label ?? "") === "Review parser");
+  await app.waitUntil(() => (w.menus.at(-1)?.[0]?.label ?? "") === "Review parser");
   // Move away from Inbox first so only the menu bar open marks Inbox again.
   await app.press("id:nav:tasks");
   await app.waitFor("id:group:pending");
@@ -1976,7 +2067,7 @@ test("opening from the menu bar a task already open from Tasks switches its orig
   w.inbox = [{ kind: "task", task: pending }];
   w.tasks = [pending];
   const app = await openApp(w);
-  await app.waitUntil(() => (w.menus.at(-1)?.[1]?.label ?? "") === "Review parser");
+  await app.waitUntil(() => (w.menus.at(-1)?.[0]?.label ?? "") === "Review parser");
   // Open t1 from Tasks first: origin is Tasks.
   await app.press("id:nav:tasks");
   await app.waitFor("id:open:t1");
@@ -2767,16 +2858,13 @@ test("language: the pages, the task actions and the menu bar follow the language
   // A state and its reason are one line with the Chinese comma.
   expect(app.shows("text:待处理，Waiting for acceptance")).toBe(true);
   await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("打开 operad"));
-  const menu = labels(w.menus.at(-1) ?? []);
-  expect(menu).toContain("收件箱（1）");
-  expect(menu).toContain("退出 operad");
-  expect(menu).toContain("Claude Max ▰▰▱▱▱▱▱▱▱▱ 7d 剩余 20%");
+  expect(labels(w.menus.at(-1) ?? []).slice(-3)).toEqual(["打开 operad", "设置", "退出 operad"]);
   // A change of language draws the menu again.
   await app.press("id:nav:settings");
   await app.press("id:section:language:item");
   await app.press("id:language:en");
   await app.waitUntil(() => labels(w.menus.at(-1) ?? []).includes("Open operad"));
-  expect(labels(w.menus.at(-1) ?? [])).toContain("Inbox (1)");
+  expect(labels(w.menus.at(-1) ?? []).slice(-3)).toEqual(["Open operad", "Settings", "Quit operad"]);
 });
 
 test("language: the pairing line is one sentence in each language", async () => {
@@ -4454,4 +4542,61 @@ test("the Tasks list keeps the rows of the tasks that did not change when anothe
   await app.clock?.runFor(10_000);
   await app.waitFor("text:item seven, renamed");
   expect(app.workCounts().mountItems - before.mountItems).toBeLessThan(250);
+});
+
+test("a change of the chosen item itself leaves its sheet: the opened confirmation and the list's scroll stay", async () => {
+  const w = running();
+  const first = task("t1", "pending", { title: "chosen", reason: "Waiting for acceptance", createdAt: 1, updatedAt: 1 });
+  const rest = Array.from({ length: 40 }, (_, index) => task(`i${index + 1}`, "pending", { title: `other ${index + 1}`, createdAt: 2 + index, updatedAt: 2 + index }));
+  w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
+  w.taskDetails.set("t1", {
+    ...first,
+    after: [],
+    checks: ["bun test"],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    check: { passed: false, current: true, reason: "a test failed" },
+  });
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:i40");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  await app.scroll("id:list-scroll", 10_000);
+  await app.waitUntil(() => app.layout("id:row:task:i40")?.clipped === false);
+  const at = app.layout("id:row:task:i40")?.y;
+  // The chosen task itself changes: its title and its time.
+  w.inbox = [task("t1", "pending", { title: "chosen, renamed", reason: "Waiting for acceptance", createdAt: 1, updatedAt: 1 }), ...rest].map((entry) => ({ kind: "task", task: entry }));
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:chosen, renamed");
+  expect(app.shows("id:risk-done:t1")).toBe(true);
+  expect(app.layout("id:row:task:i40")?.y).toBe(at);
+});
+
+test("a change of the chosen question's task leaves its answer field with what was typed; another question makes the sheet again", async () => {
+  const w = running();
+  const asked = (title: string) => task("t2", "working", { title });
+  const ask = (id: string, text: string, title = "asks") => ({ kind: "question", chat: "chat-t2", question: { id, text, askedAt: 1, freeText: true }, task: asked(title) });
+  w.inbox = [ask("q1", "Which one?")];
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t2") }, { after: 5_000, event: taskChange("t2") })];
+  const app = await openApp(w);
+  await app.waitFor("id:answer:q1");
+  await app.press("id:answer:q1");
+  await app.keyboard.press("h");
+  await app.keyboard.press("a");
+  w.inbox = [ask("q1", "Which one?", "asks, renamed")];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("text:asks, renamed");
+  await app.keyboard.press("l");
+  await app.keyboard.press("f");
+  expect(app.shows("text:half")).toBe(true);
+  // Another question: the sheet is its own, and the old field is gone.
+  w.inbox = [ask("q2", "And this one?")];
+  await app.clock?.runFor(10_000);
+  await app.waitFor("id:answer:q2");
+  expect(app.shows("id:answer:q1")).toBe(false);
+  expect(app.shows("text:half")).toBe(false);
 });

@@ -158,25 +158,42 @@ the server's tests use the generated client.
 
 ## The menu bar
 
-`src/logic/tray.ts` (a simpler CodexBar, owner, 2026-12-16). The title says how
-many things wait in the inbox and the share left in the tightest usage window
-of all agents (`3 · 12%`). The menu lists the inbox, then one row per agent in
-use from `GET /v1/settings/agents/usage`: a bar of its tightest window's share
-left and when it resets, with a submenu of all its windows and when they were
-last read. A stale or failed row stays, with a line saying why. No cost,
-tokens, charts or past windows. It reads the inbox and the working tasks when the
-server's change stream says they changed, and every 30 seconds only while that
-stream is away; it reads the usage every 5 minutes on an injected clock, and
-both again when the app is reopened. It is the native tray menu, not a window of its own.
+`src/logic/tray.ts` (a simpler CodexBar, owner, 2026-12-16) and the `MenuBar`
+board. The icon is the operad mark in the menu bar's own color; the title
+beside it says how many things wait in the inbox and the share left in the
+tightest usage window of all agents (`3 · 12%`), a part left out when there is
+none. A click on the icon opens the panel (`app/panel.tsx`) in a small popup
+window under it: first what waits for the person (title and age, the reason and
+the app's own step bars; a question shows its text and its task's steps; at
+most eight, tasks in review not counted), then one row per agent in use from
+`GET /v1/settings/agents/usage` (name, bar, share left, when it resets, under
+the one heading "resets in"), then Open operad (⌘O), Settings (⌘,) and Quit
+operad (⌘Q). A row's bar and share are in `warn` when 15% or less is left, the
+limit the context ring uses (`NEARLY_USED_UP_PERCENT`). A click on a row opens
+its other windows below it, one at a time. A stale or failed row stays, with a
+line saying why. No cost, tokens, charts or past windows.
+
+The panel closes on a second click on the icon, Escape, a click elsewhere or a
+choice. It is placed by `placePanel` (centered under the icon, kept inside the
+display that holds the icon, over the icon when the icon is in the lower half
+of its display) and keeps its top edge when its height changes. Opening it
+reads the inbox and the usage again; it has no timer of its own. The inbox is
+read when the server's change stream says it changed, and every 30 seconds only
+while that stream is away; the usage every 5 minutes on an injected clock; both
+again when the app is reopened. The app's one owner of the held inbox
+(`src/logic/heldinbox.ts`) orders every inbox read and gives what it accepts to
+the sidebar, the pages and the menu bar. A secondary click, and a system that
+does not say where its icon is (always Linux), show a native menu with the
+waiting items and the three entries instead.
 
 In the Native Shell app (`app/menubar.ts`) the clock is the app's own
 `setTimeout`, which `nsh test` runs on a manual clock; the inbox page hands
 what it read to the menu bar, so a task done there leaves the count at once.
-nsh's tray reports a primary click only in place of opening the menu, so the
-menu does not read again as it opens; choosing an entry opens the app's window
-on that page. `nsh test` cannot choose a tray entry (a stub of `Tray.set` gets
-the menu without its functions), so what an entry does is tested with
-`bun:test` (`nativeMenu`, `MenuBar.choose`).
+`nsh test` cannot call a tray's `onClick` or choose a native menu entry (a stub
+of `Tray.set` gets its options without their functions), so the app listens
+for the host messages `tray-click` and `tray-choose` and the tests send them;
+`nsh test` opens the popup as a headless window (`app.windowIds()`), and the
+panel alone is tested in `app/panel.test.tsx` in both languages.
 
 ## The Terminal page
 
