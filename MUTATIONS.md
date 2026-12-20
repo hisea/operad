@@ -3096,3 +3096,4 @@ merge.
 | 261220-6amv-M4 | ios/app/pair.tsx | a scanned code that is a pairing link did not pair | scanner.test.tsx: a code that is the pairing link pairs at once, and the token is kept only once the server takes it |
 | 261220-6amv-M5 | ios/app/scanner.tsx | the camera's `state` event did not take the frame away | scanner.test.tsx: a camera that says it cannot show takes its frame away |
 | 261220-6amv-M6 | ios/app/ports.ts | a chat's read and its stream went over the system's network, not through the node | tailnet.test.tsx: a chat's read and its event stream go through the node, with its secret and the target header |
+| 261220-6amv-M7 | desktop/app/waiting.tsx | Save saved a waiting message while an input method was composing | Chat.test.tsx: Chinese typed into the field of a waiting message is saved once it is committed, never while an input method composes |

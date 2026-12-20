@@ -2407,6 +2407,28 @@ test("Edit turns the line into a field: Return saves the new text, Esc leaves it
   expect(named("changeWaiting").map((call) => call.args).at(-1)).toEqual(["chat-task-aaaa", "w2", { text: "And keep the alt text. And the caption." }]);
 });
 
+test("Chinese typed into the field of a waiting message is saved once it is committed, never while an input method composes", async () => {
+  const w = waitingWorld();
+  w.answers["changeWaiting"] = (args) => ({ value: person("w2", (args[2] as { text: string }).text) });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:edit:w2");
+  await app.press("id:edit:w2");
+  await app.waitFor("id:waiting-edit:w2");
+  await app.type("id:waiting-edit:w2", " 你");
+  await app.compose("id:waiting-edit:w2", "hao");
+  await app.press("id:save:w2");
+  expect(named("changeWaiting")).toEqual([]);
+  await app.keyboard.press("enter");
+  expect(named("changeWaiting")).toEqual([]);
+  expect(app.shows("id:waiting-edit:w2")).toBe(true);
+  await app.compose("id:waiting-edit:w2", "");
+  await app.clear("id:waiting-edit:w2");
+  await app.type("id:waiting-edit:w2", "你好");
+  await app.submit("id:waiting-edit:w2");
+  await app.waitFor("id:waiting-edit:w2", { state: "gone" });
+  expect(named("changeWaiting").map((call) => call.args)).toEqual([["chat-task-aaaa", "w2", { text: "你好" }]]);
+});
+
 test("the line being edited goes when another client withdraws that message", async () => {
   const w = waitingWorld();
   const { app, push } = await openChat(w);
