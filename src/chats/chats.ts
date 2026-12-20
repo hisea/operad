@@ -229,12 +229,15 @@ class ChatService implements Chats {
   private readonly toolsFor: ChatsOptions["toolsFor"];
   private readonly mcpFor: ChatsOptions["mcpFor"];
   private readonly secretsFor: ChatsOptions["secretsFor"];
+  private readonly botOf: ChatsOptions["botOf"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
   private readonly liveRaw = new Map<string, string>();
   // The secret values of a chat's servers of other makers, from the first round that had them on.
-  private readonly chatSecrets = new Map<string, readonly string[]>();
+  // What each running session started with, by the bot that owns it and then by chat: the mask of a bot is the
+  // union of its present values and those of all its running sessions, and a session's part goes when it ends.
+  private readonly chatSecrets = new Map<string, Map<string, readonly string[]>>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -263,6 +266,7 @@ class ChatService implements Chats {
     this.toolsFor = options.toolsFor;
     this.mcpFor = options.mcpFor;
     this.secretsFor = options.secretsFor;
+    this.botOf = options.botOf;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
@@ -971,8 +975,14 @@ class ChatService implements Chats {
     return this.secretsOf(chatId);
   }
 
+  // The key the values of a chat are kept under: its bot, or the chat itself when it has none.
+  private ownerOf(chatId: string): string {
+    return this.botOf?.(chatId) ?? chatId;
+  }
+
   private secretsOf(chatId: string): readonly string[] {
-    return [...new Set([...this.secrets, ...(this.chatSecrets.get(chatId) ?? []), ...(this.secretsFor?.(chatId) ?? [])])];
+    const running = this.chatSecrets.get(this.ownerOf(chatId));
+    return [...new Set([...this.secrets, ...[...(running?.values() ?? [])].flat(), ...(this.secretsFor?.(chatId) ?? [])])];
   }
 
   // The one place a secret value is taken out of what a session says: everything of a chat that is stored or sent passes here.
@@ -1310,7 +1320,12 @@ class ChatService implements Chats {
         this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
       }
       const values = [...new Set([...(this.secretsFor?.(chatId) ?? []), ...(mcp?.secrets ?? [])])];
-      if (values.length > 0) this.chatSecrets.set(chatId, values);
+      if (values.length > 0) {
+        const owner = this.ownerOf(chatId);
+        const mine = this.chatSecrets.get(owner) ?? new Map<string, readonly string[]>();
+        mine.set(chatId, values);
+        this.chatSecrets.set(owner, mine);
+      }
       for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       builder = new MessageItemBuilder({
         profile: access,
@@ -1541,7 +1556,10 @@ class ChatService implements Chats {
       active.resolveSession(undefined);
       this.outputs.delete(chatId);
       this.liveRaw.delete(chatId);
-      this.chatSecrets.delete(chatId);
+      const owner = this.ownerOf(chatId);
+      const mine = this.chatSecrets.get(owner);
+      mine?.delete(chatId);
+      if (mine?.size === 0) this.chatSecrets.delete(owner);
       this.liveItems.delete(chatId);
       if (this.active.get(chatId) === active) this.active.delete(chatId);
     }

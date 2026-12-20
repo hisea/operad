@@ -4,6 +4,8 @@ import { expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  AgentLimiter,
+  AgentSessions,
   FakeAdapter,
   createSessionToken,
   openChats,
@@ -37,6 +39,9 @@ export interface FixtureOptions {
   readonly ownSearch?: (store: Store, root: string) => OwnSearch;
   /** The secret values of the bot that owns a chat, and of the bot a session works for. */
   readonly secretsFor?: (chatId: string) => readonly string[];
+  /** Sessions of the agent that may run at once; one without it. */
+  readonly sessions?: number;
+  readonly botOf?: (chatId: string) => string | undefined;
   readonly secretsOfGrant?: (grant: SessionGrant) => readonly string[];
 }
 
@@ -56,6 +61,10 @@ export async function fixture(options: FixtureOptions = {}) {
     store,
     adapters: [adapter],
     ...(options.secretsFor === undefined ? {} : { secretsFor: options.secretsFor }),
+    ...(options.botOf === undefined ? {} : { botOf: options.botOf }),
+    ...(options.sessions === undefined
+      ? {}
+      : { sessions: new AgentSessions({ limiter: new AgentLimiter({ limitsOf: () => ({ sessions: options.sessions ?? 1, wallTimeSecs: 0, stallSecs: 0 }) }) }) }),
   });
   const alpha = openProjects({
     store,

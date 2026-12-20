@@ -384,6 +384,8 @@ export interface ChatsOptions {
    * sent is masked with them; nothing depends on the chat having had a session.
    */
   readonly secretsFor?: ((chatId: string) => readonly string[]) | undefined;
+  /** The bot that owns a chat (its own, or a task of the bot): the values a running session started with are kept for the bot, as one mask for all its sessions. */
+  readonly botOf?: ((chatId: string) => string | undefined) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */

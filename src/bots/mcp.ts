@@ -130,7 +130,7 @@ function scanRunner(program: string, kind: Runner["kind"], rest: readonly string
       positional = item;
       break;
     }
-    const equals = item.startsWith("--") ? item.indexOf("=") : -1;
+    const equals = item.indexOf("=");
     const flag = equals > 0 ? item.slice(0, equals) : item;
     const inline = equals > 0 ? item.slice(equals + 1) : undefined;
     if (rules.plain.has(flag) && inline === undefined) continue;

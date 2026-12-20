@@ -234,11 +234,10 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   ensureMemoryLayout(memoryDirectory(folder));
   mkdirSync(skillsDirectory(folder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
-  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), `bot.create:${bot.id}`);
+  writeBot(store, bot, `bot.create:${bot.id}`);
   return bot;
 }
 
-/** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
 // The one place a bot's list of servers is written: a server that is no longer
 // in the list forgets what it offered and what was asked about it, so the same
 // server added again is a first start.
@@ -247,6 +246,7 @@ function writeBot(store: Store, bot: Bot, cause: string): void {
   dropPins(store, bot.id, bot.mcpServers ?? []);
 }
 
+/** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
 export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   const id = input.id ?? input.name;
   validateBotName(id);

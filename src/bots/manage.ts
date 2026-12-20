@@ -290,19 +290,23 @@ function checkMcp(ctx: BotManageContext, bot: string, given: unknown): { readonl
     if (error instanceof McpSettingsError) return refuse("mcpServers", error.message);
     throw error;
   }
-  let stored: BotMcpSecrets;
+  // What cannot be read is not needed when every value is given again: the person can repair the file that way.
+  let stored: BotMcpSecrets = {};
+  let unreadable: string | undefined;
   try {
     stored = readMcpSecrets(ctx.home, bot);
   } catch (error) {
-    if (error instanceof McpSecretsError) return refuse("mcpServers", error.message);
-    throw error;
+    if (!(error instanceof McpSecretsError)) throw error;
+    unreadable = error.message;
   }
   const secrets: Record<string, Record<string, string>> = {};
   for (const server of list) {
     const row: Record<string, string> = {};
     for (const [name, value] of Object.entries(server.env ?? {})) {
       const kept = value ?? stored[server.name]?.[name];
-      if (kept === undefined) return refuse("mcpServers", `server "${server.name}": ${name} has no value kept; give one`);
+      if (kept === undefined) {
+        return refuse("mcpServers", unreadable ?? `server "${server.name}": ${name} has no value kept; give one`);
+      }
       row[name] = kept;
     }
     secrets[server.name] = row;

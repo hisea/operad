@@ -35,44 +35,85 @@ export class McpSecretsError extends Error {
 
 export const mcpSecretsPath = (home: string): string => join(home, MCP_SECRETS_FILE);
 
-function readAll(home: string): Record<string, BotMcpSecrets> {
+const BOT_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+const SERVER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+const ENV_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,99}$/;
+const LEAST_VALUE = 6;
+const MOST_VALUE = 20_000;
+
+/** A name of the file, cut short so a line that names it stays one line. */
+function shown(name: string): string {
+  const flat = name.replace(/\s+/g, " ");
+  return flat.length > 60 ? `${flat.slice(0, 59)}…` : flat;
+}
+
+interface Read {
+  /** The secrets of the bots whose entry keeps to the schema. */
+  readonly found: Record<string, BotMcpSecrets>;
+  /** For a bot whose entry breaks the schema: the line that says which name, never a value. */
+  readonly bad: Record<string, string>;
+  /** The entries that break the schema as the file has them, so a write for another bot leaves them alone. */
+  readonly raw: Record<string, unknown>;
+}
+
+// One bot's entry against `mcp-secrets.schema.json`: the first name or value that breaks it is named.
+function problemOf(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return "the file of secrets has no list of servers for this bot, so its secrets are not used";
+  for (const [server, values] of Object.entries(entry)) {
+    if (!SERVER_PATTERN.test(server)) return `the file of secrets has a name that is not allowed: "${shown(server)}", so the secrets of this bot are not used`;
+    if (!isRecord(values)) return `the file of secrets has no list of values under "${shown(server)}", so the secrets of this bot are not used`;
+    for (const [name, value] of Object.entries(values)) {
+      if (!ENV_PATTERN.test(name)) return `the file of secrets has a name that is not allowed: "${shown(name)}", so the secrets of this bot are not used`;
+      if (typeof value !== "string" || value.length < LEAST_VALUE || value.length > MOST_VALUE) {
+        return `the file of secrets has a value of ${name} that is not a text of ${LEAST_VALUE} to ${MOST_VALUE} characters, so the secrets of this bot are not used`;
+      }
+    }
+  }
+  return undefined;
+}
+
+function readAll(home: string): Read {
   let text: string;
   try {
     text = readFileSync(mcpSecretsPath(home), "utf8");
   } catch (error) {
-    if (isMissingFile(error)) return {};
+    if (isMissingFile(error)) return { found: {}, bad: {}, raw: {} };
     throw new McpSecretsError("the file of secrets cannot be read");
   }
-  let raw: unknown;
+  let parsed: unknown;
   try {
-    raw = JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     throw new McpSecretsError("the file of secrets is not valid JSON, so nothing in it is used");
   }
-  if (!isRecord(raw)) throw new McpSecretsError("the file of secrets is not an object, so nothing in it is used");
+  if (!isRecord(parsed)) throw new McpSecretsError("the file of secrets is not an object, so nothing in it is used");
   const found: Record<string, BotMcpSecrets> = {};
-  for (const [bot, servers] of Object.entries(raw)) {
-    if (!isRecord(servers)) continue;
-    const kept: Record<string, Record<string, string>> = {};
-    for (const [server, values] of Object.entries(servers)) {
-      if (!isRecord(values)) continue;
-      const row: Record<string, string> = {};
-      for (const [name, value] of Object.entries(values)) if (typeof value === "string") row[name] = value;
-      kept[server] = row;
+  const bad: Record<string, string> = {};
+  const raw: Record<string, unknown> = {};
+  for (const [bot, entry] of Object.entries(parsed)) {
+    const problem = BOT_PATTERN.test(bot) ? problemOf(entry) : `the file of secrets has a name that is not allowed: "${shown(bot)}", so it is not used`;
+    if (problem !== undefined) {
+      bad[bot] = problem;
+      raw[bot] = entry;
+    } else {
+      found[bot] = entry as BotMcpSecrets;
     }
-    found[bot] = kept;
   }
-  return found;
+  return { found, bad, raw };
 }
 
-/** The secrets of one bot's servers; none when it has none. Throws `McpSecretsError` when the file cannot be read. */
+/** The secrets of one bot's servers; none when it has none. Throws `McpSecretsError` when the file cannot be read or the bot's entry breaks its schema (the line names the name, never a value). */
 export function readMcpSecrets(home: string, bot: string): BotMcpSecrets {
-  return readAll(home)[bot] ?? {};
+  const read = readAll(home);
+  const problem = read.bad[bot];
+  if (problem !== undefined) throw new McpSecretsError(problem);
+  return read.found[bot] ?? {};
 }
 
 /** Replaces the secrets of one bot, the others kept; an empty set removes its entry. */
 export async function writeMcpSecrets(home: string, bot: string, secrets: BotMcpSecrets): Promise<void> {
-  const all = readAll(home);
+  const read = readAll(home);
+  const all: Record<string, unknown> = { ...read.raw, ...read.found };
   const empty = Object.values(secrets).every((row) => Object.keys(row).length === 0);
   if (empty && all[bot] === undefined) return;
   if (empty) delete all[bot];

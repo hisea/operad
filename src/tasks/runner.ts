@@ -550,6 +550,7 @@ class TaskRunner implements Runner {
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),
       secretsFor: (chatId) => this.secretsSource?.(chatId) ?? [],
+      botOf: (chatId) => this.botOfChat(chatId)?.id,
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
       ...(options.clock === undefined || typeof options.clock === "function" ? {} : { timers: options.clock }),

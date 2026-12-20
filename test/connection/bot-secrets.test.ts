@@ -19,10 +19,12 @@ afterAll(cleanupTempRoots);
 
 const SECRET = "s3cret-value-9f2c";
 
-async function world(secretOnFile = true) {
+async function world(secretOnFile = true, sessions = 1) {
   let botMcp: BotMcp | undefined;
   const f = await fixture({
     secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
+    botOf: (chat) => botMcp?.botOf(chat),
+    sessions,
     secretsOfGrant: (grant) => botMcp?.secretsOfGrant(grant) ?? [],
   });
   const home = join(f.root, "bot-home");
@@ -180,4 +182,40 @@ describe("a value taken away or changed while a session runs", () => {
     expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
     await f.stop();
   });
+});
+
+describe("two sessions of one bot at once", () => {
+  for (const [what, after] of [
+    ["removed", {}],
+    ["changed", { files: { API_KEY: "a-new-value-31ce" } }],
+  ] as const) {
+    test(`each keeps what it started with for the bot: the old value stays masked until both have ended: ${what}`, async () => {
+      const { f, home, token } = await world(true, 2);
+      // The first session is the bot's own chat, the other one a task the bot owns.
+      const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
+      f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
+      const first = f.chats.sendMessage("bot-ada", { text: "go" });
+      const second = f.chats.sendMessage(task, { text: "go" });
+      await waitUntil(() => f.adapter.sessions.length === 2);
+      const [one, two] = f.adapter.sessions;
+      if (one === undefined || two === undefined) throw new Error("no sessions");
+      await writeMcpSecrets(home, "ada", after);
+      // The first ends in any way; the other one still has the old value masked, in its tool calls and its text.
+      one.end("failed", { message: "broke" });
+      await first.catch(() => undefined);
+      const call = await ok(f, "open_task", { title: `by the other ${SECRET}`, text: "x" }, token);
+      expect(f.home.get(String(call.task))?.title).toBe("by the other ***");
+      expect(f.chats.valuesToMask(task)).toContain(SECRET);
+      two.text(`it says ${SECRET.slice(0, 8)}`);
+      two.text(`${SECRET.slice(8)} and more text to push it out`);
+      two.end("done", { sessionId: "s2" });
+      await second;
+      expect(JSON.stringify(f.store.readSync({}))).not.toContain(SECRET);
+      expect(JSON.stringify(await f.chats.get(task))).not.toContain(SECRET);
+      // Both have ended: the old value is let go.
+      expect(f.chats.valuesToMask("bot-ada")).not.toContain(SECRET);
+      expect(f.chats.valuesToMask(task)).not.toContain(SECRET);
+      await f.stop();
+    });
+  }
 });

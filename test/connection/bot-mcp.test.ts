@@ -19,6 +19,7 @@ import {
   realProbe,
   saveBot,
   writeMcpSecrets,
+  writePin,
   type BotMcp,
   type BotMcpServer,
   type Chats,
@@ -98,6 +99,7 @@ async function world(
     newMessageId: () => `m${(sequence += 1)}`,
     mcpFor: async (chat, agent) => await botMcp?.forChat(chat, agent),
     secretsFor: (chat) => botMcp?.secretsFor(chat) ?? [],
+    botOf: (chat) => botMcp?.botOf(chat),
   });
   const added: { bot: string; server: McpServerGiven }[] = [];
   const logged: string[] = [];
@@ -198,6 +200,19 @@ describe("a server that does not start", () => {
     const session = await w.round("hello");
     expect(servers(session)).toBeUndefined();
     expect(await w.notes()).toEqual(['Tool server "files" is off: OTHER has no value kept.']);
+  });
+});
+
+describe("a file of secrets that breaks its schema", () => {
+  test("keeps the servers off, says which name and never the value, and the bot still answers", async () => {
+    const w = await world();
+    writeFileSync(join(w.home, "mcp-secrets.json"), JSON.stringify({ ada: { files: { API_KEY: "tiny" } } }));
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    expect(await w.notes()).toEqual([
+      "Tool servers of other makers are off: the file of secrets has a value of API_KEY that is not a text of 6 to 20000 characters, so the secrets of this bot are not used.",
+    ]);
+    expect(await w.everythingSaid()).not.toContain("tiny");
   });
 });
 
@@ -349,6 +364,14 @@ describe("what a server offered is forgotten with the server", () => {
     if (server === undefined) throw new Error("no server");
     withServers(w, [{ ...server, envNames: [...server.envNames, "EXTRA"] }]);
     expect(readPin(w.store, "ada", "files")).toBeUndefined();
+  });
+
+  test("a bot made again starts without a pin left under its id", async () => {
+    const w = await world();
+    writePin(w.store, "other", "files", { spec: "x", tools: [] });
+    expect(readPin(w.store, "other", "files")).toBeDefined();
+    createBot({ store: w.store, home: w.home }, { name: "other", agent: "claude" });
+    expect(readPin(w.store, "other", "files")).toBeUndefined();
   });
 
   test("another server stays as it was when one is taken out", async () => {

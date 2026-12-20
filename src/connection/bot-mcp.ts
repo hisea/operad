@@ -210,6 +210,8 @@ export interface BotMcp {
   forChat(chatId: string, agent: string): Promise<ChatMcp | undefined>;
   /** The secret values of the bot that owns a chat (its own, or a task of the bot), read now; none for any other chat. */
   secretsFor(chatId: string): readonly string[];
+  /** The bot that owns a chat: its own, or a task of the bot. */
+  botOf(chatId: string): string | undefined;
   /** The same for a session's grant: the bot it was made for, or the bot that owns the task it works on. */
   secretsOfGrant(grant: { readonly session: string; readonly bot?: string | undefined }): readonly string[];
   /** Ends the questions nobody answered before a restart and finishes the ones the person had answered. */
@@ -375,6 +377,7 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
   return {
     forChat,
     secretsFor: (chatId) => secretsOfBot(botIdOf(chatId)),
+    botOf: botIdOf,
     secretsOfGrant: (grant) => chats.valuesToMask(grant.bot === undefined ? grant.session : `${BOT_CHAT_PREFIX}${grant.bot}`),
     async recover() {
       try {

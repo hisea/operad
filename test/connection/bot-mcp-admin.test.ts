@@ -79,6 +79,18 @@ describe("a person adds a server in the settings", () => {
     await f.stop();
   });
 
+  test("an entry of the file of secrets that breaks its schema is named, never its value, and the person repairs it by giving the values again", async () => {
+    const { f, home } = await admin();
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
+    writeFileSync(mcpSecretsPath(home), JSON.stringify({ [made.id]: { files: { API_KEY: "tiny" } } }));
+    const refused = await refusedWith(f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY" }] }] }));
+    expect(refused.message).toContain("a value of API_KEY that is not a text of 6 to 20000 characters");
+    expect(refused.message).not.toContain("tiny");
+    await f.api.changeBot(made.id, { servers: [FILES] });
+    expect(JSON.parse(readFileSync(mcpSecretsPath(home), "utf8"))).toEqual({ [made.id]: { files: { API_KEY: SECRET } } });
+    await f.stop();
+  });
+
   test("a value shorter than 6 characters is refused as a secret, with the reason, and nothing is written", async () => {
     const { f, home } = await admin();
     const refused = await refusedWith(f.api.makeBot({ name: "Tools", agent: "fake", servers: [{ ...FILES, env: [{ name: "API_KEY", value: "abcde" }] }] }));
