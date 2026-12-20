@@ -67,10 +67,10 @@ async function server(): Promise<Server> {
 }
 
 /** A folder of fake `systemctl` and `loginctl` that write what they were asked to a log. */
-async function fakeTools(): Promise<{ readonly path: string; readonly calls: () => string[] }> {
+async function fakeTools(names: readonly string[] = ["systemctl", "loginctl"]): Promise<{ readonly path: string; readonly calls: () => string[] }> {
   const root = await tempRoot("operad-fake-bin-");
   const log = join(root, "calls.log");
-  for (const name of ["systemctl", "loginctl"]) {
+  for (const name of names) {
     const file = join(root, name);
     writeFileSync(file, `#!/bin/sh\necho "${name} $*" >> "${log}"\n`);
     chmodSync(file, 0o755);
@@ -139,6 +139,38 @@ describe("operad node join", () => {
       "systemctl --user daemon-reload",
       `systemctl --user enable --now ${NODE_SERVICE_LABEL}.service`,
       `systemctl --user restart ${NODE_SERVICE_LABEL}.service`,
+    ]);
+    await s.stop();
+  });
+
+  test("on a Mac installs a LaunchAgent that runs the daemon from current and logs to daemon.log, with no lingering", async () => {
+    const s = await server();
+    const tools = await fakeTools(["launchctl", "loginctl"]);
+    const dir = join(await tempRoot("operad-node-"), "node");
+    const agents = await tempRoot("operad-agents-");
+    const env = { PATH: tools.path, OPERAD_SERVICE_DIR: agents, USER: "tester" };
+    const { code } = createJoinCode(s.store, "mini", s.now);
+    const said = collector();
+    const status = await nodeMain(["join", s.url, "--code", code, "--fingerprint", s.key.fingerprint, "--dir", dir], env, {
+      io: said.io,
+      platform: "darwin",
+      host: realServiceHost("darwin", env),
+    });
+    expect(said.out()).not.toContain("operad:");
+    expect(status).toBe(0);
+    expect(said.out()).toContain(`the service ${NODE_SERVICE_LABEL} runs the daemon (it starts when you log in)`);
+    const plist = readFileSync(join(agents, `${NODE_SERVICE_LABEL}.plist`), "utf8");
+    const program = [...plist.matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1]);
+    expect(program).toContain(join(dir, "current", "bin", "operad.ts"));
+    const at = program.indexOf(join(dir, "current", "bin", "operad.ts"));
+    expect(program.slice(at - 1, at + 5)).toEqual([process.execPath, join(dir, "current", "bin", "operad.ts"), "node", "run", "--dir", dir]);
+    expect(plist).toContain(`<string>${join(dir, "daemon.log")}</string>`);
+    expect(plist).not.toContain("serve.log");
+    expect(plist).toContain("<key>KeepAlive</key>\n  <true/>");
+    const uid = process.getuid?.() ?? 0;
+    expect(tools.calls()).toEqual([
+      `launchctl bootout gui/${uid}/${NODE_SERVICE_LABEL}`,
+      `launchctl bootstrap gui/${uid} ${join(agents, `${NODE_SERVICE_LABEL}.plist`)}`,
     ]);
     await s.stop();
   });
