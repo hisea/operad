@@ -198,7 +198,8 @@ and `BotNewNarrow` (640px).
 - `BotAddProject`: the question card a bot shows before a folder becomes a
   project.
 
-The owner decided on 2026-12-20: three access levels, not the four drawn
+The owner decided on 2026-12-20: three access levels; the boards drew
+four at first and show three since canvas version 1797748837-2d9b
 (`plan` is "Ask first", `edits` "Edit its folder", `full` "Full access"), and
 the words in English and Chinese.
 
