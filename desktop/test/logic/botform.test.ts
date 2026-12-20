@@ -1,0 +1,540 @@
+import { describe, expect, test } from "bun:test";
+import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type NewBot } from "../../src/api/operad-api";
+import {
+  accessChoices,
+  addedSkill,
+  afterAgent,
+  BotSettingsForm,
+  canCreate,
+  carriesOnlyFull,
+  changedKeys,
+  countText,
+  hasEffort,
+  newBotBody,
+  NewBotForm,
+  NO_PROBLEMS,
+  problemsAfter,
+  refusalLine,
+  shownPath,
+  skillGroups,
+  startingDraft,
+  takesTypedModel,
+  toggledSkill,
+  updateBody,
+  type BotDraft,
+  type FormField,
+} from "../../src/logic/botform";
+import { setWordsLanguage } from "../../src/logic/words";
+
+const OPTIONS: BotOptions = {
+  agents: [
+    { name: "claude", access: ["plan", "edits", "full"], efforts: ["low", "high"], skills: true, models: ["opus", "sonnet"] },
+    { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"] },
+    { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [] },
+  ],
+  folder: "/Users/p/.operad-next/bots",
+  skills: [
+    { name: "better-colors", description: "Colors", path: "/Users/p/.agents/skills/better-colors" },
+    { name: "better-layout", description: "Layout", path: "/Users/p/.agents/skills/better-layout" },
+    { name: "writing", description: "Words", path: "/Users/p/.agents/skills/writing" },
+  ],
+};
+
+const BOT: Bot = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: "/Users/p/.operad-next/bots/research", access: "edits", skillPaths: [] };
+
+function refusal(message: string, field?: string): OperadApiError {
+  return new OperadApiError(409, message, field);
+}
+
+/** A promise a test settles by hand. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+function first<T>(list: readonly T[]): T {
+  const one = list[0];
+  if (one === undefined) throw new Error("the list is empty");
+  return one;
+}
+
+const draftOfClaude = (): BotDraft => {
+  const draft = startingDraft(OPTIONS);
+  if (draft === undefined) throw new Error("no draft");
+  return draft;
+};
+
+describe("what the form holds", () => {
+  test("a new bot starts on the first agent, on Default, with Edit its folder and no skill", () => {
+    expect(draftOfClaude()).toEqual({ name: "", agent: "claude", model: undefined, effort: undefined, access: "edits", folder: undefined, skillPaths: [] });
+    expect(startingDraft({ ...OPTIONS, agents: [] })).toBeUndefined();
+  });
+
+  test("changing the agent sends a model, an effort and a level the new agent does not know back to Default", () => {
+    const chosen = { ...draftOfClaude(), model: "opus", effort: "high", access: "plan" as const };
+    expect(afterAgent(chosen, OPTIONS, "claude")).toBe(chosen);
+    const codex = afterAgent(chosen, OPTIONS, "codex");
+    expect(codex).toMatchObject({ agent: "codex", model: undefined, effort: "high", access: "full" });
+    // A model the new agent lists stays.
+    expect(afterAgent({ ...chosen, model: "gpt-5" }, OPTIONS, "codex").model).toBe("gpt-5");
+    const pi = afterAgent(chosen, OPTIONS, "pi");
+    expect(pi).toMatchObject({ agent: "pi", model: undefined, effort: undefined, access: "plan" });
+  });
+
+  test("an agent with no efforts has no Effort row, and one with no models takes a typed model", () => {
+    const [claude, , pi] = OPTIONS.agents;
+    expect(hasEffort(claude)).toBe(true);
+    expect(hasEffort(pi)).toBe(false);
+    expect(takesTypedModel(claude)).toBe(false);
+    expect(takesTypedModel(pi)).toBe(true);
+  });
+
+  test("an agent that carries only full access leaves the other levels out and says why", () => {
+    const [claude, codex] = OPTIONS.agents;
+    expect(accessChoices(claude).every((choice) => choice.carried)).toBe(true);
+    expect(accessChoices(codex)).toEqual([
+      { level: "plan", carried: false },
+      { level: "edits", carried: false },
+      { level: "full", carried: true },
+    ]);
+    expect(carriesOnlyFull(codex)).toBe(true);
+    expect(carriesOnlyFull(claude)).toBe(false);
+  });
+
+  test("Create needs a name, and sends only what was chosen", () => {
+    const draft = draftOfClaude();
+    expect(canCreate(draft)).toBe(false);
+    expect(canCreate({ ...draft, name: "   " })).toBe(false);
+    expect(canCreate({ ...draft, name: "Research" })).toBe(true);
+    expect(newBotBody({ ...draft, name: " 研究 " })).toEqual({ name: "研究", agent: "claude", access: "edits", skillPaths: [] });
+    expect(newBotBody({ ...draft, name: "R", model: "opus", effort: "low", folder: " /x/y ", skillPaths: ["/s/a"], access: "full" })).toEqual({
+      name: "R",
+      agent: "claude",
+      model: "opus",
+      effort: "low",
+      access: "full",
+      folder: "/x/y",
+      skillPaths: ["/s/a"],
+    });
+    // A typed model of spaces is Default.
+    expect(newBotBody({ ...draft, name: "R", model: "  " })).not.toHaveProperty("model");
+  });
+
+  test("a change sends only what changed, and a cleared model or effort as null", () => {
+    const before = { ...draftOfClaude(), name: "Research", model: "opus", effort: "low" };
+    const after = { ...before, model: undefined, effort: undefined, access: "full" as const };
+    expect(changedKeys(before, after)).toEqual(["model", "effort", "access"]);
+    expect(updateBody(after, changedKeys(before, after))).toEqual({ model: null, effort: null, access: "full" });
+    expect(changedKeys(before, { ...before, name: "Research " })).toEqual([]);
+    expect(updateBody({ ...before, skillPaths: ["/a"] }, ["skillPaths"])).toEqual({ skillPaths: ["/a"] });
+  });
+});
+
+describe("where a refusal goes", () => {
+  const shown = (field: FormField): boolean => field !== "effort";
+
+  test("under the field the server names, and above the buttons when it names none or the row is not there", () => {
+    const named = problemsAfter(NO_PROBLEMS, refusal("a name is 1 to 60 characters on one line", "name"), shown, "claude");
+    expect(named).toEqual({ fields: { name: "a name is 1 to 60 characters on one line" }, form: undefined });
+    expect(problemsAfter(NO_PROBLEMS, refusal("the folder cannot be made", "folder"), shown, "claude").fields.folder).toBe("the folder cannot be made");
+    expect(problemsAfter(NO_PROBLEMS, refusal("\"/s\" has no SKILL.md", "skillPaths"), shown, "claude").fields.skills).toBe("\"/s\" has no SKILL.md");
+    expect(problemsAfter(NO_PROBLEMS, refusal("bot \"x\" has a task that has not ended, so it stays"), shown, "claude")).toEqual({
+      fields: {},
+      form: "bot \"x\" has a task that has not ended, so it stays",
+    });
+    expect(problemsAfter(NO_PROBLEMS, refusal("pi has no effort levels", "effort"), shown, "pi")).toEqual({ fields: {}, form: "pi has no effort levels" });
+    // A failure that is no refusal has no field: it stands above the buttons.
+    expect(problemsAfter(NO_PROBLEMS, new Error("fetch failed"), shown, "claude").form).toBe("fetch failed");
+    // A field the form does not know is above the buttons too.
+    expect(problemsAfter(NO_PROBLEMS, refusal("odd", "mcp"), shown, "claude").form).toBe("odd");
+  });
+
+  test("the three refusals the owner worded are said in those words, any other in the server's", () => {
+    setWordsLanguage("en");
+    expect(refusalLine("name", 'there is already a bot named "Research"', "claude")).toBe("A bot with this name exists.");
+    expect(refusalLine("folder", 'bot "Scout" uses this folder', "claude")).toBe("Another bot uses this folder.");
+    expect(refusalLine("folder", 'this folder is inside the folder of bot "Scout"', "claude")).toBe("Another bot uses this folder.");
+    expect(refusalLine("agent", 'this server does not run an agent named "pi"', "pi")).toBe("pi is not installed on this computer.");
+    expect(refusalLine("name", "a name is 1 to 60 characters on one line", "claude")).toBe("a name is 1 to 60 characters on one line");
+    // The words belong to their own field.
+    expect(refusalLine("model", 'there is already a bot named "x"', "claude")).toBe('there is already a bot named "x"');
+    setWordsLanguage("zh-Hans");
+    expect(refusalLine("name", 'there is already a bot named "Research"', "claude")).toBe("已有同名的 Bot。");
+    expect(refusalLine("agent", 'this server does not run an agent named "pi"', "pi")).toBe("这台电脑没有安装 pi。");
+    setWordsLanguage("en");
+  });
+});
+
+describe("the skills", () => {
+  const home = "/Users/p/.agents/skills";
+
+  test("one group for the skills folder, with the count of its skills, and the ticked ones counted", () => {
+    const none = skillGroups(OPTIONS.skills, [], "");
+    expect(none).toHaveLength(1);
+    expect(none[0]).toMatchObject({ folder: home, total: 3, ticked: 0 });
+    expect(none[0]?.rows.every((row) => !row.ticked)).toBe(true);
+    expect(countText(first(none))).toBe("3");
+    const some = skillGroups(OPTIONS.skills, [`${home}/writing`], "");
+    expect(some[0]?.rows.map((row) => row.ticked)).toEqual([false, false, true]);
+    expect(countText(first(some))).toBe("1 / 3");
+  });
+
+  test("the filter keeps the skills whose name has what was typed, keeps the counts of the whole folder, and hides an empty folder", () => {
+    const found = skillGroups(OPTIONS.skills, [`${home}/writing`], "BETTER");
+    expect(found[0]?.rows.map((row) => row.name)).toEqual(["better-colors", "better-layout"]);
+    expect(found[0]).toMatchObject({ total: 3, ticked: 1 });
+    expect(countText(first(found))).toBe("1 / 3");
+    expect(skillGroups(OPTIONS.skills, [], "nothing like it")).toEqual([]);
+    expect(skillGroups(OPTIONS.skills, [], "  ")).toHaveLength(1);
+  });
+
+  test("a folder the person added stands in a group of its own, ticked, named by its last part", () => {
+    const groups = skillGroups(OPTIONS.skills, ["/Users/p/Code/skills/design/"], "");
+    expect(groups.map((group) => group.folder)).toEqual([home, "/Users/p/Code/skills"]);
+    expect(groups[1]?.rows).toEqual([{ path: "/Users/p/Code/skills/design", name: "design", description: "", ticked: true }]);
+    expect(countText(first(groups.slice(1)))).toBe("1 / 1");
+  });
+
+  test("a skill is ticked and unticked, and an added folder is kept once", () => {
+    expect(toggledSkill([], `${home}/writing`)).toEqual([`${home}/writing`]);
+    expect(toggledSkill([`${home}/writing`], `${home}/writing`)).toEqual([]);
+    expect(addedSkill(["/a"], " /b/ ")).toEqual(["/a", "/b"]);
+    expect(addedSkill(["/a"], "/a/")).toEqual(["/a"]);
+    expect(addedSkill(["/a"], "  ")).toEqual(["/a"]);
+  });
+
+  test("the home folder is written as ~", () => {
+    expect(shownPath("/Users/p/.agents/skills")).toBe("~/.agents/skills");
+    expect(shownPath("/home/p")).toBe("~");
+    expect(shownPath("/Users/pat")).toBe("~");
+    expect(shownPath("/srv/bots")).toBe("/srv/bots");
+  });
+});
+
+describe("the New bot form", () => {
+  function newForm(overrides: { readBotOptions?: () => Promise<BotOptions>; makeBot?: (body: NewBot) => Promise<Bot> } = {}) {
+    const made: NewBot[] = [];
+    const createdBots: Bot[] = [];
+    let changes = 0;
+    const form = new NewBotForm(
+      {
+        readBotOptions: overrides.readBotOptions ?? (() => Promise.resolve(OPTIONS)),
+        makeBot:
+          overrides.makeBot ??
+          ((body) => {
+            made.push(body);
+            return Promise.resolve({ ...BOT, name: body.name });
+          }),
+      },
+      () => {
+        changes += 1;
+      },
+      (bot) => createdBots.push(bot),
+    );
+    return { form, made, createdBots, changes: () => changes };
+  }
+
+  test("what is typed stays when the options are read again", async () => {
+    const { form } = newForm();
+    await form.load();
+    form.choose({ name: "Research", model: "opus" });
+    form.chooseAgent("codex");
+    form.choose({ name: "Research 2" });
+    await form.load();
+    expect(form.draft?.name).toBe("Research 2");
+    expect(form.draft?.agent).toBe("codex");
+  });
+
+  test("a read that fails says so and a second read makes the draft", async () => {
+    let reads = 0;
+    const { form } = newForm({
+      readBotOptions: () => {
+        reads += 1;
+        return reads === 1 ? Promise.reject(new Error("the server did not answer")) : Promise.resolve(OPTIONS);
+      },
+    });
+    await form.load();
+    expect(form.loadFailed).toBe("the server did not answer");
+    expect(form.draft).toBeUndefined();
+    await form.load();
+    expect(form.loadFailed).toBeUndefined();
+    expect(form.draft?.agent).toBe("claude");
+  });
+
+  test("an answer that comes after the page was left, or after a newer read, is dropped", async () => {
+    const first = deferred<BotOptions>();
+    const second = deferred<BotOptions>();
+    const answers = [first, second];
+    const { form } = newForm({ readBotOptions: () => (answers.shift() ?? first).promise });
+    const early = form.load();
+    const late = form.load();
+    second.resolve({ ...OPTIONS, folder: "/second" });
+    await late;
+    first.resolve({ ...OPTIONS, folder: "/first" });
+    await early;
+    expect(form.options?.folder).toBe("/second");
+
+    const slow = deferred<BotOptions>();
+    const left = newForm({ readBotOptions: () => slow.promise });
+    const pending = left.form.load();
+    left.form.dispose();
+    slow.resolve(OPTIONS);
+    await pending;
+    expect(left.form.options).toBeUndefined();
+    expect(left.form.draft).toBeUndefined();
+    expect(left.changes()).toBe(0);
+  });
+
+  test("Create sends the draft and tells the page the bot made; with no name it sends nothing", async () => {
+    const { form, made, createdBots } = newForm();
+    await form.load();
+    await form.create();
+    expect(made).toEqual([]);
+    form.choose({ name: "Research" });
+    await form.create();
+    expect(made).toEqual([{ name: "Research", agent: "claude", access: "edits", skillPaths: [] }]);
+    expect(createdBots.map((bot) => bot.name)).toEqual(["Research"]);
+  });
+
+  test("Create is asked of the server once while it waits", async () => {
+    const answer = deferred<Bot>();
+    let asked = 0;
+    const { form, createdBots } = newForm({
+      makeBot: () => {
+        asked += 1;
+        return answer.promise;
+      },
+    });
+    await form.load();
+    form.choose({ name: "Research" });
+    const first = form.create();
+    void form.create();
+    expect(asked).toBe(1);
+    answer.resolve(BOT);
+    await first;
+    expect(createdBots).toHaveLength(1);
+  });
+
+  test("a refusal stands under its field, the draft is kept, and the line goes when the field is changed", async () => {
+    const { form, createdBots } = newForm({ makeBot: () => Promise.reject(refusal('there is already a bot named "Research"', "name")) });
+    await form.load();
+    form.choose({ name: "Research", model: "opus" });
+    await form.create();
+    expect(createdBots).toEqual([]);
+    expect(form.busy).toBe(false);
+    expect(form.problems.fields.name).toBe("A bot with this name exists.");
+    expect(form.draft).toMatchObject({ name: "Research", model: "opus" });
+    form.choose({ model: "sonnet" });
+    expect(form.problems.fields.name).toBe("A bot with this name exists.");
+    form.choose({ name: "Research 2" });
+    expect(form.problems.fields.name).toBeUndefined();
+  });
+
+  test("a refusal with no field stands above the buttons and goes at the next try", async () => {
+    let refuse = true;
+    const { form, createdBots } = newForm({
+      makeBot: () => (refuse ? Promise.reject(refusal("the home is read only")) : Promise.resolve(BOT)),
+    });
+    await form.load();
+    form.choose({ name: "R" });
+    await form.create();
+    expect(form.problems).toEqual({ fields: {}, form: "the home is read only" });
+    refuse = false;
+    await form.create();
+    expect(form.problems).toEqual(NO_PROBLEMS);
+    expect(createdBots).toHaveLength(1);
+  });
+
+  test("a refusal of the Effort row, for an agent that has none, stands above the buttons as in Settings, and one of a row that is shown stands under it", async () => {
+    const { form } = newForm({ makeBot: () => Promise.reject(refusal("effort is not for this agent", "effort")) });
+    await form.load();
+    form.chooseAgent("pi");
+    form.choose({ name: "R" });
+    await form.create();
+    expect(form.problems).toEqual({ fields: {}, form: "effort is not for this agent" });
+    form.chooseAgent("claude");
+    await form.create();
+    expect(form.problems).toEqual({ fields: { effort: "effort is not for this agent" }, form: undefined });
+  });
+
+  test("an answer to Create that comes after the page was left changes nothing", async () => {
+    const answer = deferred<Bot>();
+    const { form, createdBots, changes } = newForm({ makeBot: () => answer.promise });
+    await form.load();
+    form.choose({ name: "R" });
+    const pending = form.create();
+    form.dispose();
+    const seen = changes();
+    answer.resolve(BOT);
+    await pending;
+    expect(createdBots).toEqual([]);
+    expect(changes()).toBe(seen);
+  });
+});
+
+describe("a bot's settings", () => {
+  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; bot?: Bot } = {}) {
+    const sent: BotUpdate[] = [];
+    const gone: string[] = [];
+    let held = overrides.bot ?? BOT;
+    const form = new BotSettingsForm(
+      {
+        readBot: () => Promise.resolve(held),
+        readBotOptions: () => Promise.resolve(OPTIONS),
+        changeBot: (_id, body) => {
+          sent.push(body);
+          if (overrides.changeBot !== undefined) return overrides.changeBot(body);
+          const { model, effort, ...rest } = body;
+          // null clears a model or an effort; the key is then left out, as the server leaves it out.
+          const { model: oldModel, effort: oldEffort, ...core } = { ...held, ...rest };
+          const nextModel = model === undefined ? oldModel : (model ?? undefined);
+          const nextEffort = effort === undefined ? oldEffort : (effort ?? undefined);
+          held = { ...core, ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextEffort === undefined ? {} : { effort: nextEffort }) };
+          return Promise.resolve(held);
+        },
+        deleteBot: overrides.deleteBot ?? (() => Promise.resolve(BOT)),
+      },
+      "research",
+      () => undefined,
+      () => gone.push("research"),
+    );
+    return { form, sent, gone };
+  }
+
+  /** The changes go one after another: wait until each has been answered. */
+  const settled = (form: BotSettingsForm): Promise<void> => form.idle();
+
+  test("a choice is sent at once, alone", async () => {
+    const { form, sent } = settings();
+    await form.load();
+    form.choose({ access: "full" });
+    form.choose({ effort: "high" });
+    await settled(form);
+    expect(sent).toEqual([{ access: "full" }, { effort: "high" }]);
+    expect(form.bot?.access).toBe("full");
+  });
+
+  test("a change of agent sends the new agent with what it does not know cleared, in one change", async () => {
+    const { form, sent } = settings({ bot: { ...BOT, model: "opus", effort: "high", access: "plan" } });
+    await form.load();
+    form.chooseAgent("codex");
+    await settled(form);
+    expect(sent).toEqual([{ agent: "codex", model: null, access: "full" }]);
+    expect(form.draft).toMatchObject({ agent: "codex", model: undefined, effort: "high", access: "full" });
+  });
+
+  test("the name goes when the field is left, not while it is typed, and not twice", async () => {
+    const { form, sent } = settings();
+    await form.load();
+    form.type("name", "Res");
+    form.type("name", "Research lab");
+    expect(sent).toEqual([]);
+    form.leave("name");
+    form.leave("name");
+    await settled(form);
+    expect(sent).toEqual([{ name: "Research lab" }]);
+    // Left again with nothing changed: nothing is sent.
+    form.leave("name");
+    await settled(form);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a typed model is sent when the field is left, and an empty one clears it", async () => {
+    const { form, sent } = settings({ bot: { ...BOT, agent: "pi", model: "m1" } });
+    await form.load();
+    form.type("model", "deepseek");
+    form.leave("model");
+    await settled(form);
+    form.type("model", "");
+    form.leave("model");
+    await settled(form);
+    expect(sent).toEqual([{ model: "deepseek" }, { model: null }]);
+  });
+
+  test("a refused change puts the old value back and shows the reason under its field", async () => {
+    const { form, sent } = settings({ changeBot: () => Promise.reject(refusal('there is already a bot named "Scout"', "name")) });
+    await form.load();
+    form.type("name", "Scout");
+    form.leave("name");
+    await settled(form);
+    expect(sent).toEqual([{ name: "Scout" }]);
+    expect(form.draft?.name).toBe("Research");
+    expect(form.problems.fields.name).toBe("A bot with this name exists.");
+    // The reason goes when the person changes the field again.
+    form.type("name", "Scout 2");
+    form.leave("name");
+    expect(form.problems.fields.name).toBeUndefined();
+  });
+
+  test("a refused change takes the changes waiting behind it back too, and the next goes on", async () => {
+    const first = deferred<Bot>();
+    let asked = 0;
+    const { form, sent } = settings({
+      changeBot: () => {
+        asked += 1;
+        return asked === 1 ? first.promise : Promise.resolve({ ...BOT, access: "full" });
+      },
+    });
+    await form.load();
+    form.chooseAgent("codex");
+    form.choose({ effort: "low" });
+    expect(sent).toHaveLength(1);
+    first.reject(refusal("codex is out of reach", "agent"));
+    await settled(form);
+    expect(form.draft).toMatchObject({ agent: "claude", effort: undefined });
+    expect(form.problems.fields.agent).toBe("codex is out of reach");
+    expect(sent).toHaveLength(1);
+  });
+
+  test("an answer that comes after the page was left changes nothing", async () => {
+    const answer = deferred<Bot>();
+    const { form } = settings({ changeBot: () => answer.promise });
+    await form.load();
+    form.choose({ access: "full" });
+    form.dispose();
+    answer.resolve({ ...BOT, access: "full" });
+    await settled(form);
+    expect(form.bot?.access).toBe("edits");
+  });
+
+  test("a skill is ticked at once with the whole list, and a folder with no SKILL.md is refused under Skills", async () => {
+    const { form, sent } = settings({ changeBot: () => Promise.reject(refusal('"/x" has no SKILL.md', "skillPaths")) });
+    await form.load();
+    form.choose({ skillPaths: ["/x"] });
+    await settled(form);
+    expect(sent).toEqual([{ skillPaths: ["/x"] }]);
+    expect(form.draft?.skillPaths).toEqual([]);
+    expect(form.problems.fields.skills).toBe('"/x" has no SKILL.md');
+  });
+
+  test("Remove asks first, then removes, and the page is told once", async () => {
+    const { form, gone } = settings();
+    await form.load();
+    await form.remove();
+    expect(gone).toEqual([]);
+    form.askRemove();
+    expect(form.removing).toBe(true);
+    form.cancelRemove();
+    expect(form.removing).toBe(false);
+    form.askRemove();
+    await form.remove();
+    expect(gone).toEqual(["research"]);
+  });
+
+  test("a bot that cannot be removed says why in its row, and asks again", async () => {
+    const { form, gone } = settings({ deleteBot: () => Promise.reject(refusal('bot "research" has a task that has not ended, so it stays')) });
+    await form.load();
+    form.askRemove();
+    await form.remove();
+    expect(gone).toEqual([]);
+    expect(form.removing).toBe(true);
+    expect(form.problems.form).toBe('bot "research" has a task that has not ended, so it stays');
+    form.cancelRemove();
+    expect(form.problems.form).toBeUndefined();
+  });
+});

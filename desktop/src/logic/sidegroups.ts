@@ -93,6 +93,14 @@ export function branchPaths(last: boolean): { readonly down?: string; readonly t
   return { down: `M${lineX} 0V${branchHeight(false)}`, turn: `M${lineX} ${top}${curve}` };
 }
 
+/** The 1px between the heading and the first item: the line goes on through it, so the line starts at the heading. 32 wide as the pieces are. */
+export function leadSvg(color: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${BRANCH.width}" height="${BRANCH.gap}" viewBox="0 0 ${BRANCH.width} ${BRANCH.gap}" fill="none" ` +
+    `stroke="${color}" stroke-width="${BRANCH.stroke}"><path d="M${BRANCH.lineX} 0V${BRANCH.gap}"/></svg>`
+  );
+}
+
 /** The piece's SVG in `color` (a resolved theme color), on its grid: 32 by 31, and 32 by 30 for the last. */
 export function branchSvg(last: boolean, color: string): string {
   const paths = branchPaths(last);
