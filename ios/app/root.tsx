@@ -18,6 +18,7 @@ import { loadNode, observeNode, tailnetManager } from "./node";
 import { isTailnetUrl } from "../../desktop/src/logic/tailnet";
 import { PairPage } from "./pair";
 import { clearSavedPairing, sessionPorts } from "./ports";
+import { ScheduledPage } from "./scheduled";
 import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
 import { applyScale, loadScale } from "./textscale";
@@ -105,6 +106,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
             <View class={top()?.id === page().id ? "flex-1" : "hidden"}>
               {untracked(() => {
                 const now = page().opened;
+                if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
                 return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
               })}
