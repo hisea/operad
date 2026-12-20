@@ -8688,7 +8688,7 @@ test("a restart of the server, then a new record: the count is the server's numb
     { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
     { number: 2, kind: "check", state: "passed", startedAt: 2_000_000, endedAt: 2_010_000 },
     { number: 3, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_080_000, reviewTaskId: "t1-3", findings: [] },
-    { number: 4, kind: "review", state: "open", startedAt: 4_000_000, reviewTaskId: "t1-4" },
+    { number: 4, kind: "review", state: "stoppedByRestart", startedAt: 4_000_000, endedAt: 4_050_000, reviewTaskId: "t1-4" },
     { number: 5, kind: "review", state: "passed", startedAt: 5_000_000, endedAt: 5_080_000, reviewTaskId: "t1-5", findings: [] },
   ];
   const app = await openStripWorld(made);
@@ -8702,4 +8702,17 @@ test("a restart of the server, then a new record: the count is the server's numb
   expect(app.count("id:run:4")).toBe(1);
   expect(app.count("id:run-result:4")).toBe(0);
   expect(app.count("id:run-result:5")).toBe(1);
+});
+
+test("a task in prepare: its first step already runs in the progress but has no record, so every step is a disabled pill, in the progress's order", async () => {
+  const progress = [link("code", "agent", "running", { runs: 0, failures: 0 }), link("check", "exec", "later"), link("review", "agent", "later")];
+  const { w } = chainWorld("working", progress, [], { step: "prepare" });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:chat-header");
+  for (const kind of ["code", "check", "review"]) {
+    expect(app.accessibility(`id:chat-header >> id:link-later:${kind}`)?.disabled).toBe(true);
+  }
+  expect(app.count("id:chat-header >> id:link:1")).toBe(0);
 });

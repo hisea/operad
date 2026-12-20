@@ -244,8 +244,7 @@ export function linkView(detail: ChainDetail, link: TaskLink): LinkView {
  */
 export function presentLink(detail: ChainDetail): TaskLink | undefined {
   const links = detail.links ?? [];
-  // A run a restart cut off does not run any more.
-  const open = links.findLast((link) => link.state === "open" && !isCutOff(detail, link));
+  const open = links.findLast((link) => link.state === "open");
   if (open !== undefined) return open;
   const last = links.at(-1);
   if (last?.state === "failed") return last;
@@ -289,23 +288,18 @@ export function runsOfStep(detail: Pick<ChainDetail, "links">, kind: string): re
  * The list the pills draw, on the desktop and on the phone.
  */
 export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail: ChainDetail): readonly LinkPill[] {
-  const links = detail.links ?? [];
-  const kinds = [...new Set(links.map((link) => link.kind))];
-  const ran = kinds.map((kind): LinkPill => {
-    const runs = runsOfStep(detail, kind);
-    const latest = runs.at(-1);
+  const ranKinds = new Set((detail.links ?? []).map((link) => link.kind));
+  const pillOf = (kind: string): LinkPill => {
+    const latest = runsOfStep(detail, kind).at(-1);
     if (latest === undefined) return { kind };
     const dot = pillDot(latest);
     const count = stepRunCount(detail, kind, task.progress);
     return { kind, number: latest.number, ...(count > 1 ? { count } : {}), ...(dot === undefined ? {} : { dot }) };
-  });
-  if (task.state === "done" || task.state === "closed") return ran;
-  const records = new Set(kinds);
-  const later = (task.progress ?? []).filter(
-    // An agent's link that waits for a place to go on keeps its number: it is in the list already.
-    (link) => link.state === "later" && !(task.state === "queued" && link.doer === "agent" && records.has(link.kind)),
-  );
-  return [...ran, ...later.filter((link) => !records.has(link.kind)).map((link) => ({ kind: link.kind }))];
+  };
+  // Every step of the progress has a pill, in the progress's order, whatever its state; one with no record yet has no number (it cannot be chosen).
+  const kinds = (task.progress ?? []).map((link) => link.kind);
+  const listed = new Set(kinds);
+  return [...kinds, ...[...ranKinds].filter((kind) => !listed.has(kind))].filter((kind, at, all) => all.indexOf(kind) === at).map(pillOf);
 }
 
 /** How far the edge of the strip fades where pills are hidden, in points. */
@@ -345,9 +339,9 @@ export function runStarts(link: TaskLink): readonly number[] {
   return [link.startedAt, ...(link.reenteredAt ?? [])];
 }
 
-/** A record still open that a later record of its step has followed: a restart of the server cut it off, and it never ended. */
-export function isCutOff(detail: Pick<ChainDetail, "links">, link: TaskLink): boolean {
-  return link.state === "open" && (detail.links ?? []).some((item) => item.kind === link.kind && item.number > link.number);
+/** A run the server ended because it started again (`stoppedByRestart`): it does not count and has no result. */
+export function isCutOff(link: TaskLink): boolean {
+  return link.state === "stoppedByRestart";
 }
 
 /**
@@ -357,7 +351,7 @@ export function isCutOff(detail: Pick<ChainDetail, "links">, link: TaskLink): bo
 export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string, progress?: readonly Pick<LinkProgress, "kind" | "runs">[]): number {
   const said = progress?.find((item) => item.kind === kind)?.runs;
   if (said !== undefined) return said;
-  return runsOfStep(detail, kind).reduce((total, link) => total + (isCutOff(detail, link) ? 0 : runStarts(link).length), 0);
+  return runsOfStep(detail, kind).reduce((total, link) => total + (isCutOff(link) ? 0 : runStarts(link).length), 0);
 }
 
 /** The result of a run as its row says it. */
@@ -377,7 +371,7 @@ export function runRows(detail: ChainDetail, kind: string, now: number): readonl
   for (const link of runsOfStep(detail, kind)) {
     const starts = runStarts(link);
     const result = runResult(detail, link);
-    const cut = isCutOff(detail, link);
+    const cut = isCutOff(link);
     starts.forEach((startedAt, round) => {
       const last = round === starts.length - 1;
       const until = last ? (link.state === "open" ? now : link.endedAt) : starts[round + 1];

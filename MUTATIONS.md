@@ -3281,3 +3281,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-w5eb-M39 | desktop/app/chat.tsx | a chain was there only once its first link existed, not when the task has `progress` | App.test.tsx: a queued task shows its steps, all still to come |
 | 261220-w5eb-M40 | desktop/app/chain.tsx | the pill's name did not say the failed word of its cross | App.test.tsx: the cross has the word for failed as its name |
 | 261220-w5eb-M41 | desktop/src/logic/chain.ts | a cut-off open record was taken for the present link | App.test.tsx: a restart of the server, then a new record |
+| 261220-w5eb-M42 | desktop/src/logic/chain.ts | a run the server ended with `stoppedByRestart` was not taken as cut off (it counted and had a result) | desktop/test/logic/server-chains.test.ts: restarted |
+| 261220-w5eb-M43 | desktop/src/logic/chain.ts | the pills came only from the steps of `progress` that are `later`, so a step already running (a task in prepare) or past had no pill | desktop/test/logic/server-chains.test.ts: prepare, first, failedTwice |
+| 261220-w5eb-M44 | desktop/test/logic/server-chains.json | the desktop's copy of the server's chains no longer the server's output | test/tasks/desktop-chain-fixture.test.ts: the desktop's copy of the server's chains is what the server makes; desktop/test/logic/server-chains.test.ts: restarted |

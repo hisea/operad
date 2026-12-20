@@ -288,7 +288,8 @@ describe("an opened chain", () => {
     ]);
     // A link the person sent back did not fail; a chain that ended has none to come.
     const back = detail(link(1, "code"), link(2, "look", "returned", { returnedBy: "person" }));
-    expect(linkPills({ state: "closed", progress }, back)).toEqual([{ number: 1, kind: "code" }, { number: 2, kind: "look" }]);
+    // Every step of the progress has a pill, whatever its state; the one the progress does not know follows.
+    expect(linkPills({ state: "closed", progress }, back)).toEqual([{ number: 1, kind: "code" }, { kind: "test" }, { kind: "review" }, { number: 2, kind: "look" }]);
     const queued = [step("code", "later"), exec("test", "later")];
     expect(linkPills({ state: "queued", progress: queued }, detail(link(1, "code"))).map((pill) => pill.kind)).toEqual(["code", "test"]);
   });
@@ -396,9 +397,9 @@ describe("an opened chain", () => {
     expect(earlier?.failed).toBe(false);
   });
 
-  test("a run cut off by a restart of the server has its row, neutral, and does not count; the server's own number stands when it says one", () => {
+  test("a run the server ended with stoppedByRestart has its row, neutral, and does not count; the server's own number stands when it says one", () => {
     // A restart: record 2 never ended and a new record 3 followed it.
-    const d = detail(link(1, "review", "returned", { returnedBy: "failure", endedAt: 5 }), link(2, "review", "open"), link(3, "review", "passed", { endedAt: 9, findings: [] }));
+    const d = detail(link(1, "review", "returned", { returnedBy: "failure", endedAt: 5 }), link(2, "review", "stoppedByRestart", { endedAt: 7 }), link(3, "review", "passed", { endedAt: 9, findings: [] }));
     expect(stepRunCount(d, "review")).toBe(2);
     expect(linkPills({ state: "pending", progress: [step("review", "passed", { runs: 2 })] }, d)).toEqual([{ kind: "review", number: 3, count: 2 }]);
     // The server's number wins over what the records say.
@@ -410,7 +411,7 @@ describe("an opened chain", () => {
     expect(cut?.icon).toEqual({ name: "state-queued", color: "weak" });
     expect(cut?.result).toBeUndefined();
     expect(cut?.failed).toBe(false);
-    // An open record that nothing followed is the run that goes on now: it counts.
+    // An open record is the run that goes on now: it counts.
     expect(stepRunCount(detail(link(1, "review", "open")), "review")).toBe(1);
   });
 
