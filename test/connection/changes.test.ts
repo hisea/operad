@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { changeEventStream } from "../../src/connection/stream.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
+import { BOT_OBJECT_TYPE } from "../../src/bots/bots.ts";
 import { NODE_ID, NODE_TYPE } from "../../src/connection/tailnet/index.ts";
 import { readEvents, type ChangeEvent, type StreamEvent } from "../../desktop/src/api/operad-api.ts";
 import {
@@ -103,6 +104,11 @@ describe("the change stream", () => {
     f.bots.update(bot.id, { effort: "high" });
     // A new model is what the list shows.
     f.bots.update(bot.id, { model: "large" });
+    expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
+    // A new name is what the list shows too: one event.
+    const stored = f.store.get(BOT_OBJECT_TYPE, bot.id);
+    expect(stored).toBeDefined();
+    f.store.put(BOT_OBJECT_TYPE, bot.id, { ...stored?.data, name: "first, renamed" }, "test");
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
     const second = f.bots.create({ name: "second", agent: "fake", model: "small" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: second.id });
