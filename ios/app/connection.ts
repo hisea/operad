@@ -52,6 +52,8 @@ export class Connection {
   private readonly inboxRead: CoalescedRead;
   /** The server in use. */
   private url: string | undefined;
+  // The server the drafts were written for: a refusal and a pairing with the same one keeps them; another server never shows them.
+  private draftsFor: string | undefined;
   /** Counts connects and sign-outs: an answer of an earlier one is dropped. */
   private generation = 0;
   private stopFollowing: (() => void) | undefined;
@@ -127,7 +129,11 @@ export class Connection {
     if (url !== undefined && url === this.url) this.held.restart();
     else {
       this.held.reset();
+    }
+    const origin = url === undefined ? undefined : new URL(url).origin;
+    if (origin !== undefined && origin !== this.draftsFor) {
       this.drafts.clear();
+      this.draftsFor = origin;
     }
     this.url = url;
     this.loaded.set(false);

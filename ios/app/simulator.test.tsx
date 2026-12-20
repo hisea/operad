@@ -56,3 +56,35 @@ test("pairing writes the token to the real keychain, and the app opened again sh
   }
   expect(await keychainHolds()).toBe(false);
 }, 240_000);
+
+// On the device the first tap while the keyboard is up only closes it, unless the lists around the control let it through
+// (`keyboardShouldPersistTaps="handled"`): the headless runner does not model this, so it is looked at here.
+test("with the keyboard up, one press on an option of the question sends the answer", async () => {
+  const now = Date.now();
+  const w = makeStandIn();
+  const asks = task("t1", { title: "Task t1", state: "working", step: "work", model: "anthropic/sonnet", chat: "chat-t1", updatedAt: now - 60_000 });
+  const question = { id: "q1", text: "Which one?", askedAt: now - 60_000, freeText: true, choices: [{ label: "First", description: "The first." }, { label: "Second", description: "The second." }] };
+  w.inbox = () => ({ body: { items: [{ kind: "question", chat: "chat-t1", question, task: asks }] } });
+  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: asks, messages: [{ id: "m1", from: "person", text: "Do it", attachments: [], time: now - 120_000 }], questions: [question], answered: [], lastEventId: "5" };
+  w.details["t1"] = { ...asks, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+  w.answers["/v1/chats/chat-t1/questions/q1/answer"] = () => ({ body: { chat: "chat-t1", question: "q1" } });
+  await forget();
+  const app = await open("./App.tsx", { network: routes(w) });
+  try {
+    await app.waitFor("id:pair", { timeout: 30000 });
+    await app.type("id:address", SERVER);
+    await app.type("id:token", TOKEN);
+    await app.press("id:pair-button");
+    await app.waitFor("id:row:question:chat-t1:q1", { timeout: 30000 });
+    await app.press("id:row:question:chat-t1:q1");
+    await app.waitFor("id:answer:q1", { timeout: 20000 });
+    await app.press("id:answer:q1");
+    await app.wait(1000);
+    await app.press("id:choice:q1:1");
+    await app.waitUntil(() => w.posts.length === 1, { timeout: 10000 });
+    expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Second" });
+  } finally {
+    app.dispose();
+    await forget();
+  }
+}, 240_000);

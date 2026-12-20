@@ -3,13 +3,15 @@
 // buttons, the message field, the keyboard, the themes and Chinese. The server
 // is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 
 interface Options {
+  // A second server the phone can be paired with.
+  readonly other?: StandIn;
   readonly theme?: string;
   readonly languages?: string[];
 }
@@ -20,7 +22,7 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
     platform: "ios",
     clock: { time: NOW },
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
-    network: routes(w),
+    network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     modules: {
       "nsh-keychain": {
@@ -751,7 +753,27 @@ test("with the keyboard up, a press on an option of the question sends the answe
   expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choice: "Keep them, read only" });
 });
 
-test("a half-written answer is gone when the server refuses the token and the phone is paired again", async () => {
+test("a half-written answer is never shown on another server: the same chat and question there start with an empty field", async () => {
+  const w = makeStandIn();
+  asking(w);
+  const other = makeStandIn();
+  asking(other);
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "question", chat: "chat-t1", question: "q1" }), delay: 5_000 }] });
+  const app = await openAsking(w, { other });
+  await app.type("id:answer:q1", "half-written");
+  w.refuse = true;
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:pair");
+  await app.type("id:address", OTHER_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("id:row:question:chat-t1:q1");
+  await app.press("id:row:question:chat-t1:q1");
+  await app.waitFor("id:answer:q1");
+  expect(app.value("id:answer:q1")).toBe("");
+});
+
+test("a half-written answer stays when the server refuses the token and the phone is paired with the same server again", async () => {
   const w = makeStandIn();
   asking(w);
   w.streams.push({ body: "", parts: [{ body: event(1, { type: "question", chat: "chat-t1", question: "q1" }), delay: 5_000 }] });
@@ -767,7 +789,7 @@ test("a half-written answer is gone when the server refuses the token and the ph
   await app.waitFor("id:row:question:chat-t1:q1");
   await app.press("id:row:question:chat-t1:q1");
   await app.waitFor("id:answer:q1");
-  expect(app.value("id:answer:q1")).toBe("");
+  expect(app.value("id:answer:q1")).toBe("half-written");
 });
 
 test("a half-written answer is dropped when its question ends: the question asked again starts with an empty field", async () => {
