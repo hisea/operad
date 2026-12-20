@@ -129,20 +129,21 @@ describe("the table, with reduced motion off", () => {
 describe("the table, with reduced motion on", () => {
   const rules = motionRules(true);
 
-  test("the fill is the same", () => {
-    expect(rules.fill).toEqual(motionRules(false).fill);
+  // nsh runs no CSS transition and closes a popup at once under reduced motion (nsh-core transition.rs, nsh-base popup.rs): the table's "same" and "fade only" are not what the app does.
+  test("the fill changes at once", () => {
+    expect(rules.fill).toBeUndefined();
   });
 
   test("open and close come at once", () => {
     expect(rules.open).toBeUndefined();
   });
 
-  test("a menu, a popover and a dialog fade only: no scale, the same times", () => {
-    expect(rules.menu).toEqual({ inMs: 140, outMs: 100, scale: 1 });
-    expect(rules.dialog).toEqual({ inMs: 180, outMs: 100, scale: 1, scrimMs: 180 });
+  test("a menu, a popover and a dialog come and go at once: no scale, no time", () => {
+    expect(rules.menu).toEqual({ inMs: 0, outMs: 0, scale: 1 });
+    expect(rules.dialog).toEqual({ inMs: 0, outMs: 0, scale: 1, scrimMs: 0 });
     const styles = popupStyles(rules.menu, "top left");
     expect(styles.popupStartingStyle).toEqual({ opacity: 0 });
-    expect(styles.popupEndingStyle).toEqual({ opacity: 0, transitionDuration: 100 });
+    expect(styles.popupEndingStyle).toEqual({ opacity: 0, transitionDuration: 0 });
   });
 
   test("the strip comes at once", () => {
@@ -299,10 +300,10 @@ describe("the views write no number of their own", () => {
       enter: { keyframes: { opacity: [0, 1], scale: [0.97, 1] }, duration: 140, easing: "easeOut" },
       leave: { keyframes: { opacity: [1, 0], scale: [1, 0.97] }, duration: 100, easing: "easeOut" },
     });
-    // With reduced motion the fade alone.
+    // With reduced motion it is not used (the list comes and goes at once); its frames are the fade alone, with no time.
     expect(popupFrames(motionRules(true).menu)).toEqual({
-      enter: { keyframes: { opacity: [0, 1] }, duration: 140, easing: "easeOut" },
-      leave: { keyframes: { opacity: [1, 0] }, duration: 100, easing: "easeOut" },
+      enter: { keyframes: { opacity: [0, 1] }, duration: 0, easing: "easeOut" },
+      leave: { keyframes: { opacity: [1, 0] }, duration: 0, easing: "easeOut" },
     });
   });
 
@@ -328,6 +329,13 @@ describe("the views write no number of their own", () => {
       expect(text(file), file).not.toMatch(/effect\(\(\) => \{[^}]*(openClose)\(/);
       expect(text(file), file).not.toMatch(/changes\.[a-z]+\([^)]*(openClose)\(/);
     }
+  });
+});
+
+describe("open and close", () => {
+  test("a person's open or close animates the layout with the rule's height phase, then logs it (the harness shows only the end of the height)", () => {
+    expect(text("app/motion.ts")).toContain('view.animateLayout(rule.layout);\n  started.push(opening ? "open" : "close");');
+    expect(text("app/motion.ts")).toContain('fadeIn("content", rules().open?.fadeMs ?? 0)');
   });
 });
 

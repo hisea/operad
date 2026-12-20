@@ -115,13 +115,13 @@ export function popupFrames(rule: PopupRule): PopupFrames {
 export interface MotionRules {
   /** The system asks for less motion. */
   readonly reduced: boolean;
-  /** Hover and press fill: the same with reduced motion. */
-  readonly fill: FillStyle;
+  /** Hover and press fill; `undefined`: it changes at once. With reduced motion nsh runs no CSS transition (nsh-core's transition.rs), so the table's "same" is not what the app does: the fill changes at once. The views keep `FILL` as their style and nsh ignores it. */
+  readonly fill: FillStyle | undefined;
   /** Open and close: the height, and the fade of the content; `undefined`: at once. */
   readonly open: { readonly layout: LayoutPhase; readonly fadeMs: number } | undefined;
-  /** A menu and a popover: with reduced motion the fade alone. */
+  /** A menu and a popover; with reduced motion nsh closes a popup at once (nsh-base's popup.rs) and runs no transition, so they come and go at once (0 ms), not with the fade alone the table says. */
   readonly menu: PopupRule;
-  /** A dialog: as a menu; the scrim only fades, with reduced motion too. */
+  /** A dialog: as a menu (at once with reduced motion, as a menu does; so does its scrim). */
   readonly dialog: PopupRule & { readonly scrimMs: number };
   /** The curve of every fade that comes in (the content of an opened block, the strip, the check): ease-out, with reduced motion too (those fades are then 0 ms or absent). */
   readonly fadeEasing: "easeOut";
@@ -138,14 +138,16 @@ export interface MotionRules {
 /** The fill's style: it does not depend on reduced motion. */
 export const FILL_STYLE: FillStyle = { transitionProperty: "background-color", transitionDuration: MOTION_MS.fill, transitionTimingFunction: "ease-out" };
 
+const AT_ONCE: PopupRule = { inMs: 0, outMs: 0, scale: 1 };
+
 /** The rules for `reduced` (the system's setting). */
 export function motionRules(reduced: boolean): MotionRules {
   return {
     reduced,
-    fill: FILL_STYLE,
+    fill: reduced ? undefined : FILL_STYLE,
     open: reduced ? undefined : { layout: { type: "bezier", duration: MOTION_MS.open, bezier: [OPEN_CURVE[0], OPEN_CURVE[1], OPEN_CURVE[2], OPEN_CURVE[3]] }, fadeMs: MOTION_MS.openFade },
-    menu: { inMs: MOTION_MS.popupIn, outMs: MOTION_MS.popupOut, scale: reduced ? 1 : POPUP_SCALE },
-    dialog: { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: reduced ? 1 : POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
+    menu: reduced ? AT_ONCE : { inMs: MOTION_MS.popupIn, outMs: MOTION_MS.popupOut, scale: POPUP_SCALE },
+    dialog: reduced ? { ...AT_ONCE, scrimMs: 0 } : { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
     fadeEasing: "easeOut",
     strip: { fadeMs: reduced ? 0 : MOTION_MS.strip },
     copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays, outMs: MOTION_MS.copyOut },

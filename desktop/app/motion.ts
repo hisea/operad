@@ -2,7 +2,7 @@
 // system's setting as nsh tells it, so the rules follow it also when it changes while the app runs, and it hands the rules
 // to what nsh runs natively. No view writes a number of its own; none of this is a timer or a frame loop, so an idle app
 // runs nothing.
-import { computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, untracked, type AnimatedValue } from "nsh";
+import { computed, createAnimatedValue, effect, reduceMotion, signal, untracked, type AnimatedValue } from "nsh";
 import type { ViewRef } from "nsh/types";
 import {
   FILL_STYLE,
@@ -75,8 +75,9 @@ export function fadeWhen(
   let value: AnimatedValue | undefined;
   const made = signal(false);
   // The view is there while it is shown and while it fades out (`outMs`): then it is let go, once, when the fade has finished.
-  const present = signal(false);
-  let was = false;
+  // A view made while it is already shown (a row built again within the second of a copy) stands at full opacity: no fade comes in again.
+  const present = signal(untracked(shown));
+  let was = untracked(shown);
   effect(() => {
     const on = shown();
     if (on && !was && ms > 0) {
@@ -90,8 +91,12 @@ export function fadeWhen(
         } else if (!leaving) value.set(0);
         void value.timing(1, { duration: ms, easing: rules().fadeEasing });
       });
-    } else if (!on && was && outMs > 0 && value !== undefined) {
+    } else if (!on && was && outMs > 0) {
       started.push(`${name}-out`);
+      if (value === undefined) {
+        value = createAnimatedValue(1);
+        made.set(true);
+      }
       const fading = value;
       void fading.timing(0, { duration: outMs, easing: rules().fadeEasing }).then((end) => {
         if (end.finished && !untracked(shown)) present.set(false);
@@ -110,24 +115,36 @@ export function fadeWhen(
  * no press while it goes. With reduced motion it comes and goes at once. A new coming while it goes starts from where it is.
  */
 export function popupPresence(shown: () => boolean): { readonly present: () => boolean; readonly style: () => Record<string, unknown> } {
-  const motion = createMotion({ initial: { opacity: 0, scale: rules().menu.scale } });
+  // Two animated values, each timed from where it is: a coming while the list goes starts from the opacity and scale it has then.
+  const opacity = createAnimatedValue(0);
+  const scale = createAnimatedValue(rules().menu.scale);
   const present = signal(false);
   const going = signal(false);
+  const play = (frames: ReturnType<typeof popupFrames>["enter"]): Promise<{ finished: boolean }> => {
+    const to = (list: readonly number[] | undefined, rest: number): number => list?.at(-1) ?? rest;
+    const options = { duration: frames.duration, easing: frames.easing } as const;
+    void scale.timing(to(frames.keyframes.scale, 1), options);
+    return opacity.timing(to(frames.keyframes.opacity, 1), options);
+  };
   effect(() => {
     const on = shown();
     untracked(() => {
       const rule = rules();
       if (on) {
+        const wasGoing = going();
         going.set(false);
         present.set(true);
         if (rule.reduced) {
-          motion.opacity.set(1);
-          motion.scale.set(1);
+          opacity.set(1);
+          scale.set(1);
           return;
         }
+        if (!wasGoing) {
+          opacity.set(0);
+          scale.set(rule.menu.scale);
+        }
         started.push("popup-in");
-        const frames = popupFrames(rule.menu);
-        void motion.play({ keyframes: { opacity: [...frames.enter.keyframes.opacity], scale: [...(frames.enter.keyframes.scale ?? [1, 1])] }, duration: frames.enter.duration, easing: frames.enter.easing });
+        void play(popupFrames(rule.menu).enter);
       } else if (untracked(present)) {
         if (rule.reduced) {
           present.set(false);
@@ -135,8 +152,7 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
         }
         going.set(true);
         started.push("popup-out");
-        const frames = popupFrames(rule.menu);
-        void motion.play({ keyframes: { opacity: [...frames.leave.keyframes.opacity], scale: [...(frames.leave.keyframes.scale ?? [1, 1])] }, duration: frames.leave.duration, easing: frames.leave.easing }).then((end) => {
+        void play(popupFrames(rule.menu).leave).then((end) => {
           if (end.finished && !untracked(shown)) {
             present.set(false);
             going.set(false);
@@ -145,7 +161,10 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
       }
     });
   });
-  return { present: () => present(), style: () => ({ ...motion.style, transformOrigin: popupOrigin("top", "start"), ...(going() ? { pointerEvents: "none" } : {}) }) };
+  return {
+    present: () => present(),
+    style: () => ({ opacity, transform: [{ scaleX: scale }, { scaleY: scale }], transformOrigin: popupOrigin("top", "start"), ...(going() ? { pointerEvents: "none" } : {}) }),
+  };
 }
 
 /** The fade of a view that is made now: one animated value for its opacity (not a motion with nine); `undefined` when it shows at once (0 ms). */

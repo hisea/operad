@@ -2979,6 +2979,11 @@ for (const reducedMotion of [false, true]) {
     expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["popup-in", "popup-out"]);
     // It was not a press that sent anything, and the text is kept.
     expect(app.value("id:draft")).toBe("/");
+    // A press on a command of the list that went (the headless step waits until its fade has ended, so this is the end of the fade; that it
+    // takes no press while it goes is `pointerEvents: "none"`, held in test/logic/motion.test.ts): no choice is made.
+    await expect(app.press("id:command:/model")).rejects.toMatchObject({ code: "ERR_NSH_TEST_NOT_FOUND" });
+    expect(app.shows("id:menu:model")).toBe(false);
+    expect(app.value("id:draft")).toBe("/");
     // Typed again, it comes again.
     await app.type("id:draft", "n");
     await app.waitFor("id:commands");

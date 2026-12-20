@@ -80,7 +80,7 @@ export function TaskId(props: {
             onLayout={({ bounds }) => {
               if (bounds.size.width > 0 && idWidth() !== bounds.size.width) idWidth.set(bounds.size.width);
             }}
-            class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${copied() ? "invisible" : "text-mid group-hover:text-ink"}`}
+            class={`font-mono text-(length:--fs-code-12) ${props.line === true ? "leading-[calc(var(--u)*18)]" : "leading-[calc(var(--u)*20)]"} ${checkFade.present() ? "invisible" : "text-mid group-hover:text-ink"}`}
           >
             {props.shown ?? props.id}
           </Text>

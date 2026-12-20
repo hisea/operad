@@ -85,6 +85,23 @@ for (const reducedMotion of [false, true]) {
     expect(app.shows("id:link-row:t1:1")).toBe(true);
   });
 
+  test(`a row built again by an event within the second of a copy draws the check as it stands and starts no fade (${mode})`, async () => {
+    const { app, moves } = await opened(reducedMotion);
+    await app.press("id:col-id:t1");
+    await app.waitFor("id:copied:t1");
+    expect(await moves()).toEqual(["check"]);
+    await app.clock?.runFor(300);
+    // An event changes the task: its row is built again, with the check still standing.
+    await app.press("id:ctl:rename");
+    await app.waitFor("text:Four icons, renamed");
+    expect(app.shows("id:copied:t1")).toBe(true);
+    expect(await moves()).toEqual(["check"]);
+    // The second goes on to its end from the first copy, and the check goes out once.
+    await app.clock?.runFor(COPIED_MS);
+    await app.waitFor("id:copied:t1", { state: "gone" });
+    expect(await moves()).toEqual(["check", "check-out"]);
+  });
+
   test(`the check after a copy (${mode}): it fades in and stays a second, with reduced motion too`, async () => {
     const { app, moves } = await opened(reducedMotion);
     await app.press("id:col-id:t1");

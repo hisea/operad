@@ -57,12 +57,14 @@ test("a click copies the full id; the check mark and Copied stand a second in pl
   expect(app.count(`id:copied:${ID}`)).toBe(1);
   expect(app.count(`id:copied-word:${ID}`)).toBe(1);
   await app.wait(400);
-  // The second is over: the id is back and the check goes out in its fade (100 ms), then it is gone.
-  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#4d4d56ff");
-  // It is still there for a moment (the fade lasts 100 ms), and gone when the fade has ended.
+  // The second is over: the check goes out in its fade (100 ms) and the id stays hidden under it, so it does not draw through the fading check.
   expect(app.count(`id:copied:${ID}`)).toBe(1);
+  expect(app.shows(`${BAR} >> text:${ID}`)).toBe(false);
   await app.clock?.runFor(MOTION_MS.copyOut);
   await app.waitFor(`id:copied:${ID}`, { state: "gone" });
+  // The fade has ended: the check is gone and the id is drawn.
+  expect(app.shows(`${BAR} >> text:${ID}`)).toBe(true);
+  expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe("#4d4d56ff");
   expect(app.count(`id:copied:${ID}`)).toBe(0);
   expect(app.count(`id:copied-word:${ID}`)).toBe(0);
   expect(app.layout(BAR)).toEqual(rest);
