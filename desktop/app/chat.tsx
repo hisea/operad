@@ -69,6 +69,7 @@ import { Approval, LinkImages, LinkLine, LinkOutput, LinkPills, LinkRecordRow } 
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { shadow } from "./raised";
+import { TaskId } from "./taskid";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, Steps, Toolbar, Weak } from "./ui";
 
@@ -1308,6 +1309,7 @@ export function ChatPage(props: ChatPageProps) {
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(ownReview === undefined ? {} : { review: ownReview }), dependents: deps }) ? (
                 <View class="mt-[calc(var(--u)*26)]">
                   <TaskMetadata
+                    taskId={task.id}
                     {...(shownCheck === undefined ? {} : { check: shownCheck })}
                     {...(took === undefined ? {} : { checkTook: took })}
                     {...(ownReview === undefined ? {} : { review: ownReview, onOpenReview: openReview })}
@@ -1342,7 +1344,7 @@ export function ChatPage(props: ChatPageProps) {
             const { asks } = link;
             if (shows === "person" && asksSomething(asks)) return <Approval client={client} task={task.id} asks={asks} />;
             const review = shows === "review" ? reviewOfLink(link) : undefined;
-            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata review={review} onOpenReview={openReview} />;
+            return review === undefined ? <LinkRecordRow detail={chain() ?? now} link={link} /> : <TaskMetadata taskId={task.id} review={review} onOpenReview={openReview} />;
           }}
           <WorkingLineView source={workingSource} />
         </View>
@@ -1373,11 +1375,16 @@ export function ChatPage(props: ChatPageProps) {
           >
             {props.onBack === undefined ? null : <BackButton label={props.backLabel ?? WORDS.back} onPress={props.onBack} />}
             {isScrolled ? (
-              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)]">
-                <Text testID="toolbar-title" class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
+              <View testID="toolbar-task" class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*10)] overflow-hidden">
+                <Text testID="toolbar-title" class="min-w-0 shrink-[100] text-(length:--fs-ui-14) leading-[18px] font-semibold text-ink line-clamp-1">
                   {title}
                 </Text>
-                {task === undefined ? null : <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />}
+                {task === undefined ? null : <TaskId id={task.id} slot={`toolbar:${task.id}`} />}
+                {task === undefined ? null : (
+                  <View class="min-w-0 shrink overflow-hidden">
+                    <Steps task={task} {...(check === undefined ? {} : { check })} asking={askingNow()} />
+                  </View>
+                )}
                 {task === undefined ? null : (
                   <Text testID="toolbar-state" class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">
                     {STATE_WORDS[task.state]}

@@ -27,6 +27,7 @@ import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { interfaceScale } from "./scale";
 import { shadow } from "./raised";
+import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
@@ -244,7 +245,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
       testID="back"
       accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      class="ml-[calc(var(--u)*-13)] h-(--size-control) flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      class="ml-[calc(var(--u)*-13)] h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
     >
       <Icon name="left" color={token("mid")} />
       <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
@@ -252,13 +253,13 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
   );
 }
 
-/** Breadcrumb in a task toolbar: `project / id` (mono). The id appears only here. */
+/** Breadcrumb in a task toolbar: `project / id`, the id a pill that copies it and a Tab stop. */
 export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
   return (
     <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*4)]">
       <Text class="text-(length:--fs-ui-13) text-weak line-clamp-1">{props.owner}</Text>
       <Text class="px-[calc(var(--u)*4)] text-(length:--fs-ui-13) text-faint">/</Text>
-      <Text style={codeStyle()} testID={`id:${props.id}`} class="font-mono text-(length:--fs-code-12) text-weak">{props.id}</Text>
+      <TaskId id={props.id} slot={`toolbar:${props.id}`} />
     </View>
   );
 }
@@ -682,15 +683,15 @@ export function useTaskControls(options: {
   return { toolbarActions, tableActions, notice, noticeContent, showingRisk, hasPrimaryAction };
 }
 
-/** The line under a task title: step bars, state said once, and model at the right end. No id, no elapsed time. */
+/** The line under a task title: step bars, state said once, and model at the right end. An id in the state's words is a pill; no elapsed time. */
 export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
   const model = shortModel(props.task.model);
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-[calc(var(--u)*10)]">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
-      <Text testID={`state-text:${props.task.id}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1">
-        {taskStateLine(props.task)}
-      </Text>
+      <View class="min-w-0 flex-1">
+        <IdLine testID={`state-text:${props.task.id}`} slot={`state:${props.task.id}`} line={taskStateLine(props.task)} class="text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1" />
+      </View>
       {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{model}</Text>}
     </View>
   );
@@ -759,6 +760,8 @@ export function hasTaskMetadata(props: { readonly check?: CheckResult; readonly 
 }
 
 export function TaskMetadata(props: {
+  /** The task whose metadata this is: the slot of a check mark kept for an id in the After it line. */
+  readonly taskId: string;
   readonly check?: CheckResult;
   /** How long the latest finished check took; left out when the detail does not say. */
   readonly checkTook?: string;
@@ -810,9 +813,9 @@ export function TaskMetadata(props: {
         {hasAfter ? (
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
-            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1">
-              {WORDS.joined(dependents.map((task) => task.title ?? task.id))}
-            </Text>
+            <View class="min-w-0 flex-1">
+              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1" tall slot={`after:${props.taskId}`} />
+            </View>
           </View>
         ) : null}
       </View>
@@ -1117,9 +1120,7 @@ function TableRow(props: {
                 const line = subline();
                 const text =
                   line === undefined ? null : (
-                    <Text testID={`subline:${task.id}`} class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1">
-                      {line}
-                    </Text>
+                    <IdLine testID={`subline:${task.id}`} line={line} class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak line-clamp-1" inRow slot={`table:${task.id}:line`} />
                   );
                 if (!chained) return text;
                 return (
@@ -1133,7 +1134,7 @@ function TableRow(props: {
                     >
                       {() => <Icon name={expanded() ? "down" : "right"} color={token("weak")} size={12} />}
                     </BaseButton>
-                    {text}
+                    <View class="min-w-0 flex-1">{text}</View>
                   </View>
                 );
               })()}
@@ -1146,9 +1147,9 @@ function TableRow(props: {
             }}
           </View>
           {props.cols.showId ? (
-            <Text style={codeStyle()} testID={`col-id:${task.id}`} class="w-[108px] shrink-0 font-mono text-(length:--fs-code-12) text-weak line-clamp-1">
-              {task.id}
-            </Text>
+            <View class="w-[calc(var(--u)*108)] shrink-0 flex-row">
+              <TaskId id={task.id} testID={`col-id:${task.id}`} room inRow slot={`table:${task.id}:id`} />
+            </View>
           ) : null}
           {props.cols.showModel ? (
             <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-(length:--fs-ui-13) text-mid line-clamp-1">
@@ -1296,6 +1297,7 @@ function InboxTaskSheet(props: {
                   return (
                     <View class="mt-[calc(var(--u)*26)]">
                     <TaskMetadata
+                      taskId={task.id}
                       {...(check === undefined ? {} : { check })}
                       {...(took === undefined ? {} : { checkTook: took })}
                       {...(review === undefined
