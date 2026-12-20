@@ -2288,3 +2288,4 @@ merge.
 | 261219-mdyb-M60 | desktop/src/logic/termcells.ts | the family was left out of the cell's measure, so a change of family alone told nothing | a change of the family alone, to one with another cell width, tells the new columns and rows once |
 | 261219-mdyb-M61 | desktop/src/logic/termcells.ts | the sum told a size before the platform had measured once | a change of the family alone, to one with another cell width, tells the new columns and rows once |
 | 261219-mdyb-M62 | desktop/src/logic/termcells.ts | the interface scale was left out of the columns and rows | columns and rows are the box over the cell and the row, grown by the scale |
+| 261219-jxan-M1 | test/fixtures/case-budget.ts | dropped the first error from the joined error of a case, so only the cleanup's error and no cause remained | a body wait past its deadline and a cleanup past its window end in one error > the body step first, the cleanup step after, the first error as cause |
