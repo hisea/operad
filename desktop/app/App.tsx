@@ -391,7 +391,7 @@ function Sidebar() {
                 <SidebarItem
                   label={label}
                   testID={`nav:project:${project.id}`}
-                  icon="folder"
+                  icon="stack"
                   rail={rail}
                   initial={projectInitial(label)}
                   on={at("project", project.id)}

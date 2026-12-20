@@ -7,7 +7,7 @@ afterEach(() => wordsFrom(() => "en"));
 
 test("the tabs are the boards' five, in their order", () => {
   expect(PHONE_TABS.map((entry) => entry.tab)).toEqual(["inbox", "projects", "bots", "tasks", "settings"]);
-  expect(PHONE_TABS.map((entry) => entry.icon)).toEqual(["inbox", "folder", "bot", "tasks", "gear"]);
+  expect(PHONE_TABS.map((entry) => entry.icon)).toEqual(["inbox", "stack", "bot", "tasks", "gear"]);
 });
 
 test("each tab is named by its word of the language in use", () => {

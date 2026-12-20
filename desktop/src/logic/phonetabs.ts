@@ -11,7 +11,7 @@ export type PhoneTab = "inbox" | "projects" | "bots" | "tasks" | "settings";
 
 export const PHONE_TABS: readonly { readonly tab: PhoneTab; readonly icon: IconName }[] = [
   { tab: "inbox", icon: "inbox" },
-  { tab: "projects", icon: "folder" },
+  { tab: "projects", icon: "stack" },
   { tab: "bots", icon: "bot" },
   { tab: "tasks", icon: "tasks" },
   { tab: "settings", icon: "gear" },
