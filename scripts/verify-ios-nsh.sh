@@ -6,9 +6,12 @@
 #
 # Runs:
 #   1. Rust unit tests for ios/native/nsh-tailnet (`cargo test --locked`).
-#   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`).
-#   3. Simulator test for ios/tailnet-probe (`nsh test probe.test.tsx --target ios`)
-#      when Xcode and libtailscale_ios_sim_arm64.a are present.
+#   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`)
+#      and for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`).
+#   3. Simulator tests, one at a time under the simulator lock: ios/app
+#      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
+#      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when
+#      libtailscale_ios_sim_arm64.a is present too.
 #
 # Set OPERAD_IOS_NSH_PACKAGE=1 to also build the unsigned device .app
 # (`nsh package --target ios`), which needs libtailscale_ios.a.
@@ -39,13 +42,11 @@ fi
 echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 (cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
 
+echo "verify-ios-nsh: running nsh check and headless test on ios/app"
+(cd ios/app && nsh check && nsh test headless.test.tsx)
+
 if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped simulator test: Xcode iOS Simulator SDK is not installed"
-  exit 0
-fi
-
-if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios_sim_arm64.a ]; then
-  echo "verify-ios-nsh: skipped simulator test: run bash scripts/build-libtailscale-ios.sh first"
   exit 0
 fi
 
@@ -71,22 +72,36 @@ done
 echo $$ >"$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 
-# nsh generates the probe's Rust workspace (ios/tailnet-probe/.nsh/rust) when the
-# headless test above runs, and its lock can take nsh-dev 0.10.1 while nsh-core is
-# pinned lower. Hold nsh-dev at the nsh-core version the repository pins.
+# nsh generates each app's Rust workspace (<app>/.nsh/rust) when the headless test
+# above runs, and its lock can take nsh-dev 0.10.1 while nsh-core is pinned lower.
+# Hold nsh-dev at the nsh-core version the repository pins.
 nsh_version=$(sed -n 's/^nsh-core = "\([^"]*\)".*/\1/p' ios/native/nsh-tailnet/Cargo.toml | head -n 1)
 if [ -z "$nsh_version" ]; then
   echo "verify-ios-nsh: no nsh-core version in ios/native/nsh-tailnet/Cargo.toml" >&2
   exit 1
 fi
 echo "verify-ios-nsh: holding nsh-dev at $nsh_version"
-(cd ios/tailnet-probe/.nsh/rust && cargo update -p nsh-dev --precise "$nsh_version")
+(cd ios/app/.nsh/rust && cargo update -p nsh-dev --precise "$nsh_version")
 
-echo "verify-ios-nsh: running simulator test (nsh test probe.test.tsx --target ios)"
+# The app's test names its own file: without a name the simulator's test would write
+# to the Mac's login keychain. It uses a stand-in server and removes what it wrote.
+echo "verify-ios-nsh: running simulator test (nsh test simulator.test.tsx --target ios)"
 if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
-  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
+  (cd ios/app && nsh test simulator.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
 else
-  (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios)
+  (cd ios/app && nsh test simulator.test.tsx --target ios)
+fi
+
+if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios_sim_arm64.a ]; then
+  echo "verify-ios-nsh: skipped the probe's simulator test: run bash scripts/build-libtailscale-ios.sh first"
+else
+  (cd ios/tailnet-probe/.nsh/rust && cargo update -p nsh-dev --precise "$nsh_version")
+  echo "verify-ios-nsh: running simulator test (nsh test probe.test.tsx --target ios)"
+  if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
+    (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
+  else
+    (cd ios/tailnet-probe && nsh test probe.test.tsx --target ios)
+  fi
 fi
 
 if [ "${OPERAD_IOS_NSH_PACKAGE:-0}" = "1" ]; then

@@ -1,0 +1,196 @@
+// The app's connection to its server, as the pages see it: a client and a
+// state, never how bytes travel (./ports.ts). It pairs, holds the inbox the
+// Inbox page and the tab's mark share, follows the change stream, reads
+// again when the app comes back, and forgets the pairing when the server
+// refuses the token.
+import { signal } from "nsh";
+import type { BotList, Inbox, OperadClient, Owner, ProjectList } from "../../desktop/src/api/operad-api";
+import { ChangeHub, CoalescedRead, touchesInbox, type ReadClock } from "../../desktop/src/logic/changes";
+import { HeldInbox } from "../../desktop/src/logic/heldinbox";
+import type { PairInput, ServerState } from "../../desktop/src/logic/host";
+import { Session, type SessionPorts } from "../../desktop/src/logic/session";
+import { Feed } from "./feed";
+import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
+
+/** What the connection needs besides the session's ports: to forget a pairing. */
+export interface ConnectionPorts extends SessionPorts {
+  readonly forget: (address: string | undefined) => Promise<void>;
+}
+
+/** The clock reads and retries wait on: nsh's timers, which `nsh test` moves by hand. */
+export const clock: ReadClock = {
+  setTimeout: (tick, ms) => setTimeout(tick, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/** How long to wait before asking a server again that did not answer when the app opened, by attempt; the last repeats. */
+export const RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
+
+export class Connection {
+  /** Where the app stands with its server; undefined until it has looked at what is saved. */
+  readonly state = signal<ServerState | undefined>(undefined);
+  /** The generated client for the server in use; undefined when there is none. */
+  readonly client = signal<OperadClient | undefined>(undefined);
+  /** The app is paired but its server did not answer yet: the pages show what they have, with "Reconnecting…". */
+  readonly waiting = signal(false);
+  /** The change stream is live (true until it fails). */
+  readonly live = signal(true);
+  /** The inbox the app holds: what the Inbox page lists and the tab's mark counts. */
+  readonly inbox = signal<Inbox>({ items: [] });
+  /** The server has answered for the inbox since the app connected to it. */
+  readonly loaded = signal(false);
+  readonly changes = new ChangeHub();
+  /** The projects and the bots of the server, for the names of the groups. */
+  private readonly projects: Feed<ProjectList>;
+  private readonly bots: Feed<BotList>;
+
+  private readonly session: Session;
+  private readonly held: HeldInbox;
+  private readonly inboxRead: CoalescedRead;
+  /** The server in use. */
+  private url: string | undefined;
+  /** Counts connects and sign-outs: an answer of an earlier one is dropped. */
+  private generation = 0;
+  private stopFollowing: (() => void) | undefined;
+  private retryTimer: unknown;
+  private attempts = 0;
+
+  constructor(
+    private readonly ports: ConnectionPorts,
+    private readonly timers: ReadClock = clock,
+  ) {
+    this.session = new Session({ ...ports, fetch: unauthorizedFetch(ports.fetch, (url, message) => this.refused(url, message)) });
+    this.held = new HeldInbox((inbox) => this.inbox.set(inbox));
+    this.inboxRead = new CoalescedRead(() => this.readInbox(), timers);
+    this.changes.subscribe((change) => {
+      if (touchesInbox(change)) this.inboxRead.request();
+    });
+    this.changes.onLive = (live) => this.live.set(live);
+    this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => change.reconnected, this.changes, timers);
+    this.bots = new Feed(() => this.client()?.listBots(), () => this.client(), (change) => change.reconnected || change.events.some((event) => event.type === "bot"), this.changes, timers);
+  }
+
+  /** The name of a project or a bot; its id while the lists are not read. */
+  ownerName(owner: Owner): string {
+    if (owner.type === "project") return this.projects.value()?.projects.find((project) => project.id === owner.id)?.name ?? owner.id;
+    return this.bots.value()?.bots.find((bot) => bot.id === owner.id)?.name ?? owner.id;
+  }
+
+  /** Opens the app: what is saved, paired again when it has a token. */
+  async start(): Promise<void> {
+    await this.connect(() => this.session.start(false), true);
+  }
+
+  /** Pairs with an address and a token; the token is kept only once the server takes it. */
+  async pair(input: PairInput): Promise<void> {
+    await this.connect(() => this.session.pair(input), false);
+  }
+
+  /** The app came back (from the background, or the network did): read again and open the stream again. */
+  resume(): void {
+    if (this.waiting()) {
+      this.retryNow();
+      return;
+    }
+    const client = this.client();
+    if (client === undefined || this.state()?.state !== "running") return;
+    this.stopFollowing?.();
+    this.stopFollowing = this.changes.follow(client);
+    this.inboxRead.request();
+  }
+
+  private async connect(start: () => Promise<ServerState>, saved: boolean): Promise<void> {
+    this.generation += 1;
+    const generation = this.generation;
+    this.cancelRetry();
+    const state = await start();
+    if (generation !== this.generation) return;
+    this.stopFollowing?.();
+    this.stopFollowing = undefined;
+    const client = this.session.client();
+    const url = state.state === "running" ? state.url : undefined;
+    // Another server: what the app held of the one before goes at once. The same server again keeps what is held.
+    if (url !== undefined && url === this.url) this.held.restart();
+    else this.held.reset();
+    this.url = url;
+    this.loaded.set(false);
+    this.live.set(true);
+    this.waiting.set(false);
+    this.client.set(client);
+    if (state.state === "running" && client !== undefined) {
+      this.attempts = 0;
+      this.state.set(state);
+      this.stopFollowing = this.changes.follow(client);
+      this.projects.reload();
+      this.bots.reload();
+      await this.readInbox();
+      return;
+    }
+    if (saved && state.state === "unpaired" && state.address !== undefined && state.message !== undefined) {
+      // The server refused the saved token: both the token and the address go.
+      await this.ports.forget(state.address);
+      if (generation !== this.generation) return;
+    } else if (saved && state.state === "failed" && (await this.ports.readChoice()).kind === "remote") {
+      // Paired, but the server does not answer yet: show what the app has and ask again.
+      if (generation !== this.generation) return;
+      this.waiting.set(true);
+      this.state.set(state);
+      this.scheduleRetry();
+      return;
+    }
+    this.state.set(state);
+  }
+
+  /** The server answered 401 to a request of the paired server: forget the pairing and return to Pair. */
+  private refused(url: string, message: string | undefined): void {
+    const current = this.url;
+    if (current === undefined || this.state()?.state !== "running") return;
+    let sameServer = false;
+    try {
+      sameServer = new URL(url).origin === new URL(current).origin;
+    } catch {
+      sameServer = false;
+    }
+    if (!sameServer) return;
+    this.url = undefined;
+    this.generation += 1;
+    this.stopFollowing?.();
+    this.stopFollowing = undefined;
+    this.held.reset();
+    this.loaded.set(false);
+    this.client.set(undefined);
+    this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });
+    void this.ports.forget(current);
+  }
+
+  private async readInbox(): Promise<void> {
+    const client = this.client();
+    if (client === undefined) return;
+    const generation = this.generation;
+    try {
+      await this.held.read(() => client.readInbox());
+      if (generation === this.generation) this.loaded.set(true);
+    } catch {
+      // A read that fails keeps what is shown.
+    }
+  }
+
+  private scheduleRetry(): void {
+    const delay = RETRY_MS[Math.min(this.attempts, RETRY_MS.length - 1)] ?? 15_000;
+    this.attempts += 1;
+    this.retryTimer = this.timers.setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.start();
+    }, delay);
+  }
+
+  private retryNow(): void {
+    this.cancelRetry();
+    void this.start();
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer !== undefined) this.timers.clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+  }
+}
