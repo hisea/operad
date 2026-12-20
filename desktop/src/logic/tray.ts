@@ -58,11 +58,9 @@ export const LOW_LEFT_PERCENT = 100 - NEARLY_USED_UP_PERCENT;
 export interface MenuBarOptions {
   readonly port: TrayPort;
   /** Reads the inbox of the server in use, or undefined when there is none. */
-  readonly readInbox: () => Promise<Inbox> | undefined;
+  readonly readInbox: () => Promise<Inbox | undefined> | undefined;
   /** Reads the agents' usage from the server in use, or undefined when there is none. */
   readonly readUsage: () => Promise<UsageList> | undefined;
-  /** An inbox this bar accepted from a read of its own (never an older read that ended after a newer one). */
-  readonly onInbox?: (inbox: Inbox) => void;
   /** The task of a chat, when the app has it: the steps a question shows. */
   readonly taskOfChat?: (chat: string) => TaskSummary | undefined;
   readonly open: (target: OpenTarget) => void;
@@ -487,7 +485,7 @@ export class MenuBar {
   private usageFailure: string | undefined;
   private readonly timers: unknown[] = [];
   private started = false;
-  private inboxGeneration = 0;
+  private live = false;
   private usageGeneration = 0;
   private readonly clock: MenuClock;
 
@@ -500,7 +498,7 @@ export class MenuBar {
   start(): void {
     if (this.started) return;
     this.started = true;
-    this.every(0, INBOX_READ_MS, () => this.readInbox());
+    this.every(0, INBOX_READ_MS, () => (this.live ? Promise.resolve() : this.readInbox()));
     this.every(1, USAGE_READ_MS, () => this.readUsage());
     void this.refresh();
   }
@@ -516,9 +514,16 @@ export class MenuBar {
     return this.refresh();
   }
 
+  /**
+   * Whether the change stream is live. While it is, the app reads the inbox when the stream says so and gives it
+   * (`inboxRead`); the timer does not read it every `INBOX_READ_MS`. While the stream is away the timer reads as before.
+   */
+  setLive(live: boolean): void {
+    this.live = live;
+  }
+
   /** The inbox was read elsewhere (the inbox page): show it without reading again. */
   inboxRead(inbox: Inbox): void {
-    this.inboxGeneration += 1;
     this.inbox = inbox;
     this.show();
   }
@@ -547,7 +552,7 @@ export class MenuBar {
       if (typeof chat === "string") this.options.open({ page: "chat", chat });
     } else if (action === "open-login") {
       // The link is read from the server again, not taken from the panel.
-      void openInboxLink(LOGIN_ITEM, this.options.readInbox, this.options.openLink);
+      void openInboxLink(LOGIN_ITEM, () => this.options.readInbox()?.then((inbox) => inbox ?? { items: [] }), this.options.openLink);
     } else if (action === "quit") this.options.quit();
   }
 
@@ -561,18 +566,14 @@ export class MenuBar {
   }
 
   private async readInbox(): Promise<void> {
-    // Reads may overlap (the panel opens while a timer's read is out): only the latest started read counts.
-    const generation = ++this.inboxGeneration;
+    // The inbox is the app's to give (`inboxRead`, from its one owner of the held inbox, which orders the reads):
+    // a read that fails leaves what is shown.
     const reading = this.options.readInbox();
-    let inbox: Inbox | undefined;
     try {
-      inbox = reading === undefined ? undefined : await reading;
+      if (reading !== undefined) await reading;
     } catch (error) {
-      if (generation === this.inboxGeneration) this.log(`inbox: ${messageOf(error)}`);
+      this.log(`inbox: ${messageOf(error)}`);
     }
-    if (generation !== this.inboxGeneration) return;
-    this.inbox = inbox;
-    if (inbox !== undefined) this.options.onInbox?.(inbox);
     this.show();
   }
 

@@ -935,6 +935,86 @@ public enum ChatEvent: Codable, Sendable, Equatable {
     }
 }
 
+/// A task's list row changed (opened, state, step, reason, title or queue): read the lists
+/// that show it.
+public struct TaskChange: Codable, Sendable, Equatable {
+    public var type: String
+    public var task: String
+    public var owner: Owner
+
+    public init(type: String = "task", task: String, owner: Owner) {
+        self.type = type
+        self.task = task
+        self.owner = owner
+    }
+}
+
+/// A question of this chat was opened or ended: read the inbox.
+public struct QuestionChange: Codable, Sendable, Equatable {
+    public var type: String
+    public var chat: String
+
+    public init(type: String = "question", chat: String) {
+        self.type = type
+        self.chat = chat
+    }
+}
+
+/// A bot was made, changed or removed.
+public struct BotChange: Codable, Sendable, Equatable {
+    public var type: String
+    public var bot: String
+
+    public init(type: String = "bot", bot: String) {
+        self.type = type
+        self.bot = bot
+    }
+}
+
+/// The tailnet login link appeared or went away: read the inbox.
+public struct LoginChange: Codable, Sendable, Equatable {
+    public var type: String
+
+    public init(type: String = "login") {
+        self.type = type
+    }
+}
+
+/// One event of the change stream, by type: task, question, bot and login. It names what
+/// changed and carries no content.
+public enum ChangeEvent: Codable, Sendable, Equatable {
+    case task(TaskChange)
+    case question(QuestionChange)
+    case bot(BotChange)
+    case login(LoginChange)
+
+    private enum Tag: String, CodingKey {
+        case type = "type"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Tag.self)
+        let tag = try container.decode(String.self, forKey: .type)
+        switch tag {
+        case "task": self = .task(try TaskChange(from: decoder))
+        case "question": self = .question(try QuestionChange(from: decoder))
+        case "bot": self = .bot(try BotChange(from: decoder))
+        case "login": self = .login(try LoginChange(from: decoder))
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown type \(tag)")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .task(let value): try value.encode(to: encoder)
+        case .question(let value): try value.encode(to: encoder)
+        case .bot(let value): try value.encode(to: encoder)
+        case .login(let value): try value.encode(to: encoder)
+        }
+    }
+}
+
 public struct AgentSetting: Codable, Sendable, Equatable {
     public var name: String
     /// How many of this agent run at once.
@@ -1245,6 +1325,18 @@ public struct OperadAPI: Sendable {
     /// Answer a question the chat's agent asks, as the person.
     public func answerQuestion(chat: String, question: String, body: Answer) async throws -> AnswerReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/questions/\(Self.segment(question))/answer", query: [], body: body)
+    }
+
+    /// The live stream of changes in what the lists show, as server-sent events. Each event's
+    /// data is one ChangeEvent: it says what changed and carries no content, so a client reads
+    /// the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a
+    /// reconnect; without it the stream starts at the present.
+    public func changeEventsRequest(lastEventId: String? = nil) -> URLRequest {
+        var request = makeRequest("GET", path: "/v1/events", query: [])
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = .infinity
+        if let lastEventId { request.setValue(lastEventId, forHTTPHeaderField: "Last-Event-ID") }
+        return request
     }
 
     /// The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every

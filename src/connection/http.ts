@@ -20,7 +20,7 @@ import {
   type Route,
 } from "./api.ts";
 import { HANDLERS, HttpRefusal, terminalsFor, type ResourcesOptions } from "./resources.ts";
-import { chatEventStream, type OpenStream } from "./stream.ts";
+import { changeEventStream, chatEventStream, type OpenStream } from "./stream.ts";
 import { isTailnetRequest } from "./tailnet/mark.ts";
 import { TERMINAL_BODY_BYTES, terminalEventStream } from "./terminals.ts";
 import {
@@ -32,6 +32,9 @@ import {
 
 /** The operation served as a stream rather than by a handler. */
 export const STREAM_OPERATION = "chatEvents";
+
+/** The stream of changes in what the lists show, also served as a stream (`stream.ts`). */
+export const CHANGE_STREAM_OPERATION = "changeEvents";
 
 /** A terminal's output, also served as a stream (`terminals.ts`). */
 export const TERMINAL_STREAM_OPERATION = "terminalEvents";
@@ -169,6 +172,18 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         keepOpen();
         return chatEventStream(options, {
           chat,
+          lastEventId: request.headers.get("last-event-id"),
+          authorised,
+          track: (stream) => {
+            streams.add(stream);
+            return () => streams.delete(stream);
+          },
+        });
+      }
+      if (operation.operationId === CHANGE_STREAM_OPERATION) {
+        // A quiet stream is not an idle connection.
+        keepOpen();
+        return changeEventStream(options, {
           lastEventId: request.headers.get("last-event-id"),
           authorised,
           track: (stream) => {

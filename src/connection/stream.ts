@@ -14,6 +14,12 @@
  * agent's output goes out in pieces below the limit. A comment line every
  * `heartbeatMs` of the injected clock keeps a quiet stream written to, so a
  * dead socket stops draining, falls behind and is closed too.
+ *
+ * The change stream (`changeEvents`) is the second stream on the same
+ * machinery: it says that something a person sees in a list changed (a task,
+ * a question, a bot, a login) and carries no content, so a client reads the
+ * list again. It starts at the present unless the client sends
+ * `Last-Event-ID`.
  */
 
 import { CHAT_OBJECT_TYPE } from "../chats/index.ts";
@@ -21,7 +27,22 @@ import { chatEventOfFact } from "../chats/persistence.ts";
 import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import { chatOwner, messageJson, questionJson, taskSummary, HttpRefusal, type ResourcesOptions } from "./resources.ts";
+import type { Fact } from "../store/index.ts";
+import type { Task, Tasks } from "../tasks/types.ts";
+import { NODE_ID, NODE_TYPE } from "./tailnet/status.ts";
+import { tailnetLoginItem } from "./tailnet/inbox.ts";
+import { BOT_OBJECT_TYPE } from "../bots/bots.ts";
+import {
+  allTasks,
+  chatOwner,
+  botJson,
+  findTask,
+  messageJson,
+  questionJson,
+  taskSummary,
+  HttpRefusal,
+  type ResourcesOptions,
+} from "./resources.ts";
 import {
   CLIENT_TOKEN_OBJECT_TYPE,
   CLIENT_TOKEN_RENAMED_CAUSE,
@@ -55,17 +76,41 @@ function afterOf(lastEventId: string | null): number {
   return Number(lastEventId.trim());
 }
 
-export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
-  const { chat } = input;
-  const owner = chatOwner(options, chat);
-  const after = afterOf(input.lastEventId);
+/** What a stream's body gets to work with once it is open. */
+interface StreamHandle {
+  /** Queues one event with an optional id. */
+  readonly send: (event: Record<string, unknown>, id?: number) => void;
+  /** Queues frames; output frames are paced and never closed for their backlog. */
+  readonly write: (texts: readonly string[], output: boolean) => void;
+  /** One event's frame, without an id. */
+  readonly frame: (event: Record<string, unknown>) => string;
+  readonly close: () => void;
+  /** Bytes of one piece of output. */
+  readonly piece: number;
+  /** Registers what ends with the stream; it runs at once if the stream already ended. */
+  readonly own: (stop: () => void) => void;
+  /**
+   * Watches the store's facts after `after`; a throw in `onFact` or a failed
+   * watch is logged as `label` and closes the stream. Facts replayed after a
+   * close are not passed on.
+   */
+  readonly watchFacts: (label: string, after: number, onFact: (fact: Fact) => void) => void;
+}
+
+/**
+ * The machinery both streams share: the queue and its limit for a reader that
+ * does not read, the heartbeat, tracking so a revoked token closes the stream,
+ * and the body. `setup` connects the stream to what it follows.
+ */
+function serveStream(
+  options: ResourcesOptions,
+  track: (stream: OpenStream) => () => void,
+  setup: (stream: StreamHandle) => void,
+): Response {
   const encoder = new TextEncoder();
-  let stopWatch: (() => void) | undefined;
-  let stopOutput: (() => void) | undefined;
-  let stopItems: (() => void) | undefined;
+  const stops: (() => void)[] = [];
   let forget: (() => void) | undefined;
   let open = true;
-  let lastTask = "";
   let beat: unknown;
   const clock = options.clock ?? systemClock;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
@@ -77,7 +122,6 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   const pending: Outbound[] = [];
   let pendingBytes = 0;
   let pendingNonOutputBytes = 0;
-  let totalEnqueuedBytes = 0;
   let inFlight: { readonly bytes: number; readonly output: boolean } | undefined;
   let readOutput = false;
 
@@ -95,7 +139,6 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
     if (item === undefined) return;
     pendingBytes -= item.data.byteLength;
     if (!item.output) pendingNonOutputBytes -= item.data.byteLength;
-    totalEnqueuedBytes += item.data.byteLength;
     inFlight = { bytes: item.data.byteLength, output: item.output };
     controller.enqueue(item.data);
   };
@@ -104,9 +147,7 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
     if (!open) return;
     open = false;
     if (beat !== undefined) clock.clearTimeout(beat);
-    stopWatch?.();
-    stopOutput?.();
-    stopItems?.();
+    for (const stop of stops.splice(0)) stop();
     forget?.();
   };
 
@@ -156,88 +197,51 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
           const head = id === undefined ? "" : `id: ${id}\n`;
           return `${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`;
         };
-        const send = (event: Record<string, unknown>, id?: number): void => {
-          const head = id === undefined ? "" : `id: ${id}\n`;
-          write([`${head}event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`], false);
-        };
-        // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
-        const piece = Math.max(1, Math.floor(limit / 8));
         const heartbeat = (): void => {
           beat = undefined;
           write([HEARTBEAT], false);
           if (open) beat = clock.setTimeout(heartbeat, heartbeatMs);
         };
-        forget = input.track({ close });
+        const own = (stop: () => void): void => {
+          // A close during a replay inside the call ran before the stop was known.
+          if (open) stops.push(stop);
+          else stop();
+        };
+        forget = track({ close });
         write([": open\n\n"], false);
         beat = clock.setTimeout(heartbeat, heartbeatMs);
-        const stopWatchNow = options.store.watch(
-          (fact) => {
-            // The rest of a replay after a close is not sent.
-            if (!open) return;
-            try {
-              const object = fact.object;
-              if (object === undefined) return;
-              if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
-                if (
-                  (fact.cause === CLIENT_TOKEN_REVOKED_CAUSE || fact.cause === CLIENT_TOKEN_RENAMED_CAUSE) &&
-                  !input.authorised()
-                ) {
-                  close();
-                }
-                return;
-              }
-              if (object.type === CHAT_OBJECT_TYPE && object.id === chat) {
-                const event = chatEventOfFact(fact);
-                if (event?.type === "message") send({ type: "message", message: messageJson(event.message) }, fact.seq);
-                else if (event?.type === "question") {
-                  send({ type: "question", question: questionJson(event.question) }, fact.seq);
-                } else if (event?.type === "question-end") {
-                  send({ type: "question-end", question: event.questionId, reason: event.reason }, fact.seq);
-                }
-                return;
-              }
-              const found = owner.task;
-              if (object.type === TASK_OBJECT_TYPE && found !== undefined && object.id === found.task.id) {
-                const task = found.tasks.get(found.task.id);
-                if (task === undefined) return;
-                const summary = taskSummary(found.tasks, task);
-                // Only a change a person sees is sent, not every stored change.
-                const key = JSON.stringify({ ...summary, updatedAt: 0 });
-                if (key === lastTask) return;
-                lastTask = key;
-                send({ type: "task", task: summary }, fact.seq);
-              }
-            } catch (error) {
-              options.log(`the events of chat ${chat} failed: ${messageOf(error)}`);
-              close();
-            }
+        setup({
+          send: (event, id) => write([frame(event, id)], false),
+          write,
+          frame: (event) => frame(event),
+          close,
+          // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
+          piece: Math.max(1, Math.floor(limit / 8)),
+          own,
+          watchFacts: (label, after, onFact) => {
+            own(
+              options.store.watch(
+                (fact) => {
+                  // The rest of a replay after a close is not sent.
+                  if (!open) return;
+                  try {
+                    onFact(fact);
+                  } catch (error) {
+                    options.log(`the events of ${label} failed: ${messageOf(error)}`);
+                    close();
+                  }
+                },
+                {
+                  after,
+                  onError: (error) => {
+                    options.log(`the events of ${label} stopped: ${messageOf(error)}`);
+                    close();
+                  },
+                },
+              ),
+            );
           },
-          {
-            after,
-            onError: (error) => {
-              options.log(`the events of chat ${chat} stopped: ${messageOf(error)}`);
-              close();
-            },
-          },
-        );
-        if (open) stopWatch = stopWatchNow;
-        else stopWatchNow();
-        const stopOutputNow = options.chats.watchOutput(chat, (output) => {
-          const frames: string[] = [];
-          for (let at = 0; at < output.text.length || at === 0; at += piece) {
-            frames.push(frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + piece) }));
-          }
-          write(frames, true);
         });
-        // A close during the replay inside the call ran before the stop was known.
-        if (open) stopOutput = stopOutputNow;
-        else stopOutputNow();
-        const stopItemsNow = options.chats.watchItems(chat, (item) => {
-          // Steps of the running reply are paced like its output, never closed for their backlog.
-          write([frame({ type: "item", index: item.index, at: item.at, item: item.item })], true);
-        });
-        if (open) stopItems = stopItemsNow;
-        else stopItemsNow();
       },
       pull(controller) {
         if (queuedBytes(controller) === 0) pump(controller);
@@ -257,5 +261,140 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache",
     },
+  });
+}
+
+/** True for a token fact that ends the client's access while its token no longer works. */
+function endsToken(fact: Fact, authorised: () => boolean): boolean {
+  return (fact.cause === CLIENT_TOKEN_REVOKED_CAUSE || fact.cause === CLIENT_TOKEN_RENAMED_CAUSE) && !authorised();
+}
+
+/** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
+function seenOf(tasks: Tasks, task: Task): string {
+  return JSON.stringify({ ...taskSummary(tasks, task), updatedAt: 0, front: task.queueFront ?? 0 });
+}
+
+export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
+  const { chat } = input;
+  const owner = chatOwner(options, chat);
+  const after = afterOf(input.lastEventId);
+  return serveStream(options, input.track, (stream) => {
+    let lastTask = "";
+    stream.watchFacts(`chat ${chat}`, after, (fact) => {
+      const object = fact.object;
+      if (object === undefined) return;
+      if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
+        if (endsToken(fact, input.authorised)) stream.close();
+        return;
+      }
+      if (object.type === CHAT_OBJECT_TYPE && object.id === chat) {
+        const event = chatEventOfFact(fact);
+        if (event?.type === "message") stream.send({ type: "message", message: messageJson(event.message) }, fact.seq);
+        else if (event?.type === "question") {
+          stream.send({ type: "question", question: questionJson(event.question) }, fact.seq);
+        } else if (event?.type === "question-end") {
+          stream.send({ type: "question-end", question: event.questionId, reason: event.reason }, fact.seq);
+        }
+        return;
+      }
+      const found = owner.task;
+      if (object.type === TASK_OBJECT_TYPE && found !== undefined && object.id === found.task.id) {
+        const task = found.tasks.get(found.task.id);
+        if (task === undefined) return;
+        // Only a change a person sees is sent, not every stored change.
+        const key = seenOf(found.tasks, task);
+        if (key === lastTask) return;
+        lastTask = key;
+        stream.send({ type: "task", task: taskSummary(found.tasks, task) }, fact.seq);
+      }
+    });
+    stream.own(
+      options.chats.watchOutput(chat, (output) => {
+        const frames: string[] = [];
+        for (let at = 0; at < output.text.length || at === 0; at += stream.piece) {
+          frames.push(stream.frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + stream.piece) }));
+        }
+        stream.write(frames, true);
+      }),
+    );
+    stream.own(
+      options.chats.watchItems(chat, (item) => {
+        // Steps of the running reply are paced like its output, never closed for their backlog.
+        stream.write([stream.frame({ type: "item", index: item.index, at: item.at, item: item.item })], true);
+      }),
+    );
+  });
+}
+
+export interface ChangeStreamInput {
+  readonly lastEventId: string | null;
+  readonly authorised: () => boolean;
+  readonly track: (stream: OpenStream) => () => void;
+}
+
+/**
+ * The stream of changes in what the lists show (`changeEvents`). An event names
+ * what changed and carries no content: a task by its id and owner, a chat whose
+ * question opened or ended, a bot, the tailnet login. Only a change a person
+ * sees is sent: a task is sent when its summary changed, not on every stored
+ * change. Without `Last-Event-ID` it starts at the present.
+ */
+export function changeEventStream(options: ResourcesOptions, input: ChangeStreamInput): Response {
+  const resumed = input.lastEventId !== null && input.lastEventId.trim().length > 0;
+  const after = resumed ? afterOf(input.lastEventId) : options.store.lastSeq();
+  return serveStream(options, input.track, (stream) => {
+    // What each task showed when the stream began: a stored change that shows the same is not sent.
+    // After a resume the gap may hold changes, so each task is sent once at its first fact.
+    const seen = new Map<string, string>();
+    if (!resumed) for (const { task, tasks } of allTasks(options)) seen.set(task.id, seenOf(tasks, task));
+    // A login already waiting is not a change; after a resume it may have come during the gap.
+    // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
+    // sent. After a resume each bot is sent once at its first fact. It is what the list's answer holds, so a field
+    // added there is followed without being named here.
+    const botShown = (id: string): string | undefined => {
+      const bot = options.bots?.find(id);
+      return bot === undefined ? undefined : JSON.stringify(botJson(bot));
+    };
+    const seenBots = new Map<string, string | undefined>();
+    if (!resumed) for (const bot of options.bots?.list() ?? []) seenBots.set(bot.id, botShown(bot.id));
+    let login: string | undefined = resumed ? undefined : (tailnetLoginItem(options.store)?.url ?? "");
+    stream.watchFacts("changes", after, (fact) => {
+      const object = fact.object;
+      if (object === undefined) return;
+      if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
+        if (endsToken(fact, input.authorised)) stream.close();
+        return;
+      }
+      if (object.type === TASK_OBJECT_TYPE) {
+        const found = findTask(options, object.id);
+        const task = found?.tasks.get(object.id);
+        if (found === undefined || task === undefined) return;
+        const key = seenOf(found.tasks, task);
+        if (seen.get(object.id) === key) return;
+        seen.set(object.id, key);
+        stream.send({ type: "task", task: task.id, owner: { type: task.owner.type, id: task.owner.id } }, fact.seq);
+        return;
+      }
+      if (object.type === CHAT_OBJECT_TYPE) {
+        const event = chatEventOfFact(fact);
+        if (event?.type === "question" || event?.type === "question-end") {
+          stream.send({ type: "question", chat: object.id }, fact.seq);
+        }
+        return;
+      }
+      if (object.type === BOT_OBJECT_TYPE) {
+        const shown = botShown(object.id);
+        if (seenBots.has(object.id) && seenBots.get(object.id) === shown) return;
+        seenBots.set(object.id, shown);
+        stream.send({ type: "bot", bot: object.id }, fact.seq);
+        return;
+      }
+      if (object.type === NODE_TYPE && object.id === NODE_ID) {
+        const now = tailnetLoginItem(options.store)?.url ?? "";
+        if (now === login) return;
+        login = now;
+        stream.send({ type: "login" }, fact.seq);
+      }
+    });
   });
 }
