@@ -26,12 +26,13 @@ export const BOT_TOOL_NAMES: readonly string[] = [
   ...SCHEDULE_TOOL_NAMES,
 ];
 
-const ALL_TOOLS: readonly ToolDefinition[] = [...TOOLS, ...SCHEDULE_TOOLS];
-
-const BOT_TOOLS: readonly ToolDefinition[] = ALL_TOOLS.filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
+/** Read at each call, so the list is the one TOOLS holds now. */
+function allTools(): readonly ToolDefinition[] {
+  return [...TOOLS, ...SCHEDULE_TOOLS];
+}
 
 /** The tools a session with this grant sees and may call. */
 export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
-  if (grant.bot !== undefined) return BOT_TOOLS;
-  return offersSettingsTools(grant) ? [...ALL_TOOLS, ...SETTINGS_TOOLS] : ALL_TOOLS;
+  if (grant.bot !== undefined) return allTools().filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
+  return offersSettingsTools(grant) ? [...allTools(), ...SETTINGS_TOOLS] : allTools();
 }
