@@ -45,6 +45,9 @@ echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 echo "verify-ios-nsh: running nsh check and headless test on ios/app"
 (cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx)
 
+echo "verify-ios-nsh: running nsh check and headless test on ios/native/nsh-tailnet/check"
+(cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)
+
 if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped simulator test: Xcode iOS Simulator SDK is not installed"
   exit 0

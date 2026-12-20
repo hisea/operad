@@ -116,7 +116,7 @@ describe("times in the menu and the lists", () => {
     expect(ago(30 * minute, 28 * minute)).toBe("2m");
     expect(windowLine({ label: "5h", leftPercent: 60, resetsAt: 125 * minute }, 0)).toBe("5h 60% left · resets in 2h 5m");
     expect(windowLine({ label: "5h", leftPercent: 62 }, 0)).toBe("5h 62% left");
-    expect(WORDS.readAgo("5m")).toBe("read 5m ago");
+    expect(WORDS.notCurrentRead("5m")).toBe("Not current, read 5m ago");
     expect(WORDS.agoLine("5m")).toBe("5m ago");
   });
 
@@ -127,7 +127,7 @@ describe("times in the menu and the lists", () => {
     expect(span((3 * 24 + 4) * 60 * minute)).toBe("3 天 4 小时");
     expect(windowLine({ label: "5h", leftPercent: 60, resetsAt: 180 * minute }, 0)).toBe("5h 剩余 60% · 3 小时后重置");
     expect(windowLine({ label: "5h", leftPercent: 62 }, 0)).toBe("5h 剩余 62%");
-    expect(WORDS.readAgo(span(5 * minute))).toBe("5 分钟前读取");
+    expect(WORDS.notCurrentRead(span(5 * minute))).toBe("数据不是最新，5 分钟前读取");
     expect(WORDS.agoLine(ago(10 * minute, 0))).toBe("10 分钟前");
     const grok = panelAgent({ id: "x", title: "Grok", windows: [], stale: true, error: "e" }, 0);
     expect([grok.shareText, grok.note]).toEqual(["还没有数据", "数据不是最新：e"]);

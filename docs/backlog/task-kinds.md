@@ -134,7 +134,7 @@
    - 选项"Apply"和"Do not apply"这两个词等 owner 批准(ADR 0002 D2)。
    - 桌面和手机上多行改前改后的问题卡片还没有设计。
    - `project.schema.json` 在运行时由代码对照:提出的设置改动若带来新的不符合 schema 之处就被拒绝(`src/tasks/settings-schema.ts`);读取器读文件时不按它校验,读取器是准的。
-6. 桌面:只做一条链一行、点开看每一环、显示图片(先出设计),不做设置页面。
+6. [x] 桌面(261219-cek7):一条链一行、点开看每一环、显示图片,不做设置页面。任务列表的每个任务带 `progress`(每一环走到哪、跑过几次),`GET /v1/tasks/{task}/links/{link}/files` 给一环改过的文件名,`GET /v1/tasks/{task}/file` 给这条链的分支在某个提交上的一个文件。iOS 还是原来的样子。
 7. tkrs 搬过来(等 owner 说)。
 
 正在排队的 `261217-h2x9`("in review")会被第 2 步取代一部分;它很小,又能马上改善 Inbox,先做。
