@@ -280,7 +280,7 @@ The opener or the person may still reply, accept or close at any point; a reply 
 
 ### D7: A schedule is a task with a start time
 
-A task's rules may give when it starts: one time, or a rule that repeats. The server starts it then; a repeating task opens a new task from the same rules each time, so each run is its own chat. When the previous run has not ended at the next time, that time is skipped and the skip is said in one line. A task belongs to a project or to a bot. A bot's task works in the bot's folder and ends without a merge. There is no separate object for a routine and no separate scheduler.
+A task's rules may give when it starts: once at a time, or a calendar rule in place of `repeat everyMs`: which days of the week, what time, and which time zone (an IANA name, by default the computer's). The server starts it then; a repeating task opens a new task from the same rules each time, so each run is its own chat. A time missed while the computer slept is made up with one run, not one per missed time. When the previous run has not ended at the next time, that time is skipped and the skip is said in one line. A task belongs to a project or to a bot. A bot's task works in the bot's folder and ends without a merge. There is no separate object for a routine and no separate scheduler.
 
 ### D8: Agents and queues
 
