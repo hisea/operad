@@ -9,6 +9,14 @@
     "address": { "type": "string", "description": "The paired server's address; without it, this computer's server." },
     "askedService": { "type": "boolean", "description": "The app asked once whether to keep the server running on this computer." },
     "sidebarClosed": { "type": "boolean", "default": false, "description": "Whether the sidebar is closed to the 72px icon rail." },
+    "sidebarGroups": {
+      "type": "object",
+      "description": "Whether the sidebar's Bots and Projects groups are open. Both are open at first; a missing or unknown value is open. Other keys are kept as they are.",
+      "properties": {
+        "bots": { "type": "boolean", "default": true },
+        "projects": { "type": "boolean", "default": true }
+      }
+    },
     "language": { "enum": ["system", "en", "zh-Hans"], "default": "system", "description": "The language of the app: the system's (Simplified Chinese gives zh-Hans, anything else English), English, or Simplified Chinese. A missing or unknown value is system." },
     "listWidth": { "type": "integer", "minimum": 260, "maximum": 420, "default": 316, "description": "The width in points of the list beside the sheet (the Inbox, a project's or a bot's tasks), one for every page with a list. A value out of range is brought into it; a missing or broken one is 316." },
     "fonts": {

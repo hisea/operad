@@ -1,0 +1,105 @@
+// The sidebar's two groups, Bots then Projects (board SidebarTree): which are
+// open, what is kept of it in `desktop.json`, when a closed group's heading
+// stands for the open page, and the branch line that runs down from a
+// heading's icon and turns into each item. Plain logic; app/sidebargroup.tsx draws it.
+
+export type GroupKey = "bots" | "projects";
+
+/** The groups in the order they stand in the sidebar, the 72px one too. */
+export const GROUP_ORDER: readonly GroupKey[] = ["bots", "projects"];
+
+export type GroupsOpen = Readonly<Record<GroupKey, boolean>>;
+
+/** Both are open at first. */
+export const ALL_OPEN: GroupsOpen = { bots: true, projects: true };
+
+/** What the person has opened or closed, and which groups they changed before the saved choice was read. */
+export interface GroupsState {
+  readonly open: GroupsOpen;
+  readonly touched: readonly GroupKey[];
+}
+
+export const INITIAL_GROUPS: GroupsState = { open: ALL_OPEN, touched: [] };
+
+/** The state after a click, Return or Space on a heading. */
+export function toggledGroup(state: GroupsState, group: GroupKey): GroupsState {
+  return {
+    open: { ...state.open, [group]: !state.open[group] },
+    touched: state.touched.includes(group) ? state.touched : [...state.touched, group],
+  };
+}
+
+/** The saved choice applied to the groups the person has not changed since: a toggle made before the read wins. */
+export function loadedGroups(state: GroupsState, saved: GroupsOpen): GroupsState {
+  return {
+    open: {
+      bots: state.touched.includes("bots") ? state.open.bots : saved.bots,
+      projects: state.touched.includes("projects") ? state.open.projects : saved.projects,
+    },
+    touched: state.touched,
+  };
+}
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/** What the file holds for the groups: only `false` closes one; a missing or unknown value is open. */
+export function groupsOpenFrom(value: unknown): GroupsOpen {
+  const record = recordOf(value);
+  return { bots: record["bots"] !== false, projects: record["projects"] !== false };
+}
+
+/** The `sidebarGroups` value to keep with `group` set to `open`; the other group's value and any other key stay as they are. */
+export function withGroupValue(value: unknown, group: GroupKey, open: boolean): Record<string, unknown> {
+  return { ...recordOf(value), [group]: open };
+}
+
+/** A closed group's heading takes the current item's look while the open page belongs to the group. */
+export function headingOn(open: boolean, holdsCurrentPage: boolean): boolean {
+  return !open && holdsCurrentPage;
+}
+
+/** The branch line is drawn on a grid 32 wide and 31 high for each item: 30 for the item, 1 between items (30 for the last). */
+export const BRANCH = {
+  width: 32,
+  item: 30,
+  gap: 1,
+  /** The line's x: under the middle of the heading's 16px icon. */
+  lineX: 18,
+  /** The curve's radius. */
+  radius: 8,
+  /** Where the line ends: 2 before the item's left edge. */
+  endX: 30,
+  stroke: 1.5,
+} as const;
+
+/** The height of an item's piece: a gap more than the item unless it is the last. */
+export function branchHeight(last: boolean): number {
+  return last ? BRANCH.item : BRANCH.item + BRANCH.gap;
+}
+
+/**
+ * The line's pieces for one item, in its own coordinates (its top is 0): the vertical that runs on to the next item
+ * (none for the last, so no line stands past it) and the turn into this item, a curve of radius 8 from the vertical to
+ * the horizontal at the item's middle, ending 2 before the item. The last item's turn also carries the vertical down to it.
+ */
+export function branchPaths(last: boolean): { readonly down?: string; readonly turn: string } {
+  const middle = BRANCH.item / 2;
+  const { lineX, radius, endX } = BRANCH;
+  const top = middle - radius;
+  const curve = `Q${lineX} ${middle} ${lineX + radius} ${middle}H${endX}`;
+  if (last) return { turn: `M${lineX} 0V${top}${curve}` };
+  return { down: `M${lineX} 0V${branchHeight(false)}`, turn: `M${lineX} ${top}${curve}` };
+}
+
+/** The piece's SVG in `color` (a resolved theme color), on its grid: 32 by 31, and 32 by 30 for the last. */
+export function branchSvg(last: boolean, color: string): string {
+  const paths = branchPaths(last);
+  const height = branchHeight(last);
+  const down = paths.down === undefined ? "" : `<path d="${paths.down}" stroke-linecap="butt"/>`;
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${BRANCH.width}" height="${height}" viewBox="0 0 ${BRANCH.width} ${height}" fill="none" ` +
+    `stroke="${color}" stroke-width="${BRANCH.stroke}" stroke-linecap="round">${down}<path d="${paths.turn}"/></svg>`
+  );
+}
