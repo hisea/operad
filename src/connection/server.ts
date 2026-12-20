@@ -6,6 +6,7 @@
  * client token; nothing logs either.
  */
 
+import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
@@ -68,6 +69,8 @@ export interface McpServerOptions {
   readonly log?: ((message: string) => void) | undefined;
   /** The time last use is recorded at; defaults to the resources' time or `Date.now`. */
   readonly now?: (() => number) | undefined;
+  /** What a bot's session searches; without it the search tools say so. */
+  readonly ownSearch?: OwnSearch | undefined;
   /** The apps' resources; without them only MCP is served. */
   readonly resources?: Omit<ResourcesOptions, "store" | "chats" | "projects" | "log"> | undefined;
 }
@@ -185,7 +188,15 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     } catch {
       return Response.json(rpcFailure(null, RPC_ERRORS.parse, "the body is not JSON"), { status: 400 });
     }
-    const response = await answerMessage(message, { store, chats, served: projects, grant, log });
+    const response = await answerMessage(message, {
+      store,
+      chats,
+      served: projects,
+      grant,
+      log,
+      ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }),
+      ...(options.now === undefined ? {} : { clock: options.now }),
+    });
     return response === undefined ? new Response(null, { status: 202 }) : Response.json(response);
   };
 

@@ -381,7 +381,7 @@ export interface AnswerQuestionOptions {
 
 /**
  * Who answers the questions the server itself asks a person (not an agent's
- * session): a change to a project's settings. `owns` says whether a waiting
+ * session): a change to a project's settings, or to a bot's memory or skills. `owns` says whether a waiting
  * question is one of these; `answer` acts on the person's answer.
  */
 export interface ServerQuestions {
@@ -487,8 +487,8 @@ export interface Chats {
    * nothing has been set to answer such questions.
    */
   ask(id: string, question: AgentQuestion): Promise<PendingQuestion>;
-  /** Sets who answers the questions of `ask`. */
-  setServerQuestions(handler: ServerQuestions): void;
+  /** Adds one who answers questions of `ask`: a question belongs to the first handler that owns it. */
+  addServerQuestions(handler: ServerQuestions): void;
 
   /**
    * The agent's output of the running reply as it comes, which is stored only

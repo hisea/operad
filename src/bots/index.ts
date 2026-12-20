@@ -7,6 +7,7 @@ export * from "./errors.ts";
 export * from "./memory.ts";
 export * from "./bots.ts";
 export * from "./proposals.ts";
+export * from "./proposal-question.ts";
 export * from "./settings.ts";
 export * from "./manage.ts";
 export * from "./chat.ts";

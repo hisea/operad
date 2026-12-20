@@ -6,12 +6,13 @@
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { defaultAgentNames, readAgentUsage, readAgentsSettings } from "../agents/index.ts";
-import { openBots, readHomeBots, type Bots } from "../bots/index.ts";
+import { openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openProposalQuestions,
   openSettingsQuestions,
   readListenSettings,
   readTailnetSettings,
@@ -357,6 +358,9 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     time("settings changes", () =>
       openSettingsQuestions({ store, chats: runner.chats, served: () => runner.served, log }).recover(),
     );
+    const search = time("bots' search", () => openBotSearch(store, home));
+    undo.push(() => search.close());
+    await time("bots' proposals", () => openProposalQuestions({ store, chats: runner.chats, log }).recover());
     undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
     const terminals = time(
       "terminals",
@@ -384,6 +388,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         chats: runner.chats,
         projects: runner.served,
         port: options.port,
+        ownSearch: new OwnSearch(search, store),
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,

@@ -11,6 +11,8 @@ import {
   openStore,
   startMcpServer,
   type ChannelNotification,
+  type OwnSearch,
+  type Store,
 } from "../../src/index.ts";
 import { tempRoot, waitUntil } from "../support.ts";
 import { hookTaskSaves } from "../fixtures/runner-world.ts";
@@ -27,6 +29,8 @@ export interface FixtureOptions {
   readonly alpha?: Record<string, unknown>;
   /** Makes the alpha folder before its settings are written. */
   readonly prepareFolder?: (folder: string) => void;
+  /** The search a bot's session uses, made once the store is open. */
+  readonly ownSearch?: (store: Store, root: string) => OwnSearch;
 }
 
 export async function fixture(options: FixtureOptions = {}) {
@@ -64,6 +68,7 @@ export async function fixture(options: FixtureOptions = {}) {
     chats,
     projects: served,
     log: (line) => logged.push(line),
+    ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
   });
   const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
   return {

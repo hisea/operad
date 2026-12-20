@@ -31,6 +31,31 @@ function chatOf(bot: string): string {
   return `bot-${bot}`;
 }
 
+/**
+ * Tells a bot something as a message from the server: handed to its running
+ * session, or else a new message that starts a reply. `about` names what it is
+ * for in the log.
+ */
+export async function tellBot(
+  chats: Chats,
+  bot: string,
+  content: string,
+  log: (message: string) => void,
+  about: string,
+): Promise<void> {
+  const chat = chatOf(bot);
+  if ((await chats.get(chat)) === undefined) {
+    log(`bot ${bot}: its chat is gone, so it is not told of ${about}`);
+    return;
+  }
+  const sender = { type: "server" } as const;
+  if (await chats.deliver(chat, content, { sender })) return;
+  await chats.post(chat, { text: content }, { sender });
+  void chats.run(chat).catch((error: unknown) => {
+    log(`bot ${bot}: the reply to ${about} failed: ${messageOf(error)}`);
+  });
+}
+
 /** Opens a feed for each bot that has opened a task, now and as one opens its first. */
 export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
   const { store, chats, log } = options;
@@ -39,19 +64,8 @@ export function openBotFeeds(options: BotFeedsOptions): BotFeeds {
   /** Messages go in order, one after another. */
   let sending: Promise<void> = Promise.resolve();
 
-  const deliver = async (bot: string, notification: ChannelNotification): Promise<void> => {
-    const chat = chatOf(bot);
-    if ((await chats.get(chat)) === undefined) {
-      log(`bot ${bot}: its chat is gone, so it is not told of task ${notification.meta.id}`);
-      return;
-    }
-    const sender = { type: "server" } as const;
-    if (await chats.deliver(chat, notification.content, { sender })) return;
-    await chats.post(chat, { text: notification.content }, { sender });
-    void chats.run(chat).catch((error: unknown) => {
-      log(`bot ${bot}: the reply to a task's news failed: ${messageOf(error)}`);
-    });
-  };
+  const deliver = (bot: string, notification: ChannelNotification): Promise<void> =>
+    tellBot(chats, bot, notification.content, log, `task ${notification.meta.id}`);
 
   const open = (bot: string): void => {
     if (closed || feeds.has(bot)) return;

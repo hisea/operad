@@ -2897,3 +2897,13 @@ merge.
 | 261220-x343-M45 | src/agents/access/mcp.ts | claude's grant is looked up for the raw name | operad's own tools > the table of MCP calls: a granted unlisted tool, mcp__third__ping passes |
 | 261220-x343-M46 | src/agents/access/mcp.ts | claude no longer refuses an unlisted MCP tool under allowMcp | operad's own tools > another server's tool is judged by server and tool when the profile has allowMcp: a listed one runs, any other asks |
 | 261220-x343-M47 | src/tasks/runner.ts | removing a bot does not stop its chat, so its token stays | a bot's chat sessions > removing the bot ends its token and deletes the token file |
+| 261220-3tf5-M1 | src/bots/chat.ts | a bot's memory folder is left out of the folders its access profile denies a write | a bot's skill and memory folders > are read and never written at edits, in the chat |
+| 261220-3tf5-M2 | src/bots/memory.ts | a path whose real place leaves the folder through a link is let through | the paths of a proposal stay inside the bot's folder > a note written through a link that leads out is refused when proposed |
+| 261220-3tf5-M3 | src/bots/memory.ts | a file that is itself a link is let through | the paths of a proposal stay inside the bot's folder > a file that is itself a link is refused, and so is a skill folder that is a link |
+| 261220-3tf5-M4 | src/bots/search/service.ts | a read by a bot ignores the document's owner | a bot's search > reads a result of its own and refuses the id of another bot's note or of the wiki |
+| 261220-3tf5-M5 | src/bots/search/own.ts | a bot's search does not name the bot's folder as owner | a bot's search > finds its own notes and none of another bot's |
+| 261220-3tf5-M6 | src/bots/search/sources.ts | a memory folder that is a link out of the bot folder is indexed as the bot's own | a bot's search > does not index a memory folder that is a link leading out of the bot's folder |
+| 261220-3tf5-M7 | src/connection/bot-own-tools.ts | any answer to a proposal's question applies it | a proposal to change memory > refusing writes nothing, and the bot is told |
+| 261220-3tf5-M8 | src/bots/proposals.ts | a file changed since the proposal is overwritten | a proposal to change memory > a file that changed since says so and writes nothing |
+| 261220-3tf5-M9 | src/connection/bot-own-tools.ts | the bot is not told when the person refuses | a proposal to change memory > refusing writes nothing, and the bot is told |
+| 261220-3tf5-M10 | src/chats/chats.ts | only the first handler of the server's questions is asked | a proposal to change memory > accepting writes the file, and the bot is told |

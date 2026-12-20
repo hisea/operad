@@ -10,7 +10,7 @@ export const PROTOCOL_VERSION = "2025-06-18";
 
 /** What a bot's session is told: its tasks' events come as messages, not channel blocks. */
 export const BOT_INSTRUCTIONS =
-  "These tools open and follow tasks in the person's projects. You are recorded as the opener of a task you open. What happens to it later (a question, a report, that it is done) arrives as a message in this chat; read the task with the tools for more.";
+  "These tools open and follow tasks in the person's projects. You are recorded as the opener of a task you open. You can search your own past chats and notes, and propose changes to your memory and skills: the person decides, and you are told what they answered. What happens to it later (a question, a report, that it is done) arrives as a message in this chat; read the task with the tools for more.";
 
 export const INSTRUCTIONS = `These tools lead the tasks of your projects. Propose tasks and open them when the person agrees.\n\n${CHANNEL_INSTRUCTIONS}`;
 

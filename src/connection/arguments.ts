@@ -6,8 +6,18 @@ export interface PropertySchema {
   readonly type: "string" | "boolean" | "number" | "array";
   readonly description: string;
   readonly enum?: readonly string[] | undefined;
-  readonly items?: { readonly type: "string" } | undefined;
+  readonly items?: ItemSchema | undefined;
 }
+
+/** What an array holds: text, or an object of named text properties. */
+export type ItemSchema =
+  | { readonly type: "string" }
+  | {
+      readonly type: "object";
+      readonly properties: Readonly<Record<string, { readonly type: "string"; readonly description: string }>>;
+      readonly required: readonly string[];
+      readonly additionalProperties: false;
+    };
 
 export interface InputSchema {
   readonly type: "object";
@@ -30,6 +40,21 @@ function checkText(name: string, value: unknown): void {
   }
 }
 
+function checkObject(name: string, schema: Extract<ItemSchema, { type: "object" }>, value: unknown): void {
+  if (!isRecord(value)) throw new InvalidToolArguments(`argument "${name}" must be an object`);
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(schema.properties, key)) {
+      throw new InvalidToolArguments(`unknown argument "${name}.${key}"`);
+    }
+  }
+  for (const key of schema.required) {
+    if (!Object.hasOwn(value, key)) throw new InvalidToolArguments(`missing required argument "${name}.${key}"`);
+  }
+  for (const key of Object.keys(value)) {
+    if (typeof value[key] !== "string") throw new InvalidToolArguments(`argument "${name}.${key}" must be a string`);
+  }
+}
+
 function checkOne(name: string, property: PropertySchema, value: unknown): void {
   if (property.type === "boolean") {
     if (typeof value !== "boolean") {
@@ -47,7 +72,11 @@ function checkOne(name: string, property: PropertySchema, value: unknown): void 
     if (!Array.isArray(value)) {
       throw new InvalidToolArguments(`argument "${name}" must be an array`);
     }
-    for (const [index, item] of value.entries()) checkText(`${name}[${index}]`, item);
+    for (const [index, item] of value.entries()) {
+      const items = property.items;
+      if (items?.type === "object") checkObject(`${name}[${index}]`, items, item);
+      else checkText(`${name}[${index}]`, item);
+    }
     return;
   }
   checkText(name, value);

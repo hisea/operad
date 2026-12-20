@@ -413,7 +413,7 @@ describe("a task that is already running", () => {
   });
 });
 
-describe("a bot's skill folders", () => {
+describe("a bot's skill and memory folders", () => {
   const LEVELS: readonly AccessLevel[] = ["plan", "edits", "full"];
   const bot = (access: AccessLevel, skillPath: string): Bot => ({
     id: "reader",
@@ -435,7 +435,7 @@ describe("a bot's skill folders", () => {
           const found = match(profile, { tool, input, cwd: "/tmp/operad-bot-skills/reader" });
           return found.allow ? "allow" : found.ask === true ? "ask" : "deny";
         };
-        for (const folder of ["/tmp/operad-bot-skills/reader/skills/mine", given]) {
+        for (const folder of ["/tmp/operad-bot-skills/reader/skills/mine", given, "/tmp/operad-bot-skills/reader/memory"]) {
           expect(verdict("read", { path: `${folder}/SKILL.md` })).toBe("allow");
           expect(verdict("bash", { command: `cat ${folder}/SKILL.md` })).toBe("allow");
           expect(verdict("write", { path: `${folder}/SKILL.md` })).toBe("deny");
