@@ -2,7 +2,7 @@
 // open question docked with its options and its answer field, or the message
 // field; above the field the buttons of a pending task and what the person is
 // asked about Done or Close. Every target is at least 44, buttons and fields 52.
-import { Image, signal, Text, token, untracked, View } from "nsh";
+import { computed, Image, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
 import type { Question } from "../../desktop/src/api/operad-api";
@@ -26,7 +26,15 @@ export function QuestionCard(props: {
   const id = untracked(props.question).id;
   const chat = session.chat;
   const text = () => drafts.text(chat, id);
-  const picked = () => drafts.picked(chat, id);
+  // What the question offers is read as it changes; a pick that is no longer offered is not one any more.
+  const choices = computed(() => props.question().choices ?? [], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const freeText = computed(() => props.question().freeText === true);
+  const multiple = computed(() => props.question().multiple === true);
+  const yesNo = computed(() => choices().length === 0 && !freeText());
+  const picked = computed(() => {
+    const offered = choices().map((choice) => choice.label);
+    return drafts.picked(chat, id).filter((label) => offered.includes(label));
+  });
   const refusal = signal<string | undefined>(undefined);
   const sending = signal(false);
   let inputRef: InputRef | undefined;
@@ -43,32 +51,32 @@ export function QuestionCard(props: {
     }
   };
   const submit = (): void => void send({ choices: picked(), text: text() });
-  const first = untracked(props.question);
-  const choices = first.choices ?? [];
-  const yesNo = choices.length === 0 && first.freeText !== true;
   return (
     <View testID={`question-card:${id}`} style={{ boxShadow: shadow("lift") }} class="rounded-(--radius-20) bg-lift px-2 pt-4 pb-2">
       <Text testID={`question-text:${id}`} style={readStyle()} class="mx-[10px] mb-2 font-(family-name:--font-read) text-base leading-[22px] font-semibold text-ink">
         {() => props.question().text}
       </Text>
-      {yesNo ? (
-        <View class="flex-row gap-2 px-[10px] pb-1">
-          <ActionButton label={WORDS.no} testID={`no:${id}`} kind="fill" onPress={() => void send({ allow: false })} />
-          <ActionButton label={WORDS.yes} testID={`yes:${id}`} kind="pri" onPress={() => void send({ allow: true })} />
-        </View>
-      ) : null}
-      {choices.length === 0 ? null : (
+      {() =>
+        yesNo() ? (
+          <View class="flex-row gap-2 px-[10px] pb-1">
+            <ActionButton label={WORDS.no} testID={`no:${id}`} kind="fill" onPress={() => void send({ allow: false })} />
+            <ActionButton label={WORDS.yes} testID={`yes:${id}`} kind="pri" onPress={() => void send({ allow: true })} />
+          </View>
+        ) : null
+      }
+      {() =>
+        choices().length === 0 ? null : (
         <View class="gap-[2px]">
-          {choices.map((choice, index) => {
+          {choices().map((choice, index) => {
             const on = (): boolean => picked().includes(choice.label);
             return (
               <BaseButton
                 testID={`choice:${id}:${index}`}
-                role={first.multiple === true ? "checkbox" : "button"}
+                role={multiple() ? "checkbox" : "button"}
                 accessibilityState={{ checked: on() }}
                 selected={on()}
                 onPress={() => {
-                  if (first.multiple === true) {
+                  if (multiple()) {
                     const now = picked();
                     drafts.setPicked(chat, id, on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: text() });
@@ -85,8 +93,10 @@ export function QuestionCard(props: {
             );
           })}
         </View>
-      )}
-      {first.freeText === true ? (
+        )
+      }
+      {() =>
+        freeText() ? untracked(() => (
         <View
           testID={`answer-box:${id}`}
           onPress={() => inputRef?.focus()}
@@ -107,11 +117,12 @@ export function QuestionCard(props: {
           />
           <ActionButton label={WORDS.answer} testID={`submit-answer:${id}`} kind="pri" compact onPress={submit} />
         </View>
-      ) : first.multiple === true ? (
+      )) : multiple() ? (
         <View class="mt-2 flex-row justify-end px-1">
           <ActionButton label={WORDS.answer} testID={`submit-answer:${id}`} kind="pri" compact onPress={submit} />
         </View>
-      ) : null}
+      ) : null
+      }
       {() => {
         const line = refusal();
         return line === undefined ? null : (

@@ -630,7 +630,7 @@ test("a task that runs a chain shows its state and the server's plain task; its 
     { kind: "review", doer: "agent", state: "later" },
   ];
   withTask(w, "t1", { state: "working", summary: { progress }, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
-  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress, links: [{ number: 1, kind: "work", state: "passed", startedAt: 1_000, endedAt: 60_000, taskId: "t1-work" }, { number: 2, kind: "check", state: "running", startedAt: 61_000 }, { number: 3, kind: "review", state: "later", startedAt: 0 }] });
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress, check: { passed: true, current: true }, review: { id: "r1", state: "done", commit: "abc", findings: [] }, links: [{ number: 1, kind: "work", state: "passed", startedAt: 1_000, endedAt: 60_000, taskId: "t1-work" }, { number: 2, kind: "check", state: "running", startedAt: 61_000 }, { number: 3, kind: "review", state: "later", startedAt: 0, reviewTaskId: "r1" }] });
   const app = await openTask(w, "t1");
   await app.waitFor("id:message:m2");
   // One bar of three segments, the chain's, and the state of the link it stands at.
@@ -639,6 +639,8 @@ test("a task that runs a chain shows its state and the server's plain task; its 
   expect(app.shows("id:chain")).toBe(false);
   expect(app.shows("id:link-pills")).toBe(false);
   expect(app.shows("id:link:1")).toBe(false);
+  // The chain says in its links what was checked and reviewed: the card of a plain task is not drawn for it.
+  expect(app.shows("id:task-card")).toBe(false);
   expect(app.texts()).toContain("Built it.");
 });
 
@@ -668,11 +670,11 @@ test("a reply to a done task opens the new task's chat", async () => {
   expect(app.value("id:draft")).toBe("");
 });
 
-for (const [id, ground] of [
-  ["light", "#ffffff"],
-  ["dark", "#1c1c21"],
-  ["paper", "#fbf8f2"],
-  ["paper-dark", "#231e19"],
+for (const [id, ground, lift] of [
+  ["light", "#ffffff", "#ffffffff"],
+  ["dark", "#1c1c21", "#34343cff"],
+  ["paper", "#fbf8f2", "#fffdf9ff"],
+  ["paper-dark", "#231e19", "#3d352dff"],
 ] as const) {
   test(`the task page, its card and its question are drawn on the ${id} theme`, async () => {
     const w = makeStandIn();
@@ -688,6 +690,9 @@ for (const [id, ground] of [
     const second = await openAsking(asked, { theme: id });
     expect(JSON.stringify(second.viewStyle("id:task-page")).toLowerCase()).toContain(ground);
     expect(second.viewStyle("id:question-card:q1")?.boxShadow).toBeDefined();
+    // The raised surfaces are the theme's own lift.
+    expect(second.viewStyle("id:question-card:q1")?.backgroundColor).toBe(lift);
+    expect(app.viewStyle("id:task-card")?.backgroundColor).toBe(lift);
   });
 }
 
@@ -702,6 +707,7 @@ test("the task page in Chinese follows the phone's language: the buttons, the ca
   expect(app.texts()).toContain("之后");
   expect(app.texts()).toContain("重新测试");
   expect(app.texts()).toContain("完成");
+  expect(app.texts()).not.toContain("Done");
   expect(app.texts()).toContain("待处理");
   expect(app.shows("label:发送")).toBe(true);
 
@@ -855,4 +861,43 @@ test("a failed check shows the last twelve lines of its log; Copy puts a reply's
   expect(app.texts().some((text) => text.includes("log line 20") && text.includes("log line 9") && !text.includes("log line 8\n"))).toBe(true);
   await app.press("id:copy:m2");
   expect(app.clipboard()).toBe("Done, the checks pass.");
+});
+
+test("a question that changes while its card is open: its text, choices and way of answering follow it, and a pick no longer offered is dropped", async () => {
+  const w = makeStandIn();
+  const asked = { id: "q1", text: "Which ones?", askedAt: NOW, freeText: true, multiple: true, choices: [{ label: "First" }, { label: "Second" }, { label: "Third" }] };
+  withTask(w, "t1", { questions: [asked] });
+  w.answers["/v1/chats/chat-t1/questions/q1/answer"] = () => ({ body: { chat: "chat-t1", question: "q1" } });
+  const app = await open("./question-check.tsx", { platform: "ios", clock: { time: NOW }, network: routes(w) });
+  await app.waitFor("id:choice:q1:2");
+  expect(app.texts()).toContain("Which ones?");
+  await app.press("id:choice:q1:0");
+  await app.press("id:choice:q1:2");
+  await app.type("id:answer:q1", "my words");
+  // One choice goes: the card shows the new text, two choices, and the third pick is not one any more.
+  await app.press("id:change-fewer");
+  expect(app.texts()).toContain("Which two?");
+  expect(app.shows("id:choice:q1:2")).toBe(false);
+  expect(app.accessibility("id:choice:q1:0")?.selected).toBe(true);
+  expect(app.value("id:answer:q1")).toBe("my words");
+  await app.press("id:submit-answer:q1");
+  await app.waitUntil(() => w.posts.length === 1);
+  expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ choices: ["First"], text: "my words" });
+});
+
+test("a question that changes into one with a single choice and no words loses its answer field, and a press sends the choice", async () => {
+  const w = makeStandIn();
+  const asked = { id: "q1", text: "Which ones?", askedAt: NOW, freeText: true, multiple: true, choices: [{ label: "First" }, { label: "Second" }, { label: "Third" }] };
+  withTask(w, "t1", { questions: [asked] });
+  w.answers["/v1/chats/chat-t1/questions/q1/answer"] = () => ({ body: { chat: "chat-t1", question: "q1" } });
+  const app = await open("./question-check.tsx", { platform: "ios", clock: { time: NOW }, network: routes(w) });
+  await app.waitFor("id:answer:q1");
+  await app.press("id:change-single");
+  expect(app.texts()).toContain("Only one?");
+  expect(app.shows("id:answer:q1")).toBe(false);
+  expect(app.shows("id:choice:q1:1")).toBe(false);
+  await app.press("id:choice:q1:0");
+  await app.waitUntil(() => w.posts.length === 1);
+  // The press is a single choice's: it sends at once, with no second press on a submit button.
+  expect(w.posts.length).toBe(1);
 });
