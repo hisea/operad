@@ -15,6 +15,7 @@ import {
   releaseCheckPlace,
   type Clock,
 } from "../../src/index.ts";
+import { caseBudget, fileExists } from "../fixtures/case-budget.ts";
 import { commitFile, hookTaskSaves, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import {
   cleanupTempRoots,
@@ -287,21 +288,8 @@ describe("the project's checks queue", () => {
     const cases = ["fails", "stopped", "closed"] as const;
     const results = await Promise.allSettled(
       cases.map(async (how) => {
-        // Names the wait a case is stuck at, so a hang reads as a case and a step.
-        const at = async <T,>(step: string, wait: Promise<T>): Promise<T> => {
-          let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
-          const stuck = new Promise<never>((_, reject) => {
-            timer = globalThis.setTimeout(
-              () => reject(new Error(`case "${how}" is stuck: ${step}`)),
-              20_000,
-            );
-          });
-          try {
-            return await Promise.race([wait, stuck]);
-          } finally {
-            globalThis.clearTimeout(timer);
-          }
-        };
+        // One deadline for every wait and the cleanup, below the test's limit.
+        const budget = caseBudget(how, 20_000);
         const { root, repo } = await makeRepo({
           checksQueue: "checks",
           queues: baseQueues(1),
@@ -313,6 +301,7 @@ describe("the project's checks queue", () => {
         const startedB = join(root, "started-b");
         const releaseA = join(root, "release-a");
         const runs: Promise<unknown>[] = [];
+        let first: unknown;
         try {
           const scriptA =
             how === "fails"
@@ -322,47 +311,62 @@ describe("the project's checks queue", () => {
           prepareCheck(projects, "b", `touch '${startedB}'`);
           const runA = projects.runChecks("a");
           runs.push(runA);
-          await at("A has started", waitForFile(startedA));
+          await budget.step("A has started", (signal) => fileExists(startedA, signal));
           const runB = projects.runChecks("b");
           runs.push(runB);
-          await at(
-            "B waits for a place",
+          await budget.step("B waits for a place", (signal) =>
             until(
               store,
               () => projects.tasks.get("b"),
               (task) => task.reason === 'queue "checks" is full',
+              signal,
             ),
           );
           expect(existsSync(startedB)).toBe(false);
           if (how === "fails") {
             writeFileSync(releaseA, "go\n");
-            await at("run of A ends", runA);
-            await at("B has started", waitForFile(startedB));
-            await at("run of B ends", runB);
+            await budget.step("run of A ends", () => runA);
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("run of B ends", () => runB);
           } else if (how === "stopped") {
             projects.tasks.stopActive();
-            await at("runs of A and B end", Promise.all([runA, runB]));
+            await budget.step("runs of A and B end", () => Promise.all([runA, runB]));
             const rerun = projects.runChecks("b");
             runs.push(rerun);
-            await at("B has started", waitForFile(startedB));
-            await at("rerun of B ends", rerun);
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("rerun of B ends", () => rerun);
           } else {
             projects.tasks.close("a");
-            await at("run of A ends", runA);
-            await at("B has started", waitForFile(startedB));
-            await at("run of B ends", runB);
+            await budget.step("run of A ends", () => runA);
+            await budget.step("B has started", (signal) => fileExists(startedB, signal));
+            await budget.step("run of B ends", () => runB);
           }
           expect(existsSync(startedB)).toBe(true);
           expect(projects.tasks.get("b")?.checked).toBe(1);
-        } finally {
+        } catch (error) {
+          first = error;
+        }
+        // The cleanup keeps the first error when it fails too.
+        try {
           projects.tasks.stopActive();
-          await at("cleanup: the runs end after stopActive", Promise.allSettled(runs));
-          if (projects.tasks.get("a")?.state !== "closed") {
-            projects.tasks.close("a");
+          await budget.step("cleanup: the runs end after stopActive", () =>
+            Promise.allSettled(runs),
+          );
+        } catch (error) {
+          first ??= error;
+        } finally {
+          budget.end();
+          try {
+            if (projects.tasks.get("a")?.state !== "closed") {
+              projects.tasks.close("a");
+            }
+            projects.tasks.close("b");
+          } catch (error) {
+            first ??= error;
           }
-          projects.tasks.close("b");
           store.close();
         }
+        if (first !== undefined) throw first;
       }),
     );
     const failed = results.find(
