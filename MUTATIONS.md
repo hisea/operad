@@ -2214,3 +2214,6 @@ merge.
 | 261219-grne-M27 | desktop/src/logic/tray.ts | the panel's window did not close on Escape | App.test.tsx > Escape closes the panel; opening it does not bring the main window forward and closing it leaves the main window as it was |
 | 261219-grne-M28 | desktop/app/panel.tsx | the upper rows of the panel had no height cap, so on a short display they pushed the foot rows out of the card | panel.test.tsx > a full panel on a short display: the card stops at the cap, the rows above scroll, and the foot rows stay in view |
 | 261219-zsme-M1 | desktop/src/logic/steps.ts | put a Pending filter back among the Tasks page filters | Tasks filters put Active first and exclude Done and Closed from Active |
+| 261219-d7qu-M1 | src/tasks/runner.ts | gave a review task the read-only access of a link that only reads | open_review adds the project's review brief after the opener's text; read_task names it (review access has no readOnly); plan hands its result to work and the chain reaches review |
+| 261219-d7qu-M2 | src/tasks/runner.ts | gave a link with `changes: false` no read-only access | plan hands its result to work and the chain reaches review (the plan's access is readOnly) |
+| 261219-dmza-M1 | desktop/src/logic/words.ts | put 检查 back as the Chinese of Checks | the checks of a task are 测试 in Chinese, and no word for them keeps 检查 (owner, 2026-12-19) |

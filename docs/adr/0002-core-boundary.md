@@ -44,7 +44,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "settings ignored in <file>: <setting>", the server's log line for a setting that it no longer reads; owner, 2026-12-19.
 - **Worker node**: a machine other than the server's that runs a project's check commands. Its address is in the home, and a queue names it; owner, 2026-12-18.
 - The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
-- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
+- The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The checks of a task are 测试 in Chinese, never 检查 (owner, 2026-12-19): 测试中, 重新测试, 测试 and 测试失败; 检查 stays only where it means to look over, as for a theme file. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
 | English | 中文 |
 |---|---|
@@ -55,7 +55,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Closed (state closed) | 已关闭 |
 | Preparing (step prepare) | 准备中 |
 | Working (step work) | 工作中 |
-| Running checks (step check) | 检查中 |
+| Running checks (step check) | 测试中 |
 | Merging (step merge) | 合并中 |
 | in review (step review) | 审查中 |
 | Bots | Bot |
@@ -73,7 +73,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Done | 完成 |
 | Close | 关闭 |
 | Move to front | 移到最前 |
-| Run checks again | 重新检查 |
+| Run checks again | 重新测试 |
 | Agent | Agent |
 | Server | 服务器 |
 | This computer | 这台电脑 |
@@ -89,7 +89,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Answered: yes (answered: yes) | 已回答：yes |
 | No longer open (no longer open) | 已不再等待 |
 | Done anyway | 仍然完成 |
-| Checks | 检查 |
+| Checks | 测试 |
 | passed | 通过 |
 | failed | 失败 |
 | Open operad | 打开 operad |
@@ -137,7 +137,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Back | 返回 |
 | Back: Inbox (Inbox) | 返回：收件箱 |
 | Working, in review (two parts) | 工作中，审查中 |
-| Checks failed | 检查失败 |
+| Checks failed | 测试失败 |
 | A closed task cannot be opened again. | 关闭的任务不能再打开。 |
 | critical | 严重 |
 | major | 重要 |
@@ -241,7 +241,7 @@ The server knows a fixed set of steps: prepare (commands before the work; a prep
 
 When a task ends, its own worktree is removed after any review, check or command using it has ended. A worktree with uncommitted or untracked changes is kept and the task records why. A merged task’s branch is deleted only after the merged content passes its check; a closed task’s branch stays. A review owns no worktree and never removes the reviewed task’s worktree. At server start, remaining worktrees of ended tasks are treated the same way in the background (owner, 2026-12-18).
 
-A project task on a chain runs links. A link is one run of a chain kind as a step of its work: an agent link changes files (or reads only for a plan), an exec link runs commands, a review link is the read-only agent review, whose own task holds its chat and findings, and a person link waits for the person's approval and runs nothing. Preparing and merging are not links. A bot's task and a review task are not chain tasks; they have no chain and record no links. A project task's chain is fixed when it opens; later changes to the project's settings do not change it.
+A project task on a chain runs links. A link is one run of a chain kind as a step of its work: an agent link changes files (or reads only for a plan), an exec link runs commands, a review link is the agent review (told to change nothing, and not held to it by its access: owner, 2026-12-19), whose own task holds its chat and findings, and a person link waits for the person's approval and runs nothing. Preparing and merging are not links. A bot's task and a review task are not chain tasks; they have no chain and record no links. A project task's chain is fixed when it opens; later changes to the project's settings do not change it.
 
 Each link a task runs is recorded on the task: its number, kind, state, when it began, when it ended and how (passed, failed, returned, stopped by the person, or stopped by a restart), the commit it ended on, and the id of a separate task running it, when there is one. A link's id is the task's id, a hyphen and its number, counted in the order links are opened and never reused. Returning to a link after a failure or a reply (D9) enters the same link again: its number and chat do not change, and the record says when it was entered again; the links that follow are new links with the next numbers. The end of a link and the beginning of the next are written in the same store write as the task movement that causes them, so a crash leaves neither half. During step 2b-1 the runner still moved every task through the five fixed steps exactly as before; the chain and links were recorded beside that movement. Tasks already open are not migrated: they keep running without a chain to their end by today's steps.
 
@@ -279,7 +279,7 @@ There are no priority levels, no areas and no plan to be fair to. Work that must
 
 A project's settings include its brief (D2), in `.operad/brief/` in the project. The server ships defaults for work and review tasks, writes them into a project that has none (never overwriting an existing file), and reads the project's copy from its main checkout when a task opens. A project's settings also hold what a task gets when it names nothing else: the commands that prepare a worktree, the checks (each with how a failed test is found and run again alone), the check of the merged main branch and how many tasks it covers at once (when that check fails for several tasks, each is checked alone again and only a task that fails alone goes back to work), the queues (D8), the queue its check runs take their places in (D8), the worker node a queue's checks run on (D8), and whether a task becomes done by itself or waits to be accepted. A project may have no checks (a documents repository, a small project without tests); its tasks then merge once accepted. The owner loosened the earlier rule that a task changing code always has at least one check on 2026-12-16.
 
-A project's settings may also write `kinds` and `defaultKind`. A kind is one kind of link in a task's chain: who does it, what it starts from, and which kind follows it (`then`). A kind has exactly one doer: an agent kind names a `queue` and a `brief` under the project's `.operad/brief/` folder, and may read only (`changes: false`), be a read-only review whose result is a findings list (`reviews: true`, read-only even when `changes` is not false) or have the server commit its changes (`commit: "server"`); an exec kind names `run` commands and a queue with no agents; a person kind (`person: true`) waits for the person. A chain may not meet the same kind twice. A project with no `kinds` gets the generated default chain from its present settings: code, then check, then review when its review setting would open one. A project task stores its chain when it opens, from its first kind (`defaultKind` when none is named) and the project's settings at that moment; later settings changes do not change an open task's chain.
+A project's settings may also write `kinds` and `defaultKind`. A kind is one kind of link in a task's chain: who does it, what it starts from, and which kind follows it (`then`). A kind has exactly one doer: an agent kind names a `queue` and a `brief` under the project's `.operad/brief/` folder, and may read only (`changes: false`), be a review whose result is a findings list (`reviews: true`; it is told to change nothing and is not held to it by its access, even when `changes` is not false: owner, 2026-12-19) or have the server commit its changes (`commit: "server"`); an exec kind names `run` commands and a queue with no agents; a person kind (`person: true`) waits for the person. A chain may not meet the same kind twice. A project with no `kinds` gets the generated default chain from its present settings: code, then check, then review when its review setting would open one. A project task stores its chain when it opens, from its first kind (`defaultKind` when none is named) and the project's settings at that moment; later settings changes do not change an open task's chain.
 
 The runner accepts a chain of agent links in any order, read-only or changing, with person links anywhere, exec links anywhere after the first agent link and the generated default chain's check and review where the chain names them. Its first link that is not a person link is an agent link, so there is always work a reply can be for. A task may be opened with its own `then`: the kinds that follow its first kind, in order, for that task only. It is read and refused as the settings are. Other chains are refused at opening with the line that kinds beyond the default are not run yet: a link that changes files after the review, which would not have read its commits, an exec kind named `check` that is not the project's check, a review other than the project's, a chain with no agent link, and `commit: "server"` on a link that only reads, which leaves nothing to commit.
 
