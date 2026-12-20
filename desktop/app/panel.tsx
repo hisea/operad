@@ -45,7 +45,7 @@ const ROW = "w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now hover
  * and "no numbers yet" do not fit there. The share is 12px so it fits beside a
  * 72px bar; the name column fits "OpenCode Go" and "Grok Premium".
  */
-export const USAGE_COLUMNS = { gap: 8, name: 86, share: 88, time: 88 } as const;
+export const USAGE_COLUMNS = { gap: 8, name: 88, share: 88, time: 88 } as const;
 
 function Divider() {
   return <View class="mx-2.5 my-1.5 h-px bg-edge" />;

@@ -32,8 +32,8 @@ function box(app: PanelApp, selector: string) {
 // PingFang SC for Chinese. The headless test runner measures no glyphs, so the
 // columns are compared with these drawn widths.
 const DRAWN = {
-  names: { "Claude Max": 70.71, "OpenCode Go": 83.11, Antigravity: 63.8, "Grok Premium": 84.75 },
-  longName: 117.45,
+  names: { "Claude Max": 72.24, "OpenCode Go": 84.72, Antigravity: 66.13, "Grok Premium": 86.48 },
+  longName: 120,
   shares: { "100% left": 51.61, "no numbers yet": 85, "剩余 100%": 57.14, "还没有数据": 60 },
   resets: {
     "1h 45m": 40,
@@ -212,8 +212,8 @@ for (const [name, languages] of [
     const row = box(app, "id:agent:claude");
     const bar = box(app, "id:bar:claude");
     // The heading, the agent rows and the window rows share one set of columns.
-    expect([headingName.width, headingShare.width, headingReset.width]).toEqual([86, 88, 88]);
-    expect([nameCol.width, shareCol.width, resetCol.width]).toEqual([86, 88, 88]);
+    expect([headingName.width, headingShare.width, headingReset.width]).toEqual([88, 88, 88]);
+    expect([nameCol.width, shareCol.width, resetCol.width]).toEqual([88, 88, 88]);
     expect(box(app, "id:window-name:claude:5h").width).toBe(nameCol.width);
     expect(box(app, "id:window-share:claude:5h").width).toBe(shareCol.width);
     expect(box(app, "id:window-reset:claude:5h").width).toBe(resetCol.width);
@@ -309,7 +309,7 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("the usage rows use the panel's columns: 86px name, bar, 88px share, 88px time, 8px gaps, 10px inset", async () => {
+test("the usage rows use the panel's columns: 88px name, bar, 88px share, 88px time, 8px gaps, 10px inset", async () => {
   const app = await openPanel("full");
   await app.waitFor("id:agent:claude");
   await app.press("id:agent:claude");
@@ -323,16 +323,16 @@ test("the usage rows use the panel's columns: 86px name, bar, 88px share, 88px t
   expect((row?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
   expect(row?.width).toBe(392 - 12 - 20);
   expect(row?.height).toBe(28);
-  // Name, share and time: 86, 88 and 88 wide, 8px gaps, the bar takes the rest (at least 72).
+  // Name, share and time: 88, 88 and 88 wide, 8px gaps, the bar takes the rest (at least 72).
   const bar = app.layout("id:bar:claude");
   const rowWidth = row?.width ?? 0;
-  expect(app.layout("id:name:claude")?.width).toBe(86);
+  expect(app.layout("id:name:claude")?.width).toBe(88);
   expect(app.layout("id:share:claude")?.width).toBe(88);
   expect(app.layout("id:reset:claude")?.width).toBe(88);
-  expect(Math.round(rowWidth - 86 - 88 - 88 - 3 * 8)).toBe(Math.round(bar?.width ?? 0));
+  expect(Math.round(rowWidth - 88 - 88 - 88 - 3 * 8)).toBe(Math.round(bar?.width ?? 0));
   expect((bar?.width ?? 0) >= 72).toBe(true);
-  // The bar starts 86px and a gap in, inside the 10px inset; the note is inset 10px too, its text indented to that bar.
-  expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 86 + 8);
+  // The bar starts 88px and a gap in, inside the 10px inset; the note is inset 10px too, its text indented to that bar.
+  expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 88 + 8);
   expect((app.layout("id:note:codex")?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
 });
 
@@ -342,7 +342,8 @@ test("the share is a width of the track: 12% of it for 12% left", async () => {
   const track = app.layout("id:bar:claude");
   const fill = app.layout("id:fill:claude");
   expect(track).not.toBeNull();
-  expect(Math.round(((fill?.width ?? 0) / (track?.width ?? 1)) * 100)).toBe(12);
+  // Layout rounds the fill to the nearest point: 12% of the 72px track is 8.64, drawn as 9.
+  expect(fill?.width).toBe(Math.round((track?.width ?? 0) * 0.12));
 });
 
 test("the panel reports its height, which grows when a row opens its windows", async () => {
