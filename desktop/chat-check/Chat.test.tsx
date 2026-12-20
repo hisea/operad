@@ -624,8 +624,10 @@ test("an agent's message shows a round first-letter mark and a Copy button that 
   );
   const { app } = await openChat(w);
   await app.waitFor("id:message:m3");
-  // Round mark with uppercase first letter before agent name; none on person messages.
-  expect(app.shows("id:mark:m2 >> text:C")).toBe(true);
+  // Round mark with uppercase first letter before the bot's name (this is a bot's chat); none on person messages.
+  expect(app.shows("id:mark:m2 >> text:S")).toBe(true);
+  expect(app.shows("id:who:m2 >> text:scout")).toBe(true);
+  expect(app.shows("id:who:m2 >> text:claude")).toBe(false);
   expect(app.viewStyle("id:mark:m2")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.viewStyle("id:mark:m2")?.backgroundColor).toBe("#f4f4f6ff");
   const markLayout = app.layout("id:mark:m2");
@@ -644,6 +646,14 @@ test("an agent's message shows a round first-letter mark and a Copy button that 
   await app.press("id:copy:m2");
   await app.waitUntil(() => app.clipboard() === markdown);
   expect(app.clipboard()).toBe(markdown);
+});
+
+test("a task's chat signs an agent's message with the agent's name and letter", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("pending"), agent: "claude", messages: [message("m1", "Done.", { from: "agent", time: 1_060_000 })] }));
+  const { app } = await openChat(w);
+  await app.waitFor("id:message:m1");
+  expect(app.shows("id:mark:m1 >> text:C")).toBe(true);
+  expect(app.shows("id:who:m1 >> text:claude")).toBe(true);
 });
 
 test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
