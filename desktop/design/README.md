@@ -266,3 +266,20 @@ bars and the word. A bot's and a project's own chat have no strip. The
 runs of a step have a count in the pill but no number; their accessible name
 is the step's name and the count ("review 4"), as there is no word for "runs"
 in the list of words.
+
+## Scheduled tasks, second drawing, 2026-12-20
+
+Copied from canvas version 1797787854-252c (`TasksScheduled`, `ScheduledTask`,
+each with a Dark twin); the owner approved them on 2026-12-20. They replace the
+boards of the same names and what is said of them above where it differs:
+
+- `TasksScheduled`: the opened row and its runs are one block (radius 12). The
+  runs have no box of their own; a hairline (ink 9%) separates them from the
+  row, their left edge is the title's, and their rows are 36 high.
+- Both: a run that went well is quiet (its check icon `faint`, its word `weak`,
+  its date `mid`, weight 400); a failed run stands out (the `err` cross, the
+  word and the date in `ink`, the word in weight 500). The faint check is under
+  3:1 on purpose: the word beside it says the state.
+
+These four already have the shadows the owner chose on 2026-12-20 ("a border,
+almost no shadow"); the other boards get them when that change is in the app.
