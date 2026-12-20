@@ -33,6 +33,8 @@ interface Editing {
   readonly id: Signal<string | undefined>;
   readonly draft: Signal<string>;
   readonly busy: Signal<boolean>;
+  /** An input method is composing in the field: Return and Save do nothing until it commits. */
+  readonly composing: Signal<boolean>;
 }
 
 /** One line: the message's text, or its files' names when it has no text, and the three buttons. */
@@ -52,7 +54,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
   };
   const empty = (): boolean => editing.draft().trim() === "" && !mayBeEmpty();
   const save = async (): Promise<void> => {
-    if (!mine() || empty()) return;
+    if (!mine() || empty() || editing.composing()) return;
     if (await act(() => props.actions.edit(props.id, editing.draft().trim()))) editing.id.set(undefined);
   };
   return (
@@ -70,6 +72,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
                 name={text()}
                 onPress={() => {
                   editing.draft.set(props.message().text);
+                  editing.composing.set(false);
                   editing.id.set(props.id);
                 }}
               />
@@ -88,6 +91,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
               accessibilityLabel={WORDS.edit}
               value={editing.draft()}
               onChange={({ value }) => editing.draft.set(value)}
+              onCompositionChange={({ composing }) => editing.composing.set(composing)}
               onSubmit={() => void save()}
               class="min-w-0 flex-1 py-[calc(var(--u)*6)] text-(length:--fs-ui-14) leading-5 text-ink"
             />
@@ -102,7 +106,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
 
 /** The waiting messages, under a line that counts them. Nothing when none waits, or when the server does not say. */
 export function WaitingList(props: { readonly messages: () => readonly Message[] | undefined; readonly actions: WaitingActions }) {
-  const editing: Editing = { id: signal<string | undefined>(undefined), draft: signal(""), busy: signal(false) };
+  const editing: Editing = { id: signal<string | undefined>(undefined), draft: signal(""), busy: signal(false), composing: signal(false) };
   // Esc leaves the line as it was: the newest binding takes the key from the page's own.
   effect(() => {
     if (editing.id() === undefined) return undefined;
