@@ -5,6 +5,7 @@
  */
 import type { Answer, Done, Inbox, InboxItem, Question, Review, TaskSummary } from "../api/operad-api";
 import { chainIdOf, chainLine, chainStateNote, mayCheckAgain } from "./chain";
+import { withTimesRead } from "./scheduled";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
@@ -126,7 +127,7 @@ export function taskNote(task: TaskSummary, now: number = Date.now()): string | 
     if (step === undefined || step === "") return task.reason;
     return WORDS.joined([step, task.reason]);
   }
-  if (task.state === "queued" || task.state === "pending") return task.reason;
+  if (task.state === "queued" || task.state === "pending") return task.reason === undefined ? undefined : withTimesRead(task.reason);
   return undefined;
 }
 
