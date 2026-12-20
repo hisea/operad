@@ -751,3 +751,134 @@ test("keyboard: every row is reached by Tab in the reading order, each control h
   await app.keyboard.press("ArrowUp");
   expect(app.accessibility("id:access:edits")?.checked).toBe("true");
 });
+
+test("New bot: Change… opens a path field, Return puts the folder in the row, and Create sends it; an empty path goes back to the bot's own folder", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  expect(app.shows("id:folder")).toBe(false);
+  await app.press("id:change-folder");
+  await app.waitFor("id:folder");
+  expect(app.accessibility("id:folder")).toMatchObject({ label: "Folder" });
+  await app.type("id:folder", `${HOME}/Work/notes`);
+  await app.submit("id:folder");
+  expect(app.shows("id:folder")).toBe(false);
+  expect(app.texts()).toContain("~/Work/notes");
+  // Leaving the field with an empty line puts the default back.
+  await app.press("id:change-folder");
+  await app.waitFor("id:folder");
+  await app.type("id:folder", " ");
+  await app.press("id:cancel");
+  await app.press("id:new-bot");
+  await app.waitFor("id:bot-fields");
+  await app.type("id:name", "Scout");
+  await app.press("id:change-folder");
+  await app.type("id:folder", `${HOME}/Work/notes`);
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toMatchObject({ name: "Scout", folder: `${HOME}/Work/notes` });
+});
+
+test("New bot: a path typed in the folder field is kept when the field is left, not only on Return", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.press("id:change-folder");
+  await app.type("id:folder", `${HOME}/Work/other`);
+  await app.press("id:agent");
+  await app.waitUntil(() => !app.shows("id:folder"));
+  expect(app.texts()).toContain("~/Work/other");
+});
+
+test("New bot: a refused folder stands under Folder, is tied to Change…, and the typed path stays", async () => {
+  const w = world();
+  w.make = () => refused('bot "Other" uses this folder', "folder");
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:change-folder");
+  await app.type("id:folder", `${HOME}/Work/notes`);
+  await app.submit("id:folder");
+  await app.press("id:create");
+  await app.waitFor("id:problem:folder");
+  expect(app.texts()).toContain("Another bot uses this folder.");
+  expect(app.texts()).toContain("~/Work/notes");
+  expect(app.accessibility("id:change-folder")?.description).toBe("Another bot uses this folder.");
+});
+
+test("Settings: Change… sends the folder when the field is left, and a refused folder puts the old one back with the reason", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  expect(app.texts()).toContain("~/.operad-next/bots/research");
+  await app.press("id:change-folder");
+  await app.waitFor("id:folder");
+  expect(app.value("id:folder")).toBe(`${HOME}/.operad-next/bots/research`);
+  w.change = () => refused('this folder is inside the folder of bot "Other"', "folder");
+  await app.type("id:folder", "/x");
+  await app.submit("id:folder");
+  await app.waitFor("id:problem:folder");
+  expect(w.changed.at(-1)).toEqual({ id: "research", body: { folder: `${HOME}/.operad-next/bots/research/x` } });
+  expect(app.texts()).toContain("~/.operad-next/bots/research");
+  expect(app.texts()).toContain("Another bot uses this folder.");
+  expect(app.accessibility("id:change-folder")?.description).toBe("Another bot uses this folder.");
+  w.change = (id, body) => ({ body: { ...THE_BOT, id, ...body } });
+  await app.press("id:change-folder");
+  await app.type("id:folder", "2");
+  await app.submit("id:folder");
+  await app.waitUntil(() => w.changed.length === 2);
+  expect(app.shows("id:problem:folder") && app.texts().includes("Another bot uses this folder.")).toBe(false);
+});
+
+test("Add a folder…: a path is typed, Return adds it as a folder of skills, Create sends it with the ticked ones, and the field is gone", async () => {
+  const w = world();
+  const app = await newBotPage(w);
+  await app.press("id:add-folder");
+  await app.waitFor("id:skill-folder");
+  await app.type("id:skill-folder", `${HOME}/more/skills`);
+  await app.submit("id:skill-folder");
+  expect(app.shows("id:skill-folder")).toBe(false);
+  expect(app.shows("id:add-folder")).toBe(true);
+  // The path is a skill folder of its own: a row named by its last part, in a group of its parent.
+  expect(app.texts()).toContain("~/more");
+  expect(app.shows("id:skill:skills")).toBe(true);
+  // The same path again adds nothing.
+  await app.press("id:add-folder");
+  await app.type("id:skill-folder", `${HOME}/more/skills`);
+  await app.submit("id:skill-folder");
+  await app.press("id:skill:writing");
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitUntil(() => w.made.length === 1);
+  expect(w.made[0]).toMatchObject({ skillPaths: [`${HOME}/more/skills`, `${HOME}/.agents/skills/writing`] });
+});
+
+test("a refusal on Skills is tied to Add a folder…, the skills and the finder", async () => {
+  const w = world();
+  w.make = () => refused("the skill folder has no SKILL.md", "skillPaths");
+  const app = await newBotPage(w);
+  await app.type("id:name", "Scout");
+  await app.press("id:create");
+  await app.waitFor("id:problem:skills");
+  expect(app.texts()).toContain("the skill folder has no SKILL.md");
+  for (const id of ["add-folder", "skill:writing", "find-skill"]) {
+    expect(app.accessibility(`id:${id}`)?.description).toBe("the skill folder has no SKILL.md");
+  }
+});
+
+test("Remove with the keyboard: the focus goes to Cancel, Cancel puts it back on Remove, and a refusal is tied to the confirming button", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  const ids = ["remove", "remove-cancel", "remove-confirm"];
+  for (let step = 0; step < 60 && focusedOf(app, ids) !== "remove"; step += 1) await app.keyboard.press("Tab");
+  expect(focusedOf(app, ids)).toBe("remove");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:remove-ask");
+  await app.waitUntil(() => focusedOf(app, ids) === "remove-cancel");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:remove");
+  await app.waitUntil(() => focusedOf(app, ids) === "remove");
+  expect(w.removed).toEqual([]);
+  w.remove = () => refused("the bot is busy", undefined, 409);
+  await app.press("id:remove");
+  await app.press("id:remove-confirm");
+  await app.waitFor("id:remove-problem");
+  expect(app.accessibility("id:remove-confirm")?.description).toBe("the bot is busy");
+  expect(app.accessibility("id:remove-ask")?.description).toBe("the bot is busy");
+});

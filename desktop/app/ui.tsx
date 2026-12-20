@@ -4,7 +4,7 @@
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
 import { Image, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
-import type { JSX } from "nsh/types";
+import type { JSX, ViewRef } from "nsh/types";
 import type { CheckResult, TaskSummary } from "../src/api/operad-api";
 import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
@@ -62,6 +62,10 @@ export function Button(props: {
   readonly disabled?: boolean;
   /** The name a screen reader hears, when the label alone does not tell which one it is (a Remove on each row of a list). */
   readonly accessibilityLabel?: string;
+  /** The view that says why the button is not what it seems (a refusal that belongs to it): read with it as its description. */
+  readonly describedBy?: () => ViewRef | undefined;
+  /** The button's view, for a page that moves the focus to it. */
+  readonly onRef?: (el: ViewRef) => void;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
   const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
@@ -69,6 +73,8 @@ export function Button(props: {
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
+      accessibilityDescribedBy={props.describedBy?.()}
+      ref={(el: ViewRef) => props.onRef?.(el)}
       onPress={props.onPress}
       disabled={props.disabled === true}
       style={shadowOf(kind)}

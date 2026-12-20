@@ -158,10 +158,6 @@ function Choice(props: {
 }
 
 /** A text field in the well, its border in err while it has a refusal; Return and leaving the field are told. */
-/** The look of a typed field: the Code font (with `codeStyle()` on the field) for a path or a model, the interface font for a name. */
-const CODE_INPUT = "font-mono text-(length:--fs-code-13)";
-const PLAIN_INPUT = "text-(length:--fs-ui-14)";
-
 function Field(props: {
   readonly testID: string;
   readonly label: string;
@@ -182,19 +178,34 @@ function Field(props: {
       testID={`field:${props.testID}`}
       class={`${props.width} ${props.round === true ? "h-(--size-control) rounded-full" : "h-[calc(var(--u)*32)] rounded-(--radius-10)"} shrink-0 justify-center border px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.bad() ? "border-err bg-errbg" : "border-transparent bg-well"}`}
     >
-      <Input
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        accessibilityDescribedBy={props.describedBy?.()}
-        placeholder={props.placeholder ?? ""}
-        value={props.value()}
-        {...(props.autoFocus === true ? { autoFocus: true } : {})}
-        onChange={({ value }) => props.onType(value)}
-        onSubmit={() => props.onSubmit?.()}
-        onBlur={() => props.onLeave?.()}
-        {...(props.mono === true ? { style: codeStyle() } : {})}
-        class={`${props.mono === true ? CODE_INPUT : PLAIN_INPUT} text-ink placeholder:text-weak`}
-      />
+      {props.mono === true ? (
+        <Input
+          testID={props.testID}
+          accessibilityLabel={props.label}
+          accessibilityDescribedBy={props.describedBy?.()}
+          placeholder={props.placeholder ?? ""}
+          value={props.value()}
+          {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          onChange={({ value }) => props.onType(value)}
+          onSubmit={() => props.onSubmit?.()}
+          onBlur={() => props.onLeave?.()}
+          style={codeStyle()}
+          class="font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
+        />
+      ) : (
+        <Input
+          testID={props.testID}
+          accessibilityLabel={props.label}
+          accessibilityDescribedBy={props.describedBy?.()}
+          placeholder={props.placeholder ?? ""}
+          value={props.value()}
+          {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          onChange={({ value }) => props.onType(value)}
+          onSubmit={() => props.onSubmit?.()}
+          onBlur={() => props.onLeave?.()}
+          class="text-(length:--fs-ui-14) text-ink placeholder:text-weak"
+        />
+      )}
     </View>
   );
 }
@@ -307,6 +318,7 @@ function FolderSection(props: { readonly ops: Ops }) {
             testID="change-folder"
             sm
             kind="fill"
+            describedBy={() => alert()}
             onPress={() => {
               text.set(ops.draft()?.folder ?? "");
               editing.set(true);
@@ -358,6 +370,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
             testID="find-skill"
             accessibilityLabel={WORDS.findSkill}
             placeholder={WORDS.findSkill}
+            accessibilityDescribedBy={alert()}
             value={query()}
             onChange={({ value }) => query.set(value)}
             class="flex-1 text-(length:--fs-ui-14) text-ink placeholder:text-weak"
@@ -385,6 +398,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
                       <Checkbox
                         testID={`skill:${row.name}`}
                         accessibilityLabel={row.name}
+                        accessibilityDescribedBy={alert()}
                         checked={ticked()}
                         onChange={() => ops.choose({ skillPaths: toggledSkill(paths(), row.path) })}
                         indicatorClass="size-4 shrink-0 items-center justify-center rounded-[5px]"
@@ -423,7 +437,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
             />
           ) : (
             <View class="flex-row">
-              <Button label={WORDS.addFolder} testID="add-folder" kind="fill" onPress={() => adding.set(true)} />
+              <Button label={WORDS.addFolder} testID="add-folder" kind="fill" describedBy={() => alert()} onPress={() => adding.set(true)} />
             </View>
           )
         }
@@ -640,16 +654,37 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
 
 /** Remove, the last row: a line that asks "Remove this bot?" in place, with Cancel and Remove. */
 function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: () => boolean; readonly problem: () => string | undefined }) {
-  let cancel: ViewRef | undefined;
+  let remove: ViewRef | undefined;
+  const alert = signal<ViewRef | undefined>(undefined);
   return (
     <Card testID="section:remove" class="mt-[calc(var(--u)*30)]">
       {() =>
         props.removing() ? (
-          <View role="alertdialog" accessibilityLabel={WORDS.remove} testID="remove-ask" class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*8)] py-[calc(var(--u)*8)]">
+          <View
+            role="alertdialog"
+            accessibilityLabel={WORDS.remove}
+            accessibilityDescribedBy={alert()}
+            testID="remove-ask"
+            class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*8)] py-[calc(var(--u)*8)]"
+          >
             <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.removeBotLine}</Text>
-            <Button label={WORDS.cancel} testID="remove-cancel" kind="gho" onPress={() => props.form.cancelRemove()} />
-            <Button label={WORDS.remove} testID="remove-confirm" kind="dng" onPress={() => void props.form.remove()} />
-            <Text role="alert" testID="remove-problem" class={`w-full text-(length:--fs-ui-13) leading-[18px] text-err ${props.problem() === undefined ? "hidden" : ""}`}>
+            <Button
+              label={WORDS.cancel}
+              testID="remove-cancel"
+              kind="gho"
+              onRef={(el) => void Promise.resolve().then(() => el.focus())}
+              onPress={() => {
+                props.form.cancelRemove();
+                void Promise.resolve().then(() => remove?.focus());
+              }}
+            />
+            <Button label={WORDS.remove} testID="remove-confirm" kind="dng" describedBy={() => alert()} onPress={() => void props.form.remove()} />
+            <Text
+              role="alert"
+              testID="remove-problem"
+              ref={(el: ViewRef) => alert.set(el)}
+              class={`w-full text-(length:--fs-ui-13) leading-[18px] text-err ${props.problem() === undefined ? "hidden" : ""}`}
+            >
               {() => props.problem() ?? ""}
             </Text>
           </View>
@@ -657,17 +692,16 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
           <BaseButton
             testID="remove"
             accessibilityLabel={WORDS.remove}
-            onPress={() => {
-              props.form.askRemove();
-              void Promise.resolve().then(() => cancel?.focus());
+            ref={(el: ViewRef) => {
+              remove = el;
             }}
+            onPress={() => props.form.askRemove()}
             class="min-h-14 w-full flex-row items-center focus-visible:ring-2 focus-visible:ring-now"
           >
             <Text class="text-(length:--fs-ui-145) leading-5 text-err">{WORDS.remove}</Text>
           </BaseButton>
         )
       }
-      <View class="hidden" ref={(el: ViewRef) => (cancel = el)} />
     </Card>
   );
 }
