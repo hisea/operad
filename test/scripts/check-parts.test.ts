@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
   ALWAYS_COMMANDS,
@@ -119,6 +119,13 @@ describe("the parts of a check", () => {
     const either = [...testFilesOfSide(whole, "server"), ...testFilesOfSide(whole, "apps")];
     expect(either).toContain("test/new-and-lost.test.ts");
     for (const file of MAC_TEST_FILES) expect(checkedTestFiles(ROOT)).toContain(file);
+  });
+
+  test("the nsh phone check runs the nsh-tailnet package's own example", () => {
+    const script = readFileSync(join(ROOT, "scripts", "verify-ios-nsh.sh"), "utf8");
+    expect(script).toContain(
+      "(cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)",
+    );
   });
 
   test("the desktop check with the flag fails when nsh or cargo is missing", () => {

@@ -56,6 +56,62 @@ const USAGE: Usage[] = [
   { id: "pi", title: "pi", windows: [], stale: true, error: "pi is not logged in" },
 ];
 
+const LONG_TITLE = "手机令牌被撤销后重新配对，并确认已经打开的聊天、任务和设置都还能继续使用";
+const LONG_REASON = "等待验收，测试已经通过，但合并前还需要检查主分支上的测试和 lint，并确认没有其他任务在同一队列里等待";
+const LONG_NOTE = "the server did not answer in time, so the last reading was kept; these numbers may be old and the row says why it could not be read again just now";
+
+const LONG_INBOX: Inbox = {
+  items: [
+    {
+      kind: "task",
+      task: task("lt1", LONG_TITLE, { state: "pending", reason: LONG_REASON, updatedAt: NOW - 2 * MINUTE }),
+    },
+    {
+      kind: "question",
+      chat: "chat-lt2",
+      question: {
+        id: "q1",
+        text: "当手机的令牌被撤销后，应用应该如何处理它已经显示的聊天、任务和设置？",
+        askedAt: NOW - 9 * MINUTE,
+      },
+      task: task("lt2", "桌面端在 nsh 上运行以及菜单栏面板的列宽和长文字的显示", { step: "work", updatedAt: NOW - 9 * MINUTE }),
+    },
+    { kind: "login", prompt: "登录 Tailscale 账户以继续使用这台电脑的 tailnet 节点", url: "https://login.tailscale.com/a/xyz" },
+  ],
+};
+
+const LONG_USAGE: Usage[] = [
+  {
+    id: "claude",
+    title: "Claude Max",
+    windows: [{ label: "5h", leftPercent: 100, resetsAt: NOW + 105 * MINUTE }],
+    checkedAt: NOW - MINUTE,
+    stale: false,
+  },
+  {
+    id: "codex",
+    title: "OpenCode Go",
+    windows: [{ label: "7d", leftPercent: 64, resetsAt: NOW + (5 * 24 + 10) * HOUR }],
+    checkedAt: NOW - MINUTE,
+    stale: false,
+  },
+  {
+    id: "grok",
+    title: "Antigravity",
+    windows: [{ label: "5h", leftPercent: 58, resetsAt: NOW + 220 * MINUTE }],
+    checkedAt: NOW - 2 * MINUTE,
+    stale: false,
+  },
+  { id: "pi", title: "Grok Premium", windows: [], stale: true, error: LONG_NOTE },
+  {
+    id: "extra",
+    title: "OpenCode Go Extra",
+    windows: [{ label: "5h", leftPercent: 77, resetsAt: NOW + 305 * MINUTE }],
+    checkedAt: NOW - 2 * MINUTE,
+    stale: false,
+  },
+];
+
 const cap = Number((host.params as Record<string, unknown> | undefined)?.["maxHeight"]);
 const scenario = String((host.params as Record<string, unknown> | undefined)?.["scenario"] ?? "full");
 
@@ -69,11 +125,13 @@ function App() {
       ? panelModel({ inbox: { items: [] }, usage: [], now: NOW })
       : scenario === "failed"
         ? panelModel({ inbox: undefined, usage: [], usageFailure: "the server does not answer", now: NOW })
-        : scenario === "waiting"
-          ? panelModel({ inbox: INBOX, usage: [], now: NOW })
-          : scenario === "usage"
-            ? panelModel({ inbox: { items: [] }, usage: USAGE, now: NOW })
-            : panelModel({ inbox: INBOX, usage: USAGE, now: NOW });
+        : scenario === "long"
+          ? panelModel({ inbox: LONG_INBOX, usage: LONG_USAGE, now: NOW })
+          : scenario === "waiting"
+            ? panelModel({ inbox: INBOX, usage: [], now: NOW })
+            : scenario === "usage"
+              ? panelModel({ inbox: { items: [] }, usage: USAGE, now: NOW })
+              : panelModel({ inbox: INBOX, usage: USAGE, now: NOW });
   };
   return (
     <View class="flex-1 bg-ground">

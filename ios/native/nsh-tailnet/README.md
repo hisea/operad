@@ -9,7 +9,8 @@ imports it from `nsh-tailnet`:
 import { Tailnet } from "nsh-tailnet";
 ```
 
-It is experimental: not yet tried with a real login on a device. It is not a
+It is experimental. It has been tried on one iPhone: a real login, then a
+request to a server on the tailnet over the cellular network. It is not a
 product of Tailscale.
 
 ```sh
@@ -176,9 +177,10 @@ controller.abort();
 ## Limits
 
 - iPhone (iOS arm64 device) and the arm64 iOS Simulator only. There is no
-  macOS or Android build; on other targets `isLinked()` is `false` and
+  Android, macOS, Linux or Windows build; on other targets `isLinked()` is `false` and
   `start` rejects with the fixed error text.
-- experimental: not yet tried with a real login on a device.
+- Experimental: tried on one iPhone only, with a login and plain requests. An
+  event stream over a real tailnet has not been tried on a device.
 - Not a product of Tailscale. It embeds libtailscale at the commit pinned in
   `scripts/build-libtailscale.sh`; libtailscale's BSD 3-Clause licence is in
   `vendor/LICENSE-libtailscale`.

@@ -6306,3 +6306,47 @@ for (const scale of [100, 125]) {
     expect(app.texts().filter((line) => /^done item \d+$/.test(line)).length).toBeLessThan(45);
   });
 }
+
+for (const scale of [100, 125]) {
+  test(`${scale}%: a chain far down the Tasks list opens and closes without a jump, takes the room of its links, and is still open after it was scrolled away`, async () => {
+    const times = (size: number) => (size * scale) / 100;
+    const w = running();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
+    const progress = [link("Image", "agent", "passed"), link("Look", "person", "passed"), link("Page", "agent", "passed"), link("Test", "exec", "passed"), link("Review", "agent", "passed")];
+    const name = (index: number) => `t${String(index).padStart(3, "0")}`;
+    w.tasks = Array.from({ length: 300 }, (_, index) => task(name(index), "done", { title: `done item ${index}`, updatedAt: 1_000_000 - index, ...(index === 150 ? { progress } : {}) }));
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:filter:done");
+    await app.waitFor("id:task:t000");
+    for (let turns = 0; turns < 60 && !app.shows("id:task:t150"); turns += 1) await app.scroll("id:tasks-scroll", 300);
+    await app.waitFor("id:fold:t150");
+    const y = (index: number) => app.layout(`id:task:${name(index)}`)?.y ?? -1;
+    const bring = async () => {
+      // The chain's row stands 200 under the top of the page, with rows on both sides of it.
+      await app.scroll("id:tasks-scroll", y(150) - 200);
+      await app.waitUntil(() => near(y(150), 200));
+    };
+    await bring();
+    const before = [149, 150, 151].map(y);
+    await app.press("id:fold:t150");
+    await app.waitFor("id:links:t150");
+    const links = app.layout("id:links:t150");
+    expect(near(links?.height ?? 0, times(5 * 30 + 6))).toBe(true);
+    // The rows above and the chain's own stay; the one under it makes room for the links, and no more.
+    expect([149, 150].map(y)).toEqual(before.slice(0, 2));
+    expect(near(y(151) - (before[2] ?? 0), links?.height ?? 0)).toBe(true);
+    expect(inside(links, app.layout("id:task:t150"))).toBe(true);
+    // Out of sight its row is not made; on the way back it is open, and the rows around it lie where they lay.
+    const open = [149, 150, 151].map(y);
+    await app.scroll("id:tasks-scroll", 4000);
+    await app.waitUntil(() => !app.shows("id:task:t150"));
+    await app.scroll("id:tasks-scroll", -4000);
+    await app.waitFor("id:links:t150");
+    [149, 150, 151].forEach((index, at) => expect(near(y(index), open[at] ?? 0)).toBe(true));
+    await app.press("id:fold:t150");
+    await app.waitFor("id:links:t150", { state: "gone" });
+    [149, 150, 151].forEach((index, at) => expect(near(y(index), before[at] ?? 0)).toBe(true));
+  });
+}
