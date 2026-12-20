@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defaultAccess, withAccessLevel, type AccessLevel, type AccessProfile } from "../../../src/agents/access/index.ts";
 import { INERT_TOOLS, TOOL_TABLE, decideAccess, hasRules, translate } from "../../../src/agents/claude/access.ts";
-import { MCP_CASES, OWN_TOOLS, mcpCaseProfile } from "../mcp-cases.ts";
+import { MCP_CASES, OWN_TOOLS } from "../mcp-cases.ts";
 
 const CWD = "/work/project";
 
@@ -333,8 +333,9 @@ describe("operad's own tools", () => {
   });
 
   for (const item of MCP_CASES) {
-    test(`the table of MCP calls: ${item.name} ${item.passes ? "passes" : "is refused"}`, async () => {
-      const verdict = await decideAccess(mcpCaseProfile("~/.ssh"), item.name, {}, CWD, undefined, undefined, OWN_TOOLS);
+    test(`the table of MCP calls: ${item.label}, ${item.name} ${item.passes ? "passes" : "is refused"}`, async () => {
+      // The host uses up a grant that is given; nobody is asked.
+      const verdict = await decideAccess(item.profile("~/.ssh"), item.name, {}, CWD, async () => true, undefined, OWN_TOOLS);
       expect(verdict.allow).toBe(item.passes);
     });
   }

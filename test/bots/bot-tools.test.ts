@@ -1,21 +1,24 @@
 /** The server's tools in a bot's chat sessions: given to each, ended with each, and never to a task's. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentCapabilities,
   botsSettingsPath,
   createBotInHome,
+  issueBotTools,
   openBots,
   openRunner,
   openStore,
+  removeBotFromHome,
   syncBotChat,
   type Bot,
   type BotManageContext,
   type ChatSessionTools,
   type Runner,
   type Store,
+  verifySessionToken,
 } from "../../src/index.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
@@ -38,7 +41,10 @@ interface Home {
   readonly ctx: BotManageContext;
 }
 
-async function openHome(names: readonly string[]): Promise<Home> {
+async function openHome(
+  names: readonly string[],
+  tools?: (store: Store, home: string) => ((bot: string) => ChatSessionTools | undefined),
+): Promise<Home> {
   const root = await tempRoot();
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
@@ -64,10 +70,12 @@ async function openHome(names: readonly string[]): Promise<Home> {
     clock,
     watchOptions: { watch: () => () => undefined, pollMs: 60_000 },
     log: (line) => logged.push(line),
-    botTools: (bot): ChatSessionTools => {
-      asked.push(bot);
-      return { operad: { command: "operad-bridge", args: ["mcp", bot], tools: ["list_tasks"] }, end: () => ended.push(bot) };
-    },
+    botTools:
+      tools?.(store, home) ??
+      ((bot): ChatSessionTools => {
+        asked.push(bot);
+        return { operad: { command: "operad-bridge", args: ["mcp", bot], tools: ["list_tasks"] }, end: () => ended.push(bot) };
+      }),
   });
   closers.push(() => runner.stop());
   const ctx: BotManageContext = { home, bots, agentNames: names, effects: runner.botEffects, userHome: root };
@@ -100,6 +108,29 @@ describe("a bot's chat sessions", () => {
     expect(h.adapters["claude"]?.resumes[0]?.operad).toEqual({ command: "operad-bridge", args: ["mcp", bot.id], tools: ["list_tasks"] });
     expect(h.asked).toEqual([bot.id, bot.id]);
     expect(h.ended).toEqual([bot.id, bot.id]);
+  });
+
+  test("removing the bot ends its token and deletes the token file", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "credentials");
+    const h = await openHome(["claude"], (store) => (bot) =>
+      issueBotTools({ store, url: () => "http://127.0.0.1:1/mcp", directory, bridge: { command: "operad-bridge", args: [] } }, bot),
+    );
+    const bot = await createBotInHome(h.ctx, { name: "Ada", agent: "claude" });
+    const id = `bot-${bot.id}`;
+    await syncBotChat(h.runner.chats, bot, id);
+    await h.runner.chats.post(id, { text: "one" });
+    const reply = h.runner.chats.run(id);
+    await h.adapters["claude"]?.session();
+    // The reply is running and holds its credential: a file with a token that names the bot.
+    const [file] = readdirSync(directory);
+    const token = readFileSync(join(directory, file ?? ""), "utf8");
+    expect(verifySessionToken(h.store, token)).toMatchObject({ session: `bot:${bot.id}`, bot: bot.id });
+    // Nothing here ends the session: the removal does.
+    await removeBotFromHome(h.ctx, bot.id);
+    await reply;
+    expect(verifySessionToken(h.store, token)).toBeUndefined();
+    expect(readdirSync(directory)).toEqual([]);
   });
 
   test("a credential ends when the reply fails", async () => {

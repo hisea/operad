@@ -8,7 +8,7 @@
  * place that maps the two.
  */
 
-import { findGrant, match, MCP_TOOL, readMcpName, type AccessProfile } from "../access/index.ts";
+import { findGrant, judgeMcpTool, match, MCP_TOOL, readMcpName, type AccessGrant, type AccessProfile, type Verdict } from "../access/index.ts";
 import type { CallAnswer, CallQuestion } from "../worker/io.ts";
 
 export type { CallAnswer, CallQuestion };
@@ -139,7 +139,12 @@ export function checkProfile(
   cwd: string,
   operadTools: readonly string[] = [],
 ): ProfileCheck {
-  const translated = translate(name, input, profile.allowMcp !== undefined, operadTools);
+  // An MCP tool's name is read and judged by the one function pi uses too.
+  const mcp = judgeMcpTool(profile, name, operadTools, cwd);
+  if (mcp.kind === "allow") return { kind: "allow" };
+  if (mcp.kind === "refuse") return { kind: "refuse", reason: mcp.reason };
+  if (mcp.kind === "judged") return checkVerdict(mcp.verdict, mcp.grant);
+  const translated = translate(name, input);
   if (translated.kind === "inert") return { kind: "allow" };
   if (translated.kind === "unmapped") {
     if (!hasRules(profile)) return { kind: "allow" };
@@ -157,7 +162,11 @@ export function checkProfile(
   }
 
   const call = { tool: translated.tool, input: translated.input, cwd };
-  const verdict = match(profile, call);
+  return checkVerdict(match(profile, call), findGrant(profile, call));
+}
+
+/** What a verdict on one call, and a one-time grant for that same call, come to. */
+function checkVerdict(verdict: Verdict, grant: AccessGrant | undefined): ProfileCheck {
   if (verdict.allow) return { kind: "allow" };
   const question: CallQuestion | undefined =
     verdict.ask === true
@@ -171,7 +180,6 @@ export function checkProfile(
   // A one-time permission covers one exact call that would be refused. The
   // host writes the fact before it answers, so a crash after it cannot give
   // the permission twice.
-  const grant = findGrant(profile, call);
   if (grant !== undefined) {
     return {
       kind: "grant",

@@ -15,13 +15,13 @@ import {
   firstErrorLine,
   REFUSED_IN_LOG,
   liveAccess,
+  judgeMcpTool,
   match,
-  MCP_TOOL,
-  readMcpName,
   messageSummary,
   readProfile,
   summarizeCall,
   type AccessProfile,
+  type ToolCall,
   type Verdict,
 } from "../access/index.ts";
 import type {
@@ -433,18 +433,26 @@ export async function runWorker(
     (candidate.level !== undefined && candidate.level !== "full");
   const ownMcpTools = (): readonly string[] =>
     (input.mcpServers ?? []).find((server) => server.name === "operad")?.tools ?? [];
-  const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
-    if (operadToolNames.has(name)) return { allow: true };
-    // The same reading as claude's: the server's own tool by its full name, else another server's by server and tool.
-    const mcp = readMcpName(name, ownMcpTools());
-    if (mcp?.kind === "own") return { allow: true };
-    if (mcp?.kind === "other" && profile.allowMcp !== undefined) {
-      return match(profile, { tool: MCP_TOOL, input: { server: mcp.server, tool: mcp.tool }, cwd: input.cwd });
-    }
+  // The verdict on one call and the call it was given on: a grant is looked up for that call, not for the raw name.
+  interface Judged {
+    readonly verdict: Verdict;
+    readonly call: ToolCall;
+  }
+  const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Judged => {
+    const raw: ToolCall = { tool: name, input: toolInput, cwd: input.cwd };
+    if (operadToolNames.has(name)) return { verdict: { allow: true }, call: raw };
+    // An MCP tool is read and judged by the function claude uses too.
+    const mcp = judgeMcpTool(profile, name, ownMcpTools(), input.cwd);
+    if (mcp.kind === "allow") return { verdict: { allow: true }, call: raw };
+    if (mcp.kind === "refuse") return { verdict: { allow: false, reason: mcp.reason }, call: raw };
+    if (mcp.kind === "judged") return { verdict: mcp.verdict, call: mcp.call };
+    return { verdict: judgeOwn(profile, name, toolInput), call: raw };
+  };
+  const judgeOwn = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
     const row = TOOL_FIELDS[name];
     if (row === undefined) {
-      // Another server's tool cannot be placed either, with the person's settings or without.
-      return hasProfileRules(profile) && (ownSettings || name.startsWith("mcp__"))
+      // A tool of an extension cannot be placed with the person's settings on.
+      return hasProfileRules(profile) && ownSettings
         ? {
             allow: false,
             reason: `tool "${name}" is not one the access profile can check; it is refused while the profile has rules`,
@@ -518,12 +526,11 @@ export async function runWorker(
         if (bounded !== undefined) Reflect.set(event.input, "timeout", bounded);
       }
       const profile = currentProfile();
-      const verdict = judge(profile, event.toolName, event.input);
+      const { verdict, call } = judge(profile, event.toolName, event.input);
       if (verdict.allow) return undefined;
       // A one-time permission covers one exact call that would be refused. The
       // host writes the fact before it answers, so a crash after it cannot
       // give the permission twice.
-      const call = { tool: event.toolName, input: event.input, cwd: input.cwd };
       const grant = findGrant(profile, call);
       if (grant !== undefined && io.useGrant !== undefined) {
         let used = false;

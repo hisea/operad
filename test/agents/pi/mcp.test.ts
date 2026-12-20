@@ -9,7 +9,7 @@ import { withAccessLevel, type AccessLevel } from "../../../src/agents/access/in
 import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
 import { PiAdapter, type PiLibrary } from "../../../src/agents/pi/index.ts";
 import { findPi, loadPi } from "../../../src/agents/pi/pi-install.ts";
-import { MCP_CASES, mcpCaseProfile } from "../mcp-cases.ts";
+import { MCP_CASES } from "../mcp-cases.ts";
 import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
 
 const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
@@ -69,6 +69,7 @@ function setup(
       provider.register(runtime);
       while (pendingRefreshes.size > 0) await Promise.allSettled([...pendingRefreshes]);
     },
+    useGrant: async () => true,
     ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
     ...(options.pi === undefined ? {} : { pi: options.pi }),
   });
@@ -204,41 +205,43 @@ describe("operad's own tools in a pi session", () => {
 
   // The table claude's judge answers too (test/agents/claude/access.test.ts), with and without the person's own settings.
   for (const useOwnSettings of [false, true]) {
-    test(`the table of MCP calls, ${useOwnSettings ? "with" : "without"} the person's own settings`, async () => {
-      const h = setup(
-        [...MCP_CASES.map((item) => ({ text: "", toolCall: { name: item.name, arguments: {} } })), { text: "done" }],
-        () => undefined,
-        { useOwnSettings },
-      );
-      const previous = process.env["PI_CODING_AGENT_DIR"];
-      process.env["PI_CODING_AGENT_DIR"] = h.agentDir;
-      try {
-        const { end, events } = await finish(
-          await h.adapter.start({
-            cwd: h.work,
-            prompt: "go",
-            access: mcpCaseProfile(join(h.dir, "nothing")),
-            // The server's process also carries a tool it does not say it offers: a name that only starts like its own.
-            operad: stub(h.dir, true),
-            mcpServers: [
-              { name: "other", ...stub(join(h.dir, "other")) },
-              { name: "third", ...stub(join(h.dir, "third")) },
-            ],
-          }),
-        );
-        expect(end.reason).toBe("done");
-        const ended = events.filter((event) => event.type === "tool-end");
-        expect(ended.map((event) => (event.type === "tool-end" ? event.error === undefined : undefined))).toEqual(
-          MCP_CASES.map((item) => item.passes),
-        );
-        expect(readFileSync(join(h.dir, "calls.log"), "utf8")).toBe("ping\n");
-        expect(readFileSync(join(h.dir, "other", "calls.log"), "utf8")).toBe("ping\n");
-        expect(existsSync(join(h.dir, "third", "calls.log"))).toBe(false);
-      } finally {
-        if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-        else process.env["PI_CODING_AGENT_DIR"] = previous;
-      }
-    });
+    for (const item of MCP_CASES) {
+      test(`the table of MCP calls, ${useOwnSettings ? "with" : "without"} the person's own settings: ${item.label}, ${item.name} ${item.passes ? "passes" : "is refused"}`, async () => {
+        const h = setup([{ text: "", toolCall: { name: item.name, arguments: {} } }, { text: "done" }], () => undefined, { useOwnSettings });
+        const previous = process.env["PI_CODING_AGENT_DIR"];
+        process.env["PI_CODING_AGENT_DIR"] = h.agentDir;
+        try {
+          const { end, events } = await finish(
+            await h.adapter.start({
+              cwd: h.work,
+              prompt: "go",
+              access: item.profile(join(h.dir, "nothing")),
+              // The server's process also carries a tool it does not say it offers: a name that only starts like its own.
+              operad: stub(h.dir, true),
+              mcpServers: [
+                { name: "other", ...stub(join(h.dir, "other")) },
+                { name: "third", ...stub(join(h.dir, "third")) },
+              ],
+            }),
+          );
+          expect(end.reason).toBe("done");
+          const ended = events.filter((event) => event.type === "tool-end");
+          expect(ended.map((event) => (event.type === "tool-end" ? event.error === undefined : undefined))).toEqual([item.passes]);
+          // What ran is exactly what passed: the tool the call names, once, and nothing else.
+          const server = item.name.split("__")[1] ?? "";
+          const calls = (dir: string): string => (existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8") : "");
+          const ran = { operad: calls(h.dir), other: calls(join(h.dir, "other")), third: calls(join(h.dir, "third")) };
+          expect(ran).toEqual({
+            operad: server === "operad" && item.passes ? "ping\n" : "",
+            other: server === "other" && item.passes ? "ping\n" : "",
+            third: server === "third" && item.passes ? "ping\n" : "",
+          });
+        } finally {
+          if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+          else process.env["PI_CODING_AGENT_DIR"] = previous;
+        }
+      });
+    }
   }
 
   test("a pi without MCP support runs the session without the tools", async () => {
