@@ -83,7 +83,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["30 minutes", words.everyUnit(30, "minute")],
       ["45 seconds", words.everyUnit(45, "second")],
     ],
-    onceAt: [["22 Dec, 09:00", words.onceAt("22 Dec, 09:00")]],
+    onceAt: [["09:00", words.onceAt("09:00")]],
     nextLine: [["a time", words.nextLine("09:00")]],
     dayAt: [["tomorrow", words.dayAt(words.tomorrow, "09:00")]],
   };
