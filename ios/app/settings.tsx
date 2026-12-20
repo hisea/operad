@@ -5,7 +5,7 @@ import { computed, Text, token, View, Scroll, network } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
-import { TAILNET_WORDS, WORDS } from "../../desktop/src/logic/words";
+import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
@@ -85,8 +85,8 @@ export function SettingsPage(props: { readonly connection: Connection }) {
               testID="connection"
               label={
                 <View class="flex-row items-center gap-[10px]">
-                  {() => (away() ? <View class="size-[7px] rounded-full border-[1.5px] border-weak" /> : <View class="size-[7px] rounded-full bg-ok" />)}
-                  <Text class="text-base text-ink">{() => (away() ? WORDS.reconnecting : TAILNET_WORDS.connected)}</Text>
+                  {() => (away() ? <View testID="dot:away" class="size-[7px] rounded-full border-[1.5px] border-weak" /> : <View testID="dot:connected" class="size-[7px] rounded-full bg-ok" />)}
+                  <Text class="text-base text-ink">{() => (away() ? WORDS.reconnecting : WORDS.connected)}</Text>
                 </View>
               }
             />
@@ -102,7 +102,7 @@ export function SettingsPage(props: { readonly connection: Connection }) {
             onPress={() => void connection.unpair()}
             class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now"
           >
-            <Text class="text-base text-err">{TAILNET_WORDS.unpair}</Text>
+            <Text class="text-base text-err">{WORDS.unpair}</Text>
           </BaseButton>
         </Block>
       </Scroll>

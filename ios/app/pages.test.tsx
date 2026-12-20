@@ -367,7 +367,7 @@ test("Tasks, Projects and Settings in Chinese follow the phone's language", asyn
   expect(app.texts()).toContain("项目");
   await goTo(app, "settings");
   await app.waitFor("id:settings");
-  for (const line of ["设置", "这台电脑", "地址", "主题", "浅色", "深色", "纸张", "纸张深色"]) expect(app.texts()).toContain(line);
+  for (const line of ["设置", "这台电脑", "地址", "已连接", "主题", "浅色", "深色", "纸张", "纸张深色", "取消配对"]) expect(app.texts()).toContain(line);
 });
 
 test("a review that starts asking the person while Tasks is shown becomes a row, and leaves again when its question ends", async () => {
@@ -394,4 +394,65 @@ test("a review that starts asking the person while Tasks is shown becomes a row,
   w.inbox = () => ({ body: { items: [] } });
   await app.clock.runFor(5_000);
   await app.waitUntil(() => !app.shows("text:Review of Desktop on nsh"));
+});
+
+test("Settings while the network is down shows a hollow dot and Reconnecting…, and Connected with a filled dot once it is back", async () => {
+  const w = makeStandIn();
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "settings");
+  await app.waitFor("id:settings");
+  expect(app.shows("id:dot:connected")).toBe(true);
+  expect(app.shows("id:dot:away")).toBe(false);
+  expect(app.texts()).toContain("Connected");
+  await app.setNetworkState({ kind: "none" });
+  await app.waitFor("id:dot:away");
+  expect(app.shows("id:dot:connected")).toBe(false);
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.texts()).not.toContain("Connected");
+  expect(app.texts()).toContain("stand-in.test:8766");
+  await app.setNetworkState({ kind: "wifi" });
+  await app.waitFor("id:dot:connected");
+  expect(app.texts()).toContain("Connected");
+});
+
+test("Settings of a phone whose server did not answer at the start shows the hollow dot and the address, and Unpair leaves", async () => {
+  const w = makeStandIn();
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  const app = await open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+    network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ error: "offline" })])),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
+        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
+        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
+      },
+    },
+  });
+  await app.waitFor("id:reconnecting");
+  await goTo(app, "settings");
+  await app.waitFor("id:dot:away");
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.texts()).toContain("stand-in.test:8766");
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  expect(keychain.has(SERVER)).toBe(false);
+});
+
+test("a pending chain that stopped at a failed link has the failed icon", async () => {
+  const w = makeStandIn();
+  const link = (state: string) => ({ kind: "work", doer: "agent", state, runs: 1, failures: state === "failed" ? 1 : 0, sentBack: 0 });
+  w.tasks = [
+    row("c1", "pending", "A chain stopped at a failed link", { progress: [link("passed"), link("failed"), link("later")], reason: "a link failed" }),
+    row("c2", "pending", "A chain waiting for the person", { progress: [link("passed"), link("waiting")], reason: "waiting for acceptance" }),
+  ];
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:c1");
+  expect(app.count("id:icon:state-failed")).toBe(1);
+  expect(app.count("id:icon:state-pending")).toBe(1);
 });

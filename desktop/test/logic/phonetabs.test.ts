@@ -21,3 +21,13 @@ test("only the Inbox's tab has a mark, a dot while something waits", () => {
   expect(tabBadge("inbox", 3)).toBe("");
   for (const entry of PHONE_TABS) if (entry.tab !== "inbox") expect(tabBadge(entry.tab, 3)).toBeUndefined();
 });
+
+// A headless run has no system tab bar, so the wiring is read from the source: the bar's items, its selected
+// place and the tab a press chooses all come from the one list, in its order.
+test("the phone's root draws the system's tab bar from the list of tabs, in its order", async () => {
+  const { readFileSync } = await import("node:fs");
+  const root = readFileSync(new URL("../../../ios/app/root.tsx", import.meta.url), "utf8");
+  expect(root).toContain("items={PHONE_TABS.map((entry) => {");
+  expect(root).toContain("selectedIndex={PHONE_TABS.findIndex((entry) => entry.tab === tab())}");
+  expect(root).toContain("const chosen = PHONE_TABS[index];");
+});

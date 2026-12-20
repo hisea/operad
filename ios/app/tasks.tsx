@@ -11,7 +11,7 @@ import { Icon } from "../../desktop/app/ui";
 import { liveClock } from "../../desktop/app/liveclock";
 import { shadow } from "../../desktop/app/raised";
 import { forgetTasks, heldClient, isHeld } from "../../desktop/app/taskbook";
-import { chainLineChangeIn } from "../../desktop/src/logic/chain";
+import { chainFailed, chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { entryKey, headingIndices, nextShown, PART, rowLine, taskEntries, type TaskEntries, type TaskEntry } from "../../desktop/src/logic/phonetasks";
 import { checksFailed, TASKS_FILTERS, type TasksFilter } from "../../desktop/src/logic/steps";
@@ -76,7 +76,7 @@ function TaskRow(props: {
         if (task === undefined) return null;
         const check = props.checks.of(task)();
         const asking = taskIsAsking(task, { inbox: props.connection.inbox() });
-        const icon = stateIcon(task, { checksFailed: checksFailed(task, check), asking });
+        const icon = stateIcon(task, { checksFailed: checksFailed(task, check) || chainFailed(task), asking });
         const line = rowLine(task, untracked(props.now));
         return (
           <BaseButton
