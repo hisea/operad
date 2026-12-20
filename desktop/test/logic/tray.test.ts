@@ -664,6 +664,16 @@ describe("the icon", () => {
     expect(text).not.toContain("currentColor");
     expect(text.match(/<circle/g)?.length).toBe(6);
   });
+
+  test("is drawn black for a light system and white for a dark one, where the system does not tint it", () => {
+    const colors = (scheme: "light" | "dark"): string[] => {
+      const text = decodeURIComponent(trayIconSource(scheme).slice("data:image/svg+xml,".length));
+      return [...new Set([...text.matchAll(/stroke="(#[0-9a-f]{6})"|stroke:(#[0-9a-f]{6})/gi)].map((m) => (m[1] ?? m[2] ?? "").toLowerCase()))];
+    };
+    expect(colors("light")).toEqual(["#000000"]);
+    expect(colors("dark")).toEqual(["#ffffff"]);
+    expect(trayIconSource()).toBe(trayIconSource("light"));
+  });
 });
 
 test("the scrolling part of the card is what the cap leaves above the card's padding and the foot rows", () => {

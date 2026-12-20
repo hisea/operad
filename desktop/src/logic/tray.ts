@@ -182,9 +182,14 @@ export function barTitle(waiting: number, usage: readonly Usage[]): string {
   return parts.join(" · ");
 }
 
-/** The icon beside the title: the operad mark of the MenuBar board (line 1.8), as an SVG the system draws in the menu bar's own color. */
-export function trayIconSource(): string {
-  const svg = MARK_SVG.replace('stroke-width="1.5"', 'stroke-width="1.8"').replaceAll("currentColor", svgColor("#000000"));
+/**
+ * The icon beside the title: the operad mark of the MenuBar board (line 1.8).
+ * macOS draws an SVG as a template in the menu bar's own color; elsewhere the
+ * SVG keeps its color, so it is drawn for the system's appearance: the tray of
+ * a dark system is dark and wants a light mark, and the other way round.
+ */
+export function trayIconSource(scheme: "light" | "dark" = "light"): string {
+  const svg = MARK_SVG.replace('stroke-width="1.5"', 'stroke-width="1.8"').replaceAll("currentColor", svgColor(scheme === "dark" ? "#ffffff" : "#000000"));
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 

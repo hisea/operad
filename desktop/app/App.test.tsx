@@ -28,6 +28,8 @@ interface World {
   readonly items: Map<string, string>;
   readonly ran: string[][];
   readonly trays: string[];
+  /** The tray's icon each time it was set. */
+  readonly trayIcons: string[];
   /** The tray's menu each time it was set. */
   readonly menus: TrayItem[][];
   /** How often the native menu was popped up. */
@@ -83,6 +85,7 @@ function world(): World {
     items: new Map(),
     ran: [],
     trays: [],
+    trayIcons: [],
     menus: [],
     popups: 0,
     inbox: [],
@@ -333,7 +336,8 @@ async function openApp(
         },
       },
       "nsh/desktop": {
-        "Tray.set": (options: { title?: { text: string }[]; menu?: TrayItem[]}) => {
+        "Tray.set": (options: { icon?: string; title?: { text: string }[]; menu?: TrayItem[]}) => {
+          w.trayIcons.push(options.icon ?? "");
           w.trays.push((options.title ?? []).map((run) => run.text).join(""));
           w.menus.push(options.menu ?? []);
         },
@@ -595,6 +599,17 @@ test("a click on the tray icon opens the panel under it, a second one closes it,
   await app.waitFor("id:section:language:item");
   expect(app.windowIds()).not.toContain("menubar-panel");
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: the tray icon is drawn for the system's appearance, black on a light one and white on a dark one`, async () => {
+    const w = running();
+    const app = await openApp(w, { colorScheme: scheme });
+    await app.waitUntil(() => w.trayIcons.length > 0);
+    const icon = decodeURIComponent(w.trayIcons.at(-1) ?? "");
+    expect(icon).toContain(scheme === "dark" ? "#ffffff" : "#000000");
+    expect(icon).not.toContain(scheme === "dark" ? "#000000" : "#ffffff");
+  });
+}
 
 test("Escape closes the panel; opening it does not bring the main window forward and closing it leaves the main window as it was", async () => {
   const w = running();

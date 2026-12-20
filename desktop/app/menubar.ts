@@ -4,7 +4,7 @@
 // (`setTimeout`, which `nsh test` runs on a manual clock), and again when the
 // panel opens or the app is reopened. A secondary click, and a system that does
 // not say where its icon is (always Linux), show a native menu instead.
-import { effect, host, openUrl, signal } from "nsh";
+import { colorScheme, effect, host, openUrl, signal } from "nsh";
 import { Application, Menu, Tray, windows } from "nsh/desktop";
 import type { Bounds } from "nsh/types";
 import type { Inbox, OperadClient } from "../src/api/operad-api";
@@ -39,7 +39,7 @@ export function startMenuBar(options: {
   const panel = signal<PanelModel>(EMPTY_PANEL);
   const set = (): void =>
     Tray.set({
-      icon: trayIconSource(),
+      icon: trayIconSource(colorScheme()),
       title: [{ text: title }],
       tooltip: "operad",
       menu,
@@ -90,9 +90,10 @@ export function startMenuBar(options: {
     clicked((fields["bounds"] ?? null) as Bounds | null);
   });
   bar.start();
-  // The panel and the menu are words: draw them again when the language changes.
+  // The panel and the menu are words: draw them again when the language changes; the tray icon follows the system's appearance.
   effect(() => {
     shownLanguage();
+    colorScheme();
     bar.show();
   });
   return bar;
