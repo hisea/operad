@@ -119,6 +119,11 @@ export function botsFolder(home: string): string {
   return join(home, "bots");
 }
 
+/** The folder that held the bots of the earlier operad: `<home>/bot`. It is only read, never made. */
+export function oldBotsFolder(home: string): string {
+  return join(home, "bot");
+}
+
 /** The default folder of a new bot inside the home. */
 export function botFolder(home: string, name: string): string {
   validateBotName(name);
@@ -133,7 +138,7 @@ export function botFolder(home: string, name: string): string {
  */
 export function listedBotFolder(home: string, name: string): string {
   const current = botFolder(home, name);
-  const old = join(home, "bot", name);
+  const old = join(oldBotsFolder(home), name);
   return existsSync(old) && !existsSync(current) ? old : current;
 }
 

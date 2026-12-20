@@ -71,6 +71,21 @@ describe("the search of memories reads the old and the new place", () => {
     expect(botWorkingDirectories(h, [join(h, "bots", "new")])).toEqual([join(h, "bot", "old"), join(h, "bots", "new")].sort());
   });
 
+  test("a bot named memory has its memory at bots/memory/memory; the old default bot/memory is still a memory folder", async () => {
+    const h = home();
+    mkdirSync(join(h, "bots", "memory", "memory"), { recursive: true });
+    writeFileSync(join(h, "bots", "memory", "memory", "in.md"), "quokkaword inside its memory\n");
+    writeFileSync(join(h, "bots", "memory", "outside.md"), "quokkaword outside its memory\n");
+    mkdirSync(join(h, "bot", "memory"), { recursive: true });
+    writeFileSync(join(h, "bot", "memory", "old.md"), "quokkaword in the old default\n");
+    expect(botMemoryDirectories(h)).toEqual([join(h, "bot", "memory"), join(h, "bots", "memory", "memory")].sort());
+    const search = new MemorySearch(h, {}, { file: searchDatabasePath(h) });
+    await search.refresh();
+    const hits = search.search({ text: "quokkaword", scopes: ["memory"] }).hits.map((hit) => hit.id).sort();
+    search.close();
+    expect(hits).toEqual([`memory:${join(h, "bot")}:old.md`, `memory:${join(h, "bots", "memory")}:in.md`].sort());
+  });
+
   test("two names for one folder give one memory directory", () => {
     const h = home();
     mkdirSync(join(h, "bot", "same", "memory"), { recursive: true });
