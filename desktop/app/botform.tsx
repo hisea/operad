@@ -158,6 +158,10 @@ function Choice(props: {
 }
 
 /** A text field in the well, its border in err while it has a refusal; Return and leaving the field are told. */
+/** The look of a typed field: the Code font (with `codeStyle()` on the field) for a path or a model, the interface font for a name. */
+const CODE_INPUT = "font-mono text-(length:--fs-code-13)";
+const PLAIN_INPUT = "text-(length:--fs-ui-14)";
+
 function Field(props: {
   readonly testID: string;
   readonly label: string;
@@ -189,7 +193,7 @@ function Field(props: {
         onSubmit={() => props.onSubmit?.()}
         onBlur={() => props.onLeave?.()}
         {...(props.mono === true ? { style: codeStyle() } : {})}
-        class={`${props.mono === true ? "font-mono text-(length:--fs-code-13)" : "text-(length:--fs-ui-14)"} text-ink placeholder:text-weak`}
+        class={`${props.mono === true ? CODE_INPUT : PLAIN_INPUT} text-ink placeholder:text-weak`}
       />
     </View>
   );

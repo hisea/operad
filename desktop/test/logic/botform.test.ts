@@ -378,7 +378,11 @@ describe("a bot's settings", () => {
           sent.push(body);
           if (overrides.changeBot !== undefined) return overrides.changeBot(body);
           const { model, effort, ...rest } = body;
-          held = { ...held, ...rest, ...(model === undefined ? {} : { model: model ?? undefined }), ...(effort === undefined ? {} : { effort: effort ?? undefined }) };
+          // null clears a model or an effort; the key is then left out, as the server leaves it out.
+          const { model: oldModel, effort: oldEffort, ...core } = { ...held, ...rest };
+          const nextModel = model === undefined ? oldModel : (model ?? undefined);
+          const nextEffort = effort === undefined ? oldEffort : (effort ?? undefined);
+          held = { ...core, ...(nextModel === undefined ? {} : { model: nextModel }), ...(nextEffort === undefined ? {} : { effort: nextEffort }) };
           return Promise.resolve(held);
         },
         deleteBot: overrides.deleteBot ?? (() => Promise.resolve(BOT)),
