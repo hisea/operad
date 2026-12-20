@@ -82,8 +82,8 @@ describe("a bot that has only a topic chat", () => {
       ]);
     };
     say("person", "hello");
-    mkdirSync(join(ada.folder, "memory", "topics"), { recursive: true });
-    writeFileSync(join(ada.folder, "memory", "topics", "tea.md"), "oolong\n");
+    mkdirSync(join(ada.ownFolder, "memory", "topics"), { recursive: true });
+    writeFileSync(join(ada.ownFolder, "memory", "topics", "tea.md"), "oolong\n");
     say("agent", "done");
     const notes = ((await f.chats.get(TOPIC))?.messages ?? []).filter((message) => message.role === "note");
     expect(notes).toHaveLength(1);
@@ -115,12 +115,12 @@ describe("a bot that has only a topic chat", () => {
       ]);
     };
     say(TOPIC, "person", "hello");
-    mkdirSync(join(ada.folder, "memory", "topics"), { recursive: true });
-    writeFileSync(join(ada.folder, "memory", "topics", "tea.md"), "oolong\n");
+    mkdirSync(join(ada.ownFolder, "memory", "topics"), { recursive: true });
+    writeFileSync(join(ada.ownFolder, "memory", "topics", "tea.md"), "oolong\n");
     say(TOPIC, "agent", "done");
     const notes = async (chat: string): Promise<string[]> =>
       ((await f.chats.get(chat))?.messages ?? []).filter((message) => message.role === "note").map((message) => message.text);
-    expect(await notes(TOPIC)).toEqual(["Changed without a proposal: memory/topics/tea.md."]);
+    expect(await notes(TOPIC)).toEqual(["Changed without a proposal: ada/memory/topics/tea.md."]);
     expect(await notes(OTHER)).toEqual([]);
     expect(await f.chats.get("bot-ada")).toBeUndefined();
     guard.close();

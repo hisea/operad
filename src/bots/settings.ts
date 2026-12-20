@@ -5,12 +5,11 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
-import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, isBotAccess, listedBotFolder } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
-import { expandMemoryPath } from "./memory.ts";
 
 /** The file name of the bots settings under the operad home. */
 export const BOTS_SETTINGS_FILE = "bots.json";
@@ -25,7 +24,10 @@ export const BOTS_SCHEMA_FILE = "bots.schema.json";
 export interface HomeBot {
   readonly id: string;
   readonly name: string;
+  /** The folder it works in: the shared folder `<home>/bots` unless the entry names another (`botFolders`). */
   readonly folder: string;
+  /** Its own folder, holding its memory and skills: `<home>/bots/<id>`, or the folder the entry names. */
+  readonly ownFolder: string;
   readonly agent: string;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
@@ -154,14 +156,12 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
         ? []
         : stringList(listedSkills, `bots.${name}.skillPaths`);
     const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
-    const folder =
-      writtenFolder === undefined
-        ? resolve(listedBotFolder(home, name))
-        : resolve(expandMemoryPath(writtenFolder, home));
+    const { folder, ownFolder } = botFolders(home, name, writtenFolder);
     bots.push({
       id: name,
       name: String(displayName),
       folder,
+      ownFolder,
       agent,
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),

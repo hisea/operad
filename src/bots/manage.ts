@@ -15,7 +15,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
-import { BOT_ACCESS_LEVELS, botFolder, botsFolder, listedBotFolder, DEFAULT_BOT_ACCESS, isBotAccess, type Bot, type Bots } from "./bots.ts";
+import { BOT_ACCESS_LEVELS, botFolder, botFolders, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, isSharedFolder, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
 import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
@@ -140,11 +140,8 @@ async function writeFileState(home: string, state: FileState, entries: Record<st
 
 /** The entry a bot has in the file, in the file's canonical names. */
 export function entryOf(bot: Bot, home: string): Record<string, unknown> {
-  // Left out only when reading it back gives the same place: an old folder that exists would win over an absent new default.
-  const unnamed =
-    resolve(bot.folder) === resolve(botFolder(home, bot.id)) &&
-    resolve(listedBotFolder(home, bot.id)) === resolve(bot.folder);
-  const folder = unnamed ? undefined : bot.folder;
+  // A bot that works in the shared folder names none: reading it back gives the shared folder and its own subfolder again.
+  const folder = isSharedFolder(home, bot.folder) ? undefined : bot.folder;
   return {
     name: bot.name,
     agent: bot.agent,
@@ -188,14 +185,15 @@ function isInside(parent: string, child: string): boolean {
 interface Others {
   readonly id: string;
   readonly name: string;
-  readonly folder: string;
+  /** Its own folder, holding its memory and skills: no other bot's own folder may be it or lie inside it. */
+  readonly ownFolder: string;
 }
 
 /** Every bot but `except`, from the lists and from the file. */
 function othersOf(ctx: BotManageContext, state: FileState, except: string | undefined): Others[] {
   const found = new Map<string, Others>();
-  for (const bot of state.bots) found.set(bot.id, { id: bot.id, name: bot.name, folder: bot.folder });
-  for (const bot of ctx.bots.list()) found.set(bot.id, { id: bot.id, name: bot.name, folder: bot.folder });
+  for (const bot of state.bots) found.set(bot.id, { id: bot.id, name: bot.name, ownFolder: bot.ownFolder });
+  for (const bot of ctx.bots.list()) found.set(bot.id, { id: bot.id, name: bot.name, ownFolder: bot.ownFolder });
   return [...found.values()].filter((bot) => bot.id !== except);
 }
 
@@ -243,9 +241,15 @@ function folderPath(ctx: BotManageContext, folder: string): string {
   return resolve(expandMemoryPath(folder, ctx.home, ctx.userHome ?? homedir()));
 }
 
-function checkFolderFree(folder: string, others: readonly Others[]): void {
+/**
+ * Refuses an own folder that is another bot's own folder or lies inside one.
+ * The shared folder every bot works in is no bot's own folder, so it is never
+ * refused here: only where a bot keeps its memory and skills is checked.
+ */
+function checkFolderFree(ownFolder: string, others: readonly Others[]): void {
+  const folder = resolve(ownFolder);
   for (const bot of others) {
-    const other = resolve(bot.folder);
+    const other = resolve(bot.ownFolder);
     if (folder === other) refuse("folder", `bot "${bot.name}" uses this folder`);
     if (isInside(other, folder)) refuse("folder", `this folder is inside the folder of bot "${bot.name}"`);
   }
@@ -371,6 +375,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         id: bot.id,
         name: bot.name,
         folder: bot.folder,
+        ownFolder: bot.ownFolder,
         agent: bot.agent,
         model: bot.model,
         effort: bot.effort,
@@ -398,13 +403,15 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
       RESERVED_BOT_IDS.has(id) ||
       id in state.entries ||
       ctx.bots.find(id) !== undefined ||
-      others.some((bot) => resolve(bot.folder) === resolve(botFolder(ctx.home, id)));
+      others.some((bot) => resolve(bot.ownFolder) === resolve(botFolder(ctx.home, id)));
     const id = uniqueId(name, taken, ctx.random ?? randomPart);
     const mcp = input.mcpServers === undefined ? undefined : checkMcp(ctx, id, input.mcpServers);
-    const folder =
-      input.folder === undefined ? resolve(botFolder(ctx.home, id)) : folderPath(ctx, input.folder);
-    checkFolderFree(folder, others);
+    // No folder, or the shared one: the bot works in the shared folder and keeps its memory in its own subfolder.
+    const places = botFolders(ctx.home, id, input.folder === undefined ? undefined : folderPath(ctx, input.folder));
+    const folder = places.folder;
+    checkFolderFree(places.ownFolder, others);
     makeFolder(folder);
+    makeFolder(places.ownFolder);
     const made = ctx.bots.apply({
       id,
       name,
@@ -461,10 +468,12 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
     const mcp = change.mcpServers === undefined ? undefined : checkMcp(ctx, id, change.mcpServers);
     let folder = before.folder;
     if (change.folder !== undefined) {
-      folder = folderPath(ctx, change.folder);
+      const places = botFolders(ctx.home, id, folderPath(ctx, change.folder));
+      folder = places.folder;
       if (folder !== resolve(before.folder)) {
-        checkFolderFree(folder, others);
+        checkFolderFree(places.ownFolder, others);
         makeFolder(folder);
+        makeFolder(places.ownFolder);
       }
     }
     const next = ctx.bots.apply({
@@ -562,7 +571,7 @@ export interface SkillOption {
 /** What a form needs to make or change a bot. */
 export interface BotOptions {
   readonly agents: readonly AgentOption[];
-  /** The folder a new bot's own folder is made in, as `<folder>/<id>`. */
+  /** The shared folder a new bot works in when the form names none; its own folder is made in it, as `<folder>/<id>`. */
   readonly folder: string;
   readonly skills: readonly SkillOption[];
 }

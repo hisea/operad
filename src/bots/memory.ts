@@ -55,13 +55,14 @@ export const INSTRUCTIONS_TEMPLATE =
 export const MAIN_MEMORY_TEMPLATE =
   "# Memory index\n\nOne line per entry. Keep it short: the detail belongs in a topic note.\n";
 
-/** A bot folder as the memory functions need it: a folder and an optional name. */
+/** A bot's own folder as the memory functions need it: the folder that holds its memory, and an optional name. */
 export type BotFolder =
   | string
   | {
       readonly id?: string | undefined;
       readonly name?: string | undefined;
-      readonly folder: string;
+      /** The bot's own folder (`Bot.ownFolder`), not the folder it works in. */
+      readonly ownFolder: string;
     };
 
 /** A path as memory reads it: `~`, an absolute path, or one under the operad home. */
@@ -116,11 +117,11 @@ export function ensureMemoryLayout(memoryDir: string): void {
 
 /** The folder a bot folder argument names. */
 export function folderOf(bot: BotFolder): string {
-  return resolve(typeof bot === "string" ? bot : bot.folder);
+  return resolve(typeof bot === "string" ? bot : bot.ownFolder);
 }
 
 function botNameOf(bot: BotFolder): string {
-  if (typeof bot !== "string") return bot.name ?? bot.id ?? basename(resolve(bot.folder));
+  if (typeof bot !== "string") return bot.name ?? bot.id ?? basename(resolve(bot.ownFolder));
   return basename(resolve(bot));
 }
 

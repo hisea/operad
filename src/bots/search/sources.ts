@@ -243,8 +243,20 @@ export function chatTitle(id: string, data: Readonly<Record<string, unknown>>): 
   return typeof title === "string" && title.length > 0 ? title : id;
 }
 
-/** A chat's folder (`cwd` in an older record), path-resolved to the owner a bot search compares. */
-export function chatOwner(data: Readonly<Record<string, unknown>>): string | undefined {
+/**
+ * The owner a bot search compares for a chat. A chat of a bot (`bot-<id>`, a
+ * chat beside it, or a task the bot owns: `bot` names it) belongs to that bot's
+ * own folder, since every bot works in the one shared folder; `ownFolders` maps
+ * a bot's id to it. Any other chat belongs to its folder (`cwd` in an older
+ * record), path-resolved.
+ */
+export function chatOwner(
+  data: Readonly<Record<string, unknown>>,
+  bot?: string | undefined,
+  ownFolders: ReadonlyMap<string, string> = new Map(),
+): string | undefined {
+  const own = bot === undefined ? undefined : ownFolders.get(bot);
+  if (own !== undefined) return resolve(own);
   const folder = data["folder"] ?? data["cwd"];
   return typeof folder === "string" && folder.length > 0 ? resolve(folder) : undefined;
 }

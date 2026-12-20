@@ -6,14 +6,16 @@
 
 import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
-import { botAccess, type Bot } from "./bots.ts";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { BOT_NAME_PATTERN, botAccess, botsFolder, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, skillsDirectory } from "./memory.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
-  return [skillsDirectory(bot.folder), ...bot.skillPaths];
+  return [skillsDirectory(bot.ownFolder), ...bot.skillPaths];
 }
 
 /**
@@ -22,7 +24,30 @@ export function botSkillFolders(bot: Bot): readonly string[] {
  * An agent reads them and its access profile denies it every write there.
  */
 export function botProtectedFolders(bot: Bot): readonly string[] {
-  return [memoryDirectory(bot.folder), ...botSkillFolders(bot)];
+  return [memoryDirectory(bot.ownFolder), ...botSkillFolders(bot)];
+}
+
+/**
+ * The memory and skills of every bot's own folder in the shared folder
+ * `<home>/bots`: each subfolder that holds a `memory` folder. Bots work in the
+ * shared folder, so another bot's memory is within reach; it is read, and only
+ * a proposal the person accepts changes it.
+ */
+export function sharedProtectedFolders(home: string): readonly string[] {
+  const shared = botsFolder(home);
+  let names: string[];
+  try {
+    names = readdirSync(shared).sort();
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const name of names) {
+    const own = join(shared, name);
+    if (!BOT_NAME_PATTERN.test(name) || !existsSync(memoryDirectory(own))) continue;
+    found.push(memoryDirectory(own), skillsDirectory(own));
+  }
+  return found;
 }
 
 /**
@@ -31,7 +56,7 @@ export function botProtectedFolders(bot: Bot): readonly string[] {
  * session, so a skill the person accepted shows from the next message.
  */
 export function botSkills(bot: Bot): readonly string[] {
-  const own = listSkills(skillsDirectory(bot.folder)).map((skill) => skill.path);
+  const own = listSkills(skillsDirectory(bot.ownFolder)).map((skill) => skill.path);
   return [...own, ...bot.skillPaths.filter((path) => !own.includes(path))];
 }
 
@@ -52,10 +77,12 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
  * them. Which agents enforce it at which level, and where it is not enforced
  * (codex writes inside its own workspace with no question), is in
  * `docs/bots-protected-files.md`; `bot-files.ts` checks the files after a
- * round for every agent.
+ * round for every agent. With the home, the memory and skills of every other
+ * bot in the shared folder are held the same way (`sharedProtectedFolders`).
  */
 export function botAccessProfile(bot: Bot, background: boolean, home?: string | undefined): AccessProfile {
-  const folders = botProtectedFolders(bot);
+  const own = botProtectedFolders(bot);
+  const folders = [...own, ...(home === undefined ? [] : sharedProtectedFolders(home)).filter((folder) => !own.includes(folder))];
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;

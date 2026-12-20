@@ -78,7 +78,7 @@ describe("making, changing and removing a bot over HTTP", () => {
       name: "写作助手",
       agent: "fake",
       model: "small",
-      folder: expect.stringContaining(join(a.home, "bots", "bot-")) as unknown as string,
+      folder: join(a.home, "bots"),
       access: "plan",
       skillPaths: [],
       chat: expect.stringMatching(/^bot-bot-[0-9a-f]{6}$/) as unknown as string,
@@ -133,7 +133,7 @@ describe("making, changing and removing a bot over HTTP", () => {
     expect(fileOf(a)).toEqual({ bots: {} });
     expect((await f.api.listBots()).bots.map((bot) => bot.id)).toEqual(["helper"]);
     expect(a.removed).toEqual([made.id]);
-    expect(existsSync(join(made.folder ?? "", "memory"))).toBe(true);
+    expect(existsSync(join(made.folder ?? "", made.id, "memory"))).toBe(true);
     expect((await refusedWith(f.api.readBot(made.id))).status).toBe(404);
     await f.stop();
   });

@@ -44,7 +44,7 @@ function rig(): Rig {
 }
 
 function memoryPath(bot: Bot, path: string): string {
-  return join(bot.folder, "memory", path);
+  return join(bot.ownFolder, "memory", path);
 }
 
 describe("memory changes only through a proposal a person accepts", () => {
@@ -301,7 +301,7 @@ describe("memory changes only through a proposal a person accepts", () => {
 describe("skill changes only through a proposal a person accepts", () => {
   test("a new skill is not on disk until approved, then it is mounted", () => {
     const r = rig();
-    const directory = join(r.bot.folder, "skills", "brain");
+    const directory = join(r.bot.ownFolder, "skills", "brain");
     const proposal = proposeSkillChange(r.store, r.bot.id, "brain", {
       "SKILL.md": "---\nname: brain\n---\nWrite notes.\n",
       "scripts/save.sh": "echo saved\n",
@@ -318,7 +318,7 @@ describe("skill changes only through a proposal a person accepts", () => {
 
   test("changing an existing skill records the before text, deletes a removed file, and reject keeps it", () => {
     const r = rig();
-    const directory = join(r.bot.folder, "skills", "brain");
+    const directory = join(r.bot.ownFolder, "skills", "brain");
     mkdirSync(directory, { recursive: true });
     writeFileSync(join(directory, "SKILL.md"), "OLD SKILL\n");
     writeFileSync(join(directory, "old.md"), "OLD FILE\n");
