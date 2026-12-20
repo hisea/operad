@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 
 const said = (app: { texts(): string[] }, text: string): boolean => app.texts().some((line) => line.includes(text));
 
-type Scenario = "full" | "empty" | "failed" | "waiting" | "usage";
+type Scenario = "full" | "empty" | "failed" | "long" | "waiting" | "usage";
 
 function openPanel(scenario: Scenario, options: { languages?: string[]; colorScheme?: "light" | "dark"; maxHeight?: number } = {}) {
   return open("./panel-check.tsx", {
@@ -18,6 +18,33 @@ function openPanel(scenario: Scenario, options: { languages?: string[]; colorSch
     localeSettings: { languages: options.languages ?? ["en-US"] },
   });
 }
+
+type PanelApp = Awaited<ReturnType<typeof open>>;
+
+function box(app: PanelApp, selector: string) {
+  const found = app.layout(selector);
+  if (found === null) throw new Error(`no view ${selector}`);
+  return found;
+}
+
+// Widths in points, measured with Core Text from the app's Geist faces in
+// desktop/app/fonts (13/500 for names, 12/400 for shares and resets) with
+// PingFang SC for Chinese. The headless test runner measures no glyphs, so the
+// columns are compared with these drawn widths.
+const DRAWN = {
+  names: { "Claude Max": 70.71, "OpenCode Go": 83.11, Antigravity: 63.8, "Grok Premium": 84.75 },
+  longName: 117.45,
+  shares: { "100% left": 51.61, "no numbers yet": 85, "剩余 100%": 57.14, "还没有数据": 60 },
+  resets: {
+    "1h 45m": 40,
+    "5d 10h": 37.07,
+    "1 小时 45 分钟": 76.5,
+    "5 天 10 小时": 64.96,
+    "23 小时 59 分钟": 86.17,
+    "resets in": 46.9,
+    "重置时间": 48,
+  },
+} as const;
 
 const WORDS = {
   en: {
@@ -169,6 +196,91 @@ for (const [name, languages] of [
     expect(all.some((node) => node.role === "button" && node.name.includes("Phone: pair again"))).toBe(true);
     expect(all.some((node) => node.role === "progressbar" && node.value === words.share12)).toBe(true);
   });
+
+  test(`${name}: the real names, longest shares and resets fit their columns on one line, and no rows overlap`, async () => {
+    const app = await openPanel("long", { languages: [...languages] });
+    await app.waitFor("id:agent:claude");
+    await app.press("id:agent:claude");
+    await app.waitFor("id:window:claude:5h");
+
+    const headingName = box(app, "id:usage-heading-name");
+    const headingShare = box(app, "id:usage-heading-share");
+    const headingReset = box(app, "id:usage-heading-reset");
+    const nameCol = box(app, "id:name:claude");
+    const shareCol = box(app, "id:share:claude");
+    const resetCol = box(app, "id:reset:claude");
+    const row = box(app, "id:agent:claude");
+    const bar = box(app, "id:bar:claude");
+    // The heading, the agent rows and the window rows share one set of columns.
+    expect([headingName.width, headingShare.width, headingReset.width]).toEqual([86, 88, 88]);
+    expect([nameCol.width, shareCol.width, resetCol.width]).toEqual([86, 88, 88]);
+    expect(box(app, "id:window-name:claude:5h").width).toBe(nameCol.width);
+    expect(box(app, "id:window-share:claude:5h").width).toBe(shareCol.width);
+    expect(box(app, "id:window-reset:claude:5h").width).toBe(resetCol.width);
+    expect(bar.width).toBeGreaterThanOrEqual(72);
+    expect(Math.round(row.width - nameCol.width - shareCol.width - resetCol.width - 3 * 8)).toBe(Math.round(bar.width));
+    // The usual names are whole; a longer one is cut with an ellipsis.
+    for (const text of ["Claude Max", "OpenCode Go", "Antigravity", "Grok Premium"] as const) {
+      expect(nameCol.width).toBeGreaterThanOrEqual(DRAWN.names[text]);
+    }
+    expect(nameCol.width).toBeLessThan(DRAWN.longName);
+    for (const text of ["100% left", "no numbers yet", "剩余 100%", "还没有数据"] as const) {
+      expect(shareCol.width).toBeGreaterThanOrEqual(DRAWN.shares[text]);
+    }
+    for (const text of ["1h 45m", "5d 10h", "1 小时 45 分钟", "5 天 10 小时", "23 小时 59 分钟", "resets in", "重置时间"] as const) {
+      expect(resetCol.width).toBeGreaterThanOrEqual(DRAWN.resets[text]);
+    }
+
+    const agents = ["claude", "codex", "grok", "pi", "extra"];
+    for (const id of agents) {
+      for (const selector of [`id:name:${id}`, `id:share:${id}`, `id:reset:${id}`]) {
+        expect(box(app, selector).height).toBeLessThanOrEqual(18);
+      }
+      expect(box(app, `id:agent:${id}`).height).toBe(28);
+    }
+    for (const selector of ["id:window-name:claude:5h", "id:window-share:claude:5h", "id:window-reset:claude:5h"]) {
+      expect(box(app, selector).height).toBeLessThanOrEqual(18);
+    }
+    expect(box(app, "id:window:claude:5h").height).toBe(24);
+
+    // A long waiting title and reason stay one line; the action rows do too.
+    for (const key of ["task:lt1", "question:chat-lt2:q1"]) {
+      expect(box(app, `id:waiting-title:${key}`).height).toBeLessThanOrEqual(18);
+      expect(box(app, `id:waiting-line:${key}`).height).toBeLessThanOrEqual(18);
+      expect(box(app, `id:waiting-age:${key}`).height).toBeLessThanOrEqual(18);
+      expect(box(app, `id:waiting:${key}`).height).toBe(53);
+    }
+    expect(box(app, "id:waiting-title:login:https://login.tailscale.com/a/xyz").height).toBeLessThanOrEqual(18);
+    expect(box(app, "id:waiting:login:https://login.tailscale.com/a/xyz").height).toBe(35);
+    for (const id of ["open", "settings", "quit"]) {
+      expect(box(app, `id:action:${id}`).height).toBe(28);
+      expect(box(app, `id:action-label:${id}`).height).toBeLessThanOrEqual(18);
+      expect(box(app, `id:action-keys:${id}`).height).toBeLessThanOrEqual(18);
+    }
+
+    // A note may take two lines, and its block grows by them.
+    expect(box(app, "id:note:pi").height).toBe(32);
+    expect(box(app, "id:agent-block:pi").height).toBe(60);
+
+    const ids = [
+      "id:waiting:task:lt1",
+      "id:waiting:question:chat-lt2:q1",
+      "id:waiting:login:https://login.tailscale.com/a/xyz",
+      "id:usage-heading",
+      ...agents.map((id) => `id:agent:${id}`),
+      "id:window:claude:5h",
+      "id:note:pi",
+      "id:action:open",
+      "id:action:settings",
+      "id:action:quit",
+    ];
+    const boxes = ids.map((id) => ({ id, ...box(app, id) })).sort((a, b) => a.y - b.y);
+    boxes.slice(1).forEach((cur, at) => {
+      const prev = boxes[at];
+      if (prev === undefined) throw new Error("missing box");
+      expect(`${cur.id} after ${prev.id}: ${cur.y >= prev.y + prev.height - 0.01}`).toBe(`${cur.id} after ${prev.id}: true`);
+    });
+  });
 }
 
 const WARN = { light: "#9c5600ff", dark: "#edb04fff" } as const;
@@ -197,7 +309,7 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("the usage rows follow the board's grid: 52px name, bar, 60px share, 92px time, 12px gaps, 10px inset", async () => {
+test("the usage rows use the panel's columns: 86px name, bar, 88px share, 88px time, 8px gaps, 10px inset", async () => {
   const app = await openPanel("full");
   await app.waitFor("id:agent:claude");
   await app.press("id:agent:claude");
@@ -211,12 +323,16 @@ test("the usage rows follow the board's grid: 52px name, bar, 60px share, 92px t
   expect((row?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
   expect(row?.width).toBe(392 - 12 - 20);
   expect(row?.height).toBe(28);
-  // Bar, share and time: the share column is 60 wide, the time column 92, the bar takes the rest.
+  // Name, share and time: 86, 88 and 88 wide, 8px gaps, the bar takes the rest (at least 72).
   const bar = app.layout("id:bar:claude");
   const rowWidth = row?.width ?? 0;
-  expect(Math.round(rowWidth - 52 - 60 - 92 - 3 * 12)).toBe(Math.round(bar?.width ?? 0));
-  // The bar starts 52px and a gap in, inside the 10px inset; the line under a stale row is inset 10px too, and indented 64px (class pl-16) to that bar.
-  expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 52 + 12);
+  expect(app.layout("id:name:claude")?.width).toBe(86);
+  expect(app.layout("id:share:claude")?.width).toBe(88);
+  expect(app.layout("id:reset:claude")?.width).toBe(88);
+  expect(Math.round(rowWidth - 86 - 88 - 88 - 3 * 8)).toBe(Math.round(bar?.width ?? 0));
+  expect((bar?.width ?? 0) >= 72).toBe(true);
+  // The bar starts 86px and a gap in, inside the 10px inset; the note is inset 10px too, its text indented to that bar.
+  expect((bar?.x ?? 0) - (usage?.x ?? 0)).toBe(10 + 86 + 8);
   expect((app.layout("id:note:codex")?.x ?? 0) - (usage?.x ?? 0)).toBe(10);
 });
 
