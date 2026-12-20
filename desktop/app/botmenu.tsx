@@ -89,6 +89,7 @@ export function ModelMenu(props: {
   });
   const threeRows = () => (
     <>
+      {!hasList(settings, "model") ? null : (
       <MenuItem
         testID="menu:model"
         onFocusIn={() => {
@@ -107,6 +108,7 @@ export function ModelMenu(props: {
         </Text>
         <Icon name="right" color={token("weak")} size={14} />
       </MenuItem>
+      )}
       {OTHER_LISTS.filter((list) => hasList(settings, list)).map((list) => (
         <Submenu
           open={open() === list}
@@ -202,7 +204,7 @@ export function ModelMenu(props: {
                   const at = index;
                   return (
                     <BaseButton
-                      testID={`model:${row.value ?? "default"}`}
+                      testID={`choice:model:${row.value ?? "default"}`}
                       ref={(el) => {
                         rowViews.set(at, el);
                       }}
@@ -211,7 +213,7 @@ export function ModelMenu(props: {
                       }}
                       role="option"
                       focusable={false}
-                      accessibilityState={{ selected: row.chosen }}
+                      accessibilityState={{ selected: row.chosen, checked: row.chosen }}
                       onPress={() => choose(row)}
                       class={`h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${active() === at ? "bg-fill" : ""}`}
                     >

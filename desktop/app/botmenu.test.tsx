@@ -37,8 +37,8 @@ async function openList(options: Parameters<typeof openMenu>[0] = {}): Promise<M
 /** The ids of the rows in the list, top to bottom. */
 function shown(app: MenuApp, models: readonly string[] = MODELS): string[] {
   return ["default", ...models]
-    .filter((id) => app.shows(`id:model:${id}`))
-    .sort((a, b) => (app.layout(`id:model:${a}`)?.y ?? 0) - (app.layout(`id:model:${b}`)?.y ?? 0));
+    .filter((id) => app.shows(`id:choice:model:${id}`))
+    .sort((a, b) => (app.layout(`id:choice:model:${a}`)?.y ?? 0) - (app.layout(`id:choice:model:${b}`)?.y ?? 0));
 }
 
 const typeText = async (app: MenuApp, text: string): Promise<void> => {
@@ -58,7 +58,7 @@ test("nothing opens on hover: the pointer on Model, and across to where a list w
   const app = await openMenu();
   await app.hover("id:menu:model");
   expect(app.shows("id:model-search")).toBe(false);
-  expect(app.shows("id:model:anthropic/sonnet")).toBe(false);
+  expect(app.shows("id:choice:model:anthropic/sonnet")).toBe(false);
   await app.hover("id:menu:effort");
   await app.hover("id:menu:model");
   expect(app.shows("id:model-search")).toBe(false);
@@ -72,11 +72,11 @@ test("clicking Model turns the menu into the list, and the pointer moving over i
   expect(app.shows("id:model-back")).toBe(true);
   expect(app.shows("id:menu:effort")).toBe(false);
   expect(app.texts()).toContain("model");
-  for (const id of ["anthropic/sonnet", "deepseek/deepseek-v4.1-flash", "bare"]) await app.hover(`id:model:${id}`);
+  for (const id of ["anthropic/sonnet", "deepseek/deepseek-v4.1-flash", "bare"]) await app.hover(`id:choice:model:${id}`);
   await app.hover("id:model-back");
   await app.hover("id:model-search");
   expect(app.shows("id:model-search")).toBe(true);
-  expect(app.shows("id:model:openai/gpt-5")).toBe(true);
+  expect(app.shows("id:choice:model:openai/gpt-5")).toBe(true);
   expect(app.texts()).toContain("model");
 });
 
@@ -169,7 +169,7 @@ test("the best match comes first and the groups follow the matches; Default is n
 test("the matched letters are bold and underlined in the row's own colour", async () => {
   const app = await openList();
   await typeText(app, "dsf");
-  const row = "id:model:deepseek/deepseek-v4.1-flash";
+  const row = "id:choice:model:deepseek/deepseek-v4.1-flash";
   const marked = app.spanStyle(`${row} >> text:d`);
   const plain = app.spanStyle(`${row} >> text:eep`);
   expect(marked.underline).toBe(true);
@@ -189,9 +189,9 @@ test("the models are grouped by provider in the order each first appears, the ch
     "openai/gpt-5",
     "bare",
   ]);
-  expect(app.shows("id:model:deepseek/deepseek-v4.1-pro >> id:icon:check")).toBe(true);
-  expect(app.shows("id:model:deepseek/deepseek-v4.1-flash >> id:icon:check")).toBe(false);
-  expect(app.accessibility("id:model:deepseek/deepseek-v4.1-pro")?.selected).toBe(true);
+  expect(app.shows("id:choice:model:deepseek/deepseek-v4.1-pro >> id:icon:check")).toBe(true);
+  expect(app.shows("id:choice:model:deepseek/deepseek-v4.1-flash >> id:icon:check")).toBe(false);
+  expect(app.accessibility("id:choice:model:deepseek/deepseek-v4.1-pro")?.selected).toBe(true);
   const texts = app.texts();
   expect(texts.indexOf("anthropic")).toBeLessThan(texts.indexOf("deepseek"));
   expect(texts.indexOf("deepseek")).toBeLessThan(texts.indexOf("openai"));
@@ -199,7 +199,7 @@ test("the models are grouped by provider in the order each first appears, the ch
 
 test("the bot's own model is checked on Default when none was chosen", async () => {
   const app = await openList();
-  expect(app.shows("id:model:default >> id:icon:check")).toBe(true);
+  expect(app.shows("id:choice:model:default >> id:icon:check")).toBe(true);
 });
 
 test("up and down go through the models across the groups, Return chooses", async () => {
@@ -224,13 +224,13 @@ test("the arrows wrap at both ends", async () => {
 
 test("Default puts the bot's own model back", async () => {
   const app = await openList({ chosen: "openai/gpt-5" });
-  await app.press("id:model:default");
+  await app.press("id:choice:model:default");
   expect(app.texts()).toContain("model=default");
 });
 
 test("the pointer chooses by click, and Return after a search chooses its best match", async () => {
   const clicked = await openList();
-  await clicked.press("id:model:openai/gpt-5");
+  await clicked.press("id:choice:model:openai/gpt-5");
   expect(clicked.texts()).toContain("model=openai/gpt-5");
   expect(clicked.texts()).toContain("closed");
 
@@ -269,10 +269,10 @@ test("a long list scrolls inside the menu, which keeps its width, and the arrows
   if (list === null || menu === null) throw new Error("no list");
   expect(menu.width).toBe(236);
   expect(list.height).toBeLessThanOrEqual(236);
-  const last = app.layout("id:model:acme/model-39");
+  const last = app.layout("id:choice:model:acme/model-39");
   expect(last === null || last.y + last.height > list.y + list.height).toBe(true);
   await app.keyboard.press("ArrowUp");
-  const reached = app.layout("id:model:acme/model-39");
+  const reached = app.layout("id:choice:model:acme/model-39");
   const after = app.layout("id:model-rows");
   if (reached === null || after === null) throw new Error("no layout");
   expect(reached.y).toBeGreaterThanOrEqual(after.y - 1);
