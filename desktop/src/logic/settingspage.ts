@@ -60,8 +60,8 @@ export function swatchesOf(themes: ReadonlyMap<string, ResolvedTheme>): readonly
  */
 export function notUsedLine(problem: string): string {
   // The refusal line may repeat what the file holds, so it is cleaned and capped before it is shown.
-  const at = problem.indexOf(": ");
-  return WORDS.notUsed(cleanLine(at < 0 ? problem : problem.slice(at + 2)));
+  const at = problem.indexOf(":");
+  return WORDS.notUsed(cleanLine(at < 0 ? problem : problem.slice(at + 1))).trimEnd();
 }
 
 // One file of the `themes` folder, as the Theme files list shows it.
@@ -87,7 +87,7 @@ export function fileRows(
     const id = file.slice(0, -THEME_FILE_SUFFIX.length);
     const line = set.refused.find((one) => one.startsWith(`${file}: `));
     const base = { file, shown: cleanName(file), vsCode: read.fromVsCode.has(file) };
-    if (line !== undefined) return { ...base, name: cleanName(id) || id, problem: cleanLine(line.slice(file.length + 2)) };
-    return { ...base, name: set.themes.get(id)?.name ?? (cleanName(id) || id) };
+    if (line !== undefined) return { ...base, name: cleanName(id) || base.shown, problem: cleanLine(line.slice(file.length + 2)) };
+    return { ...base, name: set.themes.get(id)?.name ?? (cleanName(id) || base.shown) };
   });
 }

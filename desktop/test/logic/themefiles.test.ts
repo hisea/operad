@@ -105,12 +105,12 @@ describe("readThemeFolder", () => {
     writeFileSync(join(themes, "edge.tokens"), " ".repeat(THEME_FILE_MAX_BYTES - DAWN.length) + DAWN);
     await real.mkdir(join(themes, "folder.tokens"));
     const read = await readThemeFolder(fs, themes, SEP);
-    expect(read.skipped.get("big.tokens")).toBe("it is larger than 512 KiB");
-    expect(read.skipped.get("folder.tokens")).toBe("it cannot be read");
+    expect(read.skipped.get("big.tokens")).toBe("");
+    expect(read.skipped.get("folder.tokens")).toBe("");
     expect(read.files.has("edge.tokens")).toBe(true);
     expect(reads.some((path) => path.endsWith("big.tokens"))).toBe(false);
     const set = loadThemes(builtIns, read.files, read.skipped);
-    expect(set.refused).toContain("big.tokens: it is larger than 512 KiB");
+    expect(set.refused).toContain("big.tokens: ");
     expect(set.themes.has("big")).toBe(false);
   });
 
@@ -166,19 +166,19 @@ describe("importThemeFile", () => {
     expect(await importing("weak.tokens", weak)).toEqual({ ok: false, name: "weak.tokens", line: "weak.tokens: weak on ground is 2.10:1, below 4.5:1" });
     expect(await importing("broken.tokens", "{nope")).toMatchObject({ ok: false, line: "broken.tokens: it is not JSON" });
     expect(await importing("odd.tokens", JSON.stringify({ mystery: {} }))).toMatchObject({ ok: false, line: "odd.tokens: mystery is not a group of the theme" });
-    expect(await importing("notes.txt", "hello")).toMatchObject({ ok: false, line: "notes-txt.tokens: it is not a .tokens file or a VS Code theme" });
+    expect(await importing("notes.txt", "hello")).toMatchObject({ ok: false, line: "notes-txt.tokens:" });
     expect(await importing("x.json", "{nope")).toMatchObject({ ok: false, line: "x.tokens: it is not JSON" });
-    expect(await importing("x.json", "[1]")).toMatchObject({ ok: false, line: "x.tokens: it is not a VS Code theme" });
+    expect(await importing("x.json", "[1]")).toMatchObject({ ok: false, line: "x.tokens: it is not a JSON object" });
     expect(existsSync(themes)).toBe(false);
   });
 
   test("a file larger than the limit is refused whatever it holds, and one with no text is refused as unreadable", async () => {
     expect(await importThemeFile(fs, themes, SEP, { name: "big.tokens", size: THEME_FILE_MAX_BYTES + 1, text: undefined }, builtIns)).toMatchObject({
       ok: false,
-      line: "big.tokens: it is larger than 512 KiB",
+      line: "big.tokens:",
     });
     expect(await importThemeFile(fs, themes, SEP, { name: "big.tokens", size: THEME_FILE_MAX_BYTES + 1, text: DAWN }, builtIns)).toMatchObject({ ok: false });
-    expect(await importThemeFile(fs, themes, SEP, { name: "a.tokens", size: 10, text: undefined }, builtIns)).toMatchObject({ ok: false, line: "a.tokens: it cannot be read" });
+    expect(await importThemeFile(fs, themes, SEP, { name: "a.tokens", size: 10, text: undefined }, builtIns)).toMatchObject({ ok: false, line: "a.tokens:" });
     const edge = " ".repeat(THEME_FILE_MAX_BYTES - DAWN.length) + DAWN;
     expect(await importThemeFile(fs, themes, SEP, picked("edge.tokens", edge), builtIns)).toMatchObject({ ok: true });
   });
@@ -187,7 +187,7 @@ describe("importThemeFile", () => {
     for (const name of ["../escape.tokens", "a/b.tokens", "..\\escape.tokens", "sub/../x.json", "a\0b.tokens", ".."]) {
       expect(await importing(name, DAWN)).toMatchObject({ ok: false });
     }
-    expect(await importing("../escape.tokens", DAWN)).toMatchObject({ name: "../escape.tokens", line: "escape.tokens: its name leaves the folder" });
+    expect(await importing("../escape.tokens", DAWN)).toMatchObject({ name: "../escape.tokens", line: "escape.tokens:" });
     expect(existsSync(join(root, "escape.tokens"))).toBe(false);
     expect(existsSync(themes)).toBe(false);
   });
@@ -267,7 +267,7 @@ describe("removeThemeFile", () => {
     await real.symlink(join(themes, "real.tokens"), join(themes, "inner.tokens"));
     await real.symlink(join(root, "nowhere.txt"), join(themes, "dangling.tokens"));
     for (const name of ["out.tokens", "inner.tokens", "dangling.tokens"]) {
-      expect(await removeThemeFile(fs, themes, SEP, name)).toEqual({ ok: false, reason: "it is not a file in the folder" });
+      expect(await removeThemeFile(fs, themes, SEP, name)).toEqual({ ok: false, reason: "" });
     }
     expect(readFileSync(join(root, "outside.txt"), "utf8")).toBe("outside");
     expect(names()).toEqual(["dangling.tokens", "inner.tokens", "out.tokens", "real.tokens"]);
@@ -275,8 +275,8 @@ describe("removeThemeFile", () => {
 
   test("refuses a folder named like a theme file and a file that is not there", async () => {
     await real.mkdir(join(themes, "dir.tokens"), { recursive: true });
-    expect(await removeThemeFile(fs, themes, SEP, "dir.tokens")).toEqual({ ok: false, reason: "it is not a file in the folder" });
-    expect(await removeThemeFile(fs, themes, SEP, "gone.tokens")).toEqual({ ok: false, reason: "it is not a file in the folder" });
+    expect(await removeThemeFile(fs, themes, SEP, "dir.tokens")).toEqual({ ok: false, reason: "" });
+    expect(await removeThemeFile(fs, themes, SEP, "gone.tokens")).toEqual({ ok: false, reason: "" });
     expect(names()).toEqual(["dir.tokens"]);
   });
 });
@@ -306,11 +306,11 @@ describe("the rows of the Theme files list", () => {
       ["dim.tokens", JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } })],
       ["e\u202Evil\u0007.tokens", "{nope"],
     ]);
-    const set = loadThemes(builtIns, files, new Map([["big.tokens", "it is larger than 512 KiB"]]));
+    const set = loadThemes(builtIns, files, new Map([["big.tokens", ""]]));
     const rows = fileRows(read, set);
     expect(rows[0]).toEqual({ file: "a.tokens", shown: "a.tokens", name: "Alpha", vsCode: true });
     expect(rows[1]).toEqual({ file: "dim.tokens", shown: "dim.tokens", name: "dim", vsCode: false, problem: "weak on ground is 2.10:1, below 4.5:1" });
-    expect(rows[2]).toMatchObject({ file: "big.tokens", problem: "it is larger than 512 KiB" });
+    expect(rows[2]).toMatchObject({ file: "big.tokens", problem: "" });
     expect(rows[3]).toEqual({
       file: "e\u202Evil\u0007.tokens",
       shown: "evil .tokens",
@@ -318,6 +318,19 @@ describe("the rows of the Theme files list", () => {
       vsCode: false,
       problem: String.raw`the name "evil\u0007" is not lowercase letters, digits and dashes`,
     });
+  });
+
+  test("a file whose name is only characters that are removed never shows the raw name", () => {
+    const stems = ["\u202E", "\u0007", "\u200B\u202E"];
+    const read = { names: stems.map((stem) => `${stem}.tokens`), fromVsCode: new Set<string>() };
+    const set = loadThemes(builtIns, new Map(stems.map((stem) => [`${stem}.tokens`, "{nope"])));
+    for (const row of fileRows(read, set)) {
+      expect(row.name).toBe(".tokens");
+      expect(row.shown).toBe(".tokens");
+      expect(/[\u202E\u0007\u200B]/.test(`${row.name}${row.shown}${row.problem ?? ""}`)).toBe(false);
+    }
+    // A file the loader did not list as refused (not in the set at all) is the same.
+    for (const row of fileRows(read, { themes: new Map(), refused: [] })) expect(row.name).toBe(".tokens");
   });
 
   test("a refusal line that repeats the file's text is cleaned and capped before it is shown", () => {

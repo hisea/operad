@@ -484,14 +484,15 @@ export const THEME_REFUSAL_WORDS = {
   missing: (path: string): string => `${path} is missing`,
   contrast: (text: string, on: string, ratio: string, min: number): string => `${text} on ${on} is ${ratio}:1, below ${min}:1`,
   noSuchTheme: (id: string, suffix: string): string => `${id}${suffix}: there is no such theme`,
-  // A file chosen to import, or one to remove.
-  tooLarge: (kib: number): string => `it is larger than ${kib} KiB`,
-  unreadable: "it cannot be read",
-  notThemeFile: "it is not a .tokens file or a VS Code theme",
-  notVsCode: "it is not a VS Code theme",
-  noColors: "it has no colors",
-  noScheme: "it has no type and no background color",
-  nothingMapped: "it has no color this app uses",
-  leavesFolder: "its name leaves the folder",
-  notFileInFolder: "it is not a file in the folder",
+  // A file chosen to import, or one to remove. No new wording: a refusal with no line of the loader's own to fit
+  // has no reason, only "Not used:" (the owner has not approved words for it), and the others reuse the lines above.
+  tooLarge: (_kib: number): string => "",
+  unreadable: "",
+  notThemeFile: "",
+  notVsCode: "it is not a JSON object",
+  noColors: "colors is not an object",
+  noScheme: "color.sheet is missing",
+  nothingMapped: "color.sheet is missing",
+  leavesFolder: "",
+  notFileInFolder: "",
 } as const;

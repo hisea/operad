@@ -122,7 +122,7 @@ function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean })
         </View>
         {row.problem === undefined ? null : (
           <Text testID={`theme-file-problem:${row.file}`} class="text-(length:--fs-ui-13) leading-[18px] text-err">
-            {WORDS.notUsed(row.problem)}
+            {WORDS.notUsed(row.problem).trimEnd()}
           </Text>
         )}
       </View>

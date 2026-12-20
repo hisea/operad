@@ -87,7 +87,7 @@ describe("convertVsCodeTheme", () => {
     expect(base({ type: "hc", colors })).toMatch(/dark/);
     expect(base({ type: "hc-black", colors })).toMatch(/dark/);
     expect(base({ type: "hc-light", colors })).toMatch(/light|paper/);
-    expect(base({ colors })).toBe("it has no type and no background color");
+    expect(base({ colors })).toBe("color.sheet is missing");
   });
 
   test("a value that is not a theme, has no colors or none this app uses is refused with a line", () => {
@@ -95,15 +95,15 @@ describe("convertVsCodeTheme", () => {
       const converted = convertVsCodeTheme(value, "x", bases);
       return converted.ok ? undefined : converted.reason;
     };
-    expect(reason(null)).toBe("it is not a VS Code theme");
-    expect(reason([1])).toBe("it is not a VS Code theme");
-    expect(reason({ type: "dark" })).toBe("it has no colors");
-    expect(reason({ type: "dark", colors: [] })).toBe("it has no colors");
-    expect(reason({ type: "dark", colors: { "some.unknown.key": "#FFFFFF" } })).toBe("it has no color this app uses");
+    expect(reason(null)).toBe("it is not a JSON object");
+    expect(reason([1])).toBe("it is not a JSON object");
+    expect(reason({ type: "dark" })).toBe("colors is not an object");
+    expect(reason({ type: "dark", colors: [] })).toBe("colors is not an object");
+    expect(reason({ type: "dark", colors: { "some.unknown.key": "#FFFFFF" } })).toBe("color.sheet is missing");
     // A colour that is not a hex colour is not a colour here.
-    expect(reason({ type: "dark", colors: { "editor.background": "red", "editor.foreground": 3 } })).toBe("it has no color this app uses");
+    expect(reason({ type: "dark", colors: { "editor.background": "red", "editor.foreground": 3 } })).toBe("color.sheet is missing");
     // A theme that only includes another file has nothing of its own: nothing is read from the path.
-    expect(reason({ type: "dark", include: "./other.json", colors: {} })).toBe("it has no color this app uses");
+    expect(reason({ type: "dark", include: "./other.json", colors: {} })).toBe("color.sheet is missing");
   });
 
   test("the colors the file has are the tokens they stand for, and what it lacks is the base theme's", () => {
