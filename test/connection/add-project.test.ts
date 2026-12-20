@@ -10,6 +10,7 @@ import {
   createSessionToken,
   DONT_ADD_CHOICE,
   getProjectRequest,
+  listProjectRequests,
   openStore,
   KEEP_CHOICE,
   openProjectQuestions,
@@ -309,9 +310,20 @@ describe("what is refused before anyone is asked", () => {
     const broken = repository(f, "broken", { ".operad/project.json": "{ nope" });
     expect(await refusedWith(f, { folder: broken, ...OWN })).toContain("is not valid JSON");
     const odd = repository(f, "odd", { ".operad/project.json": JSON.stringify({ queues: { default: { agents: ["pi"], places: 0 } } }) });
-    expect(await refusedWith(f, { folder: odd, ...OWN })).toContain("is refused");
+    expect(await refusedWith(f, { folder: odd, ...OWN })).toContain("breaks project.schema.json");
     expect(await refusedWith(f, { folder: "relative/path", ...OWN })).toContain("name the folder whole");
     expect(await refusedWith(f, { folder: repository(f, "bad name"), name: "bad name", ...OWN })).toContain("is not a project name");
+  });
+
+  test("a kept file that only the schema refuses is refused before anything is asked, with the schema's own lines", async () => {
+    const f = await world();
+    const own = JSON.stringify({ checks: ["make test"], surprise: true, queues: { default: { agents: ["pi"], places: 1 } } });
+    const folder = repository(f, "kept", { ".operad/project.json": own });
+    const text = await refusedWith(f, { folder, ...OWN });
+    expect(text).toContain(".operad/project.json in the folder breaks project.schema.json");
+    expect(text).toContain("surprise");
+    expect(listProjectRequests(f.store, "pending")).toEqual([]);
+    expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
   });
 
   test("only a bot's own session may call it", async () => {
@@ -411,6 +423,21 @@ describe("what was shown is what is written", () => {
     expect(told).toContain("Ask again");
     expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe("{}\n");
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
+    expect(getProjectRequest(f.store, question.id)?.state).toBe("out-of-date");
+  });
+
+  test("projects.json broken after the question writes nothing, and the bot is told why", async () => {
+    const f = await world();
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    writeFileSync(join(f.homeFolder, "projects.json"), "{ broken");
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    expect(told).toContain("Not added:");
+    expect(told).toContain("projects.json is not valid JSON");
+    expect(readFileSync(join(f.homeFolder, "projects.json"), "utf8")).toBe("{ broken");
+    expect(existsSync(join(folder, ".operad"))).toBe(false);
     expect(getProjectRequest(f.store, question.id)?.state).toBe("out-of-date");
   });
 
@@ -521,6 +548,30 @@ describe("after a restart", () => {
       expect(recovered.finished.map((item) => item.result)).toEqual([{ outcome: "applied", wroteSettings: true }]);
       const file = JSON.parse(readFileSync(join(home, "projects.json"), "utf8")) as { projects: Record<string, { path: string }> };
       expect(file.projects).toEqual({ "answered-folder": { path: done } });
+    } finally {
+      store.close();
+    }
+  });
+
+  test("one broken request at the restart does not stop the others", async () => {
+    const root = await tempRoot();
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const done = repositoryIn(root, "answered-folder");
+    const dropped = repositoryIn(root, "dropped-folder");
+    const storePath = join(root, "store.sqlite");
+    const child = Bun.spawn(["bun", CHILD, storePath, home, done, dropped], { stdout: "ignore", stderr: "pipe" });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    // The list is broken while the server is down: the answered request cannot be finished, the unanswered one still ends.
+    writeFileSync(join(home, "projects.json"), "{ broken");
+    const store = openStore({ path: storePath });
+    try {
+      const recovered = recoverProjectRequests({ store, world: requestWorld(home, () => [], ["fake"]) });
+      expect(recovered.finished.map((item) => item.result.outcome)).toEqual(["out-of-date"]);
+      expect(recovered.expired.map((item) => item.path)).toEqual([dropped]);
+      expect(existsSync(join(done, ".operad"))).toBe(false);
+      expect(listProjectRequests(store, "approved")).toEqual([]);
     } finally {
       store.close();
     }

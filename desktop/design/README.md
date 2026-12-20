@@ -198,6 +198,13 @@ and `BotNewNarrow` (640px).
 - `BotAddProject`: the question card a bot shows before a folder becomes a
   project.
 
+Differences from the boards (the code differs on purpose):
+
+- `BotAddProject` draws no row with the text of `.operad/project.json`. The
+  card in the app has that row, for a new file and for one that is
+  already in the folder, so the person sees exactly what is written before
+  they agree. This is a decision of the lead against the board.
+
 The owner decided on 2026-12-20: three access levels; the boards drew
 four at first and show three since canvas version 1797748837-2d9b
 (`plan` is "Ask first", `edits` "Edit its folder", `full` "Full access"), and

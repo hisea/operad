@@ -383,8 +383,11 @@ export function planAdd(
       throw new ProjectRequestRefused(`${PROJECT_SETTINGS_FILE} in the folder is not valid JSON: ${messageOf(error)}`);
     }
     const problems = schemaProblems(parsed);
-    if (!kept && problems.length > 0) {
-      throw new ProjectRequestRefused(`the settings break project.schema.json: ${problems.join("; ")}`);
+    // The folder's own file too: the person is asked to agree to what passes the schema, so the bot can say what does not.
+    if (problems.length > 0) {
+      throw new ProjectRequestRefused(
+        `${kept ? `${PROJECT_SETTINGS_FILE} in the folder` : "the settings"} breaks project.schema.json: ${problems.join("; ")}`,
+      );
     }
     settings = projectSettingsFromText(text.trim().length === 0 ? "{}" : text, PROJECT_SETTINGS_FILE, path);
   } catch (error) {
@@ -506,11 +509,28 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
 /** Writes an approved request, unless the folder is no longer as it was shown. */
 export function finishProjectRequest(deps: ProjectRequestDeps, record: ProjectRequest): ProjectRequestOutcome {
   const clock = deps.clock ?? Date.now;
-  const why = stillAsShown(deps, record);
-  if (why !== undefined) {
+  const notDone = (why: string): ProjectRequestOutcome => {
     move(deps.store, record.id, "approved", "out-of-date", clock);
     return { outcome: "out-of-date", why };
+  };
+  let why: string | undefined;
+  try {
+    why = stillAsShown(deps, record);
+  } catch (error) {
+    // `projects.json` broken since the question: nothing is written.
+    if (error instanceof ProjectRequestRefused) return notDone(error.message);
+    throw error;
   }
+  if (why !== undefined) return notDone(why);
+  try {
+    return write(deps, record, clock);
+  } catch (error) {
+    if (error instanceof ProjectRequestRefused) return notDone(error.message);
+    throw error;
+  }
+}
+
+function write(deps: ProjectRequestDeps, record: ProjectRequest, clock: () => number): ProjectRequestOutcome {
   deps.beforeWrite?.();
   let wroteSettings = false;
   if (record.kind === "add") {
@@ -560,6 +580,15 @@ export function listProjectRequests(store: Store, state: ProjectRequestState): r
   return found.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
 }
 
+function finishOrGiveUp(deps: ProjectRequestDeps, record: ProjectRequest): ProjectRequestOutcome {
+  try {
+    return finishProjectRequest(deps, record);
+  } catch (error) {
+    move(deps.store, record.id, "approved", "out-of-date", deps.clock ?? Date.now);
+    return { outcome: "out-of-date", why: messageOf(error) };
+  }
+}
+
 /**
  * Run when the server starts. Finishes every approved request and drops every
  * request nobody answered: its question is closed with the restart.
@@ -572,9 +601,10 @@ export function recoverProjectRequests(deps: ProjectRequestDeps): {
   const expired = listProjectRequests(deps.store, "pending").filter((record) =>
     move(deps.store, record.id, "pending", "expired", clock),
   );
+  // One request that cannot be finished ends as not done; it does not stop the others.
   const finished = listProjectRequests(deps.store, "approved").map((record) => ({
     record,
-    result: finishProjectRequest(deps, record),
+    result: finishOrGiveUp(deps, record),
   }));
   return { finished, expired };
 }
