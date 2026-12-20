@@ -247,17 +247,23 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       // Without a stream of its own a test has a server that has none: the app keeps reading as it did.
       return next ?? { status: 404, body: { message: "there is no such stream" } };
     }),
-    [`GET ${origin}/v1/chats/*/events`]: guard((request) => {
-      const id = request.url.split("/").at(-2) ?? "";
-      w.lastEventIds.push(request.headers["last-event-id"] ?? "");
-      const streamed = w.chatStreams.get(id);
-      if (streamed !== undefined) return streamed;
-      if (id === "chat-p1") {
-        const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
-        return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
-      }
-      return { body: "", open: true };
-    }),
+    // A bot's chat asks for its waiting messages too.
+    ...Object.fromEntries(
+      ["events", "events?include=waiting"].map((path) => [
+        `GET ${origin}/v1/chats/*/${path}`,
+        guard((request) => {
+          const id = request.url.split("/").at(-2) ?? "";
+          w.lastEventIds.push(request.headers["last-event-id"] ?? "");
+          const streamed = w.chatStreams.get(id);
+          if (streamed !== undefined) return streamed;
+          if (id === "chat-p1") {
+            const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
+            return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
+          }
+          return { body: "", open: true };
+        }),
+      ]),
+    ),
     [`GET ${origin}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const response = w.chatResponses.get(id);
@@ -353,6 +359,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (w.refuseAnswer) return { status: 409, body: { message: "The question is closed." } };
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
+    [`POST ${origin}/v1/chats/*/stop`]: guard((request) => ({ body: { chat: request.url.split("/").at(-2) ?? "", stopped: true } })),
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       if (w.sendMessage !== undefined) return w.sendMessage(id, request.body ?? "");
@@ -8948,5 +8955,138 @@ test("a long bot name signs a reply on one line, cut, with the time still beside
   const row = app.layout("id:who:m2");
   expect(name?.height).toBe(18);
   expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
-  expect(app.shows("id:who:m2 >> text:19:00")).toBe(true);
+  const at = new Date(2_000);
+  const shown = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  expect(app.shows(`id:who:m2 >> text:${shown}`)).toBe(true);
+});
+
+// --- A turn that runs in a chat with no task shows the working line, as a task's chat does ---------------------
+
+const turnChat = () => ({ ...botChat(), messages: [{ id: "m1", from: "person", text: "Status?", attachments: [], time: 1_000 }] });
+const turnFrame = (id: number, data: unknown) => `id: ${id}\ndata: ${JSON.stringify(data)}\n\n`;
+const readStep = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "running" } };
+
+async function openRunningBot(w: World, options: { readonly languages?: string[]; readonly reducedMotion?: boolean } = {}) {
+  const app = await openApp(w, { time: 0, ...options });
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:chat:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:message:m1");
+  return app;
+}
+
+for (const [language, thinking, reading, five, eight] of [
+  ["en-US", "Thinking", "Reading", "5s", "8s"],
+  ["zh-CN", "思考中", "读取", "5 秒", "8 秒"],
+] as const) {
+  test(`${language}: a bot's chat shows the working line while a turn runs, with the latest step's word and the turn's time`, async () => {
+    const w = running();
+    w.botsResponse = () => namedBot("Tech Lead");
+    w.chats.set("chat-b1", turnChat());
+    w.chatStreams.set("chat-b1", { body: "", open: true, parts: [{ delay: 5_000, body: turnFrame(6, readStep) }] });
+    const app = await openRunningBot(w, { languages: [language] });
+    await app.waitFor("id:working-line");
+    expect(says(app, "working-word", thinking)).toBe(true);
+    expect(says(app, "working-time", "0")).toBe(true);
+    await app.clock?.runFor(5_000);
+    await app.waitUntil(() => says(app, "working-word", reading));
+    expect(says(app, "working-object", "a.ts")).toBe(true);
+    expect(says(app, "working-time", five)).toBe(true);
+    // Nothing arrives, the time goes on.
+    await app.clock?.runFor(3_000);
+    await app.waitUntil(() => says(app, "working-time", eight));
+  });
+}
+
+test("the working line of a turn goes when reply text arrives, and stays gone once the text is the message", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const reply = { id: "m2", from: "agent", text: "Done.", attachments: [], time: 2_000 };
+  w.chatStreams.set("chat-b1", {
+    body: "",
+    open: true,
+    parts: [
+      { delay: 1_000, body: turnFrame(6, { type: "output", from: 0, text: "Hel" }) },
+      { delay: 1_000, body: turnFrame(7, { type: "message", message: reply }) },
+    ],
+  });
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => app.shows("text:Hel"));
+  expect(app.count("id:working-line")).toBe(0);
+  await app.clock?.runFor(1_000);
+  await app.waitFor("id:message:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working line of a turn goes when the turn ends with a failure line", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const failure = { id: "m2", from: "agent", text: "It failed.", attachments: [], time: 2_000, failed: true };
+  w.chatStreams.set("chat-b1", { body: "", open: true, parts: [{ delay: 2_000, body: turnFrame(6, { type: "message", message: failure }) }] });
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.clock?.runFor(2_000);
+  await app.waitFor("id:message:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working line of a turn goes when the person stops it", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.press("id:stop");
+  await app.waitFor("id:working-line", { state: "gone" });
+});
+
+test("the working line of a turn goes when the agent asks a question, and a task's chat is unchanged", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+  w.chatStreams.set("chat-b1", { body: "", open: true, parts: [{ delay: 2_000, body: turnFrame(6, { type: "question", question }) }] });
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.clock?.runFor(2_000);
+  await app.waitFor("id:question-card:q1");
+  expect(app.count("id:working-line")).toBe(0);
+
+  const own = task("t9", "working", { title: "Agent task", step: "work" });
+  const t = running();
+  t.tasks = [own];
+  t.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1_000 }] });
+  const tasks = await openApp(t, { time: 0 });
+  await tasks.press("id:nav:tasks");
+  await tasks.press("id:open:t9");
+  await tasks.waitFor("id:working-line");
+  expect(tasks.count("id:working-line")).toBe(1);
+});
+
+test("a chat with no turn running shows no working line", async () => {
+  const w = running();
+  w.chats.set("chat-b1", botChat());
+  const app = await openApp(w, { time: 0 });
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:who:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working dot of a turn is there, and reduced motion keeps it still a whole round", async () => {
+  const world = () => {
+    const w = running();
+    w.chats.set("chat-b1", turnChat());
+    return w;
+  };
+  const moving = await openRunningBot(world());
+  await moving.waitFor("id:working-dot");
+  await moving.clock?.runFor(1_600);
+  expect(moving.viewStyle("id:working-dot")?.opacity).toBe(1);
+  const calm = await openRunningBot(world(), { reducedMotion: true });
+  await calm.waitFor("id:working-dot");
+  await calm.clock?.runFor(1_600);
+  expect(calm.viewStyle("id:working-dot")?.opacity).toBe(1);
 });

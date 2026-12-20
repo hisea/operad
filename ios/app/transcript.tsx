@@ -15,7 +15,7 @@ import { httpsLink } from "../../desktop/src/logic/links";
 import { barPulses } from "../../desktop/src/logic/steps";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../../desktop/src/logic/transcript";
 import { severityWord, WORDS } from "../../desktop/src/logic/words";
-import { workingLine } from "../../desktop/src/logic/working";
+import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
 import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
 import { RoundButton } from "./ui";
@@ -485,7 +485,9 @@ export function EndedRow(props: { readonly id: string; readonly text: string; re
 
 /** What the working line reads of the chat: only its own changes redraw it. */
 export interface WorkingSource {
-  readonly task: TaskSummary;
+  /** A running task, or none: then a turn that began at `turnStartedAt` on the app's clock. */
+  readonly task?: TaskSummary;
+  readonly turnStartedAt?: number;
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
@@ -505,11 +507,16 @@ export function WorkingLineView(props: { readonly source: () => WorkingSource | 
   cleanup(() => clearInterval(timer));
   const pulse = pulseOpacity(() => {
     const now = props.source();
-    return now !== undefined && now.task.state === "working" && now.output === "" && barPulses(now.task, { asking: now.asking });
+    if (now === undefined || now.output !== "") return false;
+    return now.task === undefined ? now.turnStartedAt !== undefined : now.task.state === "working" && barPulses(now.task, { asking: now.asking });
   });
   const current = () => {
     const now = props.source();
-    if (now === undefined || now.task.state !== "working" || now.output !== "") return undefined;
+    if (now === undefined || now.output !== "") return undefined;
+    if (now.task === undefined) {
+      return now.turnStartedAt === undefined ? undefined : turnLine({ steps: now.steps, output: now.output, startedAt: now.turnStartedAt, now: tick() });
+    }
+    if (now.task.state !== "working") return undefined;
     return workingLine({
       task: now.task,
       steps: now.steps,

@@ -521,5 +521,72 @@ test("a long bot name signs a reply on one line, cut, with the time still beside
   const row = app.layout("id:who:m2");
   expect(name?.height).toBe(22);
   expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
-  expect(app.shows("id:who:m2 >> text:06:55")).toBe(true);
+  const at = new Date(NOW - 5 * MINUTE);
+  const shown = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  expect(app.shows(`id:who:m2 >> text:${shown}`)).toBe(true);
+});
+
+// A turn that runs in a bot's chat shows the working line, as a task's chat does.
+const readStep = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "running" } };
+
+for (const [language, thinking, reading, five] of [
+  ["en-US", "Thinking", "Reading", "5s"],
+  ["zh-Hans", "思考中", "读取", "5 秒"],
+] as const) {
+  test(`${language}: a bot's chat shows the working line while a turn runs, with the latest step's word and the turn's time`, async () => {
+    const w = botWorld();
+    w.chatStreams[CHAT] = { body: "", parts: [{ body: event(6, readStep), delay: 5_000 }] };
+    const app = await openBot(w, { languages: [language] });
+    await app.waitFor("id:working-line");
+    expect(app.shows(`id:working-line >> text:${thinking}`)).toBe(true);
+    await clockOf(app).runFor(5_000);
+    await app.waitFor(`id:working-line >> text:${reading}`);
+    expect(app.shows("id:working-line >> text:a.ts")).toBe(true);
+    expect(app.shows(`id:working-line >> text:${five}`)).toBe(true);
+  });
+}
+
+test("the working line of a turn goes when reply text arrives, and when the turn ends", async () => {
+  const w = botWorld();
+  const reply = { id: "m2", from: "agent", text: "Done.", attachments: [], time: NOW };
+  w.chatStreams[CHAT] = {
+    body: "",
+    parts: [
+      { body: event(6, { type: "output", from: 0, text: "Hel" }), delay: 1_000 },
+      { body: event(7, { type: "message", message: reply }), delay: 2_000 },
+    ],
+  };
+  const app = await openBot(w);
+  await app.waitFor("id:working-line");
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("text:Hel");
+  expect(app.count("id:working-line")).toBe(0);
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:who:m2");
+  expect(app.count("id:working-line")).toBe(0);
+});
+
+test("the working line of a turn goes when the person stops it", async () => {
+  const w = botWorld();
+  w.answers[`/v1/chats/${CHAT}/stop`] = () => ({ body: { chat: CHAT, stopped: true } });
+  const app = await openBot(w);
+  await app.waitFor("id:working-line");
+  await app.press("id:stop");
+  await app.waitFor("id:working-line", { state: "gone" });
+});
+
+test("the working line of a turn goes when the agent asks a question", async () => {
+  const w = botWorld();
+  const question = { id: "q1", text: "Keep going?", askedAt: 1 };
+  w.chatStreams[CHAT] = { body: "", parts: [{ body: event(6, { type: "question", question }), delay: 2_000 }] };
+  const app = await openBot(w);
+  await app.waitFor("id:working-line");
+  await clockOf(app).runFor(2_000);
+  await app.waitFor("id:working-line", { state: "gone" });
+});
+
+test("a bot's chat with no turn running shows no working line", async () => {
+  const app = await openBot(namedWorld("Tech Lead"));
+  await app.waitFor("id:who:m2");
+  expect(app.count("id:working-line")).toBe(0);
 });
