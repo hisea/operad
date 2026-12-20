@@ -95,7 +95,7 @@ test("the table groups by state: pending, working, queued, done, closed; newest 
 });
 
 test("Tasks filters put Active first and exclude Done and Closed from Active", () => {
-  expect(TASKS_FILTERS).toEqual(["active", "pending", "working", "queued", "done", "closed"]);
+  expect(TASKS_FILTERS).toEqual(["active", "done", "closed"]);
   const all = [
     task("p", "pending"),
     task("w", "working"),

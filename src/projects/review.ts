@@ -5,6 +5,7 @@
 
 import { TaskStateError } from "../tasks/errors.ts";
 import { execRuns } from "../tasks/exec-link.ts";
+import { approvesNextLink, openPersonLink } from "../tasks/person-link.ts";
 import {
   fileMatchesAcceptByPerson,
   loadProjectSettingsSync,
@@ -402,7 +403,11 @@ export function acceptProjectTask(
   options: AcceptOptions = {},
 ): Task {
   const task = tasks.get(taskId);
-  if (task !== undefined) {
+  if (task !== undefined && openPersonLink(task) !== undefined) {
+    options = { ...options, commit: taskCommit(projectPath, taskId) };
+  }
+  // An approval that opens the next link merges nothing, so the rules of a merge do not hold it.
+  if (task !== undefined && !approvesNextLink(task)) {
     const settings = loadProjectSettingsSync(projectPath);
     const listed = filesOnlyPersonAccepts(
       settings,

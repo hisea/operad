@@ -100,9 +100,15 @@ export function startsWithoutPlace(task: Task): boolean {
   return hasTaskLinks(task) && nextLinkToRun(task)?.ownTask === true;
 }
 
+/** Whether a link that uses the work tree has run: a person link runs nothing and needs no tree. */
+export function usedWorkTree(task: Task): boolean {
+  const persons = new Set(linkChainOf(task).filter((link) => link.doer === "person").map((link) => link.kind));
+  return taskLinks(task).some((link) => !persons.has(link.kind));
+}
+
 /** Whether a read-only link has already used the prepared tree. */
 export function preparedReadOnly(task: Task): boolean {
-  if (task.chainRun !== undefined && startsWithoutPlace(task) && taskLinks(task).length > 0) return true;
+  if (task.chainRun !== undefined && startsWithoutPlace(task) && usedWorkTree(task)) return true;
   return linkChainOf(task).some((item) => item.doer === "agent" && !item.changes && !item.reviews &&
     taskLinks(task).some((link) => link.kind === item.kind && link.state === "passed"));
 }
@@ -257,6 +263,12 @@ export function beginWorkLink(task: Task, at: number): Task {
 export function beginCheckLink(task: Task, at: number): Task {
   if (!hasTaskLinks(task)) return task;
   return appendLink(task, taskLinks(task), expectedLinkKind(task, "check"), at);
+}
+
+/** Opens the person link a chain stands at: a new link each time the chain comes to it. */
+export function beginPersonLink(task: Task, at: number): Task {
+  const kind = linkChainOf(task)[task.chainRun?.position ?? -1]?.kind;
+  return kind === undefined ? task : appendLink(task, taskLinks(task), kind, at);
 }
 
 /** Starts a new review link, naming the review task it belongs to. */

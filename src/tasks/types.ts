@@ -355,7 +355,12 @@ export interface TaskCheckRunner {
 
 export type MergeRunResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly conflict: string };
+  | {
+      readonly ok: false;
+      readonly conflict: string;
+      /** The branch has this commit, and the person approved another: they are asked again. */
+      readonly notApproved?: string | undefined;
+    };
 
 /**
  * Merges a task; the projects module supplies the real one later.
@@ -386,6 +391,8 @@ export interface AcceptOptions {
    * review finding. No agent may (ADR 0002 D6).
    */
   readonly pastReviewFindings?: boolean | undefined;
+  /** The commit of the task's branch at the acceptance: what the person approves at a person link. */
+  readonly commit?: string | undefined;
 }
 
 /** A project's queues, or one project's settings in a map keyed by project id. */

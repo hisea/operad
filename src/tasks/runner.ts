@@ -68,6 +68,7 @@ import {
 import { openReviewLink } from "../projects/review-link.ts";
 import { failedExecLink } from "./exec-link.ts";
 import { filesExecMade } from "../projects/exec-record.ts";
+import { commitLeftWork } from "../projects/server-commit.ts";
 import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
@@ -94,6 +95,7 @@ import {
   returnLimit,
 } from "./chain-run.ts";
 import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./links.ts";
+import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 
 /** The store object of what a task's agent was already given. */
@@ -121,6 +123,8 @@ const CONTINUE_PROMPT = "Continue the task.";
 const NETWORK_CONTINUE_PROMPT =
   "The last round stopped on a network error. Go on from what is in the worktree.";
 const COMMIT_LINE = "Work in this folder, and commit your changes before you finish.";
+/** What an agent is told when the server commits what it leaves. */
+const SERVER_COMMITS_LINE = "Work in this folder.";
 
 export interface RunnerProject {
   readonly id: string;
@@ -1105,7 +1109,16 @@ class TaskRunner implements Runner {
     if (child.state !== "done" && child.state !== "pending" && child.state !== "closed") return;
     const site = this.siteFor(task);
     if (site?.kind !== "project") return;
-    const commit = headOf(site.projects.worktreePath(task.id));
+    const path = site.projects.worktreePath(task.id);
+    if (child.state === "done") {
+      try {
+        this.commitForAgent(task, site.projects);
+      } catch (error) {
+        this.tasks.agentLinkFinished(task.id, "failed", headOf(path), `${open.kind} failed: ${oneLine(messageOf(error))}`);
+        return;
+      }
+    }
+    const commit = headOf(path);
     if (child.state === "closed") this.tasks.agentLinkFinished(task.id, "stoppedByPerson", commit, `the ${open.kind} was closed`);
     else if (child.state === "pending") this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} failed: ${oneLine(child.reason ?? "the agent stopped")}`);
     else if (commit !== open.commit && !linkTaskMayChange(task, child.id)) this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} changed files`);
@@ -1117,6 +1130,18 @@ class TaskRunner implements Runner {
   private mayWrite(task: Task): boolean {
     if (task.treeOf !== undefined) return linkTaskMayChange(this.tasks.get(task.treeOf), task.id);
     return task.review === undefined;
+  }
+
+  /** Whether the server commits what a task's agent leaves, so the agent is not told to. */
+  private serverCommits(task: Task): boolean {
+    const chain = task.treeOf === undefined ? task : this.tasks.get(task.treeOf);
+    return chain !== undefined && serverCommitLink(chain) !== undefined;
+  }
+
+  /** Commits what the agent of a chain's open link left, when the server commits that link's work. */
+  private commitForAgent(task: Task, projects: Projects): void {
+    const link = serverCommitLink(task);
+    if (link !== undefined) commitLeftWork(projects, this.store, task.id, serverCommitMessage(task, link));
   }
 
   private async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
@@ -1642,6 +1667,7 @@ class TaskRunner implements Runner {
           });
         }
         this.restarted.delete(id);
+        if (site.kind === "project") this.commitForAgent(task, site.projects);
         const doneCommit =
           site.kind === "project" ? taskCommit(site.projects.projectPath, id) : undefined;
         this.tasks.finishWork(id, {
@@ -1803,7 +1829,7 @@ class TaskRunner implements Runner {
       if (full && site.kind === "project") {
         trailing.push(
           this.mayWrite(task)
-            ? COMMIT_LINE
+            ? this.serverCommits(task) ? SERVER_COMMITS_LINE : COMMIT_LINE
             : `Read only: change no file. The commit to review is ${commit ?? task.review?.commit ?? ""}.`,
         );
       }
@@ -1889,7 +1915,7 @@ class TaskRunner implements Runner {
         ? ""
         : `\n\nThe end of the log:\n${tail.slice(-FAILURE_LOG_CHARS)}`;
     const failure = task.lastFailure ?? "no reason";
-    return `${exec === undefined ? `The checks failed: ${failure}` : failure}. Fix it and commit.${log}`;
+    return `${exec === undefined ? `The checks failed: ${failure}` : failure}. ${this.serverCommits(task) ? "Fix it." : "Fix it and commit."}${log}`;
   }
 
   private async merge(task: Task, project: Projects): Promise<void> {

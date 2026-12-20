@@ -16,7 +16,7 @@ import type { Bot, Bots } from "../bots/index.ts";
 import { chatContext, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion } from "../chats/index.ts";
 import type { Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import { acceptProjectTask, latestCheck } from "../projects/index.ts";
+import { acceptProjectTask, approvalAsked, latestCheck } from "../projects/index.ts";
 import type { Store } from "../store/index.ts";
 import { taskLinks } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
@@ -493,7 +493,10 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   return {
     ...taskSummary(tasks, task),
     ...optional("chain", taskChainView(task)),
-    ...optional("links", taskLinksView(task)),
+    ...optional(
+      "links",
+      taskLinksView(task, undefined, undefined, project === undefined ? undefined : approvalAsked(project.projects, options.store, task)),
+    ),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
     doneBy: task.rules.doneBy,

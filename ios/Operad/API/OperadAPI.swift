@@ -239,8 +239,9 @@ public struct TaskLink: Codable, Sendable, Equatable {
     /// The id of the review task this review link belongs to.
     public var reviewTaskId: String?
     public var reenteredAt: [Int]?
+    public var asks: ApprovalAsked?
 
-    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, reenteredAt: [Int]? = nil) {
+    public init(number: Int, kind: String, state: String, startedAt: Int, endedAt: Int? = nil, commit: String? = nil, reviewTaskId: String? = nil, reenteredAt: [Int]? = nil, asks: ApprovalAsked? = nil) {
         self.number = number
         self.kind = kind
         self.state = state
@@ -249,6 +250,22 @@ public struct TaskLink: Codable, Sendable, Equatable {
         self.commit = commit
         self.reviewTaskId = reviewTaskId
         self.reenteredAt = reenteredAt
+        self.asks = asks
+    }
+}
+
+/// What an open person link asks the person to approve: the result before it, the commit, and
+/// the names of the files changed since the person last approved, or since the task left
+/// main, with those not committed yet.
+public struct ApprovalAsked: Codable, Sendable, Equatable {
+    public var result: String?
+    public var commit: String?
+    public var files: [String]
+
+    public init(result: String? = nil, commit: String? = nil, files: [String]) {
+        self.result = result
+        self.commit = commit
+        self.files = files
     }
 }
 

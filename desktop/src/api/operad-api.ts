@@ -134,6 +134,18 @@ export interface TaskLink {
   /** The id of the review task this review link belongs to. */
   readonly reviewTaskId?: string;
   readonly reenteredAt?: readonly number[];
+  readonly asks?: ApprovalAsked;
+}
+
+/**
+ * What an open person link asks the person to approve: the result before it, the commit, and
+ * the names of the files changed since the person last approved, or since the task left
+ * main, with those not committed yet.
+ */
+export interface ApprovalAsked {
+  readonly result?: string;
+  readonly commit?: string;
+  readonly files: readonly string[];
 }
 
 /**

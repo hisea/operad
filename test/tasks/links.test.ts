@@ -148,8 +148,8 @@ describe("a task's chain is fixed at opening", () => {
       ...SETTINGS,
       defaultKind: "code",
       kinds: {
-        code: { doer: "agent", queue: "q", brief: "work.md", changes: true, reviews: false, then: "look" },
-        look: { doer: "person", person: true },
+        code: { doer: "agent", queue: "q", brief: "work.md", changes: true, reviews: false, then: "check" },
+        check: { doer: "exec", queue: "checks", run: ["another"] },
       },
     });
     expect(() => open(tasks)).toThrow(KINDS_BEYOND_DEFAULT);
