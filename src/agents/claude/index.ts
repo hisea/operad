@@ -20,13 +20,17 @@ import {
 } from "../worker/process-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
-import type { WorkerEffort, WorkerInput } from "./protocol.ts";
+import { EFFORT_LEVELS, type WorkerEffort, type WorkerInput } from "./protocol.ts";
 import type { ImageInput } from "../worker/images.ts";
 
 export { EFFORT_LEVELS, DEFAULT_BASH_TIMEOUT_SECS, claudeContextWindow } from "./protocol.ts";
 export type { WorkerEffort, WorkerInput, WorkerLine } from "./protocol.ts";
 export { findClaude, DEFAULT_CLAUDE_COMMAND, ClaudeNotFoundError } from "./claude-install.ts";
 export * from "./access.ts";
+
+function effortOf(value: string | undefined): WorkerEffort | undefined {
+  return EFFORT_LEVELS.find((level) => level === value);
+}
 
 /** What an adapter may configure for every claude session it starts. */
 export interface ClaudeAdapterOptions {
@@ -96,6 +100,8 @@ export class ClaudeAdapter implements AgentAdapter {
       return createRefusedSession(messageOf(error), resumeSession ?? null);
     }
     const model = request.model ?? options.model;
+    const effort = effortOf(request.effort) ?? options.effort;
+    const skills = request.skills ?? options.skills;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
@@ -104,12 +110,12 @@ export class ClaudeAdapter implements AgentAdapter {
       ...(options.command === undefined ? {} : { command: options.command }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       ...(model === undefined ? {} : { model }),
-      ...(options.effort === undefined ? {} : { effort: options.effort }),
+      ...(effort === undefined ? {} : { effort }),
       ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
       ...(options.budgetUsd === undefined ? {} : { budgetUsd: options.budgetUsd }),
       ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
       ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
-      ...(options.skills === undefined ? {} : { skills: options.skills }),
+      ...(skills === undefined ? {} : { skills }),
       ...(options.images === undefined ? {} : { images: options.images }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
     };

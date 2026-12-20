@@ -9,5 +9,6 @@ export * from "./bots.ts";
 export * from "./proposals.ts";
 export * from "./settings.ts";
 export * from "./manage.ts";
+export * from "./chat.ts";
 export * from "./links.ts";
 export * from "./search/index.ts";

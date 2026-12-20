@@ -202,6 +202,13 @@ describe("the codex adapter", () => {
     ).toBe("First block.\n\nSecond block.");
   });
 
+  test("a request's effort wins over the adapter's own and reaches the turn", async () => {
+    const env = await setup("done", { effort: "low" });
+    const { end } = await runSession(await env.adapter.start({ ...accessOf(env, {}), effort: "high" }));
+    expect(end.reason).toBe("done");
+    expect(env.paramsOf("turn/start")[0]?.effort).toBe("high");
+  });
+
   test("a task's model reaches codex's thread and turn requests", async () => {
     const env = await setup("done");
     const { end } = await runSession(

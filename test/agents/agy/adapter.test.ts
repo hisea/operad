@@ -152,6 +152,14 @@ async function answerQuestions(
 }
 
 describe("the agy adapter", () => {
+  test("a request's effort wins over the adapter's own", async () => {
+    const env = await setup("done", { effort: "low" });
+    await runSession(await env.adapter.start({ ...request(env, { level: "full" }), effort: "xhigh" }));
+    expect(env.paramsOf("session/set_config_option")).toEqual([
+      { sessionId: "fake-agy-session", configId: "thought_level", value: "xhigh" },
+    ]);
+  });
+
   test("starts agy acp with the temporary Gemini dir, sets model and thought level and reads the answer", async () => {
     const env = await setup("done", { model: "claude-sonnet-5-5", effort: "low" });
     const { events, end } = await runSession(await env.adapter.start(request(env, { level: "full" })));

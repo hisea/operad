@@ -28,6 +28,7 @@ import type {
   WorkerPrune,
   WorkerThinkingLevel,
 } from "./protocol.ts";
+import { THINKING_LEVELS } from "./protocol.ts";
 import type { PiLibrary } from "./pi-install.ts";
 
 export { THINKING_LEVELS, DEFAULT_BASH_TIMEOUT_SECS } from "./protocol.ts";
@@ -152,6 +153,8 @@ export class PiAdapter implements AgentAdapter {
     const authPath = expandHome(options.authPath ?? DEFAULT_AUTH_PATH);
     const modelsPath = expandHome(options.modelsPath ?? DEFAULT_MODELS_PATH);
     const model = request.model ?? options.model;
+    const skills = request.skills ?? options.skills;
+    const thinkingLevel = THINKING_LEVELS.find((level) => level === request.effort) ?? options.thinkingLevel;
     const input: WorkerInput = {
       prompt: request.prompt,
       cwd: request.cwd,
@@ -166,13 +169,13 @@ export class PiAdapter implements AgentAdapter {
       ...(model === undefined ? {} : { model }),
       ...(options.preferProvider === undefined ? {} : { preferProvider: options.preferProvider }),
       ...(options.offeredModels === undefined ? {} : { offeredModels: options.offeredModels }),
-      ...(options.thinkingLevel === undefined ? {} : { thinkingLevel: options.thinkingLevel }),
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
       ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
       ...(options.retry === undefined ? {} : { retry: options.retry }),
       ...(options.compact === undefined ? {} : { compact: options.compact }),
       ...(options.prune === undefined ? {} : { prune: options.prune }),
-      ...(options.skills === undefined ? {} : { skills: options.skills }),
+      ...(skills === undefined ? {} : { skills }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
       ...(options.images === undefined ? {} : { images: options.images }),
     };

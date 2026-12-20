@@ -104,13 +104,17 @@ public struct AgentOption: Codable, Sendable, Equatable {
     public var access: [BotAccess]
     /// The efforts the agent knows; none when it has none.
     public var efforts: [String]
+    /// False when the agent cannot take skills: the skills of a bot on it do nothing, and a form
+    /// says so.
+    public var skills: Bool
     /// The models the settings name for the agent; none when they name none.
     public var models: [String]
 
-    public init(name: String, access: [BotAccess], efforts: [String], models: [String]) {
+    public init(name: String, access: [BotAccess], efforts: [String], skills: Bool, models: [String]) {
         self.name = name
         self.access = access
         self.efforts = efforts
+        self.skills = skills
         self.models = models
     }
 }

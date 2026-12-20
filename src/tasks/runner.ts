@@ -9,6 +9,7 @@
 import {
   AgentLimiter,
   AgentSessions,
+  agentCapabilities,
   agentSettingsFor,
   agentsSettingsPath,
   defaultAgentNames,
@@ -19,6 +20,10 @@ import {
   type AgentsSettings,
 } from "../agents/index.ts";
 import {
+  botAccessProfile,
+  botChatInput,
+  botSessionSettings,
+  botSkills,
   botsSettingsPath,
   botsSignature,
   findBot,
@@ -374,6 +379,7 @@ class TaskRunner implements Runner {
   readonly chats: Chats;
   readonly served: Served[] = [];
   private readonly store: Store;
+  private readonly skillsNoted = new Set<string>();
   private readonly home: string;
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
@@ -521,6 +527,12 @@ class TaskRunner implements Runner {
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       memoryFor: (chatId, text) => this.memoryFor(chatId, text),
+      settingsFor: (chatId) => {
+        const bot = this.botOfChat(chatId);
+        if (bot === undefined) return undefined;
+        this.noteSkillsUnused(bot);
+        return botSessionSettings(bot);
+      },
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     }));
@@ -598,21 +610,12 @@ class TaskRunner implements Runner {
   /** A bot made or changed through HTTP: its task queue now, and its chat when it already has one. */
   private async botApplied(bot: Bot, before: Bot | undefined): Promise<void> {
     this.applyBotSettings(bot);
-    if (
-      before === undefined ||
-      (before.agent === bot.agent && before.model === bot.model && before.folder === bot.folder)
-    ) {
-      return;
-    }
+    if (before === undefined) return;
     const chat = await this.chats.get(`bot-${bot.id}`);
     if (chat === undefined) return;
     try {
-      this.chats.configure(chat.id, {
-        agent: bot.agent,
-        folder: bot.folder,
-        access: chat.access,
-        ...(bot.model === undefined ? {} : { model: bot.model }),
-      });
+      // A reply in progress keeps what it started with; the next message gets the new settings.
+      this.chats.configure(chat.id, botChatInput(bot));
     } catch (error) {
       this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
     }
@@ -634,17 +637,27 @@ class TaskRunner implements Runner {
 
   private applyBotSettings(bot: Bot): void {
     this.tasks.setProjectSettings(`bot:${bot.id}`, botQueueSettings(bot));
+    this.noteSkillsUnused(bot);
+  }
+
+  /** Says once that a bot's agent cannot take the skills it has, so they do nothing. */
+  private noteSkillsUnused(bot: Bot): void {
+    if (agentCapabilities(bot.agent).skills || botSkills(bot).length === 0) return;
+    const key = `${bot.id}:${bot.agent}`;
+    if (this.skillsNoted.has(key)) return;
+    this.skillsNoted.add(key);
+    this.log(`bot ${bot.id}: ${bot.agent} cannot take skills, so the skills of this bot are not used`);
+  }
+
+  /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */
+  private botOfChat(chatId: string): Bot | undefined {
+    if (chatId.startsWith("bot-")) return this.botOf(chatId.slice("bot-".length));
+    const task = this.tasks.get(chatId);
+    return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }
 
   private memoryFor(chatId: string, text: string): string | undefined {
-    const task = chatId.startsWith("bot-") ? undefined : this.tasks.get(chatId);
-    const botId = chatId.startsWith("bot-")
-      ? chatId.slice("bot-".length)
-      : task?.owner.type === "bot"
-        ? task.owner.id
-        : undefined;
-    if (botId === undefined) return undefined;
-    const bot = this.botOf(botId);
+    const bot = this.botOfChat(chatId);
     if (bot === undefined) return undefined;
     return sessionMemoryPrefix(bot, text, this.clock === undefined ? {} : { clock: this.clock });
   }
@@ -1577,8 +1590,11 @@ class TaskRunner implements Runner {
     this.drivers.set(id, run);
   }
 
-  private async steps(id: string, site: Site): Promise<void> {
+  private async steps(id: string, driven: Site): Promise<void> {
     for (;;) {
+      // A bot changed meanwhile gives this round its new settings.
+      const site: Site =
+        driven.kind === "bot" ? { kind: "bot", bot: this.botOf(driven.bot.id) ?? driven.bot } : driven;
       const task = this.tasks.get(id);
       if (this.closed || task === undefined || task.state !== "working" || task.step === "review") return;
       if (task.step === "work" && site.kind === "project" && nextLinkToRun(task)?.ownTask === true) {
@@ -1623,7 +1639,7 @@ class TaskRunner implements Runner {
       folder: this.folderOf(task, site),
       access:
         site.kind === "bot"
-          ? withDefaultAccess({ defaultAsks: false, background: true })
+          ? botAccessProfile(site.bot, true)
           : taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)),
       ...(model === undefined ? {} : { model }),
     };

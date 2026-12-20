@@ -205,6 +205,33 @@ describe("the claude adapter session", () => {
     expect(flagValue(spawned?.args ?? [], "--model")).toBe("task-model");
   });
 
+  test("a request's effort and skills win over the adapter's own", async () => {
+    const root = tempDir();
+    const own = join(root, "own");
+    const given = join(root, "given");
+    for (const [folder, name] of [[own, "own-skill"], [given, "given-skill"]] as const) {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n\nSay hi.\n`);
+    }
+    const h = setup({ steps: doneSteps }, { adapter: { effort: "low", skills: [own] } });
+    const session = await h.adapter.start({ ...request(join(h.root, "work")), effort: "max", skills: [given] });
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("done");
+    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as
+      | { args?: string[]; plugins?: Array<{ skills: string[] }> }
+      | undefined;
+    expect(flagValue(spawned?.args ?? [], "--effort")).toBe("max");
+    expect(spawned?.plugins?.[0]?.skills).toEqual(["given-skill"]);
+  });
+
+  test("an effort the adapter does not know is left to the adapter's own", async () => {
+    const h = setup({ steps: doneSteps }, { adapter: { effort: "low" } });
+    const { end } = await runSession(await h.adapter.start({ ...request(join(h.root, "work")), effort: "maximum" }));
+    expect(end.reason).toBe("done");
+    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as { args?: string[] } | undefined;
+    expect(flagValue(spawned?.args ?? [], "--effort")).toBe("low");
+  });
+
   test("reports tool start and end, with a refused call denied and the run going on", async () => {
     const h = setup({
       steps: [

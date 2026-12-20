@@ -252,6 +252,14 @@ export interface ChatStreamOptions {
   readonly after?: number | undefined;
 }
 
+/** What a chat's agent session is given besides the chat's own fields, read again for each round. */
+export interface ChatAgentSettings {
+  /** The reasoning effort; unset leaves the agent's own. */
+  readonly effort?: string | undefined;
+  /** The skill folders the session reads. */
+  readonly skills?: readonly string[] | undefined;
+}
+
 /** What the chats module needs to know. */
 export interface ChatsOptions {
   readonly store: Store;
@@ -265,6 +273,11 @@ export interface ChatsOptions {
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
   readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
+  /**
+   * The effort and skills a chat's next session gets; read at each round, so a
+   * change holds from the next message. Unset for a chat that has none.
+   */
+  readonly settingsFor?: ((chatId: string) => ChatAgentSettings | undefined) | undefined;
   /** Secret values masked in stored steps, beside the secret-named environment values. */
   readonly secrets?: readonly string[] | undefined;
   /** Another name for `secrets`, kept for callers that use the agents' option name. */

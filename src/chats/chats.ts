@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AgentSessions,
+  agentCapabilities,
   agentPlaceClaimed,
   defaultAccess,
   type AgentAdapter,
@@ -43,6 +44,7 @@ import {
   readChatFacts,
   unansweredMessages,
   type ChatMeta,
+  type SessionStart,
 } from "./persistence.ts";
 import { contextOfUsage } from "./context.ts";
 import { recoverOpenQuestions } from "./recovery.ts";
@@ -200,6 +202,7 @@ class ChatService implements Chats {
   private readonly stopping = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
+  private readonly settingsFor: ChatsOptions["settingsFor"];
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
@@ -222,6 +225,7 @@ class ChatService implements Chats {
     this.sessions = options.sessions ?? new AgentSessions();
     this.placeFor = options.placeFor;
     this.memoryFor = options.memoryFor;
+    this.settingsFor = options.settingsFor;
     this.clock = options.clock ?? Date.now;
     this.secrets = [...(options.secrets ?? []), ...(options.secretValues ?? [])];
     this.newId = options.newId ?? (() => `chat-${randomUUID()}`);
@@ -479,6 +483,7 @@ class ChatService implements Chats {
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
       ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
+      ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };
@@ -854,9 +859,15 @@ class ChatService implements Chats {
         at: () => replyText.length,
         emit: (item) => this.emitItem(chatId, item),
       });
-      const sessionId = pending.some((message) => message.newSession === true)
-        ? undefined
-        : currentSessionId(meta, messages);
+      const given = this.settingsFor?.(chatId);
+      const skills = [...(given?.skills ?? [])];
+      // A session of another agent cannot be resumed, nor one that read other skills when it started.
+      const earlier = currentSessionId(meta, messages);
+      const sessionId =
+        pending.some((message) => message.newSession === true) ||
+        (earlier !== undefined && !sessionFits(sessionStartOf(meta, true), adapter.name, skills))
+          ? undefined
+          : earlier;
       const inputPrompt = promptFor(pending);
       const memory =
         sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
@@ -866,6 +877,8 @@ class ChatService implements Chats {
           memory === undefined || memory.length === 0 ? inputPrompt : `${memory}\n\n${inputPrompt}`,
         access: meta.access,
         ...(meta.model === undefined ? {} : { model: meta.model }),
+        ...(given?.effort === undefined ? {} : { effort: given.effort }),
+        ...(skills.length === 0 ? {} : { skills }),
       };
       const held = this.placeFor?.(chatId);
       const options = {
@@ -1003,7 +1016,9 @@ class ChatService implements Chats {
         time: replyFact.time,
         seq: replyFact.seq,
       };
-      if (endSessionId !== undefined) await this.updateSession(chatId, endSessionId);
+      if (endSessionId !== undefined) {
+        await this.updateSession(chatId, endSessionId, { agent: adapter.name, skills });
+      }
       this.settleMessageOutcome(chatId, reply);
       settled = true;
     } catch (error) {
@@ -1079,14 +1094,15 @@ class ChatService implements Chats {
     ]);
   }
 
-  private async updateSession(chatId: string, sessionId: string): Promise<void> {
+  private async updateSession(chatId: string, sessionId: string, start: SessionStart): Promise<void> {
     const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
     if (stored === undefined) return;
     const meta = decodeChatMeta(stored);
-    if (meta.sessionId === sessionId) return;
+    if (meta.sessionId === sessionId && JSON.stringify(meta.session) === JSON.stringify(start)) return;
     const next: ChatMeta = {
       ...meta,
       sessionId,
+      session: start,
       updatedAt: this.clock(),
     };
     this.store.put(CHAT_OBJECT_TYPE, chatId, encodeChatMeta(next), "chats:session");
@@ -1199,6 +1215,27 @@ function requireText(value: unknown, label: string): string {
     throw new ChatInputError(`${label} must be a non-empty string`);
   }
   return value;
+}
+
+/**
+ * What the chat's latest session was started with. A chat stored before this
+ * was kept had its agent as it is stored and no skills, since none were sent.
+ */
+function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
+  if (meta.session !== undefined) return meta.session;
+  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };
+}
+
+/**
+ * Whether the session the chat last started can go on with this agent and
+ * these skills. An agent that takes no skills reads none, so they never end a
+ * session; a chat with no record of its session's start is taken as fitting.
+ */
+function sessionFits(start: SessionStart | undefined, agent: string, skills: readonly string[]): boolean {
+  if (start === undefined) return true;
+  if (start.agent !== agent) return false;
+  if (!agentCapabilities(agent).skills) return true;
+  return JSON.stringify(start.skills) === JSON.stringify(skills);
 }
 
 function currentSessionId(meta: ChatMeta, messages: readonly ChatMessage[]): string | undefined {

@@ -139,6 +139,8 @@ export class FakeProvider {
   readonly contexts: PiContext[] = [];
   /** Every model that reached the fake provider, as provider/id. */
   readonly modelIds: string[] = [];
+  /** The reasoning level each stream was asked for. */
+  readonly reasonings: (string | undefined)[] = [];
   /** Called each time pi starts a stream. */
   onStream: (() => void) | undefined;
 
@@ -176,6 +178,7 @@ export class FakeProvider {
     const streamSimple: StreamFunction = (model, context, options) => {
       this.contexts.push(context);
       this.modelIds.push(`${model.provider}/${model.id}`);
+      this.reasonings.push(options?.reasoning);
       this.#startCount += 1;
       this.#markStarted?.();
       this.onStream?.();
@@ -194,7 +197,7 @@ export class FakeProvider {
         id,
         name: id === this.modelId ? "Fake Model" : `Fake Model ${id}`,
         api: "fake-api",
-        reasoning: false,
+        reasoning: true,
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 128_000,

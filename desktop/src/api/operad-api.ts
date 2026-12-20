@@ -65,6 +65,11 @@ export interface AgentOption {
   readonly access: readonly BotAccess[];
   /** The efforts the agent knows; none when it has none. */
   readonly efforts: readonly string[];
+  /**
+   * False when the agent cannot take skills: the skills of a bot on it do nothing, and a form
+   * says so.
+   */
+  readonly skills: boolean;
   /** The models the settings name for the agent; none when they name none. */
   readonly models: readonly string[];
 }
