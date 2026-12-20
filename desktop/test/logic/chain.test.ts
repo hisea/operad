@@ -43,7 +43,7 @@ const step = (kind: string, state: LinkProgress["state"], more: Partial<LinkProg
   ...more,
 });
 const exec = (kind: string, state: LinkProgress["state"], more: Partial<LinkProgress> = {}): LinkProgress => step(kind, state, { doer: "exec", ...more });
-const person = (kind: string, state: LinkProgress["state"]): LinkProgress => step(kind, state, { doer: "person" });
+const person = (kind: string, state: LinkProgress["state"], more: Partial<LinkProgress> = {}): LinkProgress => step(kind, state, { doer: "person", ...more });
 const working = (progress: readonly LinkProgress[], more: Parameters<typeof task>[0] = {}) =>
   task({ state: "working", step: "work", reason: undefined, progress, ...more });
 
@@ -279,7 +279,7 @@ describe("an opened chain", () => {
   });
 
   test("lists each step once, with its count and the mark of its latest run, then the steps to come", () => {
-    const progress = [step("code", "passed"), exec("test", "running"), step("review", "later")];
+    const progress = [step("code", "passed"), exec("test", "running", { runs: 2 }), step("review", "later")];
     const links = detail(link(1, "code"), link(2, "test", "returned", { returnedBy: "failure" }), link(3, "test", "open"));
     expect(linkPills({ state: "working", progress }, links)).toEqual([
       { number: 1, kind: "code" },
@@ -299,10 +299,10 @@ describe("an opened chain", () => {
       link(2, "test", "passed"),
       link(3, "test", "failed"),
     );
-    expect(linkPills({ state: "pending", progress: [exec("test", "failed")] }, runs)).toEqual([{ number: 3, kind: "test", count: 3, dot: "failed" }]);
+    expect(linkPills({ state: "pending", progress: [exec("test", "failed", { runs: 3 })] }, runs)).toEqual([{ number: 3, kind: "test", count: 3, dot: "failed" }]);
     // Its latest run passing, the earlier failures leave no mark on the pill.
     const mended = detail(link(1, "test", "returned", { returnedBy: "failure" }), link(2, "test", "passed"));
-    expect(linkPills({ state: "pending", progress: [exec("test", "passed")] }, mended)).toEqual([{ number: 2, kind: "test", count: 2 }]);
+    expect(linkPills({ state: "pending", progress: [exec("test", "passed", { runs: 2 })] }, mended)).toEqual([{ number: 2, kind: "test", count: 2 }]);
     expect(runRows(runs, "test", 0).map((row) => [row.number, row.result, row.failed])).toEqual([
       [3, "failed", true],
       [2, "passed", false],
@@ -316,7 +316,7 @@ describe("an opened chain", () => {
     for (let round = 0; round < 4; round += 1) {
       kinds.forEach((kind) => runs.push(link(runs.length + 1, kind, "passed", { startedAt: round * 1000 + runs.length })));
     }
-    const progress = [...kinds.map((kind) => step(kind, "passed")), step("merge", "later")];
+    const progress = [...kinds.map((kind) => step(kind, "passed", { runs: 4 })), step("merge", "later")];
     const pills = linkPills({ state: "pending", progress }, detail(...runs));
     expect(pills).toEqual([
       { number: 10, kind: "code", count: 4 },
@@ -337,7 +337,7 @@ describe("an opened chain", () => {
       link(5, "review", "passed", { findings: [] }),
       link(6, "review", "returned", { returnedBy: "failure", findings: [{ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" }] }),
     );
-    expect(linkPills({ state: "pending", progress: [step("code", "passed"), person("look", "waiting"), step("review", "later")] }, runs)).toEqual([
+    expect(linkPills({ state: "pending", progress: [step("code", "passed", { runs: 2 }), person("look", "waiting", { runs: 2 }), step("review", "later", { runs: 2 })] }, runs)).toEqual([
       { number: 3, kind: "code", count: 2 },
       { number: 4, kind: "look", count: 2, dot: "now" },
       { number: 6, kind: "review", count: 2, dot: "failed" },
@@ -353,7 +353,7 @@ describe("an opened chain", () => {
 
   test("a record the server went back into counts each time as a run: a count on the pill and a row for each, as the server shapes it", () => {
     const code = link(1, "code", "passed", { startedAt: 10, endedAt: 200, reenteredAt: [50, 90] });
-    expect(linkPills({ state: "pending", progress: [step("code", "passed")] }, detail(code))).toEqual([{ number: 1, kind: "code", count: 3 }]);
+    expect(linkPills({ state: "pending", progress: [step("code", "passed", { runs: 3 })] }, detail(code))).toEqual([{ number: 1, kind: "code", count: 3 }]);
     expect(stepRunCount(detail(code), "code")).toBe(3);
     const rows = runRows(detail(code), "code", 0);
     expect(rows.map((row) => [row.key, row.round, row.startedAt, row.result])).toEqual([
@@ -363,7 +363,7 @@ describe("an opened chain", () => {
     ]);
     // Records and runs together: a check that failed, then ran again and was gone back into.
     const mixed = detail(link(1, "test", "returned", { returnedBy: "failure" }), link(2, "test", "passed", { reenteredAt: [900] }));
-    expect(linkPills({ state: "pending", progress: [exec("test", "passed")] }, mixed)).toEqual([{ number: 2, kind: "test", count: 3 }]);
+    expect(linkPills({ state: "pending", progress: [exec("test", "passed", { runs: 3 })] }, mixed)).toEqual([{ number: 2, kind: "test", count: 3 }]);
     expect(runRows(mixed, "test", 0).map((row) => row.key)).toEqual(["2:2", "2:1", "1"]);
     // A step that ran once has one row and no count.
     expect(runRows(detail(link(1, "code")), "code", 0).map((row) => row.key)).toEqual(["1"]);
@@ -377,14 +377,14 @@ describe("an opened chain", () => {
       ["2", "2", false],
       ["1", "2", true],
     ]);
-    expect(linkPills({ state: "pending", progress: [step("review", "passed")] }, passed)).toEqual([{ number: 2, kind: "review", count: 2 }]);
+    expect(linkPills({ state: "pending", progress: [step("review", "passed", { runs: 2 })] }, passed)).toEqual([{ number: 2, kind: "review", count: 2 }]);
     // Failed with findings: red, and the cross on the pill; an earlier passed run with findings is not red.
     const failed = detail(link(1, "review", "passed", { findings: minor }), link(2, "review", "failed", { findings: minor }));
     expect(runRows(failed, "review", 0).map((row) => [row.key, row.result, row.failed])).toEqual([
       ["2", "2", true],
       ["1", "2", false],
     ]);
-    expect(linkPills({ state: "pending", progress: [step("review", "failed")] }, failed)).toEqual([{ number: 2, kind: "review", count: 2, dot: "failed" }]);
+    expect(linkPills({ state: "pending", progress: [step("review", "failed", { runs: 2 })] }, failed)).toEqual([{ number: 2, kind: "review", count: 2, dot: "failed" }]);
   });
 
   test("the earlier runs of a record the server went back into are neutral: the weak ring and no result, never done", () => {
@@ -394,6 +394,24 @@ describe("an opened chain", () => {
     expect(earlier?.icon).toEqual({ name: "state-queued", color: "weak" });
     expect(earlier?.result).toBeUndefined();
     expect(earlier?.failed).toBe(false);
+  });
+
+  test("a run cut off by a restart of the server has its row, neutral, and does not count; the server's own number stands when it says one", () => {
+    // A restart: record 2 never ended and a new record 3 followed it.
+    const d = detail(link(1, "review", "returned", { returnedBy: "failure", endedAt: 5 }), link(2, "review", "open"), link(3, "review", "passed", { endedAt: 9, findings: [] }));
+    expect(stepRunCount(d, "review")).toBe(2);
+    expect(linkPills({ state: "pending", progress: [step("review", "passed", { runs: 2 })] }, d)).toEqual([{ kind: "review", number: 3, count: 2 }]);
+    // The server's number wins over what the records say.
+    expect(stepRunCount(d, "review", [step("review", "passed", { runs: 3 })])).toBe(3);
+    expect(stepRunCount(d, "review", [step("review", "passed", { runs: 1 })])).toBe(1);
+    const rows = runRows(d, "review", 20);
+    expect(rows.map((row) => row.key)).toEqual(["3", "2", "1"]);
+    const cut = rows.find((row) => row.number === 2);
+    expect(cut?.icon).toEqual({ name: "state-queued", color: "weak" });
+    expect(cut?.result).toBeUndefined();
+    expect(cut?.failed).toBe(false);
+    // An open record that nothing followed is the run that goes on now: it counts.
+    expect(stepRunCount(detail(link(1, "review", "open")), "review")).toBe(1);
   });
 
   test("the strip fades an edge only where pills are hidden: the fade is 28 and there when the pills are wider than the strip", () => {

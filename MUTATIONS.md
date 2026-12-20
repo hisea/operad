@@ -3274,3 +3274,10 @@ merge.
 | 261220-w5eb-M34 | desktop/app/chat.tsx | the strip no longer required a chain (so a task without steps got one) | App.test.tsx: the opened-task tests (light, dark, paper); Chat.test.tsx covers a bot's and a project's chat |
 
 Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of the fade itself, and nsh's own `Tabs` keys (one Tab stop, arrows, Home, End). The headless harness delivers no focus events or arrow/Home/End presses to a view and exposes no fade, so neither can be observed. What is tested: the fade's size and when it is there (`stripFade`), and the tab list's structure through the accessibility tree.
+| 261220-w5eb-M35 | desktop/app/chain.tsx | the steps still to come were not disabled tabs | App.test.tsx: the steps still to come are tabs of the list, disabled; a queued task shows its steps |
+| 261220-w5eb-M36 | desktop/app/chat.tsx | a press on the pill already shown went on to reset the offset and the saved place | App.test.tsx: a press on the pill that is already shown changes nothing |
+| 261220-w5eb-M37 | desktop/src/logic/chain.ts | a run cut off by a restart of the server counted | test/logic/chain.test.ts: a run cut off by a restart of the server has its row, neutral, and does not count |
+| 261220-w5eb-M38 | desktop/src/logic/chain.ts | the count did not follow the server's `progress.runs` | test/logic/chain.test.ts: a run cut off by a restart of the server has its row, neutral, and does not count (the server's own number stands) |
+| 261220-w5eb-M39 | desktop/app/chat.tsx | a chain was there only once its first link existed, not when the task has `progress` | App.test.tsx: a queued task shows its steps, all still to come |
+| 261220-w5eb-M40 | desktop/app/chain.tsx | the pill's name did not say the failed word of its cross | App.test.tsx: the cross has the word for failed as its name |
+| 261220-w5eb-M41 | desktop/src/logic/chain.ts | a cut-off open record was taken for the present link | App.test.tsx: a restart of the server, then a new record |

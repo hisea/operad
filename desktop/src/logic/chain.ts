@@ -244,7 +244,8 @@ export function linkView(detail: ChainDetail, link: TaskLink): LinkView {
  */
 export function presentLink(detail: ChainDetail): TaskLink | undefined {
   const links = detail.links ?? [];
-  const open = links.findLast((link) => link.state === "open");
+  // A run a restart cut off does not run any more.
+  const open = links.findLast((link) => link.state === "open" && !isCutOff(detail, link));
   if (open !== undefined) return open;
   const last = links.at(-1);
   if (last?.state === "failed") return last;
@@ -295,7 +296,7 @@ export function linkPills(task: Pick<TaskSummary, "state" | "progress">, detail:
     const latest = runs.at(-1);
     if (latest === undefined) return { kind };
     const dot = pillDot(latest);
-    const count = stepRunCount(detail, kind);
+    const count = stepRunCount(detail, kind, task.progress);
     return { kind, number: latest.number, ...(count > 1 ? { count } : {}), ...(dot === undefined ? {} : { dot }) };
   });
   if (task.state === "done" || task.state === "closed") return ran;
@@ -344,9 +345,19 @@ export function runStarts(link: TaskLink): readonly number[] {
   return [link.startedAt, ...(link.reenteredAt ?? [])];
 }
 
-/** How many times a step ran: the runs of each of its records, a record that was gone back into counting each time. */
-export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string): number {
-  return runsOfStep(detail, kind).reduce((total, link) => total + runStarts(link).length, 0);
+/** A record still open that a later record of its step has followed: a restart of the server cut it off, and it never ended. */
+export function isCutOff(detail: Pick<ChainDetail, "links">, link: TaskLink): boolean {
+  return link.state === "open" && (detail.links ?? []).some((item) => item.kind === link.kind && item.number > link.number);
+}
+
+/**
+ * How many times a step ran: the runs of each of its records, a record that was gone back into counting each time. A run cut off by a
+ * restart of the server does not count. The server's own number (`progress.runs`) stands when it says one.
+ */
+export function stepRunCount(detail: Pick<ChainDetail, "links">, kind: string, progress?: readonly Pick<LinkProgress, "kind" | "runs">[]): number {
+  const said = progress?.find((item) => item.kind === kind)?.runs;
+  if (said !== undefined) return said;
+  return runsOfStep(detail, kind).reduce((total, link) => total + (isCutOff(detail, link) ? 0 : runStarts(link).length), 0);
 }
 
 /** The result of a run as its row says it. */
@@ -366,6 +377,7 @@ export function runRows(detail: ChainDetail, kind: string, now: number): readonl
   for (const link of runsOfStep(detail, kind)) {
     const starts = runStarts(link);
     const result = runResult(detail, link);
+    const cut = isCutOff(detail, link);
     starts.forEach((startedAt, round) => {
       const last = round === starts.length - 1;
       const until = last ? (link.state === "open" ? now : link.endedAt) : starts[round + 1];
@@ -375,10 +387,10 @@ export function runRows(detail: ChainDetail, kind: string, now: number): readonl
         rounds: starts.length,
         key: starts.length === 1 ? String(link.number) : `${link.number}:${round + 1}`,
         // The server tells nothing of how an earlier run of a record ended: a neutral mark, no result, never "done".
-        icon: last ? recordState(detail, link).icon : namedStateIcon("state-queued"),
-        ...(!last || result.text === undefined ? {} : { result: result.text }),
-        failed: last && result.failed,
-        ...(!last || link.findings === undefined ? {} : { findings: link.findings.length }),
+        icon: last && !cut ? recordState(detail, link).icon : namedStateIcon("state-queued"),
+        ...(!last || cut || result.text === undefined ? {} : { result: result.text }),
+        failed: last && !cut && result.failed,
+        ...(!last || cut || link.findings === undefined ? {} : { findings: link.findings.length }),
         ...(until === undefined || until < startedAt ? {} : { took: formatDuration(until - startedAt) }),
         startedAt,
       });

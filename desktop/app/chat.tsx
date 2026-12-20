@@ -1467,9 +1467,9 @@ export function ChatPage(props: ChatPageProps) {
 
   /** The pills of the header and of the strip: one list, one shown one. */
   const pillsOf = (): readonly LinkPill[] => {
-    const now = chain();
+    const now = chain() ?? { links: [] };
     const task = taskNow();
-    return now === undefined || task === undefined ? [] : linkPills(task, now);
+    return !hasChain() || task === undefined ? [] : linkPills(task, now);
   };
   // The steps whose runs are open, kept while the task is open on the page.
   const runsOpen = signal<ReadonlySet<string>>(new Set());
@@ -1542,6 +1542,8 @@ export function ChatPage(props: ChatPageProps) {
   );
   /** A press on a link: its page starts at its top; the chat's own list keeps the place it was left at. */
   const chooseLink = (number: number): void => {
+    // A press on the link already shown changes nothing: the offset, the saved place and the strip stay.
+    if (linkNow()?.number === number) return;
     const apply = (): void => {
       const now = chain();
       // The present link is followed as the chain goes on; another one stays.
@@ -1584,7 +1586,7 @@ export function ChatPage(props: ChatPageProps) {
           const check = loadedDetail.state === "loaded" ? loadedDetail.value.check : undefined;
           const review = loadedDetail.state === "loaded" ? loadedDetail.value.review : undefined;
           const took = loadedDetail.state === "loaded" ? checkDuration(loadedDetail.value) : undefined;
-          const chained = chain() !== undefined;
+          const chained = hasChain();
           // A chain says in its links what was checked and reviewed; only a check of the merged content has none.
           const shownCheck = !chained || (check?.passed === false && check.current && currentLink(task) === undefined) ? visibleCheck(task, check) : undefined;
           const ownReview = chained && loadedDetail.state === "loaded" && loadedDetail.value.links?.some((link) => link.reviewTaskId === review?.id) === true ? undefined : review;
@@ -1629,7 +1631,8 @@ export function ChatPage(props: ChatPageProps) {
       </View>
     </View>
   );
-  const hasChain = computed(() => (chain()?.links ?? []).length > 0);
+  // A chain is there when the task has its steps (`progress`), also before the first link exists.
+  const hasChain = computed(() => props.bare !== true && taskNow()?.progress !== undefined);
   // The strip's room: its row, the pills in it, and the state word's own width; the word goes when it does not fit beside the pills.
   const stripWidth = signal(0);
   const stripPills = signal(0);

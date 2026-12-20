@@ -8060,9 +8060,9 @@ test("a long list and a changing list keep a line piece beside each item, and Se
 });
 
 /** A chain of a code link, a check and a review, and a long chat for its code link: the page opens at the chat's end. */
-function stripWorld(kinds: readonly string[] = ["code", "check", "review"], messageCount = 40, ran = kinds.length) {
+function stripWorld(kinds: readonly string[] = ["code", "check", "review"], messageCount = 40, ran = kinds.length, runsSaid: Readonly<Record<string, number>> = {}) {
   const chain = kinds.map((kind, index) => ({ kind, doer: index === 0 || index === 2 ? "agent" : "exec", changes: index === 0, reviews: index === 2, ...(index === 0 || index === 2 ? {} : { commands: ["bun test"] }) }));
-  const progress = kinds.map((kind, index) => link(kind, index === 0 || index === 2 ? "agent" : "exec", index < ran ? "passed" : "later", { startedAt: 0, endedAt: 1_000 }));
+  const progress = kinds.map((kind, index) => link(kind, index === 0 || index === 2 ? "agent" : "exec", index < ran ? "passed" : "later", { startedAt: 0, endedAt: 1_000, ...(runsSaid[kind] === undefined ? {} : { runs: runsSaid[kind] }) }));
   const links = kinds.slice(0, ran).map((kind, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" }));
   const made = chainWorld("pending", progress, links, { reason: "waiting for acceptance" }, { chain });
   const t1 = made.t1;
@@ -8308,7 +8308,7 @@ function runsWorld(reviewRuns = 4) {
       findings: Array.from({ length: last ? 0 : (counts[run] ?? 1) }, () => ({ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" })),
     });
   }
-  const made = stripWorld(["code", "check", "review"], 40, 3);
+  const made = stripWorld(["code", "check", "review"], 40, 3, { code: 2, check: 3, review: reviewRuns });
   const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
   detail.links = links;
   made.w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
@@ -8545,7 +8545,7 @@ test("the shown step is brought into view in a narrow strip whichever way it cha
 });
 
 test("a chain with a person's approval: the approval is one pill with its count, its rows say nothing of a result while it waits or was sent back", async () => {
-  const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting")];
+  const progress = [link("Image", "agent", "passed"), link("Look", "person", "waiting", { runs: 2 })];
   const links = [
     { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 60_000, commit: "c1" },
     { number: 2, kind: "Look", state: "returned", returnedBy: "person", startedAt: 60_000, endedAt: 70_000 },
@@ -8618,4 +8618,88 @@ test("the strip's state follows the task's state: a change while the strip stand
   expect(app.shows("id:link-strip")).toBe(true);
   expect(app.count("id:strip-state-word")).toBe(0);
   expect(app.count("id:strip-state >> id:icon:state-working")).toBe(1);
+});
+
+test("the steps still to come are tabs of the list, disabled: there for a screen reader as dimmed, a press does nothing", async () => {
+  const app = await openStripWorld(stripWorld(["code", "check", "review"], 40, 1));
+  for (const where of ["id:link-strip", "id:chat-header"]) {
+    for (const kind of ["check", "review"]) {
+      const later = app.accessibility(`${where} >> id:link-later:${kind}`);
+      expect(later?.role).toBe("tab");
+      expect(later?.disabled).toBe(true);
+      expect(later?.selected).toBe(false);
+      expect(later?.label).toBe(kind);
+    }
+    expect(app.accessibility(`${where} >> id:link:1`)?.disabled).toBe(false);
+  }
+  const before = app.layout("id:message:m40")?.y;
+  await expect(app.press("id:link-strip >> id:link-later:review")).rejects.toThrow();
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(app.layout("id:message:m40")?.y).toBe(before);
+  expect(app.shows("id:link-panel:review")).toBe(false);
+});
+
+test("a press on the pill that is already shown changes nothing: at the end of a long chat the strip stays and the text does not move; Review and back on Code return to the place", async () => {
+  const app = await openStripWorld(stripWorld());
+  const at = (): number => app.layout("id:message:m40")?.y ?? Number.NaN;
+  const before = at();
+  expect(Number.isNaN(before)).toBe(false);
+  await app.press("id:link-strip >> id:link:1");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(at()).toBe(before);
+  await app.press("id:link-strip >> id:link:1");
+  expect(app.shows("id:link-strip")).toBe(true);
+  expect(at()).toBe(before);
+  await app.press("id:link-strip >> id:link:3");
+  await app.waitFor("id:link-panel:review");
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:1");
+  await app.waitFor("id:message:m40");
+  await app.waitFor("id:link-strip");
+  await app.waitUntil(() => near(at(), before));
+});
+
+test("a queued task shows its steps, all still to come, and no bars; a chain is there when the task has progress, before its first link", async () => {
+  const progress = [link("code", "agent", "later"), link("check", "exec", "later"), link("review", "agent", "later")];
+  const { w } = chainWorld("queued", progress, [], { reason: 'queue "default" is full' });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:chat-header");
+  for (const kind of ["code", "check", "review"]) {
+    expect(app.count(`id:chat-header >> id:link-later:${kind}`)).toBe(1);
+    expect(app.accessibility(`id:chat-header >> id:link-later:${kind}`)?.disabled).toBe(true);
+  }
+  expect(app.count("id:chat-header >> id:link:1")).toBe(0);
+  expect(app.count("id:chat-header >> id:link-panel:review")).toBe(0);
+});
+
+test("the cross has the word for failed as its name, and the pill's name says it: a count, then failed", async () => {
+  const app = await openStripWorld(runsWorld());
+  expect(app.accessibility("id:link-strip >> id:link:4")?.label).toBe("check 3 failed");
+  expect(app.accessibility("id:link-strip >> id:link-dot:4:failed")?.label).toBe("failed");
+  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("review 4");
+});
+
+test("a restart of the server, then a new record: the count is the server's number, the cut-off run keeps its row with the neutral icon and no result", async () => {
+  const made = stripWorld(["code", "check", "review"], 40, 3, { review: 2 });
+  const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
+  detail.links = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
+    { number: 2, kind: "check", state: "passed", startedAt: 2_000_000, endedAt: 2_010_000 },
+    { number: 3, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_080_000, reviewTaskId: "t1-3", findings: [] },
+    { number: 4, kind: "review", state: "open", startedAt: 4_000_000, reviewTaskId: "t1-4" },
+    { number: 5, kind: "review", state: "passed", startedAt: 5_000_000, endedAt: 5_080_000, reviewTaskId: "t1-5", findings: [] },
+  ];
+  const app = await openStripWorld(made);
+  expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("review 2");
+  expect(app.spanStyle("id:link-strip >> id:link-count:5 >> text:2").color).toBe("#5b5b65ff");
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => !app.shows("id:link-strip"));
+  await app.press("id:chat-header >> id:link:5");
+  await app.waitFor("id:link-panel:review");
+  await app.press("id:runs-chevron");
+  expect(app.count("id:run:4")).toBe(1);
+  expect(app.count("id:run-result:4")).toBe(0);
+  expect(app.count("id:run-result:5")).toBe(1);
 });
