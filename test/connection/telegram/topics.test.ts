@@ -290,6 +290,28 @@ describe("topics", () => {
     w.close();
   });
 
+  test("albums of two topics with the same sender and media group id stay two messages in two chats", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    api.files.set("one", { path: "documents/one.txt", bytes: new TextEncoder().encode("one") });
+    api.files.set("two", { path: "documents/two.txt", bytes: new TextEncoder().encode("two") });
+    const album = (id: number, thread: number, file: string): TelegramUpdate =>
+      inTopic(id, 42, 555, thread, undefined, {
+        media_group_id: "same",
+        document: { file_id: file, file_name: file + ".txt" },
+      });
+    api.updates = [album(100, 7, "one"), album(101, 8, "two")];
+    await source(w, api).poll();
+    const chats = await topicChats(w);
+    expect(chats).toHaveLength(2);
+    for (const id of chats) {
+      const messages = (await w.chats.get(id))?.messages ?? [];
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.attachments).toHaveLength(1);
+    }
+    w.close();
+  });
+
   test("a topic chat takes the topic's name as its title, and a rename changes it; the main chat has none", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
@@ -421,8 +443,10 @@ describe("topics", () => {
     const chat = (await topicChats(w))[0] ?? "";
     reply(w, chat, "done");
     reply(w, "bot-default", "done");
-    await handle.stop();
+    // The signs end on the recorded replies, not on the stop of the sender.
+    await Promise.all([typing.finished(chat), typing.finished("bot-default")]);
     expect(api.chatActions.length).toBe(before);
+    await handle.stop();
     w.adapter.lastSession?.end("done");
     w.close();
   });

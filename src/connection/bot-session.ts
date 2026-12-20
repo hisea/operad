@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentOperadServer } from "../agents/index.ts";
+import { botOfChat } from "../bots/index.ts";
 import type { Store } from "../store/index.ts";
 import { BOT_TOOL_NAMES } from "./offered.ts";
 import { createSessionToken, revokeSessionToken, verifySessionToken } from "./tokens.ts";
@@ -19,16 +20,26 @@ import { createSessionToken, revokeSessionToken, verifySessionToken } from "./to
 /** What a bot's session id starts with; no chat or project id has the colon. */
 export const BOT_SESSION_PREFIX = "bot:";
 
-/** The id under which a bot opens tasks and is told of them. */
-export function botSessionId(bot: string): string {
-  return `${BOT_SESSION_PREFIX}${bot}`;
+/**
+ * The id under which a bot opens tasks and is told of them: `bot:<bot>` in the
+ * bot's own chat, and `bot:<bot>.<rest>` in a chat the bot has beside it (one
+ * per Telegram topic), so each chat is told of the tasks it opened.
+ */
+export function botSessionId(bot: string, chat?: string): string {
+  if (chat === undefined || chat === `bot-${bot}` || botOfChat(chat) !== bot) return `${BOT_SESSION_PREFIX}${bot}`;
+  return `${BOT_SESSION_PREFIX}${chat.slice("bot-".length)}`;
 }
 
 /** The bot a session id names, or undefined for any other session. */
 export function botOfSession(session: string): string | undefined {
-  return session.startsWith(BOT_SESSION_PREFIX) && session.length > BOT_SESSION_PREFIX.length
-    ? session.slice(BOT_SESSION_PREFIX.length)
-    : undefined;
+  if (!session.startsWith(BOT_SESSION_PREFIX)) return undefined;
+  const bot = session.slice(BOT_SESSION_PREFIX.length).split(".", 1)[0] ?? "";
+  return bot.length === 0 ? undefined : bot;
+}
+
+/** The chat a bot's session belongs to: the one that started it. */
+export function chatOfBotSession(session: string): string | undefined {
+  return botOfSession(session) === undefined ? undefined : `bot-${session.slice(BOT_SESSION_PREFIX.length)}`;
 }
 
 /** The program of `operad`, which holds the bridge. */
@@ -49,10 +60,11 @@ export interface BotToolsOptions {
 export function issueBotTools(
   options: BotToolsOptions,
   bot: string,
+  chat?: string,
 ): { readonly operad: AgentOperadServer; readonly end: () => void } | undefined {
   const url = options.url();
   if (url === undefined) return undefined;
-  const session = botSessionId(bot);
+  const session = botSessionId(bot, chat);
   const { token } = createSessionToken(options.store, { session, projects: [], bot }, options.clock);
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const file = join(options.directory, `${randomUUID()}.token`);

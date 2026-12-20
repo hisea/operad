@@ -84,7 +84,9 @@ describe("a round that changed the bot's memory or skills", () => {
     sayIn("person", "hello");
     write(ada, "memory/topics/tea.md", "oolong\n");
     sayIn("agent", "done");
-    expect(await notes(f)).toEqual(["Changed without a proposal: memory/topics/tea.md."]);
+    const noted = ((await f.chats.get(topic))?.messages ?? []).filter((message) => message.role === "note").map((message) => message.text);
+    expect(noted).toEqual(["Changed without a proposal: memory/topics/tea.md."]);
+    expect(await notes(f)).toEqual([]);
     guard.close();
   });
 

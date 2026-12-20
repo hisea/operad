@@ -154,6 +154,18 @@ describe("proposing a project", () => {
     expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
   });
 
+  test("a bot that has only a topic chat is asked in that chat", async () => {
+    const f = await world();
+    const topic = "bot-ada.telegram-555-7";
+    f.chats.open({ id: topic, agent: "fake", folder: f.ada.folder });
+    const token = createSessionToken(f.store, { session: "bot:ada.telegram-555-7", projects: [], bot: "ada" }).token;
+    const folder = repository(f, "tkrs");
+    const receipt = await ok(f, "add_project", { folder, ...OWN }, token);
+    expect(receipt).toMatchObject({ asked: true, waits_for: "person" });
+    expect((await asked(f, topic)).id).toBe(receipt.question as string);
+    expect((await f.chats.get("bot-ada"))?.pending).toHaveLength(0);
+  });
+
   test("Add writes the list and the settings file as shown, leaves the repository uncommitted, and tells the bot", async () => {
     const f = await world();
     const folder = repository(f, "tkrs");

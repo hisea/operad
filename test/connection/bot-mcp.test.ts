@@ -778,6 +778,17 @@ describe("the look at the start of each session", () => {
   });
 });
 
+describe("a chat a bot has beside its own (a Telegram topic)", () => {
+  test("is given the bot's servers, and its off lines are said in that chat", async () => {
+    const w = await world();
+    const topic = "bot-ada.telegram-555-7";
+    const mcp = await w.botMcp.forChat(topic, "claude");
+    expect(mcp?.servers.map((server) => server.name)).toEqual(["files"]);
+    expect(mcp?.lineChat).toBe(topic);
+    expect(await w.botMcp.forChat("bot-nobody.telegram-555-7", "claude")).toBeUndefined();
+  });
+});
+
 describe("a task a bot owns", () => {
   test("is given the same servers, and its off lines are said in the bot's chat", async () => {
     const w = await world();

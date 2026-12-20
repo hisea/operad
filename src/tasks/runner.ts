@@ -178,7 +178,7 @@ export interface RunnerOptions {
    * The server's own tools for one session of a bot's chat, by bot id: they end
    * with the session. Unset, or undefined for a bot, leaves its session without.
    */
-  readonly botTools?: ((bot: string) => ChatSessionTools | undefined) | undefined;
+  readonly botTools?: ((bot: string, chat: string) => ChatSessionTools | undefined) | undefined;
 }
 
 export interface RunnerDoneOptions {
@@ -690,7 +690,7 @@ class TaskRunner implements Runner {
       }
       return undefined;
     }
-    return this.botTools(bot.id);
+    return this.botTools(bot.id, chatId);
   }
 
   /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */

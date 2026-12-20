@@ -127,8 +127,8 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
       const paths = differing(before, now);
       if (paths.length === 0) return;
       accepted.set(id, now);
-      // The person reads the bot's own chat, whichever round it was.
-      chats.note(`${BOT_CHAT_PREFIX}${id}`, changedLine(paths, task ? fact.object.id : undefined));
+      // The person reads the chat of the round: the bot's chat that ran it, or the chat of the bot that owns the task.
+      chats.note(task ? `${BOT_CHAT_PREFIX}${id}` : fact.object.id, changedLine(paths, task ? fact.object.id : undefined));
     } catch (error) {
       log(`bot ${id}: looking at its memory and skills failed: ${messageOf(error)}`);
     }

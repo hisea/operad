@@ -83,6 +83,11 @@ export class TypingSender {
     };
   }
 
+  /** Resolves when the sign of this chat has ended; at once when it has none. */
+  finished(chatId: string): Promise<void> {
+    return this.active.get(chatId)?.loop ?? Promise.resolve();
+  }
+
   /** Starts the sign for an accepted message, before its run is reported. */
   received(chatId: string, target: TelegramTarget): void {
     if (this.stopped || this.active.has(chatId)) return;
