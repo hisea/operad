@@ -30,6 +30,7 @@ import {
 import {
   beginCheckLink,
   attachAgentLink,
+  startOwnLink,
   beginNextWorkLink,
   beginRestoredReviewLink,
   beginReviewLink,
@@ -2158,6 +2159,12 @@ class TaskService implements Tasks {
     );
     this.leaveWorking(id);
     return saved;
+  }
+
+  ownLinkStarted(id: string, commit: string, fresh: boolean): Task {
+    const task = this.requireWorkingStep(id, "work");
+    const next = startOwnLink(task, commit, fresh);
+    return next === task ? task : saveTask(this.store, next, "tasks:own-link-started");
   }
 
   agentLinkStarted(id: string, taskId: string, commit: string): Task {
