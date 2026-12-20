@@ -1031,9 +1031,9 @@ export function ChatPage(props: ChatPageProps) {
   });
 
   // A turn runs in a chat with no task: the app notes when it saw it begin, on its own clock, until it ends.
-  const turnStartedAt = computed((previous: number | undefined): number | undefined => {
+  const turnStartedAt = computed((previous: number | null | undefined): number | null => {
     const now = view();
-    if (now === undefined || now.task !== undefined || !replyRuns(now, stoppedAt())) return undefined;
+    if (now === undefined || now.task !== undefined || !replyRuns(now, stoppedAt())) return null;
     return previous ?? Date.now();
   });
 
@@ -1315,7 +1315,7 @@ export function ChatPage(props: ChatPageProps) {
     if (now === undefined) return undefined;
     if (now.task === undefined) {
       const startedAt = turnStartedAt();
-      return startedAt === undefined || now.questions.length > 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
+      return typeof startedAt !== "number" || now.questions.length !== 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
     }
     if (!worksHere()) return undefined;
     const loaded = detail();
@@ -1370,7 +1370,7 @@ export function ChatPage(props: ChatPageProps) {
   const rows = computed((previous: readonly ChatRow[] | undefined): readonly ChatRow[] => {
     const now = view();
     if (now === undefined) return [];
-    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }, { turn: turnStartedAt() !== undefined }));
+    return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }, { turn: turnStartedAt() !== null }));
   });
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */

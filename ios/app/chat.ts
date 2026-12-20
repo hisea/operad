@@ -69,9 +69,9 @@ export class ChatSession {
   });
 
   /** When a turn that runs in a chat with no task began, on the app's clock: the moment it was first seen to run. */
-  readonly turnStartedAt = computed((previous: number | undefined): number | undefined => {
+  readonly turnStartedAt = computed((previous: number | null | undefined): number | null => {
     const now = this.view();
-    if (now === undefined || now.task !== undefined || !replyRuns(now, this.stoppedAt())) return undefined;
+    if (now === undefined || now.task !== undefined || !replyRuns(now, this.stoppedAt())) return null;
     return previous ?? Date.now();
   });
 
