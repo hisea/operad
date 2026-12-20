@@ -9,7 +9,7 @@ import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../de
 import { StateMark } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { codeStyle } from "../../desktop/app/typeface";
-import { asksSomething, imageSource, imageType, linkCommand, linkRecord, reviewOfLink, stripFade, type LinkView } from "../../desktop/src/logic/chain";
+import { asksSomething, imageSource, imageType, kindName, linkCommand, linkRecord, reviewOfLink, stripFade, type LinkView } from "../../desktop/src/logic/chain";
 import { agentMark, orderFindings } from "../../desktop/src/logic/chatpage";
 import { messageOf } from "../../desktop/src/logic/host";
 import { iconSource } from "../../desktop/src/logic/icons";
@@ -45,7 +45,7 @@ export function StepTabs(props: {
           const shown = props.shown();
           return props.tabs().map((tab) => {
             const on = tab.id === shown;
-            const label = [tab.id, ...(tab.count === undefined ? [] : [String(tab.count)]), ...(tab.mark === "failed" ? [WORDS.failed] : [])].join(" ");
+            const label = [kindName(tab.id), ...(tab.count === undefined ? [] : [String(tab.count)]), ...(tab.mark === "failed" ? [WORDS.failed] : [])].join(" ");
             return (
               // The wrapper is what is brought into view: its 12 a side are the tab's gap, so a tab stands clear of the edge's fade.
               <View
@@ -70,7 +70,7 @@ export function StepTabs(props: {
                       onLayout={({ bounds }) => props.onWidth(tab.id, bounds.size.width)}
                       class={`text-[15px] line-clamp-1 ${on ? "font-semibold text-ink" : tab.later ? "text-weak" : "text-mid"}`}
                     >
-                      {tab.id}
+                      {kindName(tab.id)}
                     </Text>
                   </View>
                   {tab.count === undefined ? null : (
@@ -347,7 +347,7 @@ function StepBody(props: {
   const record = (): ReturnType<typeof linkRecord> => linkRecord(detail, link, props.now());
   return (
     <>
-      {() => (props.cut() ? <Text testID="step-title" class="text-base leading-[22px] font-semibold text-ink">{link.kind}</Text> : null)}
+      {() => (props.cut() ? <Text testID="step-title" class="text-base leading-[22px] font-semibold text-ink">{kindName(link.kind)}</Text> : null)}
       <View testID="step-head" class="min-h-6 flex-row items-center gap-[10px]">
         {() => {
           const line = stepLine(detail, link, open() ? props.now() : 0);

@@ -50,6 +50,10 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["1", words.steps(1)],
       ["3", words.steps(3)],
     ],
+    findingsCount: [
+      ["1", words.findingsCount(1)],
+      ["2", words.findingsCount(2)],
+    ],
     failedTimes: [["3", words.failedTimes(3)]],
     sentBack: [["3", words.sentBack(3)]],
     failedCount: [["2", words.failedCount(2)]],

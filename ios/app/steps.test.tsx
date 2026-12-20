@@ -8,13 +8,14 @@ import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sent
 
 const SERVICE = "io.operad.ios.next";
 
-function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string } = {}): Promise<App> {
+function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string; readonly languages?: string[] } = {}): Promise<App> {
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
   return open("./App.tsx", {
     platform: "ios",
     clock: { time: NOW },
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }), ...(options.scale === undefined ? {} : { scale: options.scale }) },
     network: routes(w),
+    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     modules: {
       "nsh-keychain": {
         "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
@@ -29,7 +30,7 @@ function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?
   });
 }
 
-async function openTask(w: StandIn, options: { readonly theme?: string; readonly scale?: string } = {}): Promise<App> {
+async function openTask(w: StandIn, options: { readonly theme?: string; readonly scale?: string; readonly languages?: string[] } = {}): Promise<App> {
   const app = await openApp(w, options);
   await app.waitFor("id:row:task:t1");
   await app.press("id:row:task:t1");
@@ -140,8 +141,8 @@ test("a review with findings that passed: the most severe first, the result not 
   const order = app.texts().filter((text) => text === "Long lists are cut off" || text === "The model name is cut in the table");
   expect(order).toEqual(["Long lists are cut off", "The model name is cut in the table"]);
   // Found, not failed: not red.
-  expect(app.texts()).toContain("2");
-  expect(app.spanStyle("id:step-head >> text:2").color).toBe(INK);
+  expect(app.texts()).toContain("2 findings");
+  expect(app.spanStyle("id:step-head >> text:2 findings").color).toBe(INK);
   await app.waitFor("id:step-chat-name");
   await app.waitUntil(() => app.texts().includes("deepseek-v4.1-flash"));
   await app.press("id:step-chat");
@@ -601,3 +602,69 @@ test("an approval that was given says what the desktop says: approved by you; on
     app.dispose();
   }
 });
+
+// The names of the steps: the four built-in kinds by their ids, a project's own kind as it named it; the ids of the tabs stay the kinds.
+for (const [languages, names] of [[undefined, ["Code", "Checks", "Review"]], [["zh-Hans-CN"], ["代码", "测试", "审查"]]] as const) {
+  test(`the tabs name the built-in steps ${languages === undefined ? "in English" : "in Chinese"}: the text, the name for a screen reader and the one of a step to come`, async () => {
+    const w = makeStandIn();
+    chained(w, "first");
+    const app = await openTask(w, languages === undefined ? {} : { languages: [...languages] });
+    await app.waitFor("id:step-tabs");
+    expect(app.accessibility("id:step:code")?.label).toBe(names[0]);
+    expect(app.accessibility("id:step-later:check")?.label).toBe(names[1]);
+    expect(app.accessibility("id:step-later:review")?.label).toBe(names[2]);
+    for (const name of names) expect(app.texts()).toContain(name);
+  });
+}
+
+test("a project's own step keeps its name, also when it is spelled like a built-in one, and merge has its name", async () => {
+  const w = makeStandIn();
+  const kinds = ["code", "Review", "merge", "look"];
+  const chain = kinds.map((kind) => ({ kind, doer: "agent", changes: kind === "code", reviews: false }));
+  const progress = kinds.map((kind, index) => ({ kind, doer: "agent", state: index === 0 ? "running" : "later", runs: index === 0 ? 1 : 0, failures: 0, sentBack: 0 }));
+  chained(w, "first", { chain, progress, links: [{ number: 1, kind: "code", state: "open", startedAt: 1_000 }] });
+  const app = await openTask(w);
+  await app.waitFor("id:step-tabs");
+  expect(app.accessibility("id:step:code")?.label).toBe("Code");
+  expect(app.accessibility("id:step-later:Review")?.label).toBe("Review");
+  expect(app.accessibility("id:step-later:merge")?.label).toBe("Merge");
+  expect(app.accessibility("id:step-later:look")?.label).toBe("look");
+});
+
+for (const [languages, one, two, none] of [[undefined, "1 finding", "2 findings", "no findings"], [["zh-Hans-CN"], "1 个问题", "2 个问题", "没有发现问题"]] as const) {
+  test(`a review's result is its count of findings ${languages === undefined ? "in English" : "in Chinese"}: one, two and none, in the shown run and the earlier ones`, async () => {
+    const w = makeStandIn();
+    chained(w, "done", { links: withFindings(FOUND) });
+    const app = await openTask(w, languages === undefined ? {} : { languages: [...languages] });
+    await app.press("id:step:review");
+    await app.waitFor("id:findings-list");
+    expect(app.spanStyle("id:step-head >> text:" + two).color).toBe(INK);
+    const one_ = makeStandIn();
+    chained(one_, "done", { links: withFindings(FOUND.slice(0, 1)) });
+    const single = await openTask(one_, languages === undefined ? {} : { languages: [...languages] });
+    await single.press("id:step:review");
+    await single.waitFor("id:findings-list");
+    expect(single.texts()).toContain(one);
+    const empty = makeStandIn();
+    chained(empty, "done", { links: withFindings([]) });
+    const nothing = await openTask(empty, languages === undefined ? {} : { languages: [...languages] });
+    await nothing.press("id:step:review");
+    await nothing.waitFor("id:step-head");
+    expect(nothing.texts()).toContain(none);
+  });
+
+  test(`the earlier runs of a review say their count too ${languages === undefined ? "in English" : "in Chinese"}, red only for a run that failed`, async () => {
+    const w = makeStandIn();
+    const base = withFindings(FOUND);
+    const first = base.find((link) => link["kind"] === "review") as Record<string, unknown>;
+    const number = Number(first["number"]);
+    const earlier = { ...first, state: "returned", returnedBy: "failure" };
+    const latest = { ...first, number: number + 1, startedAt: Number(first["startedAt"]) + 10_000, endedAt: Number(first["endedAt"]) + 10_000, findings: FOUND.slice(0, 1) };
+    chained(w, "done", { links: [...base.filter((link) => link !== first), earlier, latest] });
+    const app = await openTask(w, languages === undefined ? {} : { languages: [...languages] });
+    await app.press("id:step:review");
+    await app.waitFor("id:run:" + String(number));
+    expect(app.texts()).toContain(one);
+    expect(app.spanStyle("id:run-result:" + String(number) + " >> text:" + two).color).toBe(ERR);
+  });
+}
