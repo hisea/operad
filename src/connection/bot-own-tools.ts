@@ -37,6 +37,7 @@ import { messageOf } from "../platform/support.ts";
 import type { NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
 import { askToAddServer } from "./bot-mcp.ts";
+import { chatOfBotSession } from "./bot-session.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
 import {
@@ -167,8 +168,9 @@ async function askPerson(context: ToolContext, proposal: BotProposal, chat: stri
   };
 }
 
+/** The chat the call comes from: a bot's session belongs to the chat that started it. */
 async function chatOf(context: ToolContext, bot: Bot): Promise<string> {
-  const chat = `${BOT_CHAT_PREFIX}${bot.id}`;
+  const chat = chatOfBotSession(context.grant.session) ?? `${BOT_CHAT_PREFIX}${bot.id}`;
   if ((await context.chats.get(chat)) === undefined) {
     throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
   }
@@ -217,7 +219,7 @@ async function proposeServer(args: Record<string, unknown>, context: ToolContext
   if ((bot.mcpServers ?? []).some((one) => one.name === server.name)) {
     throw new ToolRefused(`you already have a server named "${server.name}"`);
   }
-  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask());
+  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask(), await chatOf(context, bot));
   return { proposal: id, asked: true, waits_for: "person" };
 }
 
@@ -347,7 +349,7 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
   const { store, chats, log } = options;
   const clock = options.clock === undefined ? {} : { clock: options.clock };
   const tell = (proposal: BotProposal, outcome: Told): Promise<void> =>
-    tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`);
+    tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`, proposal.chat ?? `bot-${proposal.bot}`);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProposalOf(store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {

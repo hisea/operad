@@ -33,7 +33,8 @@ import {
   workOutSettingsChange,
   type SettingsChange,
 } from "../tasks/index.ts";
-import { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX } from "./resources.ts";
+import { botOfChat } from "../bots/index.ts";
+import { PROJECT_CHAT_PREFIX } from "./resources.ts";
 import {
   list,
   optionalText,
@@ -63,7 +64,7 @@ export function offersSettingsTools(grant: SessionGrant): boolean {
   if (session.startsWith(PROJECT_CHAT_PREFIX)) {
     return grant.projects.includes(session.slice(PROJECT_CHAT_PREFIX.length));
   }
-  return session.startsWith(BOT_CHAT_PREFIX) && session.length > BOT_CHAT_PREFIX.length;
+  return botOfChat(session) !== undefined;
 }
 
 function projectOf(args: Record<string, unknown>, context: ToolContext): ServedProject {

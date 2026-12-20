@@ -33,6 +33,7 @@ import {
 import type { NewFact, Store } from "../store/index.ts";
 import { PROJECT_SETTINGS_FILE } from "../tasks/index.ts";
 import { tellBot } from "./bot-feed.ts";
+import { chatOfBotSession } from "./bot-session.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { optionalText, schema, string, text, ToolRefused, type ServedProject, type ToolContext, type ToolDefinition } from "./tools.ts";
 
@@ -118,8 +119,9 @@ export function questionText(title: string, details: readonly QuestionDetail[]):
   return [title, ...details.map((detail) => (detail.value.includes("\n") ? `${detail.label}:\n${detail.value}` : `${detail.label}: ${detail.value}`))].join("\n\n");
 }
 
+/** The chat the call comes from: a bot's session belongs to the chat that started it. */
 async function chatOf(context: ToolContext, bot: string): Promise<string> {
-  const chat = `${BOT_CHAT_PREFIX}${bot}`;
+  const chat = chatOfBotSession(context.grant.session) ?? `${BOT_CHAT_PREFIX}${bot}`;
   if ((await context.chats.get(chat)) === undefined) {
     throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
   }
@@ -303,7 +305,7 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
     ...(options.afterWrites === undefined ? {} : { afterWrites: options.afterWrites }),
   };
   const tell = (record: ProjectRequest, result: ProjectRequestOutcome | "declined" | "expired", also = ""): Promise<void> =>
-    tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`);
+    tellBot(chats, record.bot, `${told(record, result)}${also}`, log, `its request ${record.id}`, record.chat);
   const handler: ServerQuestions = {
     owns: (chat, question) => pendingProjectRequest(store, chat, question) !== undefined,
     answer: (chat: string, question: string, answer: AgentAnswer, end: NewFact) => {

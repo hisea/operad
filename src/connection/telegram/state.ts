@@ -153,6 +153,51 @@ export function writeAlbum(home: string, key: string, max: number, at: number, b
   });
 }
 
+/** How many topic names are kept, newest first. */
+export const RECENT_TOPICS_MAX = 64;
+
+/** The file the names Telegram gave topics are in. */
+export function telegramTopicsPath(home: string): string {
+  return join(telegramStateDirectory(home), "topics.json");
+}
+
+interface TopicName {
+  readonly name: string;
+  readonly at: number;
+}
+
+function readTopics(home: string): Record<string, TopicName> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(telegramTopicsPath(home), "utf8"));
+  } catch {
+    return {};
+  }
+  if (!isRecord(parsed)) return {};
+  const topics: Record<string, TopicName> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (isRecord(value) && typeof value.name === "string" && value.name.length > 0) {
+      topics[key] = { name: value.name, at: typeof value.at === "number" ? value.at : 0 };
+    }
+  }
+  return topics;
+}
+
+/** The name Telegram gave a topic, when it gave one. */
+export function readTopicName(home: string, chatId: number, threadId: number): string | undefined {
+  return readTopics(home)[`${chatId}:${threadId}`]?.name;
+}
+
+/** Keeps the name a topic's created or edited service message gives, newest entries only. */
+export function writeTopicName(home: string, chatId: number, threadId: number, name: string, at: number): void {
+  if (name.length === 0) return;
+  const topics = { ...readTopics(home), [`${chatId}:${threadId}`]: { name, at } };
+  const kept = Object.entries(topics)
+    .sort((left, right) => right[1].at - left[1].at)
+    .slice(0, RECENT_TOPICS_MAX);
+  writeJsonAtomicSync(telegramTopicsPath(home), Object.fromEntries(kept));
+}
+
 /** The file the connected bot's username is in. */
 export function telegramBotPath(home: string): string {
   return join(telegramStateDirectory(home), "bot.json");

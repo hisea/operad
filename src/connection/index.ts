@@ -1,7 +1,7 @@
 /** The connection module: the apps' HTTP resources, MCP over HTTP, their tokens and the stdio bridge. */
 
 export * from "./tokens.ts";
-export { botOfSession, botSessionId, clearBotCredentials, issueBotTools, BOT_SESSION_PREFIX, type BotToolsOptions } from "./bot-session.ts";
+export { botOfSession, botSessionId, chatOfBotSession, chatOfOpener, sessionOfOpener, chatOfStoredTask, clearBotCredentials, issueBotTools, BOT_SESSION_PREFIX, type BotToolsOptions } from "./bot-session.ts";
 export { openBotFeeds, type BotFeeds, type BotFeedsOptions } from "./bot-feed.ts";
 export { openBotFileGuard, type BotFileGuard } from "./bot-files.ts";
 export { askToAddServer, openBotMcp, MCP_AGENTS, type AddServer, type BotMcp, type BotMcpOptions } from "./bot-mcp.ts";
