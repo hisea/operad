@@ -1,8 +1,9 @@
 // The menu on the model's name and the list of commands of a bot's message field (board Composer, states 4 and 5).
-import { Text, token, View, type Signal } from "nsh";
-import { Button as BaseButton, Menu, MenuItem, Submenu } from "nsh/base";
+import { computed, effect, keymap, linkedSignal, Scroll, Text, token, untracked, View, type Signal } from "nsh";
+import { Button as BaseButton, Input, Menu, MenuItem, Submenu } from "nsh/base";
+import type { ViewRef } from "nsh/types";
 import type { ChatSettings, Context } from "../src/api/operad-api";
-import { choicesOf, hasList, reasonFor, valueText, type Command, type MenuList } from "../src/logic/botmenu";
+import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
 import { contextColumns, contextRing } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { WORDS } from "../src/logic/words";
@@ -10,15 +11,17 @@ import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { Icon } from "./ui";
 
-const LISTS: readonly MenuList[] = ["model", "effort", "access"];
+/** The lists that still open to the side of the menu; Model turns the menu itself into its list. */
+const OTHER_LISTS: readonly MenuList[] = ["effort", "access"];
 
 function listName(list: MenuList): string {
   return list === "model" ? WORDS.model : list === "effort" ? WORDS.effort : WORDS.access;
 }
 
 /**
- * The model's name with a chevron, and the menu it opens: model, effort and access, each a list to its side, and the
- * context used under them. What is chosen holds for this chat only; Default is the bot's own.
+ * The model's name with a chevron, and the menu it opens: model, effort and access, and the context used under them.
+ * Effort and access open their lists to the side; Model turns the menu itself into the list of models with a search,
+ * so the pointer cannot lose it on its way across. What is chosen holds for this chat only; Default is the bot's own.
  */
 export function ModelMenu(props: {
   readonly settings: ChatSettings;
@@ -31,29 +34,80 @@ export function ModelMenu(props: {
 }) {
   const { settings, open } = props;
   const name = (): string => shortModel(settings.model.value ?? props.model) || WORDS.model;
-  return (
-    <Menu
-      placement="top"
-      align="start"
-      offset={8}
-      open={open() !== undefined}
-      onOpenChange={({ open: now }) => open.set(now ? (open() ?? "menu") : undefined)}
-      popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-      popupStyle={{ boxShadow: shadow("pop") }}
-      trigger={
-        <BaseButton
-          testID="model-menu"
-          accessibilityLabel={WORDS.joined([WORDS.model, name()])}
-          class={`h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now ${open() === undefined ? "" : "bg-fill"}`}
-        >
-          <Text testID="model-name" class="text-(length:--fs-ui-13) font-medium text-mid">
-            {name()}
-          </Text>
-          <Icon name="down" color={token("mid")} size={12} />
-        </BaseButton>
-      }
-    >
-      {LISTS.filter((list) => hasList(settings, list)).map((list) => (
+  // The model list: what is searched, the row the arrows are on, and the rows the list scrolls to.
+  // The list opens on the chosen model, with an empty search: both start again whenever the menu changes what it shows.
+  const query = linkedSignal(() => {
+    open();
+    return "";
+  });
+  const active = linkedSignal(() => {
+    if (open() !== "model") return 0;
+    return Math.max(0, modelRowsOf(modelGroups(settings, "")).findIndex((row) => row.chosen));
+  });
+  const groups = computed(() => modelGroups(settings, query()));
+  const rows = computed(() => modelRowsOf(groups()));
+  const rowViews = new Map<number, ViewRef>();
+  // Whether the keyboard focus is on the Model row, which the right arrow then opens.
+  let onModel = false;
+  const choose = (row: ModelRow | undefined): void => {
+    if (row === undefined) return;
+    open.set(undefined);
+    props.onChoose("model", row.value);
+  };
+  // The active row stays in view: once the rows are laid out, and as the list first shows (the row's own layout).
+  const keepInView = (): void => {
+    const at = untracked(active);
+    void Promise.resolve().then(() => rowViews.get(at)?.reveal({ vertical: "nearest", animated: false }));
+  };
+  // The arrows go through the rows while the search field keeps the focus; Left, on an empty search, goes back.
+  effect(() => {
+    if (open() === "menu") {
+      return keymap.bind("right", () => { if (onModel) open.set("model"); }, { when: "always" });
+    }
+    if (open() !== "model") return undefined;
+    const step = (key: "up" | "down"): void => {
+      active.set(moved(untracked(active), untracked(rows).length, key));
+      keepInView();
+    };
+    return keymap.bind(
+      {
+        up: () => step("up"),
+        down: () => step("down"),
+        left: () => {
+          if (untracked(query) === "") open.set("menu");
+        },
+      },
+      { when: "always" },
+    );
+  });
+  // Whether the list is what the menu shows: a closing menu keeps what it showed, so nothing is drawn again as it goes.
+  let lastListing = false;
+  const listing = computed((): boolean => {
+    const now = open();
+    if (now !== undefined) lastListing = now === "model";
+    return lastListing;
+  });
+  const threeRows = () => (
+    <>
+      <MenuItem
+        testID="menu:model"
+        onFocusIn={() => {
+          onModel = true;
+        }}
+        onFocusOut={() => {
+          onModel = false;
+        }}
+        closeOnSelect={false}
+        onSelect={() => open.set("model")}
+        class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
+      >
+        <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{WORDS.model}</Text>
+        <Text testID="menu-value:model" class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
+          {valueText(settings, "model", props.model)}
+        </Text>
+        <Icon name="right" color={token("weak")} size={14} />
+      </MenuItem>
+      {OTHER_LISTS.filter((list) => hasList(settings, list)).map((list) => (
         <Submenu
           open={open() === list}
           offset={4}
@@ -106,6 +160,102 @@ export function ModelMenu(props: {
           </View>
         );
       })()}
+    </>
+  );
+  const modelList = () => (
+    <View testID="model-list">
+      <BaseButton
+        testID="model-back"
+        accessibilityLabel={WORDS.back}
+        onPress={() => open.set("menu")}
+        class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      >
+        <Icon name="left" color={token("weak")} size={14} />
+        <Text class="text-(length:--fs-ui-13) font-medium text-ink">{WORDS.model}</Text>
+      </BaseButton>
+      <View class="mt-[calc(var(--u)*4)] mb-[calc(var(--u)*4)] h-[calc(var(--u)*32)] shrink-0 justify-center rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now">
+        <Input
+          testID="model-search"
+          autoFocus
+          accessibilityLabel={WORDS.searchModels}
+          placeholder={WORDS.searchModels}
+          value={query()}
+          onChange={({ value }) => {
+            query.set(value);
+            active.set(0);
+          }}
+          onSubmit={() => choose(untracked(rows)[untracked(active)])}
+          class="text-(length:--fs-ui-13) text-ink placeholder:text-weak"
+        />
+      </View>
+      <Scroll testID="model-rows" class="max-h-[calc(var(--u)*236)]">
+        <View role="listbox" accessibilityLabel={WORDS.model}>
+          {() => {
+            let index = -1;
+            return groups().map((group) => (
+              <View>
+                {group.provider === undefined ? null : (
+                  <Text class="px-[calc(var(--u)*10)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*4)] text-xs text-weak">{group.provider}</Text>
+                )}
+                {group.rows.map((row) => {
+                  index += 1;
+                  const at = index;
+                  return (
+                    <BaseButton
+                      testID={`model:${row.value ?? "default"}`}
+                      ref={(el) => {
+                        rowViews.set(at, el);
+                      }}
+                      onLayout={() => {
+                        if (untracked(active) === at) keepInView();
+                      }}
+                      role="option"
+                      focusable={false}
+                      accessibilityState={{ selected: row.chosen }}
+                      onPress={() => choose(row)}
+                      class={`h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${active() === at ? "bg-fill" : ""}`}
+                    >
+                      <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">
+                        {markedRuns(row.label, row.marked).map((run) => (run.marked ? <Text class="font-semibold underline">{run.text}</Text> : run.text))}
+                      </Text>
+                      {row.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
+                    </BaseButton>
+                  );
+                })}
+              </View>
+            ));
+          }}
+        </View>
+      </Scroll>
+    </View>
+  );
+  return (
+    <Menu
+      placement="top"
+      align="start"
+      offset={8}
+      open={open() !== undefined}
+      onOpenChange={({ open: now, reason }) => {
+        // Esc in the list goes back to the three rows; Esc on them, or a press outside, closes the menu.
+        const next = now ? (open() ?? "menu") : open() === "model" && reason === "cancel" ? "menu" : undefined;
+        if (open() !== next) open.set(next);
+      }}
+      popupClass="max-h-[calc(var(--u)*320)] w-[248px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
+      popupStyle={{ boxShadow: shadow("pop") }}
+      trigger={
+        <BaseButton
+          testID="model-menu"
+          accessibilityLabel={WORDS.joined([WORDS.model, name()])}
+          class={`h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now ${open() === undefined ? "" : "bg-fill"}`}
+        >
+          <Text testID="model-name" class="text-(length:--fs-ui-13) font-medium text-mid">
+            {name()}
+          </Text>
+          <Icon name="down" color={token("mid")} size={12} />
+        </BaseButton>
+      }
+    >
+      {() => (listing() ? modelList() : threeRows())}
     </Menu>
   );
 }
