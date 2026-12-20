@@ -82,7 +82,10 @@ export async function httpFixture(
   // The chats' own clock, for a test that times a reply.
   let chatNow = 1_000;
   const chatClock = (): number => chatNow;
-  const chats = openChats({ store, adapters: [adapter], clock: chatClock });
+  // The timers that delete an upload no message takes.
+  const uploadClock = manualClock();
+  const attachmentsDir = join(root, "attachments");
+  const chats = openChats({ store, adapters: [adapter], clock: chatClock, attachmentsDir, timers: uploadClock });
   const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
   const bots = openBots({ store, home: root, clock });
   bots.create({ name: "helper", agent: "fake", model: "small" });
@@ -127,6 +130,8 @@ export async function httpFixture(
     });
   return {
     root,
+    attachmentsDir,
+    uploadClock,
     store,
     adapter,
     chats,

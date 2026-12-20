@@ -1,7 +1,7 @@
 /** Copying attachments into a chat's folder and reading their records back. */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { isRecord } from "../platform/support.ts";
 import { ChatAttachmentError } from "./errors.ts";
 import type { Attachment, AttachmentInput } from "./types.ts";
@@ -67,18 +67,23 @@ function validateInput(input: unknown): AttachmentInput {
   };
 }
 
+/** Where a message keeps its `index`th file: the chat and message ids and the name are made safe as path segments. */
+export function attachmentTarget(root: string, chatId: string, messageId: string, index: number, name: string): string {
+  return join(root, safeFileName(chatId), safeFileName(messageId), `${index}-${safeFileName(name)}`);
+}
+
 /** Copies the inputs into the chat's attachment folder and returns their stored records. */
 export async function storeAttachments(
   root: string | undefined,
   chatId: string,
   messageId: string,
   inputs: readonly AttachmentInput[] | undefined,
+  firstIndex = 0,
 ): Promise<readonly Attachment[]> {
   if (inputs === undefined || inputs.length === 0) return [];
   if (root === undefined || root.length === 0) {
     throw new ChatAttachmentError("an attachments folder is needed to store attachments");
   }
-  const directory = join(root, safeFileName(chatId), safeFileName(messageId));
   const stored: Attachment[] = [];
   for (const [index, raw] of inputs.entries()) {
     const input = validateInput(raw);
@@ -99,9 +104,9 @@ export async function storeAttachments(
     const name = safeFileName(input.name ?? defaultName);
     const type = input.type ?? mediaTypeOf(name);
     const caption = input.caption?.trim();
-    const target = join(directory, `${index}-${name}`);
+    const target = attachmentTarget(root, chatId, messageId, firstIndex + index, name);
     try {
-      await mkdir(directory, { recursive: true });
+      await mkdir(dirname(target), { recursive: true });
       await writeFile(target, data);
     } catch (error) {
       throw new ChatAttachmentError(

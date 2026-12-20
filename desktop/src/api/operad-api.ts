@@ -404,6 +404,8 @@ export interface Attachment {
   readonly name: string;
   readonly type: string;
   readonly size: number;
+  /** True when the file is a picture. Absent on a server that does not say. */
+  readonly picture?: boolean;
   readonly caption?: string;
 }
 
@@ -529,7 +531,31 @@ export interface Chat {
 }
 
 export interface NewMessage {
-  readonly text: string;
+  /** Required except in a message of a bot or a project that carries files. */
+  readonly text?: string;
+  /**
+   * The ids of files uploaded to this chat, at most 10; the message takes them. Only for a
+   * chat of a bot or a project. A message with files is not handed to a running reply: it
+   * waits for the next one.
+   */
+  readonly uploads?: readonly string[];
+}
+
+export interface Upload {
+  /** Names the file in the message's `uploads`. */
+  readonly id: string;
+  /** The file's name as it is kept, made safe as one name. */
+  readonly name: string;
+  /** The media type the name suggests. */
+  readonly type: string;
+  readonly size: number;
+  readonly picture: boolean;
+}
+
+export interface StopReceipt {
+  readonly chat: string;
+  /** True when a reply was running and is ended; false when nothing ran. */
+  readonly stopped: boolean;
 }
 
 export interface MessageReceipt {
@@ -979,6 +1005,13 @@ export interface OperadClient {
    * link is open, so a reader asks again, and it stays after the link ended.
    */
   readLinkOutput(task: string, link: string, signal?: AbortSignal): Promise<LinkOutput>;
+  /**
+   * A file a message of the chat carries, by its place in the message's `attachments` (0 is
+   * the first). Only a file of this chat is read back. It is always served as a download of
+   * unknown type, never as a page, with `nosniff` and a sandbox policy; an app that shows a
+   * picture makes it from the bytes and the attachment's `type`.
+   */
+  readMessageFile(chat: string, message: string, file: string, signal?: AbortSignal): Promise<Response>;
   /** One project. */
   readProject(project: string, signal?: AbortSignal): Promise<Project>;
   /**
@@ -995,6 +1028,8 @@ export interface OperadClient {
    * that commit, and a file larger than 10 MiB.
    */
   readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
+  /** Delete a file uploaded to a chat that no message has taken. */
+  removeUpload(chat: string, upload: string, signal?: AbortSignal): Promise<Upload>;
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
   /**
@@ -1023,6 +1058,12 @@ export interface OperadClient {
    */
   startTerminal(body: StartTerminal, signal?: AbortSignal): Promise<Terminal>;
   /**
+   * End the reply that runs in a chat of a bot or a project. What it wrote so far stays.
+   * Nothing running is no error: the answer says stopped false. The next message starts a
+   * reply as usual. A task's chat refuses it with 409: a task is ended by closing it.
+   */
+  stopChat(chat: string, signal?: AbortSignal): Promise<StopReceipt>;
+  /**
    * A terminal's output as server-sent events. Each event's data is one TerminalEvent: first
    * the last output the server kept, then each piece as it comes, and exit when the command
    * ends, after which the stream ends. Events have no id: a client that connects again clears
@@ -1036,6 +1077,16 @@ export interface OperadClient {
    * refused with 403 unless the request comes straight from the computer the server runs on.
    */
   terminalInput(terminal: string, body: TerminalInput, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Keep a file for the next message of a chat of a bot or a project: the body is the file's
+   * bytes, `name` is its name. The message names the upload in `uploads`. Uploading apart from
+   * the message lets an app show progress and take a file back before it sends; an upload no
+   * message takes is deleted after an hour, and when the server starts again. A file is at
+   * most 25 MB, a message carries at most 10 files and 100 MB together. The type the sender
+   * claims is not read: the type comes from the name. Larger is refused with 413 while the
+   * body is read.
+   */
+  uploadFile(chat: string, bytes: Blob, query?: { readonly name?: string }, signal?: AbortSignal): Promise<Upload>;
   /**
    * Turn the tailnet node on or off: writes tailnet.json and starts or stops the running node.
    * A change that came through the tailnet is refused.
@@ -1061,14 +1112,17 @@ export function operadClient(options: OperadClientOptions): OperadClient {
     body: unknown,
     headers: Readonly<Record<string, string | undefined>>,
     signal: AbortSignal | undefined,
+    bytes?: Blob,
   ): Promise<Response> => {
     const sent: Record<string, string> = { authorization: `Bearer ${options.token}` };
     for (const [key, value] of Object.entries(headers)) if (value !== undefined) sent[key] = value;
     if (body !== undefined) sent["content-type"] = "application/json";
+    if (bytes !== undefined) sent["content-type"] = "application/octet-stream";
     const response = await (options.fetch ?? fetch)(`${base}${path}`, {
       method,
       headers: sent,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(bytes === undefined ? {} : { body: bytes }),
       ...(signal === undefined ? {} : { signal }),
     });
     if (response.ok) return response;
@@ -1137,6 +1191,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<LinkFiles>(send("GET", `/v1/tasks/${segment(task)}/links/${segment(link)}/files`, undefined, {}, signal)),
     readLinkOutput: (task, link, signal) =>
       json<LinkOutput>(send("GET", `/v1/tasks/${segment(task)}/links/${segment(link)}/output`, undefined, {}, signal)),
+    readMessageFile: (chat, message, file, signal) =>
+      send("GET", `/v1/chats/${segment(chat)}/messages/${segment(message)}/files/${segment(file)}`, undefined, {}, signal),
     readProject: (project, signal) =>
       json<Project>(send("GET", `/v1/projects/${segment(project)}`, undefined, {}, signal)),
     readTailnetSettings: (signal) =>
@@ -1145,6 +1201,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     readTaskFile: (task, query, signal) =>
       json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
+    removeUpload: (chat, upload, signal) =>
+      json<Upload>(send("DELETE", `/v1/chats/${segment(chat)}/uploads/${segment(upload)}`, undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
@@ -1159,10 +1217,14 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     startTerminal: (body, signal) =>
       json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
+    stopChat: (chat, signal) =>
+      json<StopReceipt>(send("POST", `/v1/chats/${segment(chat)}/stop`, undefined, {}, signal)),
     terminalEvents: (terminal, signal) =>
       send("GET", `/v1/terminals/${segment(terminal)}/events`, undefined, { accept: "text/event-stream",  }, signal),
     terminalInput: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/input`, body, {}, signal)),
+    uploadFile: (chat, bytes, query, signal) =>
+      json<Upload>(send("POST", `/v1/chats/${segment(chat)}/uploads` + search(query), undefined, {}, signal, bytes)),
     writeTailnetSettings: (body, signal) =>
       json<TailnetStatus>(send("PUT", "/v1/settings/tailnet", body, {}, signal)),
   };
