@@ -82,6 +82,22 @@ describe("stopping a reply", () => {
     await f.stop();
   });
 
+  test("a chat answers that a reply runs only while one does or is about to", async () => {
+    const f = await httpFixture();
+    expect(await f.chats.running("bot-helper")).toBe(false);
+    await f.api.sendMessage("bot-helper", { text: "hi" });
+    const session = await f.adapter.session();
+    expect(await f.chats.running("bot-helper")).toBe(true);
+    session.text("done");
+    session.end();
+    await chatEvent(f, "bot-helper", "message", 2);
+    // A round asked for with nothing left to answer is no reply running, though its drain exists for a moment.
+    const idle = f.chats.run("bot-helper");
+    expect(await f.chats.running("bot-helper")).toBe(false);
+    await idle;
+    await f.stop();
+  });
+
   test("a project's chat stops too", async () => {
     const f = await httpFixture();
     await f.api.sendMessage("project-alpha", { text: "hello" });
@@ -286,6 +302,21 @@ describe("the upload's limits", () => {
     // The server stopped reading soon after the limit: the stream is not drained.
     expect(pulled).toBeLessThan(MAX_UPLOAD_BYTES / chunk.byteLength + 20);
     expect(uploadsOnDisk(f)).toEqual([]);
+    await f.stop();
+  });
+
+  test("a file sent without its length is kept at its real size, not at its claim", async () => {
+    const f = await httpFixture();
+    const piece = new Uint8Array(5);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(piece);
+        controller.close();
+      },
+    });
+    const response = await rawUpload(f, "bot-helper", "short.bin", body);
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { size: number }).size).toBe(5);
     await f.stop();
   });
 
