@@ -14,14 +14,19 @@ import { ProjectPage } from "./project";
 import { SettingsPage } from "./settings";
 import { TasksPage } from "./tasks";
 import { followSystemLanguage } from "./language";
-import { loadNode, observeNode } from "./node";
+import { loadNode, observeNode, tailnetManager } from "./node";
+import { isTailnetUrl } from "../../desktop/src/logic/tailnet";
 import { PairPage } from "./pair";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
 import { applyScale, loadScale } from "./textscale";
 
-const connection = new Connection({ ...sessionPorts, forget: clearSavedPairing });
+const connection = new Connection({
+  ...sessionPorts,
+  forget: clearSavedPairing,
+  node: { through: isTailnetUrl, running: () => tailnetManager.isRunning, onChange: (listener) => tailnetManager.subscribe(listener) },
+});
 
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
 function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: PhoneTab) => void; readonly opened: () => boolean }) {
@@ -144,10 +149,17 @@ export function Root(props: { readonly onChoose?: (choose: (tab: PhoneTab) => vo
       wasKind = kind;
     });
   });
+  // The node came up (running): a hanging attempt ends and a new one begins at once.
+  let nodeWasRunning = tailnetManager.isRunning;
+  tailnetManager.subscribe(() => {
+    const running = tailnetManager.isRunning;
+    if (running && !nodeWasRunning) connection.nodeRunning();
+    nodeWasRunning = running;
+  });
   const shown = computed((): "blank" | "shell" | "pair" => {
     const state = connection.state();
-    if (state === undefined) return "blank";
-    return state.state === "running" || connection.waiting() ? "shell" : "pair";
+    if (state === undefined) return connection.opening() ? "shell" : "blank";
+    return state.state === "running" || connection.waiting() || connection.opening() ? "shell" : "pair";
   });
   return (
     <View testID="root" class="flex-1 bg-sheet font-sans text-base text-ink">

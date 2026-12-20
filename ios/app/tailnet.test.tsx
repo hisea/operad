@@ -20,11 +20,15 @@ interface Node {
   stops: number;
   logOuts: number;
   drops: number;
+  /** While true, the forwarder never ends its next answer to the first check of the server (the list of projects); then it answers. */
+  hangFirst: boolean;
+  /** How many requests the forwarder let hang. */
+  hung: number;
   /** The loopback forwarder was asked: what it was told to reach, and with which secret. */
   readonly via: Array<{ readonly target: string; readonly secret: string; readonly path: string }>;
 }
 
-const makeNode = (): Node => ({ backend: "Stopped", authUrl: null, tailnet: null, starts: 0, stops: 0, logOuts: 0, drops: 0, via: [] });
+const makeNode = (): Node => ({ backend: "Stopped", authUrl: null, tailnet: null, starts: 0, stops: 0, logOuts: 0, drops: 0, hangFirst: false, hung: 0, via: [] });
 
 /** The server's routes at the forwarder: the same answers, only for a request that carries the secret and names the server. */
 function proxied(w: StandIn, node: Node): Record<string, (request: StubRequest) => Promise<StubResponse>> {
@@ -36,6 +40,11 @@ function proxied(w: StandIn, node: Node): Record<string, (request: StubRequest) 
       node.via.push({ target, secret, path: new URL(request.url).pathname });
       if (secret !== SECRET) return { status: 403, body: "forbidden" };
       if (target !== TAILNET_SERVER) return { status: 400, body: "invalid target" };
+      if (node.hangFirst && new URL(request.url).pathname === "/v1/projects") {
+        node.hangFirst = false;
+        node.hung += 1;
+        return { body: {}, delay: 3_600_000 };
+      }
       return await answer(request);
     };
   }
@@ -326,4 +335,56 @@ test("a chat's read and its event stream go through the node, with its secret an
   expect(stream.length).toBeGreaterThan(0);
   for (const seen of [...chat, ...stream]) expect(seen).toMatchObject({ target: TAILNET_SERVER, secret: SECRET });
   expect(w.seen.every((header) => header === `Bearer ${TOKEN}`)).toBe(true);
+});
+
+// A request through the node that never ends, or waits for a node that does not run, must end at once when the node comes up,
+// the network changes or the app comes back, not at its limit.
+test("the node coming up ends the wait of the app and it asks again at once, not at the next retry", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("After the node came up");
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain });
+  await app.waitFor("id:inbox");
+  expect(app.shows("id:pair")).toBe(false);
+  // The node waits for a login for longer than a request waits for it: the app shows what it has and its next retry is not near.
+  await app.clock?.runFor(20_000);
+  await app.waitFor("id:reconnecting");
+  expect(app.shows("text:After the node came up")).toBe(false);
+  node.backend = "Running";
+  node.authUrl = null;
+  node.tailnet = "example.ts.net";
+  await app.clock?.runFor(1_000);
+  expect(app.shows("text:After the node came up")).toBe(true);
+});
+
+test("a change of network ends a request that hangs and the app asks again at once", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("On cellular");
+  const node = makeNode();
+  node.hangFirst = true;
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.waitUntil(() => node.hung === 1);
+  expect(app.shows("text:On cellular")).toBe(false);
+  await app.setNetworkState({ kind: "cellular" });
+  await app.clock?.runFor(500);
+  await app.waitFor("text:On cellular");
+});
+
+test("the way back from the background ends a request that hangs and the app asks again at once", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Back again");
+  const node = makeNode();
+  node.hangFirst = true;
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await app.waitUntil(() => node.hung === 1);
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("background");
+  await app.waitUntil(() => node.backend === "Stopped");
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  await app.clock?.runFor(500);
+  await app.waitFor("text:Back again");
 });

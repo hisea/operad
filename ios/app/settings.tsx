@@ -244,7 +244,7 @@ function TextSizeSection() {
 
 export function SettingsPage(props: { readonly connection: Connection }) {
   const { connection } = props;
-  const away = computed(() => connection.waiting() || !connection.live() || !network().online);
+  const away = computed(() => connection.waiting() || connection.opening() || !connection.live() || !network().online);
   return (
     <View testID="settings" class="min-h-0 flex-1 bg-sheet">
       <PageHeader title={WORDS.settings} />
