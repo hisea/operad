@@ -8,6 +8,7 @@ import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import {
   MAX_FILE_BYTES,
   MAX_PREVIEW_BYTES,
+  isFileTooLargeLine,
   isPictureType,
   nameOfPasted,
   nameOfPath,
@@ -91,7 +92,7 @@ function begin(client: OperadClient, chat: string, file: Incoming): void {
     (error: unknown) => {
       uploads.delete(key);
       if (controller.signal.aborted) return;
-      patch(chat, key, { state: "failed", line: error instanceof OperadApiError && error.status === 413 ? WORDS.tooLarge : messageOf(error) });
+      patch(chat, key, { state: "failed", line: error instanceof OperadApiError && error.status === 413 && isFileTooLargeLine(error.message) ? WORDS.tooLarge : messageOf(error) });
     },
   );
 }

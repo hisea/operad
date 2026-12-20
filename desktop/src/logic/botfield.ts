@@ -67,6 +67,11 @@ export function pictureTypeOfName(name: string): string {
   return dot < 0 ? "" : (PICTURE_TYPES[name.slice(dot + 1).toLowerCase()] ?? "");
 }
 
+/** Whether a refusal of the server is the one of a single file over 25 MB (it refuses with 413 also for too many files or too many bytes together). */
+export function isFileTooLargeLine(line: string): boolean {
+  return /\ba file may be at most\b/i.test(line);
+}
+
 /** Whether a message may not take a file this large. */
 export function tooLarge(size: number): boolean {
   return size > MAX_FILE_BYTES;

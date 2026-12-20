@@ -1983,14 +1983,20 @@ test("a file over 25 MB is not uploaded and says why; a server that refuses the 
   // The line is the error's; the chip has a Remove button all the same.
   expect(app.shows("id:remove:file-1")).toBe(true);
 
-  w.answers["uploadFile"] = () => ({ refusal: { status: 413, message: "the file is too large" } });
+  w.answers["uploadFile"] = () => ({ refusal: { status: 413, message: "a file may be at most 25 MB" } });
   app.onPick(() => [{ name: "again.zip", data: bytes(100) }]);
   await app.press("id:add-file");
   await app.waitUntil(() => app.count("text:Too large, 25 MB at most") === 2);
-  w.answers["uploadFile"] = () => ({ refusal: { status: 409, message: "a message may carry at most 10 files" } });
+  // The server also refuses with 413 for the eleventh file or the hundredth megabyte: its own words, not "too large".
+  w.answers["uploadFile"] = () => ({ refusal: { status: 413, message: "a message may carry at most 10 files" } });
   app.onPick(() => [{ name: "eleven.txt", data: bytes(100) }]);
   await app.press("id:add-file");
   await app.waitFor("text:a message may carry at most 10 files");
+  expect(app.count("text:Too large, 25 MB at most")).toBe(2);
+  w.answers["uploadFile"] = () => ({ refusal: { status: 409, message: "the chat is gone" } });
+  app.onPick(() => [{ name: "other.txt", data: bytes(100) }]);
+  await app.press("id:add-file");
+  await app.waitFor("text:the chat is gone");
 });
 
 test("a chip is taken back: what the server kept is deleted, and an upload still on its way is deleted when it ends", async () => {

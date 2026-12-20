@@ -4,6 +4,7 @@ import {
   base64Of,
   chipLine,
   fieldEmpty,
+  isFileTooLargeLine,
   focusAfterRemoval,
   MAX_FILE_BYTES,
   nameOfPasted,
@@ -114,4 +115,10 @@ test("after a chip is removed the focus goes to the next, else the one before, e
   expect(focusAfterRemoval(chips, "c")).toBe("b");
   expect(focusAfterRemoval([chip("a", "ready")], "a")).toBeUndefined();
   expect(focusAfterRemoval(chips, "z")).toBeUndefined();
+});
+
+test("only the server's line of a single file over 25 MB is the one of a file too large", () => {
+  expect(isFileTooLargeLine("a file may be at most 25 MB")).toBe(true);
+  expect(isFileTooLargeLine("a message may carry at most 10 files")).toBe(false);
+  expect(isFileTooLargeLine("the files of a message may add up to at most 100 MB")).toBe(false);
 });
