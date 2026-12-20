@@ -7377,7 +7377,7 @@ test("needs login: the Log in button opens the login page in the browser, and th
   const app = await tailnetPage(w);
   await app.waitFor("id:tailnet-login");
   expect(app.accessibility("id:tailnet-switch")?.checked).toBe("true");
-  expect(app.shows("id:tailnet-state >> text:needs login")).toBe(true);
+  expect(app.shows("id:tailnet-state >> text:Needs login")).toBe(true);
   expect(app.shows("id:tailnet-state >> text:The login page opens in the browser.")).toBe(true);
   expect(app.shows("id:tailnet-logout")).toBe(false);
   expect(app.texts().some((text) => text.includes("secret-link-1"))).toBe(false);
@@ -7398,7 +7398,7 @@ test("running: Log out, and the name and the address as pills that copy", async 
   const w = withNode({ enabled: true, state: "running", ...NODE });
   const app = await tailnetPage(w);
   await app.waitFor("id:tailnet-logout");
-  expect(app.shows("id:tailnet-state >> text:running")).toBe(true);
+  expect(app.shows("id:tailnet-state >> text:Running")).toBe(true);
   // The start time is not given by the server, so no "Since" line stands.
   expect(app.texts().some((text) => text.startsWith("Since"))).toBe(false);
   expect(app.shows("id:tailnet-name >> text:Name")).toBe(true);
@@ -7421,7 +7421,7 @@ test("stopped while on: the server's line in the error colour and no button", as
   const line = "The settings file is not valid: tailnet.hostname must be a string.";
   const app = await tailnetPage(withNode({ enabled: true, state: "stopped", note: line }));
   await app.waitFor("id:tailnet-state");
-  expect(app.shows("id:tailnet-state >> text:stopped")).toBe(true);
+  expect(app.shows("id:tailnet-state >> text:Stopped")).toBe(true);
   expect(app.shows(`id:tailnet-state >> text:${line}`)).toBe(true);
   expect(app.spanStyle(`id:tailnet-state >> text:${line}`).color).toBe("#c3242cff");
   expect(app.shows("id:tailnet-login")).toBe(false);
@@ -7432,7 +7432,7 @@ test("dark: the running rows take the dark theme's colours", async () => {
   const app = await tailnetPage(withNode({ enabled: true, state: "running", ...NODE }), { colorScheme: "dark" });
   await app.waitFor("id:tailnet-name:pill");
   expect(app.spanStyle("id:tailnet-name:pill >> text:operad-studio").color).toBe("#bebec7ff");
-  expect(app.spanStyle("id:tailnet-state >> text:running").color).toBe("#ededf0ff");
+  expect(app.spanStyle("id:tailnet-state >> text:Running").color).toBe("#ededf0ff");
 });
 
 test("the switch asks the server and shows its answer; while the change is on its way a second press does nothing", async () => {

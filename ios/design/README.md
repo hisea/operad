@@ -88,3 +88,34 @@ words (no new word):
   phone's field is one row of 52 with no second row for the name, the board does not draw them, and the plan's step
   for the phone lists files, Stop and waiting messages only.
 
+
+## Settings, the id in a row and the menu (261220-x8zf, 2026-12-20; where this text and the board differ, this text wins)
+
+- **Three left edges in Settings.** 12: the wells and the row of theme swatches, on both sides. 20: the page's title
+  and the group headings. 32: the text of the rows, the dot of a state row, and the caption under the node's group
+  (the caption's right margin is 32 too). The swatches stood at 16 and the caption at 28 before.
+- **Hairline.** In a well it starts and ends at the text's edges (32 from each side of the screen, `mx-4` inside the
+  well). The lists' hairline (a border under a row) is unchanged.
+- **Gaps.** 8 between a heading and what is under it, a well or the swatches alike; 28 between groups. `GroupHeading`
+  (shared with Inbox, Tasks and the lists) has a `below` class for it: Settings gives `mb-2`, the other pages keep
+  their 2 under it, as their rows have their own padding. The heading's left edge (20) and size are the same on every page.
+- **The node's state** has the dot of "Connected" (7, gap 10): `ok` while it runs, hollow `weak` while it is stopped,
+  `warn` while it needs a login. "Log out" is there only while the node runs.
+- **Fonts** (the desktop's words and steps: Fonts, Size, Smaller, Larger, Follow the system). One row: Size, a
+  smaller "A" button, the size in percent (or "Follow the system"), a larger "A" button; each button at least 44 by
+  44, dimmed (45 %) and off at its end. The steps are the desktop's, 90, 100, 110, 125 (`SCALES`), and `textScale` is
+  the factor given to `setFontScale`. Until a size is chosen the app follows the iPhone's text size, which is not
+  the same as 100 %; a button starts from the step next to what is shown (100 while the iPhone's is followed). Once
+  a size is chosen a second row, "Follow the system", goes back. It is kept under `scale` in the phone's storage and
+  read before the first page is drawn; a value that is not one of the steps counts as following the system.
+  nsh scales line heights in px with the text, so `leading-[22px]` grows with it; rows use `min-h`.
+- **The id in a row of a task** (the Inbox's items, Working, Tasks and a project's Tasks): the last text line of the
+  row, the id whole in the app's id pill (mono 12, radius 5, a 6 % tint of `ink`, text `mid`, at least 20 tall),
+  4 below the line above it (in the Inbox above the step bars), its left edge on the left edge of the row's text.
+  It is only shown: a press on the row, the pill too, opens the task; copying stays on the task's page. A row's
+  accessible name is its title and its id. A question of a bot is no task and has none.
+- **Reviews.** A running review (`reviewOf`) is not a row of its own anywhere: the Inbox's Working group and its count
+  use `taskListRows`, as Tasks and a project's Tasks do.
+- **The menu of the three dots** is a popover (`presentation="popover"`): 4 below the button, its right edge on the
+  button's, 4 from the edges of the safe area at most, the desktop's popup look (`sheet` ground, radius 16, the `pop`
+  shadow), rows at least 44 tall. Every menu of the phone names its presentation: "auto" is a bottom sheet on a phone.

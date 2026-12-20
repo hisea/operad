@@ -9,6 +9,7 @@ import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import { nodeEnabled, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
+import { chosenScale, keepScale, stepScale } from "./textscale";
 import { keepTheme, chosenTheme, themeSwatches } from "./theme";
 import { GroupHeading, PageHeader } from "./ui";
 
@@ -17,12 +18,16 @@ export function shownAddress(address: string): string {
   return address.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-function Block(props: { readonly children: JSX.Element }) {
-  return <View class="rounded-(--radius-20) bg-well p-1">{props.children}</View>;
+function Block(props: { readonly children: JSX.Element; readonly testID?: string }) {
+  return (
+    <View testID={props.testID} class="rounded-(--radius-20) bg-well p-1">
+      {props.children}
+    </View>
+  );
 }
 
 function Hairline() {
-  return <View class="ml-4 h-px bg-ink/9" />;
+  return <View testID="hairline" class="mx-4 h-px bg-ink/9" />;
 }
 
 function InfoRow(props: { readonly testID: string; readonly label: JSX.Element; readonly value?: () => string }) {
@@ -41,7 +46,7 @@ function InfoRow(props: { readonly testID: string; readonly label: JSX.Element; 
 /** The four themes as swatches: the theme's own sheet with its ink and accent bars, its name under it; the chosen one has a ring of `now`. */
 function Swatches() {
   return (
-    <View testID="themes" role="radiogroup" class="flex-row gap-[10px] px-1 pt-[6px]">
+    <View testID="themes" role="radiogroup" class="flex-row gap-[10px]">
       {() =>
         themeSwatches().map((swatch) => {
           const on = (): boolean => chosenTheme() === swatch.id;
@@ -86,8 +91,8 @@ function NodeSection() {
   };
   return (
     <View testID="section:tailnet">
-      <GroupHeading text={WORDS.tailnetNode} />
-      <Block>
+      <GroupHeading text={WORDS.tailnetNode} testID="heading:tailnet" below="mb-2" />
+      <Block testID="well:tailnet">
         <View>
           <View testID="tailnet-control" class="min-h-[52px] flex-row items-center gap-3 px-4">
             <Text class="flex-1 text-base text-ink">{WORDS.tailnetNode}</Text>
@@ -105,7 +110,19 @@ function NodeSection() {
           </View>
           <Hairline />
           <View testID="tailnet-state" class="min-h-[52px] flex-row items-center gap-3 px-4">
-            <Text class="flex-1 text-base text-mid">{() => nodeWord()}</Text>
+            <View class="flex-1 flex-row items-center gap-[10px]">
+              {() => {
+                const state = nodeState().state;
+                return state === "running" ? (
+                  <View testID="dot:node-running" class="size-[7px] rounded-full bg-ok" />
+                ) : state === "needsLogin" ? (
+                  <View testID="dot:node-login" class="size-[7px] rounded-full bg-warn" />
+                ) : (
+                  <View testID="dot:node-stopped" class="size-[7px] rounded-full border-[1.5px] border-weak" />
+                );
+              }}
+              <Text testID="tailnet-state-word" class="flex-1 text-base text-ink">{() => nodeWord()}</Text>
+            </View>
             {() => {
               const state = nodeState();
               const name = state.state === "running" ? state.tailnet : undefined;
@@ -148,15 +165,74 @@ function NodeSection() {
               </View>
             );
           }}
-          <Hairline />
-          <BaseButton testID="tailnet-logout" onPress={() => void tailnetManager.logOut()} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
-            <Text class="text-base text-ink">{WORDS.tailnetLogOut}</Text>
-          </BaseButton>
+          {() =>
+            nodeState().state === "running" ? (
+              <View>
+                <Hairline />
+                <BaseButton testID="tailnet-logout" onPress={() => void tailnetManager.logOut()} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
+                  <Text class="text-base text-ink">{WORDS.tailnetLogOut}</Text>
+                </BaseButton>
+              </View>
+            ) : null}
         </View>
       </Block>
-      <Text testID="tailnet-caption" class="mx-4 mt-2 text-sm leading-[18px] text-weak">
+      <Text testID="tailnet-caption" class="mx-5 mt-2 text-sm leading-[18px] text-weak">
         {WORDS.tailnetPhoneCaption}
       </Text>
+    </View>
+  );
+}
+
+/** A button 44 across with a letter "A": smaller or larger; dimmed and off at the end of the steps. */
+function StepButton(props: { readonly testID: string; readonly label: string; readonly big: boolean; readonly direction: -1 | 1 }) {
+  const end = (): boolean => stepScale(props.direction) === undefined;
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      disabled={end()}
+      onPress={() => {
+        const next = stepScale(props.direction);
+        if (next !== undefined) void keepScale(next);
+      }}
+      class={`min-h-11 min-w-11 items-center justify-center rounded-(--radius-12) focus-visible:ring-2 focus-visible:ring-now ${end() ? "opacity-45" : ""}`}
+    >
+      <Text class={`${props.big ? "text-(length:--size-title)" : "text-sm"} font-medium text-ink`}>A</Text>
+    </BaseButton>
+  );
+}
+
+// The text size (the desktop's Fonts and its steps): a smaller A, the size now, a larger A; while a size is chosen a
+// second row goes back to following the iPhone's own.
+function TextSizeSection() {
+  return (
+    <View testID="section:fonts">
+      <GroupHeading text={WORDS.fonts} testID="heading:fonts" below="mb-2" />
+      <Block testID="well:fonts">
+        <View>
+          <View testID="text-size" class="min-h-[52px] flex-row items-center gap-3 px-4">
+            <Text class="flex-1 text-base text-ink">{WORDS.size}</Text>
+            {() => <StepButton testID="text-smaller" label={WORDS.smaller} big={false} direction={-1} />}
+            <Text testID="text-size-value" class="min-w-[44px] text-center text-base tabular-nums text-mid">
+              {() => {
+                const scale = chosenScale();
+                return scale === undefined ? WORDS.followSystem : `${scale}%`;
+              }}
+            </Text>
+            {() => <StepButton testID="text-larger" label={WORDS.larger} big direction={1} />}
+          </View>
+          {() =>
+            chosenScale() === undefined ? null : (
+              <View>
+                <Hairline />
+                <BaseButton testID="text-system" onPress={() => void keepScale(undefined)} class="min-h-[52px] w-full flex-row items-center px-4 focus-visible:ring-2 focus-visible:ring-now">
+                  <Text class="text-base text-ink">{WORDS.followSystem}</Text>
+                </BaseButton>
+              </View>
+            )
+          }
+        </View>
+      </Block>
     </View>
   );
 }
@@ -167,10 +243,10 @@ export function SettingsPage(props: { readonly connection: Connection }) {
   return (
     <View testID="settings" class="min-h-0 flex-1 bg-sheet">
       <PageHeader title={WORDS.settings} />
-      <Scroll class="flex-1" contentClass="gap-[22px] px-3 pb-6">
+      <Scroll class="flex-1" contentClass="gap-7 px-3 pb-6">
         <View>
-          <GroupHeading text={WORDS.thisComputer} />
-          <Block>
+          <GroupHeading text={WORDS.thisComputer} testID="heading:computer" below="mb-2" />
+          <Block testID="well:computer">
             <InfoRow testID="address" label={<Text class="text-base text-ink">{WORDS.address}</Text>} value={() => shownAddress(connection.address() ?? "")} />
             <Hairline />
             <InfoRow
@@ -185,11 +261,12 @@ export function SettingsPage(props: { readonly connection: Connection }) {
           </Block>
         </View>
         <View>
-          <GroupHeading text={WORDS.theme} />
+          <GroupHeading text={WORDS.theme} testID="heading:theme" below="mb-2" />
           <Swatches />
         </View>
+        <TextSizeSection />
         <NodeSection />
-        <Block>
+        <Block testID="well:unpair">
           <BaseButton
             testID="unpair"
             onPress={() => void connection.unpair()}

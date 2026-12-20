@@ -3186,3 +3186,21 @@ merge.
 | 261220-6amv-M45 | ios/app/task.tsx | a bot's chat had the task's field, with no files, Stop or waiting messages | botchat.test.tsx: every test of a bot's chat (the first: while a reply runs and nothing is written the send button is Stop ...) |
 | 261220-6amv-M46 | ios/app/botfield.tsx | a chip was 40 tall, not 44 | botchat.test.tsx: the field is the phone's: a pill 52 tall with 44 buttons, a card of radius 20 with a chip 44 tall while files are in it; a waiting line is 44 tall |
 | 261220-6amv-M47 | ios/app/botfield.tsx | the field with files in it stayed a pill, not a card of radius 20 | botchat.test.tsx: the field is the phone's: a pill 52 tall with 44 buttons, a card of radius 20 with a chip 44 tall while files are in it; a waiting line is 44 tall |
+| 261220-x8zf-M1 | ios/app/task.tsx | the menu of the three dots had no presentation (a bottom sheet on a phone) | phonelook.test.tsx: the menu of the three dots opens below them, on their right edge, inside the window (8 tests: four themes, 100 and 125 %) |
+| 261220-x8zf-M2 | ios/app/settings.tsx | the hairline ran on to the right (ml-4, not mx-4) | phonelook.test.tsx: the hairline between two rows starts and ends at the text's edges, 32 from each side |
+| 261220-x8zf-M3 | ios/app/settings.tsx | the swatches stood at 16 (px-1) with 6 above them | phonelook.test.tsx: Settings has three left edges: 12 for the wells and the swatches, 20 ..., 32 ... |
+| 261220-x8zf-M4 | ios/app/settings.tsx | 22 between groups, not 28 | phonelook.test.tsx: 8 between a heading and what is under it ...; 28 between groups |
+| 261220-x8zf-M5 | ios/app/ui.tsx | a heading had 2 under it in Settings, not 8 | phonelook.test.tsx: 8 between a heading and what is under it ...; 28 between groups |
+| 261220-x8zf-M6 | ios/app/settings.tsx | the node's caption stood at 28, not 32 | phonelook.test.tsx: Settings has three left edges: 12 for the wells and the swatches, 20 ..., 32 ... |
+| 261220-x8zf-M7 | ios/app/settings.tsx | the dot of "Needs login" was ok, not warn | phonelook.test.tsx: the node's states are Stopped, Needs login and Running with their dots |
+| 261220-x8zf-M8 | ios/app/settings.tsx | Log out was always shown | phonelook.test.tsx: Log out is shown only while the node runs |
+| 261220-x8zf-M9 | ios/app/textscale.ts | a button started next to 110, not next to 100, from System | phonelook.test.tsx: the text size: System first, each step from the one next to what is shown, both ends dimmed, and System goes back |
+| 261220-x8zf-M10 | ios/app/textscale.ts | a kept value with a space was read as a size | phonelook.test.tsx: the text size is kept over a new start and read before the first page is drawn; a broken value counts as System |
+| 261220-x8zf-M11 | ios/app/root.tsx | the kept size was read after the first page, not before | phonelook.test.tsx: the text size is kept over a new start and read before the first page is drawn ... |
+| 261220-x8zf-M12 | ios/app/textscale.ts | System meant 100 %, not the iPhone's own size | phonelook.test.tsx: the text size: System first, each step ... |
+| 261220-x8zf-M13 | ios/app/settings.tsx | a text of Settings wider than its box (w-[500px]) | phonelook.test.tsx: at 90 %, 125 %, 150 % ... no text of Settings, Tasks, a task's chat and the Inbox is wider than its box or over another (4 tests) |
+| 261220-x8zf-M14 | ios/app/inbox.tsx | an Inbox row had no id | phonelook.test.tsx: an Inbox row of a task has its id whole, 4 below the last line of text ... |
+| 261220-x8zf-M15 | ios/app/tasks.tsx | a Tasks row had no id | phonelook.test.tsx: a row of Tasks and a row under Working have the id whole 4 below their last line ... |
+| 261220-x8zf-M16 | ios/app/inbox.tsx | a running review was a row under Working and in its count | phonelook.test.tsx: a running review is no row of its own: not under Working in the Inbox, not in its count, as on the Tasks page |
+| 261220-x8zf-M17 | ios/app/ui.tsx | a row's accessible name was its title alone, without its id | phonelook.test.tsx: an Inbox row of a task has its id whole ... (and the Tasks and Working rows) |
+| 261220-x8zf-M18 | desktop/src/logic/words.ts | the node's state was "stopped", not "Stopped" | phonelook.test.tsx: the node's states are Stopped, Needs login and Running with their dots ... |

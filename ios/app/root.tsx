@@ -19,6 +19,7 @@ import { PairPage } from "./pair";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
+import { applyScale, loadScale } from "./textscale";
 
 const connection = new Connection({ ...sessionPorts, forget: clearSavedPairing });
 
@@ -106,9 +107,10 @@ export function Root(props: { readonly onChoose?: (choose: (tab: PhoneTab) => vo
   followSystemLanguage();
   applyTheme();
   void loadTheme();
+  applyScale();
   // The node first (when the person turned it on), so that a saved tailnet address finds it starting.
   observeNode();
-  void loadNode().then(() => connection.start());
+  void Promise.all([loadNode(), loadScale()]).then(() => connection.start());
   // The app comes back from the background, or the network does: read again and open the stream again.
   let wasAway = false;
   effect(() => {
