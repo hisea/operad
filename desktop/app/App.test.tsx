@@ -3585,7 +3585,7 @@ for (const theme of FOUR) {
     expect(lifted.length).toBe(2);
     expect(lifted).not.toEqual(card);
     // Each kind has its own ring and ground (owner, 2026-12-20): a control `lift`, a card `card`, the field and the question card `soft`, all on the lift ground.
-    const ring = (layers: readonly { readonly color: string }[] | undefined): string | undefined => layers?.[0]?.color;
+    const ring = (layers: readonly { readonly color: string }[] | null | undefined): string | undefined => layers?.[0]?.color;
     const RINGS = {
       light: { lift: "#14141e21", card: "#14141e1a", soft: "#14141e1a" },
       dark: { lift: "#ffffff24", card: "#ffffff12", soft: "#ffffff1a" },
