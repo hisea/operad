@@ -166,3 +166,32 @@ for contrast on `lift`; the terminal palette keeps its own `#92929D` and
 `#A89A88`. The words on `Composer` are not approved, and nothing says the
 server can do what it shows (queued messages, stop, the model menu, "/"
 commands).
+
+## Bots and scheduled tasks, 2026-12-20
+
+Copied from canvas version 1797746951-ba08; the request is
+`docs/backlog/bot-new-design.md`. New: `SidebarNoBots`, `BotNew`,
+`BotNewErrors`, `BotSettings`, `BotSettingsEnd`, `BotAccess`,
+`TasksScheduled` and `BotAddProject`, each with a Dark twin, and `BotNewZh`
+and `BotNewNarrow` (640px).
+
+- A new bot is made on the sheet, not in a dialog: name, agent, model,
+  effort, access, folder, skills. The skills scroll with the page; Cancel
+  and Create stay at its foot.
+- A bot's settings are the same page with no save button. Remove asks in its
+  own row. Two later groups, MCP servers and the person's own agent settings,
+  go between Skills and Remove.
+- `BotAccess`: the menu in the message field changes the access of this chat
+  only, and marks the bot's own level "Default". Full access is in `warn`
+  there and beside the message field, with no second question.
+- `TasksScheduled`: Scheduled (定时) is a fourth filter and a list of its own;
+  scheduled tasks do not stand among Active. A row has a clock instead of a
+  state icon and no step bar; a paused one is dimmed. The other Tasks boards
+  keep three filters until scheduled tasks exist.
+- `BotAddProject`: the question card a bot shows before a folder becomes a
+  project.
+
+Open: whether `plan` and `ask` become one access level (the boards draw four),
+how many earlier runs an opened scheduled row shows, and the words, which go
+into ADR 0002 D2 with the code that shows them. Folder paths, models, skills
+and task names on the boards are made up.
