@@ -2776,3 +2776,4 @@ merge.
 | 261220-a37j-M14 | desktop/app/App.tsx | a click on a heading toggled the group without keeping the choice | App.test.tsx: a click on a heading closes and opens its group |
 | 261220-a37j-M15 | desktop/app/App.tsx | the groups did not scroll in their own part of the sidebar, so a long list pushed Settings out of view | App.test.tsx: a long list and a changing list keep a line piece beside each item, and Settings stays in view |
 | 261220-a37j-M16 | desktop/app/taskid.tsx | the copied pill kept 4px between the mark and the word | taskid.test.tsx: the copied state keeps 3px between the mark and the word |
+| 261220-r8gg-M25 | src/chats/uploads.ts | an upload did not claim its room before it was written, so uploads made at the same moment each saw the same free room | the upload's limits > uploads made at the same moment share the room: no more than 10 files are kept (test/connection/chat-files.test.ts) |
