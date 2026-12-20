@@ -15,7 +15,7 @@ import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-ap
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { liveClock } from "../../desktop/app/liveclock";
-import { currentLink, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
+import { currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
@@ -286,7 +286,7 @@ function TaskBody(props: {
         const link = shown();
         return chainDetail() !== undefined && content() === "own" && link !== undefined && cutKinds().has(link.kind) ? (
           <Text testID="step-title" class="text-base leading-[22px] font-semibold text-ink">
-            {link.kind}
+            {kindName(link.kind)}
           </Text>
         ) : null;
       }}

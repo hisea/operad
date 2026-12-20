@@ -135,14 +135,14 @@ describe("a run that names no model", () => {
 
   test("takes a model the models setting offers before one it leaves out", async () => {
     const input = await setup({ anthropic: KEY, "openai-codex": OAUTH });
-    const offered = await run({ ...input, offeredModels: ["anthropic/claude-sonnet-4-5", "google/none"] });
-    expect(offered.asked).toEqual(["anthropic/claude-sonnet-4-5"]);
-    expect(offered.result["chosenModel"]).toBe("anthropic/claude-sonnet-4-5");
+    const offered = await run({ ...input, offeredModels: ["anthropic/claude-sonnet-4-6", "google/none"] });
+    expect(offered.asked).toEqual(["anthropic/claude-sonnet-4-6"]);
+    expect(offered.result["chosenModel"]).toBe("anthropic/claude-sonnet-4-6");
   });
 
   test("with no usable model the models setting offers, chooses as without it", async () => {
     const input = await setup({ "openai-codex": OAUTH });
-    const done = await run({ ...input, offeredModels: ["anthropic/claude-sonnet-4-5"] });
+    const done = await run({ ...input, offeredModels: ["anthropic/claude-sonnet-4-6"] });
     expect(done.asked).toEqual(["openai-codex/gpt-6.2-sol"]);
     expect(done.result["chosenModel"]).toBe("openai-codex/gpt-6.2-sol");
   });

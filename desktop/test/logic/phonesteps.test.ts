@@ -107,7 +107,7 @@ describe("the line of a run and the earlier runs", () => {
     const detail: Sent = { ...sent("done"), links: sent("done").links.map((one) => (one.kind === "review" ? { ...one, findings: [found] } : one)) };
     const review = detail.links.find((one) => one.kind === "review") as TaskLink;
     const line = stepLine(detail, review, 0);
-    expect([line.text, line.failed]).toEqual(["1", false]);
+    expect([line.text, line.failed]).toEqual(["1 finding", false]);
     const cutLine = stepLine(sent("restarted"), link("restarted", 0), 0);
     expect(cutLine.failed).toBe(false);
   });

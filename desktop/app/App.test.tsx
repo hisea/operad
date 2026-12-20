@@ -1173,7 +1173,7 @@ test("the Inbox with nothing waiting has no list column and shows working tasks 
   await app.press("id:back");
   await app.waitFor("id:inbox-empty");
 
-  // With nothing working either, only Inbox and Nothing here stay.
+  // With nothing working either, only Inbox and the new line of the empty Inbox ("Nothing waits for you") stay.
   const quiet = running();
   quiet.tasks = [];
   const emptyApp = await openApp(quiet);
@@ -8366,7 +8366,7 @@ test("one pill for each step: a step that failed, passed and failed again is one
     expect(cross?.height).toBe(10);
     expect(app.count(`${where} >> id:link-dot:8:failed`)).toBe(0);
   }
-  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("review 4");
+  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("Review 4");
 });
 
 test("the runs of the shown step stand under the pills, closed at first with one line and a chevron of 14, open as all of them newest first, each 30 high; a press on a row shows that run", async () => {
@@ -8502,13 +8502,13 @@ test("the steps are one tab list for the keyboard (Tab enters at the shown step;
     const list = app.accessibility(where);
     expect(list?.role).toBe("tablist");
     expect(list?.children?.map((tab) => [tab.role, tab.label, tab.selected])).toEqual([
-      ["tab", "code", true],
-      ["tab", "check", false],
-      ["tab", "review", false],
+      ["tab", "Code", true],
+      ["tab", "Checks", false],
+      ["tab", "Review", false],
     ]);
   }
   const later = await openStripWorld(stripWorld(["code", "check", "review"], 40, 2));
-  expect(later.spanStyle("id:link-strip >> id:link-later:review >> text:review").color).toBe("#5b5b65ff");
+  expect(later.spanStyle("id:link-strip >> id:link-later:review >> text:Review").color).toBe("#5b5b65ff");
 });
 
 test("a step that ran once has its line too, without a chevron or a toggle; one that ran more than once has the chevron", async () => {
@@ -8654,12 +8654,12 @@ test("the strip's state follows the task's state: a change while the strip stand
 test("the steps still to come are tabs of the list, disabled: there for a screen reader as dimmed, a press does nothing", async () => {
   const app = await openStripWorld(stripWorld(["code", "check", "review"], 40, 1));
   for (const where of ["id:link-strip", "id:chat-header"]) {
-    for (const kind of ["check", "review"]) {
+    for (const [kind, name] of [["check", "Checks"], ["review", "Review"]] as const) {
       const later = app.accessibility(`${where} >> id:link-later:${kind}`);
       expect(later?.role).toBe("tab");
       expect(later?.disabled).toBe(true);
       expect(later?.selected).toBe(false);
-      expect(later?.label).toBe(kind);
+      expect(later?.label).toBe(name);
     }
     expect(app.accessibility(`${where} >> id:link:1`)?.disabled).toBe(false);
   }
@@ -8707,9 +8707,9 @@ test("a queued task shows its steps, all still to come, and no bars; a chain is 
 
 test("the cross has the word for failed as its name, and the pill's name says it: a count, then failed", async () => {
   const app = await openStripWorld(runsWorld());
-  expect(app.accessibility("id:link-strip >> id:link:4")?.label).toBe("check 3 failed");
+  expect(app.accessibility("id:link-strip >> id:link:4")?.label).toBe("Checks 3 failed");
   expect(app.accessibility("id:link-strip >> id:link-dot:4:failed")?.label).toBe("failed");
-  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("review 4");
+  expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("Review 4");
 });
 
 test("a restart of the server, then a new record: the count is the server's number, the cut-off run keeps its row with the neutral icon and no result", async () => {
@@ -8723,7 +8723,7 @@ test("a restart of the server, then a new record: the count is the server's numb
     { number: 5, kind: "review", state: "passed", startedAt: 5_000_000, endedAt: 5_080_000, reviewTaskId: "t1-5", findings: [] },
   ];
   const app = await openStripWorld(made);
-  expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("review 2");
+  expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("Review 2");
   expect(app.spanStyle("id:link-strip >> id:link-count:5 >> text:2").color).toBe("#5b5b65ff");
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => !app.shows("id:link-strip"));
@@ -8824,3 +8824,64 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   expect(app.shows("id:message-field >> text:Message Architect…")).toBe(true);
   expect(app.shows("id:mark:m2 >> text:A")).toBe(true);
 });
+
+test("the names of the steps: the built-in kinds in the strip, the header and a later step, a project's own kind as it named it", async () => {
+  const app = await openStripWorld(stripWorld(["code", "check", "review"], 40, 2));
+  for (const where of ["id:link-strip", "id:chat-header"]) {
+    expect(app.accessibility(`${where} >> id:link:1`)?.label).toBe("Code");
+    expect(app.accessibility(`${where} >> id:link:2`)?.label).toBe("Checks");
+    expect(app.accessibility(`${where} >> id:link-later:review`)?.label).toBe("Review");
+    expect(app.shows(`${where} >> text:Checks`)).toBe(true);
+  }
+  const own = await openStripWorld(stripWorld(["code", "image", "look"], 40, 2));
+  expect(own.accessibility("id:link-strip >> id:link:2")?.label).toBe("image");
+  expect(own.shows("id:link-strip >> text:image")).toBe(true);
+  expect(own.accessibility("id:link-strip >> id:link-later:look")?.label).toBe("look");
+});
+
+test("the names of the steps in Chinese", async () => {
+  const made = stripWorld(["code", "check", "review"], 40, 3);
+  made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language: "zh-Hans" }));
+  const app = await openStripWorld(made);
+  expect([1, 2, 3].map((number) => app.accessibility(`id:link-strip >> id:link:${number}`)?.label)).toEqual(["代码", "测试", "审查"]);
+});
+
+test("the opened row of a chain on the Tasks page has the names of the built-in steps, merge too, and a project's own as it named it", async () => {
+  const progress = [
+    link("code", "agent", "passed", { startedAt: 0, endedAt: 1_000 }),
+    link("check", "exec", "passed", { startedAt: 0, endedAt: 1_000 }),
+    link("review", "agent", "passed", { startedAt: 0, endedAt: 1_000 }),
+    link("merge", "exec", "running", { startedAt: 1_000 }),
+    link("image", "agent", "later"),
+  ];
+  const merging = chainWorld("working", progress, [], { step: "merge" });
+  const rows = await openApp(merging.w, { time: 200_000 });
+  await rows.press("id:nav:tasks");
+  await rows.waitFor("id:fold:t1");
+  await rows.press("id:fold:t1");
+  await rows.waitFor("id:links:t1");
+  const names = ["Code", "Checks", "Review", "Merge", "image"];
+  expect([1, 2, 3, 4, 5].map((at) => says(rows, `link-kind:t1:${at}`, names[at - 1] ?? ""))).toEqual([true, true, true, true, true]);
+});
+
+for (const language of ["en", "zh-Hans"] as const) {
+  test(`a review's runs say their findings as a count: 1 finding, 2 findings, no findings, in ${language}`, async () => {
+    const made = runsWorld();
+    // The first review run found one thing; the others keep their counts of 3, 5 and none.
+    const first = made.links.find((one) => one.number === 5) as { findings: unknown[] };
+    first.findings = first.findings.slice(0, 1);
+    if (language === "zh-Hans") made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language }));
+    const app = await openStripWorld(made);
+    await app.scroll("id:messages", -100_000);
+    await app.waitUntil(() => !app.shows("id:link-strip"));
+    await app.press("id:chat-header >> id:link:8");
+    await app.waitFor("id:run:8");
+    await app.press("id:run:8");
+    const words = language === "en" ? ["no findings", "5 findings", "3 findings", "1 finding"] : ["没有发现问题", "5 个问题", "3 个问题", "1 个问题"];
+    for (const [number, text] of [8, 7, 6, 5].map((number, at) => [number, words[at]] as const)) {
+      expect(says(app, `run-result:${number}`, text)).toBe(true);
+    }
+    // Red is the run's own state: the latest passed, so it stays ink.
+    expect(app.spanStyle(`id:run-result:8 >> text:${words[0] ?? ""}`).color).toBe("#1a1a1eff");
+  });
+}

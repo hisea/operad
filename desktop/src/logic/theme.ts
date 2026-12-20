@@ -13,7 +13,7 @@ import { applyFonts, fontTokens } from "./fonts";
 import { cleanName } from "./untrusted";
 import { THEME_REFUSAL_WORDS } from "./words";
 
-/** The 32 semantic colors: the only color names components use and a theme may set. */
+/** The 33 semantic colors: the only color names components use and a theme may set. A standalone theme may leave out `menu`, which is then its `lift`. */
 export const COLOR_TOKENS = [
   "ground",
   "sheet",
