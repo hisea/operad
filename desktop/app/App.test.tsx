@@ -4433,3 +4433,91 @@ test("fonts: a theme whose reading size is below the lowest steps up to it, and 
   expect(app.shows("id:size:reading >> text:14")).toBe(true);
   expect(app.accessibility("id:size:reading:smaller")?.disabled).toBe(false);
 });
+
+test("fonts: inline code in an opened brief takes the Code weight, and the rest of the quiet text keeps its own", async () => {
+  const brief = async (file: Record<string, unknown>) => {
+    const w = fontsFile(file);
+    const opened = openedBy("lead", true);
+    for (const [name, value] of opened.files) w.files.set(name, value);
+    w.tasks = opened.tasks;
+    w.chats = opened.chats;
+    w.taskDetails = opened.taskDetails;
+    const message = (w.chats.get("chat-t-q") as { messages: { added?: string }[] }).messages[0];
+    if (message !== undefined) message.added = "Then run `bun test` before you stop.";
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.press("id:open:t-q");
+    await app.waitFor("id:brief:m1");
+    await app.press("id:brief:m1");
+    await app.waitFor("id:brief-body:m1");
+    return app;
+  };
+  const chosen = await brief({ fonts: { reading: { weight: 500 }, code: { family: "system-ui", weight: 600 } } });
+  expect(chosen.spanStyle("id:brief-body:m1 >> text:bun test").fontWeight).toBe(600);
+  expect(chosen.spanStyle("id:brief-body:m1 >> text:Then run").fontWeight).not.toBe(500);
+  const plain = await brief({});
+  expect(plain.spanStyle("id:brief-body:m1 >> text:bun test").fontWeight).toBe(400);
+});
+
+// The content of a whole row lies inside it and the next row begins after it.
+function inside(inner: { x: number; y: number; width: number; height: number } | null, outer: { x: number; y: number; width: number; height: number } | null): boolean {
+  if (inner === null || outer === null) return false;
+  return inner.y >= outer.y - 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5 && inner.x >= outer.x - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5;
+}
+
+test("scale: a list row and a table row hold their content and the next row begins after it, at 90, 100 and 125 percent", async () => {
+  const heights: number[] = [];
+  for (const scale of [90, 100, 125]) {
+    const w = rowsWorld();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
+    const app = await openApp(w);
+    await app.waitFor("id:row:task:t4");
+    const ids = ["id:row:task:t1", "id:row:question:chat-t2:q1", "id:row:task:t3", "id:row:task:t4"];
+    const rows = ids.map((id) => app.layout(id));
+    const first = rows[0];
+    expect(first).not.toBeNull();
+    // Every row is as high as the others, and 88 at 100.
+    for (const row of rows) expect(row?.height).toBe(first?.height);
+    if (scale === 100) expect(first?.height).toBe(88);
+    heights.push(first?.height ?? 0);
+    rows.forEach((row, at) => {
+      const next = rows[at + 1];
+      if (row !== null && next !== null && next !== undefined) expect(next.y).toBeGreaterThanOrEqual(row.y + row.height);
+    });
+    // The lines, the steps and the texts inside lie inside the row.
+    for (const id of ids) {
+      const key = id.split(":").at(-1) === "q1" ? "t2" : (id.split(":").at(-1) ?? "");
+      const row = app.layout(id);
+      expect(inside(app.layout(`${id} >> id:row-line`), row)).toBe(true);
+      expect(inside(app.layout(`${id} >> id:steps:${key}`), row)).toBe(true);
+      // Each line holds what is in it, and the three lines stand one after the other.
+      const lines = ["row-title-line", "row-line", "row-foot"].map((line) => app.layout(`${id} >> id:${line}`));
+      lines.forEach((line, at) => {
+        const after = lines[at + 1];
+        if (line !== null && after !== null && after !== undefined) expect(after.y).toBeGreaterThanOrEqual(line.y + line.height - 0.5);
+      });
+      expect(inside(app.layout(`${id} >> id:steps:${key}`), lines[2] ?? null)).toBe(true);
+      // The titles' own texts and the middle line's text lie in their lines.
+      expect(inside(app.layout(`${id} >> id:row-title-line >> text:${id === "id:row:task:t4" ? "Working one" : id === "id:row:task:t3" ? "Waits for another" : id === "id:row:task:t1" ? "No text" : "A long question"}`), lines[0] ?? null)).toBe(true);
+      if (id === "id:row:task:t1") expect(inside(app.layout(`${id} >> id:row-foot >> text:1 task waits for this`), lines[2] ?? null)).toBe(true);
+      if (id === "id:row:task:t4") expect(inside(app.layout(`${id} >> id:row-line >> text:${LONG_LINE}`), lines[1] ?? null)).toBe(true);
+    }
+    // A table row of the Tasks page: its title and the next row.
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    const table = ["t1", "t2", "t3", "t4"].map((id) => ({ id, row: app.layout(`id:task:${id}`) }));
+    for (const { id, row } of table) {
+      expect(row === null).toBe(false);
+      expect(inside(app.layout(`id:task:${id} >> id:title:${id}`), row)).toBe(true);
+    }
+    // In the order they stand on the page (grouped by state), each begins after the one before it.
+    const stacked = table.flatMap(({ row }) => (row === null ? [] : [row])).sort((a, b) => a.y - b.y);
+    stacked.forEach((row, at) => {
+      const next = stacked[at + 1];
+      if (next !== undefined) expect(next.y).toBeGreaterThanOrEqual(row.y + row.height);
+    });
+  }
+  // The row grows with the scale: 0.9, 1 and 1.25 times 88.
+  expect(heights.map((height) => Math.round(height))).toEqual([79, 88, 110]);
+});

@@ -167,18 +167,18 @@ export function Row(props: {
       selected={props.on}
       onPress={props.onPress}
       style={props.on ? { boxShadow: shadow("lift") } : undefined}
-      class={`h-[88px] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      class={`h-[calc(var(--u)*88)] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
-      <View class="h-5 w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
+      <View testID="row-title-line" class="h-[calc(var(--u)*20)] w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
           {props.title}
         </Text>
         {props.time === undefined ? null : <Text class="text-xs tabular-nums text-weak">{props.time}</Text>}
       </View>
-      <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[18px] w-full">
+      <View testID="row-line" class="mt-[calc(var(--u)*2)] h-[calc(var(--u)*18)] w-full">
         {props.line === undefined ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1">{props.line}</Text>}
       </View>
-      <View class="mt-[calc(var(--u)*9)] h-4 w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
+      <View testID="row-foot" class="mt-[calc(var(--u)*9)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>
   );
 }

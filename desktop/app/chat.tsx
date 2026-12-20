@@ -159,7 +159,7 @@ function Markdown(props: { readonly text: string; readonly streaming?: boolean; 
         heading: "font-(family-name:--font-read) font-semibold text-ink",
         code: "font-mono text-(length:--fs-code-13)",
       }}
-      styles={props.quiet === true ? undefined : { root: readStyle(), paragraph: readStyle(), code: codeStyle() }}
+      styles={props.quiet === true ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), code: codeStyle() }}
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
