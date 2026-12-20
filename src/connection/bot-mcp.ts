@@ -28,7 +28,7 @@ import {
   type McpServerGiven,
   type ToolPin,
 } from "../bots/index.ts";
-import { maskStoredText, type ChatMcp, type Chats, type ServerQuestions } from "../chats/index.ts";
+import type { ChatMcp, Chats, SecretMask, ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
@@ -47,18 +47,18 @@ export const MCP_AGENTS: readonly string[] = ["claude", "pi"];
 /** The longest line of text of an outside server that is shown. */
 const LONGEST_LINE = 300;
 
-/** Text of an outside server: every secret value of the bot replaced, one line, cut short. */
-function outsideText(text: string, values: readonly string[], longest: number = LONGEST_LINE): string {
-  const line = maskStoredText(text, values, {}).replace(/\s+/g, " ").trim();
+/** Text of an outside server: every secret value of the set replaced, one line, cut short. */
+function outsideText(text: string, mask: SecretMask, longest: number = LONGEST_LINE): string {
+  const line = mask.text(text).replace(/\s+/g, " ").trim();
   return line.length > longest ? `${line.slice(0, longest - 1)}…` : line;
 }
 
-/** What a server offered, with the secrets of the bot masked out of every text. */
-function maskedTools(tools: readonly ToolPin[], values: readonly string[]): ToolPin[] {
+/** What a server offered, with every secret value of the set masked out of every text. */
+function maskedTools(tools: readonly ToolPin[], mask: SecretMask): ToolPin[] {
   return tools.map((tool) => ({
-    name: maskStoredText(tool.name, values, {}),
-    description: maskStoredText(tool.description, values, {}),
-    schema: maskStoredText(tool.schema, values, {}),
+    name: mask.text(tool.name),
+    description: mask.text(tool.description),
+    schema: mask.text(tool.schema),
   }));
 }
 
@@ -94,6 +94,13 @@ function questionData(question: Question): JsonObject {
   };
 }
 
+/** A question's data with every secret value masked, but its hash and state as they are. */
+function maskedData(data: JsonObject, mask: SecretMask): JsonObject {
+  const masked = mask.walk(data);
+  const hash = data["hash"];
+  return typeof hash === "string" ? { ...masked, hash } : masked;
+}
+
 function readQuestion(store: Store, id: string): Question | undefined {
   const data = store.get(QUESTION_TYPE, id)?.data;
   if (data === undefined) return undefined;
@@ -125,8 +132,9 @@ function readQuestion(store: Store, id: string): Question | undefined {
   };
 }
 
-function saveQuestion(store: Store, question: Question, cause: string): void {
-  store.put(QUESTION_TYPE, question.id, questionData(question), `bot.mcp.${cause}:${question.bot}`);
+function saveQuestion(store: Store, question: Question, cause: string, mask?: SecretMask): void {
+  const data = questionData(question);
+  store.put(QUESTION_TYPE, question.id, mask === undefined ? data : maskedData(data, mask), `bot.mcp.${cause}:${question.bot}`);
 }
 
 /** The questions of a state, for the restart. */
@@ -145,8 +153,8 @@ function questionsOf(store: Store, state: State): Question[] {
 }
 
 /** Asks the person in the bot's chat; a question that cannot be asked leaves none waiting. */
-async function ask(store: Store, chats: Chats, question: Question, prompt: string): Promise<void> {
-  saveQuestion(store, question, "ask");
+async function ask(store: Store, chats: Chats, question: Question, prompt: string, mask?: SecretMask): Promise<void> {
+  saveQuestion(store, question, "ask", mask);
   try {
     await chats.ask(question.chat, {
       id: question.id,
@@ -156,7 +164,7 @@ async function ask(store: Store, chats: Chats, question: Question, prompt: strin
       freeText: false,
     });
   } catch (error) {
-    saveQuestion(store, { ...question, state: "failed" }, "failed");
+    saveQuestion(store, { ...question, state: "failed" }, "failed", mask);
     throw error;
   }
 }
@@ -176,6 +184,7 @@ export async function askToAddServer(
   bot: Bot,
   server: McpServerGiven,
   reason: string | undefined,
+  mask?: SecretMask,
 ): Promise<string> {
   const id = `mcp-${randomUUID().slice(0, 8)}`;
   const question: Question = {
@@ -189,7 +198,8 @@ export async function askToAddServer(
   };
   const parts = [`Add the tool server "${server.name}" to ${bot.name}?`, `It runs on this computer: ${commandLine(server.command, server.args ?? [])}`];
   if (reason !== undefined && reason.trim().length > 0) parts.push(JSON.stringify(reason.trim().slice(0, 300)));
-  await ask(store, chats, question, parts.join("\n\n"));
+  const prompt = parts.join("\n\n");
+  await ask(store, chats, question, mask === undefined ? prompt : mask.text(prompt), mask);
   return id;
 }
 
@@ -203,6 +213,7 @@ export interface BotMcpOptions {
   readonly log: (message: string) => void;
   readonly probe: McpProbe;
   readonly addServer: AddServer;
+  readonly mask: SecretMask;
 }
 
 export interface BotMcp {
@@ -218,9 +229,10 @@ function hashOf(parts: readonly string[]): string {
 
 /** Starts answering the questions about servers and gives the chats their servers. */
 export function openBotMcp(options: BotMcpOptions): BotMcp {
-  const { store, chats, home, log, probe } = options;
+  const { store, chats, home, log, probe, mask } = options;
 
   const tell = (bot: string, line: string): Promise<void> => tellBot(chats, bot, line, log, "its tool server");
+  const save = (question: Question, cause: string): void => saveQuestion(store, question, cause, mask);
 
   async function settle(id: string): Promise<void> {
     const question = readQuestion(store, id);
@@ -240,19 +252,19 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
       const bot = findBot(store, question.bot);
       const server = bot?.mcpServers?.find((item) => item.name === question.server);
       if (pin !== undefined && server !== undefined && question.tools !== undefined) {
-        writePin(store, question.bot, question.server, { spec: specOf(server), tools: question.tools });
+        writePin(store, question.bot, question.server, { spec: specOf(server), tools: question.tools, ...(question.hash === undefined ? {} : { hash: question.hash }) });
       }
-      saveQuestion(store, { ...question, state: "applied" }, "applied");
+      save({ ...question, state: "applied" }, "applied");
       return;
     }
     try {
       if (question.spec === undefined) throw new Error("the server is gone");
       await options.addServer(question.bot, { name: question.server, command: question.spec.command, args: question.spec.args });
-      saveQuestion(store, { ...question, state: "applied" }, "applied");
+      save({ ...question, state: "applied" }, "applied");
       await tell(question.bot, `Added: tool server "${question.server}".`);
     } catch (error) {
-      saveQuestion(store, { ...question, state: "failed" }, "failed");
-      await tell(question.bot, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), [], 200)}`);
+      save({ ...question, state: "failed" }, "failed");
+      await tell(question.bot, `Not added: tool server "${question.server}": ${outsideText(messageOf(error), mask, 200)}`);
     }
   }
 
@@ -312,28 +324,35 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
         if (missing.length > 0) return { server, env, off: `${missing.join(", ")} has no value kept` };
         // Looked at at the start of every session: no earlier answer decides that the tools are unchanged.
         const result = await probe({ command: server.command, args: server.args, env, cwd: bot.folder });
-        if (!result.ok) return { server, env, off: result.reason };
-        const verdict = await judge(bot, server, maskedTools(result.tools, values), values);
+        if (!result.ok) {
+          // What the program itself said goes to the log, masked, not to the person.
+          if (result.detail !== undefined) log(`bot ${bot.id}: tool server "${server.name}": ${outsideText(result.detail, mask)}`);
+          return { server, env, off: result.reason };
+        }
+        const verdict = await judge(bot, server, result.tools);
         return { server, env, off: verdict };
       }),
     );
     for (const { server, env, off } of results) {
       if (off === undefined) given.push({ name: server.name, command: server.command, args: [...server.args], ...(Object.keys(env).length === 0 ? {} : { env }) });
-      else lines.push(`Tool server "${server.name}" is off: ${outsideText(off, values, 200).replace(/[.]+$/, "")}.`);
+      else lines.push(`Tool server "${server.name}" is off: ${outsideText(off, mask, 200).replace(/[.]+$/, "")}.`);
     }
     return { servers: given, lines, secrets: values, lineChat };
   }
 
   /** Whether the tools are the ones the person has agreed to; a reason when the server stays off. */
-  async function judge(bot: Bot, server: BotMcpServer, tools: readonly ToolPin[], values: readonly string[]): Promise<string | undefined> {
+  async function judge(bot: Bot, server: BotMcpServer, offered: readonly ToolPin[]): Promise<string | undefined> {
     const spec = specOf(server);
     const pin = readPin(store, bot.id, server.name);
+    // The hash is of the tools as they came; the text kept and shown is masked. A secret that
+    // is new or gone then does not make a tool look changed.
+    const hash = toolsHash(offered);
+    const tools = maskedTools(offered, mask);
     if (pin === undefined || pin.spec !== spec) {
-      writePin(store, bot.id, server.name, { spec, tools });
+      writePin(store, bot.id, server.name, { spec, tools, hash });
       return undefined;
     }
-    const hash = toolsHash(tools);
-    if (hash === toolsHash(pin.tools)) return undefined;
+    if (hash === (pin.hash ?? toolsHash(pin.tools))) return undefined;
     if (pin.asked?.hash === hash) return "its tools changed and wait for you in the inbox";
     if (pin.declined === hash) return "its tools changed and you did not agree";
     const id = `mcp-${randomUUID().slice(0, 8)}`;
@@ -351,10 +370,10 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     const shown = changes.slice(0, 12).map((line) => `- ${line}`);
     if (changes.length > shown.length) shown.push(`- (${changes.length - shown.length} more)`);
     try {
-      await ask(store, chats, question, [`The tools of the server "${server.name}" of ${bot.name} changed. It stays off until you agree.`, ...shown].join("\n\n"));
+      await ask(store, chats, question, mask.text([`The tools of the server "${server.name}" of ${bot.name} changed. It stays off until you agree.`, ...shown].join("\n\n")), mask);
       writePin(store, bot.id, server.name, { ...pin, asked: { hash, question: id }, declined: undefined });
     } catch (error) {
-      log(`bot ${bot.id}: the question about the tools of "${server.name}" could not be asked: ${outsideText(messageOf(error), values)}`);
+      log(`bot ${bot.id}: the question about the tools of "${server.name}" could not be asked: ${outsideText(messageOf(error), mask)}`);
     }
     return "its tools changed; the inbox asks whether to allow them";
   }

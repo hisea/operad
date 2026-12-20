@@ -1289,7 +1289,7 @@ class ChatService implements Chats {
         this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
       }
       // This session holds what is in the set now and what its servers were given, until it ends in any way.
-      this.mask.begin(chatId, [...this.mask.values(), ...(mcp?.secrets ?? [])]);
+      this.mask.begin(chatId, [...this.mask.presentValues(), ...(mcp?.secrets ?? [])]);
       for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
       builder = new MessageItemBuilder({
         profile: access,

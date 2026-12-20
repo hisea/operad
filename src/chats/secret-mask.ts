@@ -15,19 +15,19 @@ export interface SecretMaskOptions {
 }
 
 export class SecretMask {
-  private readonly presentValues: (() => readonly string[]) | undefined;
+  private readonly source: (() => readonly string[]) | undefined;
   private readonly sessions = new Map<string, readonly string[]>();
   private present: readonly string[] = [];
   private all: readonly string[] = [];
 
   constructor(options: SecretMaskOptions = {}) {
-    this.presentValues = options.present;
+    this.source = options.present;
     this.refresh();
   }
 
   /** Reads the present values again: a session starts or ends, or the secrets changed. */
   refresh(): void {
-    this.present = this.presentValues?.() ?? [];
+    this.present = this.source?.() ?? [];
     this.build();
   }
 
@@ -40,6 +40,11 @@ export class SecretMask {
   /** The session ended in any way: its values go. */
   end(session: string): void {
     if (this.sessions.delete(session)) this.build();
+  }
+
+  /** The present values of every bot alone, not those a running session holds: what a new session takes. */
+  presentValues(): readonly string[] {
+    return this.present;
   }
 
   /** Every value in the set. */

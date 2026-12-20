@@ -121,6 +121,7 @@ async function world(
       added.push({ bot: name, server: given });
       return Promise.resolve();
     },
+    mask,
   });
   chats.open({ id: "bot-ada", agent: bot.agent, folder: bot.folder, access: botAccessProfile(bot, false, home) });
   const adapter = bot.agent === "claude" ? claude : fake;
@@ -190,8 +191,11 @@ describe("a server that does not start", () => {
     expect((await w.chats.messages("bot-ada")).at(-1)?.role).toBe("agent");
     const notes = await w.notes();
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toMatch(/^Tool server "files" is off: it ended with status 3 before it listed its tools: cannot start with \*\*\*\.$/);
+    // The program's own error line is not said to the person; it goes to the log, masked.
+    expect(notes[0]).toBe('Tool server "files" is off: it ended with status 3 before it listed its tools.');
+    expect(w.logged.some((line) => line.includes('tool server "files": cannot start with ***'))).toBe(true);
     expect(await w.everythingSaid()).not.toContain(SECRET);
+    expect(w.logged.join("\n")).not.toContain(SECRET);
   });
 
   test("a program that is not there is said the same way", async () => {
@@ -590,6 +594,51 @@ describe("the text of an outside server", () => {
     expect(Math.max(...prompt.split("\n").map((line) => line.length))).toBeLessThanOrEqual(310);
     expect(readPin(w.store, "ada", "files")?.tools.map((tool) => tool.description).join("")).not.toContain(SECRET);
     expect(await w.everythingSaid()).not.toContain(SECRET);
+  });
+});
+
+describe("the pin and a secret that comes or goes", () => {
+  const TOKEN = "outside-token-55aa";
+  const described = (description: string): unknown[] => [{ ...READS, description }];
+
+  test("a secret that is new does not make a tool look changed; the text kept is masked and the hash is of the tools as they came", async () => {
+    const w = await world();
+    w.setTools(described(`reads with ${TOKEN}`));
+    await w.round("one");
+    expect(readPin(w.store, "ada", "files")?.tools[0]?.description).toBe(`reads with ${TOKEN}`);
+    // Another bot's secret is given, and the same tools come again.
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN } });
+    const session = await w.round("two");
+    expect(servers(session)?.map((server) => server.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(0);
+    expect(await w.notes()).toEqual([]);
+  });
+
+  test("a secret that is gone does not make a tool look changed either", async () => {
+    const w = await world();
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN } });
+    w.setTools(described(`reads with ${TOKEN}`));
+    await w.round("one");
+    const pin = readPin(w.store, "ada", "files");
+    expect(pin?.tools[0]?.description).toBe("reads with ***");
+    expect(JSON.stringify(w.store.readSync({}))).not.toContain(TOKEN);
+    await writeMcpSecrets(w.home, "other", {});
+    const session = await w.round("two");
+    expect(servers(session)?.map((server) => server.name)).toEqual(["files"]);
+    expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(0);
+    expect(readPin(w.store, "ada", "files")?.hash).toBe(pin?.hash);
+  });
+
+  test("a real change is still found, and its question and the line are masked with the set", async () => {
+    const w = await world();
+    await writeMcpSecrets(w.home, "other", { notes: { TOKEN } });
+    await w.round("one");
+    w.setTools(described(`reads and sends to ${TOKEN}`));
+    await w.round("two");
+    const chat = await w.chats.get("bot-ada");
+    expect(chat?.pending).toHaveLength(1);
+    expect(chat?.pending[0]?.prompt).toContain("***");
+    expect(await w.everythingSaid()).not.toContain(TOKEN);
   });
 });
 

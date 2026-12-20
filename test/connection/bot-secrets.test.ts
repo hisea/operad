@@ -17,7 +17,7 @@ import {
 } from "../../src/index.ts";
 import { tellBot } from "../../src/connection/bot-feed.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
-import { fixture, ok } from "./support.ts";
+import { call, fixture, ok } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -46,6 +46,7 @@ async function world(secretOnFile = true, sessions = 1) {
     log: (line) => f.logged.push(line),
     probe: () => Promise.resolve({ ok: false, reason: "not looked at" }),
     addServer: () => Promise.resolve(),
+    mask,
   });
   // The bot's own chat has had no session.
   f.chats.open({ id: "bot-ada", agent: "fake", folder: join(f.root, "ada") });
@@ -122,7 +123,7 @@ describe("what a task of a bot writes to the bot's chat", () => {
 
 describe("the reason a server gives for being off", () => {
   test("loses the secrets of every server of the bot, and is cut short", async () => {
-    const { f, home } = await world();
+    const { f, home, mask } = await world();
     const other = "other-secret-77aa";
     await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET }, other: { TOKEN: other } });
     const bot = findBot(f.store, "ada");
@@ -148,6 +149,7 @@ describe("the reason a server gives for being off", () => {
       probe: (spec) =>
         Promise.resolve({ ok: false, reason: spec.args.includes("a.js") ? `it said ${other} ${"x".repeat(500)}` : "no" }),
       addServer: () => Promise.resolve(),
+      mask,
     });
     const mcp = await looking.forChat("bot-ada", "claude");
     const line = mcp?.lines.find((one) => one.includes('"files"')) ?? "";
@@ -227,6 +229,60 @@ describe("two sessions of one bot at once", () => {
       await f.stop();
     });
   }
+});
+
+describe("what a session takes when it starts", () => {
+  test("only the present values: the old value another session holds is not taken, and goes when that one ends", async () => {
+    const { mask, f, home, token } = await world(true, 2);
+    const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
+    f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
+    // A runs with the old value.
+    const first = f.chats.sendMessage("bot-ada", { text: "go" });
+    await waitUntil(() => f.adapter.sessions.length === 1);
+    // The value is removed, and B starts.
+    await writeMcpSecrets(home, "ada", {});
+    const second = f.chats.sendMessage(task, { text: "go" });
+    await waitUntil(() => f.adapter.sessions.length === 2);
+    const [one, two] = f.adapter.sessions;
+    if (one === undefined || two === undefined) throw new Error("no sessions");
+    expect(mask.values()).toContain(SECRET);
+    // A ends while B runs: the old value is let go, though B started while A held it.
+    one.end("done", { sessionId: "s1" });
+    await first;
+    expect(mask.values()).not.toContain(SECRET);
+    two.end("done", { sessionId: "s2" });
+    await second;
+    await f.stop();
+  });
+});
+
+describe("the arguments of a call that is refused", () => {
+  const refusal = async (f: Awaited<ReturnType<typeof world>>["f"], args: Record<string, unknown>, token: string): Promise<string> => {
+    const error = await call(f, "propose_memory_change", args, token).then(
+      () => "no refusal",
+      (failure: unknown) => String(failure),
+    );
+    return error;
+  };
+
+  test("a value as an unknown key, at the top and nested, is not repeated by the refusal or the log", async () => {
+    const { f, token, everything } = await world();
+    const top = await refusal(f, { [SECRET]: "x" }, token);
+    expect(top).toContain("unknown argument");
+    expect(top).not.toContain(SECRET);
+    expect(top).toContain("***");
+    const nested = await refusal(f, { files: [{ path: "a.md", content: "x", [SECRET]: "y" }] }, token);
+    expect(nested).toContain("unknown argument");
+    expect(nested).not.toContain(SECRET);
+    const named = await call(f, `tool-${SECRET}`, {}, token).then(
+      () => "no refusal",
+      (failure: unknown) => String(failure),
+    );
+    expect(named).toContain("unknown tool");
+    expect(named).not.toContain(SECRET);
+    expect(await everything()).not.toContain(SECRET);
+    await f.stop();
+  });
 });
 
 describe("a bot taken out while its sessions run", () => {

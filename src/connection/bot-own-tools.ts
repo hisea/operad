@@ -217,7 +217,7 @@ async function proposeServer(args: Record<string, unknown>, context: ToolContext
   if ((bot.mcpServers ?? []).some((one) => one.name === server.name)) {
     throw new ToolRefused(`you already have a server named "${server.name}"`);
   }
-  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason));
+  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask);
   return { proposal: id, asked: true, waits_for: "person" };
 }
 

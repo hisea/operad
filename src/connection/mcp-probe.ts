@@ -25,7 +25,7 @@ export interface ProbeSpec {
 
 export type ProbeResult =
   | { readonly ok: true; readonly tools: readonly ToolPin[] }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly detail?: string | undefined };
 
 /** Looks at one server. */
 export type McpProbe = (spec: ProbeSpec) => Promise<ProbeResult>;
@@ -71,7 +71,12 @@ export function realProbe(options: RealProbeOptions = {}): McpProbe {
       }
       if (!isRecord(raw)) return { ok: false, reason: "it could not be looked at" };
       if (raw["ok"] !== true) {
-        return { ok: false, reason: scrubbed(typeof raw["reason"] === "string" ? raw["reason"] : "it did not start", secrets) };
+        const detail = typeof raw["detail"] === "string" && raw["detail"].length > 0 ? scrubbed(raw["detail"], secrets) : undefined;
+        return {
+          ok: false,
+          reason: scrubbed(typeof raw["reason"] === "string" ? raw["reason"] : "it did not start", secrets),
+          ...(detail === undefined ? {} : { detail }),
+        };
       }
       const tools: ToolPin[] = [];
       for (const item of Array.isArray(raw["tools"]) ? raw["tools"] : []) {

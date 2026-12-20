@@ -25,6 +25,8 @@ export interface McpPin {
   /** Which setting of the server the tools were read under: another command or arguments start again. */
   readonly spec: string;
   readonly tools: readonly ToolPin[];
+  /** The hash of the tools as the server gave them, before any text was masked; the tools above are masked. */
+  readonly hash?: string | undefined;
   /** The tools a question was asked about, while it waits. */
   readonly asked?: { readonly hash: string; readonly question: string } | undefined;
   /** The tools the person did not agree to. */
@@ -89,6 +91,7 @@ export function readPin(store: Store, bot: string, server: string): McpPin | und
   return {
     spec: typeof data["spec"] === "string" ? data["spec"] : "",
     tools: decodeTools(data["tools"]),
+    ...(typeof data["hash"] === "string" ? { hash: data["hash"] } : {}),
     ...(isRecord(asked) && typeof asked["hash"] === "string" && typeof asked["question"] === "string"
       ? { asked: { hash: asked["hash"], question: asked["question"] } }
       : {}),
@@ -101,6 +104,7 @@ export function writePin(store: Store, bot: string, server: string, pin: McpPin)
   const data: JsonObject = {
     spec: pin.spec,
     tools: pin.tools.map((tool) => ({ name: tool.name, description: tool.description, schema: tool.schema })),
+    ...(pin.hash === undefined ? {} : { hash: pin.hash }),
     ...(pin.asked === undefined ? {} : { asked: { hash: pin.asked.hash, question: pin.asked.question } }),
     ...(pin.declined === undefined ? {} : { declined: pin.declined }),
   };

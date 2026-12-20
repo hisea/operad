@@ -58,7 +58,8 @@ child.on("error", (error) => finish({ ok: false, reason: `it could not be starte
 child.on("exit", (code) => {
   finish({
     ok: false,
-    reason: `it ended with status ${code === null ? "none" : String(code)} before it listed its tools${lastError.length > 0 ? `: ${lastError.slice(0, 160)}` : ""}`,
+    reason: `it ended with status ${code === null ? "none" : String(code)} before it listed its tools`,
+    ...(lastError.length > 0 ? { detail: lastError.slice(0, 160) } : {}),
   });
 });
 

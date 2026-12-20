@@ -390,6 +390,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     // The servers of other makers a bot's chat is given; a person's own settings call adds one a bot proposed.
     const botMcp = openBotMcp({
       store,
+      mask,
       chats: runner.chats,
       home,
       log,
