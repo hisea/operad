@@ -61,7 +61,7 @@ function StopButton(props: { readonly onPress: () => void }) {
 }
 
 /** The bot's message field: files, text and Send, which is Stop while a reply runs and nothing is written. */
-export function BotMessageField(props: { readonly session: ChatSession; readonly agent: () => string | undefined; readonly onComposition: (composing: boolean) => void; readonly composing: () => boolean }) {
+export function BotMessageField(props: { readonly session: ChatSession; readonly name: () => string | undefined; readonly onComposition: (composing: boolean) => void; readonly composing: () => boolean }) {
   const { session } = props;
   const held = heldOf(session.chat);
   let inputRef: InputRef | undefined;
@@ -128,8 +128,8 @@ export function BotMessageField(props: { readonly session: ChatSession; readonly
           testID="draft"
           accessibilityLabel={WORDS.send}
           placeholder={(() => {
-            const agent = props.agent();
-            return agent === undefined || agent === "" ? WORDS.send : WORDS.messageAgent(agent);
+            const name = props.name();
+            return name === undefined || name === "" ? WORDS.send : WORDS.messageAgent(name);
           })()}
           submitBehavior="submit"
           value={held.text()}

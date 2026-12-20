@@ -27,6 +27,48 @@ const views = (): string[] =>
     .filter((name) => /\.tsx?$/.test(name) && !/\.test\.|-check\./.test(name))
     .map((name) => `app/${name}`);
 
+// The opening tags of a view's source, each whole: the scan skips the strings, the template literals (nested ones too) and the braces inside the tag's props.
+function tagsOf(source: string): { readonly start: number; readonly text: string }[] {
+  const out: { start: number; text: string }[] = [];
+  const skipString = (at: number): number => {
+    const quote = source[at];
+    let i = at + 1;
+    while (i < source.length && source[i] !== quote) {
+      if (source[i] === "\\") i += 1;
+      else if (quote === "`" && source[i] === "$" && source[i + 1] === "{") i = skipBraces(i + 1);
+      i += 1;
+    }
+    return i;
+  };
+  const skipBraces = (at: number): number => {
+    let depth = 0;
+    let i = at;
+    for (; i < source.length; i += 1) {
+      const char = source[i];
+      if (char === '"' || char === "'" || char === "`") i = skipString(i);
+      else if (char === "{") depth += 1;
+      else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) return i;
+      }
+    }
+    return i;
+  };
+  for (let at = 0; at < source.length; at += 1) {
+    if (source[at] !== "<" || !/[A-Za-z]/.test(source[at + 1] ?? "") || !/[\s(>{?:&|=,]/.test(source[at - 1] ?? " ")) continue;
+    let i = at + 1;
+    while (i < source.length) {
+      const char = source[i];
+      if (char === '"' || char === "'" || char === "`") i = skipString(i);
+      else if (char === "{") i = skipBraces(i);
+      else if (char === ">" && source[i - 1] !== "=") break;
+      i += 1;
+    }
+    out.push({ start: at, text: source.slice(at, i + 1) });
+  }
+  return out;
+}
+
 describe("the table, with reduced motion off", () => {
   const rules = motionRules(false);
 
@@ -59,6 +101,7 @@ describe("the table, with reduced motion off", () => {
 
   test("the steps strip under the toolbar fades in 120 ms", () => {
     expect(rules.strip).toEqual({ fadeMs: 120 });
+    expect(rules.fadeEasing).toBe("easeOut");
   });
 
   test("the check after a copy comes in in 120 ms and stays a second", () => {
@@ -101,6 +144,7 @@ describe("the table, with reduced motion on", () => {
 
   test("the strip comes at once", () => {
     expect(rules.strip).toEqual({ fadeMs: 0 });
+    expect(rules.fadeEasing).toBe("easeOut");
   });
 
   test("the check after a copy is the same", () => {
@@ -185,6 +229,11 @@ describe("the views write no number of their own", () => {
     expect(text("app/pulse.ts")).not.toContain("reduceMotion");
   });
 
+  test("the fades take their curve from the rules, and no curve is named in app/motion.ts", () => {
+    expect(text("app/motion.ts")).not.toMatch(/easing: "/);
+    expect(text("app/motion.ts").match(/easing: rules\(\)\.fadeEasing/g)?.length).toBe(2);
+  });
+
   test("no timer and no frame loop in the rules or their views' side", () => {
     for (const file of ["src/logic/motion.ts", "app/motion.ts", "app/pulse.ts"]) {
       for (const word of ["setTimeout(", "setInterval(", "requestAnimationFrame("]) expect(text(file), `${file} ${word}`).not.toContain(word);
@@ -192,34 +241,25 @@ describe("the views write no number of their own", () => {
   });
 
   test("every fill that follows the pointer carries the fill's style", () => {
-    // Each tag whose class has a hover fill, or takes one from a constant, has `FILL` among its props.
+    // Each tag whose props hold a hover fill, or take one from a constant, has `FILL` among its props. The tag is read whole,
+    // with the strings, template literals (nested ones too) and braces of its props, so a class made in a condition or in a template counts.
     const hover = /hover:bg-|focus:bg-|rowIdle|\$\{box\}|\$\{kind\.box\}|\$\{ROW\}/;
     const missing: string[] = [];
     for (const file of views()) {
       if (!file.endsWith(".tsx")) continue;
       const source = text(file);
-      const classes = /class=(\{`[^`]*`\}|"[^"]*")/g;
-      for (let found = classes.exec(source); found !== null; found = classes.exec(source)) {
-        if (!hover.test(found[1] ?? "")) continue;
-        let start = -1;
-        for (let at = found.index; at >= 0; at -= 1) {
-          if (source[at] === "<" && /[A-Za-z]/.test(source[at + 1] ?? "")) {
-            start = at;
-            break;
-          }
-        }
-        let depth = 0;
-        let end = start;
-        for (; end < source.length; end += 1) {
-          const char = source[end];
-          if (char === "{") depth += 1;
-          else if (char === "}") depth -= 1;
-          else if (char === ">" && depth === 0 && source[end - 1] !== "=") break;
-        }
-        if (!source.slice(start, end).includes("FILL")) missing.push(`${file}:${source.slice(0, start).split("\n").length}`);
+      for (const tag of tagsOf(source)) {
+        if (hover.test(tag.text) && !tag.text.includes("FILL")) missing.push(`${file}:${source.slice(0, tag.start).split("\n").length}`);
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  test("the sweep reads a tag whole: a class in a condition and one in a nested template are seen", () => {
+    const source = 'const a = <View class={rail ? "hover:bg-hov" : `x ${on ? `y hover:bg-fill` : ""}`} style={FILL}>text</View>; const b = <Text class={`a ${f(`b`)}`}>x</Text>;';
+    const tags = tagsOf(source);
+    expect(tags.map((tag) => tag.text.includes("FILL"))).toEqual([true, false]);
+    expect(tags[0]?.text).toContain("hover:bg-fill");
   });
 
   test("every menu, popover and list that opens comes and goes with the rules' styles", () => {

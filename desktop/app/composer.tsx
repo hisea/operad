@@ -75,6 +75,9 @@ function ChipView(props: { readonly chip: Chip; readonly onRemove: (key: string)
   );
 }
 
+/** What the message field names: the bot, else the agent. */
+const fieldName = (props: { readonly name?: string; readonly agent?: string }): string => (props.name !== undefined && props.name !== "" ? props.name : (props.agent ?? ""));
+
 /**
  * The foot of a bot's chat. The send button is grey while the field is empty; while a reply runs and the field is
  * empty it is the Stop button; while a file uploads it is off.
@@ -83,6 +86,8 @@ export function BotField(props: {
   readonly client: OperadClient;
   readonly chat: string;
   readonly agent?: string;
+  /** The bot's name: the message field says it, the agent stays in the model menu. */
+  readonly name?: string;
   readonly model?: string;
   readonly context?: Context;
   readonly running: () => boolean;
@@ -137,7 +142,7 @@ export function BotField(props: {
       { when: "always" },
     );
   });
-  const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
+  const placeholder = fieldName(props) === "" ? WORDS.send : WORDS.messageAgent(fieldName(props));
 
   const pick = async (): Promise<void> => {
     let picked: Awaited<ReturnType<typeof Picker.pickFiles>> = [];

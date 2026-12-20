@@ -4,7 +4,7 @@
 // commands, what the person is asked to approve, or a review's findings. What
 // each link shows is decided in ../src/logic/chain.ts.
 import { cleanup, computed, effect, Image, type JSX, Scroll, signal, Text, token, untracked, View } from "nsh";
-import { FILL, openClose, slide } from "./motion";
+import { FILL, openClose, revealed, slide } from "./motion";
 import { Button as BaseButton, Tab, Tabs } from "nsh/base";
 import type { ScrollRef, StyleProp, ViewRef, ViewStyle } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
@@ -233,6 +233,8 @@ export function StepRuns(props: {
         const open = props.open();
         const current = lines.find((line) => line.current) ?? lines[0];
         const shown = open ? lines.slice(0, RUNS_SHOWN) : current === undefined ? [] : [current];
+        // The rows that come with the opening fade in; the row that was there stays.
+        const fade = open ? revealed("runs")?.style : undefined;
         return (
           <>
             {shown.map((line) => {
@@ -243,7 +245,7 @@ export function StepRuns(props: {
                   accessibilityLabel={line.id ?? line.key}
                   {...(toggles ? { accessibilityState: { expanded: open } } : {})}
                   onPress={toggles ? toggle : line.press}
-                  style={FILL} class="h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3"
+                  style={line === current ? FILL : [FILL, fade]} class="h-[calc(var(--u)*30)] w-full flex-row items-center gap-[calc(var(--u)*10)] rounded-(--radius-6) focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3"
                 >
                   <View class="size-4 shrink-0 items-center justify-center">
                     {toggles ? <Image testID="runs-chevron" src={iconSource(open ? "down" : "right", token("weak"))} class="size-[calc(var(--u)*14)]" /> : null}
@@ -261,7 +263,7 @@ export function StepRuns(props: {
               );
             })}
             {open && lines.length > RUNS_SHOWN ? (
-              <View testID="runs-all" class="h-[calc(var(--u)*30)] justify-center pl-[calc(var(--u)*26)]">
+              <View testID="runs-all" style={fade} class="h-[calc(var(--u)*30)] justify-center pl-[calc(var(--u)*26)]">
                 <Text class="text-(length:--fs-ui-13) font-medium text-mid">{WORDS.allRuns(lines.length)}</Text>
               </View>
             ) : null}

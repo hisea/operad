@@ -115,6 +115,7 @@ function RunLine(props: { readonly run: ScheduledRun; readonly wide: boolean; re
       testID={`run:${run.id}`}
       accessibilityLabel={runTime(run.startedAt)}
       onPress={() => props.open(run)}
+      style={FILL}
       class={`${props.wide ? "min-h-[40px] rounded-(--radius-10) px-[calc(var(--u)*12)]" : `min-h-[calc(var(--u)*36)] ${props.first === true ? "" : "border-t border-ink/9"}`} flex-row items-center gap-[calc(var(--u)*16)] focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3`}
     >
       <Text testID={`run-time:${run.id}`} class={`${props.wide ? "w-[170px] text-sm" : "w-[150px] text-(length:--fs-ui-13)"} shrink-0 tabular-nums ${failed ? "text-ink" : "text-mid"}`}>{runTime(run.startedAt)}</Text>

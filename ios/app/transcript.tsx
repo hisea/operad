@@ -100,7 +100,7 @@ function AgentWho(props: { readonly id?: string; readonly name: string; readonly
       <View class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill">
         <Text class="text-xs leading-none font-semibold text-mid">{agentMark(props.name)}</Text>
       </View>
-      <Text class="text-sm leading-[22px] font-semibold text-ink">{props.name}</Text>
+      <Text class="min-w-0 shrink text-sm leading-[22px] font-semibold text-ink line-clamp-1">{props.name}</Text>
       {props.time === undefined ? null : <Text class="text-sm leading-[22px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>}
     </View>
   );
@@ -551,7 +551,8 @@ export function rowContextOf(view: ChatView, ownerName: (owner: Owner) => string
   return {
     isTask: view.kind === "task" || view.task !== undefined,
     owner: view.owner,
-    ...(view.agent === undefined ? {} : { agent: view.agent }),
+    // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
+    ...(view.kind === "bot" ? { agent: ownerName({ type: "bot", id: view.owner }) } : view.agent === undefined ? {} : { agent: view.agent }),
     ...(view.task === undefined ? {} : { taskOwner: view.task.owner.id, ownerName: ownerName(view.task.owner) }),
   };
 }

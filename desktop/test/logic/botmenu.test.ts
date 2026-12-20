@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatSettings } from "../../src/api/operad-api";
-import { choicesOf, commandsFor, moved, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { choicesOf, commandsFor, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
@@ -189,5 +189,74 @@ describe("where a new session begins", () => {
     const view = applyEvent(withFresh(chatView(chat({ kind: "bot" }))), { data: { type: "message", message: message({ id: "m2" }) } });
     expect(view.fresh).toBe(true);
     expect(chatRows(view).map((row) => row.key)).toEqual(["begin:m2", "message:m2", "message:m1"]);
+  });
+});
+
+describe("the model list", () => {
+  const models = (ids: string[], chosen?: string): ChatSettings =>
+    settings({
+      model: chosen === undefined ? { isDefault: true } : { value: chosen, isDefault: false },
+      options: { models: ids, typed: false, efforts: [], access: ["full"] },
+    });
+  const labels = (groups: ReturnType<typeof modelGroups>): string[] => groups.map((group) => `${group.provider ?? "-"}: ${group.rows.map((row) => row.label).join(",")}`);
+
+  test("the provider is the part of the id before the slash; a bare id has none", () => {
+    expect(providerOf("anthropic/opus")).toBe("anthropic");
+    expect(providerOf("bare")).toBeUndefined();
+    expect(providerOf("/odd")).toBeUndefined();
+  });
+
+  test("Default first, then the models grouped by provider in the order each first appears", () => {
+    const groups = modelGroups(models(["a/x", "b/y", "a/z", "bare"]), "");
+    expect(labels(groups)).toEqual(["-: Default", "a: x,z", "b: y", "-: bare"]);
+  });
+
+  test("the chosen model stands first in its group, with its mark; Default is marked when the bot's own is in force", () => {
+    const chosen = modelGroups(models(["a/x", "a/y", "a/z"], "a/z"), "");
+    expect(labels(chosen)).toEqual(["-: Default", "a: z,x,y"]);
+    expect(modelRowsOf(chosen).filter((row) => row.chosen).map((row) => row.label)).toEqual(["z"]);
+    const own = modelGroups(models(["a/x", "a/y"]), "");
+    expect(modelRowsOf(own).filter((row) => row.chosen).map((row) => row.label)).toEqual(["Default"]);
+    expect(modelRowsOf(own)[0]?.value).toBeNull();
+  });
+
+  test("a search lists the matches only, the best first, and the groups follow the matches; Default is not offered", () => {
+    const groups = modelGroups(models(["acme/xgpt", "zed/gpt-4", "acme/other"]), "gpt");
+    expect(labels(groups)).toEqual(["zed: gpt-4", "acme: xgpt"]);
+    expect(modelRowsOf(groups).map((row) => row.value)).toEqual(["zed/gpt-4", "acme/xgpt"]);
+  });
+
+  test("dsf finds deepseek-v4.1-flash; the name, the id and the provider are searched", () => {
+    const list = models(["deepseek/deepseek-v4.1-pro", "deepseek/deepseek-v4.1-flash", "openai/gpt-5"]);
+    expect(modelRowsOf(modelGroups(list, "dsf"))[0]?.id).toBe("deepseek/deepseek-v4.1-flash");
+    expect(modelRowsOf(modelGroups(list, "openai")).map((row) => row.label)).toEqual(["gpt-5"]);
+    expect(modelRowsOf(modelGroups(list, "ai/g")).map((row) => row.label)).toEqual(["gpt-5"]);
+    expect(modelGroups(list, "ZZZ")).toEqual([]);
+  });
+
+  test("a search that is only spaces is no search; the chosen model is not moved up while searching", () => {
+    const list = models(["a/x", "a/y"], "a/y");
+    expect(labels(modelGroups(list, "  "))).toEqual(["-: Default", "a: y,x"]);
+    expect(labels(modelGroups(list, "a"))[0]).toBe("a: x,y");
+  });
+
+  test("the matched positions of the label are given with a search, none without", () => {
+    const list = models(["deepseek/deepseek-v4.1-flash"]);
+    expect(modelRowsOf(modelGroups(list, "dsf"))[0]?.marked).toEqual([0, 4, 14]);
+    expect(modelRowsOf(modelGroups(list, ""))[1]?.marked).toEqual([]);
+  });
+
+  test("a label is cut into runs, the marked ones apart", () => {
+    expect(markedRuns("deepseek-v4.1-flash", [0, 4, 14])).toEqual([
+      { text: "d", marked: true },
+      { text: "eep", marked: false },
+      { text: "s", marked: true },
+      { text: "eek-v4.1-", marked: false },
+      { text: "f", marked: true },
+      { text: "lash", marked: false },
+    ]);
+    expect(markedRuns("abc", [])).toEqual([{ text: "abc", marked: false }]);
+    expect(markedRuns("abc", [0, 1])).toEqual([{ text: "ab", marked: true }, { text: "c", marked: false }]);
+    expect(markedRuns("", [])).toEqual([]);
   });
 });

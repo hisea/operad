@@ -273,7 +273,7 @@ function AgentWho(props: { readonly id?: string; readonly name: string; readonly
       >
         <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
       </View>
-      <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{props.name}</Text>
+      <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.name}</Text>
       {props.time === undefined ? null : (
         <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
       )}
@@ -376,7 +376,7 @@ function ThinkingRow(props: {
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
-        <Text style={readStyle()} class={`text-left font-(family-name:--font-read) text-(length:--fs-read-13) leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
+        <Text style={[readStyle(), revealed(thoughtKey)?.style]} class={`text-left font-(family-name:--font-read) text-(length:--fs-read-13) leading-5 text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>
       )}
     </BaseButton>
   );
@@ -603,6 +603,8 @@ const sameContext = (a: RowContext | undefined, b: RowContext | undefined): bool
 interface FootState {
   readonly kind: ChatFootKind;
   readonly agent?: string;
+  /** A bot's chat: the bot's name, which the message field names instead of the agent. */
+  readonly botName?: string;
   readonly model?: string;
   readonly context?: Context;
   readonly questions: readonly Question[];
@@ -612,7 +614,7 @@ interface FootState {
 }
 
 const sameFoot = (a: FootState | undefined, b: FootState | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask && a.bot === b.bot);
+  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.botName === b.botName && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask && a.bot === b.bot);
 
 const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
   owner: context.owner,
@@ -1256,7 +1258,8 @@ export function ChatPage(props: ChatPageProps) {
       return {
         isTask: now.kind === "task" || now.task !== undefined,
         owner: now.owner,
-        ...(now.agent === undefined ? {} : { agent: now.agent }),
+        // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
+        ...(now.kind === "bot" ? { agent: ownerLabel({ type: "bot", id: now.owner }) } : now.agent === undefined ? {} : { agent: now.agent }),
         ...(now.task === undefined ? {} : { taskOwner: now.task.owner.id, ownerName: ownerLabel(now.task.owner) }),
       };
     },
@@ -1356,7 +1359,7 @@ export function ChatPage(props: ChatPageProps) {
     (): FootState | undefined => {
       const now = view();
       if (now === undefined) return undefined;
-      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, bot: now.kind === "bot", ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
+      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, bot: now.kind === "bot", ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}), ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
     },
     { equals: sameFoot },
   );
@@ -1927,6 +1930,7 @@ export function ChatPage(props: ChatPageProps) {
               client={client}
               chat={chat}
               {...(now.agent === undefined ? {} : { agent: now.agent })}
+              {...(now.botName === undefined ? {} : { name: now.botName })}
               {...(now.model === undefined ? {} : { model: now.model })}
               {...(now.context === undefined ? {} : { context: now.context })}
               running={running}

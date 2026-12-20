@@ -8766,6 +8766,83 @@ test("a task in prepare: its first step already runs in the progress but has no 
   expect(app.count("id:chat-header >> id:link:1")).toBe(0);
 });
 
+// --- A bot's chat is the bot's: its field and its replies carry the bot's name, not the agent's ------------------
+
+const namedBot = (name: string) => ({ body: { bots: [{ id: "b1", name, agent: "pi", chat: "chat-b1" }] } });
+const agentReply = { id: "m2", from: "agent", text: "On it.", attachments: [], time: 2_000 };
+const botChat = () => ({
+  id: "chat-b1",
+  kind: "bot",
+  owner: "b1",
+  agent: "pi",
+  messages: [{ id: "m1", from: "person", text: "Status?", attachments: [], time: 1_000 }, agentReply],
+  questions: [],
+  answered: [],
+  lastEventId: "5",
+  waiting: [],
+});
+
+async function openBotChat(w: World, options: { readonly languages?: string[] } = {}) {
+  const app = await openApp(w, options);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:chat:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:who:m2");
+  return app;
+}
+
+for (const [language, field, other] of [
+  ["en-US", "Message Tech Lead…", "Message pi…"],
+  ["zh-CN", "给 Tech Lead 发消息…", "给 pi 发消息…"],
+] as const) {
+  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with the bot's name and letter`, async () => {
+    const w = running();
+    w.botsResponse = () => namedBot("Tech Lead");
+    w.chats.set("chat-b1", botChat());
+    const app = await openBotChat(w, { languages: [language] });
+    expect(app.shows(`id:message-field >> text:${field}`)).toBe(true);
+    expect(app.shows(`text:${other}`)).toBe(false);
+    expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
+    expect(app.shows("id:mark:m2 >> text:T")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
+  });
+
+  test(`${language}: a task's chat still names its agent in the field and the reply`, async () => {
+    const w = running();
+    const own = task("t9", "working", { title: "Agent task", owner: { type: "bot", id: "b1" } });
+    w.botsResponse = () => namedBot("Tech Lead");
+    w.tasks = [own];
+    w.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own });
+    const app = await openApp(w, { languages: [language] });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t9");
+    await app.press("id:open:t9");
+    await app.waitFor("id:who:m2");
+    expect(app.shows("id:who:m2 >> text:pi")).toBe(true);
+    expect(app.shows("id:mark:m2 >> text:P")).toBe(true);
+    expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(false);
+    expect(app.shows(`text:${other}`)).toBe(true);
+    expect(app.shows(`text:${field}`)).toBe(false);
+  });
+}
+
+test("a bot renamed while its chat is open shows the new name in the field and on its replies, without a reload", async () => {
+  const w = running();
+  let renamed = false;
+  w.botsResponse = () => namedBot(renamed ? "Architect" : "Tech Lead");
+  w.chats.set("chat-b1", botChat());
+  w.changeStreams = [changesAt({ after: 5_000, event: { type: "bot", bot: "b1" } })];
+  const app = await openBotChat(w);
+  expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
+  renamed = true;
+  await app.clock?.runFor(6_000);
+  await app.waitFor("id:who:m2 >> text:Architect");
+  expect(app.shows("id:message-field >> text:Message Architect…")).toBe(true);
+  expect(app.shows("id:mark:m2 >> text:A")).toBe(true);
+});
+
 test("the names of the steps: the built-in kinds in the strip, the header and a later step, a project's own kind as it named it", async () => {
   const app = await openStripWorld(stripWorld(["code", "check", "review"], 40, 2));
   for (const where of ["id:link-strip", "id:chat-header"]) {
@@ -8826,6 +8903,18 @@ for (const language of ["en", "zh-Hans"] as const) {
     expect(app.spanStyle(`id:run-result:8 >> text:${words[0] ?? ""}`).color).toBe("#1a1a1eff");
   });
 }
+
+test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  w.chats.set("chat-b1", botChat());
+  const app = await openBotChat(w);
+  const name = app.layout("id:who:m2 >> text:A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");
+  const row = app.layout("id:who:m2");
+  expect(name?.height).toBe(18);
+  expect((name?.x ?? 0) + (name?.width ?? 0)).toBeLessThanOrEqual((row?.x ?? 0) + (row?.width ?? 0));
+  expect(app.shows("id:who:m2 >> text:19:00")).toBe(true);
+});
 
 // --- Motion: a menu that closes ------------------------------------------------------------------------------------------------
 // (The other rows of the table are in motion.test.tsx, on the Tasks page, and in the chat page's tests.)

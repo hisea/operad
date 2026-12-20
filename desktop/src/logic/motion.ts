@@ -113,6 +113,8 @@ export interface MotionRules {
   readonly menu: PopupRule;
   /** A dialog: as a menu; the scrim only fades, with reduced motion too. */
   readonly dialog: PopupRule & { readonly scrimMs: number };
+  /** The curve of every fade that comes in (the content of an opened block, the strip, the check): ease-out, with reduced motion too (those fades are then 0 ms or absent). */
+  readonly fadeEasing: "easeOut";
   /** The strip under the toolbar fades in; 0: at once. */
   readonly strip: { readonly fadeMs: number };
   /** The check after a copy: the same with reduced motion. */
@@ -135,6 +137,7 @@ export function motionRules(reduced: boolean): MotionRules {
     open: reduced ? undefined : { layout: { type: "bezier", duration: MOTION_MS.open, bezier: [OPEN_CURVE[0], OPEN_CURVE[1], OPEN_CURVE[2], OPEN_CURVE[3]] }, fadeMs: MOTION_MS.openFade },
     menu: { inMs: MOTION_MS.popupIn, outMs: MOTION_MS.popupOut, scale: reduced ? 1 : POPUP_SCALE },
     dialog: { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: reduced ? 1 : POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
+    fadeEasing: "easeOut",
     strip: { fadeMs: reduced ? 0 : MOTION_MS.strip },
     copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays },
     pulse: reduced ? undefined : { ms: MOTION_MS.pulse, keyframes: [1, PULSE_LOW, 1], easing: "easeInOut" },

@@ -116,3 +116,26 @@ test("a press draws the same with a movement as without one: the work of opening
   expect((drawn[0]?.ops ?? 0) - (drawn[1]?.ops ?? 0)).toBeLessThanOrEqual(8);
   expect(drawn[0]?.list).toBe(0);
 });
+
+test("switching the filter among 200 tasks does the same work with the pill moving as without it: commits, rows and lists made are equal with reduced motion on and off", async () => {
+  const drawn: { commits: number; ops: number; rows: number; list: number }[] = [];
+  for (const reducedMotion of [false, true]) {
+    const { app, counts } = await opened(reducedMotion);
+    const made = await counts();
+    const work = app.workCounts();
+    await app.press("id:filter:done");
+    await app.waitFor("id:filter:done");
+    await app.clock?.runFor(300);
+    await app.press("id:filter:active");
+    await app.clock?.runFor(300);
+    const after = app.workCounts();
+    const now = await counts();
+    drawn.push({ commits: after.commits - work.commits, ops: after.ops - work.ops, rows: now.rows - made.rows, list: now.list - made.list });
+  }
+  expect(drawn[0]?.commits).toBe(drawn[1]?.commits);
+  expect(drawn[0]?.rows).toBe(drawn[1]?.rows);
+  expect(drawn[0]?.list).toBe(drawn[1]?.list);
+  expect(Math.abs((drawn[0]?.ops ?? 0) - (drawn[1]?.ops ?? 0))).toBeLessThanOrEqual(8);
+  // Pinned: the two switches rebuild 22 rows and 2 lists in 4 commits (a switch makes the rows near the screen, not the 200).
+  expect(drawn[0]).toMatchObject({ commits: 4, rows: 22, list: 2 });
+});

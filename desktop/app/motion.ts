@@ -87,7 +87,7 @@ export function fadeWhen(name: string, ms: number, shown: () => boolean): { read
           value = createAnimatedValue(0);
           made.set(true);
         } else value.set(0);
-        void value.timing(1, { duration: ms, easing: "easeOut" });
+        void value.timing(1, { duration: ms, easing: rules().fadeEasing });
       });
     }
     was = on;
@@ -100,6 +100,6 @@ export function fadeIn(name: string, ms: number): { readonly style: { readonly o
   if (ms <= 0) return undefined;
   const opacity = createAnimatedValue(0);
   started.push(name);
-  void opacity.timing(1, { duration: ms, easing: "easeOut" });
+  void opacity.timing(1, { duration: ms, easing: rules().fadeEasing });
   return { style: { opacity } };
 }

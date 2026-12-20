@@ -489,6 +489,7 @@ function Sidebar() {
               testID="nav:server"
               accessibilityLabel={isConnected() ? WORDS.server : WORDS.reconnecting}
               onPress={() => openPage({ page: "server" })}
+              style={FILL}
               class={
                 rail
                   ? "h-[34px] w-10 items-center justify-center rounded-(--radius-8) hover:bg-hov focus-visible:ring-2 focus-visible:ring-now"

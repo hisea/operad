@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { writeFileAtomicSync } from "../../platform/atomic-write.ts";
+import { systemClock, type Clock } from "../../platform/index.ts";
 import { isRecord, messageOf } from "../../platform/support.ts";
 import { waitForChange } from "../../platform/watch.ts";
 import type { JsonValue, Store } from "../../store/index.ts";
@@ -62,6 +63,22 @@ const LOGOUT_BACKOFF_MAX_MS = 60_000;
 /** How often a waiting CLI action checks for the answer. */
 const CONTROL_POLL_MS = 50;
 
+/**
+ * How often a node that is not settled yet (waiting for a login, or starting)
+ * has its status read again. The binding gives no event when the node's state
+ * changes, so the runtime asks. A login in the browser takes a person seconds,
+ * and a start takes the node about one second, so one second shows either
+ * soon; a status read is one call into the node in this process and writes
+ * nothing when nothing changed.
+ */
+export const FOLLOW_MS = 1_000;
+
+/** How long the reads stay this frequent: a person finishing a login does it within minutes. */
+export const FOLLOW_FAST_FOR_MS = 3 * 60_000;
+
+/** How often after that, for a login link left open for hours or days. */
+export const FOLLOW_SLOW_MS = 10_000;
+
 /** What the running source records so an action can tell it is there. */
 const RUNTIME_FILE = "tailnet-runtime.json";
 
@@ -75,6 +92,8 @@ export interface RuntimeOptions {
   readonly store: Store;
   readonly logger: RuntimeLogger;
   readonly clock?: (() => number) | undefined;
+  /** The timers the node's status is read again on; the system's unless a test gives its own. */
+  readonly timers?: Clock | undefined;
   readonly machine?: string | undefined;
   /** The real binding unless a test gives a fake one. */
   readonly binding?: TailscaleBinding | undefined;
@@ -327,6 +346,13 @@ export function serveConfigFor(mode: ServeMode, proxyUrl: string): TailscaleServ
 export class TailscaleRuntime {
   private readonly options: RuntimeOptions;
   private readonly clock: () => number;
+  private readonly timers: Clock;
+  /** The read of a node that is not settled yet, while one is armed. */
+  private followTimer: unknown;
+  /** When the node was first seen not settled, since it last was. */
+  private followSince: number | undefined;
+  /** The node a login link was asked of, until it runs. */
+  private loginAskedOf: TailscaleNodeHandle | undefined;
   private settings: TailscaleSettings;
   private node: TailscaleNodeHandle | undefined;
   private binding: TailscaleBinding | undefined;
@@ -351,6 +377,7 @@ export class TailscaleRuntime {
   constructor(options: RuntimeOptions, settings: TailscaleSettings) {
     this.options = options;
     this.clock = options.clock ?? (() => Date.now());
+    this.timers = options.timers ?? systemClock;
     this.settings = settings;
     this.status = {
       state: "stopped",
@@ -480,6 +507,7 @@ export class TailscaleRuntime {
   /** Closes the serve config, the proxy and the node. */
   async stop(): Promise<void> {
     this.closing = true;
+    this.stopFollowing();
     await this.queue(async () => {
       await this.stopNode();
       await this.publish(
@@ -510,10 +538,12 @@ export class TailscaleRuntime {
           status = await node.status();
           await this.publishStatus(status);
         }
+        if (stateOfStatus(status) === "running") await this.configureServe(node, status);
+        this.follow(node, status);
         if (status.authUrl !== undefined) return `Log in to Tailscale: ${status.authUrl}`;
-        return stateOfStatus(status) === "needs login"
+        return this.status.state === "needs login"
           ? "Tailscale is waiting for a login; open its item in the inbox."
-          : `Tailscale is ${stateOfStatus(status)}.`;
+          : `Tailscale is ${this.status.state}.`;
       } catch (error) {
         const reason = this.redact(messageOf(error));
         await this.say(`tailscale: could not show a login link: ${reason}`);
@@ -658,29 +688,8 @@ export class TailscaleRuntime {
           void this.say(line);
         },
       });
-      await this.refresh(node);
-      if (this.status.state === "needs login" && this.status.authUrl === undefined) {
-        const afterLogin = async (): Promise<void> => {
-          if (this.closing || !this.settings.enabled || this.node !== node) return;
-          await this.refresh(node);
-        };
-        const loginFailed = async (error: unknown): Promise<void> => {
-          if (this.closing || !this.settings.enabled || this.node !== node) return;
-          await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
-        };
-        const ask = async (): Promise<void> => {
-          try {
-            await node.loginInteractive();
-            if (options.backgroundLogin === true) await this.queue(afterLogin);
-            else await afterLogin();
-          } catch (error) {
-            if (options.backgroundLogin === true) await this.queue(() => loginFailed(error));
-            else await loginFailed(error);
-          }
-        };
-        if (options.backgroundLogin === true) void ask();
-        else await ask();
-      }
+      const status = await this.refresh(node);
+      await this.askLoginIfNeeded(node, status, options.backgroundLogin === true);
       this.failedKey = undefined;
     } catch (error) {
       await this.stopNode();
@@ -689,14 +698,93 @@ export class TailscaleRuntime {
     }
   }
 
-  private async refresh(node: TailscaleNodeHandle): Promise<void> {
+  /**
+   * Asks the node for a login link when the status it just gave needs a login
+   * and has none: at start, or later when a node that was starting settles
+   * there. It is asked once per node until the node runs again, so a read
+   * every second does not ask every second, and an expired login asks anew.
+   * In the background the ask does not hold the queue; its answer is read on
+   * the queue afterwards.
+   */
+  private async askLoginIfNeeded(
+    node: TailscaleNodeHandle,
+    status: TailscaleStatus | undefined,
+    background: boolean,
+  ): Promise<void> {
+    if (status === undefined || stateOfStatus(status) !== "needs login" || status.authUrl !== undefined) return;
+    if (this.loginAskedOf === node) return;
+    this.loginAskedOf = node;
+    const afterLogin = async (): Promise<void> => {
+      if (this.closing || !this.settings.enabled || this.node !== node) return;
+      await this.refresh(node);
+    };
+    const loginFailed = async (error: unknown): Promise<void> => {
+      if (this.closing || !this.settings.enabled || this.node !== node) return;
+      await this.say(`tailscale: could not ask for a login link: ${messageOf(error)}`);
+    };
+    const ask = async (): Promise<void> => {
+      try {
+        await node.loginInteractive();
+        if (background) await this.queue(afterLogin);
+        else await afterLogin();
+      } catch (error) {
+        if (background) await this.queue(() => loginFailed(error));
+        else await loginFailed(error);
+      }
+    };
+    if (background) void ask();
+    else await ask();
+  }
+
+  /** Reads and publishes the node's status; undefined when the read failed. */
+  private async refresh(node: TailscaleNodeHandle): Promise<TailscaleStatus | undefined> {
     try {
       const status = await node.status();
       await this.publishStatus(status);
-      if (stateOfStatus(status) === "running") await this.configureServe(node, status);
+      if (stateOfStatus(status) === "running") {
+        // A login that expires later asks for a new link.
+        if (this.loginAskedOf === node) this.loginAskedOf = undefined;
+        await this.configureServe(node, status);
+      }
+      this.follow(node, status);
+      return status;
     } catch (error) {
       await this.say(`tailscale: could not read the node's status: ${messageOf(error)}`);
+      // A read that failed says nothing settled: read again later.
+      this.follow(node, undefined);
+      return undefined;
     }
+  }
+
+  /**
+   * Reads the node's status again later while it is not settled: waiting for a
+   * login finished in a browser, or starting. A node that runs or is stopped
+   * is settled; so is a node that is closed or a runtime that is closing.
+   */
+  private follow(node: TailscaleNodeHandle, status: TailscaleStatus | undefined): void {
+    if (this.closing || this.node !== node || (status !== undefined && settled(status))) {
+      this.stopFollowing();
+      return;
+    }
+    if (this.followTimer !== undefined) return;
+    const since = this.followSince ?? this.clock();
+    this.followSince = since;
+    const wait = this.clock() - since < FOLLOW_FAST_FOR_MS ? FOLLOW_MS : FOLLOW_SLOW_MS;
+    this.followTimer = this.timers.setTimeout(() => {
+      this.followTimer = undefined;
+      void this.queue(async () => {
+        if (this.closing || this.node !== node) return;
+        const status = await this.refresh(node);
+        // A node that was starting may settle on a login with no link yet.
+        await this.askLoginIfNeeded(node, status, true);
+      });
+    }, wait);
+  }
+
+  private stopFollowing(): void {
+    if (this.followTimer !== undefined) this.timers.clearTimeout(this.followTimer);
+    this.followTimer = undefined;
+    this.followSince = undefined;
   }
 
   private async configureServe(node: TailscaleNodeHandle, status: TailscaleStatus): Promise<void> {
@@ -720,6 +808,20 @@ export class TailscaleRuntime {
   }
 
   private async publishStatus(status: TailscaleStatus): Promise<void> {
+    if (starting(status)) {
+      // A node on its way has no state a person reads: the last one shown
+      // stays until it settles, rather than showing it stopped.
+      await this.publish({
+        ...this.status,
+        enabled: this.settings.enabled,
+        hostname: this.settings.hostname,
+        checkedAt: this.clock(),
+      });
+      return;
+    }
+    // A node that left running (a key that expired) sets serve again when it
+    // runs once more, so the tailnet reaches the server whatever the node kept.
+    if (stateOfStatus(status) !== "running") this.serveAttemptedFor = undefined;
     await this.publish(
       dataOfStatus(status, {
         enabled: this.settings.enabled,
@@ -784,6 +886,8 @@ export class TailscaleRuntime {
     this.proxy = undefined;
     this.target = undefined;
     this.serveAttemptedFor = undefined;
+    this.loginAskedOf = undefined;
+    this.stopFollowing();
     if (node !== undefined && this.serveConfigured) {
       try {
         await node.setServeConfig({});
@@ -952,6 +1056,16 @@ export class TailscaleRuntime {
       // The node's own log file is the place that must not stop it.
     }
   }
+}
+
+/** The backend states of a node on its way, before it knows whether it runs. */
+function starting(status: TailscaleStatus): boolean {
+  return status.backend === "Starting" || status.backend === "NoState";
+}
+
+/** Whether the node's state stays as it is until something is asked of it. */
+function settled(status: TailscaleStatus): boolean {
+  return status.backend === "Running" || status.backend === "Stopped";
 }
 
 /** How long a logout that failed this many times in a row waits before another try. */
