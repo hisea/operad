@@ -1,3 +1,4 @@
+import { HeldInbox } from "../../src/logic/heldinbox";
 import { describe, expect, test } from "bun:test";
 import type { Inbox, TaskSummary, Usage, UsageList } from "../../src/api/operad-api";
 import {
@@ -140,15 +141,17 @@ function setup(options: {
   let inboxReads = 0;
   let usageReads = 0;
   const clock = manualClock();
-  const bar = new MenuBar({
+  const held = new HeldInbox((inbox) => bar.inboxRead(inbox));
+  const bar: MenuBar = new MenuBar({
     port: {
       setTitle: (title) => titles.push(title),
       setMenu: (entries) => (menu = entries),
       setPanel: (model) => (panel = model),
     },
+    // The app's one owner of the held inbox orders the reads and gives the menu bar what it accepts.
     readInbox: () => {
       inboxReads += 1;
-      return (options.inbox ?? (() => Promise.resolve({ items: [] })))();
+      return held.read(options.inbox ?? (() => Promise.resolve({ items: [] })));
     },
     readUsage: () => {
       usageReads += 1;
@@ -355,6 +358,17 @@ describe("what a choice does, and the native menu", () => {
     expect(t.links).toEqual(["https://login.tailscale.com/a/abc"]);
     expect(t.opened).toEqual([{ page: "chat", chat: "chat-mail" }, { page: "inbox" }, { page: "settings" }]);
     expect(t.quits()).toBe(1);
+  });
+
+  test("a read of the inbox that fails leaves what the menu shows", async () => {
+    let fail = false;
+    const t = setup({ inbox: () => (fail ? Promise.reject(new Error("the server does not answer")) : Promise.resolve(INBOX)) });
+    await t.bar.refresh();
+    const before = t.panel().waiting.length;
+    expect(before).toBeGreaterThan(0);
+    fail = true;
+    await t.bar.refresh();
+    expect(t.panel().waiting.length).toBe(before);
   });
 
   test("choosing the login entry opens nothing when the read fails or there is no server", async () => {
@@ -600,17 +614,20 @@ describe("overlapping reads", () => {
     expect(t.panel().waiting.length).toBe(0);
   });
 
-  test("the inbox the app is told of is the accepted one: an older read ending last is not passed on", async () => {
+  test("the inbox the menu bar and the app are given is the accepted one: an older read ending last is not passed on", async () => {
     const slow = later<Inbox>();
     const fresh = later<Inbox>();
     const answers = [slow, fresh];
     let at = 0;
     const told: number[] = [];
-    const bar = new MenuBar({
+    const held = new HeldInbox((inbox) => {
+      told.push(inbox.items.length);
+      bar.inboxRead(inbox);
+    });
+    const bar: MenuBar = new MenuBar({
       port: { setTitle: () => undefined, setMenu: () => undefined, setPanel: () => undefined },
-      readInbox: () => answers[at++]?.promise,
+      readInbox: () => held.read(() => answers[at++]?.promise),
       readUsage: () => undefined,
-      onInbox: (inbox) => told.push(inbox.items.length),
       open: () => undefined,
       openLink: () => undefined,
       quit: () => undefined,

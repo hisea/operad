@@ -5,18 +5,21 @@
 // sheet. The drag is nsh's touch responder: it goes on when the pointer
 // leaves the 8px. The logic (limits, steps) is ../src/logic/listwidth.ts.
 import { cleanup, keymap, signal, View } from "nsh";
-import { clampListWidth, draggedWidth, keyedWidth, LIST_DEFAULT, LIST_MIN } from "../src/logic/listwidth";
+import { clampListWidth, draggedWidth, keyedWidth, LIST_DEFAULT, LIST_MIN, ListWidthLoad } from "../src/logic/listwidth";
 
 /** The list's width the person chose, for every page with a list; the window may show less (`listMax`). */
 export const listWidth = signal(LIST_DEFAULT);
 
 // The width read from `desktop.json`.
+const widthLoad = new ListWidthLoad();
 export function loadedListWidth(width: number): void {
-  listWidth.set(clampListWidth(width));
+  const saved = widthLoad.loaded(width);
+  if (saved !== undefined) listWidth.set(clampListWidth(saved));
 }
 
 // The edge moved: the list's width is this now.
 export function chooseListWidth(width: number): void {
+  widthLoad.choose();
   listWidth.set(clampListWidth(width));
 }
 

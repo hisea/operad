@@ -178,8 +178,11 @@ choice. It is placed by `placePanel` (centered under the icon, kept inside the
 display that holds the icon, over the icon when the icon is in the lower half
 of its display) and keeps its top edge when its height changes. Opening it
 reads the inbox and the usage again; it has no timer of its own. The inbox is
-read every 30 seconds and the usage every 5 minutes on an injected clock,
-and both again when the app is reopened. A secondary click, and a system that
+read when the server's change stream says it changed, and every 30 seconds only
+while that stream is away; the usage every 5 minutes on an injected clock; both
+again when the app is reopened. The app's one owner of the held inbox
+(`src/logic/heldinbox.ts`) orders every inbox read and gives what it accepts to
+the sidebar, the pages and the menu bar. A secondary click, and a system that
 does not say where its icon is (always Linux), show a native menu with the
 waiting items and the three entries instead.
 

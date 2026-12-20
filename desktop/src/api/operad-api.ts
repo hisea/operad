@@ -499,6 +499,39 @@ export interface ItemEvent {
  */
 export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | TaskEvent | ItemEvent | OutputEvent;
 
+/**
+ * A task's list row changed (opened, state, step, reason, title or queue): read the lists
+ * that show it.
+ */
+export interface TaskChange {
+  readonly type: "task";
+  readonly task: string;
+  readonly owner: Owner;
+}
+
+/** A question of this chat was opened or ended: read the inbox. */
+export interface QuestionChange {
+  readonly type: "question";
+  readonly chat: string;
+}
+
+/** A bot was made, changed or removed. */
+export interface BotChange {
+  readonly type: "bot";
+  readonly bot: string;
+}
+
+/** The tailnet login link appeared or went away: read the inbox. */
+export interface LoginChange {
+  readonly type: "login";
+}
+
+/**
+ * One event of the change stream, by type: task, question, bot and login. It names what
+ * changed and carries no content.
+ */
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange;
+
 export interface AgentSetting {
   readonly name: string;
   /** How many of this agent run at once. */
@@ -694,6 +727,13 @@ export interface OperadClient {
   /** Answer a question the chat's agent asks, as the person. */
   answerQuestion(chat: string, question: string, body: Answer, signal?: AbortSignal): Promise<AnswerReceipt>;
   /**
+   * The live stream of changes in what the lists show, as server-sent events. Each event's
+   * data is one ChangeEvent: it says what changed and carries no content, so a client reads
+   * the list again. Every event has an id. Send the last id as Last-Event-ID to resume after a
+   * reconnect; without it the stream starts at the present.
+   */
+  changeEvents(lastEventId?: string, signal?: AbortSignal): Promise<Response>;
+  /**
    * The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
    * stored event has an id; output and item events have none. Send the last id as
    * Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
@@ -863,6 +903,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
   return {
     answerQuestion: (chat, question, body, signal) =>
       json<AnswerReceipt>(send("POST", `/v1/chats/${segment(chat)}/questions/${segment(question)}/answer`, body, {}, signal)),
+    changeEvents: (lastEventId, signal) =>
+      send("GET", "/v1/events", undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     chatEvents: (chat, lastEventId, signal) =>
       send("GET", `/v1/chats/${segment(chat)}/events`, undefined, { accept: "text/event-stream", "Last-Event-ID": lastEventId }, signal),
     closeTask: (task, signal) =>
