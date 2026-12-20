@@ -30,7 +30,7 @@ import {
 } from "../bots/index.ts";
 import type { ChatMcp, Chats, SecretMask, ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
-import type { JsonObject, Store } from "../store/index.ts";
+import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import { tellBot } from "./bot-feed.ts";
 import type { McpProbe } from "./mcp-probe.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
@@ -139,9 +139,35 @@ function questionOf(id: string, data: JsonObject): Question | undefined {
   };
 }
 
-// The only code that stores a question of this module.
-function saveQuestion(store: Store, question: Question, cause: string, mask: SecretMask): void {
-  store.put(QUESTION_TYPE, question.id, questionData(question, mask), `bot.mcp.${cause}:${question.bot}`);
+/** A change of a question that is already stored, made in one transaction with the facts that go with it. */
+interface QuestionChange {
+  readonly id: string;
+  readonly bot: string;
+  /** The question after the change, or undefined to leave it as it is. */
+  readonly to: (current: Question) => Question | undefined;
+  readonly also: readonly NewFact[];
+}
+
+// The only code that stores a question of this module: a whole question, or one change of a stored one.
+// Both go through `questionData`, so the mask is applied to the texts from outside in every write.
+function saveQuestion(store: Store, question: Question, cause: string, mask: SecretMask): void;
+function saveQuestion(store: Store, change: QuestionChange, cause: string, mask: SecretMask): boolean;
+function saveQuestion(store: Store, what: Question | QuestionChange, cause: string, mask: SecretMask): boolean | undefined {
+  if (!("to" in what)) {
+    store.put(QUESTION_TYPE, what.id, questionData(what, mask), `bot.mcp.${cause}:${what.bot}`);
+    return undefined;
+  }
+  return store.update(
+    QUESTION_TYPE,
+    what.id,
+    (data) => {
+      const current = questionOf(what.id, data);
+      const next = current === undefined ? undefined : what.to(current);
+      return next === undefined ? undefined : questionData(next, mask);
+    },
+    `bot.mcp.${cause}:${what.bot}`,
+    what.also,
+  );
 }
 
 /** The questions of a state, for the restart. */
@@ -282,16 +308,18 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     },
     answer: (_chat, id, answer, end) => {
       const apply = answer.skipped !== true && answer.choices?.[0] === APPLY_CHOICE;
-      return store.update(
-        QUESTION_TYPE,
-        id,
-        (data) => {
-          // Stored through the same mask as every other write of a question.
-          const question = data["state"] === "pending" ? questionOf(id, data) : undefined;
-          return question === undefined ? undefined : questionData({ ...question, state: apply ? "approved" : "rejected" }, mask);
+      const stored = readQuestion(store, id);
+      if (stored === undefined) return false;
+      return saveQuestion(
+        store,
+        {
+          id,
+          bot: stored.bot,
+          to: (current) => (current.state === "pending" ? { ...current, state: apply ? "approved" : "rejected" } : undefined),
+          also: [end],
         },
-        `bot.mcp.answer:${id}`,
-        [end],
+        "answer",
+        mask,
       );
     },
     settle: (_chat, id) => settle(id),
