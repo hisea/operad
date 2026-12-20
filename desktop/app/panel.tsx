@@ -37,6 +37,16 @@ export const MARGIN = { side: 24, top: 6, bottom: 36 } as const;
 
 const ROW = "w-full rounded-lg focus-visible:ring-2 focus-visible:ring-now hover:bg-ink/3";
 
+/**
+ * The usage rows' columns, shared by the heading, the agent rows and the window
+ * rows: the name, the share and the time to the reset, with the bar taking what
+ * is left (at least 72px). The panel's columns differ from the MenuBar board's
+ * 52 / 60 / 92 and 12px gaps: the real agent names, the Chinese share and reset
+ * and "no numbers yet" do not fit there. The share is 12px so it fits beside a
+ * 72px bar; the name column fits "OpenCode Go" and "Grok Premium".
+ */
+export const USAGE_COLUMNS = { gap: 8, name: 88, share: 88, time: 88 } as const;
+
 function Divider() {
   return <View class="mx-2.5 my-1.5 h-px bg-edge" />;
 }
@@ -52,12 +62,12 @@ function WaitingRow(props: { readonly item: PanelItem; readonly choose: (action:
       class={`${ROW} px-2.5 pt-2 pb-[9px]`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
-        <Text class="min-w-0 flex-1 text-[13px] leading-[18px] font-semibold text-ink line-clamp-1">{item.title}</Text>
-        {item.age === undefined ? null : <Text class="text-xs tabular-nums text-weak">{item.age}</Text>}
+        <Text testID={`waiting-title:${item.key}`} class="min-w-0 flex-1 text-[13px] leading-[18px] font-semibold text-ink line-clamp-1">{item.title}</Text>
+        {item.age === undefined ? null : <Text testID={`waiting-age:${item.key}`} class="shrink-0 text-xs tabular-nums text-weak line-clamp-1">{item.age}</Text>}
       </View>
       {item.line === undefined && item.task === undefined ? null : (
         <View class="w-full flex-row items-center gap-3">
-          <Text class="min-w-0 flex-1 text-xs leading-[18px] text-mid line-clamp-1">{item.line ?? ""}</Text>
+          <Text testID={`waiting-line:${item.key}`} class="min-w-0 flex-1 text-xs leading-[18px] text-mid line-clamp-1">{item.line ?? ""}</Text>
           {item.task === undefined ? null : <Steps task={item.task} asking={item.asking === true} />}
         </View>
       )}
@@ -75,12 +85,31 @@ function ShareBar(props: { readonly id: string; readonly share: number | undefin
 }
 
 function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
+  const row = `${props.id}:${props.row.name}`;
   return (
-    <View class="h-6 w-full flex-row items-center gap-3">
-      <Text class="w-[52px] pl-2.5 text-[12.5px] text-weak line-clamp-1">{props.row.name}</Text>
-      <ShareBar id={`${props.id}:${props.row.name}`} share={props.row.share} text={props.row.shareText} fill="bg-weak" />
-      <Text class="w-[60px] text-right text-[12.5px] tabular-nums text-mid">{props.row.shareText}</Text>
-      <Text class="w-[92px] text-xs tabular-nums text-weak">{props.row.reset ?? ""}</Text>
+    <View testID={`window:${row}`} class="h-6 w-full flex-row items-center" style={{ gap: USAGE_COLUMNS.gap }}>
+      <Text
+        testID={`window-name:${row}`}
+        class="shrink-0 pl-2.5 text-[12.5px] text-weak line-clamp-1"
+        style={{ width: USAGE_COLUMNS.name }}
+      >
+        {props.row.name}
+      </Text>
+      <ShareBar id={row} share={props.row.share} text={props.row.shareText} fill="bg-weak" />
+      <Text
+        testID={`window-share:${row}`}
+        class="shrink-0 text-right text-xs tabular-nums text-mid line-clamp-1"
+        style={{ width: USAGE_COLUMNS.share }}
+      >
+        {props.row.shareText}
+      </Text>
+      <Text
+        testID={`window-reset:${row}`}
+        class="shrink-0 text-xs tabular-nums text-weak line-clamp-1"
+        style={{ width: USAGE_COLUMNS.time }}
+      >
+        {props.row.reset ?? ""}
+      </Text>
     </View>
   );
 }
@@ -101,15 +130,34 @@ function AgentRow(props: {
         onFocusIn={() => props.seen(agent.id)}
         expanded={agent.windows.length === 0 ? null : props.open}
         onPress={props.toggle}
-        class={`${ROW} h-7 flex-row items-center gap-3`}
+        style={{ gap: USAGE_COLUMNS.gap }}
+        class={`${ROW} h-7 flex-row items-center`}
       >
-        <Text class="w-[52px] text-[13px] font-medium text-ink line-clamp-1">{agent.name}</Text>
+        <Text testID={`name:${agent.id}`} class="shrink-0 text-[13px] font-medium text-ink line-clamp-1" style={{ width: USAGE_COLUMNS.name }}>
+          {agent.name}
+        </Text>
         <ShareBar id={agent.id} share={agent.share} text={agent.shareText} fill={agent.low ? "bg-warn" : "bg-ink"} />
-        <Text testID={`share:${agent.id}`} class={`w-[60px] text-right text-[13px] tabular-nums ${agent.low ? "text-warn" : "text-mid"}`}>{agent.shareText}</Text>
-        <Text class="w-[92px] text-xs tabular-nums text-weak">{agent.reset ?? ""}</Text>
+        <Text
+          testID={`share:${agent.id}`}
+          class={`shrink-0 text-right text-xs tabular-nums line-clamp-1 ${agent.low ? "text-warn" : "text-mid"}`}
+          style={{ width: USAGE_COLUMNS.share }}
+        >
+          {agent.shareText}
+        </Text>
+        <Text testID={`reset:${agent.id}`} class="shrink-0 text-xs tabular-nums text-weak line-clamp-1" style={{ width: USAGE_COLUMNS.time }}>
+          {agent.reset ?? ""}
+        </Text>
       </BaseButton>
       {props.open ? agent.windows.map((row) => <WindowLine id={agent.id} row={row} />) : null}
-      {agent.note === undefined ? null : <Text testID={`note:${agent.id}`} class="pl-16 text-xs leading-4 text-weak">{agent.note}</Text>}
+      {agent.note === undefined ? null : (
+        <Text
+          testID={`note:${agent.id}`}
+          class="text-xs leading-4 text-weak line-clamp-2"
+          style={{ paddingLeft: USAGE_COLUMNS.name + USAGE_COLUMNS.gap }}
+        >
+          {agent.note}
+        </Text>
+      )}
     </View>
   );
 }
@@ -130,8 +178,8 @@ function ActionRow(props: {
       onPress={props.onPress}
       class={`${ROW} h-7 flex-row items-center px-2.5`}
     >
-      <Text class="flex-1 text-[13px] text-ink">{props.label}</Text>
-      <Text class="text-xs text-weak">{keymap.label(props.keys)}</Text>
+      <Text testID={`action-label:${props.id}`} class="min-w-0 flex-1 text-[13px] text-ink line-clamp-1">{props.label}</Text>
+      <Text testID={`action-keys:${props.id}`} class="shrink-0 text-xs text-weak line-clamp-1">{keymap.label(props.keys)}</Text>
     </BaseButton>
   );
 }
@@ -207,11 +255,13 @@ export function Panel(props: {
           {props.model().waiting.length > 0 && (props.model().agents.length > 0 || props.model().failure !== undefined) ? <Divider /> : null}
           {props.model().agents.length === 0 && props.model().failure === undefined ? null : (
             <View testID="usage" class="px-2.5 py-0.5">
-              <View class="w-full flex-row gap-3">
-                <View class="w-[52px]" />
+              <View testID="usage-heading" class="w-full flex-row" style={{ gap: USAGE_COLUMNS.gap }}>
+                <View testID="usage-heading-name" class="shrink-0" style={{ width: USAGE_COLUMNS.name }} />
                 <View class="min-w-0 flex-1" />
-                <View class="w-[60px]" />
-                <Text class="w-[92px] text-xs leading-4 text-weak">{WORDS.resetsIn}</Text>
+                <View testID="usage-heading-share" class="shrink-0" style={{ width: USAGE_COLUMNS.share }} />
+                <Text testID="usage-heading-reset" class="shrink-0 text-xs leading-4 text-weak line-clamp-1" style={{ width: USAGE_COLUMNS.time }}>
+                  {WORDS.resetsIn}
+                </Text>
               </View>
               {props.model().agents.map((agent) => (
                 <AgentRow
