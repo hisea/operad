@@ -8,7 +8,8 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { join, resolve, sep } from "node:path";
+import { rm, rmdir } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   AgentSessions,
   agentCapabilities,
@@ -56,6 +57,9 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  WAITING_EDIT_FACT,
+  WAITING_END_FACT,
+  WAITING_FACT,
   type AnswerQuestionOptions,
   type Attachment,
   type Chat,
@@ -75,6 +79,8 @@ import {
   type ServerQuestions,
   type PostOptions,
   type SendMessageInput,
+  type WaitingEnd,
+  type WaitingOutcome,
 } from "./types.ts";
 
 interface ActiveRun {
@@ -208,6 +214,8 @@ class ChatService implements Chats {
   private serverQuestions: ServerQuestions | undefined;
   private readonly ready: Promise<void>;
   private readonly stopping = new Set<string>();
+  /** Waiting messages being handed to a running reply now, by chat and message id; none of them can be changed or withdrawn. */
+  private readonly sending = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
@@ -330,6 +338,55 @@ class ChatService implements Chats {
 
   async post(id: string, input: SendMessageInput, options: PostOptions = {}): Promise<ChatMessage> {
     await this.requireChat(id);
+    const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
+    const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
+    const attachments = [...stored, ...taken];
+    const sender: ChatMessageSender = options.sender ?? { type: "person" };
+    const appended = options.appended;
+    const payload = messageFactPayload({
+      id: messageId,
+      role: "person",
+      text,
+      attachments,
+      sender,
+      ...(appended === undefined ? {} : { appended }),
+      ...(input.newSession === true ? { newSession: true } : {}),
+    });
+    // The person's next message takes the waiting ones before it, in the same write.
+    const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
+    const result = this.store.append([
+      ...released,
+      {
+        kind: MESSAGE_FACT,
+        payload,
+        cause: "chats:send",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    const fact = result.facts[result.facts.length - 1];
+    if (fact === undefined) throw new ChatError("the message fact was not stored");
+    const message: ChatMessage = {
+      id: messageId,
+      role: "person",
+      text,
+      attachments,
+      sender,
+      ...(appended === undefined ? {} : { appended }),
+      ...(input.newSession === true ? { newSession: true } : {}),
+      time: fact.time,
+      seq: fact.seq,
+    };
+    return message;
+  }
+
+  /** Checks a message's input and gives it an id; nothing is stored. */
+  private checkMessage(input: SendMessageInput): {
+    readonly messageId: string;
+    readonly text: string;
+    readonly attachmentsInput: NonNullable<SendMessageInput["attachments"]>;
+    readonly uploadIds: readonly string[];
+  } {
     if (!isRecord(input)) throw new ChatInputError("a message must be an object");
     const rawText = input.text;
     if (rawText !== undefined && typeof rawText !== "string") {
@@ -349,43 +406,7 @@ class ChatService implements Chats {
     if (text.trim().length === 0 && attachmentsInput.length === 0 && uploadIds.length === 0) {
       throw new ChatInputError("a message needs text or an attachment");
     }
-    const messageId = this.newMessageId();
-    const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
-    const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
-    const attachments = [...stored, ...taken];
-    const sender: ChatMessageSender = options.sender ?? { type: "person" };
-    const appended = options.appended;
-    const payload = messageFactPayload({
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(appended === undefined ? {} : { appended }),
-      ...(input.newSession === true ? { newSession: true } : {}),
-    });
-    const result = this.store.append([
-      {
-        kind: MESSAGE_FACT,
-        payload,
-        cause: "chats:send",
-        object: { type: CHAT_OBJECT_TYPE, id },
-      },
-    ]);
-    const fact = result.facts[0];
-    if (fact === undefined) throw new ChatError("the message fact was not stored");
-    const message: ChatMessage = {
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(appended === undefined ? {} : { appended }),
-      ...(input.newSession === true ? { newSession: true } : {}),
-      time: fact.time,
-      seq: fact.seq,
-    };
-    return message;
+    return { messageId: this.newMessageId(), text, attachmentsInput, uploadIds };
   }
 
   async deliver(id: string, text: string, options?: DeliverOptions): Promise<boolean> {
@@ -432,6 +453,197 @@ class ChatService implements Chats {
     } finally {
       active.delivering.delete(waited);
     }
+  }
+
+  async waiting(id: string): Promise<readonly ChatMessage[]> {
+    await this.requireChat(id);
+    return this.readWaiting(id).waiting;
+  }
+
+  async enqueue(id: string, input: SendMessageInput): Promise<ChatMessage | undefined> {
+    await this.requireChat(id);
+    if (!this.busy(id)) return undefined;
+    const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
+    const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
+    const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
+    const attachments = [...stored, ...taken];
+    const sender: ChatMessageSender = { type: "person" };
+    const result = this.store.append([
+      {
+        kind: WAITING_FACT,
+        payload: messageFactPayload({
+          id: messageId,
+          role: "person",
+          text,
+          attachments,
+          sender,
+          ...(input.newSession === true ? { newSession: true } : {}),
+        }),
+        cause: "chats:waiting",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    const fact = result.facts[0];
+    if (fact === undefined) throw new ChatError("the waiting message was not stored");
+    // The reply may have ended while the files were kept: nothing is left to send it, so a round starts.
+    if (!this.active.has(id)) void this.ensureDrain(id, true).catch(() => undefined);
+    return {
+      id: messageId,
+      role: "person",
+      text,
+      attachments,
+      sender,
+      ...(input.newSession === true ? { newSession: true } : {}),
+      time: fact.time,
+      seq: fact.seq,
+    };
+  }
+
+  async changeWaiting(id: string, messageId: string, text: string): Promise<WaitingOutcome> {
+    await this.requireChat(id);
+    if (typeof text !== "string") throw new ChatInputError("a message's text must be a string");
+    const found = this.findWaiting(id, messageId);
+    if (!found.ok) return found;
+    if (text.trim().length === 0 && found.message.attachments.length === 0) {
+      throw new ChatInputError("a message needs text or an attachment");
+    }
+    // Nothing is awaited between the check and the write, so a send cannot come between them.
+    this.store.append([
+      {
+        kind: WAITING_EDIT_FACT,
+        payload: { id: messageId, text },
+        cause: "chats:waiting-edit",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    return { ok: true, message: { ...found.message, text } };
+  }
+
+  async withdrawWaiting(id: string, messageId: string): Promise<WaitingOutcome> {
+    await this.requireChat(id);
+    const found = this.findWaiting(id, messageId);
+    if (!found.ok) return found;
+    this.store.append([this.waitingEnd(id, messageId, "withdrawn")]);
+    await removeMessageFiles(found.message.attachments);
+    return found;
+  }
+
+  async sendWaitingNow(id: string, messageId: string): Promise<WaitingOutcome> {
+    await this.requireChat(id);
+    const found = this.findWaiting(id, messageId);
+    if (!found.ok) return found;
+    const message = found.message;
+    const key = this.waiterKey(id, messageId);
+    this.sending.add(key);
+    try {
+      const active = this.active.get(id);
+      if (active === undefined || active.ended) {
+        // Nothing runs to take it: it goes as a turn of its own, unless a round is about to start or to end.
+        if (this.busy(id)) return { ok: false, why: "refused" };
+        this.store.append(this.releasedFacts(id, [message]));
+        void this.ensureDrain(id).catch(() => undefined);
+        return found;
+      }
+      const attempt = (async (): Promise<boolean> => {
+        // A round waiting for a place takes nothing; the caller must not wait with it.
+        const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
+        if (session === undefined || active.ended) return false;
+        try {
+          if (!(await session.sendMessage(promptFor([message])))) return false;
+        } catch {
+          return false;
+        }
+        // Taken before the write, so no round sees it as unanswered.
+        active.taken.add(message.id);
+        this.store.append(this.releasedFacts(id, [message]));
+        return true;
+      })();
+      // The round waits for this before it writes its reply.
+      const waited = attempt.then(
+        () => undefined,
+        () => undefined,
+      );
+      active.delivering.add(waited);
+      try {
+        return (await attempt) ? found : { ok: false, why: "refused" };
+      } finally {
+        active.delivering.delete(waited);
+      }
+    } finally {
+      this.sending.delete(key);
+    }
+  }
+
+  /** The waiting messages of a chat now, read at once. */
+  private readWaiting(id: string): { readonly waiting: readonly ChatMessage[]; readonly ended: ReadonlyMap<string, WaitingEnd | undefined> } {
+    const facts = this.store.readSync({
+      object: { type: CHAT_OBJECT_TYPE, id },
+      kinds: [WAITING_FACT, WAITING_EDIT_FACT, WAITING_END_FACT],
+    });
+    const ended = new Map<string, WaitingEnd | undefined>();
+    for (const fact of facts) {
+      if (fact.kind === WAITING_FACT && isRecord(fact.payload) && typeof fact.payload.id === "string") {
+        ended.set(fact.payload.id, undefined);
+      } else if (fact.kind === WAITING_END_FACT && isRecord(fact.payload) && typeof fact.payload.id === "string") {
+        ended.set(fact.payload.id, fact.payload.reason === "sent" ? "sent" : "withdrawn");
+      }
+    }
+    return { waiting: readChatFacts(facts).waiting, ended };
+  }
+
+  /** A message that still waits and is not being sent, or why it is not one. */
+  private findWaiting(id: string, messageId: string): WaitingOutcome {
+    const { waiting, ended } = this.readWaiting(id);
+    const message = waiting.find((item) => item.id === messageId);
+    if (message === undefined) {
+      const how = ended.get(messageId);
+      return { ok: false, why: how === undefined ? "unknown" : how };
+    }
+    if (this.sending.has(this.waiterKey(id, messageId))) return { ok: false, why: "sending" };
+    return { ok: true, message };
+  }
+
+  private waitingEnd(id: string, messageId: string, reason: WaitingEnd): NewFact {
+    return {
+      kind: WAITING_END_FACT,
+      payload: { id: messageId, reason },
+      cause: reason === "sent" ? "chats:waiting-sent" : "chats:waiting-withdrawn",
+      object: { type: CHAT_OBJECT_TYPE, id },
+    };
+  }
+
+  /** The writes that turn waiting messages into messages of the chat: each message, then the end of its waiting. */
+  private releasedFacts(id: string, messages: readonly ChatMessage[]): NewFact[] {
+    return messages.flatMap((message) => [
+      {
+        kind: MESSAGE_FACT,
+        payload: messageFactPayload({
+          id: message.id,
+          role: "person",
+          text: message.text,
+          attachments: message.attachments,
+          ...(message.sender === undefined ? {} : { sender: message.sender }),
+          ...(message.newSession === true ? { newSession: true } : {}),
+        }),
+        cause: "chats:waiting-sent",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+      this.waitingEnd(id, message.id, "sent"),
+    ]);
+  }
+
+  /** The writes that send every waiting message not being sent already, in their order. */
+  private releaseFacts(id: string): NewFact[] {
+    const waiting = this.readWaiting(id).waiting.filter((item) => !this.sending.has(this.waiterKey(id, item.id)));
+    return this.releasedFacts(id, waiting);
+  }
+
+  /** Whether a reply runs or is about to start: a message sent now waits. */
+  private busy(id: string): boolean {
+    if (this.active.has(id)) return true;
+    if (!this.drains.has(id)) return false;
+    const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id } });
+    return unansweredMessages(readChatFacts(facts).messages).length > 0;
   }
 
   async run(id: string): Promise<void> {
@@ -770,7 +982,8 @@ class ChatService implements Chats {
     });
   }
 
-  private ensureDrain(chatId: string): Promise<void> {
+  /** `releaseFirst`: the waiting messages go before the first round, not only after a round. */
+  private ensureDrain(chatId: string, releaseFirst = false): Promise<void> {
     const previous = this.drains.get(chatId);
     const next = (previous === undefined
       ? Promise.resolve()
@@ -778,17 +991,23 @@ class ChatService implements Chats {
           () => undefined,
           () => undefined,
         )
-    ).then(() => this.drainLoop(chatId));
+    ).then(() => this.drainLoop(chatId, releaseFirst));
     this.drains.set(chatId, next);
     return next.finally(() => {
       if (this.drains.get(chatId) === next) this.drains.delete(chatId);
     });
   }
 
-  private async drainLoop(chatId: string): Promise<void> {
+  private async drainLoop(chatId: string, releaseFirst: boolean): Promise<void> {
+    let released = releaseFirst;
     await this.ready;
     if (this.store.get(CHAT_OBJECT_TYPE, chatId) === undefined) throw new ChatNotFoundError(chatId);
     for (;;) {
+      // The reply ended: what waited goes now, as one turn. A stop keeps it waiting.
+      if (released && !this.stopping.has(chatId)) {
+        const facts = this.releaseFacts(chatId);
+        if (facts.length > 0) this.store.append(facts);
+      }
       const facts = await this.readFacts(chatId);
       const read = readChatFacts(facts);
       const unanswered = unansweredMessages(read.messages);
@@ -802,6 +1021,7 @@ class ChatService implements Chats {
         return;
       }
       await this.runRound(chatId, unanswered, read.messages);
+      released = true;
     }
   }
 
@@ -1331,3 +1551,11 @@ export function openChats(options: ChatsOptions): Chats {
   return new ChatService(options);
 }
 
+
+/** Deletes the files of a withdrawn message, and the folder they were kept in when it is empty. */
+async function removeMessageFiles(files: readonly Attachment[]): Promise<void> {
+  for (const file of files) {
+    await rm(file.path, { force: true });
+    await rmdir(dirname(file.path)).catch(() => undefined);
+  }
+}

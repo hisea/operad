@@ -221,7 +221,7 @@
     "/v1/chats/{chat}/messages": {
       "post": {
         "operationId": "sendMessage",
-        "summary": "Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a new task that follows it.",
+        "summary": "Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a new task that follows it. In a chat of a bot or a project, a message sent while a reply runs waits: the answer carries it as `waiting`, and it is sent with the others when the reply ends, as one turn. Stopping the reply leaves them waiting; they go with the next message the person sends, or by sendWaiting.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewMessage" } } } },
         "responses": {
@@ -230,10 +230,51 @@
         }
       }
     },
+    "/v1/chats/{chat}/waiting/{message}": {
+      "patch": {
+        "operationId": "changeWaiting",
+        "summary": "Change the text of a message that waits for the reply to end. Refused with 404 when the chat has no such message, and with 409 when it was sent or withdrawn, or is being sent at this moment: a message is never both withdrawn and sent. A message of files only may not be left without text.",
+        "parameters": [
+          { "$ref": "#/components/parameters/chat" },
+          { "name": "message", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WaitingChange" } } } },
+        "responses": {
+          "200": { "description": "The message as changed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "delete": {
+        "operationId": "withdrawWaiting",
+        "summary": "Withdraw a message that waits for the reply to end, and delete its files as an upload no message takes is deleted. The refusals are those of changeWaiting.",
+        "parameters": [
+          { "$ref": "#/components/parameters/chat" },
+          { "name": "message", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The message that was withdrawn.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Message" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/chats/{chat}/waiting/{message}/send": {
+      "post": {
+        "operationId": "sendWaiting",
+        "summary": "Send a waiting message now: the running reply takes it as a message sent during a reply is taken. Where the agent cannot take it, the message stays waiting and the answer says sent false. With no reply running it is sent as a turn of its own. The refusals are those of changeWaiting.",
+        "parameters": [
+          { "$ref": "#/components/parameters/chat" },
+          { "name": "message", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Whether the message was sent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WaitingReceipt" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/chats/{chat}/stop": {
       "post": {
         "operationId": "stopChat",
-        "summary": "End the reply that runs in a chat of a bot or a project. What it wrote so far stays. Nothing running is no error: the answer says stopped false. The next message starts a reply as usual. A task's chat refuses it with 409: a task is ended by closing it.",
+        "summary": "End the reply that runs in a chat of a bot or a project. What it wrote so far stays, and so do the messages waiting for it to end. Nothing running is no error: the answer says stopped false. The next message starts a reply as usual. A task's chat refuses it with 409: a task is ended by closing it.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "responses": {
           "200": { "description": "The chat is not running a reply now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StopReceipt" } } } },
@@ -304,10 +345,11 @@
     "/v1/chats/{chat}/events": {
       "get": {
         "operationId": "chatEvents",
-        "summary": "The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every stored event has an id; output and item events have none. Send the last id as Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's first event. Output and item events carry the agent's reply as it comes and are sent again from the start of the reply on each connect.",
+        "summary": "The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every stored event has an id; output and item events have none. Send the last id as Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's first event. Output and item events carry the agent's reply as it comes and are sent again from the start of the reply on each connect. Events of waiting messages (waiting, waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does not ask sees a waiting message once, as a message, when it is sent.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
-          { "name": "Last-Event-ID", "in": "header", "required": false, "schema": { "type": "string" } }
+          { "name": "Last-Event-ID", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "include", "in": "query", "required": false, "schema": { "type": "string", "enum": ["waiting"] } }
         ],
         "responses": {
           "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ChatEvent" } } } },
@@ -1065,6 +1107,7 @@
           "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } },
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },
+          "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/Message" }, "description": "The messages that wait for the reply to end, in the order they are sent. Absent from older servers; a chat of a task has none." },
           "task": { "$ref": "#/components/schemas/TaskSummary" },
           "lastEventId": { "type": "string", "description": "Send as Last-Event-ID when opening the chat's events, to get only what came after this read." }
         },
@@ -1075,7 +1118,7 @@
         "type": "object",
         "properties": {
           "text": { "type": "string", "minLength": 1, "description": "Required except in a message of a bot or a project that carries files." },
-          "uploads": { "type": "array", "items": { "type": "string" }, "description": "The ids of files uploaded to this chat, at most 10; the message takes them. Only for a chat of a bot or a project. A message with files is not handed to a running reply: it waits for the next one." }
+          "uploads": { "type": "array", "items": { "type": "string" }, "description": "The ids of files uploaded to this chat, at most 10; the message takes them. Only for a chat of a bot or a project. A message sent while a reply runs waits for it to end, with or without files." }
         },
         "required": [],
         "additionalProperties": false
@@ -1105,11 +1148,28 @@
         "type": "object",
         "properties": {
           "chat": { "type": "string", "description": "The chat the reply went to; for a reply to a done task, the new task's chat." },
-          "delivered": { "type": "boolean", "description": "True when the agent got the reply now; false when it gets it in its next round." },
+          "delivered": { "type": "boolean", "description": "True when the agent got the reply now (a reply to a task); false when it gets it in its next round." },
           "message": { "$ref": "#/components/schemas/Message" },
+          "waiting": { "$ref": "#/components/schemas/Message" },
           "task": { "$ref": "#/components/schemas/TaskSummary" }
         },
         "required": ["chat", "delivered"],
+        "additionalProperties": false
+      },
+      "WaitingChange": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "description": "The new text of the message." } },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "WaitingReceipt": {
+        "type": "object",
+        "properties": {
+          "chat": { "type": "string" },
+          "sent": { "type": "boolean", "description": "True when the message was sent; it is then a message of the chat. False when the agent could not take it now: it stays waiting." },
+          "message": { "$ref": "#/components/schemas/Message" }
+        },
+        "required": ["chat", "sent", "message"],
         "additionalProperties": false
       },
       "Answer": {
@@ -1178,6 +1238,28 @@
         "required": ["type", "message"],
         "additionalProperties": false
       },
+      "WaitingEndReason": { "type": "string", "enum": ["withdrawn", "sent"] },
+      "WaitingEvent": {
+        "type": "object",
+        "description": "A message of the person was stored to wait for the reply to end. Only with include=waiting.",
+        "properties": { "type": { "type": "string", "enum": ["waiting"] }, "message": { "$ref": "#/components/schemas/Message" } },
+        "required": ["type", "message"],
+        "additionalProperties": false
+      },
+      "WaitingEditEvent": {
+        "type": "object",
+        "description": "A waiting message got a new text. Only with include=waiting.",
+        "properties": { "type": { "type": "string", "enum": ["waiting-edit"] }, "message": { "type": "string", "description": "The id of the message." }, "text": { "type": "string" } },
+        "required": ["type", "message", "text"],
+        "additionalProperties": false
+      },
+      "WaitingEndEvent": {
+        "type": "object",
+        "description": "A message no longer waits: it was withdrawn, or it was sent, in which case a message event with the same id comes too. Only with include=waiting.",
+        "properties": { "type": { "type": "string", "enum": ["waiting-end"] }, "message": { "type": "string", "description": "The id of the message." }, "reason": { "$ref": "#/components/schemas/WaitingEndReason" } },
+        "required": ["type", "message", "reason"],
+        "additionalProperties": false
+      },
       "QuestionEvent": {
         "type": "object",
         "description": "The agent asks the person a question.",
@@ -1227,11 +1309,14 @@
         "additionalProperties": false
       },
       "ChatEvent": {
-        "description": "One event of a chat's stream, by type: message, question, question-end, task, item (a step of the agent's running reply; see ItemEvent), and output (the agent's reply while it is written; see OutputEvent).",
+        "description": "One event of a chat's stream, by type: message, question, question-end, waiting, waiting-edit, waiting-end, task, item (a step of the agent's running reply; see ItemEvent), and output (the agent's reply while it is written; see OutputEvent).",
         "oneOf": [
           { "$ref": "#/components/schemas/MessageEvent" },
           { "$ref": "#/components/schemas/QuestionEvent" },
           { "$ref": "#/components/schemas/QuestionEndEvent" },
+          { "$ref": "#/components/schemas/WaitingEvent" },
+          { "$ref": "#/components/schemas/WaitingEditEvent" },
+          { "$ref": "#/components/schemas/WaitingEndEvent" },
           { "$ref": "#/components/schemas/TaskEvent" },
           { "$ref": "#/components/schemas/ItemEvent" },
           { "$ref": "#/components/schemas/OutputEvent" }
