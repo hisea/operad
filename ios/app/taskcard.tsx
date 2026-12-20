@@ -5,6 +5,7 @@
 import { Text, View } from "nsh";
 import type { CheckResult, Review, TaskSummary } from "../../desktop/src/api/operad-api";
 import { orderFindings } from "../../desktop/src/logic/chatpage";
+import { logEnd } from "../../desktop/src/logic/phonesteps";
 import { reviewIsOpen } from "../../desktop/src/logic/tasks";
 import { STEP_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { shadow } from "../../desktop/app/raised";
@@ -19,11 +20,6 @@ export function hasCard(props: { readonly check?: CheckResult; readonly review?:
 const ROW = "min-h-[46px] flex-row gap-4";
 const LABEL = "w-[76px] shrink-0 text-base leading-[22px] text-mid";
 const HAIRLINE = "border-t border-ink/9";
-
-/** The last lines of a log: what a failed check printed last. */
-function tail(text: string, lines = 12): string {
-  return text.trimEnd().split("\n").slice(-lines).join("\n");
-}
 
 export function TaskCard(props: {
   readonly check?: CheckResult;
@@ -82,7 +78,7 @@ export function TaskCard(props: {
           )}
           {check.logTail === undefined ? null : (
             <Text testID="check-log" style={codeStyle()} class="font-mono text-xs leading-[17px] text-mid">
-              {tail(check.logTail)}
+              {logEnd(check.logTail)}
             </Text>
           )}
         </View>

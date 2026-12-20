@@ -2,10 +2,13 @@
 // generated client. Two scheduled tasks: one that runs on weekdays and has 100 runs (a day apart, read 40 at a time), and
 // a paused one with none. The test's presses make the server older than the list (`ctl:old`), change the tasks (`ctl:emit`),
 // put the language in Chinese (`ctl:zh`), and show what was asked (`calls`) and where the page went (`went`).
-import { mount, signal, Text, View } from "nsh";
+import { colorScheme, effect, mount, setFontScale, setTheme, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { ChangeEvent, OperadClient, Scheduled, ScheduledRun, TaskSummary } from "../src/api/operad-api";
 import { OperadApiError } from "../src/api/operad-api";
+import { builtInThemes } from "../src/logic/builtin-themes";
+import { applyFonts, fontTokens, scaleTokens, textScale, type Scale } from "../src/logic/fonts";
+import { loadThemes, nshTokens, themeFor } from "../src/logic/theme";
 import { setWordsLanguage } from "../src/logic/words";
 import { changes } from "./changes";
 import { ScheduledTaskPage } from "./scheduled";
@@ -54,7 +57,18 @@ const notes: Scheduled = {
   runCount: 0,
   runs: [],
 };
-let scheduled: Scheduled[] = [packages, notes];
+const early: Scheduled = {
+  id: "s-early",
+  title: "Early task",
+  owner: { type: "project", id: "p1" },
+  start: { kind: "calendar", days: [1], time: "07:00", zone: "Europe/Paris" },
+  paused: false,
+  confirmed: true,
+  next: tomorrowAtNine(),
+  runCount: 0,
+  runs: [],
+};
+let scheduled: Scheduled[] = [early, packages, notes];
 let old = false;
 
 const running: TaskSummary = { id: "run-going", title: "Check for outdated packages", owner: { type: "project", id: "p1" }, state: "working", step: "work", queue: "default", chat: "run-going", createdAt: 5, updatedAt: 6 };
@@ -65,6 +79,13 @@ const calls = signal("calls");
 const went = signal<readonly string[]>([]);
 const mode = signal<"tasks" | "page">("tasks");
 const generation = signal(0);
+
+/** The interface scale a test gives in its storage (`scale`, in percent): the sizes the app multiplies by it and the text follow, as in the app. */
+const scale = signal<Scale>(100);
+void Storage.getItem("scale").then((stored) => {
+  if (stored === "90") scale.set(90);
+  if (stored === "125") scale.set(125);
+});
 
 const change = (id: string, update: Partial<Scheduled>): Scheduled => {
   const found = scheduled.find((item) => item.id === id);
@@ -136,7 +157,15 @@ const goes = (route: Route): void => {
 
 mount(() => (
   <Window id="main" title="scheduled">
-    {() => (
+    {() => {
+      effect(() => {
+        const now = scale();
+        if (now === 100) return;
+        const theme = themeFor(colorScheme(), { light: "light", dark: "dark" }, loadThemes(builtInThemes(), new Map())).theme;
+        setTheme({ cssVars: { theme: scaleTokens({ ...nshTokens(theme), ...fontTokens(applyFonts(theme, {})) }, now) } });
+        setFontScale(textScale(now));
+      });
+      return (
       <View class="flex-1 flex-col bg-ground">
         <View class="shrink-0 flex-row flex-wrap gap-2">
           {control("ctl:old", "old", () => void (old = true))}
@@ -164,6 +193,7 @@ mount(() => (
           }}
         </View>
       </View>
-    )}
+      );
+    }}
   </Window>
 ));

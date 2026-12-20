@@ -56,12 +56,17 @@ function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: 
 function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) => void) | undefined }) {
   const tab = signal<PhoneTab>("inbox");
   const visited = signal<ReadonlySet<PhoneTab>>(new Set<PhoneTab>(["inbox"]));
-  /** The pages opened over the tabs, the last one in view. */
-  const stack = signal<readonly Opened[]>([]);
+  /**
+   * The pages opened over the tabs, the last one in view. Each page stays made while another is above it, so the way back
+   * returns to it as it was left (a task at the step that was shown, its chat where it was read).
+   */
+  const stack = signal<readonly { readonly id: number; readonly opened: Opened }[]>([]);
+  let made = 0;
+  const entry = (opened: Opened) => ({ id: (made += 1), opened });
   const top = computed(() => stack().at(-1));
   const covered = computed(() => top() !== undefined);
-  const push = (next: Opened): void => stack.update((now) => [...now, next]);
-  const replace = (next: Opened): void => stack.update((now) => [...now.slice(0, -1), next]);
+  const push = (next: Opened): void => stack.update((now) => [...now, entry(next)]);
+  const replace = (next: Opened): void => stack.update((now) => [...now.slice(0, -1), entry(next)]);
   const back = (): void => stack.update((now) => now.slice(0, -1));
   const choose = (next: PhoneTab): void => {
     visited.update((now) => (now.has(next) ? now : new Set([...now, next])));
@@ -95,12 +100,17 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
         {page("settings", () => (
           <SettingsPage connection={connection} />
         ))}
-        {() => {
-          const now = top();
-          if (now === undefined) return null;
-          if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
-          return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} />;
-        }}
+        <Each of={stack()} key={(page) => page.id}>
+          {(page) => (
+            <View class={top()?.id === page().id ? "flex-1" : "hidden"}>
+              {untracked(() => {
+                const now = page().opened;
+                if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
+                return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
+              })}
+            </View>
+          )}
+        </Each>
       </View>
       {() => (covered() ? null : <Tabs tab={tab} onChoose={choose} opened={covered} />)}
     </View>

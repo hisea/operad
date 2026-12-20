@@ -9,6 +9,7 @@ import {
   runDay,
   runFailed,
   runIcon,
+  runMark,
   runWord,
   runLength,
   runsByMonth,
@@ -212,5 +213,17 @@ describe("the tasks and the scheduled ones", () => {
     expect(belongsTo({ type: "project", id: "p" }, { project: "q" })).toBe(false);
     expect(belongsTo({ type: "bot", id: "b" }, { bot: "b" })).toBe(true);
     expect(belongsTo({ type: "bot", id: "b" }, { project: "b" })).toBe(false);
+  });
+});
+
+describe("the colour of a run's mark", () => {
+  test("a run that went well is faint, a failed one err, and the other states keep their look", () => {
+    expect(runMark({ state: "done" })).toBe("faint");
+    expect(runMark({ state: "pending", failed: true, checksFailed: true })).toBe("err");
+    expect(runMark({ state: "closed", failed: true })).toBe("err");
+    expect(runMark({ state: "closed" })).toBe("faint");
+    expect(runMark({ state: "working" })).toBe("step");
+    expect(runMark({ state: "pending" })).toBe("step");
+    expect(runMark({ state: "queued" })).toBe("step");
   });
 });

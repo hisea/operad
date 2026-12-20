@@ -622,7 +622,7 @@ test("a stream that ends shows Reconnecting… under the title and reads on from
   expect(w.chatOpened).toEqual(["5", "6"]);
 });
 
-test("a task that runs a chain shows its state and the server's plain task; its links are not drawn", async () => {
+test("a task that runs a chain shows its state, its steps as tabs, and the chat of the code step", async () => {
   const w = makeStandIn();
   const progress = [
     { kind: "work", doer: "agent", state: "passed" },
@@ -636,9 +636,10 @@ test("a task that runs a chain shows its state and the server's plain task; its 
   // One bar of three segments, the chain's, and the state of the link it stands at.
   expect(app.count("id:steps:t1")).toBe(1);
   expect(app.shows("id:state-text:t1")).toBe(true);
-  expect(app.shows("id:chain")).toBe(false);
-  expect(app.shows("id:link-pills")).toBe(false);
-  expect(app.shows("id:link:1")).toBe(false);
+  // Its steps are tabs under the bar (steps.test.tsx draws each of the server's chains); the code step is the chat.
+  expect(app.shows("id:step-tabs")).toBe(true);
+  expect(app.shows("id:step:work")).toBe(true);
+  expect(app.shows("id:step:check")).toBe(true);
   // The chain says in its links what was checked and reviewed: the card of a plain task is not drawn for it.
   expect(app.shows("id:task-card")).toBe(false);
   expect(app.texts()).toContain("Built it.");
