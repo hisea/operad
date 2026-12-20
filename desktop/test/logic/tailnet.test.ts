@@ -15,6 +15,7 @@ import {
   TAILNET_SECRET_HEADER,
   TAILNET_TARGET_HEADER,
   tailnetHostname,
+  tailnetStateText,
   TailnetNodeError,
   TailnetNodeManager,
   type NativeTailnetModule,
@@ -26,7 +27,7 @@ import {
   type TailnetNodeState,
   type TailnetProxyInfo,
 } from "../../src/logic/tailnet";
-import { TAILNET_WORDS } from "../../src/logic/words";
+import { setWordsLanguage, TAILNET_WORDS } from "../../src/logic/words";
 
 /** Event-driven door: `pass()` suspends while held, and `open()` releases all waiters. */
 class Gate {
@@ -1070,5 +1071,21 @@ describe("PollingTailnetBackend", () => {
     expect(failures).toEqual(["control plane unreachable"]);
     expect(seen.at(-1)).toEqual({ state: "stopped" });
     expect(clock.deadlines()).toEqual([]);
+  });
+});
+
+describe("the node's words follow the language", () => {
+  test("a state word and the two errors are in Chinese when the words are", () => {
+    setWordsLanguage("zh-Hans");
+    try {
+      expect(tailnetStateText({ state: "stopped" })).toBe("已停止");
+      expect(tailnetStateText({ state: "needsLogin" })).toBe("需要登录");
+      expect(tailnetStateText({ state: "running" })).toBe("运行中");
+      expect(TailnetNodeError.nodeOff("mac.example.ts.net").message).toBe("tailnet 节点已关闭，无法连接 mac.example.ts.net");
+      expect(TailnetNodeError.notRunning().message).toBe("tailnet 节点未运行");
+    } finally {
+      setWordsLanguage("en");
+    }
+    expect(tailnetStateText({ state: "running" })).toBe("running");
   });
 });
