@@ -60,6 +60,17 @@ export function headingOn(open: boolean, holdsCurrentPage: boolean): boolean {
   return !open && holdsCurrentPage;
 }
 
+/**
+ * The branch line's colour from the theme's `ink` (`#rrggbbaa`): `ink` at 16 %. The sidebar's ground is see-through, so
+ * an opaque token is lighter than the ground in the light themes (darker in the dark ones) over a dark (light) desktop;
+ * a tint of `ink` is always a little darker (lighter) than whatever the ground is over.
+ */
+export const BRANCH_SHARE = 0.16;
+export function branchColor(ink: string): string {
+  const alpha = Math.round(BRANCH_SHARE * 255).toString(16).padStart(2, "0");
+  return `${ink.slice(0, 7)}${alpha}`;
+}
+
 /** The branch line is drawn on a grid 32 wide and 31 high for each item: 30 for the item, 1 between items (30 for the last). */
 export const BRANCH = {
   width: 32,

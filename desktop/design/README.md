@@ -227,7 +227,7 @@ this sidebar and these icons.
   tab bar (owner, 2026-12-20).
 - Projects and Bots open and close. The heading has an icon, the name and a
   12px arrow, down when open and right when closed; a click on it toggles.
-- Open, a 1.5px line in `faint` runs down from the heading's icon and turns
+- Open, a 1.5px line in `ink` at 16% (see-through, as the hairlines are, so it is always a little darker than the glass behind it in the light themes and lighter in the dark ones) runs down from the heading's icon and turns
   into each item with a curve of radius 8, ending 2px before it. Items have no
   icon and stand 32px in. The current page's item has the `hov` fill.
 - The Bots heading keeps its plus, also when closed and with no bot.
