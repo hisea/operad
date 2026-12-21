@@ -51,6 +51,7 @@
         }
       }
     },
+    "transparency": { "type": "integer", "minimum": 0, "maximum": 100, "default": 50, "description": "How much of what is behind the window shows through the sidebar, from 0 (the ground opaque) to 100 (glass). 50 is the look before the setting. A missing or unknown value is 50." },
     "scale": { "enum": [90, 100, 110, 125], "default": 100, "description": "The interface scale in percent: text, and the sizes of controls, steps, rows, radii and spaces. The title bar, the sidebar, the toolbar and the columns keep their size. A missing or unknown value is 100." },
     "theme": {
       "type": "object",

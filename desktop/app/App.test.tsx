@@ -10,7 +10,7 @@ import { framed, indicatorOf } from "./indicator";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
-const SERVE = `${HOME}/.operad-next/serve.json`;
+const SERVE = `${HOME}/.operad/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
 const REMOTE = "http://10.0.0.5:8766";
 
@@ -981,10 +981,10 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
-  { id: "paper", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "light", wash: "#f4f4f68f", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "dark", wash: "#09090bbf", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "paper", wash: "#f4f1eb8f", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
+  { id: "paper-dark", wash: "#0d0b09bf", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -3217,19 +3217,19 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 11 sidebar buttons, the three list items and the eight swatches to Import a theme…
-  for (let i = 0; i < 23; i += 1) await first.keyboard.press("tab");
+  // Tab past the 11 sidebar buttons, the three list items, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 24; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
-  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches.
+  // Now one file is listed, which adds a swatch to each row: its Remove comes after ten swatches and the slider.
   const some = themed(undefined);
   some.files.set(themeFile("kb.tokens"), DAWN);
   const second = await openApp(some);
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 25; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 26; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -7992,7 +7992,7 @@ const listOf = (kind: "bots" | "projects", names: readonly string[]): ((origin: 
 
 
 const NAMES = ["Assistant", "Research", "Scout"];
-const PROJECT_NAMES = ["operad-next", "comonad", "tkrs"];
+const PROJECT_NAMES = ["operad", "comonad", "tkrs"];
 
 // A server with `count` bots and `count` projects (none, one or many).
 function withLists(w: World, count: number): World {
@@ -8149,7 +8149,7 @@ test("when the focus is on an item as its group closes, it goes to the heading",
   const w = withLists(themed(undefined), 2);
   const app = await openApp(w);
   await app.waitFor("id:nav:project:p2");
-  // Toggle, Inbox, Tasks, Terminal, Bots heading, its plus, Assistant, Research, Projects heading, operad-next.
+  // Toggle, Inbox, Tasks, Terminal, Bots heading, its plus, Assistant, Research, Projects heading, operad.
   for (let i = 0; i < 7; i += 1) await app.keyboard.press("tab");
   expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
   await app.press("id:group-heading:bots");
@@ -9187,6 +9187,103 @@ test("the working dot of a turn is there, and reduced motion keeps it still a wh
   expect(calm.viewStyle("id:working-dot")?.opacity).toBe(1);
 });
 
+// The sidebar's transparency (Settings > Theme): the slider, and the ground it draws.
+function withTransparency(choice: unknown, transparency: number): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(choice === undefined ? {} : { theme: choice }), transparency }));
+  return w;
+}
+
+const SLIDER = "id:transparency";
+
+// Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
+const TABS_TO_TRANSPARENCY = 23;
+
+async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  for (let i = 0; i < TABS_TO_TRANSPARENCY; i++) await app.keyboard.press("tab");
+}
+
+const sliderValue = (app: Awaited<ReturnType<typeof openApp>>): string | null | undefined => app.accessibility(SLIDER)?.value;
+const savedTransparency = (w: World): unknown => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { transparency?: unknown }).transparency;
+
+test("the Transparency slider sits under the two rows of themes, with its name and its line, at 50 until the person moves it", async () => {
+  const app = await openApp(themed(undefined));
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  const dark = app.layout("id:theme-row:dark");
+  const row = app.layout("id:transparency-row");
+  expect((row?.y ?? 0) >= (dark?.y ?? 0) + (dark?.height ?? 0)).toBe(true);
+  expect(app.shows("id:transparency-row >> text:Transparency")).toBe(true);
+  expect(app.shows("id:transparency-row >> text:How much of what is behind the window shows through the sidebar.")).toBe(true);
+  expect(app.accessibility(SLIDER)?.label).toBe("Transparency");
+  expect(sliderValue(app)).toBe("50%");
+  // The value is not shown as text.
+  expect(app.texts().some((line) => /^\d+%?$/.test(line))).toBe(false);
+});
+
+test("the Transparency slider's words in Chinese", async () => {
+  const app = await openApp(themed(undefined), { languages: ["zh-CN"] });
+  await app.press("id:nav:settings");
+  await app.waitFor(SLIDER);
+  expect(app.shows("id:transparency-row >> text:透明度")).toBe(true);
+  expect(app.shows("id:transparency-row >> text:侧栏透出多少窗口后面的内容。")).toBe(true);
+  expect(app.accessibility(SLIDER)?.label).toBe("透明度");
+  expect(sliderValue(app)).toBe("50%");
+});
+
+for (const theme of FOUR) {
+  test(`${theme.id}: with nothing saved the window's ground is the glass of today, 68% of the ground`, async () => {
+    const app = await openApp(themed(theme.choice), { colorScheme: theme.scheme });
+    await app.waitFor("id:nav:inbox");
+    expect(app.viewStyle("id:root")?.backgroundColor).toBe(theme.glass);
+    expect(app.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+  });
+
+  test(`${theme.id}: at the left end the ground is opaque, at the right end it is the wash of look C, and the sheet is the same at both`, async () => {
+    const left = await openApp(withTransparency(theme.choice, 0), { colorScheme: theme.scheme });
+    await left.waitFor("id:nav:inbox");
+    expect(left.viewStyle("id:root")?.backgroundColor).toBe(theme.ground);
+    expect(left.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+    const right = await openApp(withTransparency(theme.choice, 100), { colorScheme: theme.scheme });
+    await right.waitFor("id:nav:inbox");
+    expect(right.viewStyle("id:root")?.backgroundColor).toBe(theme.wash);
+    expect(right.viewStyle("id:sheet")?.backgroundColor).toBe(theme.sheet);
+  });
+}
+
+test("the arrows move the slider by one and Home and End to its ends, the window follows at once and desktop.json keeps the value", async () => {
+  const w = themed(undefined);
+  const app = await openApp(w);
+  await toTransparency(app);
+  await app.keyboard.press("right");
+  expect(sliderValue(app)).toBe("51%");
+  for (let i = 0; i < 9; i++) await app.keyboard.press("right");
+  expect(sliderValue(app)).toBe("60%");
+  // Right of the default the wash thins at once: its alpha falls under today's 68%.
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe("#eaeaeea7");
+  for (let i = 0; i < 11; i++) await app.keyboard.press("left");
+  expect(sliderValue(app)).toBe("49%");
+  // Left of the default the ground only gets more opaque.
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe("#e7e7ecb0");
+  await app.keyboard.press("home");
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
+  await app.waitUntil(() => savedTransparency(w) === 0);
+  await app.keyboard.press("end");
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].wash);
+  await app.waitUntil(() => savedTransparency(w) === 100);
+  // desktop.json keeps what else it holds.
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toMatchObject({ askedService: true, transparency: 100 });
+});
+
+test("a saved transparency is read before the window draws, and a broken one is the default", async () => {
+  const saved = await openApp(withTransparency(undefined, 100));
+  expect(saved.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].wash);
+  const broken = await openApp(withTransparency(undefined, 250));
+  expect(broken.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].glass);
+});
+
 // --- Motion: a menu that closes ------------------------------------------------------------------------------------------------
 // (The other rows of the table are in motion.test.tsx, on the Tasks page, and in the chat page's tests.)
 
@@ -9276,6 +9373,70 @@ test("Inbox right pane: the breadcrumb starts at 32 and the Done pill ends at 32
   }
 });
 
+const centreY = (box: { readonly y: number; readonly height: number } | null): number => {
+  if (box === null) throw new Error("no layout");
+  return box.y + box.height / 2;
+};
+
+test("the list column's name row is the toolbar's 56 high and its text is centred on the breadcrumb's, in the Inbox and a project", async () => {
+  for (const [open, name, ready] of [
+    ["", "Inbox", "id:done:t1"],
+    ["id:nav:project:p1", "Alpha", "id:nav:project:p1"],
+  ] as const) {
+    const app = await openApp(open === "" ? inboxDetail() : running(), { width: 1500 });
+    await app.waitFor(ready);
+    if (open !== "") {
+      await app.press(open);
+      await app.waitFor("id:crumb");
+      await app.waitFor("text:task t1");
+    }
+    expect(app.layout("id:list-head")?.height).toBe(56);
+    expect(app.layout("id:list-head")?.y).toBe(app.layout("id:list")?.y);
+    expect(centreY(app.layout(`id:list >> text:${name}`))).toBe(centreY(app.layout("id:crumb")));
+    expect(centreY(app.layout("id:list-head"))).toBe(centreY(app.layout("id:crumb")));
+  }
+});
+
+test("a list row has 12 on all four sides, and its steps line stands 8 under the line above; the row title is 14", async () => {
+  const id = "id:row:question:chat-t1:q1";
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor(id);
+  const row = app.layout(id);
+  const title = app.layout(`${id} >> id:row-title-line`);
+  const line = app.layout(`${id} >> id:row-line`);
+  const foot = app.layout(`${id} >> id:row-foot`);
+  if (row === null || title === null || line === null || foot === null) throw new Error("no layout");
+  expect(title.x - row.x).toBe(12);
+  expect(title.y - row.y).toBe(12);
+  expect(row.x + row.width - (title.x + title.width)).toBe(12);
+  expect(row.y + row.height - (foot.y + foot.height)).toBe(12);
+  expect(foot.y - (line.y + line.height)).toBe(8);
+  expect(app.layout(`${id} >> id:row-title-line >> text:A task with a long reason`)?.height).toBe(20);
+  expect(app.spanStyle(`${id} >> id:row-title-line >> text:A task with a long reason`).fontSize).toBe(14);
+});
+
+test("the Tasks page's content starts 32 from the sheet's left edge and a group heading has 24 above it", async () => {
+  for (const width of [1000, 1250]) {
+    const w = running();
+    w.tasks = [task("t1", "pending"), task("t3", "working", { step: "check" })];
+    const app = await openApp(w, { width });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t3");
+    expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+    expect(inPane(app, "id:sheet", "id:group:pending >> text:Pending").x).toBe(32 + 4);
+    const well = app.layout("id:well:group:pending");
+    const group = app.layout("id:group:working");
+    const heading = app.layout("id:group:working >> text:Working");
+    if (well === null || group === null || heading === null) throw new Error("no layout");
+    expect(group.y).toBe(well.y + well.height);
+    // The heading's row has 24 above it: the higher of its two texts (the words, the count) starts there.
+    const count = app.layout("id:group:working >> text:1");
+    if (count === null) throw new Error("no layout");
+    expect(Math.min(heading.y, count.y) - group.y).toBe(24);
+  }
+});
+
 test("Inbox right pane in the narrow layout is not changed: the old 13 and 13 for the back button, the Done pill 13 from the edge", async () => {
   const app = await openApp(inboxDetail(), { width: 640 });
   await app.waitFor("id:row:question:chat-t1:q1");
@@ -9358,4 +9519,49 @@ test("the scrolled top bar of a task with the steps strip pages: the chevron's b
     expect(inPane(app, "id:sheet", "id:toolbar >> id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
     expect(inPane(app, "id:sheet", "id:toolbar >> id:done:261217-xpwm").right).toBe(-TOOLBAR_SIDE);
   }
+});
+
+test("the Tasks table drops its model column exactly when the room beside the 32 padding is under 740: the window is 1042 wide, not 1058", async () => {
+  for (const [width, shown] of [[1042, true], [1041, false]] as const) {
+    const w = running();
+    w.tasks = [task("t1", "pending", { model: "anthropic/claude-sonnet-4" })];
+    const app = await openApp(w, { width });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    expect(app.shows("id:col-model:t1")).toBe(shown);
+    expect(app.shows("id:col-id:t1")).toBe(true);
+  }
+});
+
+test("the Tasks page and the empty Inbox have 24 above their title and 32 at the sides", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending")];
+  const app = await openApp(w, { width: 1250 });
+  await app.waitFor("id:inbox-empty");
+  const top = (page: string): number => {
+    const scroll = app.layout(page);
+    const title = app.layout("id:title");
+    if (scroll === null || title === null) throw new Error("no layout");
+    return title.y - scroll.y;
+  };
+  expect(top("id:inbox-empty-scroll")).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  // The title is centred in a row with the filter, which is the taller: the row's top is the higher of the two.
+  const filter = app.layout("id:tasks-filter");
+  const scroll = app.layout("id:tasks-scroll");
+  if (filter === null || scroll === null) throw new Error("no layout");
+  expect(Math.min(filter.y, scroll.y + top("id:tasks-scroll")) - scroll.y).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+});
+
+test("the Transparency slider is for macOS: on another system the Theme page has none and the ground stays solid", async () => {
+  const app = await openApp(themed(undefined), { platform: "linux" });
+  await app.press("id:nav:settings");
+  await app.waitFor("id:theme-row:dark");
+  expect(app.shows(SLIDER)).toBe(false);
+  expect(app.shows("id:transparency-row")).toBe(false);
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
 });

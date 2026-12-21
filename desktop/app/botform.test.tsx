@@ -6,7 +6,7 @@ import { MOTION_MS } from "../src/logic/motion";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
-const SERVE = `${HOME}/.operad-next/serve.json`;
+const SERVE = `${HOME}/.operad/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
 const REMOTE = "http://10.0.0.5:8766";
 
@@ -16,7 +16,7 @@ const OPTIONS = {
     { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
     { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
-  folder: `${HOME}/.operad-next/bots`,
+  folder: `${HOME}/.operad/bots`,
   skills: [
     { name: "better-colors", description: "Builds and checks color systems", path: `${HOME}/.agents/skills/better-colors` },
     { name: "better-layout", description: "Sets grouping and alignment", path: `${HOME}/.agents/skills/better-layout` },
@@ -24,7 +24,7 @@ const OPTIONS = {
   ],
 };
 
-const BOT = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: `${HOME}/.operad-next/bots/research`, access: "edits", skillPaths: [] as string[] };
+const BOT = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: `${HOME}/.operad/bots/research`, access: "edits", skillPaths: [] as string[] };
 
 interface World {
   readonly files: Map<string, string>;
@@ -302,7 +302,7 @@ for (const theme of THEMES) {
     expect(app.accessibility("id:access:full")).toMatchObject({ checked: "false" });
     expect(frame(app, "id:access:edits").height).toBe(58);
     // The folder is a line of mono with Change….
-    expect(app.texts()).toContain("~/.operad-next/bots/");
+    expect(app.texts()).toContain("~/.operad/bots/");
     expect(frame(app, "id:change-folder").height).toBe(26);
     // The foot: 60 high, Cancel and Create at its right, Create not active without a name, in the well.
     expect(frame(app, "id:bot-foot").height).toBe(60);
@@ -792,15 +792,15 @@ test("New bot: Change… opens a path field, Return puts the folder in the row, 
 test("New bot: Change… opens the field with the line's text, ~ and the slash included, and the caret at its end with nothing selected", async () => {
   const w = world();
   const app = await newBotPage(w);
-  expect(app.texts()).toContain("~/.operad-next/bots/");
+  expect(app.texts()).toContain("~/.operad/bots/");
   await app.press("id:change-folder");
   await app.waitFor("id:folder");
-  expect(app.value("id:folder")).toBe("~/.operad-next/bots/");
+  expect(app.value("id:folder")).toBe("~/.operad/bots/");
   // A Backspace takes the one character before the caret: with the caret at the end and nothing selected, only the slash goes.
   await app.keyboard.press("Backspace");
-  expect(app.value("id:folder")).toBe("~/.operad-next/bots");
+  expect(app.value("id:folder")).toBe("~/.operad/bots");
   await app.type("id:folder", "/scout");
-  expect(app.value("id:folder")).toBe("~/.operad-next/bots/scout");
+  expect(app.value("id:folder")).toBe("~/.operad/bots/scout");
 });
 
 test("New bot: the default folder left as it is, with or without its slash, or an emptied field, sends no folder; a longer one is sent as typed with ~ written out", async () => {
@@ -810,15 +810,15 @@ test("New bot: the default folder left as it is, with or without its slash, or a
   await app.press("id:change-folder");
   await app.submit("id:folder");
   expect(app.shows("id:folder")).toBe(false);
-  expect(app.texts()).toContain("~/.operad-next/bots/");
+  expect(app.texts()).toContain("~/.operad/bots/");
   await app.press("id:change-folder");
   await app.keyboard.press("Backspace");
   await app.submit("id:folder");
-  expect(app.texts()).toContain("~/.operad-next/bots/");
+  expect(app.texts()).toContain("~/.operad/bots/");
   await app.press("id:change-folder");
   await app.clear("id:folder");
   await app.submit("id:folder");
-  expect(app.texts()).toContain("~/.operad-next/bots/");
+  expect(app.texts()).toContain("~/.operad/bots/");
   await app.press("id:create");
   await app.waitUntil(() => w.made.length === 1);
   expect(Object.keys(w.made[0] ?? {})).not.toContain("folder");
@@ -829,10 +829,10 @@ test("New bot: the default folder left as it is, with or without its slash, or a
   await second.press("id:change-folder");
   await second.type("id:folder", "scout");
   await second.submit("id:folder");
-  expect(second.texts()).toContain("~/.operad-next/bots/scout");
+  expect(second.texts()).toContain("~/.operad/bots/scout");
   await second.press("id:create");
   await second.waitUntil(() => other.made.length === 1);
-  expect(other.made[0]).toMatchObject({ folder: `${HOME}/.operad-next/bots/scout` });
+  expect(other.made[0]).toMatchObject({ folder: `${HOME}/.operad/bots/scout` });
 });
 
 test("New bot: a folder already chosen is what the field starts with", async () => {
@@ -842,7 +842,7 @@ test("New bot: a folder already chosen is what the field starts with", async () 
   await app.type("id:folder", "Work");
   await app.submit("id:folder");
   await app.press("id:change-folder");
-  expect(app.value("id:folder")).toBe("~/.operad-next/bots/Work");
+  expect(app.value("id:folder")).toBe("~/.operad/bots/Work");
 });
 
 test("Settings: leaving the field as it is sends nothing, and the same folder written with ~ or out in full changes nothing", async () => {
@@ -853,14 +853,14 @@ test("Settings: leaving the field as it is sends nothing, and the same folder wr
   expect(w.changed).toEqual([]);
   await app.press("id:change-folder");
   await app.clear("id:folder");
-  await app.type("id:folder", "~/.operad-next/bots/research");
+  await app.type("id:folder", "~/.operad/bots/research");
   await app.submit("id:folder");
   expect(w.changed).toEqual([]);
   await app.press("id:change-folder");
   await app.type("id:folder", "/deeper");
   await app.submit("id:folder");
   await app.waitUntil(() => w.changed.length === 1);
-  expect(w.changed[0]).toEqual({ id: "research", body: { folder: `${HOME}/.operad-next/bots/research/deeper` } });
+  expect(w.changed[0]).toEqual({ id: "research", body: { folder: `${HOME}/.operad/bots/research/deeper` } });
 });
 
 test("New bot: a path typed in the folder field is kept when the field is left, not only on Return", async () => {
@@ -893,16 +893,16 @@ test("New bot: a refused folder stands under Folder, is tied to Change…, and t
 test("Settings: Change… sends the folder when the field is left, and a refused folder puts the old one back with the reason", async () => {
   const w = world();
   const app = await settingsPage(w);
-  expect(app.texts()).toContain("~/.operad-next/bots/research");
+  expect(app.texts()).toContain("~/.operad/bots/research");
   await app.press("id:change-folder");
   await app.waitFor("id:folder");
-  expect(app.value("id:folder")).toBe("~/.operad-next/bots/research");
+  expect(app.value("id:folder")).toBe("~/.operad/bots/research");
   w.change = () => refused('this folder is inside the folder of bot "Other"', "folder");
   await app.type("id:folder", "/x");
   await app.submit("id:folder");
   await app.waitFor("id:problem:folder");
-  expect(w.changed.at(-1)).toEqual({ id: "research", body: { folder: `${HOME}/.operad-next/bots/research/x` } });
-  expect(app.texts()).toContain("~/.operad-next/bots/research");
+  expect(w.changed.at(-1)).toEqual({ id: "research", body: { folder: `${HOME}/.operad/bots/research/x` } });
+  expect(app.texts()).toContain("~/.operad/bots/research");
   expect(app.texts()).toContain("Another bot uses this folder.");
   expect(app.accessibility("id:change-folder")?.description).toBe("Another bot uses this folder.");
   w.change = (id, body) => ({ body: { ...THE_BOT, id, ...body } });
@@ -1234,10 +1234,10 @@ test("a bot renamed elsewhere: its page, its list and the sidebar say the name o
 
 const REMOTE_OPTIONS = {
   agents: [{ name: "remote-agent", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["remote-model"], typed: false }],
-  folder: "/Users/p/.operad-next/bots",
+  folder: "/Users/p/.operad/bots",
   skills: [{ name: "remote-skill", description: "Only on the other server", path: "/Users/p/.agents/skills/remote-skill" }],
 };
-const REMOTE_BOT = { id: "remote-bot", name: "Remote bot", agent: "remote-agent", chat: "chat-remote-bot", folder: "/Users/p/.operad-next/bots/remote-bot", access: "edits", skillPaths: [] as string[] };
+const REMOTE_BOT = { id: "remote-bot", name: "Remote bot", agent: "remote-agent", chat: "chat-remote-bot", folder: "/Users/p/.operad/bots/remote-bot", access: "edits", skillPaths: [] as string[] };
 
 /** The other server: its own bots and options, as another computer would answer. */
 function otherServer(): World {

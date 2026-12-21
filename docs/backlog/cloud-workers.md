@@ -72,7 +72,7 @@ worker node 上跑一个 operad 的常驻进程（worker daemon），开机自�
 - pi 的登录（`~/.pi/agent/auth.json`）由 owner 自己在那台机器上做一次，不经过服务器，
   operad 只读它有没有某个 provider（`auth-file.ts` 读结构不读值）。
 - 那台机器上有代码和登录；权限规则在那边执行，规则本身从服务器送过去（和现在送给子进程一样）。
-- worker node 的地址和设置是个人的，在 `~/.operad-next/worker-nodes.json`，不进仓库。
+- worker node 的地址和设置是个人的，在 `~/.operad/worker-nodes.json`，不进仓库。
 
 ## 先不做
 

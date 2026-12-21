@@ -95,13 +95,14 @@ export function branchHeight(last: boolean): number {
  * (none for the last, so no line stands past it) and the turn into this item, a curve of radius 8 from the vertical to
  * the horizontal at the item's middle, ending 2 before the item. The last item's turn also carries the vertical down to it.
  */
-export function branchPaths(last: boolean): { readonly down?: string; readonly turn: string } {
+export function branchPath(last: boolean): string {
   const middle = BRANCH.item / 2;
   const { lineX, radius, endX } = BRANCH;
   const top = middle - radius;
   const curve = `Q${lineX} ${middle} ${lineX + radius} ${middle}H${endX}`;
-  if (last) return { turn: `M${lineX} 0V${top}${curve}` };
-  return { down: `M${lineX} 0V${branchHeight(false)}`, turn: `M${lineX} ${top}${curve}` };
+  if (last) return `M${lineX} 0V${top}${curve}`;
+  // Two subpaths of one path: stroked once, so the translucent colour does not stack where the turn starts on the vertical.
+  return `M${lineX} 0V${branchHeight(false)}M${lineX} ${top}${curve}`;
 }
 
 /** The 1px between the heading and the first item: the line goes on through it, so the line starts at the heading. 32 wide as the pieces are. */
@@ -114,11 +115,9 @@ export function leadSvg(color: string): string {
 
 /** The piece's SVG in `color` (a resolved theme color), on its grid: 32 by 31, and 32 by 30 for the last. */
 export function branchSvg(last: boolean, color: string): string {
-  const paths = branchPaths(last);
   const height = branchHeight(last);
-  const down = paths.down === undefined ? "" : `<path d="${paths.down}" stroke-linecap="butt"/>`;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${BRANCH.width}" height="${height}" viewBox="0 0 ${BRANCH.width} ${height}" fill="none" ` +
-    `stroke="${color}" stroke-width="${BRANCH.stroke}" stroke-linecap="round">${down}<path d="${paths.turn}"/></svg>`
+    `stroke="${color}" stroke-width="${BRANCH.stroke}" stroke-linecap="round"><path d="${branchPath(last)}"/></svg>`
   );
 }
