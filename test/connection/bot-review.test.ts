@@ -164,6 +164,17 @@ describe("a review the person starts", () => {
     expect((await notes(f)).at(-1)).toBe("Review ended: nothing to propose.");
   });
 
+  test("reads neither a Save memory message nor one the server sent", async () => {
+    const f = await world();
+    await say(f, "the person's own words");
+    await f.chats.post("bot-ada", { text: "save the memory word", saveMemory: true });
+    await f.chats.post("bot-ada", { text: "a task the server told of" }, { sender: { type: "server" } });
+    const prompt = await reviewSession(f, () => f.reviews.start("ada", "person"));
+    expect(prompt).toContain("the person's own words");
+    expect(prompt).not.toContain("save the memory word");
+    expect(prompt).not.toContain("a task the server told of");
+  });
+
   test("a second start while one runs starts nothing", async () => {
     const f = await world();
     await say(f, "something");
@@ -226,6 +237,19 @@ describe("an automatic review", () => {
     f.time.now += 1;
     await f.reviews.check();
     expect(f.reviews.running("ada")).toBe(true);
+  });
+
+  test("counts neither Save memory messages nor ones the server sent toward its 10", async () => {
+    const f = await world({ autoReview: true });
+    await talk(f, 4);
+    for (const at of [1, 2]) {
+      await f.chats.post("bot-ada", { text: `save ${at}`, saveMemory: true });
+      await f.chats.post("bot-ada", { text: `server ${at}` }, { sender: { type: "server" } });
+    }
+    await f.reviews.check();
+    expect(f.reviews.running("ada")).toBe(false);
+    await talk(f, 1);
+    await reviewSession(f, () => f.reviews.check());
   });
 
   test("starts when a message of the person has waited 3 days", async () => {

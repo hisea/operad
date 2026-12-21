@@ -215,6 +215,27 @@ describe("the full-text index", () => {
     r.search.close();
   });
 
+  test("a review's chat is no hit, even for a bot whose folder is its own folder", async () => {
+    const r = rig();
+    const bot = createBot({ store: r.store, home: r.home }, { name: "keeper", agent: "pi", folder: join(r.home, "bots", "keeper") });
+    expect(bot.folder).toBe(bot.ownFolder);
+    r.store.put("chat", `bot-${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");
+    r.store.put("chat", `review:${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");
+    message(r.store, `bot-${bot.id}`, "m-own", "the cardamom in the bot's chat");
+    message(r.store, `review:${bot.id}`, "m-review", "the cardamom the review read");
+    const search = new MemorySearch(r.home, {}, { file: searchDatabasePath(r.home), store: r.store });
+    try {
+      await search.refresh();
+      const found = search.search({ text: "cardamom", owner: bot.ownFolder, scopes: ["chats"] });
+      expect(found.hits.map((hit) => hit.id)).toEqual([`chat:bot-${bot.id}`]);
+      const everyone = search.search({ text: "cardamom", scopes: ["chats"] });
+      expect(everyone.hits.map((hit) => hit.id)).toEqual([`chat:bot-${bot.id}`]);
+    } finally {
+      search.close();
+    }
+    r.search.close();
+  });
+
   test("a chat that gains a message is found on the next refresh", async () => {
     const r = rig();
     r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");
