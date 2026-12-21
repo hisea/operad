@@ -631,6 +631,24 @@ describe("scripts/check.ts changed files", () => {
     expect(events).toEqual([...ALWAYS_COMMANDS, DESKTOP_COMMAND]);
   });
 
+  test("tells Xcode's asset compiler to leave no daemon behind, in every command", async () => {
+    const repo = makeRepo();
+    branchWith(repo, { "ios/project.yml": "name: Operad\n" });
+    const seen: (string | undefined)[] = [];
+    await runCheck({
+      cwd: repo,
+      env: {},
+      phoneNshExists: true,
+      log: () => {},
+      run: (_command, _cwd, env) => {
+        seen.push(env["IBToolNeverDeque"]);
+        return 0;
+      },
+    });
+    expect(seen.length).toBeGreaterThan(ALWAYS_COMMANDS.length);
+    expect(seen).toEqual(seen.map(() => "1"));
+  });
+
   test("stops at the first failed command and does not report a pass", async () => {
     const repo = makeRepo();
     branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });

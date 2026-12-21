@@ -3989,3 +3989,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-qa58-M17 | "/model" opens the list of models | both list commands open the list of efforts (ios/app/botfield.tsx) | `Return on "/model" opens the list of models; a text that is no command is sent as it is` |
 | 261221-qa58-M18 | "/effort" opens the list of efforts | both list commands open the list of models (ios/app/botfield.tsx) | `"/" lists the commands above the field, what is typed narrows it, and nothing is sent` |
 | 261221-qa58-M19 | A refused choice says why under the field | ChatSession.choose drops the refusal (ios/app/chat.ts) | `a refused choice says why under the field` |
+| 261221-8utc-M4 | scripts/check.ts | the check did not set IBToolNeverDeque, so Xcode left ibtoold daemons and the run failed (the old code) | test/scripts/check.test.ts: tells Xcode's asset compiler to leave no daemon behind, in every command |
