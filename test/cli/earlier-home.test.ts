@@ -91,6 +91,20 @@ describe("the earlier operad's home", () => {
     ]);
     expect(readdirSync(old).sort()).toEqual(before);
 
+    // Every other command that opens the home is refused the same way, and none writes a store.
+    for (const args of [
+      ["pair", "--home", old],
+      ["serve", "token", "--home", old, "--project", "p", "--session", "s"],
+      ["serve", "join-code", "--home", old],
+      ["serve", "install", "--home", old],
+    ]) {
+      const other = Bun.spawn({ cmd: [process.execPath, BIN, ...args], stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const [otherCode, otherErr] = await Promise.all([other.exited, new Response(other.stderr).text()]);
+      expect(otherCode).toBe(1);
+      expect(otherErr).toContain("belongs to the earlier operad");
+    }
+    expect(readdirSync(old).sort()).toEqual(before);
+
     const empty = await tempRoot();
     const started = await startServe({ home: empty, port: 0, ...quiet });
     await started.stop();

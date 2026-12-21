@@ -563,6 +563,13 @@ export async function main(
       for (const line of lines) say(formatDoctorLine(line));
       return lines.every((line) => line.ok) ? 0 : 1;
     }
+    if (command === "pair" || command === "serve") {
+      const refusal = earlierHomeRefusal(settings.home);
+      if (refusal !== undefined) {
+        io.error(`${refusal}\n`);
+        return 1;
+      }
+    }
     if (command === "pair") {
       return await commandPair(settings, io, args.slice(1), options.isTTY ?? isatty(1));
     }
@@ -571,15 +578,9 @@ export async function main(
       return 2;
     }
     switch (sub === undefined || sub.startsWith("--") ? "run" : sub) {
-      case "run": {
-        const refusal = earlierHomeRefusal(settings.home);
-        if (refusal !== undefined) {
-          io.error(`${refusal}\n`);
-          return 1;
-        }
+      case "run":
         await serveForeground(settings, options);
         return 0;
-      }
       case "stop":
         await serveStop(settings, spec, host, {
           io,
