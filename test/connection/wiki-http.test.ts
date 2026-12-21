@@ -4,7 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
-import { createBot, openBotSearch, OwnSearch, type MemorySearch } from "../../src/index.ts";
+import { createBot, openBotSearch, OwnSearch, WIKI_NOTE_BYTES, type MemorySearch } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -102,6 +102,16 @@ describe("the wiki over HTTP", () => {
       ["学习/claude-code.md", "claude-code", "claude-code"],
     ]);
     expect(note.linkedFrom[1]?.excerpt).toBe("Claude Code keeps [[agent-memory|memory]] in files.");
+  });
+
+  test("a note larger than the limit is refused as too large to show; one at the limit is read", async () => {
+    const w = await world();
+    file(join(w.wiki, "big.md"), "a".repeat(WIKI_NOTE_BYTES + 1));
+    file(join(w.wiki, "full.md"), "b".repeat(WIKI_NOTE_BYTES));
+    const refused = await refusal(w.f.api.readWikiNote({ path: "big.md" }));
+    expect(refused.status).toBe(400);
+    expect(refused.message).toBe('the note "big.md" is too large to show');
+    expect((await w.f.api.readWikiNote({ path: "full.md" })).text).toHaveLength(WIKI_NOTE_BYTES);
   });
 
   test("a note with no heading is titled by its file name", async () => {
