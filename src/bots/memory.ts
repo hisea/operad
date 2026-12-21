@@ -38,14 +38,44 @@ export const TOPICS_DIR = "topics";
 /** The append-only daily log directory. */
 export const LOG_DIR = "log";
 
-/** Size cap for the person's profile, in Unicode characters. */
-export const MEMORY_PROFILE_MAX = 4_000;
-/** Size cap for the bot's own text, in Unicode characters. */
-export const MEMORY_BOT_TEXT_MAX = 8_000;
-/** Size cap for the main memory, in Unicode characters. */
-export const MEMORY_MAIN_MAX = 8_000;
-/** Old name for the main memory cap, kept for the copied search tests. */
-export const MEMORY_INDEX_MAX = MEMORY_MAIN_MAX;
+/** Where dormant topics sleep, inside the memory directory: not indexed, never loaded by themselves, still searched. */
+export const DORMANT_DIR = ".dormant";
+
+/** The size caps of the layers, in UTF-8 bytes (`memoryCaps` in the bots settings). */
+export interface MemoryCaps {
+  /** The person's profile (L0), shared by every bot. */
+  readonly profile: number;
+  /** The bot's own text (L0). */
+  readonly botText: number;
+  /** The bot's main memory (L0). */
+  readonly mainMemory: number;
+  /** The topic index (L1). */
+  readonly topicIndex: number;
+  /** One topic's whole text (L2). */
+  readonly topic: number;
+}
+
+/** Wanda's sizes: profile 8 KiB, bot text 32 KiB, main memory 16 KiB, index 2 KiB, a topic 16 KiB. */
+export const DEFAULT_MEMORY_CAPS: MemoryCaps = {
+  profile: 8 * 1024,
+  botText: 32 * 1024,
+  mainMemory: 16 * 1024,
+  topicIndex: 2 * 1024,
+  topic: 16 * 1024,
+};
+
+/** The most topics the index lists, the newest first. */
+export const TOPIC_INDEX_MOST = 32;
+
+/** The caps in force: the defaults, with what the settings give over them. */
+export function memoryCaps(given?: Partial<MemoryCaps> | undefined): MemoryCaps {
+  return { ...DEFAULT_MEMORY_CAPS, ...given };
+}
+
+/** The person's profile, shared by every bot and read-only to them: `<home>/profile.md`. */
+export function sharedProfilePath(home: string): string {
+  return join(home, PROFILE_FILE);
+}
 
 /** What a new `profile.md` holds: nothing of the person's yet. */
 export const PROFILE_TEMPLATE = "# Profile\n\nWhat you know about the person.\n";
@@ -102,18 +132,34 @@ export function skillsDirectory(folder: string): string {
   return join(folder, "skills");
 }
 
-/** The three capped layers, made when missing; nothing is overwritten. */
+/**
+ * The bot's own capped layers, made when missing; nothing is overwritten. The
+ * person's profile is not here: it is shared (`ensureSharedProfile`).
+ */
 export function ensureMemoryLayout(memoryDir: string): void {
   mkdirSync(join(memoryDir, LOG_DIR), { recursive: true });
   mkdirSync(join(memoryDir, TOPICS_DIR), { recursive: true });
   const files: readonly (readonly [string, string])[] = [
-    [join(memoryDir, PROFILE_FILE), PROFILE_TEMPLATE],
     [join(memoryDir, BOT_TEXT_FILE), INSTRUCTIONS_TEMPLATE],
     [join(memoryDir, MAIN_MEMORY_FILE), MAIN_MEMORY_TEMPLATE],
   ];
   for (const [path, template] of files) {
     if (!existsSync(path)) writeFileSync(path, template);
   }
+}
+
+/**
+ * The person's profile in the home, made when missing; an existing one is
+ * never overwritten. A bot's own `memory/profile.md` (`earlier`, where a home
+ * laid out before the profile was shared keeps it) that holds more than the
+ * template becomes the shared profile; it is copied, never moved.
+ */
+export function ensureSharedProfile(home: string, earlier?: string | undefined): void {
+  const path = sharedProfilePath(home);
+  if (existsSync(path)) return;
+  const old = earlier === undefined ? "" : readText(earlier);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, old.trim().length > 0 && old !== PROFILE_TEMPLATE ? old : PROFILE_TEMPLATE);
 }
 
 /** The bot's own folder a `BotFolder` argument names. */
@@ -129,11 +175,14 @@ function botNameOf(bot: BotFolder): string {
 /** A layer of the session snapshot, cut at its cap. */
 export interface MemoryLayer {
   readonly id: "profile" | "botText" | "mainMemory";
+  /** The file as the snapshot names it: `profile.md` for the shared profile, `memory/<file>` for the bot's own. */
   readonly file: string;
   readonly path: string;
   readonly text: string;
-  readonly maxChars: number;
-  readonly originalChars: number;
+  /** The cap, in UTF-8 bytes. */
+  readonly maxBytes: number;
+  /** The size of the whole file, in UTF-8 bytes. */
+  readonly originalBytes: number;
   readonly cut: boolean;
 }
 
@@ -149,13 +198,17 @@ export interface TopicEntry {
   readonly path: string;
   /** The absolute path of the topic file. */
   readonly file: string;
+  /** When the file was last changed, in epoch milliseconds. */
+  readonly modifiedAt: number;
   /** The one line that stands for the topic in the index. */
   readonly line: string;
 }
 
-/** A topic with its whole text, loaded on demand. */
+/** A topic with its whole text, loaded on demand and cut at the topic cap. */
 export interface LoadedTopic extends TopicEntry {
   readonly text: string;
+  /** Whether the text was cut at the topic cap. */
+  readonly cut: boolean;
 }
 
 /** One session's snapshot of a bot's memory. */
@@ -167,8 +220,11 @@ export interface MemorySnapshot {
   readonly botText: MemoryLayer;
   readonly mainMemory: MemoryLayer;
   readonly layers: readonly MemoryLayer[];
+  /** The topics the index lists: at most `TOPIC_INDEX_MOST`, the newest first, within the index cap. */
   readonly topics: readonly TopicEntry[];
-  /** The topic index as lines, one per topic. */
+  /** How many topics the index leaves out, for its count or its cap. */
+  readonly topicsLeftOut: number;
+  /** The topic index as lines, one per topic, and the cut line when topics were left out. */
   readonly topicIndex: string;
   /** The whole snapshot ready to put into a new session's prompt. */
   readonly prompt: string;
@@ -177,10 +233,14 @@ export interface MemorySnapshot {
 export interface SnapshotOptions {
   /** The clock the snapshot's time comes from. Defaults to `Date.now`. */
   readonly clock?: (() => number) | undefined;
-  /** Override one or more layer caps, in Unicode characters. */
-  readonly maxChars?:
-    | Partial<Record<"profile" | "botText" | "mainMemory", number>>
-    | undefined;
+  /** The layer caps, in UTF-8 bytes, over the defaults (`DEFAULT_MEMORY_CAPS`). */
+  readonly caps?: Partial<MemoryCaps> | undefined;
+  /**
+   * The operad home, whose `profile.md` is the person's profile. Without it,
+   * or while that file is missing, the profile is the bot's own
+   * `memory/profile.md`, where a home laid out before the profile was shared keeps it.
+   */
+  readonly home?: string | undefined;
 }
 
 function readText(path: string): string {
@@ -194,32 +254,57 @@ function readText(path: string): string {
   }
 }
 
-function charactersOf(text: string): readonly string[] {
-  return [...text];
+const encoder = new TextEncoder();
+
+function bytesOf(text: string): number {
+  return encoder.encode(text).byteLength;
 }
 
-/** Cuts `text` to at most `max` Unicode characters and says which file was cut. */
+/** The longest start of `text` that fits in `max` UTF-8 bytes, never splitting a character. */
+function startWithin(text: string, max: number): string {
+  let used = 0;
+  let end = 0;
+  for (const character of text) {
+    const size = bytesOf(character);
+    if (used + size > max) break;
+    used += size;
+    end += character.length;
+  }
+  return text.slice(0, end);
+}
+
+/** The one line that says a file was cut at its cap. */
+export function cutLine(label: string, maxBytes: number): string {
+  return `[${label} was cut at ${maxBytes} bytes.]`;
+}
+
+/** The one line that ends a topic index that left topics out. */
+export function indexCutLine(leftOut: number): string {
+  return `[The topic index was cut: ${leftOut} more ${leftOut === 1 ? "topic is" : "topics are"} not listed.]`;
+}
+
+function checkCap(max: number): void {
+  if (!Number.isInteger(max) || max < 1) {
+    throw new MemoryError("a memory size cap must be a positive integer");
+  }
+}
+
+/**
+ * Cuts `text` to at most `max` UTF-8 bytes; a cut text ends with one line that
+ * says which file was cut and at what size, and the line counts in the cap.
+ */
 export function cutLayerText(
   text: string,
   max: number,
   label: string,
-): { readonly text: string; readonly originalChars: number; readonly cut: boolean } {
-  if (!Number.isInteger(max) || max < 1) {
-    throw new MemoryError("a memory size cap must be a positive integer");
-  }
-  const chars = charactersOf(text);
-  if (chars.length <= max) return { text, originalChars: chars.length, cut: false };
-  const marker = `\n[${label} was cut at ${max} characters.]\n`;
-  const markerChars = charactersOf(marker);
-  if (markerChars.length >= max) {
-    return { text: chars.slice(0, max).join(""), originalChars: chars.length, cut: true };
-  }
-  const room = max - markerChars.length;
-  return {
-    text: `${chars.slice(0, room).join("")}${marker}`,
-    originalChars: chars.length,
-    cut: true,
-  };
+): { readonly text: string; readonly originalBytes: number; readonly cut: boolean } {
+  checkCap(max);
+  const originalBytes = bytesOf(text);
+  if (originalBytes <= max) return { text, originalBytes, cut: false };
+  const marker = `\n${cutLine(label, max)}\n`;
+  const room = max - bytesOf(marker);
+  if (room <= 0) return { text: startWithin(text, max), originalBytes, cut: true };
+  return { text: `${startWithin(text, room)}${marker}`, originalBytes, cut: true };
 }
 
 function oneLine(text: string): string {
@@ -269,8 +354,16 @@ function markdownFilesUnder(
   return found;
 }
 
-/** Reads one topic file and its one-line index entry. */
-function topicFromFile(file: string, relativePath: string): LoadedTopic {
+function modifiedAt(file: string): number {
+  try {
+    return statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reads one topic file and its one-line index entry; its text is cut at `maxBytes`. */
+function topicFromFile(file: string, relativePath: string, maxBytes: number): LoadedTopic {
   const raw = readText(file);
   const { fields, body } = splitMarkdown(raw);
   const name = basename(file).replace(/\.(?:md|markdown)$/iu, "");
@@ -279,41 +372,75 @@ function topicFromFile(file: string, relativePath: string): LoadedTopic {
   const path = `${TOPICS_DIR}/${relativePath}`.split(sep).join("/");
   const line =
     summary.length > 0 ? `- [${title}](${path}) — ${summary}` : `- [${title}](${path})`;
-  return { name, title, summary, path, file, line, text: body };
+  const cut = cutLayerText(body, maxBytes, `${MEMORY_DIR}/${path}`);
+  return { name, title, summary, path, file, modifiedAt: modifiedAt(file), line, text: cut.text, cut: cut.cut };
 }
 
-/** Every topic file under `memory/topics`, sorted by path, one line each. */
-export function listTopics(bot: BotFolder): readonly LoadedTopic[] {
+/**
+ * Every topic file under `memory/topics`, the most recently changed first (by
+ * the file's modification time, then by path). A dormant topic, in
+ * `memory/.dormant`, is never one of them.
+ */
+export function listTopics(bot: BotFolder, caps?: Partial<MemoryCaps> | undefined): readonly LoadedTopic[] {
   const memoryDir = memoryDirectory(folderOf(bot));
-  return markdownFilesUnder(join(memoryDir, TOPICS_DIR)).map(({ absolute, relative }) =>
-    topicFromFile(absolute, relative),
-  );
+  const max = memoryCaps(caps).topic;
+  checkCap(max);
+  return markdownFilesUnder(join(memoryDir, TOPICS_DIR))
+    .map(({ absolute, relative }) => topicFromFile(absolute, relative, max))
+    .sort((left, right) => right.modifiedAt - left.modifiedAt || left.path.localeCompare(right.path));
 }
 
-/** The topic index lines, one per topic file. */
+/** The topic index lines, one per topic file, the newest first. */
 export function topicIndexLines(bot: BotFolder): readonly string[] {
   return listTopics(bot).map((topic) => topic.line);
 }
 
+/**
+ * The topics the index lists: at most `TOPIC_INDEX_MOST`, the newest first,
+ * as many whole lines as fit in `maxBytes` together with the one line that
+ * says how many were left out.
+ */
+export function topicIndexOf(
+  topics: readonly TopicEntry[],
+  maxBytes: number,
+): { readonly listed: readonly TopicEntry[]; readonly leftOut: number; readonly text: string } {
+  checkCap(maxBytes);
+  const listed: TopicEntry[] = [];
+  let used = 0;
+  for (const [index, topic] of topics.entries()) {
+    if (index >= TOPIC_INDEX_MOST) break;
+    const size = bytesOf(topic.line) + (listed.length === 0 ? 0 : 1);
+    if (used + size > maxBytes) break;
+    listed.push(topic);
+    used += size;
+  }
+  let leftOut = topics.length - listed.length;
+  // The cut line must fit too: drop the newest-last lines until it does.
+  while (leftOut > 0 && listed.length > 0 && used + bytesOf(indexCutLine(leftOut)) + 1 > maxBytes) {
+    const dropped = listed.pop();
+    if (dropped === undefined) break;
+    used -= bytesOf(dropped.line) + (listed.length === 0 ? 0 : 1);
+    leftOut += 1;
+  }
+  const lines = listed.map((topic) => topic.line);
+  if (leftOut > 0) lines.push(indexCutLine(leftOut));
+  return { listed, leftOut, text: startWithin(lines.join("\n"), maxBytes) };
+}
+
 /** One capped memory layer read from its file. */
-function readLayer(
-  folder: string,
-  id: MemoryLayer["id"],
-  file: string,
-  maxChars: number,
-): MemoryLayer {
-  const path = join(memoryDirectory(folder), file);
+function readLayer(id: MemoryLayer["id"], path: string, file: string, maxBytes: number): MemoryLayer {
   const raw = readText(path);
-  const cut = cutLayerText(raw, maxChars, `${MEMORY_DIR}/${file}`);
-  return {
-    id,
-    file,
-    path,
-    text: cut.text,
-    maxChars,
-    originalChars: cut.originalChars,
-    cut: cut.cut,
-  };
+  const cut = cutLayerText(raw, maxBytes, file);
+  return { id, file, path, text: cut.text, maxBytes, originalBytes: cut.originalBytes, cut: cut.cut };
+}
+
+/** The file the person's profile is read from, and the name the snapshot gives it. */
+function profileSource(folder: string, home: string | undefined): { readonly path: string; readonly file: string } {
+  if (home !== undefined) {
+    const shared = sharedProfilePath(home);
+    if (existsSync(shared)) return { path: shared, file: PROFILE_FILE };
+  }
+  return { path: join(memoryDirectory(folder), PROFILE_FILE), file: `${MEMORY_DIR}/${PROFILE_FILE}` };
 }
 
 /** Formats the snapshot as prompt text ready for a new session. */
@@ -322,41 +449,37 @@ export function snapshotPrompt(snapshot: Omit<MemorySnapshot, "prompt">): string
     "[Memory snapshot]",
     `Bot: ${snapshot.bot}`,
     "",
-    `## Person's profile (${MEMORY_DIR}/${PROFILE_FILE})`,
+    `## Person's profile (${snapshot.profile.file}, shared by every bot, read-only)`,
     snapshot.profile.text.trim().length > 0 ? snapshot.profile.text.trimEnd() : "(empty)",
     "",
-    `## Bot's own text (${MEMORY_DIR}/${BOT_TEXT_FILE})`,
+    `## Bot's own text (${snapshot.botText.file})`,
     snapshot.botText.text.trim().length > 0 ? snapshot.botText.text.trimEnd() : "(empty)",
     "",
-    `## Main memory (${MEMORY_DIR}/${MAIN_MEMORY_FILE})`,
+    `## Main memory (${snapshot.mainMemory.file})`,
     snapshot.mainMemory.text.trim().length > 0 ? snapshot.mainMemory.text.trimEnd() : "(empty)",
     "",
-    "## Topic index (one line each)",
-    snapshot.topics.length === 0
-      ? "(no topics)"
-      : snapshot.topics.map((topic) => topic.line).join("\n"),
+    "## Topic index (one line each, the newest first; read a topic's file for its whole text)",
+    snapshot.topicIndex.length === 0 ? "(no topics)" : snapshot.topicIndex,
   ];
   return lines.join("\n");
 }
 
 /**
- * Takes one snapshot of a bot's memory at the start of a session: the profile,
- * the bot's own text and the main memory, each cut at its cap, plus one line
- * per topic file. No topic body is included.
+ * Takes one snapshot of a bot's memory at the start of a session (L0 and L1):
+ * the person's profile, the bot's own text and its main memory, each cut at
+ * its cap, and the topic index. No topic body is included (L2 is on demand).
  */
 export function loadMemorySnapshot(bot: BotFolder, options: SnapshotOptions = {}): MemorySnapshot {
   const folder = folderOf(bot);
   const name = botNameOf(bot);
-  const caps = {
-    profile: options.maxChars?.profile ?? MEMORY_PROFILE_MAX,
-    botText: options.maxChars?.botText ?? MEMORY_BOT_TEXT_MAX,
-    mainMemory: options.maxChars?.mainMemory ?? MEMORY_MAIN_MAX,
-  };
-  const profile = readLayer(folder, "profile", PROFILE_FILE, caps.profile);
-  const botText = readLayer(folder, "botText", BOT_TEXT_FILE, caps.botText);
-  const mainMemory = readLayer(folder, "mainMemory", MAIN_MEMORY_FILE, caps.mainMemory);
-  const loaded = listTopics(bot);
-  const topics = loaded.map(({ text: _text, ...entry }) => entry);
+  const caps = memoryCaps(options.caps);
+  const own = memoryDirectory(folder);
+  const profileFrom = profileSource(folder, options.home);
+  const profile = readLayer("profile", profileFrom.path, profileFrom.file, caps.profile);
+  const botText = readLayer("botText", join(own, BOT_TEXT_FILE), `${MEMORY_DIR}/${BOT_TEXT_FILE}`, caps.botText);
+  const mainMemory = readLayer("mainMemory", join(own, MAIN_MEMORY_FILE), `${MEMORY_DIR}/${MAIN_MEMORY_FILE}`, caps.mainMemory);
+  const all = listTopics(bot, caps).map(({ text: _text, cut: _cut, ...entry }) => entry);
+  const index = topicIndexOf(all, caps.topicIndex);
   const base = {
     bot: name,
     folder,
@@ -365,8 +488,9 @@ export function loadMemorySnapshot(bot: BotFolder, options: SnapshotOptions = {}
     botText,
     mainMemory,
     layers: [profile, botText, mainMemory] as const,
-    topics,
-    topicIndex: topics.map((topic) => topic.line).join("\n"),
+    topics: index.listed,
+    topicsLeftOut: index.leftOut,
+    topicIndex: index.text,
   };
   return { ...base, prompt: snapshotPrompt(base) };
 }
@@ -410,24 +534,29 @@ export function topicNamedInText(topic: TopicEntry, text: string): boolean {
   return candidates.some((candidate) => mentions(text, candidate));
 }
 
-/** The topics a message names, with their whole text. */
-export function topicsNamedInMessage(bot: BotFolder, message: string): readonly LoadedTopic[] {
+/** The topics a message names, with their whole text cut at the topic cap. */
+export function topicsNamedInMessage(
+  bot: BotFolder,
+  message: string,
+  caps?: Partial<MemoryCaps> | undefined,
+): readonly LoadedTopic[] {
   if (message.trim().length === 0) return [];
-  return listTopics(bot).filter((topic) => topicNamedInText(topic, message));
+  return listTopics(bot, caps).filter((topic) => topicNamedInText(topic, message));
 }
 
 /**
- * Reads a topic's whole text when the agent asks for it, by name, title or
- * path from the memory directory. A missing or unsafe name is refused.
+ * Reads a topic's whole text when the agent asks for it (L2), by name, title
+ * or path from the memory directory, cut at the topic cap. A missing or unsafe
+ * name is refused; a dormant topic is not found.
  */
-export function readTopic(bot: BotFolder, name: string): LoadedTopic {
+export function readTopic(bot: BotFolder, name: string, caps?: Partial<MemoryCaps> | undefined): LoadedTopic {
   const wanted = name.trim().normalize("NFKC").toLowerCase();
   if (wanted.length === 0) throw new MemoryError("a topic needs a name");
   if (wanted.includes("..") || wanted.startsWith("/") || wanted.includes("\\")) {
     throw new MemoryError(`topic "${name}" is not a topic name`);
   }
   const clean = wanted.replace(/^topics\//u, "").replace(/\.(?:md|markdown)$/iu, "");
-  const topics = listTopics(bot);
+  const topics = listTopics(bot, caps);
   const found = topics.find((topic) => {
     const rel = topic.path
       .slice(`${TOPICS_DIR}/`.length)
@@ -457,11 +586,38 @@ export function sessionMemoryPrefix(
   options: SnapshotOptions = {},
 ): string {
   const snapshot = loadMemorySnapshot(bot, options);
-  const named = topicsNamedInMessage(bot, message);
+  const named = topicsNamedInMessage(bot, message, options.caps);
   const parts = [snapshot.prompt];
   if (named.length > 0) parts.push(topicsPrompt(named));
   return parts.join("\n\n");
 }
+
+/**
+ * What a session is given again after its context was compacted: L0 and L1 as
+ * at a session's start, read now, without the topics a message names.
+ */
+export function memoryAfterCompaction(bot: BotFolder, options: SnapshotOptions = {}): string {
+  return `[The context was compacted; this is your memory again.]\n${loadMemorySnapshot(bot, options).prompt}`;
+}
+
+/**
+ * The one turn in which a bot saves what it should keep: before an agent
+ * compacts its context (silently, its words not shown) and when the person
+ * asks with "Save memory". It writes under the memory rules in force, which
+ * today are proposals the person accepts (ADR 0001 D6).
+ */
+export const MEMORY_SAVE_PROMPT =
+  "Save to your memory now what you should keep from this chat: what is only in this chat's context is lost when it is compacted. " +
+  "Propose the changes with propose_memory_change, as your memory rules say: the person decides. " +
+  "Propose only what is worth keeping and is not in your memory already; if there is nothing, propose nothing. " +
+  "Do not address the person; when you are done, reply with one short line that says what you proposed, or that there was nothing.";
+
+/**
+ * The share of the window at which a bot's chat on an agent that compacts on
+ * request (pi) compacts after a turn, the save turn first. The chat shows its
+ * hints at 75% and 90%; at 90% pi saves and compacts by itself.
+ */
+export const MEMORY_COMPACT_AT = 0.9;
 
 /** The full prompt for a new session: snapshot, named topics, then the message. */
 export function sessionMemoryPrompt(
@@ -474,7 +630,7 @@ export function sessionMemoryPrompt(
   return parts.join("\n\n");
 }
 
-/** Why the memory of a bot's own folder cannot be read, or undefined when the three layers are readable. */
+/** Why the memory of a bot's own folder cannot be read, or undefined when its own layers are readable (the profile is shared). */
 export function memoryReadProblem(bot: BotFolder): string | undefined {
   const folder = folderOf(bot);
   const memoryDir = memoryDirectory(folder);
@@ -483,7 +639,7 @@ export function memoryReadProblem(bot: BotFolder): string | undefined {
   } catch {
     return `${memoryDir} is missing`;
   }
-  for (const file of [PROFILE_FILE, BOT_TEXT_FILE, MAIN_MEMORY_FILE]) {
+  for (const file of [BOT_TEXT_FILE, MAIN_MEMORY_FILE]) {
     const path = join(memoryDir, file);
     try {
       const info = statSync(path);

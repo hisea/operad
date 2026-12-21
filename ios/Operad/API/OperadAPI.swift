@@ -1054,9 +1054,13 @@ public struct Message: Codable, Sendable, Equatable {
     /// True on the person's message that started a new session, as stored; a client draws the
     /// line where a session begins from it. Absent otherwise, and from older servers.
     public var newSession: Bool?
+    /// On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time
+    /// in its session it reached 75% or 90%. A client shows under it that memory can be saved
+    /// now, with Save memory (saveMemory). Absent otherwise.
+    public var memoryHint: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, memoryHint: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -1070,6 +1074,7 @@ public struct Message: Codable, Sendable, Equatable {
         self.items = items
         self.itemsOmitted = itemsOmitted
         self.newSession = newSession
+        self.memoryHint = memoryHint
         self.time = time
     }
 }
@@ -2420,6 +2425,14 @@ public struct OperadAPI: Sendable {
     /// while the last run is still working.
     public func runNowTask(task: String) async throws -> Scheduled {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-now", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Save memory: the person's message "Save memory" in a bot's chat, which gives the bot one
+    /// turn to propose to its memory what it should keep from the chat before the chat is
+    /// compacted. It is sent and answered as any message: while a reply runs it waits, as
+    /// `waiting`. A chat that is not a bot's refuses it with 409.
+    public func saveMemory(chat: String) async throws -> MessageReceipt {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/save-memory", query: [], body: Optional<NoBody>.none)
     }
 
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a

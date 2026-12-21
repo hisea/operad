@@ -138,8 +138,27 @@ export interface ChatMessage {
   readonly items?: readonly ChatMessageItem[] | undefined;
   /** How many items were left out past the per-message limit; absent when none were. */
   readonly itemsOmitted?: number | undefined;
+  /** Internal: a person's message that asks a bot to save its memory now; the agent is given the bot's save prompt instead of its text. */
+  readonly saveMemory?: boolean | undefined;
+  /** Internal: the agent's context was compacted during or after this reply, so the next turn gives the bot's memory again. */
+  readonly compacted?: boolean | undefined;
+  /** On a reply of a bot's chat: the share of the context it reached, the first time in its session it reached 75% or 90%. */
+  readonly memoryHint?: MemoryHint | undefined;
   readonly time: number;
   readonly seq: number;
+}
+
+/** The two shares of the context at which a bot's chat says memory can be saved now. */
+export type MemoryHint = 75 | 90;
+
+/** What a bot's chat does to keep its memory across a compaction (ADR 0002 D12). */
+export interface ChatMemoryKeeping {
+  /** L0 and L1 again, read now, for the first turn after a compaction. */
+  readonly again: () => string;
+  /** The prompt of the one turn that saves what the bot should keep, under the memory rules in force. */
+  readonly save: string;
+  /** The share of the window at which an agent that compacts on request (pi) compacts after a turn, the save turn first. */
+  readonly compactAt: number;
 }
 
 /** Server-only metadata for recording a question; never read from an agent's question. */
@@ -245,6 +264,8 @@ export interface SendMessageInput {
   readonly uploads?: readonly string[] | undefined;
   /** Start a new agent session for this message, not resume the earlier one. */
   readonly newSession?: boolean | undefined;
+  /** Internal, never read from a client's body: the message asks a bot to save its memory now. */
+  readonly saveMemory?: boolean | undefined;
 }
 
 /** Server-only metadata for storing a message; never read from caller input. */
@@ -382,6 +403,8 @@ export interface ChatsOptions {
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
   readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
+  /** How a bot's chat keeps its memory across a compaction; undefined for a chat that is not a bot's. */
+  readonly memoryKeepingFor?: ((chatId: string) => ChatMemoryKeeping | undefined) | undefined;
   /**
    * The effort and skills a chat's next session gets; read at each round, so a
    * change holds from the next message. Unset for a chat that has none.

@@ -1,15 +1,22 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type Store } from "../../src/store/index.ts";
 import {
   BOT_TEXT_FILE,
   MAIN_MEMORY_FILE,
-  MEMORY_BOT_TEXT_MAX,
-  MEMORY_MAIN_MAX,
-  MEMORY_PROFILE_MAX,
+  DEFAULT_MEMORY_CAPS,
+  DORMANT_DIR,
   PROFILE_FILE,
+  PROFILE_TEMPLATE,
+  TOPIC_INDEX_MOST,
+  botAccessProfile,
+  ensureSharedProfile,
+  memoryAfterCompaction,
+  memoryCapsOfSettings,
+  readMemoryCaps,
+  sharedProfilePath,
   TOPICS_DIR,
   botMemorySnapshot,
   createBot,
@@ -78,7 +85,9 @@ describe("a bot on the store", () => {
       createdAt: 1000,
       updatedAt: 1000,
     });
-    expect(readFileSync(join(bot.ownFolder, "memory", PROFILE_FILE), "utf8")).toContain("Profile");
+    // The person's profile is shared: it is in the home, not in the bot's memory.
+    expect(readFileSync(sharedProfilePath(home), "utf8")).toBe(PROFILE_TEMPLATE);
+    expect(existsSync(join(bot.ownFolder, "memory", PROFILE_FILE))).toBe(false);
     expect(readFileSync(join(bot.ownFolder, "memory", BOT_TEXT_FILE), "utf8")).toContain("Instructions");
     expect(readFileSync(join(bot.ownFolder, "memory", MAIN_MEMORY_FILE), "utf8")).toContain("Memory index");
     const stored = store.get("bot", "reader");
@@ -124,7 +133,7 @@ describe("the memory snapshot at the start of a session", () => {
       `${TOPICS_DIR}/tea.md`,
       "---\ndescription: How the person brews tea.\n---\n# Tea\n\nBODY THAT MUST NOT BE IN THE SNAPSHOT\n",
     );
-    writeMemory(r.bot, `${TOPICS_DIR}/travel.md`, "# Travel\n\nBODY OF TRAVEL\n");
+    utimesSync(writeMemory(r.bot, `${TOPICS_DIR}/travel.md`, "# Travel\n\nBODY OF TRAVEL\n"), 1_000, 1_000);
 
     const snapshot = loadMemorySnapshot(r.bot, { clock: () => 4242 });
     expect(snapshot.bot).toBe("default");
@@ -146,31 +155,94 @@ describe("the memory snapshot at the start of a session", () => {
     expect(snapshot.prompt).not.toContain("BODY OF TRAVEL");
   });
 
-  test("each layer is cut at its cap and says so", () => {
+  test("each layer is cut at its cap in bytes, Wanda's sizes by default, and says so in one line", () => {
     const r = rig();
-    writeMemory(r.bot, PROFILE_FILE, "p".repeat(MEMORY_PROFILE_MAX + 100));
-    writeMemory(r.bot, BOT_TEXT_FILE, "b".repeat(MEMORY_BOT_TEXT_MAX + 100));
-    writeMemory(r.bot, MAIN_MEMORY_FILE, "m".repeat(MEMORY_MAIN_MAX + 100));
-    const snapshot = botMemorySnapshot(r.bot);
-    expect(snapshot.profile.cut).toBe(true);
-    expect([...snapshot.profile.text].length).toBeLessThanOrEqual(MEMORY_PROFILE_MAX);
-    expect(snapshot.profile.text).toContain(`was cut at ${MEMORY_PROFILE_MAX} characters.`);
-    expect(snapshot.botText.text).toContain(`was cut at ${MEMORY_BOT_TEXT_MAX} characters.`);
-    expect(snapshot.mainMemory.text).toContain(`was cut at ${MEMORY_MAIN_MAX} characters.`);
-    expect(snapshot.profile.originalChars).toBe(MEMORY_PROFILE_MAX + 100);
-    expect(snapshot.botText.cut).toBe(true);
-    expect(snapshot.mainMemory.cut).toBe(true);
+    expect(DEFAULT_MEMORY_CAPS).toEqual({ profile: 8192, botText: 32768, mainMemory: 16384, topicIndex: 2048, topic: 16384 });
+    writeFileSync(sharedProfilePath(r.home), "p".repeat(DEFAULT_MEMORY_CAPS.profile + 100));
+    writeMemory(r.bot, BOT_TEXT_FILE, "b".repeat(DEFAULT_MEMORY_CAPS.botText + 100));
+    writeMemory(r.bot, MAIN_MEMORY_FILE, "m".repeat(DEFAULT_MEMORY_CAPS.mainMemory + 100));
+    const snapshot = botMemorySnapshot(r.bot, { home: r.home });
+    for (const layer of snapshot.layers) {
+      expect(layer.cut).toBe(true);
+      expect(Buffer.byteLength(layer.text)).toBeLessThanOrEqual(layer.maxBytes);
+      expect(layer.originalBytes).toBe(layer.maxBytes + 100);
+    }
+    expect(snapshot.profile.text.endsWith(`\n[profile.md was cut at 8192 bytes.]\n`)).toBe(true);
+    expect(snapshot.botText.text).toContain("[memory/instructions.md was cut at 32768 bytes.]");
+    expect(snapshot.mainMemory.text).toContain("[memory/index.md was cut at 16384 bytes.]");
+    // Just under a cap nothing is cut.
+    writeMemory(r.bot, MAIN_MEMORY_FILE, "m".repeat(DEFAULT_MEMORY_CAPS.mainMemory));
+    expect(loadMemorySnapshot(r.bot).mainMemory.cut).toBe(false);
   });
 
-  test("a cap can be given per layer, and a missing file is an empty layer", () => {
+  test("a cap can be given per layer, a cut never splits a character, and a missing file is an empty layer", () => {
     const r = rig();
-    writeMemory(r.bot, MAIN_MEMORY_FILE, "0123456789".repeat(20));
-    rmSync(join(r.bot.ownFolder, "memory", PROFILE_FILE));
-    const snapshot = loadMemorySnapshot(r.bot, { maxChars: { mainMemory: 50 } });
+    writeMemory(r.bot, MAIN_MEMORY_FILE, "记忆".repeat(200));
+    const snapshot = loadMemorySnapshot(r.bot, { caps: { mainMemory: 300 } });
     expect(snapshot.mainMemory.cut).toBe(true);
-    expect([...snapshot.mainMemory.text].length).toBeLessThanOrEqual(50);
+    expect(Buffer.byteLength(snapshot.mainMemory.text)).toBeLessThanOrEqual(300);
+    expect(snapshot.mainMemory.text).not.toContain("\uFFFD");
+    expect(snapshot.mainMemory.text.startsWith("记忆记忆")).toBe(true);
     expect(snapshot.profile.text).toBe("");
     expect(snapshot.profile.cut).toBe(false);
+  });
+
+  test("the person's profile is the home's, shared by every bot; without one the bot's own from before is read", () => {
+    const r = rig();
+    const other = createBot({ store: r.store, home: r.home }, { name: "other", agent: "pi" });
+    writeFileSync(sharedProfilePath(r.home), "SHARED PROFILE\n");
+    writeMemory(r.bot, PROFILE_FILE, "OLD OWN PROFILE\n");
+    expect(loadMemorySnapshot(r.bot, { home: r.home }).profile.text).toBe("SHARED PROFILE\n");
+    expect(loadMemorySnapshot(other, { home: r.home }).profile.text).toBe("SHARED PROFILE\n");
+    expect(loadMemorySnapshot(r.bot, { home: r.home }).prompt).toContain("## Person's profile (profile.md, shared by every bot, read-only)");
+    rmSync(sharedProfilePath(r.home));
+    expect(loadMemorySnapshot(r.bot, { home: r.home }).profile.text).toBe("OLD OWN PROFILE\n");
+  });
+
+  test("a home from before gets the shared profile from a bot's own, copied once and never overwritten", () => {
+    const r = rig();
+    rmSync(sharedProfilePath(r.home));
+    const old = writeMemory(r.bot, PROFILE_FILE, "THE PERSON LIKES TEA\n");
+    ensureSharedProfile(r.home, old);
+    expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON LIKES TEA\n");
+    expect(readFileSync(old, "utf8")).toBe("THE PERSON LIKES TEA\n");
+    writeFileSync(old, "CHANGED\n");
+    ensureSharedProfile(r.home, old);
+    expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON LIKES TEA\n");
+  });
+
+  test("a bot reads the shared profile and cannot write it", () => {
+    const r = rig();
+    const profile = botAccessProfile(r.bot, false, r.home);
+    expect(profile.readPaths).toContain(sharedProfilePath(r.home));
+    expect(profile.denyPaths).toContain(sharedProfilePath(r.home));
+    const background = botAccessProfile(r.bot, true, r.home);
+    expect(background.readPaths).toContain(sharedProfilePath(r.home));
+    expect(background.denyPaths).toContain(sharedProfilePath(r.home));
+  });
+
+  test("the caps come from memoryCaps in the bots settings, over the defaults; a broken value is refused", () => {
+    const r = rig();
+    expect(memoryCapsOfSettings({ bots: {} })).toEqual(DEFAULT_MEMORY_CAPS);
+    expect(memoryCapsOfSettings({ memoryCaps: { topicIndex: 4096 } })).toEqual({ ...DEFAULT_MEMORY_CAPS, topicIndex: 4096 });
+    expect(() => memoryCapsOfSettings({ memoryCaps: { topicIndex: 10 } })).toThrow("memoryCaps.topicIndex");
+    expect(() => memoryCapsOfSettings({ memoryCaps: { pages: 4096 } })).toThrow("memoryCaps.pages: is not a memory cap");
+    expect(readMemoryCaps(r.home)).toEqual(DEFAULT_MEMORY_CAPS);
+    writeFileSync(join(r.home, "bots.json"), JSON.stringify({ memoryCaps: { mainMemory: 512 }, bots: {} }));
+    expect(readMemoryCaps(r.home)).toEqual({ ...DEFAULT_MEMORY_CAPS, mainMemory: 512 });
+    writeFileSync(join(r.home, "bots.json"), "{ not json");
+    expect(readMemoryCaps(r.home)).toEqual(DEFAULT_MEMORY_CAPS);
+  });
+
+  test("after a compaction the session is given L0 and L1 again, read now, and no topic's text", () => {
+    const r = rig();
+    writeMemory(r.bot, MAIN_MEMORY_FILE, "MAIN NOW\n");
+    writeMemory(r.bot, `${TOPICS_DIR}/tea.md`, "# Tea\n\nTEA BODY\n");
+    const again = memoryAfterCompaction(r.bot);
+    expect(again.split("\n")[0]).toBe("[The context was compacted; this is your memory again.]");
+    expect(again).toContain("MAIN NOW");
+    expect(again).toContain("(topics/tea.md)");
+    expect(again).not.toContain("TEA BODY");
   });
 
   test("the snapshot is taken at the start: a later change does not change it", () => {
@@ -204,7 +276,71 @@ describe("the memory snapshot at the start of a session", () => {
   });
 });
 
+describe("the topic index (L1)", () => {
+  function topicAt(r: Rig, name: string, seconds: number, summary = `about ${name}`): void {
+    const path = writeMemory(r.bot, `${TOPICS_DIR}/${name}.md`, `---\ndescription: ${summary}\n---\n# ${name}\n`);
+    utimesSync(path, seconds, seconds);
+  }
+
+  test("lists the most recently changed topic first, by the file's time, then by path", () => {
+    const r = rig();
+    topicAt(r, "old", 1_000);
+    topicAt(r, "new", 3_000);
+    topicAt(r, "b-mid", 2_000);
+    topicAt(r, "a-mid", 2_000);
+    expect(loadMemorySnapshot(r.bot).topics.map((topic) => topic.name)).toEqual(["new", "a-mid", "b-mid", "old"]);
+    expect(listTopics(r.bot).map((topic) => topic.name)).toEqual(["new", "a-mid", "b-mid", "old"]);
+  });
+
+  test("lists at most 32 topics and says in one line how many more there are", () => {
+    const r = rig();
+    for (let index = 0; index < TOPIC_INDEX_MOST + 3; index += 1) topicAt(r, `t${String(index).padStart(2, "0")}`, 1_000 + index, "x");
+    const snapshot = loadMemorySnapshot(r.bot, { caps: { topicIndex: 100_000 } });
+    expect(snapshot.topics).toHaveLength(TOPIC_INDEX_MOST);
+    expect(snapshot.topics[0]?.name).toBe("t34");
+    expect(snapshot.topicsLeftOut).toBe(3);
+    expect(snapshot.topicIndex.split("\n").at(-1)).toBe("[The topic index was cut: 3 more topics are not listed.]");
+  });
+
+  test("is cut at its cap in whole lines, the cut line within the cap", () => {
+    const r = rig();
+    for (let index = 0; index < 10; index += 1) topicAt(r, `topic${index}`, 1_000 + index, "y".repeat(60));
+    const snapshot = loadMemorySnapshot(r.bot, { caps: { topicIndex: 400 } });
+    expect(Buffer.byteLength(snapshot.topicIndex)).toBeLessThanOrEqual(400);
+    const lines = snapshot.topicIndex.split("\n");
+    expect(lines.at(-1)).toBe(`[The topic index was cut: ${snapshot.topicsLeftOut} more topics are not listed.]`);
+    expect(lines.slice(0, -1)).toEqual(snapshot.topics.map((topic) => topic.line));
+    expect(snapshot.topics.length + snapshot.topicsLeftOut).toBe(10);
+    expect(snapshot.topics.length).toBeGreaterThan(0);
+    // With room for all, no cut line.
+    expect(loadMemorySnapshot(r.bot, { caps: { topicIndex: 100_000 } }).topicIndex).not.toContain("was cut");
+  });
+
+  test("a dormant topic is not in the index, never loads by itself and is not read as a topic", () => {
+    const r = rig();
+    topicAt(r, "awake", 1_000);
+    writeMemory(r.bot, `${DORMANT_DIR}/sleepy.md`, "# Sleepy\n\nSLEEPING BODY\n");
+    const snapshot = loadMemorySnapshot(r.bot);
+    expect(snapshot.topics.map((topic) => topic.name)).toEqual(["awake"]);
+    expect(snapshot.prompt).not.toContain("Sleepy");
+    expect(topicsNamedInMessage(r.bot, "tell me about sleepy")).toEqual([]);
+    expect(() => readTopic(r.bot, "sleepy")).toThrow("no topic");
+  });
+});
+
 describe("topic loading on demand", () => {
+  test("a topic's whole text is cut at the topic cap and says so", () => {
+    const r = rig();
+    writeMemory(r.bot, `${TOPICS_DIR}/long.md`, `# Long\n\n${"z".repeat(DEFAULT_MEMORY_CAPS.topic + 50)}\n`);
+    const topic = readTopic(r.bot, "long");
+    expect(topic.cut).toBe(true);
+    expect(Buffer.byteLength(topic.text)).toBeLessThanOrEqual(DEFAULT_MEMORY_CAPS.topic);
+    expect(topic.text).toContain("[memory/topics/long.md was cut at 16384 bytes.]");
+    const small = readTopic(r.bot, "long", { topic: 300 });
+    expect(Buffer.byteLength(small.text)).toBeLessThanOrEqual(300);
+    expect(topicsNamedInMessage(r.bot, "the long one", { topic: 300 })[0]?.text).toBe(small.text);
+  });
+
   test("a topic's whole text loads only when the message names it", () => {
     const r = rig();
     writeMemory(r.bot, `${TOPICS_DIR}/tea.md`, "# Tea\n\nGreen tea brews at 80 degrees.\n");

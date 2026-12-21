@@ -196,6 +196,31 @@ test("an agent's reply shows its time and tokens under it, and a reply that has 
   expect(app.shows("id:stat:m1")).toBe(false);
 });
 
+test("a reply whose context reached 75% or 90% shows a card with Save memory, which saves the chat's memory; a reply without a hint shows none", async () => {
+  const w = world(
+    chat({
+      messages: [
+        message("m1", "Fix the login page", { from: "person" }),
+        message("m2", "Done.", { memoryHint: 75 }),
+        message("m3", "Also done.", { memoryHint: 90 }),
+        message("m4", "Nothing known."),
+      ],
+    }),
+  );
+  w.answers["saveMemory"] = () => ({ value: { chat: "chat-task-aaaa", message: "m5" } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:message:m4");
+  expect(app.shows("id:memory-hint:m2")).toBe(true);
+  expect(app.shows("text:Save what matters before the chat is compacted.")).toBe(true);
+  expect(app.shows("id:memory-hint:m3")).toBe(true);
+  expect(app.shows("text:The chat will be compacted soon.")).toBe(true);
+  expect(app.shows("id:memory-hint:m4")).toBe(false);
+  expect(app.shows("id:memory-hint:m1")).toBe(false);
+  await app.press("id:save-memory:m3");
+  await app.waitUntil(() => named("saveMemory").length === 1);
+  expect(named("saveMemory")[0]?.args[0]).toBe("chat-task-aaaa");
+});
+
 test("a refused read shows the server's line instead of the chat, and follows nothing", async () => {
   const w = world();
   w.answers["readChat"] = () => ({ refusal: { status: 404, message: 'chat "chat-task-aaaa" is not known' } });
