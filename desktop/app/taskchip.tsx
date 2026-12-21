@@ -76,6 +76,10 @@ function ChipSteps(props: { readonly id: string; readonly env: ChipEnv }) {
   );
 }
 
+// The two halves of a chip, the same with a pointer and under a finger.
+const STEPS_SLOT = "h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]";
+const ID_SLOT = "h-full justify-center px-[calc(var(--u)*7)]";
+
 export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }): JSX.Element {
   chipBuilds.chips += 1;
   const { id } = props;
@@ -108,7 +112,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         onPress={copy}
         onMouseEnter={() => over.set(true)}
         onMouseLeave={() => over.set(false)}
-        class="h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]"
+        class={STEPS_SLOT}
       >
         <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
           {() => {
@@ -119,7 +123,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
           }}
         </View>
       </BaseButton>
-      <BaseButton testID={`chip-id:${id}`} accessibilityLabel={label()} onPress={open} class="h-full justify-center px-[calc(var(--u)*7)]">
+      <BaseButton testID={`chip-id:${id}`} accessibilityLabel={label()} onPress={open} class={ID_SLOT}>
         <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) leading-[calc(var(--u)*17)] text-ink">
           {id}
         </Text>
@@ -147,12 +151,12 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
           style={FILL}
           class="h-[calc(var(--u)*21)] flex-row items-center rounded-[calc(var(--u)*6)] bg-fill focus-visible:ring-2 focus-visible:ring-now"
         >
-          <View class="h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]">
+          <View class={STEPS_SLOT}>
             <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
               {() => (copied() ? <Image testID={`chip-copied:${id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : <ChipSteps id={id} env={props.env} />)}
             </View>
           </View>
-          <View class="relative h-full justify-center px-[calc(var(--u)*7)]">
+          <View class={`relative ${ID_SLOT}`}>
             {() => (
               <Text style={codeStyle()} class={`font-mono text-(length:--fs-code-12) leading-[calc(var(--u)*17)] ${copied() ? "invisible" : "text-ink"}`}>
                 {id}
