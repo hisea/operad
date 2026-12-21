@@ -12,17 +12,17 @@
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   utimesSync,
-  writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { withFileLock } from "../platform/file-lock.ts";
 import { MemoryError } from "./errors.ts";
 import { memoryDirectory } from "./memory.ts";
@@ -35,6 +35,8 @@ export const BACKUPS_PER_FILE = 10;
 export const BACKUPS_IN_ALL = 100;
 /** How many days of daily snapshots are kept, today's among them. */
 export const DAILY_KEPT_DAYS = 14;
+/** The file a day's snapshot is finished with; a day without it was left half made. */
+const SNAPSHOT_DONE = ".done";
 /** A run of this many NUL bytes in a memory file means it is damaged. */
 export const DAMAGED_NUL_RUN = 64;
 
@@ -103,15 +105,7 @@ function privateFolder(home: string, folder: string): void {
 
 /** Writes bytes through a temporary file and a rename, mode 600. */
 function writePrivate(path: string, bytes: Uint8Array): void {
-  const temporary = `${path}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temporary, bytes, { mode: 0o600 });
-    chmodSync(temporary, 0o600);
-    renameSync(temporary, path);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
+  writeFileAtomicSync(path, bytes, { mode: 0o600 });
 }
 
 /** The lock every write of a bot's memory and its backups goes under. */
@@ -287,7 +281,7 @@ function memoryFiles(bot: BackedUpBot): readonly string[] {
 function snapshotDays(home: string, bot: string): readonly string[] {
   try {
     return readdirSync(dayFolder(home, bot))
-      .filter((name) => /^\d{4}-\d{2}-\d{2}$/u.test(name))
+      .filter((name) => /^\d{4}-\d{2}-\d{2}$/u.test(name) && existsSync(join(dayFolder(home, bot), name, SNAPSHOT_DONE)))
       .sort()
       .reverse();
   } catch {
@@ -306,7 +300,8 @@ export function keepDailySnapshot(home: string, bot: BackedUpBot, options: Backu
   const days = dayFolder(home, bot.id);
   let took = false;
   if (!snapshotDays(home, bot.id).includes(today)) {
-    const building = join(days, `.${today}.${process.pid}.tmp`);
+    // A day's snapshot counts only once its marker is written, last: one left half made is made again.
+    const building = join(days, today);
     rmSync(building, { recursive: true, force: true });
     privateFolder(home, building);
     const root = memoryDirectory(bot.ownFolder);
@@ -319,7 +314,7 @@ export function keepDailySnapshot(home: string, bot: BackedUpBot, options: Backu
       // The copy carries the time it was taken, so it sorts with the backups by the same clock.
       utimesSync(target, now / 1000, now / 1000);
     }
-    renameSync(building, join(days, today));
+    writePrivate(join(building, SNAPSHOT_DONE), new Uint8Array(0));
     took = true;
   }
   // Today and the days before it, `DAILY_KEPT_DAYS` in all, are kept.
@@ -377,14 +372,7 @@ export function repairMemory(home: string, bot: BackedUpBot, log: (line: string)
       log(`bot ${bot.id}: memory/${path} is damaged and has no good backup, so it is left as it is`);
       continue;
     }
-    const temporary = `${file}.${process.pid}.tmp`;
-    try {
-      writeFileSync(temporary, good.bytes);
-      renameSync(temporary, file);
-    } catch (error) {
-      rmSync(temporary, { force: true });
-      throw error;
-    }
+    writeFileAtomicSync(file, good.bytes);
     log(`bot ${bot.id}: memory/${path} was damaged and is put back from ${good.from}`);
     repaired.push(path);
   }

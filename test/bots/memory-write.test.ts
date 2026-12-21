@@ -258,7 +258,13 @@ describe("the daily snapshot", () => {
     const days = join(memoryBackupRoot(r.home), "ada", "days");
     expect(readFileSync(join(days, "2026-12-21", "index.md"), "utf8")).toBe("- day one\n");
     expect(readFileSync(join(days, "2026-12-21", "topics", "tea.md"), "utf8")).toBe("oolong\n");
-    for (let day = 1; day <= 15; day += 1) {
+    // A day left half made, without its marker, is no snapshot: it is made again.
+    r.advance(DAY);
+    mkdirSync(join(days, "2026-12-22"), { recursive: true });
+    writeFileSync(join(days, "2026-12-22", "index.md"), "- half\n");
+    expect(keepDailySnapshot(r.home, r.ada, { clock: r.clock })).toBe(true);
+    expect(readFileSync(join(days, "2026-12-22", "index.md"), "utf8")).toBe("- later the same day\n");
+    for (let day = 2; day <= 15; day += 1) {
       r.advance(DAY);
       keepDailySnapshot(r.home, r.ada, { clock: r.clock });
     }
