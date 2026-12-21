@@ -8,6 +8,7 @@ import { homeToken, MARKER_ENV, MARKER_HOME_ENV } from "../../src/platform/step-
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
 import { Lines } from "../fixtures/lines.ts";
 import { cleanupTempRoots, groupOf, tempRoot, waitForGone, waitForPid, waitUntil } from "../support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -298,7 +299,7 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
     const folder = await tempRoot("operad-run-");
 
-    served.say(`check a echo before-the-drop; echo $$ >> '${folder}/ran'; while [ ! -e '${folder}/go' ]; do sleep 0.05; done; echo after-the-drop`);
+    served.say(`check a echo before-the-drop; echo $$ >> '${folder}/ran'; ${waitLine(`${folder}/go`)}; echo after-the-drop`);
     await waitForPid(join(folder, "ran"));
     await waitUntil(() => checkLog(where.home, "a").includes("before-the-drop"), 10_000);
 
@@ -333,7 +334,7 @@ describe("a check on a worker node, through its daemon, as real processes", () =
 
     // The first output send goes out and is never answered: the link died under it.
     proxy.holdOutput(true);
-    served.say(`check a echo before-the-drop; echo $$ >> '${folder}/ran'; while [ ! -e '${folder}/go' ]; do sleep 0.05; done; echo after-the-drop`);
+    served.say(`check a echo before-the-drop; echo $$ >> '${folder}/ran'; ${waitLine(`${folder}/go`)}; echo after-the-drop`);
     await waitForPid(join(folder, "ran"));
     await waitUntil(() => proxy.held > 0, 10_000);
 
@@ -367,7 +368,7 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     const folder = await tempRoot("operad-run-");
 
     proxy.failNextOutput();
-    served.say(`check a echo before-the-failure; echo $$ >> '${folder}/ran'; while [ ! -e '${folder}/go' ]; do sleep 0.05; done; echo after-the-failure`);
+    served.say(`check a echo before-the-failure; echo $$ >> '${folder}/ran'; ${waitLine(`${folder}/go`)}; echo after-the-failure`);
     await waitForPid(join(folder, "ran"));
     await waitUntil(() => proxy.held > 0, 10_000);
     // While the first send waits, the command writes more and ends: both ask for another send.
