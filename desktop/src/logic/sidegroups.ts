@@ -121,3 +121,35 @@ export function branchSvg(last: boolean, color: string): string {
     `stroke="${color}" stroke-width="${BRANCH.stroke}" stroke-linecap="round"><path d="${branchPath(last)}"/></svg>`
   );
 }
+
+/** The second level under an item (the open bot's topics): its line stands under the middle of the item's start, 40, and turns into rows 50 in. */
+export const CHILD_BRANCH = {
+  width: 50,
+  lineX: 40,
+  radius: 6,
+  endX: 48,
+} as const;
+
+/**
+ * The line's pieces for one row of the second level, in its own coordinates: the first level's vertical goes on past
+ * it while the item it hangs under is not the last of its group, and the second level's vertical turns into this row,
+ * going on to the next row unless this one is the last.
+ */
+export function childBranchPath(last: boolean, parentLast: boolean): string {
+  const middle = BRANCH.item / 2;
+  const { lineX, radius, endX } = CHILD_BRANCH;
+  const top = middle - radius;
+  const curve = `Q${lineX} ${middle} ${lineX + radius} ${middle}H${endX}`;
+  const parent = parentLast ? "" : `M${BRANCH.lineX} 0V${branchHeight(false)}`;
+  const own = last ? `M${lineX} 0V${top}${curve}` : `M${lineX} 0V${branchHeight(false)}M${lineX} ${top}${curve}`;
+  return `${parent}${own}`;
+}
+
+/** A second-level piece's SVG in `color`: 50 by 31, and 50 by 30 for the last row when nothing goes on past it. */
+export function childBranchSvg(last: boolean, parentLast: boolean, color: string): string {
+  const height = branchHeight(last && parentLast);
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${CHILD_BRANCH.width}" height="${height}" viewBox="0 0 ${CHILD_BRANCH.width} ${height}" fill="none" ` +
+    `stroke="${color}" stroke-width="${BRANCH.stroke}" stroke-linecap="round"><path d="${childBranchPath(last, parentLast)}"/></svg>`
+  );
+}

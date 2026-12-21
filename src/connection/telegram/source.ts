@@ -376,6 +376,8 @@ export class TelegramSource {
     bindTopic(this.home, target, bot.id);
     const name = readTopicName(this.home, target.chatId, target.threadId);
     if (name !== undefined) this.chats.setTitle(chatId, name);
+    // Telegram cannot close a private chat's topic: a message in one closed in an app opens it again.
+    if ((await this.chats.get(chatId))?.closedAt !== undefined) this.chats.setClosed(chatId, false);
     return chatId;
   }
 

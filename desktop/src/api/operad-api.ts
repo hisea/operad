@@ -177,6 +177,41 @@ export interface BotList {
   readonly bots: readonly Bot[];
 }
 
+/** One topic of a bot: a chat beside the bot's own, with the bot's memory and tools. */
+export interface Topic {
+  /**
+   * The id of the topic's chat: bot-<bot>.topic-<n> for a topic of the app only,
+   * bot-<bot>.telegram-<chat>-<thread> for one bound to a Telegram topic.
+   */
+  readonly chat: string;
+  readonly bot: string;
+  /** Absent while the topic has none. */
+  readonly title?: string;
+  /**
+   * The first line of the last thing said in it, the person's or the bot's. Absent when
+   * nothing was.
+   */
+  readonly lastLine?: string;
+  /** When it was last used: its last message, else when it was made. */
+  readonly lastAt: number;
+  /** True when a Telegram topic opened it; false for one made in an app. */
+  readonly fromTelegram: boolean;
+  readonly closed: boolean;
+}
+
+export interface TopicList {
+  readonly topics: readonly Topic[];
+}
+
+export interface NewTopic {
+  /** Absent or blank makes a topic without a title. */
+  readonly title?: string;
+}
+
+export interface RenameTopic {
+  readonly title: string;
+}
+
 /**
  * How a task becomes done: accept waits for a person (or an authorised opener); checks is
  * done once its checks pass.
@@ -735,6 +770,7 @@ export interface Chat {
   readonly settings?: ChatSettings;
   /** True when the next message starts a new session. Absent otherwise, and from older servers. */
   readonly newSession?: boolean;
+  readonly topic?: Topic;
   readonly messages: readonly Message[];
   readonly questions: readonly Question[];
   readonly answered: readonly AnsweredQuestion[];
@@ -791,12 +827,6 @@ export interface ChatSettingsChange {
   readonly effort?: string | null;
   /** One of plan, edits and full. */
   readonly access?: string | null;
-}
-
-export interface NewSessionReceipt {
-  readonly chat: string;
-  /** Always true: the next message starts a new session. */
-  readonly newSession: boolean;
 }
 
 export interface NewMessage {
@@ -1016,6 +1046,15 @@ export interface ProjectsChange {
 }
 
 /**
+ * A bot's topics changed: one was made, renamed, closed or opened again, or a message came
+ * in one. Read the bot's topics again.
+ */
+export interface TopicsChange {
+  readonly type: "topics";
+  readonly bot: string;
+}
+
+/**
  * The tailnet login link appeared or went away, or the node's state, name or address
  * changed: read the inbox and the tailnet section.
  */
@@ -1024,10 +1063,10 @@ export interface LoginChange {
 }
 
 /**
- * One event of the change stream, by type: task, question, bot, login and projects. It names
- * what changed and carries no content.
+ * One event of the change stream, by type: task, question, bot, login, projects and topics.
+ * It names what changed and carries no content.
  */
-export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange;
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange;
 
 export interface AgentSetting {
   readonly name: string;
@@ -1293,6 +1332,12 @@ export interface OperadClient {
    */
   closeTerminal(terminal: string, signal?: AbortSignal): Promise<Terminal>;
   /**
+   * Close a bot's topic: it leaves the open topics and keeps what was said. In the app only:
+   * Telegram cannot close a private chat's topic, and a person's message in it there opens the
+   * topic again. Closing a closed topic changes nothing.
+   */
+  closeTopic(chat: string, signal?: AbortSignal): Promise<Topic>;
+  /**
    * Remove a bot from bots.json and the lists and stop its running reply. Its folder and its
    * chat stay. Refused while it has a task that has not ended. An app's token only.
    */
@@ -1332,6 +1377,11 @@ export interface OperadClient {
    */
   listTerminals(signal?: AbortSignal): Promise<TerminalList>;
   /**
+   * A bot's topics, the chats it has beside its own: open and closed, the most recently used
+   * first. A topic a Telegram topic opened says so.
+   */
+  listTopics(bot: string, signal?: AbortSignal): Promise<TopicList>;
+  /**
    * The worker nodes that joined, by name: whether each is connected now, the version it runs
    * and when it was last seen; never a key.
    */
@@ -1346,10 +1396,18 @@ export interface OperadClient {
    * app's token only.
    */
   makeBot(body: NewBot, signal?: AbortSignal): Promise<Bot>;
+  /**
+   * Make a topic of a bot, with a title or none. When the bot's own chat is bound to a
+   * Telegram chat and the bot has topics turned on in Telegram, the topic is made there too
+   * and messages go both ways; otherwise it is the app's only, and nothing says so.
+   */
+  makeTopic(bot: string, body?: NewTopic, signal?: AbortSignal): Promise<Topic>;
   /** Move to front: put the task before the other queued tasks of its queue. */
   moveTaskToFront(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /** Open a task in a project. The project's chat is recorded as its opener. */
   openTask(project: string, body: OpenTask, signal?: AbortSignal): Promise<TaskSummary>;
+  /** Open a closed topic of a bot again. Opening an open topic changes nothing. */
+  openTopic(chat: string, signal?: AbortSignal): Promise<Topic>;
   /**
    * Pause a scheduled task: it opens no run until it goes on. A run that is going is not
    * stopped.
@@ -1422,6 +1480,11 @@ export interface OperadClient {
   /** Rename an app's token; the token keeps working. */
   renameClientToken(client: string, body: RenameToken, signal?: AbortSignal): Promise<ClientToken>;
   /**
+   * Give a bot's topic a new title, in Telegram too when it is bound to a Telegram topic. A
+   * bot's own chat refuses it with 409; a chat that is not a bot's with 404.
+   */
+  renameTopic(chat: string, body: RenameTopic, signal?: AbortSignal): Promise<Topic>;
+  /**
    * Change a terminal's size, 1 to 1000 columns and rows. Local only: refused with 403 unless
    * the request comes straight from the computer the server runs on.
    */
@@ -1458,12 +1521,6 @@ export interface OperadClient {
    * changeWaiting.
    */
   sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
-  /**
-   * Make the next message of a bot's chat start a new session. The messages so far stay to
-   * read; the new session gets the bot's memory as any new one does. Asking again before that
-   * message changes nothing. A chat of a project or a task refuses it with 409.
-   */
-  startNewSession(chat: string, signal?: AbortSignal): Promise<NewSessionReceipt>;
   /**
    * Start a command, or the person's login shell when the command is empty or absent, on a new
    * terminal in a project's folder, or in the person's home without a project. At most 8
@@ -1579,6 +1636,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/close`, undefined, {}, signal)),
     closeTerminal: (terminal, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/close`, undefined, {}, signal)),
+    closeTopic: (chat, signal) =>
+      json<Topic>(send("POST", `/v1/chats/${segment(chat)}/close`, undefined, {}, signal)),
     deleteBot: (bot, signal) =>
       json<Bot>(send("DELETE", `/v1/bots/${segment(bot)}`, undefined, {}, signal)),
     doneTask: (task, body, signal) =>
@@ -1599,16 +1658,22 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskList>(send("GET", "/v1/tasks" + search(query), undefined, {}, signal)),
     listTerminals: (signal) =>
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
+    listTopics: (bot, signal) =>
+      json<TopicList>(send("GET", `/v1/bots/${segment(bot)}/topics`, undefined, {}, signal)),
     listWorkerNodes: (signal) =>
       json<WorkerNodeList>(send("GET", "/v1/worker-nodes", undefined, {}, signal)),
     logOutTailnet: (signal) =>
       json<TailnetStatus>(send("POST", "/v1/settings/tailnet/log-out", undefined, {}, signal)),
     makeBot: (body, signal) =>
       json<Bot>(send("POST", "/v1/bots", body, {}, signal)),
+    makeTopic: (bot, body, signal) =>
+      json<Topic>(send("POST", `/v1/bots/${segment(bot)}/topics`, body ?? {}, {}, signal)),
     moveTaskToFront: (task, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/move-to-front`, undefined, {}, signal)),
     openTask: (project, body, signal) =>
       json<TaskSummary>(send("POST", `/v1/projects/${segment(project)}/tasks`, body, {}, signal)),
+    openTopic: (chat, signal) =>
+      json<Topic>(send("POST", `/v1/chats/${segment(chat)}/open`, undefined, {}, signal)),
     pauseTask: (task, signal) =>
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/pause`, undefined, {}, signal)),
     readAgentSettings: (signal) =>
@@ -1643,6 +1708,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<WorkerNode>(send("POST", `/v1/worker-nodes/${segment(node)}/remove`, undefined, {}, signal)),
     renameClientToken: (client, body, signal) =>
       json<ClientToken>(send("POST", `/v1/clients/${segment(client)}/rename`, body, {}, signal)),
+    renameTopic: (chat, body, signal) =>
+      json<Topic>(send("POST", `/v1/chats/${segment(chat)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/resize`, body, {}, signal)),
     resumeTask: (task, signal) =>
@@ -1659,8 +1726,6 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>
       json<WaitingReceipt>(send("POST", `/v1/chats/${segment(chat)}/waiting/${segment(message)}/send`, undefined, {}, signal)),
-    startNewSession: (chat, signal) =>
-      json<NewSessionReceipt>(send("POST", `/v1/chats/${segment(chat)}/new`, undefined, {}, signal)),
     startTerminal: (body, signal) =>
       json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
     stopChat: (chat, signal) =>

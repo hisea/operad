@@ -22,12 +22,14 @@
  * `Last-Event-ID`.
  */
 
-import { CHAT_OBJECT_TYPE } from "../chats/index.ts";
+import { CHAT_OBJECT_TYPE, MESSAGE_FACT } from "../chats/index.ts";
+import { botOfChat } from "../bots/index.ts";
 import { chatEventOfFact } from "../chats/persistence.ts";
 import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Fact } from "../store/index.ts";
+import { OBJECT_PUT_FACT } from "../store/sqlite.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
 import { tailnetLoginItem } from "./tailnet/inbox.ts";
@@ -352,6 +354,17 @@ function tailnetShown(options: ResourcesOptions): string {
   });
 }
 
+/** What changes a bot's list of topics: a topic made, renamed, closed or opened again, or a message in one. */
+const TOPIC_CAUSES: ReadonlySet<string> = new Set(["chats:open", "chats:title", "chats:close", "chats:open-again"]);
+
+/** The bot whose topics a chat's fact changes, or undefined: only a chat beside a bot's own is a topic. */
+function topicChange(fact: Fact, chatId: string): string | undefined {
+  const bot = botOfChat(chatId);
+  if (bot === undefined || chatId === `bot-${bot}`) return undefined;
+  if (fact.kind === MESSAGE_FACT) return bot;
+  return fact.kind === OBJECT_PUT_FACT && typeof fact.cause === "string" && TOPIC_CAUSES.has(fact.cause) ? bot : undefined;
+}
+
 export interface ChangeStreamInput {
   readonly lastEventId: string | null;
   readonly authorised: () => boolean;
@@ -408,6 +421,8 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         if (event?.type === "question" || event?.type === "question-end") {
           stream.send({ type: "question", chat: object.id }, fact.seq);
         }
+        const bot = topicChange(fact, object.id);
+        if (bot !== undefined && options.bots?.find(bot) !== undefined) stream.send({ type: "topics", bot }, fact.seq);
         return;
       }
       if (object.type === BOT_OBJECT_TYPE) {

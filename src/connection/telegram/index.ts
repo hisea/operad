@@ -15,5 +15,6 @@ export * from "./settings.ts";
 export * from "./source.ts";
 export * from "./state.ts";
 export * from "./status.ts";
+export * from "./topics.ts";
 export * from "./typing.ts";
 export * from "./wait.ts";

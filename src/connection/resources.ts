@@ -75,6 +75,7 @@ import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminal
 import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
 import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
+import { closeTopic, listTopics, makeTopic, renameTopic, topicJson, type TopicSync } from "./topics.ts";
 
 /** How long an upload may send nothing before it is refused and its place given back, in milliseconds. */
 export const UPLOAD_STALL_MS = 60_000;
@@ -126,6 +127,8 @@ export interface ResourcesOptions {
   readonly workerNodes?: (() => readonly NodeState[]) | undefined;
   /** The running tailnet node and its switch. */
   readonly tailnet?: TailnetControl | undefined;
+  /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */
+  readonly topics?: TopicSync | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -573,6 +576,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("context", chatContext(chat?.messages ?? [])),
     ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
     ...(chat?.fresh === true ? { newSession: true } : {}),
+    ...(target.kind === "bot" && chat !== undefined && id !== botChatId(target.bot.id) ? { topic: topicJson(chat, target.bot.id) } : {}),
     questions: (chat?.pending ?? []).map(questionJson),
     answered: (chat?.answered ?? []).map((question) => ({
       id: question.id,
@@ -799,14 +803,6 @@ async function changeChatSettings(input: HandlerInput, options: ResourcesOptions
     ...(access === null || isBotAccess(access) ? { access } : {}),
   });
   return chatSettingsJson(options, bot, chosen);
-}
-
-/** The next message of a bot's chat starts a new session; what was said stays. */
-async function startNewSession(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
-  const { id, target } = botOfOwnChat(input, options, "only the chat of a bot starts a new session on its own");
-  await ensureOwnChat(options, id, target);
-  options.chats.startNewSession(id);
-  return { chat: id, newSession: true };
 }
 
 async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
@@ -1302,11 +1298,15 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     found.tasks.recheck(found.task.id);
     return afterAction(options, found);
   },
+  listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
+  makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),
+  renameTopic: (input, options) => renameTopic(options, param(input, "chat"), body(input).title),
+  closeTopic: (input, options) => closeTopic(options, param(input, "chat"), true),
+  openTopic: (input, options) => closeTopic(options, param(input, "chat"), false),
   readChat,
   sendMessage,
   stopChat,
   changeChatSettings,
-  startNewSession,
   changeWaiting,
   withdrawWaiting,
   sendWaiting,
