@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type Store } from "../../src/store/index.ts";
@@ -73,6 +73,19 @@ function scopeOf(result: SearchResult, id: string): string | undefined {
 }
 
 describe("the full-text index", () => {
+  test("keeps a note's file relative to the home, so a moved home reads nothing again", async () => {
+    const r = rig();
+    file(join(r.home, "wiki", "notes", "tea.md"), "# Tea\n\nGreen tea is brewed cooler.\n");
+    await r.search.refresh();
+    expect(r.search.backend.get("wiki:notes/tea.md")?.file).toBe("$OPERAD_HOME/wiki/notes/tea.md");
+    r.search.close();
+    const moved = join(r.root, "moved");
+    renameSync(r.home, moved);
+    const after = new MemorySearch(moved, {}, { file: searchDatabasePath(moved) });
+    expect(await after.refresh()).toEqual({ indexed: 0, removed: 0, unchanged: 1 });
+    after.close();
+  });
+
   test("finds a word in the wiki and in the bot's own memory, with a line range", async () => {
     const r = rig();
     file(join(r.home, "wiki", "notes", "tea.md"), "# Tea\n\nGreen tea is brewed cooler.\nBlack tea takes boiling water.\n");
