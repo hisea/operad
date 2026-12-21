@@ -820,7 +820,7 @@
         "type": "object",
         "description": "What a new bot is made from. Without access the bot gets edits.",
         "properties": {
-          "name": { "type": "string", "description": "What a person sees: 1 to 60 characters on one line." },
+          "name": { "type": "string", "description": "What a person sees: free text, trimmed, 1 to 60 characters on one line with no control characters, and no other bot's name. The server makes the id from it, or generates one, and the id never changes." },
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "effort": { "type": "string" },
@@ -837,7 +837,7 @@
         "type": "object",
         "description": "The settings to change; what is not named stays.",
         "properties": {
-          "name": { "type": "string" },
+          "name": { "type": "string", "description": "A new name, by the same rule as a new bot's. It changes the name only, not the id or the folder." },
           "agent": { "type": "string" },
           "model": { "type": "string", "nullable": true, "description": "Null clears the model: the agent's own default is used." },
           "effort": { "type": "string", "nullable": true, "description": "Null clears the effort." },

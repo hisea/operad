@@ -87,7 +87,11 @@ export type BotAccess = "plan" | "edits" | "full";
 
 /** What a new bot is made from. Without access the bot gets edits. */
 export interface NewBot {
-  /** What a person sees: 1 to 60 characters on one line. */
+  /**
+   * What a person sees: free text, trimmed, 1 to 60 characters on one line with no control
+   * characters, and no other bot's name. The server makes the id from it, or generates one,
+   * and the id never changes.
+   */
   readonly name: string;
   readonly agent: string;
   readonly model?: string;
@@ -109,6 +113,10 @@ export interface NewBot {
 
 /** The settings to change; what is not named stays. */
 export interface BotUpdate {
+  /**
+   * A new name, by the same rule as a new bot's. It changes the name only, not the id or the
+   * folder.
+   */
   readonly name?: string;
   readonly agent?: string;
   /** Null clears the model: the agent's own default is used. */

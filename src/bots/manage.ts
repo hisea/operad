@@ -504,8 +504,8 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
 }
 
 /** The line that says why a bot stays: it has a task that has not ended. */
-export function keptLine(id: string): string {
-  return `bot "${id}" has a task that has not ended`;
+export function keptLine(bot: string): string {
+  return `bot "${bot}" has a task that has not ended`;
 }
 
 /**
@@ -533,7 +533,7 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
     // The check and the removal from the lists follow each other with nothing awaited between,
     // so a task opened meanwhile either was seen or finds no bot. Then the file is written; when
     // that fails the bot comes back, so the file and the lists are never left apart.
-    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
+    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(bot.name)}, so it stays`);
     ctx.bots.remove(id);
     try {
       const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));

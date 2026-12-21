@@ -9094,6 +9094,28 @@ for (const language of ["en", "zh-Hans"] as const) {
   });
 }
 
+test("a bot's chat opened by itself is titled with the bot's name, and a session's message there is signed with it, never the id", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("写作助手");
+  const report = { id: "m3", from: "person", text: "Done.", attachments: [], time: 3_000, sender: { type: "session", id: "s1" } };
+  w.chats.set("chat-b1", { ...botChat(), messages: [...botChat().messages, report] });
+  const app = await openApp(w, { width: 700 });
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  // In a narrow window Back from the bot's settings opens its chat by itself, under a title.
+  await app.waitFor("text:Chat");
+  await app.press("text:Chat");
+  await app.waitFor("id:settings:b1");
+  await app.press("id:settings:b1");
+  await app.waitFor("id:back");
+  await app.press("id:back");
+  await app.waitFor("id:message:m3");
+  expect(app.shows("id:message:m3 >> text:写作助手")).toBe(true);
+  expect(app.texts()).toContain("Bot · 写作助手");
+  expect(app.texts()).not.toContain("Bot · b1");
+  expect(app.shows("id:message:m3 >> text:b1")).toBe(false);
+});
+
 test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {
   const w = running();
   w.botsResponse = () => namedBot("A very long bot name that goes on and on and on and on and on and on and on and on and on and on and on and on and on and on");

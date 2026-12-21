@@ -42,12 +42,10 @@ export interface HomeBot {
 /** The longest name a person gives a bot, in characters. */
 export const BOT_DISPLAY_NAME_MAX = 60;
 
-/** Why a display name is refused, or undefined when it is one: 1 to 60 characters on one line. */
+/** Why a display name is refused, or undefined when it is one: trimmed, 1 to 60 characters on one line, no control characters. */
 export function displayNameProblem(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return "a name is 1 to 60 characters on one line";
-  }
-  if ([...value].length > BOT_DISPLAY_NAME_MAX || /[\r\n\u2028\u2029]/.test(value)) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (name.length === 0 || [...name].length > BOT_DISPLAY_NAME_MAX || /[\p{Cc}\u2028\u2029]/u.test(name)) {
     return "a name is 1 to 60 characters on one line";
   }
   return undefined;
@@ -160,7 +158,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const { folder, ownFolder } = botFolders(home, name, writtenFolder);
     bots.push({
       id: name,
-      name: String(displayName),
+      name: String(displayName).trim(),
       folder,
       ownFolder,
       agent,
