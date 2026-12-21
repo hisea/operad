@@ -100,7 +100,7 @@ test("in Chinese a copied chip says 已复制", async () => {
   await app.waitFor("text:已复制");
 });
 
-test("a project's chat shows the chip and a tap opens the task", async () => {
+test("a project's chat shows the chip and a tap opens the task above it, so Back returns to the chat", async () => {
   const app = await openApp(world());
   await app.waitFor("id:inbox");
   await app.press("id:go:projects");
@@ -108,6 +108,9 @@ test("a project's chat shows the chip and a tap opens the task", async () => {
   await app.waitFor(`id:chip:${ID}`);
   await app.press(`id:chip:${ID}`);
   await app.waitFor("id:message:n1");
+  await app.press("id:back");
+  await app.waitFor("id:message:p1m");
+  expect(app.shows(`id:chip:${ID}`)).toBe(true);
 });
 
 test("a task's transcript shows the chip of another task", async () => {
