@@ -285,7 +285,7 @@ export function ScheduledTasks(props: {
         }
         if (tasks.length === 0) return <View class="px-[calc(var(--u)*12)] pt-[calc(var(--u)*8)]"><Weak text={WORDS.empty} /></View>;
         return (
-          <View testID="well:scheduled" class="mt-[calc(var(--u)*22)] gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
+          <View testID="well:scheduled" class="mt-[calc(var(--u)*24)] gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
             {tasks.map((task) => (
               <ScheduledRow task={task} client={props.client} go={props.go} scope={props.scope} now={now} changed={props.source.refresh} />
             ))}

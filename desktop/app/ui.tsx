@@ -193,7 +193,7 @@ export function Row(props: {
       selected={props.on}
       onPress={props.onPress}
       style={[FILL, props.on ? { boxShadow: shadow("lift") } : undefined]}
-      class={`h-[calc(var(--u)*88)] w-full shrink-0 rounded-(--radius-12) px-[calc(var(--u)*12)] pt-[calc(var(--u)*11)] pb-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
+      class={`h-[calc(var(--u)*88)] w-full shrink-0 rounded-(--radius-12) p-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${props.on ? FRAME.rowSelected : FRAME.rowIdle}`}
     >
       <View testID="row-title-line" class="h-[calc(var(--u)*20)] w-full flex-row items-baseline gap-[calc(var(--u)*10)]">
         <Text class="flex-1 text-sm leading-5 font-medium text-ink line-clamp-1">
@@ -209,7 +209,7 @@ export function Row(props: {
           return <IdLine line={read} class="text-(length:--fs-ui-13) leading-[18px] text-mid line-clamp-1" inRow slot={`row:${props.testID ?? props.title}`} />;
         }}
       </View>
-      <View testID="row-foot" class="mt-[calc(var(--u)*9)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
+      <View testID="row-foot" class="mt-[calc(var(--u)*8)] h-[calc(var(--u)*16)] w-full flex-row items-center gap-[calc(var(--u)*10)]">{props.foot}</View>
     </BaseButton>
   );
 }
@@ -346,7 +346,7 @@ export function Tabs<T extends string>(props: {
 export function Group(props: { readonly title: string; readonly count: number | (() => number); readonly testID?: string; readonly flush?: boolean; readonly children?: JSX.Element }) {
   return (
     <View testID={props.testID}>
-      <View class={`flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pb-[calc(var(--u)*8)] ${props.flush === true ? "" : "pt-[calc(var(--u)*22)]"}`}>
+      <View class={`flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*4)] pb-[calc(var(--u)*8)] ${props.flush === true ? "" : "pt-[calc(var(--u)*24)]"}`}>
         <Text class="text-sm leading-[18px] font-semibold text-ink">{props.title}</Text>
         <Text class="text-sm font-normal tabular-nums text-weak">{() => String(typeof props.count === "function" ? props.count() : props.count)}</Text>
       </View>
