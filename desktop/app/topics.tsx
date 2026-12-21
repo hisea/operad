@@ -148,6 +148,9 @@ export function TopicPage(props: TopicPageProps & {
   readonly chat: string;
   /** The page opens with the title in edit (Rename in a menu elsewhere). */
   readonly rename?: boolean;
+  /** Cancel or a successful Save ended a rename. */
+  readonly onRenameEnd?: () => void;
+  readonly onConnectionChange?: ChatPageConnection;
   readonly ownerName?: ChatPageOwnerName;
   readonly onQuestionClosed?: (chat: string, question: string) => void;
 }) {
@@ -165,12 +168,16 @@ export function TopicPage(props: TopicPageProps & {
     problem.set(undefined);
     editing.set(true);
   };
+  const endRename = (): void => {
+    editing.set(false);
+    props.onRenameEnd?.();
+  };
   const save = (): void => {
     const title = titleToSave(draft());
     if (title === undefined) return;
     props.client.renameTopic(props.chat, { title }).then(
       () => {
-        editing.set(false);
+        endRename();
         props.reload();
       },
       (error: unknown) => problem.set(messageOf(error)),
@@ -188,7 +195,7 @@ export function TopicPage(props: TopicPageProps & {
               testID="toolbar"
               actions={
                 <View class="flex-row gap-[calc(var(--u)*6)]">
-                  <Button label={WORDS.cancel} testID="rename-cancel" kind="fill" onPress={() => editing.set(false)} />
+                  <Button label={WORDS.cancel} testID="rename-cancel" kind="fill" onPress={endRename} />
                   <Button label={WORDS.save} testID="rename-save" kind="pri" disabled={titleToSave(draft()) === undefined} onPress={save} />
                 </View>
               }
@@ -259,6 +266,7 @@ export function TopicPage(props: TopicPageProps & {
             </View>
           )}
           {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })}
+          {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })}
           {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
         />
       </View>
@@ -267,6 +275,7 @@ export function TopicPage(props: TopicPageProps & {
 }
 
 type ChatPageOwnerName = NonNullable<Parameters<typeof ChatPage>[0]["ownerName"]>;
+type ChatPageConnection = NonNullable<Parameters<typeof ChatPage>[0]["onConnectionChange"]>;
 
 /** One row of the All topics page: title, last line, the Telegram mark, the time, and the menu or "Open again". */
 function TopicRow(props: TopicPageProps & { readonly topic: Topic; readonly first: boolean }) {

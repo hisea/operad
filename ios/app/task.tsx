@@ -11,7 +11,7 @@
 import { cleanup, computed, effect, fontScale, keyboardFrame, List, safeAreaInsets, Scroll, signal, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Menu, MenuItem } from "nsh/base";
 import type { JSX, ListRef } from "nsh/types";
-import type { Message, Owner, TaskDetail } from "../../desktop/src/api/operad-api";
+import type { Message, Owner, TaskDetail, Topic } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { liveClock } from "../../desktop/app/liveclock";
@@ -21,6 +21,8 @@ import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
 import { chooseRun, chooseStep, fieldShown, nameCut, shownStep, stepContent, stepTabs, type Chosen, type StepTab } from "../../desktop/src/logic/phonesteps";
 import { checkDuration, shortModel, visibleCheck } from "../../desktop/src/logic/steps";
+import { messageOf } from "../../desktop/src/logic/host";
+import { isTopicChat, titleToSave, topicTitle } from "../../desktop/src/logic/topics";
 import { taskIsAsking, taskStateLine } from "../../desktop/src/logic/tasks";
 import type { Piece } from "../../desktop/src/logic/transcript";
 import { WORDS } from "../../desktop/src/logic/words";
@@ -32,8 +34,9 @@ import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
 import { StepImages, StepPanel, StepTabs } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
+import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
-import { ActionButton, BackButton, ReconnectingLine, TextTabs } from "./ui";
+import { ActionButton, BackButton, ReconnectingLine, RoundButton, TextTabs } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -136,10 +139,85 @@ function TaskBody(props: {
   /** Opens a page above this one, with the way back to it as it is: the chat of a step that runs elsewhere. */
   readonly onOpenAbove?: ((opened: Opened) => void) | undefined;
   readonly tabs?: ProjectTabs | undefined;
+  readonly onTopicMade?: (() => void) | undefined;
 }) {
   const { connection, opened, session } = props;
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
-  const own = opened.owner !== undefined;
+  const topicChat = isTopicChat(opened.chat);
+  const own = opened.owner !== undefined || topicChat;
+  // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx.
+  const bot = topicChat ? botOfTopic(opened.chat) : opened.owner?.type === "bot" ? opened.owner.id : undefined;
+  // A topic's title, mark and state come from the bot's list, which follows the server.
+  const topics = topicChat && bot !== undefined ? topicsFeed(connection, bot) : undefined;
+  queueMicrotask(() => topics?.reload());
+  const topic = (): Topic | undefined => topics?.value()?.topics.find((one) => one.chat === opened.chat);
+  const topicName = (): string => {
+    const now = topic();
+    return now === undefined ? opened.title : topicTitle(now);
+  };
+  const sheet = signal<TopicSheetMode>(undefined);
+  const renamed = signal("");
+  const problem = signal<string | undefined>(undefined);
+  const save = (): void => {
+    const title = titleToSave(renamed());
+    if (title === undefined) return;
+    problem.set(undefined);
+    void session.client.renameTopic(opened.chat, { title }).then(
+      () => {
+        sheet.set(undefined);
+        topics?.reload();
+      },
+      (error: unknown) => problem.set(messageOf(error)),
+    );
+  };
+  const close = (): void => {
+    sheet.set(undefined);
+    problem.set(undefined);
+    void session.client.closeTopic(opened.chat).then(
+      () => {
+        if (!session.aborted) props.onBack();
+      },
+      (error: unknown) => problem.set(messageOf(error)),
+    );
+  };
+  const add =
+    bot === undefined
+      ? undefined
+      : topicMaker(
+          connection,
+          bot,
+          (made) => {
+            props.onTopicMade?.();
+            (props.onOpenAbove ?? props.onOpen)(made);
+          },
+          (line) => problem.set(line),
+        );
+  const choices = (): readonly TopicChoice[] => {
+    if (!topicChat) {
+      return [
+        {
+          id: "new",
+          label: WORDS.newTopic,
+          onSelect: () => {
+            sheet.set(undefined);
+            add?.();
+          },
+        },
+      ];
+    }
+    const rename: TopicChoice = {
+      id: "rename",
+      label: WORDS.rename,
+      onSelect: () => {
+        renamed.set(topic()?.title ?? "");
+        problem.set(undefined);
+        sheet.set("rename");
+      },
+    };
+    return topic()?.closed === true ? [rename] : [rename, { id: "close", label: WORDS.closeTopic, onSelect: close }];
+  };
+  // "Main" from the list and a topic have their name in the middle of the bar; a topic with nothing said says what it is.
+  const named = topicChat || opened.main === true;
   const onTasks = (): boolean => props.tabs?.tab() === "tasks";
   const insets = safeAreaInsets();
   const controls = new TaskControls(session);
@@ -198,6 +276,7 @@ function TaskBody(props: {
   });
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
   const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
+  const blank = computed(() => topicChat && rows().length === 0);
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
     () => {
@@ -390,19 +469,32 @@ function TaskBody(props: {
     <View testID="task-page" class="flex-1 bg-sheet">
       <View class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
         <BackButton label={opened.from ?? WORDS.inbox} accessibilityLabel={WORDS.backTo(opened.from ?? WORDS.inbox)} onPress={props.onBack} />
-        <View class="flex-1" />
-        {own ? (
-          <Text testID="owner-name" class="font-mono text-xs text-weak line-clamp-1">
-            {opened.title}
-          </Text>
-        ) : opened.task === undefined ? null : (
-          <Text testID="task-id" class="font-mono text-xs text-weak">
-            {opened.task}
-          </Text>
+        {named ? (
+          <View class="min-w-0 flex-1 flex-row items-center justify-center gap-[6px] px-1">
+            <Text testID="topic-title" role="header" class="min-w-0 shrink text-base font-semibold text-ink line-clamp-1">
+              {topicChat ? topicName() : opened.title}
+            </Text>
+            {() => (topic()?.fromTelegram === true ? <TelegramMark testID="topic-telegram" /> : null)}
+          </View>
+        ) : (
+          <>
+            <View class="flex-1" />
+            {own ? (
+              <Text testID="owner-name" class="font-mono text-xs text-weak line-clamp-1">
+                {opened.title}
+              </Text>
+            ) : opened.task === undefined ? null : (
+              <Text testID="task-id" class="font-mono text-xs text-weak">
+                {opened.task}
+              </Text>
+            )}
+            <View class="flex-1" />
+          </>
         )}
-        <View class="flex-1" />
-        <MoreMenu controls={controls} />
+        {bot === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />}
       </View>
+      <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
+      {bot === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />}
       {props.tabs === undefined ? null : (
         <TextTabs
           tabs={[
@@ -452,6 +544,14 @@ function TaskBody(props: {
           if (!loaded()) {
             return (
               <View class="px-5 pt-[6px]">{own ? null : <Title text={titleNow()} />}</View>
+            );
+          }
+          if (blank()) {
+            return (
+              <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
+                <Text class="text-center text-base leading-6 font-semibold text-ink">{topicName()}</Text>
+                <Text class="text-center text-sm leading-5 text-mid">{WORDS.topicLine(connection.ownerName({ type: "bot", id: bot ?? "" }))}</Text>
+              </View>
             );
           }
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
@@ -561,6 +661,8 @@ export function TaskPage(props: {
   readonly schedule?: Schedule;
   /** A project's page: its Chat and Tasks tabs. */
   readonly tabs?: ProjectTabs;
+  /** A topic was made from this chat's "⋯". */
+  readonly onTopicMade?: () => void;
 }) {
   // The page is made again when the server changes (a new client): what an older one still reads is dropped.
   return (
@@ -574,7 +676,7 @@ export function TaskPage(props: {
             onQuestionEnd: (question) => props.connection.drafts.drop(props.opened.chat, question),
           });
           cleanup(() => session.dispose());
-          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} />;
+          return <TaskBody connection={props.connection} opened={props.opened} session={session} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={props.tabs} onTopicMade={props.onTopicMade} />;
         });
       }}
     </>

@@ -17,6 +17,7 @@ import { followSystemLanguage } from "./language";
 import { loadNode, observeNode, tailnetManager } from "./node";
 import { isTailnetUrl } from "../../desktop/src/logic/tailnet";
 import { PairPage } from "./pair";
+import { BotPage, ClosedTopicsPage } from "./topics";
 import { clearSavedPairing, sessionPorts } from "./ports";
 import { ScheduledPage } from "./scheduled";
 import { TaskPage } from "./task";
@@ -30,12 +31,11 @@ const connection = new Connection({
 });
 
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
-function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: PhoneTab) => void; readonly opened: () => boolean }) {
+function Tabs(props: { readonly tab: Signal<PhoneTab>; readonly onChoose: (tab: PhoneTab) => void }) {
   const { tab } = props;
   return (
     <TabBar
       testID="tabs"
-      hidden={props.opened()}
       selectedIndex={PHONE_TABS.findIndex((entry) => entry.tab === tab())}
       items={PHONE_TABS.map((entry) => {
         const badge = tabBadge(entry.tab, connection.inbox().items.length);
@@ -61,15 +61,19 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
    * The pages opened over the tabs, the last one in view. Each page stays made while another is above it, so the way back
    * returns to it as it was left (a task at the step that was shown, its chat where it was read).
    */
-  const stack = signal<readonly { readonly id: number; readonly opened: Opened }[]>([]);
+  const stack = signal<readonly { readonly id: number; readonly opened: Opened; readonly tabs: Signal<boolean> }[]>([]);
   let made = 0;
-  const entry = (opened: Opened) => ({ id: (made += 1), opened });
+  // A list of a bot's topics keeps the tab bar (boards BotTopics, BotTopicsClosed); a bot's page says which it is.
+  const entry = (opened: Opened) => ({ id: (made += 1), opened, tabs: signal(opened.closedTopics === true) });
   const top = computed(() => stack().at(-1));
   const covered = computed(() => top() !== undefined);
+  const tabsShown = computed(() => top()?.tabs() ?? true);
   const push = (next: Opened): void => stack.update((now) => [...now, entry(next)]);
   const replace = (next: Opened): void => stack.update((now) => [...now.slice(0, -1), entry(next)]);
   const back = (): void => stack.update((now) => now.slice(0, -1));
   const choose = (next: PhoneTab): void => {
+    // A tab chosen under a list of topics leaves it for the tab's own page.
+    if (untracked(covered) && untracked(tabsShown)) stack.set([]);
     visited.update((now) => (now.has(next) ? now : new Set([...now, next])));
     tab.set(next);
   };
@@ -107,6 +111,22 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
               {untracked(() => {
                 const now = page().opened;
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
+                if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
+                if (now.botPage === true && now.owner !== undefined) {
+                  const { id, tabs } = page();
+                  return (
+                    <BotPage
+                      connection={connection}
+                      opened={now}
+                      bot={now.owner.id}
+                      active={() => top()?.id === id}
+                      showTabs={(shown) => tabs.set(shown)}
+                      onBack={back}
+                      onOpen={push}
+                      chat={(onTopicMade) => <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} onTopicMade={onTopicMade} />}
+                    />
+                  );
+                }
                 if (now.owner?.type === "project") return <ProjectPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
                 return <TaskPage connection={connection} opened={now} onBack={back} onOpen={replace} onOpenAbove={push} />;
               })}
@@ -114,7 +134,15 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
           )}
         </Each>
       </View>
-      {() => (covered() ? null : <Tabs tab={tab} onChoose={choose} opened={covered} />)}
+      {/* A headless run draws no system tab bar; the marker beside it says when there is one. */}
+      {() =>
+        tabsShown() ? (
+          <>
+            <View testID="tab-bar" class="absolute h-px w-px" />
+            <Tabs tab={tab} onChoose={choose} />
+          </>
+        ) : null
+      }
     </View>
   );
 }
