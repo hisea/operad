@@ -102,9 +102,9 @@ for (const { scale, language, scheme } of MATRIX) {
     const outer = box(app, "id:scheduled:s-packages");
     const list = box(app, "id:runs:s-packages");
     expect(list.y >= outer.y && list.y + list.height <= outer.y + outer.height).toBe(true);
-    // The left edge is the title's; the right edge is 16 from the block's.
+    // The left edge is the title's; the right edge is 16 from the block's (each edge is a whole pixel, so the gap is within 1 of 16 * u).
     expect(list.x).toBe(box(app, "id:title:s-packages").x);
-    expect(Math.abs(outer.x + outer.width - (list.x + list.width) - 16 * u) <= 0.5).toBe(true);
+    expect(Math.abs(outer.x + outer.width - (list.x + list.width) - 16 * u) <= 1).toBe(true);
     // The closed row keeps its look: no ground of its own and no shadow.
     expect(app.viewStyle("id:scheduled:s-notes")?.boxShadow).toBeUndefined();
   });

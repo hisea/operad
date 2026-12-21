@@ -365,7 +365,7 @@ function ListColumn(props: {
       class={`min-h-0 flex-col ${isNarrow() ? "flex-1" : `relative shrink-0 ${FRAME.listDivider}`}`}
       style={isNarrow() ? undefined : { width: width() }}
     >
-      <View class="h-[52px] shrink-0 flex-row items-baseline gap-[calc(var(--u)*8)] px-[calc(var(--u)*20)] pt-[calc(var(--u)*19)]">
+      <View testID="list-head" class="h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*8)] px-[calc(var(--u)*20)]">
         <Text role="header" class="text-(length:--fs-ui-15) leading-5 font-semibold text-ink">
           {props.heading}
         </Text>
@@ -1234,8 +1234,8 @@ function TableRow(props: {
 
 function tableAvailableWidth(closed: boolean): number {
   const sidebar = FRAME.sidebarWidthPx(closed);
-  // The sheet's margin (8), the page's padding (80), the well's (8) and the row's (26).
-  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80 - 8 - 26));
+  // The sheet's margin (8), the page's padding (32 at each side), the well's (8) and the row's (26).
+  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 64 - 8 - 26));
 }
 
 /**
@@ -1680,7 +1680,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           const cols = tasksTableColumns(tableAvailableWidth(props.sidebarClosed?.() ?? isNarrow()));
           return (
             <Sheet>
-              <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]">
+              <Scroll testID="inbox-empty-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*32)]">
                 <View testID="inbox-empty" class="w-full max-w-[1120px] self-center">
                   <Title text={WORDS.inbox} />
                   <Text class="mt-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] text-(length:--fs-ui-15) leading-6 text-mid">{WORDS.inboxEmpty}</Text>
@@ -1924,7 +1924,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
         }}
         testID="tasks-scroll"
         class="flex-1 min-h-0"
-        contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*32)]"
+        contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*32)]"
         onScroll={({ offset }) => {
           const prev = tasksMemory.get(scopeKey);
           tasksMemory.set(scopeKey, remembered(offset.y, prev?.selected));

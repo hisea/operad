@@ -247,7 +247,7 @@ const server = Bun.serve({
       if (path === "/v1/projects") {
         return json({
           projects: [
-            { id: "p1", name: "operad-next", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "person" },
+            { id: "p1", name: "operad", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "person" },
             { id: "p2", name: "comonad", chat: "chat-p2", queues: ["default"], defaultQueue: "default", doneBy: "person" },
           ],
         });

@@ -153,8 +153,8 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
   return { state: "running", url, token };
 }
 
-/** The server's home, as `operad` finds it: `OPERAD_HOME`, else `.operad-next` in the person's home folder. */
+/** The server's home, as `operad` finds it: `OPERAD_HOME`, else `.operad` in the person's home folder. */
 export function serverHome(given: string | undefined, home: string, platform: string): string {
   if (given !== undefined && given !== "") return given;
-  return `${home}${platform === "windows" ? "\\" : "/"}.operad-next`;
+  return `${home}${platform === "windows" ? "\\" : "/"}.operad`;
 }

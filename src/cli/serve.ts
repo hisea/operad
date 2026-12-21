@@ -51,7 +51,7 @@ import { SecretMask, type Chats } from "../chats/index.ts";
 import type { Tasks } from "../tasks/types.ts";
 import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
-import { lockPath, runFilePath, storePath } from "./home.ts";
+import { earlierHomeRefusal, lockPath, runFilePath, storePath } from "./home.ts";
 import { noteStartStep, startTotalLine, timeStartStep } from "./start-time.ts";
 
 /** How often the runner is asked to open due repeat runs. */
@@ -223,6 +223,8 @@ function requireTailnet(running: RunningTailnet | undefined): RunningTailnet {
 /** Starts the server on a home. Rejects when another serve holds the home. */
 export async function startServe(options: ServeOptions): Promise<RunningServe> {
   const { home } = options;
+  const refusal = earlierHomeRefusal(home);
+  if (refusal !== undefined) throw new Error(refusal);
   // The one set of secret values: every text that enters the store, a stream or the log is masked with it.
   const mask = new SecretMask({ present: () => allMcpSecretValues(home) });
   const stopMaskRefresh = onMcpSecretsWritten((written) => {

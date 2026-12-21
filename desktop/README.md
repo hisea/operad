@@ -27,7 +27,7 @@ folder (`desktop.json`, which also notes `askedService` once the person was
 asked).
 
 - **The server.** The app never starts `operad serve`. When no server answers
-  on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad-next`), it
+  on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad`), it
   asks once and registers the server as the person's service with
   `operad serve install`, then waits for it to answer, and makes its token
   with `operad serve token --client "operad desktop"`. Until operad is packaged

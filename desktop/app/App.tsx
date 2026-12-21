@@ -39,6 +39,7 @@ import { TerminalPage } from "./terminal";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
+import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
 
@@ -659,8 +660,9 @@ function Main() {
   return (
     <View
       testID="root"
-      macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}
-      class={`flex-1 flex-row ${FRAME.windowGround(platform.os)} font-sans text-(length:--fs-ui-13) leading-[18px] text-ink`}
+      macos={{ backdrop: windowLook().backdrop }}
+      style={windowLook().style}
+      class={`flex-1 flex-row ${windowLook().groundClass} font-sans text-(length:--fs-ui-13) leading-[18px] text-ink`}
     >
       {() => {
         const state = server();
@@ -678,8 +680,11 @@ function Main() {
   );
 }
 
+// The sidebar's transparency is read before the window opens, so its first draw is the chosen look.
+await loadTransparency();
+
 mount(() => (
-  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os, isSidebarClosed())} backdrop="sidebar">
+  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os, isSidebarClosed())} backdrop={windowLook().windowBackdrop} transparent={windowLook().transparent}>
     {Main}
   </Window>
 ));

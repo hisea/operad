@@ -90,7 +90,7 @@ describe("sidebar state", () => {
   });
 
   test("extracts a single uppercase initial for projects on the rail", () => {
-    expect(projectInitial("operad-next")).toBe("O");
+    expect(projectInitial("operad")).toBe("O");
     expect(projectInitial("Alpha")).toBe("A");
     expect(projectInitial("  comonad")).toBe("C");
     expect(projectInitial("项目")).toBe("项");
@@ -149,7 +149,7 @@ describe("sidebar state", () => {
     // Root view carries the macOS sidebar backdrop; Sidebar view does not.
     const rootTag = /<View\s+testID="root"[\s\S]*?>/.exec(appSource)?.[0] ?? "";
     const sidebarTag = /<View\s+testID="sidebar"[\s\S]*?>/.exec(appSource)?.[0] ?? "";
-    expect(rootTag).toContain('macos={{ backdrop: { material: "sidebar", blending: "behindWindow" } }}');
+    expect(rootTag).toContain("macos={{ backdrop: windowLook().backdrop }}");
     expect(sidebarTag).not.toContain("backdrop");
     expect(appSource).not.toContain("FRAME.glass");
 

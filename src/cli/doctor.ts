@@ -36,7 +36,7 @@ import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { NODE_KEY_OBJECT_TYPE } from "../connection/node-keys.ts";
 import { AGENT_PROGRAMS } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
-import { runFilePath, storePath } from "./home.ts";
+import { earlierHomeRefusal, runFilePath, storePath } from "./home.ts";
 import { readRunFile } from "./serve.ts";
 import { serviceStatus, type ServiceHost, type ServiceSpec } from "./service.ts";
 
@@ -199,6 +199,9 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   const { home } = options;
   const lines: DoctorLine[] = [];
   const add = (ok: boolean, check: string, detail: string): void => void lines.push({ ok, check, detail });
+
+  const refusal = earlierHomeRefusal(home);
+  if (refusal !== undefined) return [{ ok: false, check: "home", detail: refusal }];
 
   const isFolder = existsSync(home) && statSync(home).isDirectory();
   add(true, "home", isFolder ? home : `${home} does not exist yet; serve makes it`);

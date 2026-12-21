@@ -133,9 +133,9 @@ describe("ensureService", () => {
 });
 
 describe("serverHome", () => {
-  test("is OPERAD_HOME, else .operad-next in the home folder", () => {
+  test("is OPERAD_HOME, else .operad in the home folder", () => {
     expect(serverHome("/srv/operad", "/Users/a", "macos")).toBe("/srv/operad");
-    expect(serverHome(undefined, "/Users/a", "macos")).toBe("/Users/a/.operad-next");
-    expect(serverHome("", "C:\\Users\\a", "windows")).toBe("C:\\Users\\a\\.operad-next");
+    expect(serverHome(undefined, "/Users/a", "macos")).toBe("/Users/a/.operad");
+    expect(serverHome("", "C:\\Users\\a", "windows")).toBe("C:\\Users\\a\\.operad");
   });
 });

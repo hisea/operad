@@ -1,9 +1,10 @@
 # Dogfooding this repository on operad
 
-This is how to run this repository's own development on the new server, beside
-the old system, until the switch is complete. The old system keeps its home in
-`~/.operad` on port `8765`; the new server defaults to `~/.operad-next` on port
-`8766`, so both can run at once without sharing a store.
+This is how to run this repository's own development on the server. The server
+keeps its home in `~/.operad` on port `8766`. The earlier operad used the same
+folder name (and port `8765`): a folder that still has its layout (a
+`config.json` and none of this server's files) is refused by `serve` and
+`doctor`. Move it aside first, for example `mv ~/.operad ~/.operad.backup-<date>`.
 
 ## What the repository already has
 
@@ -57,14 +58,14 @@ Task prepare, check and merge logs are written under the server's home, in
 checkout needs no ignore rule for them. Old `.operad/logs/` folders left in a
 project checkout are no longer used and can be removed by hand.
 
-Make the new home and register this repository in `$HOME/.operad-next`:
+Make the new home and register this repository in `$HOME/.operad`:
 
 ```sh
-mkdir -p ~/.operad-next
-cat > ~/.operad-next/projects.json <<'JSON'
+mkdir -p ~/.operad
+cat > ~/.operad/projects.json <<'JSON'
 {
   "projects": {
-    "operad-next": { "path": "<path to this repository>" }
+    "operad": { "path": "<path to this repository>" }
   }
 }
 JSON
@@ -75,7 +76,7 @@ Give the home its agents and their models. This is the new form of the old
 `model` is what every session of that agent runs:
 
 ```sh
-cat > ~/.operad-next/agents.json <<'JSON'
+cat > ~/.operad/agents.json <<'JSON'
 {
   "agents": {
     "pi": {
@@ -104,25 +105,25 @@ uses `claude`, `pi` and `codex` with their defaults.
 Run it in the foreground for a first look (from the repository):
 
 ```sh
-bun bin/operad.ts serve --home ~/.operad-next --port 8766
+bun bin/operad.ts serve --home ~/.operad --port 8766
 ```
 
 Or set the same values in the environment:
 
 ```sh
-OPERAD_HOME=~/.operad-next OPERAD_PORT=8766 bun bin/operad.ts serve
+OPERAD_HOME=~/.operad OPERAD_PORT=8766 bun bin/operad.ts serve
 ```
 
 Check the home before or while it runs:
 
 ```sh
-OPERAD_HOME=~/.operad-next OPERAD_PORT=8766 bun bin/operad.ts doctor
+OPERAD_HOME=~/.operad OPERAD_PORT=8766 bun bin/operad.ts doctor
 ```
 
 For a server that outlives the terminal, install it as the user's service:
 
 ```sh
-bun bin/operad.ts serve install --home ~/.operad-next --port 8766
+bun bin/operad.ts serve install --home ~/.operad --port 8766
 ```
 
 `serve stop` stops that server; `doctor` says which setting or port stopped it
@@ -132,7 +133,7 @@ from starting.
 
 By default the server answers only on 127.0.0.1, this computer. To test the
 iPhone app over the home network, write the addresses the server listens on in
-`~/.operad-next/listen.json` (its schema is `src/connection/listen.schema.json`):
+`~/.operad/listen.json` (its schema is `src/connection/listen.schema.json`):
 
 ```json
 { "addresses": ["192.168.1.20"] }
@@ -150,10 +151,10 @@ are several; it says which); `--url` still wins.
 ## Make a token and add the MCP server to Claude Code
 
 A token belongs to one session and one or more projects, is shown once, and
-only its hash is stored. Make one for the lead session of `operad-next`:
+only its hash is stored. Make one for the lead session of `operad`:
 
 ```sh
-TOKEN=$(bun bin/operad.ts serve token --home ~/.operad-next --project operad-next --session lead)
+TOKEN=$(bun bin/operad.ts serve token --home ~/.operad --project operad --session lead)
 ```
 
 The default session id is `<project>-lead`; pass `--session` to name another.
@@ -171,11 +172,11 @@ Or, when the agent cannot reach MCP over HTTP, use the stdio bridge; put the
 token in a file outside the repository with mode 600, never in the arguments:
 
 ```sh
-printf '%s\n' "$TOKEN" > ~/.operad-next/lead.token
-chmod 600 ~/.operad-next/lead.token
+printf '%s\n' "$TOKEN" > ~/.operad/lead.token
+chmod 600 ~/.operad/lead.token
 claude mcp add operad -- \
   bun "$PWD/bin/operad.ts" mcp \
-  --url http://127.0.0.1:8766/mcp --token-file ~/.operad-next/lead.token
+  --url http://127.0.0.1:8766/mcp --token-file ~/.operad/lead.token
 ```
 
 Make the lead skill available to that Claude Code session by linking the
@@ -202,7 +203,7 @@ the server offers it the two settings tools (`read_project_settings` and
 `propose_settings_change`) and no other session gets them:
 
 ```sh
-TOKEN=$(bun bin/operad.ts serve token --home ~/.operad-next --project operad-next --session project-operad-next)
+TOKEN=$(bun bin/operad.ts serve token --home ~/.operad --project operad --session project-operad)
 ```
 
 A bot's chat uses `--session bot-<name>`. A proposal writes nothing: the chat
@@ -221,7 +222,7 @@ checks and the merged check, the queue a check names, a person or review link in
    work running.
 2. In the Claude Code session with the lead skill, call `list_projects` and
    `read_task` or read the old task's brief. Open the same task in the new
-   server with `open_task`: use project `operad-next`, copy the title and the
+   server with `open_task`: use project `operad`, copy the title and the
    full brief into `text`, and give any tasks it must wait for in `after`.
    Omit `queue` for the default queue; use `"review"` for a review. A project
    whose settings set `checksQueue` runs each check entry that names no queue of
@@ -255,7 +256,7 @@ server untouched until no task is left in it.
 
 - Desktop and iPhone apps: the new server has MCP and no fixed pages client
   yet, so daily work goes through an agent session over MCP.
-- Telegram is built in: put the bot token in `~/.operad-next/secrets/telegram.json` and the allowed chat ids and default bot in `~/.operad-next/telegram.json`; with no token it stays off, and `doctor` says whether it is on and connected. The tailnet node is built in and off by default; build its library with `bash scripts/build-libtailscale.sh` (Go and git needed) and turn it on in the home's `tailnet.json`. A local process that names a listed tailnet address in a single `X-Forwarded-For` header passes the tailnet address check; the token is still required.
+- Telegram is built in: put the bot token in `~/.operad/secrets/telegram.json` and the allowed chat ids and default bot in `~/.operad/telegram.json`; with no token it stays off, and `doctor` says whether it is on and connected. The tailnet node is built in and off by default; build its library with `bash scripts/build-libtailscale.sh` (Go and git needed) and turn it on in the home's `tailnet.json`. A local process that names a listed tailnet address in a single `X-Forwarded-For` header passes the tailnet address check; the token is still required.
 - Usage and the menu bar's share-left: usage data is not read or shown yet.
 - A command line for daily work: `operad` only has `serve`, `doctor`, `pair`
   (not yet in this build) and the `mcp` bridge; daily work is through the apps,
