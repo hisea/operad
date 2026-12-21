@@ -3931,3 +3931,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-t45p-M3 | scripts/check.ts | a LaunchAgent left loaded was printed and the check still passed | test/scripts/launch-agents.test.ts: fails and names the label |
 | 261221-t45p-M4 | scripts/launch-agents.ts | a label outside io.operad.test.* could be unloaded | test/scripts/launch-agents.test.ts: a label outside the test prefix is never unloaded |
 | 261221-t45p-M5 | test/heavy/serve-launchd.test.ts | the afterEach hook unloaded nothing, run by hand in a copy that hangs after install until it times out | a temporary probe copy: the agent was still loaded after the timeout, then the probe unloaded it |
+| 261221-uuuy-M1 | test/fixtures/waiting.ts | only parent 1 counts as orphaned at load, the starter's pid ignored (run on Linux) | test/fixtures/waiting.test.ts: a fixture orphaned to a subreaper when its module loads ends at once |
