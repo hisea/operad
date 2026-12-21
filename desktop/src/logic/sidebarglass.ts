@@ -2,18 +2,23 @@
 // Theme, "Transparency"): one number from 0 to 100, kept in `desktop.json` as
 // `transparency`, and the look of the window's ground it makes.
 //
-// The slider's path (owner, 2026-12-20; trial 261220-u67d, look C):
+// The slider's path (owner, 2026-12-20; every step to the right shows at least
+// as much of what is behind as the step before):
 //
 // - 0, the left end: the ground opaque, no material.
 // - 1 to 50: the `sidebar` material under the ground at a falling alpha, from
 //   100% to 68%. 50 is the default and exactly the look the app had before
 //   the setting: the `sidebar` material under `bg-ground/68`.
-// - 51 to 100: the material gives way to glass, the wash over it thins and the
-//   glass tints toward Nex's values at 100 (the trial's look C). On macOS 26
-//   and later that is Liquid Glass on the root view with the theme's ground as
-//   its tint; before it, the `underWindowBackground` blur (Nex's
-//   `glassBackdrop`), never a see-through ground without blur. A backdrop wins
-//   over `glassEffect`, so one look sets only one of them.
+// - 51 to 100: the material gives way to glass, under a wash that thins to the
+//   right. On a light ground the wash goes from 68% to 56% and toward white,
+//   and the glass takes the ground's tint up to 0.28 (the trial's look C). On a
+//   dark ground the glass has no tint and the wash goes from 83% to 72%: a tint
+//   costs more contrast than it shows, and a wash that rose to the right made
+//   the slider show the most near its middle. On macOS 26 and later the glass
+//   is Liquid Glass on the root view; before it, the `underWindowBackground`
+//   blur (Nex's `glassBackdrop`), where a dark ground's wash goes from 65% to
+//   55%. Never a see-through ground without blur. A backdrop wins over
+//   `glassEffect`, so one look sets only one of them.
 import { parseColor, type Rgba } from "./theme";
 
 export const TRANSPARENCY_DEFAULT = 50;
@@ -34,13 +39,16 @@ export function nudgedTransparency(value: number, action: string): number {
 const TODAY_PERCENT = 68;
 
 /**
- * Look C of the trial at 100, on a light ground and on a dark one: the glass's
- * tint, the wash's alpha, and how far the wash's color is mixed toward white.
+ * The glass's part of the slider, on a light ground and on a dark one: the
+ * wash's alpha just right of the default and at 100 over Liquid Glass (`glass`)
+ * and over the blur before macOS 26 (`blur`), the glass's tint at 100 (it starts
+ * at none), and how far the wash's color is mixed toward white at 100. The older
+ * blur lets less through than the glass, so a dark ground's wash over it is
+ * thinner. The right end keeps the weakest text at 4.5:1 or more (see the test).
  */
-const END = {
-  light: { tint: 0.28, wash: 0.56, white: 0.55 },
-  // The trial's dark wash of 0.66 left the weakest text at 3.9:1, under 4.5:1; at 0.75 it measures 4.7:1 or more on real windows (see the test).
-  dark: { tint: 0.65, wash: 0.75, white: 0 },
+const GLASS = {
+  light: { glass: { from: TODAY_PERCENT / 100, to: 0.56 }, blur: { from: TODAY_PERCENT / 100, to: 0.56 }, tint: 0.28, white: 0.55 },
+  dark: { glass: { from: 0.83, to: 0.72 }, blur: { from: 0.65, to: 0.55 }, tint: 0, white: 0 },
 } as const;
 
 export interface SidebarLook {
@@ -85,10 +93,11 @@ export function sidebarLook(value: number, ground: string, glass: boolean): Side
     };
   }
   const base = parseColor(ground) ?? { r: 0.9, g: 0.9, b: 0.92, a: 1 };
-  const end = END[isLight(base) ? "light" : "dark"];
+  const range = GLASS[isLight(base) ? "light" : "dark"];
   const u = (at - TRANSPARENCY_DEFAULT) / (TRANSPARENCY_MAX - TRANSPARENCY_DEFAULT);
-  const mix = end.white * u;
-  const alpha = TODAY_PERCENT / 100 + (end.wash - TODAY_PERCENT / 100) * u;
+  const mix = range.white * u;
+  const { from, to } = glass ? range.glass : range.blur;
+  const alpha = from + (to - from) * u;
   const wash = css(base.r * (1 - mix) + mix, base.g * (1 - mix) + mix, base.b * (1 - mix) + mix, alpha);
   if (!glass) {
     return { windowBackdrop: "none", transparent: true, backdrop: { material: "underWindowBackground", blending: "behindWindow" }, groundClass: "", style: { backgroundColor: wash } };
@@ -97,6 +106,6 @@ export function sidebarLook(value: number, ground: string, glass: boolean): Side
     windowBackdrop: "none",
     transparent: true,
     groundClass: "",
-    style: { glassEffect: "regular", glassTintColor: css(base.r, base.g, base.b, end.tint * u), backgroundColor: wash },
+    style: { glassEffect: "regular", glassTintColor: css(base.r, base.g, base.b, range.tint * u), backgroundColor: wash },
   };
 }
