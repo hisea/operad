@@ -1,4 +1,4 @@
-# operad-next work brief
+# operad work brief
 
 ## Default rules
 
@@ -9,7 +9,7 @@
 - A test that failed and then passed is a bug. Never raise a timeout or add a retry to make it pass.
 - Do only what the task asks, and say in the result what you did not do.
 
-## operad-next rules
+## operad rules
 
 - Read `AGENTS.md` and the ADRs that touch the change before changing anything, and do not contradict an ADR.
 - Configuration files are JSON, each with a JSON Schema in the package that reads it; code is TypeScript only.

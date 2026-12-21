@@ -1,6 +1,6 @@
 {
   "$schema": "../src/projects/project.schema.json",
-  "name": "operad-next",
+  "name": "operad",
   "remote": null,
   "mainBranch": "main",
   "worktreeRoot": ".operad-worktrees",

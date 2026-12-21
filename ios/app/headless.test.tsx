@@ -86,7 +86,7 @@ test("a typed address and token pair: the token goes to the keychain and the add
   expect(w.seen.every((header) => header === `Bearer ${TOKEN}`)).toBe(true);
   expect(app.shows("id:pair")).toBe(false);
   // Two groups with their counts; each row has its title, its time, its text and its step bars.
-  expect(startsWith(app, "operad-next")).toBe(true);
+  expect(startsWith(app, "operad")).toBe(true);
   expect(startsWith(app, "Telegram")).toBe(true);
   expect(app.texts()).toContain("2m");
   expect(app.texts()).toContain("9m");
@@ -324,7 +324,7 @@ test("the names of the groups of a server are not the names of the next one whil
     },
   });
   await app.waitFor("text:Telegram: send a long report as one message");
-  expect(startsWith(app, "operad-next")).toBe(true);
+  expect(startsWith(app, "operad")).toBe(true);
   w.refuse = true;
   if (app.clock === null) throw new Error("the test needs a clock");
   await app.clock.runFor(1_000);
@@ -338,7 +338,7 @@ test("the names of the groups of a server are not the names of the next one whil
   await app.clock.runFor(5_000);
   await app.waitFor("text:The other server's row");
   // The other server's names are 10 seconds away: the first server's are not shown meanwhile.
-  expect(startsWith(app, "operad-next")).toBe(false);
+  expect(startsWith(app, "operad")).toBe(false);
   expect(startsWith(app, "p1")).toBe(true);
   await app.clock.runFor(5_000);
   await app.waitUntil(() => startsWith(app, "Elsewhere"));

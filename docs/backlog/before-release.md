@@ -28,3 +28,9 @@ that carries it is changed back to "operad":
 About 80 places on 2026-12-18 (`git grep -c operad-next`). Do it as one task
 with a test that fails when the working name appears outside `docs/backlog/`,
 `docs/research/` and `MUTATIONS.md`.
+
+Done on 2026-12-20 (owner decision): the default home is `~/.operad`, and the
+name is changed in code, docs, tests and the design boards' sample names. Not
+done there: the repository folder, the GitHub repository and the Claude MCP
+server name. `serve` and `doctor` refuse a folder with the earlier operad's
+layout.

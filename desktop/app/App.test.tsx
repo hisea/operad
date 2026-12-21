@@ -10,7 +10,7 @@ import { framed, indicatorOf } from "./indicator";
 
 const HOME = "/Users/p";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
-const SERVE = `${HOME}/.operad-next/serve.json`;
+const SERVE = `${HOME}/.operad/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
 const REMOTE = "http://10.0.0.5:8766";
 
@@ -7992,7 +7992,7 @@ const listOf = (kind: "bots" | "projects", names: readonly string[]): ((origin: 
 
 
 const NAMES = ["Assistant", "Research", "Scout"];
-const PROJECT_NAMES = ["operad-next", "comonad", "tkrs"];
+const PROJECT_NAMES = ["operad", "comonad", "tkrs"];
 
 // A server with `count` bots and `count` projects (none, one or many).
 function withLists(w: World, count: number): World {
@@ -8149,7 +8149,7 @@ test("when the focus is on an item as its group closes, it goes to the heading",
   const w = withLists(themed(undefined), 2);
   const app = await openApp(w);
   await app.waitFor("id:nav:project:p2");
-  // Toggle, Inbox, Tasks, Terminal, Bots heading, its plus, Assistant, Research, Projects heading, operad-next.
+  // Toggle, Inbox, Tasks, Terminal, Bots heading, its plus, Assistant, Research, Projects heading, operad.
   for (let i = 0; i < 7; i += 1) await app.keyboard.press("tab");
   expect(app.viewStyle("id:nav:bot:b1")?.boxShadow?.length ?? 0).toBeGreaterThan(0);
   await app.press("id:group-heading:bots");

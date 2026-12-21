@@ -46,7 +46,7 @@ import { AlreadyExistsError, openStore, type Store } from "../store/index.ts";
 import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
-import { homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
+import { earlierHomeRefusal, homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
 import { runMcp } from "./mcp.ts";
 import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
@@ -571,9 +571,15 @@ export async function main(
       return 2;
     }
     switch (sub === undefined || sub.startsWith("--") ? "run" : sub) {
-      case "run":
+      case "run": {
+        const refusal = earlierHomeRefusal(settings.home);
+        if (refusal !== undefined) {
+          io.error(`${refusal}\n`);
+          return 1;
+        }
         await serveForeground(settings, options);
         return 0;
+      }
       case "stop":
         await serveStop(settings, spec, host, {
           io,

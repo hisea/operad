@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 
 const HOME = "/tmp/operad-desktop-ports-home";
 const SETTINGS = `${HOME}/Library/Application Support/operad-desktop/desktop.json`;
-const SERVE = `${HOME}/.operad-next/serve.json`;
+const SERVE = `${HOME}/.operad/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
 const REMOTE = "http://10.0.0.5:8766";
 

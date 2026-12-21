@@ -19,7 +19,7 @@ function spec(platform: NodeJS.Platform, extra: Partial<ServiceSpec> = {}): Serv
     platform,
     label: "io.operad.test",
     program: ["/usr/local/bin/bun", "/src/operad/bin/operad.ts"],
-    home: "/home/me/.operad-next",
+    home: "/home/me/.operad",
     port: 8766,
     path: "/usr/bin:/opt/bin",
     ...extra,
@@ -65,7 +65,7 @@ describe("service files", () => {
     <string>/src/operad/bin/operad.ts</string>
     <string>serve</string>
     <string>--home</string>
-    <string>/home/me/.operad-next</string>
+    <string>/home/me/.operad</string>
     <string>--port</string>
     <string>8766</string>
   </array>
@@ -79,9 +79,9 @@ describe("service files", () => {
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>/home/me/.operad-next/serve.log</string>
+  <string>/home/me/.operad/serve.log</string>
   <key>StandardErrorPath</key>
-  <string>/home/me/.operad-next/serve.log</string>
+  <string>/home/me/.operad/serve.log</string>
 </dict>
 </plist>
 `);

@@ -6,7 +6,7 @@
 
 已有:
 
-- 一个 Bot 是一个不结束的聊天,有自己的文件夹、agent、模型和记忆(ADR 0001 D1、ADR 0002 D12)。写在 `~/.operad-next/bots.json`,服务器读到就生效。
+- 一个 Bot 是一个不结束的聊天,有自己的文件夹、agent、模型和记忆(ADR 0001 D1、ADR 0002 D12)。写在 `~/.operad/bots.json`,服务器读到就生效。
 - 新会话会带上记忆的快照,消息里提到的主题会读全文(`src/tasks/runner.ts` `memoryFor`)。
 - 桌面侧栏有 Bots,点开是 Bot 的页面和聊天;能发文字、看回复、答问题。
 - 聊天模块自己已能:收附件、停止一轮、下一条消息换新会话(`newSession`)、换 agent 和模型。

@@ -1,5 +1,5 @@
 {
-  "name": "operad-next",
+  "name": "operad",
   "concurrency": 2,
   "maxAutoRework": 4,
   "workers": {

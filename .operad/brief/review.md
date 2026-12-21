@@ -1,4 +1,4 @@
-# operad-next review brief
+# operad review brief
 
 ## Default rules
 
@@ -16,7 +16,7 @@
 
 When there are no findings, write `[]` inside the block.
 
-## operad-next rules to check
+## operad rules to check
 
 Check the same rules as the work brief:
 - Read `AGENTS.md` and the ADRs that touch the change, and do not contradict an ADR.

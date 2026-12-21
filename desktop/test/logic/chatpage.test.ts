@@ -204,10 +204,10 @@ describe("the transcript helpers", () => {
 
   test("distinguishes person, session, server and agent senders and groups agent runs within 5 minutes", () => {
     const view = chatView(chat({ agent: "pi", task: task({ owner: { type: "project", id: "p1" } }) }));
-    expect(senderLabel(message({ from: "person" }), view, "operad-next")).toBeUndefined();
-    expect(senderLabel(message({ from: "person", sender: { type: "server" } }), view, "operad-next")).toBe("operad");
-    expect(senderLabel(message({ from: "person", sender: { type: "session", id: "s1" } }), view, "operad-next")).toBe("operad-next");
-    expect(senderLabel(message({ from: "agent" }), view, "operad-next")).toBe("pi");
+    expect(senderLabel(message({ from: "person" }), view, "operad")).toBeUndefined();
+    expect(senderLabel(message({ from: "person", sender: { type: "server" } }), view, "operad")).toBe("operad");
+    expect(senderLabel(message({ from: "person", sender: { type: "session", id: "s1" } }), view, "operad")).toBe("operad");
+    expect(senderLabel(message({ from: "agent" }), view, "operad")).toBe("pi");
 
     const a = message({ id: "m1", from: "agent", time: 100_000 });
     const b = message({ id: "m2", from: "agent", time: 100_000 + 4 * 60_000 });

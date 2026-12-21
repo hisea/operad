@@ -72,7 +72,7 @@ export function task(id: string, extra: Record<string, unknown> = {}): Record<st
 export function makeStandIn(): StandIn {
   return {
     inbox: () => ({ body: { items: [] } }),
-    projects: [{ id: "p1", name: "operad-next", chat: "chat-p1" }],
+    projects: [{ id: "p1", name: "operad", chat: "chat-p1" }],
     bots: [{ id: "b1", name: "Telegram", agent: "claude", chat: "chat-b1" }],
     working: [],
     tasks: [],
