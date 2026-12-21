@@ -9373,6 +9373,70 @@ test("Inbox right pane: the breadcrumb starts at 32 and the Done pill ends at 32
   }
 });
 
+const centreY = (box: { readonly y: number; readonly height: number } | null): number => {
+  if (box === null) throw new Error("no layout");
+  return box.y + box.height / 2;
+};
+
+test("the list column's name row is the toolbar's 56 high and its text is centred on the breadcrumb's, in the Inbox and a project", async () => {
+  for (const [open, name, ready] of [
+    ["", "Inbox", "id:done:t1"],
+    ["id:nav:project:p1", "Alpha", "id:nav:project:p1"],
+  ] as const) {
+    const app = await openApp(open === "" ? inboxDetail() : running(), { width: 1500 });
+    await app.waitFor(ready);
+    if (open !== "") {
+      await app.press(open);
+      await app.waitFor("id:crumb");
+      await app.waitFor("text:task t1");
+    }
+    expect(app.layout("id:list-head")?.height).toBe(56);
+    expect(app.layout("id:list-head")?.y).toBe(app.layout("id:list")?.y);
+    expect(centreY(app.layout(`id:list >> text:${name}`))).toBe(centreY(app.layout("id:crumb")));
+    expect(centreY(app.layout("id:list-head"))).toBe(centreY(app.layout("id:crumb")));
+  }
+});
+
+test("a list row has 12 on all four sides, and its steps line stands 8 under the line above; the row title is 14", async () => {
+  const id = "id:row:question:chat-t1:q1";
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor(id);
+  const row = app.layout(id);
+  const title = app.layout(`${id} >> id:row-title-line`);
+  const line = app.layout(`${id} >> id:row-line`);
+  const foot = app.layout(`${id} >> id:row-foot`);
+  if (row === null || title === null || line === null || foot === null) throw new Error("no layout");
+  expect(title.x - row.x).toBe(12);
+  expect(title.y - row.y).toBe(12);
+  expect(row.x + row.width - (title.x + title.width)).toBe(12);
+  expect(row.y + row.height - (foot.y + foot.height)).toBe(12);
+  expect(foot.y - (line.y + line.height)).toBe(8);
+  expect(app.layout(`${id} >> id:row-title-line >> text:A task with a long reason`)?.height).toBe(20);
+  expect(app.spanStyle(`${id} >> id:row-title-line >> text:A task with a long reason`).fontSize).toBe(14);
+});
+
+test("the Tasks page's content starts 32 from the sheet's left edge and a group heading has 24 above it", async () => {
+  for (const width of [1000, 1250]) {
+    const w = running();
+    w.tasks = [task("t1", "pending"), task("t3", "working", { step: "check" })];
+    const app = await openApp(w, { width });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t3");
+    expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+    expect(inPane(app, "id:sheet", "id:group:pending >> text:Pending").x).toBe(32 + 4);
+    const well = app.layout("id:well:group:pending");
+    const group = app.layout("id:group:working");
+    const heading = app.layout("id:group:working >> text:Working");
+    if (well === null || group === null || heading === null) throw new Error("no layout");
+    expect(group.y).toBe(well.y + well.height);
+    // The heading's row has 24 above it: the higher of its two texts (the words, the count) starts there.
+    const count = app.layout("id:group:working >> text:1");
+    if (count === null) throw new Error("no layout");
+    expect(Math.min(heading.y, count.y) - group.y).toBe(24);
+  }
+});
+
 test("Inbox right pane in the narrow layout is not changed: the old 13 and 13 for the back button, the Done pill 13 from the edge", async () => {
   const app = await openApp(inboxDetail(), { width: 640 });
   await app.waitFor("id:row:question:chat-t1:q1");
@@ -9455,6 +9519,42 @@ test("the scrolled top bar of a task with the steps strip pages: the chevron's b
     expect(inPane(app, "id:sheet", "id:toolbar >> id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
     expect(inPane(app, "id:sheet", "id:toolbar >> id:done:261217-xpwm").right).toBe(-TOOLBAR_SIDE);
   }
+});
+
+test("the Tasks table drops its model column exactly when the room beside the 32 padding is under 740: the window is 1042 wide, not 1058", async () => {
+  for (const [width, shown] of [[1042, true], [1041, false]] as const) {
+    const w = running();
+    w.tasks = [task("t1", "pending", { model: "anthropic/claude-sonnet-4" })];
+    const app = await openApp(w, { width });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    expect(app.shows("id:col-model:t1")).toBe(shown);
+    expect(app.shows("id:col-id:t1")).toBe(true);
+  }
+});
+
+test("the Tasks page and the empty Inbox have 24 above their title and 32 at the sides", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending")];
+  const app = await openApp(w, { width: 1250 });
+  await app.waitFor("id:inbox-empty");
+  const top = (page: string): number => {
+    const scroll = app.layout(page);
+    const title = app.layout("id:title");
+    if (scroll === null || title === null) throw new Error("no layout");
+    return title.y - scroll.y;
+  };
+  expect(top("id:inbox-empty-scroll")).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  // The title is centred in a row with the filter, which is the taller: the row's top is the higher of the two.
+  const filter = app.layout("id:tasks-filter");
+  const scroll = app.layout("id:tasks-scroll");
+  if (filter === null || scroll === null) throw new Error("no layout");
+  expect(Math.min(filter.y, scroll.y + top("id:tasks-scroll")) - scroll.y).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
 });
 
 test("the Transparency slider is for macOS: on another system the Theme page has none and the ground stays solid", async () => {

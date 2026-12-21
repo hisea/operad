@@ -254,7 +254,12 @@ function ScheduledRow(props: {
         );
       }}
       {hasRunNow(task) && lastRunWorking(task) ? (
-        <Text testID={`run-now-line:${task.id}`} class="pb-[calc(var(--u)*8)] pl-[calc(var(--u)*28)] text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text>
+        // Under the title's edge: the state icon (16) and the gap after it (12), both from the table.
+        <View class="pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
+          <View testID={`run-now-line:${task.id}`} class="pl-[calc(var(--u)*12)]">
+            <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text>
+          </View>
+        </View>
       ) : null}
       <View class="pb-[calc(var(--u)*4)]">{() => run.notice()}</View>
       <View class="pb-[calc(var(--u)*4)]">{() => end.notice()}</View>
@@ -285,7 +290,7 @@ export function ScheduledTasks(props: {
         }
         if (tasks.length === 0) return <View class="px-[calc(var(--u)*12)] pt-[calc(var(--u)*8)]"><Weak text={WORDS.empty} /></View>;
         return (
-          <View testID="well:scheduled" class="mt-[calc(var(--u)*22)] gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
+          <View testID="well:scheduled" class="mt-[calc(var(--u)*24)] gap-[calc(var(--u)*2)] rounded-(--radius-16) bg-well p-[calc(var(--u)*4)]">
             {tasks.map((task) => (
               <ScheduledRow task={task} client={props.client} go={props.go} scope={props.scope} now={now} changed={props.source.refresh} />
             ))}
