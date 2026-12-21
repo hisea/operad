@@ -21,6 +21,7 @@ import { AgentIcon } from "../../desktop/app/agentmark";
 import { clock, type Connection } from "./connection";
 import { isHeld } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
+import type { WikiPlace } from "../../desktop/src/logic/phonewiki";
 import { Checks } from "./checks";
 import { GroupHeading, IdPill, PageHeader, ReconnectingLine, rowName } from "./ui";
 
@@ -44,6 +45,8 @@ export interface Opened {
   readonly main?: boolean;
   /** The bot's closed topics. */
   readonly closedTopics?: boolean;
+  /** A page of the wiki (./wiki.tsx), which is no chat. */
+  readonly wiki?: WikiPlace;
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

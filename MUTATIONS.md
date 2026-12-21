@@ -4310,3 +4310,28 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-k4fy-M32 | src/cli/rename-project.ts | the project chat's attachments folder is not renamed | test/cli/rename-project.test.ts: serve rename-project moves a project's id and folder in the home > the project chat's attached files: their folder and the paths in its messages |
 | 261221-byaz-M31 | src/bots/wiki.ts | a note larger than WIKI_NOTE_BYTES was read, the size check removed | test/connection/wiki-http.test.ts: "a note larger than the limit is refused as too large to show; one at the limit is read" |
 | 261221-byaz-M32 | src/bots/wiki.ts | a note of exactly WIKI_NOTE_BYTES was refused as too large (`>=` for `>`) | test/connection/wiki-http.test.ts: "a note larger than the limit is refused as too large to show; one at the limit is read" |
+| 261221-d37f-M1 | ios/app/lists.tsx | the Bots page has no book button | ios/app/wiki.test.tsx: the book button of the Bots page opens the wiki: its title, the search field, folders with their counts before notes, the tabs |
+| 261221-d37f-M2 | ios/app/root.tsx | a folder of the wiki hides the tabs | ios/app/wiki.test.tsx: a folder is a list to go into, folder by folder, with the way back to the one above |
+| 261221-d37f-M3 | desktop/src/logic/phonewiki.ts | a folder lists its notes before its folders | desktop/test/logic/phonewiki.test.ts: a folder of the phone's wiki > lists its folders, with their counts, then its notes |
+| 261221-d37f-M4 | ios/app/wiki.tsx | a folder's row opens the top folder again | ios/app/wiki.test.tsx: a folder is a list to go into, folder by folder, with the way back to the one above |
+| 261221-d37f-M5 | ios/app/wiki.tsx | the note's text keeps the heading its title came from | ios/app/wiki.test.tsx: a note: its name in the bar, its title once, its Markdown, and no tabs |
+| 261221-d37f-M6 | ios/app/wiki.tsx | a note's images are left to the renderer | ios/app/wiki.test.tsx: images are their description or file name, a diagram is its source, and nothing is fetched for them |
+| 261221-d37f-M7 | ios/app/wiki.tsx | a [[link]] to another note opens nothing | ios/app/wiki.test.tsx: a [[link]] opens its note over this one; a web link opens outside |
+| 261221-d37f-M8 | ios/app/wiki.tsx | a web link does nothing | ios/app/wiki.test.tsx: a [[link]] opens its note over this one; a web link opens outside |
+| 261221-d37f-M9 | ios/app/wiki.tsx | a row of Linked from opens nothing | ios/app/wiki.test.tsx: Linked from counts the notes that link here, with their line, a README by its folder; a press opens one |
+| 261221-d37f-M10 | ios/app/wiki.tsx | a README that links here is named without its folder | ios/app/wiki.test.tsx: Linked from counts the notes that link here, with their line, a README by its folder; a press opens one |
+| 261221-d37f-M11 | ios/app/wiki.tsx | a link to a note nobody wrote opens nothing | ios/app/wiki.test.tsx: a link to a note nobody wrote opens its page, which says who links to it |
+| 261221-d37f-M12 | ios/app/wiki.tsx | a note that is gone shows the server's line | ios/app/wiki.test.tsx: a note the server no longer has says there is no note named it |
+| 261221-d37f-M13 | ios/app/wiki.tsx | a note is read only when its page is made | ios/app/wiki.test.tsx: a note is read again when it comes back into view |
+| 261221-d37f-M14 | ios/app/wiki.tsx | the field does not find by name | ios/app/wiki.test.tsx: the field finds notes by name, with what matched marked, and searches the text, with its piece and folder |
+| 261221-d37f-M15 | ios/app/wiki.tsx | the field does not search the text | ios/app/wiki.test.tsx: the field finds notes by name, with what matched marked, and searches the text, with its piece and folder |
+| 261221-d37f-M16 | desktop/src/logic/phonewiki.ts | every name match stands before the text's notes | desktop/test/logic/phonewiki.test.ts: the rows of a search > are the best names, then the text's notes, then the other names, each note once with its text |
+| 261221-d37f-M17 | ios/app/wiki.tsx | a search that finds nothing shows an empty page | ios/app/wiki.test.tsx: a search that finds nothing says so, and one the server refuses says why and is tried again |
+| 261221-d37f-M18 | ios/app/wiki.tsx | Try again of a refused search does nothing | ios/app/wiki.test.tsx: a search that finds nothing says so, and one the server refuses says why and is tried again |
+| 261221-d37f-M19 | ios/app/wiki.tsx | Try again of a refused list does nothing | ios/app/wiki.test.tsx: a wiki the server refuses to list says why, and Try again reads it |
+| 261221-d37f-M20 | ios/app/wiki.tsx | the search opened from a note has no focus | ios/app/wiki.test.tsx: the search button of a note opens the search with the field focused, and back returns to the note |
+| 261221-d37f-M21 | ios/app/wiki.tsx | an empty wiki shows the empty list | ios/app/wiki.test.tsx: an empty wiki says so and how it gets its first note |
+| 261221-d37f-M22 | ios/app/connection.ts | the list of notes is read at connect, not when the wiki is opened | ios/app/wiki.test.tsx: the book button of the Bots page opens the wiki: its title, the search field, folders with their counts before notes, the tabs |
+| 261221-d37f-M23 | ios/app/wiki.tsx | the note's ground is white in every theme | ios/app/wiki.test.tsx: a note takes the theme's colours: dark |
+| 261221-d37f-M24 | ios/app/wiki.tsx | Linked from is not in the app's language | ios/app/wiki.test.tsx: in Chinese the wiki's words are Chinese |
+| 261221-d37f-M25 | desktop/src/logic/phonewiki.ts | the ! of an embed is left in the text | desktop/test/logic/phonewiki.test.ts: a note's images > embedded with |
