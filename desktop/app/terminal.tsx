@@ -154,7 +154,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
   );
   return (
     <View class="flex-1 gap-[calc(var(--u)*12)]">
-      <View class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*2)] py-[calc(var(--u)*8)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*8)]">
+      <View class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*2)] py-[calc(var(--u)*8)] pr-[calc(var(--u)*12)] pl-[calc(var(--u)*8)]">
         {() => {
           props.version();
           const load = props.terminals().load();

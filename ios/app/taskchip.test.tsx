@@ -70,6 +70,14 @@ test("an id of a task the app holds is a chip with its steps in a bot's chat; an
   expect(app.shows(`id:steps:${ID}`)).toBe(true);
   expect(app.accessibility(`id:chip:${ID}`)?.label).toBe(`${ID}, Done`);
   expect(app.shows("id:chip:261220-zzzz")).toBe(false);
+  // The chip's steps start 8 in, and its id stands 8 after their 34 and 8 before its end.
+  const chip = app.layout(`id:chip:${ID}`);
+  const steps = app.layout(`id:chip:${ID} >> id:steps:${ID}`);
+  const id = app.layout(`id:chip:${ID} >> text:${ID}`);
+  if (chip === null || steps === null || id === null) throw new Error("no layout");
+  expect(steps.x - chip.x).toBe(8);
+  expect(id.x - (steps.x + steps.width)).toBe(8);
+  expect(chip.x + chip.width - (id.x + id.width)).toBe(8);
 });
 
 test("a tap on the chip opens the task, with the way back to the chat", async () => {

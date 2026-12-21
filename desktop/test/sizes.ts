@@ -124,9 +124,15 @@ function bracket(text: string): number | undefined {
   return digits === undefined ? undefined : Number(digits);
 }
 
-/** The problem of one class name, if it is a padding, gap, margin or font size that the tables do not have. */
-function classProblem(tables: Tables, name: string): string | undefined {
+/** The start of a padding, gap or margin class, for one that a template cuts off before its end. */
+const SPACING_START = /^-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-/;
+/** The start of a font size written as a value; `text-` alone may be a color's name, so it is not one. */
+const FONT_SIZE_START = /^text-(?:\[(?!#|color)|\(length)/;
+
+/** The problem of one class name, if it is a padding, gap, margin or font size that the tables do not have. `cut`: a template's `${…}` goes on with it. */
+function classProblem(tables: Tables, name: string, cut: boolean): string | undefined {
   const bare = name.replace(/^(?:[\w@-]+(?:\[[^\]]*\])?:)*!?/, "").replace(/!$/, "");
+  if (cut && (SPACING_START.test(bare) || FONT_SIZE_START.test(bare))) return UNREADABLE;
   const spacing = SPACING_CLASS.exec(bare);
   if (spacing !== null) {
     const sign = spacing[1] === "-" ? -1 : 1;
@@ -249,7 +255,8 @@ export function findSizes(tables: Tables, file: string, text: string, path: stri
   const visit = (node: ts.Node): void => {
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       for (const match of node.text.matchAll(/\S+/g)) {
-        const problem = classProblem(tables, match[0]);
+        const cut = (ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) && match.index + match[0].length === node.text.length;
+        const problem = classProblem(tables, match[0], cut);
         // The text starts one character in, after its quote; a multi-line template counts its own lines.
         if (problem !== undefined) add(node.getStart() + 1 + match.index, match[0], problem);
       }

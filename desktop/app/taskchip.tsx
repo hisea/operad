@@ -77,8 +77,8 @@ function ChipSteps(props: { readonly id: string; readonly env: ChipEnv }) {
 }
 
 // The two halves of a chip, the same with a pointer and under a finger.
-const STEPS_SLOT = "h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]";
-const ID_SLOT = "h-full justify-center px-[calc(var(--u)*7)]";
+const STEPS_SLOT = "h-full w-[calc(var(--u)*42)] shrink-0 items-center justify-end pl-[calc(var(--u)*8)]";
+const ID_SLOT = "h-full justify-center px-[calc(var(--u)*8)]";
 
 export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }): JSX.Element {
   chipBuilds.chips += 1;

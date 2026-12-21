@@ -154,6 +154,22 @@ test("an agent's steps are folded into one line with their counts, open to their
   expect(app.texts()).toContain("×2");
   expect(app.texts()).toContain("failed");
   expect(app.texts()).toContain("nsh: no display to draw on");
+  // The list's steps start 12 after its 1px line; every row has 4 above and below.
+  const at = (selector: string) => {
+    const found = app.layout(selector);
+    if (found === null) throw new Error(`no layout for ${selector}`);
+    return found;
+  };
+  const list = at("id:run:1:0:list");
+  const thought = at("id:thought:1:0:0");
+  expect(thought.x - list.x).toBe(1 + 12);
+  const words = at("id:thought:1:0:0 >> text:The brief asks for the whole change, so I need the diff first.");
+  expect(at("id:thought:1:0:0 >> text:Thinking").y - thought.y).toBe(4);
+  expect(thought.y + thought.height - (words.y + words.height)).toBe(4);
+  const one = at("id:call:1:0:1");
+  expect(at("id:call:1:0:1 >> text:run_command").y - one.y).toBe(4);
+  const two = at("id:calls:1:0:2");
+  expect(at("id:calls:1:0:2 >> text:read_file").y - two.y).toBe(4);
   await app.press("id:run:1:0");
   expect(app.shows("id:run:1:0:list")).toBe(false);
 });
