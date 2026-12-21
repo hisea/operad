@@ -10,6 +10,7 @@ import {
   waitForChange,
   type WaitForChangeOptions,
 } from "../src/platform/index.ts";
+import { readProcessTable } from "../src/platform/step-reap.ts";
 
 /**
  * Every root one process made, and the ones a test asked to clean itself.
@@ -308,6 +309,26 @@ export async function endEnvCarriers(name: string, value: string, timeoutMs = 40
       }
     }
     for (const pid of pids) await waitForGone(pid, Math.max(1, deadline - Date.now()));
+  }
+}
+
+/**
+ * Kills, by group and with KILL, every process whose command names `folder`,
+ * with all that shares its group: a shell that traps TERM leaves no child. For
+ * a test's cleanup, so it works when the test failed before reading a pid.
+ */
+export async function killGroupsNaming(folder: string): Promise<void> {
+  const rows = await readProcessTable();
+  const own = rows.find((row) => row.pid === process.pid)?.pgid;
+  const groups = new Set(
+    rows.filter((row) => row.command.includes(folder) && row.pgid > 1 && row.pgid !== own).map((row) => row.pgid),
+  );
+  for (const group of groups) {
+    try {
+      process.kill(-group, "SIGKILL");
+    } catch {
+      // It ended after the listing.
+    }
   }
 }
 

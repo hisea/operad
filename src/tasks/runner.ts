@@ -430,6 +430,8 @@ class TaskRunner implements Runner {
   private readonly restarted = new Set<string>();
   /** Wakes a task's wait after a passing failure, by task id. */
   private readonly retryWaits = new Map<string, () => void>();
+  /** Stops a task's running prepare command, by task id. */
+  private readonly prepareStops = new Map<string, AbortController>();
   private readonly unwatch: () => void;
   private readonly unwatchPlaces: () => void;
   private scheduling = false;
@@ -1174,6 +1176,7 @@ class TaskRunner implements Runner {
         }
       }
     }
+    if (task?.state === "closed") this.prepareStops.get(id)?.abort();
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -1724,8 +1727,14 @@ class TaskRunner implements Runner {
       this.tasks.finishPrepare(task.id, task.prepareRun);
       return;
     }
-    const outcome = await project.runPrepare(task.id, this.stopController.signal);
-    if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
+    const stop = new AbortController();
+    this.prepareStops.set(task.id, stop);
+    try {
+      const outcome = await project.runPrepare(task.id, AbortSignal.any([this.stopController.signal, stop.signal]));
+      if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
+    } finally {
+      this.prepareStops.delete(task.id);
+    }
   }
 
   /** Keeps the commit the chain's own link begins on, before its agent runs. */

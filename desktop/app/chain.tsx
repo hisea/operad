@@ -148,7 +148,7 @@ export function LinkPills(props: {
                 props.onChoose(number);
               }}
               style={FILL}
-              class={`h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
+              class={`h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
             >
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{kindName(pill.kind)}</Text>
               {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}

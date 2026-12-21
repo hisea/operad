@@ -11,15 +11,15 @@
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { AgentCircle } from "./agentmark";
 import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
-import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
+import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
-  agentMark,
   chatFootKind,
   type ChatFootKind,
   chatRows,
@@ -50,7 +50,6 @@ import { messageOf } from "../src/logic/host";
 import { memoryCard } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
-import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
@@ -77,9 +76,9 @@ import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
-import { endedAgainOf, isHeld, noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
+import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
-import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
+import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
@@ -181,28 +180,14 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   // With the ids of tasks the app holds in the text, the document is read here and those ids are chips in it (the view
-  // keeps the blocks that did not change as it does for the text). With none it is the text, as it was. Whether an id
-  // is held is a signal of its own that changes once: a change of a task makes no reading of any text.
-  // Chips and their steps are drawn by ./taskchip.tsx; this counts the readings.
-  const chipped = computed((): TextViewDocument | undefined => {
-    if (props.env === undefined) return undefined;
-    const text = props.text;
-    // A reconnection makes every open text ask once more for the ids it still does not know.
-    endedAgainOf();
-    const document = TextView.parse(text, { streaming: props.streaming === true }, []);
-    const ids = candidateIds(document);
-    const held = new Set(ids.filter((id) => isHeld(id)));
-    if (held.size < ids.length) untracked(() => props.env?.unknown?.());
-    if (held.size === 0) return undefined;
-    chipBuilds.read += 1;
-    return withChips(document, (id) => held.has(id));
-  });
+  // keeps the blocks that did not change as it does for the text). With none it is the text, as it was (./taskchip.tsx).
+  const chipped = chippedDocument(() => props.text, props.streaming === true, props.env);
   return (
     <TextView
       markdown={chipped() === undefined ? props.text : undefined}
       document={chipped()}
       options={{ streaming: props.streaming === true }}
-      renderCustom={(node) => (node.name === CHIP_NODE && props.env !== undefined ? <TaskChip id={node.text ?? ""} env={props.env} /> : <View />)}
+      renderCustom={chipRenderer(props.env)}
       links="report"
       selectable
       ref={(text) => {
@@ -265,18 +250,14 @@ function BriefFold(props: {
   );
 }
 
-/** An agent's header line: a round mark with its first letter, its name, and optional time. */
-function AgentWho(props: { readonly id?: string; readonly name: string; readonly time?: number }) {
-  const letter = agentMark(props.name);
+/** The line above a reply: the agent's mark, in a bot's chat the bot's name, and optional time. */
+function AgentWho(props: { readonly id?: string; readonly agent: string; readonly botName?: string; readonly time?: number }) {
   return (
     <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-2)] flex-row items-center gap-[calc(var(--u)*8)]">
-      <View
-        {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })}
-        class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
-      >
-        <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
-      </View>
-      <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.name}</Text>
+      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} />
+      {props.botName === undefined ? null : (
+        <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.botName}</Text>
+      )}
       {props.time === undefined ? null : (
         <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
       )}
@@ -375,7 +356,7 @@ function ThinkingRow(props: {
         openClose(box, thoughtKey, !isOpen());
         props.toggle(thoughtKey);
       }}
-      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) pt-[calc(var(--u)*4)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
+      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[calc(var(--u)*4)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
@@ -600,6 +581,8 @@ function MemoryHintCard(props: { readonly message: Message; readonly onSave: () 
 interface RowContext {
   readonly isTask: boolean;
   readonly owner: string;
+  /** A bot's chat: the bot's name, shown beside its agent's mark. */
+  readonly botName?: string;
   readonly agent?: string;
   /** The task's owner, when the chat is a task's. */
   readonly taskOwner?: string;
@@ -614,6 +597,7 @@ const sameContext = (a: RowContext | undefined, b: RowContext | undefined): bool
     a.isTask === b.isTask &&
     a.owner === b.owner &&
     a.agent === b.agent &&
+    a.botName === b.botName &&
     a.taskOwner === b.taskOwner &&
     a.ownerName === b.ownerName);
 
@@ -738,12 +722,11 @@ function MessageRow(props: {
     );
   }
 
-  // Agent message: no box; round mark, name and time shown once per run.
-  const label = senderLabel(message, labelView(props.view), props.ownerName) ?? WORDS.agent;
+  // Agent message: no box; round mark, a bot's name and time shown once per run.
   const pieces = messagePieces(message);
   return (
     <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*10)]">
-      {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
+      {props.continued ? null : <AgentWho id={message.id} agent={props.view.agent ?? WORDS.agent} {...(props.view.botName === undefined ? {} : { botName: props.view.botName })} time={message.time} />}
       <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} {...(props.env === undefined ? {} : { env: props.env })} />
       <SentFiles client={props.client} chat={props.chat} message={message} />
       <ReplyLine message={message} />
@@ -1328,8 +1311,9 @@ export function ChatPage(props: ChatPageProps) {
       return {
         isTask: now.kind === "task" || now.task !== undefined,
         owner: now.owner,
+        ...(now.agent === undefined ? {} : { agent: now.agent }),
         // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
-        ...(now.kind === "bot" ? { agent: ownerLabel({ type: "bot", id: now.owner }) } : now.agent === undefined ? {} : { agent: now.agent }),
+        ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}),
         ...(now.task === undefined ? {} : { taskOwner: now.task.owner.id, ownerName: ownerLabel(now.task.owner) }),
       };
     },
@@ -1516,7 +1500,10 @@ export function ChatPage(props: ChatPageProps) {
     };
     return (
       <View testID="output" class={`w-full self-center gap-[calc(var(--u)*10)] ${columnClass}`}>
-        {() => <AgentWho name={rowContext()?.agent ?? WORDS.agent} />}
+        {() => {
+          const context = rowContext();
+          return <AgentWho agent={context?.agent ?? WORDS.agent} {...(context?.botName === undefined ? {} : { botName: context.botName })} />;
+        }}
         <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} env={chipEnv} />
       </View>
     );
@@ -1786,7 +1773,7 @@ export function ChatPage(props: ChatPageProps) {
           panelRef = el;
         }}
         testID="link-scroll"
-        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
           {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
@@ -1934,7 +1921,8 @@ export function ChatPage(props: ChatPageProps) {
               }}
               testID="messages"
               class="flex-1 min-h-0"
-              contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]"
+              contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] py-[calc(var(--u)*16)]"
+              // An inverted list draws its padding upside down: the same at both ends.
               inverted
               onScroll={({ offset }) => {
                 scrollOffset.set(offset.y);

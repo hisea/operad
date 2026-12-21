@@ -602,5 +602,53 @@ describe("a failed check judged by the task's change", () => {
       store.close();
     }
   });
-});
 
+  test("waiting for a quiet machine holds no queue place, and the second run takes one again", async () => {
+    const repo = await makeRepo({
+      queues: { default: { agents: ["fake"], places: 1 } },
+      checks: [failConfig("sh check.sh", "sh check.sh --alone {pattern}")],
+      doneBy: "accept",
+      check: { rerun: 0, flakyTask: 2, loadLimit: 5, flakyLoadLimit: 8 },
+    });
+    const counter = join(repo.root, "invocations");
+    commitMain(repo.repo, "check.sh", [
+      `echo run >> '${counter}'`,
+      "echo 'test/widget.test.ts:'",
+      "echo '(fail) widget > slow [30001ms]'",
+      "exit 1",
+    ].join("\n"));
+    const clock = manualClock();
+    const { store, projects } = openRepo(repo, clock);
+    try {
+      let load = 20;
+      notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
+      prepareTask(projects, "a", "test/widget.test.ts");
+      const runningA = projects.runChecks("a");
+      await waitScheduled(clock, store, "a");
+      expect(projects.tasks.queuePlacesUsed("default")).toBe(0);
+
+      projects.openTask({ id: "b", owner: { type: "project", id: "p" }, opener: { type: "chat", id: "c" }, message: "do b" });
+      expect(projects.tasks.start("b").state).toBe("working");
+
+      load = 3;
+      const said = Promise.withResolvers<string>();
+      const unwatch = store.watch(() => {
+        const reason = projects.tasks.get("a")?.reason;
+        if (reason !== undefined) said.resolve(reason);
+      });
+      clock.advance(LOAD_POLL_MS);
+      expect(await said.promise).toBe('queue "default" is full');
+      unwatch();
+      expect(invokeCount(repo.root)).toBe(2);
+
+      projects.tasks.close("b");
+      projects.tasks.startQueued();
+      expect(projects.tasks.queuePlacesUsed("default")).toBe(1);
+      const waited = await runningA;
+      expect(waited.state).toBe("pending");
+      expect(waited.reason).toStartWith("check failed 2 times:");
+    } finally {
+      store.close();
+    }
+  });
+});

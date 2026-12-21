@@ -253,6 +253,8 @@ final class PairingAddressTests: XCTestCase {
             "http://8.8.8.8:4242", "http://172.32.0.1", "http://100.101.102.103", "http://[2001:db8::1]",
             "http://mac.tail1.ts.net", "http://example.com",
             "http://[::ffff:8.8.8.8]", "http://[::ffff:808:808]",
+            // Other forms that hold a public IPv4 address.
+            "http://[::ffff:0:8.8.8.8]", "http://[::8.8.8.8]", "http://[64:ff9b::808:808]",
         ] {
             XCTAssertTrue(needsHTTPS(address), address)
         }

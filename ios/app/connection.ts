@@ -10,7 +10,7 @@ import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
 import { QuestionDrafts } from "./drafts";
-import { forgetTasks } from "../../desktop/app/taskbook";
+import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
 import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 
@@ -77,6 +77,9 @@ export class Connection {
   private stopFollowing: (() => void) | undefined;
   /** A forget still under way: a pairing waits for it, or it would be undone by the next one. */
   private forgetting: Promise<void> = Promise.resolve();
+  /** The tasks the chips of a chat show that a change named: read again, one read at a time. */
+  private readonly chipsChanged = new Set<string>();
+  private readonly chipsRead: CoalescedRead;
   private retryTimer: unknown;
   private attempts = 0;
   private lineTimer: unknown;
@@ -99,6 +102,20 @@ export class Connection {
     this.inboxRead = new CoalescedRead(() => this.readInbox(), timers);
     this.changes.subscribe((change) => {
       if (touchesInbox(change)) this.inboxRead.request();
+    });
+    this.chipsRead = new CoalescedRead(async () => {
+      const client = this.client();
+      const ids = [...this.chipsChanged];
+      this.chipsChanged.clear();
+      if (client === undefined) return;
+      // The client notes what it reads; a read that fails keeps what is shown.
+      await Promise.all(ids.map((id) => client.readTask(id).catch(() => undefined)));
+    }, timers);
+    this.changes.subscribe((change) => {
+      if (change.reconnected) forgetEnded();
+      if (openChats.count === 0) return;
+      for (const id of changedHeld(change)) this.chipsChanged.add(id);
+      if (this.chipsChanged.size > 0) this.chipsRead.request();
     });
     this.changes.onLive = (live) => this.live.set(live);
     this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => touchesProjects(change), this.changes, timers);
@@ -161,7 +178,9 @@ export class Connection {
     this.attempt = undefined;
     this.stopFollowing?.();
     this.stopFollowing = undefined;
-    const client = this.session.client();
+    // Every task the app reads is noted, for the chips of a chat's text.
+    const read = this.session.client();
+    const client = read === undefined ? undefined : heldClient(read);
     const url = state.state === "running" ? state.url : undefined;
     // Another server: what the app held of the one before goes at once. The same server again keeps what is held.
     if (url !== undefined && url === this.url) this.held.restart();

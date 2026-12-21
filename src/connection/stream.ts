@@ -275,8 +275,8 @@ function endsToken(fact: Fact, authorised: () => boolean): boolean {
 }
 
 /** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
-function seenOf(tasks: Tasks, task: Task): string {
-  return JSON.stringify({ ...taskSummary(tasks, task), updatedAt: 0, front: task.queueFront ?? 0 });
+function seenOf(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): string {
+  return JSON.stringify({ ...taskSummary(tasks, task, bots), updatedAt: 0, front: task.queueFront ?? 0 });
 }
 
 export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
@@ -313,10 +313,10 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         const task = found.tasks.get(found.task.id);
         if (task === undefined) return;
         // Only a change a person sees is sent, not every stored change.
-        const key = seenOf(found.tasks, task);
+        const key = seenOf(found.tasks, task, options.bots);
         if (key === lastTask) return;
         lastTask = key;
-        stream.send({ type: "task", task: taskSummary(found.tasks, task) }, fact.seq);
+        stream.send({ type: "task", task: taskSummary(found.tasks, task, options.bots) }, fact.seq);
       }
     });
     stream.own(
@@ -385,7 +385,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // What each task showed when the stream began: a stored change that shows the same is not sent.
     // After a resume the gap may hold changes, so each task is sent once at its first fact.
     const seen = new Map<string, string>();
-    if (!resumed) for (const { task, tasks } of allTasks(options)) seen.set(task.id, seenOf(tasks, task));
+    if (!resumed) for (const { task, tasks } of allTasks(options)) seen.set(task.id, seenOf(tasks, task, options.bots));
     // A login already waiting is not a change; after a resume it may have come during the gap.
     // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
     // sent. After a resume each bot is sent once at its first fact. It is what the list's answer holds, so a field
@@ -410,7 +410,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         const found = findTask(options, object.id);
         const task = found?.tasks.get(object.id);
         if (found === undefined || task === undefined) return;
-        const key = seenOf(found.tasks, task);
+        const key = seenOf(found.tasks, task, options.bots);
         if (seen.get(object.id) === key) return;
         seen.set(object.id, key);
         stream.send({ type: "task", task: task.id, owner: { type: task.owner.type, id: task.owner.id } }, fact.seq);
