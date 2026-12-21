@@ -143,28 +143,53 @@ test("checks at the start and every hour, one check at a time, and stops once an
   const updater = fakeUpdater();
   const t = checker(updater);
   const checks = (): number => updater.calls.filter((call) => call.startsWith("package?")).length;
+  // Only start() and the clock start checks here: `settled` waits for the one that runs and starts none.
   t.it.start();
-  // A check while one runs joins it: the start's check and this call are one.
-  await t.it.check();
+  expect(checks()).toBe(1);
+  await t.it.settled();
   expect(checks()).toBe(1);
   t.clock.advance(UPDATE_CHECK_MS - 1);
   expect(checks()).toBe(1);
-  // A timer's check starts at once; awaiting `check` waits for it.
   t.clock.advance(1);
   expect(checks()).toBe(2);
-  await t.it.check();
+  await t.it.settled();
   t.clock.advance(UPDATE_CHECK_MS);
   expect(checks()).toBe(3);
-  await t.it.check();
+  await t.it.settled();
   updater.code = { version: "0.7.13", build: 13 };
   t.clock.advance(UPDATE_CHECK_MS);
-  await t.it.check();
   expect(checks()).toBe(4);
+  await t.it.settled();
   expect(t.offered).toHaveLength(1);
   const asked = updater.calls.length;
   t.clock.advance(UPDATE_CHECK_MS);
-  await t.it.check();
+  await t.it.settled();
   expect(updater.calls).toHaveLength(asked);
   t.it.dispose();
   expect(t.clock.pending()).toBe(0);
+});
+
+test("a check while one runs joins it", async () => {
+  const updater = fakeUpdater();
+  const t = checker(updater);
+  const first = t.it.check();
+  const second = t.it.check();
+  await Promise.all([first, second]);
+  expect(updater.calls.filter((call) => call.startsWith("package?"))).toHaveLength(1);
+});
+
+test("connecting to a server checks it at once, also when the start found no server", async () => {
+  const updater = fakeUpdater();
+  let server: string | undefined;
+  const t = checker(updater, () => server);
+  t.it.start();
+  await t.it.settled();
+  expect(updater.calls).toEqual([]);
+  server = "https://mac.tail1234.ts.net";
+  updater.code = { version: "0.7.14", build: 14 };
+  const connecting = t.it.connected();
+  expect(updater.calls).toEqual(["package? https://mac.tail1234.ts.net/updates/desktop/latest.json"]);
+  await connecting;
+  expect(t.offered).toEqual([{ kind: "package", version: "0.7.14", build: 14 }]);
+  t.it.dispose();
 });

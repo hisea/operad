@@ -319,7 +319,7 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
-  void updates.check();
+  void updates.connected();
   stopChanges?.();
   stopChanges = undefined;
   menuBar.setLive(false);

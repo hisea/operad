@@ -92,6 +92,16 @@ export class UpdateChecker {
     return this.found;
   }
 
+  /** The app connected to a server (another one, or the same again): check it now. */
+  connected(): Promise<void> {
+    return this.check();
+  }
+
+  /** Resolves when the check that runs, if any, has ended; it starts none. */
+  settled(): Promise<void> {
+    return this.checking ?? Promise.resolve();
+  }
+
   /** Checks once; a check while one runs, or once an update waits, does nothing more. */
   check(): Promise<void> {
     if (this.found !== undefined) return Promise.resolve();
