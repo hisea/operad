@@ -3,6 +3,7 @@
  * settings folder: which server the app uses. The token is not here (it is in
  * the keychain). Other keys in the file are kept as they are.
  */
+import { isTransparency, TRANSPARENCY_DEFAULT } from "./sidebarglass";
 import { FONT_PARTS, fontChoiceFrom, isScale, type FontChoice, type Scale } from "./fonts";
 import type { Choice } from "./host";
 import { isLanguageChoice, type LanguageChoice } from "./language";
@@ -125,6 +126,17 @@ export function scaleOf(text: string | undefined): Scale {
 /** The file's text with the interface scale in it, every other key kept. */
 export function withScale(text: string | undefined, scale: Scale): string {
   return `${JSON.stringify({ ...parsed(text), scale }, null, 2)}\n`;
+}
+
+/** The sidebar's transparency in the file, 0 to 100; a missing, broken or out-of-range value is the default. */
+export function transparencyOf(text: string | undefined): number {
+  const value = parsed(text).transparency;
+  return isTransparency(value) ? value : TRANSPARENCY_DEFAULT;
+}
+
+/** The file's text with the sidebar's transparency in it, every other key kept. */
+export function withTransparency(text: string | undefined, transparency: number): string {
+  return `${JSON.stringify({ ...parsed(text), transparency }, null, 2)}\n`;
 }
 
 /**
