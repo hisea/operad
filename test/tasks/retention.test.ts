@@ -332,6 +332,26 @@ describe("runs whose project or bot is gone", () => {
     }
   });
 
+  test("the check and exec records of a run go with it though its project is no longer served", async () => {
+    let f = await fixture();
+    try {
+      const { closedRun } = f.series({ type: "project", id: "p1" });
+      const old = closedRun();
+      const last = closedRun();
+      const types = [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE];
+      // Written under the path the project had, which nothing says any more.
+      for (const id of [old, last]) for (const type of types) f.store.put(type, `/was/here/${id}`, {}, "test");
+      f = await unserved(f);
+      f.now.value = START + 15 * DAY;
+      await f.runner.expireRuns();
+      const kept = (id: string) => types.map((type) => f.store.get(type, `/was/here/${id}`) !== undefined);
+      expect(kept(old)).toEqual([false, false, false]);
+      expect(kept(last)).toEqual([true, true, true]);
+    } finally {
+      await close(f);
+    }
+  });
+
   test("a run of a project no longer served stays while a tree the store names is there", async () => {
     let f = await fixture();
     try {

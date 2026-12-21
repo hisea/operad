@@ -71,8 +71,7 @@ import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
-import { execRecordRef } from "../projects/exec-record.ts";
-import { checkRecordRefs } from "../projects/state.ts";
+import { taskRecordRefs } from "../projects/state.ts";
 import { expiredRuns, KEEP_RUNS_DAYS } from "./retention.ts";
 import { CHECK_WAIT_TYPE } from "./check-wait.ts";
 import { existsSync } from "node:fs";
@@ -1167,17 +1166,13 @@ class TaskRunner implements Runner {
       { tasks: family.map((task) => ({ id: task.id, logs: task.owner.type === "bot" ? `bot-${task.owner.id}` : task.owner.id })) },
       "tasks:expired",
     );
-    const objects = family.flatMap((task) => {
-      const served = task.owner.type === "project" ? this.byId.get(task.owner.id) : undefined;
-      const path = served?.projects.projectPath;
-      return [
-        ...[TASK_OBJECT_TYPE, CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]
+    const objects = family.flatMap((task) => [
+      ...[TASK_OBJECT_TYPE, CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]
           .map((type) => ({ type, id: task.id })),
-        ...task.messages.map((_, place) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place) })),
-        ...(path === undefined ? [] : [...checkRecordRefs(path, task.id), execRecordRef(path, task.id)]),
-      ];
-    });
-    this.store.purge(objects, "tasks:expired");
+      ...task.messages.map((_, place) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place) })),
+    ]);
+    const records = taskRecordRefs(this.store, new Set(family.map((task) => task.id)));
+    this.store.purge([...objects, ...records], "tasks:expired");
     for (const task of family) {
       this.chats.forget(task.id);
       this.cleanupTried.delete(task.id);
