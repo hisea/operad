@@ -360,6 +360,17 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     clearBotCredentials(botCredentials);
     /** The server's address, known once it listens; a bot's session asks for it. */
     let mcpUrl: string | undefined;
+    // Worker nodes dial in here; the checks of a queue that names one run over its connection.
+    const commit = sourceCommit();
+    const nodeLink = startNodeLink({
+      store,
+      key: loadServerKey(home),
+      version: options.nodeVersion ?? (commit === undefined ? undefined : { commit, root: SOURCE_ROOT }),
+      clock: systemClock,
+      now: Date.now,
+      log,
+    });
+    undo.push(() => nodeLink.stop());
     const runner = time("tasks, chats and bots", () =>
       openRunner({
         mask,
@@ -375,6 +386,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         log,
         timeStep: time,
+        nodes: nodeLink.host,
       }),
     );
     undo.push(() => runner.stop());
@@ -443,16 +455,6 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       setEnabled: async (enabled) => await requireTailnet(runningTailnet).setEnabled(enabled),
       logOut: async () => await requireTailnet(runningTailnet).logOut(),
     };
-    const commit = sourceCommit();
-    const nodeLink = startNodeLink({
-      store,
-      key: loadServerKey(home),
-      version: options.nodeVersion ?? (commit === undefined ? undefined : { commit, root: SOURCE_ROOT }),
-      clock: systemClock,
-      now: Date.now,
-      log,
-    });
-    undo.push(() => nodeLink.stop());
     const mcp = time("listen", () =>
       startMcpServer({
         nodeLink,

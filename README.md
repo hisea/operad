@@ -29,11 +29,10 @@ may name a `workerNode`), `defaultQueue`, `checksQueue`, `review`, `doneBy`,
 `openerMayAccept`, `acceptByPerson`, `access`, `commandTimeoutSecs` and
 `stallSecs`. `checksQueue` names the queue whose places the project's check
 runs take while they run; absent, check runs are not bounded. A queue's
-`workerNode` names a worker node in the home's `worker-nodes.json` (schema:
-`src/projects/worker-nodes.schema.json`): a name, the ssh destination, the
-folder it may use, and the path of bun there when bun is not on the PATH. A
-checks queue that names one runs its checks there; a queue that names none
-runs on the server's machine.
+`workerNode` names a worker node that joined the server (`operad serve
+join-code --node <name>`, then `operad node join` on the node). A checks
+queue that names one runs its checks there, through the node's daemon; a
+queue that names none runs on the server's machine.
 
 ## Check
 

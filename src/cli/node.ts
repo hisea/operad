@@ -16,7 +16,7 @@
  * has no packages installed.
  */
 
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync, writeSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { fingerprintOf, isPublicKey, makeKeyPair, NODE_PATHS, serverAddressProblem } from "../connection/node-crypto.ts";
@@ -126,7 +126,8 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
   const configPath = join(dir, NODE_FILES.config);
   let config: NodeConfig;
   let privatePem: string;
-  if (existsSync(configPath)) {
+  const code = value(args, "--code");
+  if (existsSync(configPath) && code === undefined) {
     // Joined before: the service is put in place again, with no new key and no code.
     ({ config, privatePem } = readNodeFolder(dir));
     if (config.server.replace(/\/+$/, "") !== server.replace(/\/+$/, "")) {
@@ -134,7 +135,13 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
     }
     io.write(`this node joined ${config.server} as ${config.node} before; installing its service again\n`);
   } else {
-    const code = value(args, "--code");
+    // A code joins anew, also in a folder that joined before: the node was removed, so its old key is no longer known.
+    if (existsSync(configPath)) {
+      const before = readNodeFolder(dir).config;
+      if (before.server.replace(/\/+$/, "") !== server.replace(/\/+$/, "")) {
+        throw new UsageError(`this folder joined ${before.server} already; give another --dir for another server`);
+      }
+    }
     const fingerprint = value(args, "--fingerprint");
     if (code === undefined || fingerprint === undefined) throw new UsageError(USAGE);
     const base = server.replace(/\/+$/, "");
@@ -160,6 +167,9 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
     privatePem = keys.privatePem;
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     chmodSync(dir, 0o700);
+    // The old key, if any, was removed on the server; the new one takes its file.
+    rmSync(join(dir, NODE_FILES.key), { force: true });
+    rmSync(configPath, { force: true });
     writeNew(join(dir, NODE_FILES.key), privatePem);
     writeNew(configPath, `${JSON.stringify({ $schema: "https://operad.io/schemas/node.schema.json", ...config }, null, 2)}\n`);
     io.write(`joined ${base} as ${config.node}; server key ${fingerprintOf(serverKey)}\n`);

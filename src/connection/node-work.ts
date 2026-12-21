@@ -1,0 +1,368 @@
+/**
+ * The check commands a worker node's daemon runs for the server (ADR 0002
+ * D8), over the connection the daemon dialled (`node-link.ts`).
+ *
+ * The server sends work on the connection's stream: `bring` (a commit to a
+ * place's tree), `run` (a shell line in that tree, with its environment) and
+ * `stop`. The daemon answers with short requests on the same session:
+ *
+ * - `pack`: the git objects of the commit that the node lacks. The daemon
+ *   names the commits it has; the server packs the commit without what those
+ *   reach (`git pack-objects --revs`), as the `git push` of the earlier ssh
+ *   path did. The node keeps the history, so a check that asks git works as
+ *   it does here, and a later commit sends only what is new. A tar of the
+ *   tree would send every file every time and leave the check no git.
+ * - `brought`: the tree is ready, or why not.
+ * - `output`: bytes of the run's output from an offset. The daemon writes
+ *   them to a file first; after a dropped connection it sends from where the
+ *   server says it got to, so nothing is run twice and nothing is lost.
+ * - `exit`: how the line ended, with the output's length, or that the node
+ *   lost the run.
+ *
+ * When a node connects, the server names the runs it still waits for, with
+ * how much of each it got; the daemon stops every other run it has. So a run
+ * the server stopped while the node was away, or one of a server that
+ * restarted, ends on the node too.
+ */
+
+import { findGit } from "../platform/git-program.ts";
+import { messageOf } from "../platform/support.ts";
+import type {
+  BringRequest,
+  BringResult,
+  NodeRunRequest,
+  NodeRunResult,
+  WorkerNodeHost,
+  WorkerNodeSession,
+} from "../projects/node-session.ts";
+import { NODE_PATHS, randomId } from "./node-crypto.ts";
+
+/** The largest body of the daemon's work requests: a part of output in base64, with room. */
+export const WORK_BODY_LIMIT = 512 * 1024;
+
+/** How the work reaches the connections. */
+export interface WorkLink {
+  /** Sends a line on the node's connection; false when it is not connected. */
+  send(node: string, message: Record<string, unknown>): boolean;
+  /** Whether the node is connected on the server's version. */
+  ready(node: string): boolean;
+  /** The nodes that joined. */
+  known(): readonly string[];
+}
+
+/** What the server waits for from one node: the runs it started there and the brings that go on. */
+export interface WaitedRun {
+  readonly id: string;
+  /** How many bytes of the run's output the server got. */
+  readonly from: number;
+}
+
+export interface NodeWork {
+  readonly host: WorkerNodeHost;
+  /** The runs to name in a node's welcome. */
+  runsOf(node: string): readonly WaitedRun[];
+  /** A node connected: a check waiting for it looks again. */
+  connected(node: string): void;
+  /**
+   * A node's connection ends: its brings fail; its runs wait for it, unless
+   * it was removed: then each is stopped on the node, while the connection
+   * still carries the line, and fails here.
+   */
+  disconnected(node: string, removed: boolean): void;
+  /** Answers one of the daemon's work requests, or undefined when the path is not one. */
+  answer(path: string, node: string, request: Request): Promise<Response | undefined>;
+  /** Stops every run, telling the nodes. */
+  stop(): void;
+}
+
+/** The paths of the daemon's work requests. */
+export const WORK_PATHS = {
+  pack: NODE_PATHS.pack,
+  brought: NODE_PATHS.brought,
+  output: NODE_PATHS.output,
+  exit: NODE_PATHS.exit,
+} as const;
+
+interface RunWork {
+  readonly kind: "run";
+  readonly id: string;
+  readonly node: string;
+  received: number;
+  readonly decoder: TextDecoder;
+  readonly onOutput: (text: string) => void;
+  readonly resolve: (result: NodeRunResult) => void;
+}
+
+interface BringWork {
+  readonly kind: "bring";
+  readonly id: string;
+  readonly node: string;
+  readonly repository: string;
+  readonly commit: string;
+  readonly resolve: (result: BringResult) => void;
+}
+
+type Work = RunWork | BringWork;
+
+const SHA = /^[0-9a-f]{40}$/;
+
+function json(status: number, value: Record<string, unknown>): Response {
+  return Response.json(value, { status, headers: { "cache-control": "no-store" } });
+}
+
+async function bodyOf(request: Request): Promise<Record<string, unknown> | undefined> {
+  const length = Number(request.headers.get("content-length") ?? "0");
+  if (length > WORK_BODY_LIMIT) return undefined;
+  const text = await request.text();
+  if (text.length > WORK_BODY_LIMIT) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The commits of `haves` this repository holds, so a pack may leave out what they reach. */
+function heldCommits(git: string, repository: string, haves: readonly string[]): readonly string[] {
+  const wanted = haves.filter((one) => SHA.test(one));
+  if (wanted.length === 0) return [];
+  const done = Bun.spawnSync({
+    cmd: [git, "-C", repository, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+    stdin: Buffer.from(`${wanted.join("\n")}\n`),
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  if (done.exitCode !== 0) return [];
+  return done.stdout
+    .toString()
+    .split("\n")
+    .flatMap((line) => {
+      const [sha, type] = line.split(" ");
+      return sha !== undefined && type === "commit" && SHA.test(sha) ? [sha] : [];
+    });
+}
+
+/** The objects of `commit` that what `haves` reach does not hold, as one pack. */
+function packOf(repository: string, commit: string, haves: readonly string[]): ReadableStream<Uint8Array> | string {
+  const git = findGit();
+  if (git === undefined) return "git is not installed on the server's machine";
+  const held = heldCommits(git, repository, haves);
+  const child = Bun.spawn({
+    cmd: [git, "-C", repository, "-c", "core.fsmonitor=false", "pack-objects", "--revs", "--stdout", "-q"],
+    stdin: Buffer.from(`${commit}\n${held.map((one) => `^${one}\n`).join("")}`),
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  return child.stdout;
+}
+
+export function createNodeWork(link: WorkLink, log: (line: string) => void): NodeWork {
+  const works = new Map<string, Work>();
+  let waiters: (() => void)[] = [];
+
+  const take = (id: unknown, node: string): Work | undefined => {
+    if (typeof id !== "string") return undefined;
+    const work = works.get(id);
+    return work?.node === node ? work : undefined;
+  };
+
+  const bring = (node: string, request: BringRequest): Promise<BringResult> =>
+    new Promise((resolve) => {
+      if (request.signal.aborted) {
+        resolve({ ok: false, kind: "failed", detail: "cancelled" });
+        return;
+      }
+      const id = randomId();
+      const onAbort = (): void => finish({ ok: false, kind: "failed", detail: "cancelled" });
+      const finish = (result: BringResult): void => {
+        if (works.get(id) === undefined) return;
+        works.delete(id);
+        request.signal.removeEventListener("abort", onAbort);
+        resolve(result);
+      };
+      works.set(id, { kind: "bring", id, node, repository: request.repository, commit: request.commit, resolve: finish });
+      request.signal.addEventListener("abort", onAbort, { once: true });
+      const sent = link.ready(node) && link.send(node, {
+        type: "bring",
+        id,
+        project: request.projectKey,
+        place: request.place,
+        commit: request.commit,
+      });
+      if (!sent) finish({ ok: false, kind: "unreachable", detail: "the worker node is not connected" });
+    });
+
+  const run = (node: string, request: NodeRunRequest): Promise<NodeRunResult> =>
+    new Promise((resolve) => {
+      if (request.signal.aborted) {
+        resolve({ exitCode: null, signal: null, dropped: false });
+        return;
+      }
+      const id = randomId();
+      const onAbort = (): void => {
+        // The node stops it now, or when it is back: it is no longer among the runs the server waits for.
+        link.send(node, { type: "stop", id });
+        finish({ exitCode: null, signal: null, dropped: false });
+      };
+      const finish = (result: NodeRunResult): void => {
+        if (works.get(id) === undefined) return;
+        works.delete(id);
+        request.signal.removeEventListener("abort", onAbort);
+        resolve(result);
+      };
+      works.set(id, {
+        kind: "run",
+        id,
+        node,
+        received: 0,
+        decoder: new TextDecoder(),
+        onOutput: request.onOutput,
+        resolve: finish,
+      });
+      request.signal.addEventListener("abort", onAbort, { once: true });
+      const sent = link.ready(node) && link.send(node, {
+        type: "run",
+        id,
+        tree: request.tree,
+        line: request.line,
+        env: request.env ?? {},
+      });
+      if (!sent) finish({ exitCode: null, signal: null, dropped: true });
+    });
+
+  const session = (node: string): WorkerNodeSession => ({
+    probe: () => Promise.resolve(link.ready(node) ? { ok: true } : { ok: false, kind: "unreachable" }),
+    bring: (request) => bring(node, request),
+    run: (request) => run(node, request),
+  });
+
+  const host: WorkerNodeHost = {
+    known: () => link.known(),
+    open: session,
+    changed: (signal) =>
+      new Promise((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        const done = (): void => {
+          signal.removeEventListener("abort", done);
+          waiters = waiters.filter((one) => one !== done);
+          resolve();
+        };
+        waiters.push(done);
+        signal.addEventListener("abort", done, { once: true });
+      }),
+  };
+
+  const pack = async (node: string, request: Request): Promise<Response> => {
+    const body = await bodyOf(request);
+    const work = take(body?.id, node);
+    if (work?.kind !== "bring") return json(410, { message: "the server no longer waits for this" });
+    const haves = Array.isArray(body?.haves) ? body.haves.filter((one): one is string => typeof one === "string") : [];
+    const made = packOf(work.repository, work.commit, haves);
+    if (typeof made === "string") {
+      work.resolve({ ok: false, kind: "failed", detail: made });
+      return json(500, { message: made });
+    }
+    return new Response(made, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+  };
+
+  const brought = async (node: string, request: Request): Promise<Response> => {
+    const body = await bodyOf(request);
+    const work = take(body?.id, node);
+    if (work?.kind !== "bring") return json(410, { message: "the server no longer waits for this" });
+    const tree = body?.tree;
+    if (body?.ok === true && typeof tree === "string") work.resolve({ ok: true, tree });
+    else {
+      const detail = typeof body?.detail === "string" ? body.detail : "the worker node did not say why";
+      log(`worker node ${node}: could not take ${work.commit.slice(0, 12)}: ${detail}`);
+      work.resolve({ ok: false, kind: "failed", detail });
+    }
+    return new Response(null, { status: 204 });
+  };
+
+  const output = async (node: string, request: Request): Promise<Response> => {
+    const body = await bodyOf(request);
+    const work = take(body?.id, node);
+    if (work?.kind !== "run") return json(410, { message: "the server no longer waits for this" });
+    const from = body?.from;
+    const data = body?.data;
+    if (typeof from !== "number" || !Number.isSafeInteger(from) || from < 0 || typeof data !== "string") {
+      return json(400, { message: "output needs its offset and its bytes" });
+    }
+    const bytes = Buffer.from(data, "base64");
+    // A part from before what was got is sent again after a drop: only its new end counts.
+    if (from <= work.received && from + bytes.length > work.received) {
+      const fresh = bytes.subarray(work.received - from);
+      work.received += fresh.length;
+      const text = work.decoder.decode(fresh, { stream: true });
+      if (text.length > 0) work.onOutput(text);
+    }
+    return json(200, { received: work.received });
+  };
+
+  const exit = async (node: string, request: Request): Promise<Response> => {
+    const body = await bodyOf(request);
+    const work = take(body?.id, node);
+    if (work?.kind !== "run") return json(410, { message: "the server no longer waits for this" });
+    if (body?.lost === true) {
+      log(`worker node ${node}: lost a run`);
+      work.resolve({ exitCode: null, signal: null, dropped: true });
+      return json(200, { received: work.received });
+    }
+    if (body?.size !== work.received) return json(409, { received: work.received });
+    const rest = work.decoder.decode();
+    if (rest.length > 0) work.onOutput(rest);
+    const exitCode = typeof body.exitCode === "number" ? body.exitCode : null;
+    const signal = typeof body.signal === "string" ? body.signal : null;
+    const spawnError = typeof body.spawnError === "string" ? body.spawnError : undefined;
+    work.resolve({ exitCode, signal, dropped: false, ...(spawnError === undefined ? {} : { spawnError }) });
+    return json(200, { received: work.received });
+  };
+
+  return {
+    host,
+    runsOf(node) {
+      return [...works.values()].flatMap((work) =>
+        work.kind === "run" && work.node === node ? [{ id: work.id, from: work.received }] : [],
+      );
+    },
+    connected() {
+      for (const waiter of [...waiters]) waiter();
+    },
+    disconnected(node, removed) {
+      for (const work of [...works.values()]) {
+        if (work.node !== node) continue;
+        if (work.kind === "bring") work.resolve({ ok: false, kind: "unreachable", detail: "the worker node went away" });
+        else if (removed) {
+          link.send(node, { type: "stop", id: work.id });
+          work.resolve({ exitCode: null, signal: null, dropped: true });
+        }
+      }
+    },
+    async answer(path, node, request) {
+      try {
+        if (path === WORK_PATHS.pack) return await pack(node, request);
+        if (path === WORK_PATHS.brought) return await brought(node, request);
+        if (path === WORK_PATHS.output) return await output(node, request);
+        if (path === WORK_PATHS.exit) return await exit(node, request);
+      } catch (error) {
+        log(`worker node ${node}: ${path} failed: ${messageOf(error)}`);
+        return json(500, { message: "the request failed" });
+      }
+      return undefined;
+    },
+    stop() {
+      for (const work of [...works.values()]) {
+        if (work.kind === "run") {
+          link.send(work.node, { type: "stop", id: work.id });
+          work.resolve({ exitCode: null, signal: null, dropped: true });
+        } else {
+          work.resolve({ ok: false, kind: "unreachable", detail: "the server stops" });
+        }
+      }
+    },
+  };
+}

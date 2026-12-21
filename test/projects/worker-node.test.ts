@@ -10,24 +10,21 @@ import {
   openProjects,
   openRunner,
   openStore,
-  placeRunScript,
   projectLogDirectory,
   projectSettingsPath,
   readProjectSettings,
   unknownWorkerNodeReason,
   workerNodeDoesNotAnswer,
-  workerNodeHasNoBun,
-  workerNodeHasNoFolder,
-  readWorkerNodes,
   workerNodeRefusal,
   WORKER_NODE_LOOK_AGAIN_MS,
-  type NodeProbe,
-  type WorkerNode,
   type WorkerNodeHost,
   type WorkerNodeSession,
 } from "../../src/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot, waitUntil } from "../support.ts";
-import { NODE_PUSH_TIMEOUT_MS, sshNodeHost } from "../../src/projects/node-session.ts";
+import type { NodeProbe } from "../../src/projects/node-session.ts";
+import { storePath } from "../../src/cli/home.ts";
+import { createJoinCode, useJoinCode } from "../../src/connection/node-keys.ts";
+import { makeKeyPair } from "../../src/connection/node-crypto.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -56,7 +53,9 @@ interface HeldRun {
 }
 
 class FakeNodes implements WorkerNodeHost {
-  readonly opened: WorkerNode[] = [];
+  readonly opened: string[] = [];
+  /** The nodes that joined. */
+  joined: readonly string[] = ["linux"];
   probe: NodeProbe = { ok: true };
   output = "ok\n";
   exitCode = 0;
@@ -66,14 +65,18 @@ class FakeNodes implements WorkerNodeHost {
   readonly brings: { readonly commit: string; readonly place: number }[] = [];
   private readonly waiting: (() => void)[] = [];
 
-  open(node: WorkerNode): WorkerNodeSession {
+  known(): readonly string[] {
+    return this.joined;
+  }
+
+  open(node: string): WorkerNodeSession {
     this.opened.push(node);
     return {
       probe: () => Promise.resolve(this.probe),
       bring: (request) => {
         this.brings.push({ commit: request.commit, place: request.place });
         if (request.signal.aborted) return Promise.resolve({ ok: false, kind: "failed", detail: "cancelled" });
-        return Promise.resolve({ ok: true, tree: `/node/${node.name}/place-${request.place}` });
+        return Promise.resolve({ ok: true, tree: `/node/${node}/place-${request.place}` });
       },
       run: (request) => {
         const held: HeldRun = {
@@ -121,18 +124,6 @@ class FakeNodes implements WorkerNodeHost {
     const waiting = this.waiting.splice(0);
     for (const done of waiting) done();
   }
-}
-
-function writeNode(home: string, node: Record<string, unknown>): void {
-  mkdirSync(home, { recursive: true });
-  writeFileSync(
-    join(home, "worker-nodes.json"),
-    JSON.stringify({ nodes: [node] }),
-  );
-}
-
-function linuxNode(ssh = "linux-host"): Record<string, unknown> {
-  return { name: "linux", ssh, folder: "/var/operad-checks", bun: "/opt/bun/bin/bun" };
 }
 
 async function makeRepo(settings: Record<string, unknown>): Promise<{
@@ -217,7 +208,7 @@ function checkLog(home: string): string {
 
 describe("worker node settings", () => {
   test("a queue names a worker node, and an unknown name is refused", async () => {
-    const { repo, home } = await makeRepo({
+    const { repo } = await makeRepo({
       checksQueue: "checks",
       queues: queues(2, "linux"),
     });
@@ -225,12 +216,8 @@ describe("worker node settings", () => {
     expect(read.ok).toBe(true);
     if (!read.ok) return;
     expect(read.settings.queues["checks"]).toEqual({ agents: [], places: 2, workerNode: "linux" });
-    expect(workerNodeRefusal(read.settings, { ok: true, settings: { nodes: [] } })).toBe(
-      unknownWorkerNodeReason("checks", "linux"),
-    );
-    writeNode(home, linuxNode());
-    const nodes = await readWorkerNodes(home);
-    expect(workerNodeRefusal(read.settings, nodes)).toBeUndefined();
+    expect(workerNodeRefusal(read.settings, [])).toBe(unknownWorkerNodeReason("checks", "linux"));
+    expect(workerNodeRefusal(read.settings, ["linux"])).toBeUndefined();
     writeFileSync(join(repo, ".operad", "project.json"), JSON.stringify({
       remote: null,
       queues: { default: { agents: ["fake"], places: 1 }, checks: { places: 1, workerNode: "" } },
@@ -246,10 +233,9 @@ describe("a check on a worker node", () => {
   test("a failed bring reports the reason and gives the place back without running locally", async () => {
     const { root, repo, home } = await makeRepo({ checksQueue: "checks", queues: queues(1, "linux") });
     const marker = join(root, "local-ran");
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     let fail = true;
-    const host: WorkerNodeHost = { open: (node) => {
+    const host: WorkerNodeHost = { known: () => fake.known(), open: (node) => {
       const session = fake.open(node);
       return { ...session, bring: (request) => fail
         ? Promise.resolve({ ok: false, kind: "failed", detail: "push failed" })
@@ -270,45 +256,45 @@ describe("a check on a worker node", () => {
     } finally { store.close(); }
   });
 
-  test("aborting a push ends it and gives the place back", async () => {
+  test("aborting a bring ends it and gives the place back", async () => {
     const { root, repo, home } = await makeRepo({ checksQueue: "checks", queues: queues(1, "linux") });
-    writeNode(home, linuxNode());
-    const clock = manualClock();
-    let pushing = false;
+    const fake = new FakeNodes();
+    let bringing = false;
     let aborted = false;
-    const lines: string[] = [];
-    const host = sshNodeHost(async (options) => {
-      lines.push(options.line);
-      if (options.timeoutMs === NODE_PUSH_TIMEOUT_MS && !pushing) {
-        pushing = true;
-        return new Promise((resolve) => {
-          const timer = clock.setTimeout(() => resolve({ exitCode: null, signal: null, dropped: false }), options.timeoutMs ?? 0);
-          options.signal.addEventListener("abort", () => {
-            aborted = true;
-            clock.clearTimeout(timer);
-            resolve({ exitCode: null, signal: "SIGTERM", dropped: false });
-          }, { once: true });
-        });
-      }
-      options.onOutput("ok ready\n");
-      return { exitCode: 0, signal: null, dropped: false };
-    });
-    const { store, projects } = openRepo(root, repo, home, host, clock);
+    const host: WorkerNodeHost = {
+      known: () => fake.known(),
+      open: (node) => {
+        const session = fake.open(node);
+        return {
+          ...session,
+          bring: (request) => {
+            if (bringing) return session.bring(request);
+            bringing = true;
+            return new Promise((resolve) => {
+              request.signal.addEventListener("abort", () => {
+                aborted = true;
+                resolve({ ok: false, kind: "failed", detail: "cancelled" });
+              }, { once: true });
+            });
+          },
+        };
+      },
+    };
+    const { store, projects } = openRepo(root, repo, home, host);
     try {
       prepare(projects, "a", "echo first");
       const running = projects.runChecks("a");
-      await waitUntil(() => pushing);
+      await waitUntil(() => bringing);
       projects.tasks.close("a");
-      clock.fireTimeoutsOf(NODE_PUSH_TIMEOUT_MS);
       await running;
       expect(aborted).toBe(true);
-      expect(clock.timers.some((timer) => timer.live && timer.ms === NODE_PUSH_TIMEOUT_MS)).toBe(false);
       prepare(projects, "b", "echo next");
       const next = await projects.runChecks("b");
       expect(next.lastFailure).toBeUndefined();
-      expect(lines.filter((line) => line.includes("'push'")).length).toBe(2);
+      expect(fake.runs.map((run) => run.line)).toEqual(["echo next"]);
     } finally { store.close(); }
   });
+
   test("output and the exit code come back, and the failed-test rerun runs on the node", async () => {
     const local = await tempRoot();
     const marker = join(local, "ran-locally");
@@ -322,7 +308,6 @@ describe("a check on a worker node", () => {
         },
       ],
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.script = [
       { output: "(fail) the one test\n", exitCode: 1 },
@@ -354,7 +339,6 @@ describe("a check on a worker node", () => {
       queues: queues(1, "linux"),
       checks: [`touch '${marker}'`],
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.output = "hello-from-node\n";
     fake.exitCode = 3;
@@ -377,7 +361,6 @@ describe("a check on a worker node", () => {
       queues: queues(1, "linux"),
       checks: ["echo check"],
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.hold = true;
     const { store, projects } = openRepo(root, repo, home, fake);
@@ -411,7 +394,6 @@ describe("a check on a worker node", () => {
       queues: queues(2, "linux"),
       checks: ["echo check"],
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.hold = true;
     const { store, projects } = openRepo(root, repo, home, fake);
@@ -439,7 +421,6 @@ describe("a check on a worker node", () => {
       commandTimeoutSecs: 30,
       stallSecs: 4,
     });
-    writeNode(home, linuxNode());
     const clock = manualClock();
     const fake = new FakeNodes();
     fake.hold = true;
@@ -504,9 +485,9 @@ describe("a check on a worker node", () => {
       queues: queues(1, "linux"),
       checks: [`touch '${marker}'`],
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     const dropping: WorkerNodeHost = {
+      known: () => fake.known(),
       open: (node) => {
         const session = fake.open(node);
         return {
@@ -534,7 +515,6 @@ describe("a check on a worker node", () => {
       queues: queues(1, "linux"),
       checks: [`touch '${marker}'`],
     });
-    writeNode(home, linuxNode());
     const clock = manualClock();
     const fake = new FakeNodes();
     fake.probe = { ok: false, kind: "unreachable" };
@@ -545,14 +525,6 @@ describe("a check on a worker node", () => {
       await waitUntil(() => projects.tasks.get("a")?.reason === workerNodeDoesNotAnswer("linux"));
       expect(existsSync(marker)).toBe(false);
       expect(fake.runs).toHaveLength(0);
-      fake.probe = { ok: false, kind: "folder" };
-      await waitUntil(() => clock.pending > 0);
-      clock.fireTimeoutsOf(WORKER_NODE_LOOK_AGAIN_MS);
-      await waitUntil(() => projects.tasks.get("a")?.reason === workerNodeHasNoFolder("linux"));
-      fake.probe = { ok: false, kind: "bun" };
-      await waitUntil(() => clock.pending > 0);
-      clock.fireTimeoutsOf(WORKER_NODE_LOOK_AGAIN_MS);
-      await waitUntil(() => projects.tasks.get("a")?.reason === workerNodeHasNoBun("linux"));
       expect(existsSync(marker)).toBe(false);
       fake.probe = { ok: true };
       await waitUntil(() => clock.pending > 0);
@@ -590,7 +562,6 @@ describe("a check on a worker node", () => {
         checks: [{ run: command, queue: "checks" }, command],
       }),
     );
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     const { store, projects } = openRepo(root, repo, home, fake);
     try {
@@ -617,23 +588,27 @@ describe("a check on a worker node", () => {
     }
   });
 
-  test("a changed home setting applies to the next run", async () => {
+  test("a node that has not joined holds the check with the line that says so, and it runs once the node joined", async () => {
     const { root, repo, home } = await makeRepo({
       checksQueue: "checks",
       queues: queues(1, "linux"),
       checks: ["echo check"],
     });
-    writeNode(home, linuxNode("first-host"));
+    const clock = manualClock();
     const fake = new FakeNodes();
-    const { store, projects } = openRepo(root, repo, home, fake);
+    fake.joined = [];
+    const { store, projects } = openRepo(root, repo, home, fake, clock);
     try {
       prepare(projects, "a", "echo one");
-      await projects.runChecks("a");
-      expect(fake.opened[0]?.ssh).toBe("first-host");
-      writeNode(home, linuxNode("second-host"));
-      prepare(projects, "b", "echo two");
-      await projects.runChecks("b");
-      expect(fake.opened.at(-1)?.ssh).toBe("second-host");
+      const running = projects.runChecks("a");
+      await waitUntil(() => projects.tasks.get("a")?.reason === unknownWorkerNodeReason("checks", "linux"));
+      expect(fake.opened).toHaveLength(0);
+      fake.joined = ["linux"];
+      await waitUntil(() => clock.pending > 0);
+      clock.fireTimeoutsOf(WORKER_NODE_LOOK_AGAIN_MS);
+      const task = await running;
+      expect(task.lastFailure).toBeUndefined();
+      expect(fake.runs.map((run) => run.line)).toEqual(["echo one"]);
     } finally {
       store.close();
     }
@@ -675,7 +650,6 @@ describe("a check on a worker node", () => {
       mergedCheck: { commands: ["echo merged"], batch: 1 },
       doneBy: "checks",
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.hold = true;
     const { store, projects } = openRepo(root, repo, home, fake);
@@ -717,7 +691,6 @@ describe("a check on a worker node", () => {
       checks: ["echo check"],
       doneBy: "checks",
     });
-    writeNode(home, linuxNode());
     const fake = new FakeNodes();
     fake.hold = true;
     const store = openStore({ path: join(root, "store.sqlite") });
@@ -758,27 +731,14 @@ describe("a check on a worker node", () => {
       store.close();
     }
   });
-
-  test("the run script puts bun's directory on PATH", () => {
-    const script = placeRunScript({
-      tree: "/var/operad-checks/place-0",
-      pgid: "/var/operad-checks/place-0.pgid",
-      bun: "/opt/bun/bin/bun",
-      line: "echo hi",
-    });
-    expect(script).toContain(`dirname '/opt/bun/bin/bun'`);
-    expect(script).toContain("echo hi");
-    expect(script).toContain("kill -TERM -");
-  });
 });
 
 describe("doctor and a worker node", () => {
-  test("doctor says whether the worker node answers and which queues use it", async () => {
+  test("doctor refuses a project whose queue names a node that has not joined, and has no line of the node's own", async () => {
     const { repo, home } = await makeRepo({
       checksQueue: "checks",
       queues: queues(1, "linux"),
     });
-    writeNode(home, linuxNode());
     mkdirSync(join(home, "projects"), { recursive: true });
     writeFileSync(
       join(home, "projects.json"),
@@ -793,30 +753,27 @@ describe("doctor and a worker node", () => {
       remove: () => undefined,
       exists: () => false,
     };
-    const options = (probe: NodeProbe): DoctorOptions => ({
+    const options: DoctorOptions = {
       home,
       port: 8766,
       service: { platform: "linux", label: "l", program: ["bun"], home, port: 8766, path: "" },
       host,
       path: "",
       portFree: () => Promise.resolve(true),
-      nodeProbe: () => Promise.resolve(probe),
-    });
-    const answering = await runDoctor(options({ ok: true }));
-    const line = answering.find((item) => item.check === "worker node linux");
-    expect(line).toMatchObject({
-      ok: true,
-      detail: 'answers; project p1 queue "checks"',
-    });
-    const down = await runDoctor(options({ ok: false, kind: "unreachable" }));
-    expect(down.find((item) => item.check === "worker node linux")).toMatchObject({
-      ok: false,
-      detail: 'does not answer; project p1 queue "checks"',
-    });
-    writeFileSync(join(home, "worker-nodes.json"), JSON.stringify({ nodes: [] }));
-    const missing = await runDoctor(options({ ok: true }));
-    const project = missing.find((item) => item.check === "project p1");
-    expect(project?.ok).toBe(false);
-    expect(project?.detail).toBe(unknownWorkerNodeReason("checks", "linux"));
+    };
+    const missing = await runDoctor(options);
+    const refused = missing.find((item) => item.check === "project p1");
+    expect(refused?.ok).toBe(false);
+    expect(refused?.detail).toBe(unknownWorkerNodeReason("checks", "linux"));
+    expect(missing.some((item) => item.check.startsWith("worker node"))).toBe(false);
+
+    const store = openStore({ path: storePath(home) });
+    try {
+      useJoinCode(store, createJoinCode(store, "linux", 1).code, makeKeyPair().publicKey, 2);
+    } finally {
+      store.close();
+    }
+    const joined = await runDoctor(options);
+    expect(joined.find((item) => item.check === "project p1")?.ok).toBe(true);
   });
 });
