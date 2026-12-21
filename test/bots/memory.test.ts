@@ -24,7 +24,7 @@ import {
   botMemorySnapshot,
   createBot,
   ensureMemoryLayout,
-  knowledgeBaseDirectory,
+  knowledgeBaseOfSettings,
   listTopics,
   loadMemorySnapshot,
   readTopic,
@@ -115,13 +115,14 @@ describe("a bot on the store", () => {
   });
 
   test("the knowledge base defaults to wiki in the home and follows a setting", () => {
-    expect(knowledgeBaseDirectory("/home/person/operad")).toBe("/home/person/operad/wiki");
-    expect(knowledgeBaseDirectory("/home/person/operad", { wikiDir: "notes" })).toBe(
-      "/home/person/operad/notes",
-    );
-    expect(knowledgeBaseDirectory("/home/person/operad", { wikiDir: "~/vault" }, "/home/person")).toBe(
-      "/home/person/vault",
-    );
+    const at = (knowledgeBase: unknown) => knowledgeBaseOfSettings("/home/person/operad", { knowledgeBase }, "/home/person");
+    expect(knowledgeBaseOfSettings("/home/person/operad", {})).toEqual({ directory: "/home/person/operad/wiki", inbox: "Inbox" });
+    expect(at({ directory: "notes" }).directory).toBe("/home/person/operad/notes");
+    expect(at({ directory: "~/vault", inbox: "new/bots/" })).toEqual({ directory: "/home/person/vault", inbox: "new/bots" });
+    for (const inbox of ["..", "../out", "/abs", ".git/x", "a/../b", ""]) {
+      expect(() => at({ inbox })).toThrow("knowledgeBase.inbox");
+    }
+    expect(() => at({ folder: "x" })).toThrow("knowledgeBase.folder");
   });
 });
 

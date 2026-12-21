@@ -6,6 +6,7 @@
 
 export * from "./errors.ts";
 export * from "./memory.ts";
+export * from "./knowledge.ts";
 export * from "./bots.ts";
 export * from "./proposals.ts";
 export * from "./proposal-question.ts";

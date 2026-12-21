@@ -38,6 +38,8 @@ import {
   memoryAfterCompaction,
   MEMORY_COMPACT_AT,
   MEMORY_SAVE_PROMPT,
+  knowledgeBasePrompt,
+  readKnowledgeBase,
   readMemoryCaps,
   type SnapshotOptions,
   takeBotOut,
@@ -711,6 +713,7 @@ class TaskRunner implements Runner {
     return {
       home: this.home,
       caps: readMemoryCaps(this.home),
+      knowledge: knowledgeBasePrompt(readKnowledgeBase(this.home)),
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     };
   }

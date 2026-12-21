@@ -1,6 +1,7 @@
 /**
- * What a bot may search and read: its own past chats and its own notes
- * (`memory/`), never another bot's chat or folder, and not the shared wiki.
+ * What a bot may search and read: its own past chats, its own notes
+ * (`memory/`) and the shared knowledge base (the wiki), never another bot's
+ * chat or folder.
  * The owner of a document is the bot's own folder (`Bot.ownFolder`), not the
  * shared folder every bot works in; a request names the asking bot's own
  * folder and nothing a bot gives can change it.
@@ -11,8 +12,11 @@ import type { Bot } from "../bots.ts";
 import { MemorySearch, untrustedFields } from "./service.ts";
 import { SearchError, type SearchScope } from "./types.ts";
 
-/** The scopes a bot reaches: its chats and its notes. */
-export const OWN_SCOPES: readonly SearchScope[] = ["chats", "memory"];
+/** The scopes a bot reaches: its chats, its notes and the shared knowledge base. */
+export const OWN_SCOPES: readonly SearchScope[] = ["chats", "memory", "wiki"];
+
+/** Most links, and most backlinks, one read lists. */
+const READ_LINKS = 50;
 
 /** Most characters one read gives back; it says where to go on. */
 const READ_CHARS = 20_000;
@@ -40,6 +44,16 @@ export interface OwnRead {
   readonly text: string;
   /** Where the next read starts, when this one was cut. */
   readonly next?: number | undefined;
+  /** The links the note writes; `id` is absent when there is no such note. */
+  readonly links: readonly { readonly target: string; readonly heading?: string | undefined; readonly id?: string | undefined }[];
+  /** The notes that link to this one. */
+  readonly backlinks: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly line: number;
+    readonly excerpt: string;
+    readonly untrusted?: true | undefined;
+  }[];
   readonly untrusted?: true | undefined;
 }
 
@@ -52,7 +66,8 @@ export class OwnSearch {
     private readonly store: Store,
   ) {}
 
-  private refreshed(): Promise<unknown> {
+  /** Brings the index up to date, one refresh at a time; `find` does it itself, a caller of `read` first. */
+  refreshed(): Promise<unknown> {
     const next = this.refreshing.then(
       () => this.search.refresh(this.store),
       () => this.search.refresh(this.store),
@@ -61,13 +76,13 @@ export class OwnSearch {
     return next;
   }
 
-  /** Searches the bot's own chats and notes. */
+  /** Searches the bot's own chats and notes, and the knowledge base. */
   async find(
     bot: Bot,
     input: { readonly text: string; readonly scope?: SearchScope | undefined; readonly limit?: number | undefined },
   ): Promise<readonly OwnHit[]> {
     if (input.scope !== undefined && !OWN_SCOPES.includes(input.scope)) {
-      throw new SearchError(`a bot searches its own chats and notes only, not "${input.scope}"`);
+      throw new SearchError(`a bot searches its own chats and notes and the wiki only, not "${input.scope}"`);
     }
     await this.refreshed();
     const result = this.search.search({
@@ -88,7 +103,7 @@ export class OwnSearch {
       }));
   }
 
-  /** Reads one result of the bot's own, or part of it. */
+  /** Reads one result of the bot's own or of the knowledge base, or part of it, with its links and backlinks. */
   read(bot: Bot, input: { readonly id: string; readonly from?: number | undefined; readonly to?: number | undefined }): OwnRead {
     const read = this.search.read({
       id: input.id,
@@ -117,6 +132,18 @@ export class OwnSearch {
       total: read.totalLines,
       text: cut ? lines.slice(0, kept).join("\n") : read.text,
       ...(cut ? { next: read.lineStart + kept } : {}),
+      links: this.search.linksFrom(read.id).slice(0, READ_LINKS).map((link) => ({
+        target: link.target,
+        ...(link.heading === undefined ? {} : { heading: link.heading }),
+        ...(link.to === undefined ? {} : { id: link.to }),
+      })),
+      backlinks: read.backlinks.slice(0, READ_LINKS).map((back) => ({
+        id: back.id,
+        title: back.title,
+        line: back.line,
+        excerpt: back.excerpt,
+        ...(back.untrusted ? { untrusted: true as const } : {}),
+      })),
       ...(untrustedFields(read.fields) ? { untrusted: true as const } : {}),
     };
   }

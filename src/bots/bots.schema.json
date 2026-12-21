@@ -20,6 +20,16 @@
         "topic": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 16384, "description": "One topic's whole text, read only when a message names it or the agent asks for it." }
       }
     },
+    "knowledgeBase": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The knowledge base (the wiki), shared by every bot. Bots read and search it and add new notes to its inbox; the rest only the person changes. operad never initialises or commits it.",
+      "properties": {
+        "directory": { "type": "string", "minLength": 1, "default": "wiki", "description": "The folder of the notes: absolute, relative to the home, or starting with ~. Without it: <home>/wiki." },
+        "inbox": { "type": "string", "minLength": 1, "default": "Inbox", "description": "The folder inside the knowledge base that bots add new notes to, made when missing. No part of it may start with a dot." }
+      }
+    },
     "bots": {
       "type": "object",
       "default": {},

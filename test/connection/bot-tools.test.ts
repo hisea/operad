@@ -19,6 +19,7 @@ import { fixture, listen, ok, post, refused, type Fixture } from "./support.ts";
 afterAll(cleanupTempRoots);
 
 const BOT_TOOLS = [
+  "add_knowledge_note",
   "add_project",
   "change_schedule",
   "close_task",

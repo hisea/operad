@@ -32,7 +32,7 @@ function rig(): Rig {
   mkdirSync(join(home, "wiki", "notes"), { recursive: true });
   mkdirSync(join(botA, "memory"), { recursive: true });
   mkdirSync(join(botB, "memory"), { recursive: true });
-  const search = new MemorySearch(home, {}, { file: searchDatabasePath(home) });
+  const search = new MemorySearch(home, { file: searchDatabasePath(home) });
   return { home, botA, botB, search };
 }
 
@@ -234,7 +234,7 @@ describe("fuzzy title and path search", () => {
       setLinkTargets: (updates) => inner.setLinkTargets(updates),
       close: () => inner.close(),
     };
-    const service = new MemorySearch(r.home, {}, { backend });
+    const service = new MemorySearch(r.home, { backend });
     const checked = service.search({ text: "operad", owner: r.botA, scopes: ["wiki"] });
     expect(checked.hits.at(-1)?.id).toBe("wiki:fuzzy.md");
     expect(checked.hits.slice(0, 2).map((hit) => hit.id).sort()).toEqual([
