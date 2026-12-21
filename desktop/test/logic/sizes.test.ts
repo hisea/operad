@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { findSizes, judge, message, readTables } from "../sizes";
-import { EXCEPTIONS, PENDING, UNANSWERED } from "../sizes-allowed";
+import { EXCEPTIONS, PENDING } from "../sizes-allowed";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
 const tables = readTables(join(DESKTOP, "design", "system", "tokens.json"));
@@ -23,7 +23,7 @@ test("the app's paddings, gaps, margins and font sizes are in the tables", () =>
   const sources = appSources();
   expect(sources).toContain("ui.tsx");
   const findings = sources.flatMap((f) => findSizes(tables, `app/${f}`, readFileSync(join(DESKTOP, "app", f), "utf8"), join(DESKTOP, "app", f)));
-  expect(judge(findings, [...EXCEPTIONS, ...PENDING, ...UNANSWERED])).toEqual([]);
+  expect(judge(findings, [...EXCEPTIONS, ...PENDING])).toEqual([]);
 });
 
 describe("the check", () => {
