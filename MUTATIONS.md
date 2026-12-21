@@ -3850,3 +3850,8 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-pefe-M38 | desktop/app/chain.tsx | the link well had a radius of 18 | desktop/app/App.test.tsx: a chain's link well has a radius of 17 and its raised pill stands 2 under its top |
 | 261220-pefe-M39 | desktop/app/chain.tsx | the link well's raised pill stood 3 under its top | desktop/app/App.test.tsx: a chain's link well has a radius of 17 and its raised pill stands 2 under its top |
 | 261220-pefe-M40 | desktop/app/botform.tsx | a narrow window's bot form kept the wide 24 and 32 padding | desktop/app/App.test.tsx: the New bot page at 760 |
+| 261220-52c6-M1 | desktop/test/sizes.ts | a negative margin passed when its length is in the table | desktop/test/logic/sizes.test.ts: fails a value outside the table, with the file, line, value and nearest |
+| 261220-52c6-M2 | desktop/test/sizes.ts | a half pixel passed when it rounds to a table size | desktop/test/logic/sizes.test.ts: fails a font size outside the type table, a half pixel and a paper size |
+| 261220-52c6-M3 | desktop/test/sizes.ts | a listed exception passed any number of uses | desktop/test/logic/sizes.test.ts: passes a listed exception, no more often than listed, and fails a stale one |
+| 261220-52c6-M4 | desktop/app/panel.tsx | the menu bar panel's window name stood at 12.5 again | desktop/test/logic/sizes.test.ts: the app's paddings, gaps, margins and font sizes are in the tables |
+| 261220-52c6-M5 | desktop/app/ui.tsx | a margin of 14 was added to the quiet line | desktop/test/logic/sizes.test.ts: the app's paddings, gaps, margins and font sizes are in the tables |

@@ -91,7 +91,7 @@ function WindowLine(props: { readonly id: string; readonly row: WindowRow }) {
     <View testID={`window:${row}`} class="h-6 w-full flex-row items-center" style={{ gap: USAGE_COLUMNS.gap }}>
       <Text
         testID={`window-name:${row}`}
-        class="shrink-0 pl-2.5 text-[12.5px] text-weak line-clamp-1"
+        class="shrink-0 pl-2.5 text-xs text-weak line-clamp-1"
         style={{ width: USAGE_COLUMNS.name }}
       >
         {props.row.name}
