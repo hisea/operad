@@ -282,6 +282,32 @@ describe("what a step leaves behind", () => {
     expect(messages[0]).toContain("no longer active");
     expect(messages[0]).toContain(`${stalePid}: `);
   });
+
+  test("a marked process that moved to a process above the sweeper does not have that process stopped", async () => {
+    // On Linux a process whose parent ended moves to the nearest subreaper:
+    // under a systemd user service that is the user's manager, which is also
+    // above the sweeping process. The table says so: `manager` stands for it.
+    const root = await tempRoot();
+    const home = join(root, "home");
+    const manager = bystander({});
+    const orphan = bystander(markerEnv(marker("run-dead", home)));
+    const managerPid = checkedPid(manager.pid, "the manager stand-in");
+    const orphanPid = checkedPid(orphan.pid, "the orphan");
+    const table = async (): Promise<readonly ProcessRow[]> => {
+      const rows = (await readProcessTable()).filter((row) => row.pid !== process.ppid);
+      const parent: ProcessRow = { pid: process.ppid, ppid: managerPid, pgid: process.ppid, startSec: 0, command: "parent" };
+      return [
+        parent,
+        ...rows.map((row) =>
+          row.pid === managerPid ? { ...row, ppid: 1 } : row.pid === orphanPid ? { ...row, ppid: managerPid } : row,
+        ),
+      ];
+    };
+    const found = await reapStale({ home, activeRunIds: [], log: () => undefined, table });
+    expect(found.map((one) => one.pid)).toEqual([orphanPid]);
+    await waitForGone(orphanPid);
+    expect(alive(managerPid)).toBe(true);
+  });
 });
 
 describe("the ps -E command column", () => {

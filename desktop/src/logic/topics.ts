@@ -1,6 +1,6 @@
 // A bot's topics (boards BotTopic, BotTopicsMain, BotTopicNew, BotTopicMenu, BotTopicRename, BotTopicsAll; ADR 0002
 // D13): the chats a bot has beside its own. The sidebar shows, under the bot whose page is open, its three most
-// recently used open topics (and the open topic when it is not one of them), then "All topics"; the All topics page
+// recently used open topics (and the topic on the page when it is open and not one of them), then "All topics"; the All topics page
 // groups them into Open and Closed. Plain logic; app/topics.tsx and app/App.tsx draw it.
 import type { Topic } from "../api/operad-api";
 import { WORDS } from "./words";
@@ -21,13 +21,14 @@ export function byLastUse(topics: readonly Topic[]): readonly Topic[] {
 
 /**
  * The topics under the open bot in the sidebar: the three most recently used open ones, in that order, and the topic
- * whose page is open, at its own place, when it is not one of them. A closed topic is never there unless it is open.
+ * whose page is open, at its own place, when it is not one of them. A closed topic is never there, the one whose
+ * page is open included.
  */
 export function sidebarTopics(topics: readonly Topic[], openChat?: string): readonly Topic[] {
   const ordered = byLastUse(topics);
   const shown = ordered.filter((topic) => !topic.closed).slice(0, SIDEBAR_TOPICS);
   const opened = ordered.find((topic) => topic.chat === openChat);
-  if (opened === undefined || shown.includes(opened)) return shown;
+  if (opened === undefined || opened.closed || shown.includes(opened)) return shown;
   return ordered.filter((topic) => topic === opened || shown.includes(topic));
 }
 

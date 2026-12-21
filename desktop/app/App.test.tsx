@@ -9780,6 +9780,67 @@ test("the pointer over a topic's row shows its menu in place of the Telegram mar
   expect(app.value("id:rename-input")).toBe("Morning merges");
 });
 
+for (const end of ["rename-cancel", "rename-save"]) {
+  test(`Rename from the sidebar's menu opens the field again on the same topic after ${end}, and it stays shut until asked`, async () => {
+    const w = topicWorld();
+    w.changeStreams = [changesAt({ after: 5_000, event: { type: "bot", bot: "b1" } })];
+    const app = await openApp(w);
+    await app.press("id:nav:bot:b1");
+    await app.waitFor("id:nav:topic:bot-b1.topic-1");
+    const rename = async (): Promise<void> => {
+      await app.hover("id:row:nav:topic:bot-b1.topic-1");
+      await app.press("id:menu:nav:topic:bot-b1.topic-1");
+      await app.press("id:menu:nav:topic:bot-b1.topic-1:rename");
+      await app.waitFor("id:rename-input");
+    };
+    await rename();
+    await app.press(`id:${end}`);
+    await app.waitFor("id:rename-input", { state: "gone" });
+    // The bots are read again, which draws the page again: the ended rename does not come back.
+    w.botsResponse = () => botList("Ranger");
+    await app.clock?.runFor(6_000);
+    await app.waitFor("id:crumb-bot >> text:Ranger");
+    expect(app.shows("id:rename-input")).toBe(false);
+    await rename();
+    expect(app.value("id:rename-input")).toBe("Release notes");
+  });
+}
+
+test("a closed topic opened from All topics is not under the bot", async () => {
+  const w = topicWorld();
+  const app = await openApp(w);
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:nav:topics:b1");
+  await app.press("id:nav:topics:b1");
+  await app.press("id:open-topic:bot-b1.topic-5");
+  await app.waitFor("id:topic:bot-b1.topic-5");
+  expect(app.shows("id:nav:topic:bot-b1.topic-1")).toBe(true);
+  expect(app.shows("id:nav:topic:bot-b1.topic-5")).toBe(false);
+});
+
+test("a topic's page tells the app when its stream is reconnecting, as a bot's chat does", async () => {
+  const w = topicWorld();
+  w.chatStreams.set("bot-b1.topic-1", { body: "" });
+  const app = await openApp(w);
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:nav:topic:bot-b1.topic-1");
+  await app.press("id:nav:topic:bot-b1.topic-1");
+  await app.waitFor("id:nav:server >> text:Reconnecting…");
+});
+
+test("the second level's line starts at the bot's row and turns into each topic's middle", async () => {
+  const app = await openApp(topicWorld());
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:nav:topics:b1");
+  const parent = box(app, "id:nav:bot:b1");
+  const first = box(app, "id:nav:topic:bot-b1.topic-1");
+  const lead = box(app, "id:branch-lead:nav:bot:b1");
+  expect(lead).toMatchObject({ y: parent.y + parent.height, height: 1, width: 50 });
+  const piece = box(app, "id:branch:nav:topic:bot-b1.topic-1");
+  expect(piece).toMatchObject({ x: lead.x, y: lead.y + lead.height, width: 50, height: 31 });
+  expect(piece.y).toBe(first.y);
+});
+
 test("All topics: Topics, New topic, the groups Open and Closed, and Open again", async () => {
   const w = topicWorld();
   const app = await openApp(w);

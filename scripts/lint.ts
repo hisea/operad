@@ -6,10 +6,12 @@
  * type-aware rule reads each nsh folder's tsconfig.json, which extends the
  * `.nsh/tsconfig.json` nsh generates (and git ignores); when that is missing,
  * `nsh check` writes it first. Without nsh the lint cannot read those folders
- * and fails, saying so.
+ * and fails, saying so. On an x64 CPU too old for oxlint's glibc build it runs
+ * the musl build of the same version (scripts/lint-native.ts).
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { thisMachine, withOxlintEnv } from "./lint-native.ts";
 import { NSH_FOLDERS, lintPathsOf, type LintPart } from "./lint-paths.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -23,8 +25,12 @@ function partOf(given: string | undefined): LintPart | undefined {
 
 const PATHS = lintPathsOf(partOf(process.argv[2]));
 
-function run(command: string[], cwd: string): number {
-  return Bun.spawnSync(command, { cwd, stdio: ["inherit", "inherit", "inherit"] }).exitCode;
+function run(command: string[], cwd: string, add: Record<string, string> = {}): number {
+  return Bun.spawnSync(command, {
+    cwd,
+    env: { ...process.env, ...add },
+    stdio: ["inherit", "inherit", "inherit"],
+  }).exitCode;
 }
 
 for (const folder of NSH_FOLDERS.filter((item) => PATHS.includes(item))) {
@@ -40,4 +46,6 @@ for (const folder of NSH_FOLDERS.filter((item) => PATHS.includes(item))) {
   }
 }
 
-process.exit(run(["bunx", "oxlint", ...PATHS], ROOT));
+process.exit(
+  withOxlintEnv(ROOT, thisMachine(), (env) => run(["bunx", "oxlint", ...PATHS], ROOT, env)),
+);

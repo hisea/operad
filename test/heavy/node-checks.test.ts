@@ -471,6 +471,30 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     await waitForGone(grandchild, 10_000);
   });
 
+  test("a run whose daemon was killed fails the check once the node connects again, and is not run again", async () => {
+    const where = await project();
+    const served = await startServer(where, 0, "linux");
+    const dir = await joinedFolder(served);
+    const first = startDaemon(dir);
+    await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    const folder = await tempRoot("operad-run-");
+
+    served.say(`check a echo $$ >> '${folder}/ran'; exec sleep 1000`);
+    const line = await waitForPid(join(folder, "ran"));
+    const offline = served.out.seen.length;
+    first.child.kill("SIGKILL");
+    await first.child.exited;
+    await served.out.next((one) => one.startsWith("worker node linux: offline"), offline);
+    // The killed daemon's sentinel ends the line's group without it.
+    await waitForGone(line, 10_000);
+
+    // While the node is away the check waits for it; a daemon that starts has no such run and says so.
+    startDaemon(dir);
+    const result = await checked(served, "a");
+    expect(result.lastFailure).toBe(workerNodeDoesNotAnswer("linux"));
+    expect(readFileSync(join(folder, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
   test("a daemon that starts stops what a run of an earlier daemon in its folder left running", async () => {
     const where = await project();
     const served = await startServer(where, 0, "linux");
