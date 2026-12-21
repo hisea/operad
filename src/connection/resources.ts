@@ -366,7 +366,15 @@ export function botJson(bot: Bot): Json {
     skillPaths: [...bot.skillPaths],
     ...((bot.mcpServers ?? []).length === 0
       ? {}
-      : { mcpServers: (bot.mcpServers ?? []).map((server) => ({ name: server.name, command: server.command, args: [...server.args], envNames: [...server.envNames] })) }),
+      : {
+          mcpServers: (bot.mcpServers ?? []).map((server) => ({
+            name: server.name,
+            command: server.command,
+            args: [...server.args],
+            envNames: [...server.envNames],
+            ...(server.off === true ? { off: true } : {}),
+          })),
+        }),
     chat: botChatId(bot.id),
   };
 }
@@ -408,12 +416,17 @@ function botSettingsOf(given: Json): BotChange {
   };
 }
 
-// The tool servers a body names, as a list or as pasted text; a secret is kept when it has no value.
-function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] } {
+// The tool servers a body names, as a list or as pasted text, or the pasted ones to add; a secret is kept when it has no value.
+function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[]; readonly addMcpServers?: readonly McpServerGiven[] } {
   const list = given["servers"];
   const text = given["serversText"];
+  const added = given["addServersText"];
   if (list !== undefined && text !== undefined) throw new BotFieldError("mcpServers", "give the servers as a list or as text, not both");
+  if (added !== undefined && (list !== undefined || text !== undefined)) {
+    throw new BotFieldError("mcpServers", "give all the servers or the ones to add, not both");
+  }
   try {
+    if (typeof added === "string") return { addMcpServers: parseMcpServersText(added) };
     if (typeof text === "string") return { mcpServers: parseMcpServersText(text) };
     if (!Array.isArray(list)) return {};
     return {
@@ -425,6 +438,7 @@ function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] }
             name: one["name"],
             command: one["command"],
             args: one["args"],
+            off: one["off"],
             ...(env === undefined
               ? {}
               : {

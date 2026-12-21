@@ -12,9 +12,11 @@ import {
   type BotAccess,
   type BotOptions,
   type BotUpdate,
+  type McpServer,
   type NewBot,
   type SkillOption,
 } from "../api/operad-api";
+import { addBody, removedBody, switchedBody } from "./botservers";
 import { WORDS } from "./words";
 
 /** The three levels, in the order the page lists them. */
@@ -24,7 +26,7 @@ export const ACCESS_LEVELS: readonly BotAccess[] = ["plan", "edits", "full"];
 export const DEFAULT_ACCESS: BotAccess = "edits";
 
 /** The rows a refusal can stand under. */
-export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills";
+export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills" | "servers";
 
 /** What the form holds. `model`, `effort` and `folder` are undefined for the agent's own default, and (new bot) the default folder. */
 export interface BotDraft {
@@ -199,6 +201,7 @@ export const NO_PROBLEMS: Problems = { fields: {}, form: undefined };
 /** The row a refusal's field names (the server calls the skills `skillPaths`). */
 export function fieldOf(name: string | undefined): FormField | undefined {
   if (name === "skillPaths") return "skills";
+  if (name === "mcpServers") return "servers";
   if (name === "name" || name === "agent" || name === "model" || name === "effort" || name === "access" || name === "folder") return name;
   return undefined;
 }
@@ -233,6 +236,13 @@ const KEY_FIELD: Readonly<Record<DraftKey, FormField>> = {
   folder: "folder",
   skillPaths: "skills",
 };
+
+/** The refusals left once the tool servers are changed again: their own line and the one above the buttons are gone. */
+function problemsWithoutServers(problems: Problems): Problems {
+  const fields: Partial<Record<FormField, string>> = { ...problems.fields };
+  delete fields.servers;
+  return { fields, form: undefined };
+}
 
 /** The refusals left once these keys are chosen again: their own lines and the one above the buttons are gone. */
 export function problemsWithout(problems: Problems, keys: readonly DraftKey[]): Problems {
@@ -495,10 +505,16 @@ export interface SettingsClient {
 
 interface Sent {
   readonly keys: readonly DraftKey[];
-  readonly body: BotUpdate;
+  /** What is sent; a change of the tool servers is made from the list as the server holds it when its turn comes. */
+  readonly body: BotUpdate | ((bot: Bot) => BotUpdate);
   /** The form as it was when the change was made. */
   readonly draft: BotDraft;
+  /** Told whether the server took it. */
+  readonly done?: (taken: boolean) => void;
 }
+
+/** What a tool server is to become while its change is on its way. */
+type ServerChange = "on" | "off" | "gone";
 
 /**
  * A bot's settings page: the same form with no Create. A choice is sent at once; a name and a typed model when the
@@ -522,6 +538,9 @@ export class BotSettingsForm {
   private sending: Sent | undefined;
   private chain: Promise<void> = Promise.resolve();
   private running = false;
+  /** The tool servers turned on or off, or removed, whose change is not answered yet: the list shows them so at once. */
+  private serverChanges = new Map<string, { readonly to: ServerChange; readonly ticket: number }>();
+  private serverTickets = 0;
 
   constructor(
     private readonly client: SettingsClient,
@@ -601,11 +620,64 @@ export class BotSettingsForm {
       this.onChange();
       return;
     }
-    this.queue.push({ keys: changed, body, draft: next });
+    this.enqueue({ keys: changed, body, draft: next });
+  }
+
+  private enqueue(sent: Sent): void {
+    this.queue.push(sent);
     this.onChange();
     if (this.running) return;
     this.running = true;
     this.chain = this.sendAll();
+  }
+
+  /** The tool servers as the list shows them: what the server holds, with the changes on their way. */
+  servers(): readonly McpServer[] {
+    return (this.bot?.mcpServers ?? []).flatMap((server) => {
+      const change = this.serverChanges.get(server.name)?.to;
+      if (change === "gone") return [];
+      if (change === undefined) return [server];
+      return [{ ...server, off: change === "off" }];
+    });
+  }
+
+  private changeServer(name: string, to: ServerChange): void {
+    const draft = this.draft;
+    if (draft === undefined) return;
+    this.serverTickets += 1;
+    const ticket = this.serverTickets;
+    this.serverChanges.set(name, { to, ticket });
+    this.problems = problemsWithoutServers(this.problems);
+    const done = (): void => {
+      if (this.serverChanges.get(name)?.ticket === ticket) this.serverChanges.delete(name);
+    };
+    this.enqueue({
+      keys: [],
+      draft,
+      body: (bot) => {
+        const servers = bot.mcpServers ?? [];
+        return to === "gone" ? removedBody(servers, name) : switchedBody(servers, name, to === "on");
+      },
+      done,
+    });
+  }
+
+  /** A tool server turned on or off. */
+  switchServer(name: string, on: boolean): void {
+    this.changeServer(name, on ? "on" : "off");
+  }
+
+  /** A tool server taken out of the list, with its secrets. */
+  removeServer(name: string): void {
+    this.changeServer(name, "gone");
+  }
+
+  /** Adds tool servers by a command line under a name, or by pasted JSON; resolves whether the server took them. */
+  addServers(name: string, text: string): Promise<boolean> {
+    const draft = this.draft;
+    if (draft === undefined) return Promise.resolve(false);
+    this.problems = problemsWithoutServers(this.problems);
+    return new Promise((resolve) => this.enqueue({ keys: [], draft, body: addBody(name, text), done: resolve }));
   }
 
   private async sendAll(): Promise<void> {
@@ -631,10 +703,13 @@ export class BotSettingsForm {
     if (sent === undefined) return;
     this.sending = sent;
     try {
-      const bot = await this.client.changeBot(this.id, sent.body);
+      const held = this.bot;
+      if (held === undefined) throw new Error("the bot is not read yet");
+      const bot = await this.client.changeBot(this.id, typeof sent.body === "function" ? sent.body(held) : sent.body);
       if (!this.live) return;
       this.bot = bot;
       this.sending = undefined;
+      sent.done?.(true);
       // What the server answered is what stands, for the keys the person has not changed again since.
       const now = this.draft;
       if (now !== undefined && this.queue.length === 0) {
@@ -645,6 +720,8 @@ export class BotSettingsForm {
       if (!this.live) return;
       this.sending = undefined;
       const waiting = [...sent.keys, ...this.queue.flatMap((later) => later.keys)];
+      // Every change that waited is dropped: the list and the fields go back to what the server holds.
+      for (const dropped of [sent, ...this.queue]) dropped.done?.(false);
       this.queue = [];
       if (this.draft !== undefined && this.bot !== undefined) this.draft = { ...this.draft, ...pick(draftOf(this.bot), waiting) };
       this.problems = problemsAfter(this.problems, error, this.shown, sent.draft.agent);

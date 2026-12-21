@@ -378,6 +378,9 @@ const en = {
   offline: "Offline",
   /** `Last seen 5m ago`: a worker node that is not connected now. */
   lastSeen: (span: string): string => `Last seen ${span} ago`,
+  // ADR 0002 D2: a bot's tool servers in its settings (not yet approved by the owner). "Name", "Command", "Add", "Cancel", "Remove" and "Nothing here" are the words above.
+  toolServers: "Tool servers",
+  addToolServer: "Add a tool server…",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -664,6 +667,8 @@ const zhHans: Words = {
   online: "在线",
   offline: "离线",
   lastSeen: (span) => `${span}前在线`,
+  toolServers: "工具服务",
+  addToolServer: "添加工具服务…",
 };
 
 /** The words of each language, for a test or a table to read whole. */

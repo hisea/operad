@@ -127,6 +127,55 @@ describe("a person adds a server in the settings", () => {
   });
 });
 
+describe("a person turns a server off and on, and adds servers to the ones the bot has", () => {
+  test("a server turned off keeps its place and its secret, the answer and bots.json say off, and on again takes it away", async () => {
+    const { f, home } = await admin();
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
+    const off = await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY" }], off: true }] });
+    expect(off.mcpServers).toEqual([{ name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], envNames: ["API_KEY"], off: true }]);
+    expect((await f.api.readBot(made.id)).mcpServers).toEqual(off.mcpServers);
+    expect(JSON.parse(readFileSync(botsSettingsPath(home), "utf8")).bots[made.id].mcpServers.files.off).toBe(true);
+    expect(JSON.parse(readFileSync(mcpSecretsPath(home), "utf8"))).toEqual({ [made.id]: { files: { API_KEY: SECRET } } });
+    const read = await readHomeBots(home);
+    expect(read.ok && read.bots.find((bot) => bot.id === made.id)?.mcpServers).toEqual(off.mcpServers);
+    const on = await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY" }] }] });
+    expect(on.mcpServers?.[0]?.off).toBeUndefined();
+    expect(JSON.parse(readFileSync(botsSettingsPath(home), "utf8")).bots[made.id].mcpServers.files.off).toBeUndefined();
+    await f.stop();
+  });
+
+  test("pasted servers to add come after the ones the bot has, which keep their secrets and stay off", async () => {
+    const { f, home } = await admin();
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
+    await f.api.changeBot(made.id, { servers: [{ ...FILES, env: [{ name: "API_KEY" }], off: true }] });
+    const other = "other-secret-77";
+    const added = await f.api.changeBot(made.id, {
+      addServersText: JSON.stringify({ mcpServers: { notes: { command: "uvx", args: ["notes-server==0.4.1"], env: { NOTES_KEY: other } } } }),
+    });
+    expect(added.mcpServers).toEqual([
+      { name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], envNames: ["API_KEY"], off: true },
+      { name: "notes", command: "uvx", args: ["notes-server==0.4.1"], envNames: ["NOTES_KEY"] },
+    ]);
+    expect(JSON.parse(readFileSync(mcpSecretsPath(home), "utf8"))).toEqual({ [made.id]: { files: { API_KEY: SECRET }, notes: { NOTES_KEY: other } } });
+    expect(JSON.stringify(added)).not.toContain(other);
+    await f.stop();
+  });
+
+  test("a name the bot has already, or servers to add with the whole list, are refused and nothing changes", async () => {
+    const { f, home } = await admin();
+    const made = await f.api.makeBot({ name: "Tools", agent: "fake", servers: [FILES] });
+    const before = readFileSync(botsSettingsPath(home), "utf8");
+    const same = await refusedWith(f.api.changeBot(made.id, { addServersText: JSON.stringify({ files: { command: "npx", args: ["-y", "other@2.0.0"] } }) }));
+    expect(same).toMatchObject({ field: "mcpServers", message: 'server "files": another server has the same name' });
+    const both = await refusedWith(f.api.changeBot(made.id, { servers: [], addServersText: "{}" }));
+    expect(both).toMatchObject({ field: "mcpServers", message: "give all the servers or the ones to add, not both" });
+    const floating = await refusedWith(f.api.changeBot(made.id, { addServersText: JSON.stringify({ x: { command: "npx", args: ["x@latest"] } }) }));
+    expect(floating.message).toContain("is not a fixed version");
+    expect(readFileSync(botsSettingsPath(home), "utf8")).toBe(before);
+    await f.stop();
+  });
+});
+
 describe("what is refused", () => {
   test("a version that floats and a web address are each refused with the reason, and the secret is not in the line", async () => {
     const { f, home } = await admin();

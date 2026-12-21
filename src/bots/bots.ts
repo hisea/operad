@@ -247,6 +247,7 @@ function encodeBot(bot: Bot): JsonObject {
       command: server.command,
       args: [...server.args],
       envNames: [...server.envNames],
+      ...(server.off === true ? { off: true } : {}),
     })),
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,

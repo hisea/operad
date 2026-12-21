@@ -46,6 +46,8 @@ export interface McpServer {
    * never given back.
    */
   readonly envNames: readonly string[];
+  /** True when the person turned it off: no session is given it. Absent when it is on. */
+  readonly off?: boolean;
 }
 
 /**
@@ -64,6 +66,11 @@ export interface McpServerInput {
   readonly args?: readonly string[];
   /** The environment values the server is given. */
   readonly env?: readonly McpEnvInput[];
+  /**
+   * True to turn it off: it keeps its secrets and the tools it first listed, and no session is
+   * given it until it is on again.
+   */
+  readonly off?: boolean;
 }
 
 /**
@@ -138,6 +145,12 @@ export interface BotUpdate {
    * of servers.
    */
   readonly serversText?: string;
+  /**
+   * Tool servers to add after the ones the bot has, as the mcpServers JSON people paste,
+   * instead of servers and serversText. A name the bot has already is refused. Adding is the
+   * person's consent, as for servers.
+   */
+  readonly addServersText?: string;
 }
 
 export interface AgentOption {

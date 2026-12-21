@@ -274,4 +274,13 @@ describe("the file bots.json", () => {
     expect(problemOf(written({ files: { command: "node", envNames: ["API_KEY"] } }))).toBe("");
     expect(problemOf(written(undefined))).toBe("");
   });
+
+  test("a server the person turned off is read as off, and off that is not true or false is refused with where", () => {
+    expect(problemOf(written({ files: { command: "node", off: "yes" } }))).toBe("bots.ada.mcpServers.files.off: must be true or false");
+    const off = validateBotsSettings("/tmp/operad-home", written({ files: { command: "node", off: true }, other: { command: "node", off: false } }));
+    expect(off[0]?.mcpServers).toEqual([
+      { name: "files", command: "node", args: [], envNames: [], off: true },
+      { name: "other", command: "node", args: [], envNames: [] },
+    ]);
+  });
 });

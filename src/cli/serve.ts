@@ -421,16 +421,10 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       log,
       probe: realProbe(),
       addServer: async (botId, server) => {
-        const current = (bots.get(botId).mcpServers ?? []).map((one) => ({
-          name: one.name,
-          command: one.command,
-          args: one.args,
-          env: Object.fromEntries(one.envNames.map((name) => [name, null])),
-        }));
         await changeBotInHome(
           { home, bots, agentNames: defaultAgentNames(agents.settings), effects: runner.botEffects },
           botId,
-          { mcpServers: [...current, server] },
+          { addMcpServers: [server] },
         );
       },
     });

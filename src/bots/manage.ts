@@ -17,7 +17,7 @@ import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, botFolders, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, isSharedFolder, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
-import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
+import { checkMcpServers, givenOf, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
 import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
 import { expandMemoryPath } from "./memory.ts";
 import { botsSettingsPath, displayNameProblem, validateBotsSettings, type HomeBot } from "./settings.ts";
@@ -45,6 +45,8 @@ export interface BotChange {
   readonly skillPaths?: readonly string[] | undefined;
   /** All the servers the bot has from now on; each secret is a text, or null to keep the stored one. */
   readonly mcpServers?: readonly McpServerGiven[] | undefined;
+  /** Servers added after the ones the bot has, instead of `mcpServers`; one with the name of a server the bot has is refused. */
+  readonly addMcpServers?: readonly McpServerGiven[] | undefined;
 }
 
 /** What the server does besides writing the file; the runner supplies it. */
@@ -161,6 +163,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
                 command: server.command,
                 ...(server.args.length === 0 ? {} : { args: [...server.args] }),
                 ...(server.envNames.length === 0 ? {} : { envNames: [...server.envNames] }),
+                ...(server.off === true ? { off: true } : {}),
               },
             ]),
           ),
@@ -469,7 +472,11 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
           ? checkAccess(agent, before.access ?? DEFAULT_BOT_ACCESS)
           : before.access;
     const skillPaths = change.skillPaths === undefined ? before.skillPaths : checkSkillPaths(ctx, change.skillPaths);
-    const mcp = change.mcpServers === undefined ? undefined : checkMcp(ctx, id, change.mcpServers);
+    if (change.mcpServers !== undefined && change.addMcpServers !== undefined) {
+      return refuse("mcpServers", "give all the servers or the ones to add, not both");
+    }
+    const servers = change.addMcpServers === undefined ? change.mcpServers : [...(before.mcpServers ?? []).map(givenOf), ...change.addMcpServers];
+    const mcp = servers === undefined ? undefined : checkMcp(ctx, id, servers);
     let folder = before.folder;
     if (change.folder !== undefined) {
       const places = botFolders(ctx.home, id, folderPath(ctx, change.folder));
