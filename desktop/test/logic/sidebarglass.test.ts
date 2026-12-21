@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hasLiquidGlass, isTransparency, sidebarLook, TRANSPARENCY_DEFAULT } from "../../src/logic/sidebarglass";
+import { hasLiquidGlass, isTransparency, nudgedTransparency, sidebarLook, TRANSPARENCY_DEFAULT } from "../../src/logic/sidebarglass";
 import { transparencyOf, withTransparency } from "../../src/logic/settings";
 import type { Rgba } from "../../src/logic/theme";
 import { WORDS, WORD_TABLES } from "../../src/logic/words";
@@ -164,7 +164,7 @@ describe("the weakest text at the right end", () => {
     }
   });
 
-  test("the worst place is no worse than the sidebar's look before the setting (1.8:1 in the dark themes, 2.6:1 in the light)", () => {
+  test("the worst place stays at 1.7:1 or more in the dark themes and 2.6:1 or more in the light (the look before the setting measured 1.8 and 2.6)", () => {
     for (const row of WEAKEST_MEDIAN) {
       const floor = row.theme === "dark" || row.theme === "paper-dark" ? 1.7 : 2.6;
       expect(row.worstBusy).toBeGreaterThanOrEqual(floor);
@@ -176,6 +176,16 @@ describe("the weakest text at the right end", () => {
     const wash = (id: keyof typeof GROUND): number => rgba(sidebarLook(100, GROUND[id], true).style.backgroundColor ?? "").a;
     expect(wash("dark")).toBeGreaterThan(0.66);
     expect(wash("paper-dark")).toBeGreaterThan(0.66);
+  });
+});
+
+describe("a screen reader", () => {
+  test("hears the value as a percentage and steps it by one with increment and decrement, held to 0 and 100", () => {
+    expect(nudgedTransparency(50, "increment")).toBe(51);
+    expect(nudgedTransparency(50, "decrement")).toBe(49);
+    expect(nudgedTransparency(100, "increment")).toBe(100);
+    expect(nudgedTransparency(0, "decrement")).toBe(0);
+    expect(nudgedTransparency(50, "other")).toBe(50);
   });
 });
 
@@ -232,6 +242,7 @@ describe("how the app uses the look", () => {
     expect(settingsSource).toContain("max={100}");
     expect(settingsSource).toContain("step={1}");
     expect(settingsSource).toContain("accessibilityLabel={WORDS.transparency}");
+    expect(settingsSource).toContain("text: `${transparency()}%`");
     expect(settingsSource).toContain('platform.os === "macos" ? <TransparencyRow /> : null');
   });
 });

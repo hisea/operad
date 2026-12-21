@@ -9205,7 +9205,7 @@ async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise
   for (let i = 0; i < TABS_TO_TRANSPARENCY; i++) await app.keyboard.press("tab");
 }
 
-const sliderValue = (app: Awaited<ReturnType<typeof openApp>>): string | null | undefined => app.accessibility(SLIDER)?.children?.[0]?.value;
+const sliderValue = (app: Awaited<ReturnType<typeof openApp>>): string | null | undefined => app.accessibility(SLIDER)?.value;
 const savedTransparency = (w: World): unknown => (JSON.parse(w.files.get(SETTINGS) ?? "{}") as { transparency?: unknown }).transparency;
 
 test("the Transparency slider sits under the two rows of themes, with its name and its line, at 50 until the person moves it", async () => {
@@ -9217,8 +9217,8 @@ test("the Transparency slider sits under the two rows of themes, with its name a
   expect((row?.y ?? 0) >= (dark?.y ?? 0) + (dark?.height ?? 0)).toBe(true);
   expect(app.shows("id:transparency-row >> text:Transparency")).toBe(true);
   expect(app.shows("id:transparency-row >> text:How much of what is behind the window shows through the sidebar.")).toBe(true);
-  expect(app.accessibility(SLIDER)?.children?.[0]?.label).toBe("Transparency");
-  expect(sliderValue(app)).toBe("50");
+  expect(app.accessibility(SLIDER)?.label).toBe("Transparency");
+  expect(sliderValue(app)).toBe("50%");
   // The value is not shown as text.
   expect(app.texts().some((line) => /^\d+%?$/.test(line))).toBe(false);
 });
@@ -9229,8 +9229,8 @@ test("the Transparency slider's words in Chinese", async () => {
   await app.waitFor(SLIDER);
   expect(app.shows("id:transparency-row >> text:透明度")).toBe(true);
   expect(app.shows("id:transparency-row >> text:侧栏透出多少窗口后面的内容。")).toBe(true);
-  expect(app.accessibility(SLIDER)?.children?.[0]?.label).toBe("透明度");
-  expect(sliderValue(app)).toBe("50");
+  expect(app.accessibility(SLIDER)?.label).toBe("透明度");
+  expect(sliderValue(app)).toBe("50%");
 });
 
 for (const theme of FOUR) {
@@ -9258,13 +9258,13 @@ test("the arrows move the slider by one and Home and End to its ends, the window
   const app = await openApp(w);
   await toTransparency(app);
   await app.keyboard.press("right");
-  expect(sliderValue(app)).toBe("51");
+  expect(sliderValue(app)).toBe("51%");
   for (let i = 0; i < 9; i++) await app.keyboard.press("right");
-  expect(sliderValue(app)).toBe("60");
+  expect(sliderValue(app)).toBe("60%");
   // Right of the default the wash thins at once: its alpha falls under today's 68%.
   expect(app.viewStyle("id:root")?.backgroundColor).toBe("#eaeaeea7");
   for (let i = 0; i < 11; i++) await app.keyboard.press("left");
-  expect(sliderValue(app)).toBe("49");
+  expect(sliderValue(app)).toBe("49%");
   // Left of the default the ground only gets more opaque.
   expect(app.viewStyle("id:root")?.backgroundColor).toBe("#e7e7ecb0");
   await app.keyboard.press("home");
@@ -9455,4 +9455,13 @@ test("the scrolled top bar of a task with the steps strip pages: the chevron's b
     expect(inPane(app, "id:sheet", "id:toolbar >> id:back >> id:icon:left").x).toBe(TOOLBAR_SIDE);
     expect(inPane(app, "id:sheet", "id:toolbar >> id:done:261217-xpwm").right).toBe(-TOOLBAR_SIDE);
   }
+});
+
+test("the Transparency slider is for macOS: on another system the Theme page has none and the ground stays solid", async () => {
+  const app = await openApp(themed(undefined), { platform: "linux" });
+  await app.press("id:nav:settings");
+  await app.waitFor("id:theme-row:dark");
+  expect(app.shows(SLIDER)).toBe(false);
+  expect(app.shows("id:transparency-row")).toBe(false);
+  expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
 });

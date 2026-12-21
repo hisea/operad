@@ -37,6 +37,7 @@ import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
 import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
 import { TaskId } from "./taskid";
+import { nudgedTransparency } from "../src/logic/sidebarglass";
 import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar } from "./ui";
@@ -187,21 +188,33 @@ function TransparencyRow() {
         <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.transparency}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.transparencyLine}</Text>
       </View>
-      <Slider
+      <View
         testID="transparency"
+        accessible
+        role="adjustable"
         accessibilityLabel={WORDS.transparency}
-        min={0}
-        max={100}
-        step={1}
-        value={transparency()}
-        onChange={({ value }) => chooseTransparency(typeof value === "number" ? value : value[1])}
+        accessibilityValue={{ min: 0, max: 100, now: transparency(), text: `${transparency()}%` }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ actionName }) => chooseTransparency(nudgedTransparency(transparency(), actionName))}
         class="w-[180px]"
-        trackClass="h-6 w-full justify-center"
-        indicatorClass="h-1 rounded-full bg-faint"
-        rangeClass="rounded-full bg-pri"
-        thumbClass="size-4 rounded-full bg-lift focus-visible:ring-2 focus-visible:ring-now"
-        thumbStyle={{ boxShadow: shadow("lift") }}
-      />
+      >
+        {/* The slider has no formatter for what a screen reader says (the bare number): the view around it says "50%", and the slider's thumb is hidden from assistive technologies. It keeps the pointer and the keyboard. */}
+        <Slider
+          testID="transparency-slider"
+          importantForAccessibility="no-hide-descendants"
+          min={0}
+          max={100}
+          step={1}
+          value={transparency()}
+          onChange={({ value }) => chooseTransparency(typeof value === "number" ? value : value[1])}
+          class="w-full"
+          trackClass="h-6 w-full justify-center"
+          indicatorClass="h-1 rounded-full bg-faint"
+          rangeClass="rounded-full bg-pri"
+          thumbClass="size-4 rounded-full bg-lift focus-visible:ring-2 focus-visible:ring-now"
+          thumbStyle={{ boxShadow: shadow("lift") }}
+        />
+      </View>
     </View>
   );
 }

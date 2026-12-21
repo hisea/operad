@@ -24,6 +24,12 @@ export function isTransparency(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= TRANSPARENCY_MIN && value <= TRANSPARENCY_MAX;
 }
 
+/** The value a screen reader's increment (1) or decrement (-1) asks for, held to 0..100; any other action changes nothing. */
+export function nudgedTransparency(value: number, action: string): number {
+  const delta = action === "increment" ? 1 : action === "decrement" ? -1 : 0;
+  return Math.min(TRANSPARENCY_MAX, Math.max(TRANSPARENCY_MIN, value + delta));
+}
+
 /** Today's wash over the `sidebar` material, in percent: the look at the default. */
 const TODAY_PERCENT = 68;
 
@@ -33,7 +39,7 @@ const TODAY_PERCENT = 68;
  */
 const END = {
   light: { tint: 0.28, wash: 0.56, white: 0.55 },
-  // The trial's dark wash of 0.66 left the weakest text at 3.9:1; at 0.75 the sidebar's pixels fall under the 4.5:1 line (see the test).
+  // The trial's dark wash of 0.66 left the weakest text at 3.9:1, under 4.5:1; at 0.75 it measures 4.7:1 or more on real windows (see the test).
   dark: { tint: 0.65, wash: 0.75, white: 0 },
 } as const;
 
