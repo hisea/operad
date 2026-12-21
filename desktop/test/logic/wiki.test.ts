@@ -110,7 +110,8 @@ describe("the links of a note", () => {
       ],
     };
     const shown = links.linked(document, "#9d9da7ff");
-    const content = shown.blocks[0]?.content ?? [];
+    // The input's type is kept, so links are read as plain values here.
+    const content: readonly unknown[] = shown.blocks[0]?.content ?? [];
     expect(content[1]).toEqual({ type: "link", url: "operad-wiki:0", content: [{ type: "text", text: "claude-code" }] });
     expect(content[2]).toEqual({
       type: "link",
