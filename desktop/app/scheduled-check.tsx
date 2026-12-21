@@ -205,11 +205,15 @@ mount(() => (
         </View>
         <Text testID="calls">{() => calls()}</Text>
         <Text testID="went">{() => `went ${went().join(" ")}`}</Text>
-        <View class="flex-1 min-h-0">
-          {() => {
-            generation();
-            return mode() === "tasks" ? <TasksPage client={client} go={goes} /> : <ScheduledTaskPage client={client} id="s-packages" scope={{}} go={goes} />;
-          }}
+        <View class="flex-1 min-h-0 flex-row">
+          {/* The room the sidebar takes in the app: the page's width is the window's less this. */}
+          <View class="w-[196px] shrink-0" />
+          <View class="flex-1 min-w-0 min-h-0">
+            {() => {
+              generation();
+              return mode() === "tasks" ? <TasksPage client={client} go={goes} /> : <ScheduledTaskPage client={client} id="s-packages" scope={{}} go={goes} />;
+            }}
+          </View>
         </View>
       </View>
       );

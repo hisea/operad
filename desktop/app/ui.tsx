@@ -2,7 +2,7 @@
 // only the theme's tokens (../src/logic/theme.ts), never a color of its own.
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
-import { Image, signal, Text, token, untracked, View } from "nsh";
+import { Image, signal, Text, token, untracked, View, windowSize } from "nsh";
 import { FILL } from "./motion";
 import { Button as BaseButton, Input, Tab, Tabs as BaseTabs } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
@@ -11,8 +11,10 @@ import { iconSource, markSource, type IconName } from "../src/logic/icons";
 import { railItemLabel } from "../src/logic/sidebar";
 import type { StateIcon } from "../src/logic/stateicon";
 import { barPulses, stepBars, type Bar } from "../src/logic/steps";
+import { scaled, TOOLBAR_SIDE } from "../src/logic/toolbaredge";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { pulseOpacity } from "./pulse";
+import { interfaceScale } from "./scale";
 import { shadow } from "./raised";
 import { IdLine } from "./taskid";
 import { codeStyle, readStyle } from "./typeface";
@@ -463,12 +465,21 @@ export function Sheet(props: { readonly children?: JSX.Element; readonly testID?
   );
 }
 
-/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. */
-export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string }) {
+/** Narrower than this the window shows one pane at a time (the narrow layout). */
+export const NARROW_WIDTH = 900;
+export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
+
+/** The chat-style pages' edge applies in the wide layout only: the narrow layout keeps its own toolbar. */
+export const edgeOn = (edge: boolean | undefined): boolean => edge === true && !isNarrow();
+
+/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. `edge`: the chat-style pages' 32 on both sides. */
+export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string; readonly edge?: boolean }) {
+  const side = edgeOn(props.edge) ? scaled(TOOLBAR_SIDE, interfaceScale()) : undefined;
   return (
     <View
       testID={props.testID}
-      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)] ${props.line === true ? "border-b border-edge" : ""}`}
+      style={side === undefined ? undefined : { paddingLeft: side, paddingRight: side }}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] ${side === undefined ? "pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)]" : ""} ${props.line === true ? "border-b border-edge" : ""}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
       {props.actions === undefined ? null : <View class="shrink-0">{props.actions}</View>}

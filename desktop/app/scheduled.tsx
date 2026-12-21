@@ -377,6 +377,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
         const task = state.state === "loaded" ? state.value : undefined;
         return (
           <Toolbar
+            edge
             testID="toolbar"
             actions={
               task === undefined ? undefined : (
@@ -384,12 +385,12 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
                   {hasRunNow(task) && lastRunWorking(task) ? <Text testID="run-now-line" class="text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text> : null}
                   {hasRunNow(task) ? <UiButton label={WORDS.runNow} testID={`run-now:${task.id}`} kind="gho" disabled={lastRunWorking(task) || run.busy()} onPress={() => void run.press()} /> : null}
                   <UiButton label={task.paused ? WORDS.resume : WORDS.pause} testID={`toggle:${task.id}`} kind="fill" disabled={pausing()} onPress={() => void toggle(task)} />
-                  <MoreMenu taskId={task.id} items={[{ action: "close", label: WORDS.close, onSelect: end.ask }]} />
+                  <MoreMenu taskId={task.id} items={[{ action: "close", label: WORDS.close, onSelect: end.ask }]} edge />
                 </View>
               )
             }
           >
-            <BackButton label={WORDS.tasks} onPress={() => props.go(tasks)} />
+            <BackButton edge label={WORDS.tasks} onPress={() => props.go(tasks)} />
           </Toolbar>
         );
       }}
