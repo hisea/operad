@@ -60,6 +60,9 @@ Where the phone differs from the desktop:
   track radius of 25 and 44px buttons of radius 22; the active one is raised. There are three:
   Active, Done, Closed (owner, 2026-12-19); "Active" is first and is the
   default, and holds the Pending, Working and Queued groups.
+  Gaps (261221-y2et; where this differs from the board, this wins): 10 under the page's title; under a project's
+  text tabs 12 (no board draws that tab); 12 from the track to the first group heading, row or empty line. The
+  track is 2 around its pills, radius 24.
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.
@@ -147,3 +150,17 @@ The owner chose "a border, almost no shadow" (the fourth way of the board `DarkS
 2026-12-20). The phone takes the desktop's themes, so the values are the desktop's (`desktop/design/README.md`). On the
 phone: a card (the task's card of facts) has `card`; the message field and the question card have `soft`; a control (the
 chosen filter, a button) has `lift`; the menu of the three dots lies on `menu` with `pop`.
+
+## A bot's topics (261220-n8mf, 2026-12-20)
+
+`BotTopics`, `BotTopic`, `BotTopicMenu`, `BotTopicNew` and `BotTopicsClosed`; built in `ios/app/topics.tsx`. Where the
+boards draw nothing:
+
+- **Rename** is the same bottom sheet as "⋯" with a text field and Cancel and Save.
+- **"New topic" in the "⋯" of a bot's chat** (and of Main), as on the desktop: a bot without topics has no list, so
+  this is how it gets its first one on the phone.
+- **The time of a row** is the desktop's span ("5m", "3h", "1d"), not the board's "09:04", "Yesterday" or "Fri",
+  which would need new words.
+- **Main's line** is the first line of the last message of the bot's own chat, read by the list.
+- A bot's page is a chat or a list by what the server says when it opens; a topic that arrives from Telegram while
+  the chat is read does not replace it.
