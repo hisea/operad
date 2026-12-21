@@ -379,7 +379,8 @@ function topicSummary(
   return "";
 }
 
-function markdownFilesUnder(
+/** Every Markdown file (`.md`, `.markdown`) under a folder, its subfolders too, by name; hidden entries are skipped. */
+export function markdownFilesUnder(
   directory: string,
   prefix = "",
 ): { readonly absolute: string; readonly relative: string }[] {

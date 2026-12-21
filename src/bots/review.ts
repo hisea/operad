@@ -9,13 +9,13 @@
  */
 
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { backUpMemoryFile, localDate, withMemoryLock, type BackedUpBot, type BackupClock } from "./memory-backups.ts";
-import { MAIN_MEMORY_FILE, memoryDirectory, TOPICS_DIR } from "./memory.ts";
+import { DORMANT_DIR, MAIN_MEMORY_FILE, markdownFilesUnder, memoryDirectory, TOPICS_DIR } from "./memory.ts";
 import type { ProposedFileChange } from "./proposals.ts";
 
 /** The most messages one review reads, the newest. */
@@ -164,19 +164,16 @@ function readText(path: string): string | undefined {
   }
 }
 
-/** The main memory and every topic: the files whose lines a review may drop. */
+/**
+ * The main memory and every topic, found as `listTopics` finds them under
+ * `memory/topics` and the dormant ones under `memory/.dormant`: the files
+ * whose lines a review may drop.
+ */
 function linedFiles(bot: BackedUpBot): readonly string[] {
-  const topics = join(memoryDirectory(bot.ownFolder), TOPICS_DIR);
-  let names: string[] = [];
-  try {
-    names = readdirSync(topics, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    names = [];
-  }
-  return [MAIN_MEMORY_FILE, ...names.map((name) => `${TOPICS_DIR}/${name}`)];
+  const memory = memoryDirectory(bot.ownFolder);
+  const under = (folder: string): readonly string[] =>
+    markdownFilesUnder(join(memory, folder)).map(({ relative }) => `${folder}/${relative.split(sep).join("/")}`);
+  return [MAIN_MEMORY_FILE, ...under(TOPICS_DIR), ...under(DORMANT_DIR)];
 }
 
 /**

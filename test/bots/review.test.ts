@@ -127,6 +127,29 @@ describe("a line that ends on a day", () => {
     expect(listMemoryBackups(r.home, "ada", "index.md")).toHaveLength(1);
     r.store.close();
   });
+
+  test("is removed from a topic in a subfolder, a .markdown topic and a dormant topic, each backed up", async () => {
+    const r = await rig();
+    const memory = join(r.bot.ownFolder, "memory");
+    mkdirSync(join(memory, "topics", "travel"), { recursive: true });
+    mkdirSync(join(memory, ".dormant", "old"), { recursive: true });
+    writeFileSync(join(memory, "topics", "travel", "berlin.md"), "- flat · until 2026-12-19\n- likes the U-Bahn\n");
+    writeFileSync(join(memory, "topics", "work.markdown"), "- deadline · until 2026-12-18\n- uses Bun\n");
+    writeFileSync(join(memory, ".dormant", "old", "move.md"), "- movers · until 2026-12-17\n- kept\n");
+    const removed = removeExpiredLines(r.home, r.bot, { clock: () => NOON });
+    expect(removed).toEqual([
+      { path: "topics/travel/berlin.md", lines: ["- flat · until 2026-12-19"] },
+      { path: "topics/work.markdown", lines: ["- deadline · until 2026-12-18"] },
+      { path: ".dormant/old/move.md", lines: ["- movers · until 2026-12-17"] },
+    ]);
+    expect(readFileSync(join(memory, "topics", "travel", "berlin.md"), "utf8")).toBe("- likes the U-Bahn\n");
+    expect(readFileSync(join(memory, "topics", "work.markdown"), "utf8")).toBe("- uses Bun\n");
+    expect(readFileSync(join(memory, ".dormant", "old", "move.md"), "utf8")).toBe("- kept\n");
+    for (const path of ["topics/travel/berlin.md", "topics/work.markdown", ".dormant/old/move.md"]) {
+      expect(listMemoryBackups(r.home, "ada", path)).toHaveLength(1);
+    }
+    r.store.close();
+  });
 });
 
 describe("a change the person rejected", () => {
