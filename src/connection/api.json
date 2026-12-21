@@ -113,6 +113,17 @@
         }
       }
     },
+    "/v1/bots/{bot}/review": {
+      "post": {
+        "operationId": "startReview",
+        "summary": "Start a review of a bot, as the person: a session of the bot apart from its chats, with no tool that writes memory, reads the messages of its chats since its last review (the newest 80) and its memory, and proposes memory changes in the bot's chat. First the memory lines that ended on a day before today are removed, with a backup. The bot's chat says when it starts and ends. It answers at once; the review goes on.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "responses": {
+          "202": { "description": "Whether a review started.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReviewStarted" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -809,6 +820,7 @@
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "The skill folders given to the bot." },
           "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServer" }, "description": "The tool servers of other makers given to the bot. Absent when it has none. No secret value is ever given back: only the names." },
+          "autoReview": { "type": "boolean", "description": "True when the bot reviews its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply. Absent when it is off." },
           "chat": { "type": "string", "description": "The id of the bot's chat." }
         },
         "required": ["id", "name", "agent", "chat"],
@@ -885,7 +897,8 @@
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." },
           "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "All the tool servers the bot has from now on; one left out is removed. A person's client changing one is the consent to it; tools it later offers that differ from the first are asked about again." },
           "serversText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of servers." },
-          "addServersText": { "type": "string", "description": "Tool servers to add after the ones the bot has, as the mcpServers JSON people paste, instead of servers and serversText. A name the bot has already is refused. Adding is the person's consent, as for servers." }
+          "addServersText": { "type": "string", "description": "Tool servers to add after the ones the bot has, as the mcpServers JSON people paste, instead of servers and serversText. A name the bot has already is refused. Adding is the person's consent, as for servers." },
+          "autoReview": { "type": "boolean", "description": "True turns on the bot's automatic review, false turns it off." }
         },
         "additionalProperties": false
       },
@@ -988,6 +1001,14 @@
           "backup": { "type": "string", "description": "The backup kept of the file as it was; absent when it was missing or empty." }
         },
         "required": ["path", "version"],
+        "additionalProperties": false
+      },
+      "ReviewStarted": {
+        "type": "object",
+        "properties": {
+          "started": { "type": "boolean", "description": "False when a review of the bot runs already: nothing new is started." }
+        },
+        "required": ["started"],
         "additionalProperties": false
       },
       "NewTopic": {

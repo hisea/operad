@@ -1133,6 +1133,14 @@ export function ChatPage(props: ChatPageProps) {
     }, refuse);
   };
 
+  /** /review: the bot reviews its recent chats now; its own chat says when the review starts and ends. */
+  const review = (): void => {
+    const now = untracked(view);
+    if (now === undefined || now.kind !== "bot") return;
+    refusal.set(undefined);
+    client.startReview(now.owner, stop.signal).then(() => undefined, refuse);
+  };
+
   /** What each waiting message's buttons ask; each says whether it was done. */
   const waitingActions: WaitingActions = {
     edit: async (id, text) => {
@@ -2011,6 +2019,7 @@ export function ChatPage(props: ChatPageProps) {
               settings={() => view()?.settings}
               onChoose={choose}
               onNewChat={newChat}
+              onReview={review}
               waiting={() => view()?.waiting}
               waitingActions={waitingActions}
             />

@@ -43,6 +43,8 @@ export interface FixtureOptions {
   readonly sessions?: number;
   /** Told when a bot wrote files of its own memory directly. */
   readonly memoryWritten?: (bot: string, paths: readonly string[]) => void;
+  /** The store's time, which a message's time is; the real time without it. */
+  readonly storeClock?: () => number;
 }
 
 export async function fixture(options: FixtureOptions = {}) {
@@ -54,7 +56,7 @@ export async function fixture(options: FixtureOptions = {}) {
   options.prepareFolder?.(alphaPath);
   writeSettings(alphaPath, options.alpha ?? {});
   writeSettings(betaPath, {});
-  const store = openStore({ path: join(root, "store.sqlite") });
+  const store = openStore({ path: join(root, "store.sqlite"), ...(options.storeClock === undefined ? {} : { clock: options.storeClock }) });
   hookTaskSaves(store);
   const adapter = new FakeAdapter("fake");
   const chats = openChats({

@@ -14,6 +14,7 @@ import {
   type BotUpdate,
   type McpServer,
   type NewBot,
+  type ReviewStarted,
   type SkillOption,
 } from "../api/operad-api";
 import { addBody, removedBody, switchedBody } from "./botservers";
@@ -26,7 +27,7 @@ export const ACCESS_LEVELS: readonly BotAccess[] = ["plan", "edits", "full"];
 export const DEFAULT_ACCESS: BotAccess = "edits";
 
 /** The rows a refusal can stand under. */
-export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills" | "servers";
+export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills" | "servers" | "memory";
 
 /** What the form holds. `model`, `effort` and `folder` are undefined for the agent's own default, and (new bot) the default folder. */
 export interface BotDraft {
@@ -37,6 +38,8 @@ export interface BotDraft {
   readonly access: BotAccess;
   readonly folder: string | undefined;
   readonly skillPaths: readonly string[];
+  /** The bot reviews its recent chats by itself; a bot's settings show it, a new bot starts without. */
+  readonly autoReview: boolean;
 }
 
 export type DraftKey = keyof BotDraft;
@@ -60,7 +63,7 @@ export function startingAccess(agent: AgentOption | undefined): BotAccess {
 export function startingDraft(options: BotOptions): BotDraft | undefined {
   const agent = options.agents[0];
   if (agent === undefined) return undefined;
-  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [] };
+  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [], autoReview: false };
 }
 
 /** The form of a bot that is made already. */
@@ -73,6 +76,7 @@ export function draftOf(bot: Bot): BotDraft {
     access: bot.access ?? DEFAULT_ACCESS,
     folder: bot.folder,
     skillPaths: bot.skillPaths ?? [],
+    autoReview: bot.autoReview === true,
   };
 }
 
@@ -154,7 +158,7 @@ function modelValue(model: string | undefined): string | undefined {
   return trimmed === "" ? undefined : trimmed;
 }
 
-function valueOf(draft: BotDraft, key: DraftKey): string | readonly string[] | undefined {
+function valueOf(draft: BotDraft, key: DraftKey): string | boolean | readonly string[] | undefined {
   if (key === "name") return draft.name.trim();
   if (key === "model") return modelValue(draft.model);
   if (key === "folder") return draft.folder?.trim();
@@ -163,7 +167,7 @@ function valueOf(draft: BotDraft, key: DraftKey): string | readonly string[] | u
 
 /** The keys of `after` that are not what `before` holds. */
 export function changedKeys(before: BotDraft, after: BotDraft): readonly DraftKey[] {
-  const keys: DraftKey[] = ["name", "agent", "model", "effort", "access", "folder", "skillPaths"];
+  const keys: DraftKey[] = ["name", "agent", "model", "effort", "access", "folder", "skillPaths", "autoReview"];
   return keys.filter((key) => {
     const was = valueOf(before, key);
     const now = valueOf(after, key);
@@ -183,7 +187,8 @@ export function updateBody(after: BotDraft, keys: readonly DraftKey[]): BotUpdat
     else if (key === "folder") {
       const folder = after.folder?.trim() ?? "";
       if (folder !== "") body.folder = folder;
-    } else body.skillPaths = [...after.skillPaths];
+    } else if (key === "autoReview") body.autoReview = after.autoReview;
+    else body.skillPaths = [...after.skillPaths];
   }
   return body;
 }
@@ -235,6 +240,7 @@ const KEY_FIELD: Readonly<Record<DraftKey, FormField>> = {
   access: "access",
   folder: "folder",
   skillPaths: "skills",
+  autoReview: "memory",
 };
 
 /** The refusals left once the tool servers are changed again: their own line and the one above the buttons are gone. */
@@ -501,6 +507,7 @@ export interface SettingsClient {
   readBotOptions(): Promise<BotOptions>;
   changeBot(id: string, body: BotUpdate): Promise<Bot>;
   deleteBot(id: string): Promise<Bot>;
+  startReview(id: string): Promise<ReviewStarted>;
 }
 
 interface Sent {
@@ -756,6 +763,21 @@ export class BotSettingsForm {
       this.problems = problemsAfter(this.problems, error, () => false, this.draft?.agent ?? "");
     }
     this.onChange();
+  }
+
+  /** Review now: the bot reviews its recent chats; its chat says when the review starts and ends. A refusal shows under Memory. */
+  async reviewNow(): Promise<void> {
+    const fields: Partial<Record<FormField, string>> = { ...this.problems.fields };
+    delete fields.memory;
+    this.problems = { fields, form: this.problems.form };
+    this.onChange();
+    try {
+      await this.client.startReview(this.id);
+    } catch (error) {
+      if (!this.live) return;
+      this.problems = { fields: { ...this.problems.fields, memory: error instanceof Error ? error.message : String(error) }, form: this.problems.form };
+      this.onChange();
+    }
   }
 
   dispose(): void {

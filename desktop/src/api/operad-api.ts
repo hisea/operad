@@ -30,6 +30,13 @@ export interface Bot {
    * value is ever given back: only the names.
    */
   readonly mcpServers?: readonly McpServer[];
+  /**
+   * True when the bot reviews its recent chats by itself and proposes what to remember: at
+   * most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's)
+   * or a message of the person has waited 3 days, never while its chat writes a reply. Absent
+   * when it is off.
+   */
+  readonly autoReview?: boolean;
   /** The id of the bot's chat. */
   readonly chat: string;
 }
@@ -151,6 +158,8 @@ export interface BotUpdate {
    * person's consent, as for servers.
    */
   readonly addServersText?: string;
+  /** True turns on the bot's automatic review, false turns it off. */
+  readonly autoReview?: boolean;
 }
 
 export interface AgentOption {
@@ -252,6 +261,11 @@ export interface MemoryRestored {
   readonly version: string;
   /** The backup kept of the file as it was; absent when it was missing or empty. */
   readonly backup?: string;
+}
+
+export interface ReviewStarted {
+  /** False when a review of the bot runs already: nothing new is started. */
+  readonly started: boolean;
 }
 
 export interface NewTopic {
@@ -1603,6 +1617,14 @@ export interface OperadClient {
    */
   sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
   /**
+   * Start a review of a bot, as the person: a session of the bot apart from its chats, with no
+   * tool that writes memory, reads the messages of its chats since its last review (the newest
+   * 80) and its memory, and proposes memory changes in the bot's chat. First the memory lines
+   * that ended on a day before today are removed, with a backup. The bot's chat says when it
+   * starts and ends. It answers at once; the review goes on.
+   */
+  startReview(bot: string, signal?: AbortSignal): Promise<ReviewStarted>;
+  /**
    * Start a command, or the person's login shell when the command is empty or absent, on a new
    * terminal in a project's folder, or in the person's home without a project. At most 8
    * terminals are kept at once, ended ones included; past that the start is refused with 409.
@@ -1813,6 +1835,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>
       json<WaitingReceipt>(send("POST", `/v1/chats/${segment(chat)}/waiting/${segment(message)}/send`, undefined, {}, signal)),
+    startReview: (bot, signal) =>
+      json<ReviewStarted>(send("POST", `/v1/bots/${segment(bot)}/review`, undefined, {}, signal)),
     startTerminal: (body, signal) =>
       json<Terminal>(send("POST", "/v1/terminals", body, {}, signal)),
     stopChat: (chat, signal) =>
