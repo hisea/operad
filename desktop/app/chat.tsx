@@ -11,6 +11,7 @@
 // A task with a chain lists its links under its title (./chain.tsx) and shows one of
 // them: its own chat, the chat of the task that ran the link, or what is not a chat.
 import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { AgentCircle } from "./agentmark";
 import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
@@ -19,7 +20,6 @@ import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
-  agentMark,
   chatFootKind,
   type ChatFootKind,
   chatRows,
@@ -264,18 +264,14 @@ function BriefFold(props: {
   );
 }
 
-/** An agent's header line: a round mark with its first letter, its name, and optional time. */
-function AgentWho(props: { readonly id?: string; readonly name: string; readonly time?: number }) {
-  const letter = agentMark(props.name);
+/** The line above a reply: the agent's mark, in a bot's chat the bot's name, and optional time. */
+function AgentWho(props: { readonly id?: string; readonly agent: string; readonly botName?: string; readonly time?: number }) {
   return (
     <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-2)] flex-row items-center gap-[calc(var(--u)*8)]">
-      <View
-        {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })}
-        class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
-      >
-        <Text class="text-xs leading-none font-semibold text-mid">{letter}</Text>
-      </View>
-      <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.name}</Text>
+      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} />
+      {props.botName === undefined ? null : (
+        <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.botName}</Text>
+      )}
       {props.time === undefined ? null : (
         <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>
       )}
@@ -584,6 +580,8 @@ function ReplyLine(props: { readonly message: Message }) {
 interface RowContext {
   readonly isTask: boolean;
   readonly owner: string;
+  /** A bot's chat: the bot's name, shown beside its agent's mark. */
+  readonly botName?: string;
   readonly agent?: string;
   /** The task's owner, when the chat is a task's. */
   readonly taskOwner?: string;
@@ -598,6 +596,7 @@ const sameContext = (a: RowContext | undefined, b: RowContext | undefined): bool
     a.isTask === b.isTask &&
     a.owner === b.owner &&
     a.agent === b.agent &&
+    a.botName === b.botName &&
     a.taskOwner === b.taskOwner &&
     a.ownerName === b.ownerName);
 
@@ -720,12 +719,11 @@ function MessageRow(props: {
     );
   }
 
-  // Agent message: no box; round mark, name and time shown once per run.
-  const label = senderLabel(message, labelView(props.view), props.ownerName) ?? WORDS.agent;
+  // Agent message: no box; round mark, a bot's name and time shown once per run.
   const pieces = messagePieces(message);
   return (
     <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*10)]">
-      {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
+      {props.continued ? null : <AgentWho id={message.id} agent={props.view.agent ?? WORDS.agent} {...(props.view.botName === undefined ? {} : { botName: props.view.botName })} time={message.time} />}
       <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} {...(props.env === undefined ? {} : { env: props.env })} />
       <SentFiles client={props.client} chat={props.chat} message={message} />
       <ReplyLine message={message} />
@@ -1290,8 +1288,9 @@ export function ChatPage(props: ChatPageProps) {
       return {
         isTask: now.kind === "task" || now.task !== undefined,
         owner: now.owner,
+        ...(now.agent === undefined ? {} : { agent: now.agent }),
         // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
-        ...(now.kind === "bot" ? { agent: ownerLabel({ type: "bot", id: now.owner }) } : now.agent === undefined ? {} : { agent: now.agent }),
+        ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}),
         ...(now.task === undefined ? {} : { taskOwner: now.task.owner.id, ownerName: ownerLabel(now.task.owner) }),
       };
     },
@@ -1477,7 +1476,10 @@ export function ChatPage(props: ChatPageProps) {
     };
     return (
       <View testID="output" class={`w-full self-center gap-[calc(var(--u)*10)] ${columnClass}`}>
-        {() => <AgentWho name={rowContext()?.agent ?? WORDS.agent} />}
+        {() => {
+          const context = rowContext();
+          return <AgentWho agent={context?.agent ?? WORDS.agent} {...(context?.botName === undefined ? {} : { botName: context.botName })} />;
+        }}
         <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} env={chipEnv} />
       </View>
     );

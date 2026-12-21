@@ -701,7 +701,7 @@ test("while a question is open it docks at the chat's foot in place of the messa
   await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#f4f4f6ff");
 });
 
-test("an agent's message shows a round first-letter mark and a Copy button that copies its Markdown source", async () => {
+test("an agent's message shows its agent's mark in a round and a Copy button that copies its Markdown source", async () => {
   const markdown = "Fix **the parser** with `bun test`.";
   const w = world(
     chat({
@@ -715,8 +715,9 @@ test("an agent's message shows a round first-letter mark and a Copy button that 
   );
   const { app } = await openChat(w);
   await app.waitFor("id:message:m3");
-  // Round mark with uppercase first letter before the bot's name (this is a bot's chat); none on person messages.
-  expect(app.shows("id:mark:m2 >> text:S")).toBe(true);
+  // The agent's mark before the bot's name (this is a bot's chat); none on person messages.
+  expect(app.shows("id:mark:m2 >> id:agent-mark:claude")).toBe(true);
+  expect(app.shows("id:mark:m2 >> text:S")).toBe(false);
   expect(app.shows("id:who:m2 >> text:scout")).toBe(true);
   expect(app.shows("id:who:m2 >> text:claude")).toBe(false);
   expect(app.viewStyle("id:mark:m2")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
@@ -739,12 +740,13 @@ test("an agent's message shows a round first-letter mark and a Copy button that 
   expect(app.clipboard()).toBe(markdown);
 });
 
-test("a task's chat signs an agent's message with the agent's name and letter", async () => {
+test("a task's chat signs an agent's message with the agent's mark, which carries its name", async () => {
   const w = world(chat({ kind: "task", owner: "t9", task: task("pending"), agent: "claude", messages: [message("m1", "Done.", { from: "agent", time: 1_060_000 })] }));
   const { app } = await openChat(w);
   await app.waitFor("id:message:m1");
-  expect(app.shows("id:mark:m1 >> text:C")).toBe(true);
-  expect(app.shows("id:who:m1 >> text:claude")).toBe(true);
+  expect(app.shows("id:mark:m1 >> id:agent-mark:claude")).toBe(true);
+  expect(app.accessibility("id:mark:m1")?.label).toBe("claude");
+  expect(app.shows("id:who:m1 >> text:claude")).toBe(false);
 });
 
 test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {

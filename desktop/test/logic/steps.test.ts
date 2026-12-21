@@ -73,8 +73,8 @@ test("shortModel returns the part after the last slash", () => {
 
 test("tasksTableColumns drops model first, then id, to keep title >= 240px", () => {
   expect(tasksTableColumns(1120)).toEqual({ showModel: true, showId: true });
-  expect(tasksTableColumns(740)).toEqual({ showModel: true, showId: true });
-  expect(tasksTableColumns(739)).toEqual({ showModel: false, showId: true });
+  expect(tasksTableColumns(756)).toEqual({ showModel: true, showId: true });
+  expect(tasksTableColumns(755)).toEqual({ showModel: false, showId: true });
   expect(tasksTableColumns(584)).toEqual({ showModel: false, showId: true });
   expect(tasksTableColumns(583)).toEqual({ showModel: false, showId: false });
 });

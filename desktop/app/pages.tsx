@@ -4,6 +4,7 @@
 // and a project's or a bot's page (its tasks and sheet). Every request is the
 // generated client's.
 import { batch, cleanup, computed, effect, List, Scroll, signal, type Signal, Text, token, untracked, View, windowSize } from "nsh";
+import { AgentIcon } from "./agentmark";
 import { FILL, openClose, popupMotion, revealed } from "./motion";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef, ViewRef } from "nsh/types";
@@ -1079,7 +1080,7 @@ function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => 
  * the title (15px) with its second line (13px), steps, id and model, and the
  * actions at the right. The selected row is raised (`lift` and its shadow);
  * the others take a faint tint under the pointer.
- * - Title takes free width (min 240px), steps 104, id 108, model 140, actions 84, gaps 16.
+ * - Title takes free width (min 240px), steps 104, id 108, agent and model 156, actions 84, gaps 16.
  * - Drops model first, then id when narrow.
  * - No row lines; focusable button opens task on click or Return.
  */
@@ -1219,9 +1220,10 @@ function TableRow(props: {
             </View>
           ) : null}
           {props.cols.showModel ? (
-            <Text testID={`col-model:${task.id}`} class="w-[140px] shrink-0 text-(length:--fs-ui-13) text-mid line-clamp-1">
-              {model}
-            </Text>
+            <View testID={`col-model:${task.id}`} class="w-[156px] shrink-0 flex-row items-center gap-[calc(var(--u)*8)]">
+              <AgentIcon agent={task.agent} color={token("weak")} />
+              <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-mid line-clamp-1">{model}</Text>
+            </View>
           ) : null}
         </BaseButton>
         {() => controls.tableActions()}

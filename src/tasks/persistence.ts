@@ -290,6 +290,7 @@ function decodeTask(stored: StoredObject): Task {
   const model = optionalText(data.model);
   const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
+  const lastAgent = optionalText(data.lastAgent);
   const paused = data.paused === true ? true : undefined;
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
   const proposed = data.proposed === true ? true : undefined;
@@ -358,6 +359,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(model === undefined ? {} : { model }),
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
+    ...(lastAgent === undefined ? {} : { lastAgent }),
     ...(confirmed === undefined ? {} : { confirmed }),
     ...(paused === undefined ? {} : { paused }),
     ...(proposed === undefined ? {} : { proposed }),
@@ -544,6 +546,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.prepareCancelled === true) data.prepareCancelled = true;
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;
+  if (task.lastAgent !== undefined) data.lastAgent = task.lastAgent;
   if (task.confirmed !== undefined) data.confirmed = task.confirmed;
   if (task.paused === true) data.paused = true;
   if (task.proposed === true) data.proposed = true;

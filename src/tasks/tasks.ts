@@ -379,7 +379,7 @@ function accumulatedChanged(
 }
 
 function changeTask(task: Task, now: number, changes: Partial<Task>): Task {
-  return { ...task, ...changes, updatedAt: now };
+  return { ...task, ...changes, ...(changes.agent === undefined ? {} : { lastAgent: changes.agent }), updatedAt: now };
 }
 
 class TaskService implements Tasks {
@@ -609,13 +609,15 @@ class TaskService implements Tasks {
     return agentSettingsFor(this.homeAgents, agent).model;
   }
 
+  agentOf(task: Task): string | undefined {
+    return task.agent ?? task.lastAgent ?? this.agentEntriesFor(task)?.[0]?.agent;
+  }
+
   modelOf(task: Task): string | undefined {
     if (task.model !== undefined) return task.model;
     if (task.agentModel !== undefined) return task.agentModel;
-    const entries = this.queueAgentsOf(task);
-    const first = entries?.[0];
-    if (first === undefined) return undefined;
-    return this.modelForAgent(task, first.agent, entries);
+    const agent = this.agentOf(task);
+    return agent === undefined ? undefined : this.modelForAgent(task, agent);
   }
 
   open(input: OpenTaskInput, options: OpenTaskOptions = {}): Task {

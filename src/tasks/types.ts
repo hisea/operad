@@ -222,6 +222,8 @@ export interface Task {
   readonly agentModel?: string | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
+  /** The agent that last took the task; it stays when the place is given up. */
+  readonly lastAgent?: string | undefined;
   /** True while a person paused a repeating task: no run opens until it goes on. */
   readonly paused?: boolean | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
@@ -467,6 +469,8 @@ export interface Tasks {
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */
   modelOf(task: Task): string | undefined;
+  /** The agent that has a task, had it last, or is first in line for it; none for a task whose queue names none. */
+  agentOf(task: Task): string | undefined;
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
   taskPlace(id: string): AgentPlace | undefined;

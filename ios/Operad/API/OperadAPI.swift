@@ -364,6 +364,8 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var reason: String?
     public var step: TaskStep?
     public var queue: String
+    /// The agent that has the task, had it last, or is first in line for it.
+    public var agent: String?
     public var model: String?
     /// The id of the task's chat.
     public var chat: String
@@ -375,7 +377,7 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var createdAt: Int
     public var updatedAt: Int
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, reviewOf: String? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -383,6 +385,7 @@ public struct TaskSummary: Codable, Sendable, Equatable {
         self.reason = reason
         self.step = step
         self.queue = queue
+        self.agent = agent
         self.model = model
         self.chat = chat
         self.reviewOf = reviewOf
@@ -653,6 +656,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var reason: String?
     public var step: TaskStep?
     public var queue: String
+    /// The agent that has the task, had it last, or is first in line for it.
+    public var agent: String?
     public var model: String?
     public var chat: String
     public var createdAt: Int
@@ -686,7 +691,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -694,6 +699,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.reason = reason
         self.step = step
         self.queue = queue
+        self.agent = agent
         self.model = model
         self.chat = chat
         self.createdAt = createdAt

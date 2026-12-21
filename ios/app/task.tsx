@@ -456,7 +456,7 @@ function TaskBody(props: {
       const current = item();
       return current.kind === "output" ? current.pieces : first.pieces;
     };
-    return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
+    return <OutputRow context={rowContext} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
   };
 
   const isBot = computed(() => view()?.kind === "bot");
@@ -626,7 +626,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
+                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
