@@ -84,6 +84,9 @@ function check(root: Schema, schema: Schema, value: unknown, path: string, out: 
     if (typeof schema["exclusiveMinimum"] === "number" && value <= schema["exclusiveMinimum"]) {
       out.push(`${label}: must be more than ${schema["exclusiveMinimum"]}`);
     }
+    if (typeof schema["maximum"] === "number" && value > schema["maximum"]) {
+      out.push(`${label}: must be at most ${schema["maximum"]}`);
+    }
   }
   if (Array.isArray(value)) {
     if (typeof schema["minItems"] === "number" && value.length < schema["minItems"]) {

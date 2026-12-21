@@ -1,5 +1,6 @@
 /** Small records the projects module keeps in the store beside tasks. */
 
+import type { ObjectRef } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { readCheckPlan, type CheckPlan } from "./check-plan.ts";
@@ -38,6 +39,11 @@ export interface CheckRecord {
 
 function keyOf(repository: string, taskId: string): string {
   return `${repository}/${taskId}`;
+}
+
+/** What is recorded of a task's checks, to purge with the task (ADR 0002 D7). */
+export function checkRecordRefs(repository: string, taskId: string): readonly ObjectRef[] {
+  return [CHECK_RECORD_TYPE, CHECK_RUN_TYPE].map((type) => ({ type, id: keyOf(repository, taskId) }));
 }
 
 /** Records that a new check run started for a task. */

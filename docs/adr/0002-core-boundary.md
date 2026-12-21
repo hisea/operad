@@ -12,7 +12,7 @@ The server is small because it does only the four things of ADR 0001, not becaus
 
 | Module | What it owns |
 |---|---|
-| store | the append-only fact log on sqlite, the only storage (no second backend and no backend interface) |
+| store | the append-only fact log on sqlite, the only storage (no second backend and no backend interface). Nothing is taken out of the log except what an expired run of a repeating task stored (D7) |
 | agents | one adapter per agent, the access profile, how many of each run at once, how much of each subscription is left |
 | chats | messages, the live stream, a question asked in the middle, attachments |
 | bots | a bot's memory, knowledge base and search |
@@ -410,6 +410,8 @@ The opener or the person may still reply, accept or close at any point; a reply 
 ### D7: A schedule is a task with a start time
 
 A task's rules may give when it starts: once at a time, or a calendar rule in place of `repeat everyMs`: which days of the week, what time, and which time zone (an IANA name, by default the computer's). The server starts it then; a repeating task opens a new task from the same rules each time, so each run is its own chat. A person (or a bot's chat on the person's word) may start a repeating task's run now: it opens a new task from the same rules at once, exactly as a run at its time does, and the next time it is due does not move. When the last run is still working, run now is refused, as a run at its time is skipped. A paused schedule may be run now and stays paused. A time missed while the computer slept is made up with one run, not one per missed time. When the previous run has not ended at the next time, that time is skipped and the skip is said in one line. A task belongs to a project or to a bot. A bot's task works in the folder the bot works in (D12) and ends without a merge. There is no separate object for a routine and no separate scheduler.
+
+The ended runs of a repeating task are not kept for ever (owner, 2026-12-21). `keepRunsDays`, a whole number from 7 to 14, default 14, says how many days: in `.operad/project.json` for a project's tasks, in the bot's entry of `bots.json` for a bot's. Once a run has been done or closed for longer, the running server removes it: the task, the review and link tasks it ran, their chats with the files attached to them, their logs and the server's records of them, the stored history included; a log that a merge of several tasks shares goes with the last of them. Its worktree and merged branch are cleaned up as for any ended task (D5), and a closed run's branch stays. Never removed: a run that has not ended, or one with a review or link task that has not ended; the last run of a repeating task, however old; a run whose worktree is still there, as with uncommitted changes; and a run that a task which has not ended comes after, reviews, works in the tree of or was opened by. The counts and lists of a scheduled task's runs are of the runs still kept.
 
 ### D8: Agents and queues
 

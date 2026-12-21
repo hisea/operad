@@ -531,6 +531,34 @@ class SqliteStore implements Store {
     this.notify(result.facts);
   }
 
+  purge(objects: readonly ObjectRef[], cause: FactCause): void {
+    for (const object of objects) assertObjectRef(object);
+    assertCause(cause);
+    this.assertOpen();
+    const result = this.write(() => {
+      const facts: Fact[] = [];
+      const time = this.clock();
+      for (const { type, id } of objects) {
+        const known = this.database
+          .query("SELECT 1 FROM facts WHERE object_type = ? AND object_id = ? LIMIT 1")
+          .get(type, id);
+        if (known === null && this.objectRow(type, id) === null) continue;
+        this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+        // The removal fact goes in first, so the highest sequence number is never used twice.
+        const stored = this.insertFactsLocked([{ kind: OBJECT_REMOVE_FACT, payload: {}, cause, object: { type, id } }], time);
+        this.database.run("DELETE FROM facts WHERE object_type = ? AND object_id = ? AND seq < ?", [
+          type,
+          id,
+          stored[0]?.seq ?? 0,
+        ]);
+        facts.push(...stored);
+      }
+      return { facts };
+    });
+    for (const { type } of objects) this.wrote(type);
+    this.notify(result.facts);
+  }
+
   putMany(writes: readonly ObjectWrite[], cause: FactCause): readonly (StoredObject | undefined)[] {
     if (!Array.isArray(writes)) throw new InvalidPayloadError("putMany needs a list of writes");
     for (const write of writes) {

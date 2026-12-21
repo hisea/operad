@@ -473,6 +473,12 @@ export interface ServerQuestions {
 /** The chats module on one store. */
 export interface Chats {
   open(input: OpenChatInput): Chat;
+  /** Deletes the files attached to a chat's messages. */
+  removeFiles(id: string): Promise<void>;
+  /** Whether a reply of the chat runs or is about to, without waiting. */
+  replying(id: string): boolean;
+  /** Drops what is held of a chat that was purged from the store (ADR 0002 D7). */
+  forget(id: string): void;
   get(id: string): Promise<Chat | undefined>;
   /** Every chat, each with all its messages: it reads every chat's whole history. */
   list(): Promise<readonly Chat[]>;

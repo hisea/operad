@@ -83,6 +83,19 @@ async function world(text?: string): Promise<World> {
   };
 }
 
+describe("a bot's kept days", () => {
+  test("a change from the app leaves keepRunsDays in the file", async () => {
+    const w = await world(JSON.stringify({ bots: { ada: { agent: "fake", keepRunsDays: 9 } } }));
+    try {
+      const changed = await changeBotInHome(w.ctx, "ada", { name: "Ada" });
+      expect(changed.keepRunsDays).toBe(9);
+      expect(w.file()).toMatchObject({ bots: { ada: { keepRunsDays: 9 } } });
+    } finally {
+      w.close();
+    }
+  });
+});
+
 async function refusal(work: Promise<unknown>): Promise<{ field: unknown; message: string }> {
   try {
     await work;

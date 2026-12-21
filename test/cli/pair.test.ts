@@ -225,6 +225,7 @@ describe("operad pair", () => {
           return found;
         },
         list: (type, options) => store.list(type, options),
+        purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),
