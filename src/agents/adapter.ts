@@ -55,7 +55,7 @@ export interface AgentUsage {
 /** Why a session ended. */
 export type AgentEndReason = "done" | "failed" | "cancelled" | "wall" | "stall";
 
-/** What one compaction did, when the session compacted after its turn. */
+/** What one compaction did, when the session compacted in or after its turn. */
 export interface AgentCompaction {
   readonly reason: "threshold" | "manual";
   readonly before: number;
