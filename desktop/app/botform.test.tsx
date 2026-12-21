@@ -577,6 +577,8 @@ test("a refusal with no field of its own stands above the buttons; the draft is 
   expect(app.accessibility("text:the server cannot write there")?.role).toBe("alert");
   const line = frame(app, "id:form-problem");
   expect(line.y + line.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
+  // Its words stand 32 in, on the edge of the header and the foot.
+  expect(frame(app, "text:the server cannot write there").x - frame(app, "id:bot-foot").x).toBe(32);
   expect(app.value("id:name")).toBe("Scout");
   expect(app.shows("id:bot-new")).toBe(true);
 });

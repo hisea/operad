@@ -45,10 +45,10 @@ function filterWord(filter: PhoneFilter): string {
   return filter === "scheduled" ? WORDS.scheduled : filter === "active" ? WORDS.active : STATE_WORDS[filter];
 }
 
-/** The filters: the desktop's pill tabs in a `well` track (radius 25), 44 tall buttons of radius 22, the active one raised. */
+/** The filters: the desktop's pill tabs in a `well` track (radius 24), 44 tall buttons of radius 22, the active one raised. */
 function FilterTabs(props: { readonly chosen: Signal<PhoneFilter>; readonly options: () => readonly PhoneFilter[]; readonly onChoose: (filter: PhoneFilter) => void }) {
   return (
-    <View testID="tasks-filter" role="tablist" class="mx-5 mb-[14px] shrink-0 flex-row gap-[2px] self-start bg-well p-[3px]" style={{ borderRadius: 25 }}>
+    <View testID="tasks-filter" role="tablist" class="mx-5 mb-[14px] shrink-0 flex-row gap-[2px] self-start bg-well p-[2px]" style={{ borderRadius: 24 }}>
       {() => props.options().map((filter) => (
         <BaseButton
           testID={`filter:${filter}`}

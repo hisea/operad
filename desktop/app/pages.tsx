@@ -38,7 +38,7 @@ import { questionHeading, questionRows, serverWord } from "../src/logic/serverqu
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
 import { MENU_ITEM_CLASS } from "./choiceitem";
-import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -253,7 +253,7 @@ function useCheckCache(client: OperadClient) {
 }
 
 /** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
-export function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly edge?: boolean }) {
+export function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly edge?: ToolbarEdge }) {
   return (
     <BaseButton
       testID="back"
@@ -936,7 +936,7 @@ export function QuestionCard(props: {
         <QuestionText text={questionHeading(question)} />
       </View>
       {questionRows(question).length === 0 ? null : (
-        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*2)]">
           {questionRows(question).map((row, at) => (
             <View testID={`question-row:${question.id}:${at}`} class={`min-h-[calc(var(--u)*38)] flex-row items-center gap-[calc(var(--u)*16)] py-[calc(var(--u)*6)] ${at === 0 ? "" : CARD_HAIRLINE}`}>
               <Text class="w-[calc(var(--u)*112)] shrink-0 text-sm text-weak">{row.label}</Text>

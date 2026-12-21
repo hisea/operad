@@ -99,13 +99,13 @@ export function LinkPills(props: {
     <Tabs
       testID={strip ? "links:strip" : "links"}
       orientation="horizontal"
-      indicatorClass={pillClass("rounded-(--radius-16)", "top-[calc(var(--u)*3)] h-[calc(var(--u)*28)]")}
+      indicatorClass={pillClass("rounded-(--radius-16)", "top-[calc(var(--u)*2)] h-[calc(var(--u)*28)]")}
       indicatorStyle={pillStyle()}
       onLayout={({ bounds }) => {
         wellWidth.set(bounds.size.width);
         props.onSize?.({ width: bounds.size.width, height: bounds.size.height });
       }}
-      class="shrink-0 flex-row items-center self-start rounded-[calc(var(--u)*18)] bg-well p-[calc(var(--u)*2)]"
+      class="shrink-0 flex-row items-center self-start gap-[calc(var(--u)*2)] rounded-[calc(var(--u)*17)] bg-well p-[calc(var(--u)*2)]"
     >
       {() => {
         const shown = props.shown();
@@ -118,7 +118,7 @@ export function LinkPills(props: {
                 accessibilityLabel={kindName(pill.kind)}
                 selected={false}
                 disabled
-                class="m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 items-center justify-center rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
+                class="h-[calc(var(--u)*28)] shrink-0 items-center justify-center rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
               >
                 <Text class="text-(length:--fs-ui-13) font-medium text-weak">{kindName(pill.kind)}</Text>
               </Tab>
@@ -148,7 +148,7 @@ export function LinkPills(props: {
                 props.onChoose(number);
               }}
               style={FILL}
-              class={`m-[calc(var(--u)*1)] h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
+              class={`h-[calc(var(--u)*28)] shrink-0 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-16) px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${on ? "" : "hover:bg-ink/3"}`}
             >
               <Text class={`text-(length:--fs-ui-13) font-medium ${on ? "text-ink" : "text-mid"}`}>{kindName(pill.kind)}</Text>
               {pill.count === undefined ? null : <Text testID={`link-count:${number}`} class="text-(length:--fs-ui-13) font-medium tabular-nums text-weak">{String(pill.count)}</Text>}

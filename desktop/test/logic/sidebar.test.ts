@@ -18,6 +18,7 @@ import {
   TRAFFIC_LIGHTS_WIDTH,
   windowTitleBar,
 } from "../../src/logic/sidebar";
+import { GLASS_PERCENT, sidebarLook, TRANSPARENCY_DEFAULT } from "../../src/logic/sidebarglass";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
 
@@ -153,8 +154,9 @@ describe("sidebar state", () => {
     expect(sidebarTag).not.toContain("backdrop");
     expect(appSource).not.toContain("FRAME.glass");
 
-    // 68% glass tint stays in one place (FRAME.glass) and matches bundle.css (.op-glass).
-    expect(uiSource).toContain('glass: "bg-ground/68"');
-    expect(css).toContain(".op-glass{background:color-mix(in srgb,var(--ground) 68%,transparent)}");
+    // The 68% of the glass stays in one place (GLASS_PERCENT), which makes the default look and matches bundle.css (.op-glass).
+    expect(uiSource).not.toContain("ground/68");
+    expect(sidebarLook(TRANSPARENCY_DEFAULT, "#E7E7EC", true).groundClass).toBe(`bg-ground/${GLASS_PERCENT}`);
+    expect(css).toContain(`.op-glass{background:color-mix(in srgb,var(--ground) ${GLASS_PERCENT}%,transparent)}`);
   });
 });

@@ -312,12 +312,14 @@ function ServerPage(props: { readonly alone?: boolean }) {
       {/* The one sheet; with no sidebar beside it (not paired yet) it is 8 from the window's left edge too. */}
       <View testID="sheet" class={`${FRAME.sheet} items-center justify-center ${props.alone === true ? "ml-2" : ""}`}>
         <View testID="pair" class="w-[360px] gap-[calc(var(--u)*20)]">
-          <View class="gap-[calc(var(--u)*6)]">
+          <View>
             <View class="ml-[calc(var(--u)*-4)]">
               <Mark />
             </View>
-            <Title text="operad" />
-            <Text class="text-(length:--fs-ui-15) leading-6 text-mid">
+            <View class="mt-[calc(var(--u)*16)]">
+              <Title text="operad" />
+            </View>
+            <Text testID="pair-line" class="mt-[calc(var(--u)*6)] text-(length:--fs-ui-15) leading-6 text-mid">
               {() =>
                 WORDS.pairLine.split("`").map((part, at) => (at % 2 === 1 ? <Text style={codeStyle()} class="font-mono text-(length:--fs-code-13) text-ink">{part}</Text> : part))
               }

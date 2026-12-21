@@ -8,10 +8,11 @@
 // - 0, the left end: the ground opaque, no material.
 // - 1 to 50: the `sidebar` material under the ground at a falling alpha, from
 //   100% to 68%. 50 is the default and exactly the look the app had before
-//   the setting: the `sidebar` material under `bg-ground/68`.
+//   the setting: the `sidebar` material under `bg-ground/68` (`GLASS_PERCENT`).
 // - 51 to 100: the material gives way to glass, under a wash that thins to the
-//   right. On a light ground the wash goes from 68% to 56% and toward white,
-//   and the glass takes the ground's tint up to 0.28 (the trial's look C). On a
+//   right. On a light ground the wash goes from 68% to 56% while its color is
+//   mixed toward white up to 0.55, and the glass takes the ground's tint from
+//   0 up to 0.28 (the trial's look C). On a
 //   dark ground the glass has no tint and the wash goes from 83% to 72%: a tint
 //   costs more contrast than it shows, and a wash that rose to the right made
 //   the slider show the most near its middle. On macOS 26 and later the glass
@@ -35,8 +36,8 @@ export function nudgedTransparency(value: number, action: string): number {
   return Math.min(TRANSPARENCY_MAX, Math.max(TRANSPARENCY_MIN, value + delta));
 }
 
-/** Today's wash over the `sidebar` material, in percent: the look at the default. */
-const TODAY_PERCENT = 68;
+/** The wash of the window's ground over the `sidebar` material at the default, in percent: the frame's glass (`.op-glass`). */
+export const GLASS_PERCENT = 68;
 
 /**
  * The glass's part of the slider, on a light ground and on a dark one: the
@@ -47,7 +48,7 @@ const TODAY_PERCENT = 68;
  * thinner. The right end keeps the weakest text at 4.5:1 or more (see the test).
  */
 const GLASS = {
-  light: { glass: { from: TODAY_PERCENT / 100, to: 0.56 }, blur: { from: TODAY_PERCENT / 100, to: 0.56 }, tint: 0.28, white: 0.55 },
+  light: { glass: { from: GLASS_PERCENT / 100, to: 0.56 }, blur: { from: GLASS_PERCENT / 100, to: 0.56 }, tint: 0.28, white: 0.55 },
   dark: { glass: { from: 0.83, to: 0.72 }, blur: { from: 0.65, to: 0.55 }, tint: 0, white: 0 },
 } as const;
 
@@ -83,7 +84,7 @@ export function sidebarLook(value: number, ground: string, glass: boolean): Side
   const at = Math.min(TRANSPARENCY_MAX, Math.max(TRANSPARENCY_MIN, Math.round(value)));
   if (at === TRANSPARENCY_MIN) return { windowBackdrop: "none", transparent: false, groundClass: "bg-ground", style: {} };
   if (at <= TRANSPARENCY_DEFAULT) {
-    const percent = Math.round(100 - ((100 - TODAY_PERCENT) * at) / TRANSPARENCY_DEFAULT);
+    const percent = Math.round(100 - ((100 - GLASS_PERCENT) * at) / TRANSPARENCY_DEFAULT);
     return {
       windowBackdrop: "sidebar",
       transparent: false,
