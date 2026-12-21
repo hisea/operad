@@ -96,10 +96,10 @@ export function wikiNoteFile(knowledge: KnowledgeBase, path: string): string {
   for (const [index, part] of parts.entries()) {
     at = join(at, part);
     const stat = lstatSync(at, { throwIfNoEntry: false });
-    if (stat === undefined) throw new WikiPathError(`there is no note "${path}"`, "missing");
+    if (stat === undefined) throw new WikiPathError(`There is no note named ${noteName(path)}`, "missing");
     if (stat.isSymbolicLink()) throw new WikiPathError(`"${path}" is not a note of the wiki`, "refused");
     const last = index === parts.length - 1;
-    if (last ? !stat.isFile() : !stat.isDirectory()) throw new WikiPathError(`there is no note "${path}"`, "missing");
+    if (last ? !stat.isFile() : !stat.isDirectory()) throw new WikiPathError(`There is no note named ${noteName(path)}`, "missing");
   }
   let real: string;
   let root: string;
@@ -107,7 +107,7 @@ export function wikiNoteFile(knowledge: KnowledgeBase, path: string): string {
     real = realpathSync(at);
     root = realpathSync(knowledge.directory);
   } catch {
-    throw new WikiPathError(`there is no note "${path}"`, "missing");
+    throw new WikiPathError(`There is no note named ${noteName(path)}`, "missing");
   }
   if (!inside(root, real)) throw new WikiPathError(`"${path}" is not a note of the wiki`, "refused");
   return at;

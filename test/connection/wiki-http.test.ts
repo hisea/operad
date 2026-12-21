@@ -12,6 +12,8 @@ afterAll(cleanupTempRoots);
 
 const searches: MemorySearch[] = [];
 const fixtures: HttpFixture[] = [];
+/** The bots' search of the world being made. */
+const owns: OwnSearch[] = [];
 afterEach(async () => {
   for (const f of fixtures.splice(0)) await f.stop();
   for (const search of searches.splice(0)) search.close();
@@ -54,12 +56,15 @@ async function world(options: { readonly search?: boolean } = {}) {
           search: (store) => {
             const search = openBotSearch(store, home, { file: join(home, "search.sqlite") });
             searches.push(search);
-            return new OwnSearch(search, store);
+            const own = new OwnSearch(search, store);
+            owns.push(own);
+            return own;
           },
         }),
   });
   fixtures.push(f);
-  return { f, home, wiki, outside };
+  const own = owns.pop();
+  return { f, home, wiki, outside, own };
 }
 
 describe("the wiki over HTTP", () => {
@@ -104,10 +109,11 @@ describe("the wiki over HTTP", () => {
     expect((await w.f.api.readWikiNote({ path: "学习/claude-code.md" })).title).toBe("claude-code");
   });
 
-  test("a note that is not there is 404", async () => {
+  test("a note that is not there is 404, and says there is no note named it", async () => {
     const w = await world();
     const refused = await refusal(w.f.api.readWikiNote({ path: "学习/记忆评测.md" }));
     expect(refused.status).toBe(404);
+    expect(refused.message).toBe("There is no note named 记忆评测");
   });
 
   test("a path with .. is refused, even one that would come back inside", async () => {
@@ -174,9 +180,27 @@ describe("the wiki over HTTP", () => {
 
   test("searches the text with the bots' index, the wiki only", async () => {
     const w = await world();
-    // A bot's own memory note with the same word is not the wiki's.
+    // A bot's own memory note and its chat with the same word are not the wiki's.
     const ada = createBot({ store: w.f.store, home: w.home }, { name: "ada", agent: "fake" });
     file(join(ada.ownFolder, "memory", "topics", "recall.md"), "# Recall\n\nAda's own recall notes.\n");
+    w.f.store.put("chat", "C-ada", { parent: `bot:${ada.id}`, cwd: ada.ownFolder, title: "Talk" }, "test");
+    w.f.store.append([
+      {
+        kind: "chat.message",
+        object: { type: "chat", id: "C-ada" },
+        cause: "test",
+        payload: {
+          id: "m-1",
+          role: "user",
+          text: "total recall in a chat",
+          from: { via: "cli", id: "person" },
+          attachments: [],
+          source: { kind: "cli", ref: null },
+        },
+      },
+    ]);
+    // The search itself finds the wiki's note only: a chat has no path, so the HTTP answer alone would not show one.
+    expect((await w.own?.findInWiki("recall"))?.map((hit) => hit.id)).toEqual(["wiki:学习/agent-memory.md"]);
     const found = await w.f.api.searchWiki({ q: "recall" });
     expect(found.notes.map((note) => [note.path, note.name, note.title])).toEqual([["学习/agent-memory.md", "agent-memory", "Agent Memory"]]);
     expect(found.notes[0]?.snippet).toContain("Top-5 recall");

@@ -96,7 +96,10 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     ],
     topicLine: [["Research", words.topicLine("Research")]],
     lastSeen: [["5 minutes", words.lastSeen(words.spanText({ minutes: 5 }))]],
-    notesCount: [["3", words.notesCount(3)]],
+    notesCount: [
+      ["1", words.notesCount(1)],
+      ["3", words.notesCount(3)],
+    ],
     noNoteNamed: [["X", words.noNoteNamed("X")]],
     linksToIt: [["X", words.linksToIt("X")]],
     backToNote: [["X", words.backToNote("X")]],

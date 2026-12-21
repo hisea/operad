@@ -1,6 +1,7 @@
 // The Wiki page alone, for `nsh test` (wiki.test.tsx), on a fake of the generated client: a wiki of six notes in
 // folders, one of which links to a note nobody wrote, and a search of the text that finds "top-5". The test's presses
-// empty the wiki (`ctl:empty`), put the language in Chinese and draw the page again (`ctl:zh`), and show what was asked (`calls`).
+// empty the wiki (`ctl:empty`), take RULES.md away after the list (`ctl:gone`), put the language in Chinese and draw the page
+// again (`ctl:zh`), and show what was asked (`calls`).
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { OperadClient, WikiEntry, WikiNote } from "../src/api/operad-api";
@@ -64,6 +65,8 @@ const plain = (entry: WikiEntry, text: string): WikiNote => ({
 });
 
 let notes: WikiEntry[] = NOTES;
+/** Whether RULES.md is gone since the list was read. */
+let gone = false;
 const log: string[] = [];
 const calls = signal("calls");
 const generation = signal(0);
@@ -77,7 +80,7 @@ const overrides: Record<string, unknown> = {
     log.push(`read ${query.path}`);
     if (query.path === MEMORY.path) return MEMORY;
     const entry = notes.find((note) => note.path === query.path);
-    if (entry === undefined) throw new OperadApiError(404, `there is no note "${query.path}"`);
+    if (entry === undefined || (gone && entry.path === "RULES.md")) throw new OperadApiError(404, `There is no note named ${entry?.name ?? query.path}`);
     return plain(entry, entry.path === "README.md" ? "Start at [[agent-memory]].\n" : `The note ${entry.name}.\n`);
   },
   findWikiNotes: async (query: { q: string }) => {
@@ -136,6 +139,7 @@ mount(() => (
           setWordsLanguage("zh-Hans");
           generation.update((count) => count + 1);
         })}
+        {control("ctl:gone", "gone", () => void (gone = true))}
         {control("ctl:count", "count", () => calls.set(`calls ${log.join(" | ")}`))}
         {control("ctl:zero", "zero", () => void (log.length = 0))}
       </View>

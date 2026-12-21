@@ -89,15 +89,14 @@ test("a [[link]] to a note opens it; one to a note nobody wrote opens the missin
   await app.waitFor("id:linked-from");
 });
 
-test("⌘P opens Find a note: the names with what matched, their folders, ↵ opens the chosen one and Escape closes", async () => {
+test("⌘P opens Find a note: the names with what matched, their folders, ↵ opens the chosen one and esc closes", async () => {
   const app = await opened();
   await app.keyboard.press("cmd+p");
   await app.waitFor("id:find-dialog");
   expect(app.accessibility("id:find-dialog")?.label).toBe("Find a note");
   expect(app.texts()).toContain("↵ Open");
   expect(app.texts()).toContain("⇥ Search the text");
-  // "esc" waits for the owner (ADR 0002 D2), so the foot does not name it.
-  expect(app.texts()).not.toContain("esc");
+  expect(app.texts()).toContain("esc");
   await app.type("id:find-input", "mem");
   await app.waitFor("id:found:学习/笔记/xMemory.md");
   expect(app.texts()).toContain("学习 / 笔记");
@@ -135,6 +134,19 @@ test("typing in the search field searches the text; emptying it shows the tree a
   await app.waitFor("text:3 notes");
   await app.clear("id:wiki-search");
   await app.waitFor("id:folder:学习");
+});
+
+test("a note gone since the list was read says there is no note named it, in the app's language", async () => {
+  const app = await opened();
+  await app.press("id:ctl:gone");
+  await app.press("id:note:RULES.md");
+  await app.waitFor("id:note-failed");
+  expect(app.texts()).toContain("There is no note named RULES");
+  await app.press("id:ctl:zh");
+  await app.waitFor("id:note-title");
+  await app.press("id:note:RULES.md");
+  await app.waitFor("id:note-failed");
+  expect(app.texts()).toContain("没有名为“RULES”的笔记");
 });
 
 test("an empty wiki says so, with no list", async () => {

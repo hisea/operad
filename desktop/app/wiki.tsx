@@ -13,6 +13,7 @@ import { computed, effect, keymap, Scroll, signal, Text, token, untracked, View 
 import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { OperadClient, WikiEntry, WikiFoundNote, WikiHit, WikiNote } from "../src/api/operad-api";
+import { OperadApiError } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
 import {
   backlinkName,
@@ -312,8 +313,14 @@ function Reader(props: {
   readonly follow: (target: WikiTarget, from: { readonly path: string; readonly name: string }) => void;
   readonly openNote: (path: string) => void;
 }) {
-  const { loaded, reload } = load(() => props.client.readWikiNote({ path: props.path }));
   const name = props.path.split("/").pop()?.replace(/\.(?:md|markdown)$/iu, "") ?? props.path;
+  // A note gone since the list was read is told in the app's words, not the server's.
+  const { loaded, reload } = load(() =>
+    props.client.readWikiNote({ path: props.path }).catch((error: unknown) => {
+      if (error instanceof OperadApiError && error.status === 404) throw new Error(WORDS.noNoteNamed(name));
+      throw error;
+    }),
+  );
   const folders = props.path.split("/").slice(0, -1);
   return (
     <View testID="wiki-reader" class="flex-1 min-h-0">
@@ -407,7 +414,7 @@ function NoteBody(props: {
   );
 }
 
-/** WikiFind: a note by its name. ↵ opens the chosen one, ⇥ searches the text with the words, Escape closes. */
+/** WikiFind: a note by its name. ↵ opens the chosen one, ⇥ searches the text with the words, esc closes. */
 function FindNote(props: {
   readonly presence: { readonly style: () => Record<string, unknown> };
   readonly client: OperadClient;
@@ -494,6 +501,8 @@ function FindNote(props: {
         <View class="mt-1.5 flex-row gap-4 border-t border-edge px-3 pt-2 pb-1">
           <Text class="text-xs text-weak">{`↵ ${WORDS.openNote}`}</Text>
           <Text class="text-xs text-weak">{`⇥ ${WORDS.searchTheText}`}</Text>
+          <View class="flex-1" />
+          <Text class="text-xs text-weak">esc</Text>
         </View>
       </View>
     </View>
