@@ -211,6 +211,36 @@ export interface TopicList {
   readonly topics: readonly Topic[];
 }
 
+export interface MemoryBackup {
+  /** The backup's name among its file's: the time it was taken, in UTC. */
+  readonly id: string;
+  /** When it was taken, in epoch milliseconds. */
+  readonly at: number;
+  readonly bytes: number;
+  /** The sha256 of its bytes. */
+  readonly hash: string;
+}
+
+export interface MemoryBackupList {
+  readonly path: string;
+  readonly version: string;
+  readonly backups: readonly MemoryBackup[];
+}
+
+export interface MemoryRestore {
+  readonly path: string;
+  readonly backup: string;
+  /** The file's version as listMemoryBackups gave it. */
+  readonly version: string;
+}
+
+export interface MemoryRestored {
+  readonly path: string;
+  readonly version: string;
+  /** The backup kept of the file as it was; absent when it was missing or empty. */
+  readonly backup?: string;
+}
+
 export interface NewTopic {
   /** Absent or blank makes a topic without a title. */
   readonly title?: string;
@@ -1370,6 +1400,13 @@ export interface OperadClient {
   listBots(signal?: AbortSignal): Promise<BotList>;
   /** The apps' tokens, with their name, creation time and last use; never their secret. */
   listClientTokens(signal?: AbortSignal): Promise<ClientTokenList>;
+  /**
+   * A file of a bot's memory, its version (the hash of its text, the version of the empty text
+   * when it is missing) and its backups, the newest first. A backup is kept each time a
+   * non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's
+   * memory folder but a hidden one; a path out of it is refused with 409.
+   */
+  listMemoryBackups(bot: string, query?: { readonly path?: string }, signal?: AbortSignal): Promise<MemoryBackupList>;
   /** The projects. */
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
   /**
@@ -1507,6 +1544,12 @@ export interface OperadClient {
    * the request comes straight from the computer the server runs on.
    */
   resizeTerminal(terminal: string, body: TerminalSize, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Put a backup of a file of a bot's memory back, as the person. The file must still be at
+   * the version given, else it is refused with 409 and nothing changes. The file as it is now
+   * is kept as a backup first. A backup the file does not have is refused with 409.
+   */
+  restoreMemoryBackup(bot: string, body: MemoryRestore, signal?: AbortSignal): Promise<MemoryRestored>;
   /**
    * Let a paused scheduled task go on. The times that came while it was paused are not made
    * up.
@@ -1671,6 +1714,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<BotList>(send("GET", "/v1/bots", undefined, {}, signal)),
     listClientTokens: (signal) =>
       json<ClientTokenList>(send("GET", "/v1/clients", undefined, {}, signal)),
+    listMemoryBackups: (bot, query, signal) =>
+      json<MemoryBackupList>(send("GET", `/v1/bots/${segment(bot)}/memory/backups` + search(query), undefined, {}, signal)),
     listProjects: (signal) =>
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
     listScheduled: (signal) =>
@@ -1737,6 +1782,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Topic>(send("POST", `/v1/chats/${segment(chat)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/resize`, body, {}, signal)),
+    restoreMemoryBackup: (bot, body, signal) =>
+      json<MemoryRestored>(send("POST", `/v1/bots/${segment(bot)}/memory/restore`, body, {}, signal)),
     resumeTask: (task, signal) =>
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/resume`, undefined, {}, signal)),
     revokeClientToken: (client, signal) =>

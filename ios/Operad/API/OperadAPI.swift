@@ -277,6 +277,61 @@ public struct TopicList: Codable, Sendable, Equatable {
     }
 }
 
+public struct MemoryBackup: Codable, Sendable, Equatable {
+    /// The backup's name among its file's: the time it was taken, in UTC.
+    public var id: String
+    /// When it was taken, in epoch milliseconds.
+    public var at: Int
+    public var bytes: Int
+    /// The sha256 of its bytes.
+    public var hash: String
+
+    public init(id: String, at: Int, bytes: Int, hash: String) {
+        self.id = id
+        self.at = at
+        self.bytes = bytes
+        self.hash = hash
+    }
+}
+
+public struct MemoryBackupList: Codable, Sendable, Equatable {
+    public var path: String
+    public var version: String
+    public var backups: [MemoryBackup]
+
+    public init(path: String, version: String, backups: [MemoryBackup]) {
+        self.path = path
+        self.version = version
+        self.backups = backups
+    }
+}
+
+public struct MemoryRestore: Codable, Sendable, Equatable {
+    public var path: String
+    public var backup: String
+    /// The file's version as listMemoryBackups gave it.
+    public var version: String
+
+    public init(path: String, backup: String, version: String) {
+        self.path = path
+        self.backup = backup
+        self.version = version
+    }
+}
+
+public struct MemoryRestored: Codable, Sendable, Equatable {
+    public var path: String
+    public var version: String
+    /// The backup kept of the file as it was; absent when it was missing or empty.
+    public var backup: String?
+
+    public init(path: String, version: String, backup: String? = nil) {
+        self.path = path
+        self.version = version
+        self.backup = backup
+    }
+}
+
 public struct NewTopic: Codable, Sendable, Equatable {
     /// Absent or blank makes a topic without a title.
     public var title: String?
@@ -2232,6 +2287,14 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/clients", query: [], body: Optional<NoBody>.none)
     }
 
+    /// A file of a bot's memory, its version (the hash of its text, the version of the empty text
+    /// when it is missing) and its backups, the newest first. A backup is kept each time a
+    /// non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's
+    /// memory folder but a hidden one; a path out of it is refused with 409.
+    public func listMemoryBackups(bot: String, path: String? = nil) async throws -> MemoryBackupList {
+        try await send("GET", path: "/v1/bots/\(Self.segment(bot))/memory/backups", query: Self.query([("path", path)]), body: Optional<NoBody>.none)
+    }
+
     /// The projects.
     public func listProjects() async throws -> ProjectList {
         try await send("GET", path: "/v1/projects", query: [], body: Optional<NoBody>.none)
@@ -2423,6 +2486,13 @@ public struct OperadAPI: Sendable {
     /// the request comes straight from the computer the server runs on.
     public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/resize", query: [], body: body)
+    }
+
+    /// Put a backup of a file of a bot's memory back, as the person. The file must still be at
+    /// the version given, else it is refused with 409 and nothing changes. The file as it is now
+    /// is kept as a backup first. A backup the file does not have is refused with 409.
+    public func restoreMemoryBackup(bot: String, body: MemoryRestore) async throws -> MemoryRestored {
+        try await send("POST", path: "/v1/bots/\(Self.segment(bot))/memory/restore", query: [], body: body)
     }
 
     /// Let a paused scheduled task go on. The times that came while it was paused are not made

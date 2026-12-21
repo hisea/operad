@@ -49,6 +49,8 @@ export interface MemoryWriteOptions {
   readonly log?: ((line: string) => void) | undefined;
   /** Mark written lines as the person's (`_(person, <date>, via chat)_`); true unless the person restores. */
   readonly mark?: boolean | undefined;
+  /** The person's own change through an app: any file of the memory folder but a hidden one, and no cap. A bot's never is. */
+  readonly anyFile?: boolean | undefined;
 }
 
 export interface MemoryWriteResult {
@@ -99,7 +101,7 @@ export function memoryEntryOf(line: string): string {
  * The file a direct write may change, inside `memory/`: the main memory or a
  * Markdown topic under `topics/`. Any other path is refused: the bot proposes.
  */
-function writableTarget(bot: BackedUpBot, path: string): { readonly full: string; readonly path: string } {
+function writableTarget(bot: BackedUpBot, path: string, anyFile = false): { readonly full: string; readonly path: string } {
   const root = memoryDirectory(bot.ownFolder);
   const given = path.replace(/^memory[\\/]+/u, "");
   let full: string;
@@ -110,7 +112,9 @@ function writableTarget(bot: BackedUpBot, path: string): { readonly full: string
     throw error;
   }
   const clean = relative(root, full).split(sep).join("/");
-  const topic = clean.startsWith(`${TOPICS_DIR}/`) && /\.md$/iu.test(clean) && !clean.split("/").some((part) => part.startsWith("."));
+  const hidden = clean.split("/").some((part) => part.startsWith("."));
+  if (anyFile && !hidden) return { full, path: clean };
+  const topic = clean.startsWith(`${TOPICS_DIR}/`) && /\.md$/iu.test(clean) && !hidden;
   if (clean !== MAIN_MEMORY_FILE && !topic) {
     throw new MemoryWriteRefused(
       `only memory/${MAIN_MEMORY_FILE} and the topics in memory/${TOPICS_DIR}/ are written directly; propose a change to memory/${clean}`,
@@ -249,7 +253,7 @@ function overCap(path: string, current: string | undefined, size: number, cap: n
  * backed up.
  */
 export function writeOwnMemory(home: string, bot: BackedUpBot, edit: MemoryEdit, options: MemoryWriteOptions): MemoryWriteResult {
-  const target = writableTarget(bot, edit.path);
+  const target = writableTarget(bot, edit.path, options.anyFile === true);
   const clock = options.clock ?? Date.now;
   const log = options.log ?? ((): void => undefined);
   return withMemoryLock(home, bot.id, () => {
@@ -292,10 +296,39 @@ export function writeOwnMemory(home: string, bot: BackedUpBot, edit: MemoryEdit,
     const cap = capOf(target.path, memoryCaps(options.caps));
     const size = bytesOf(after);
     // A write that makes the file smaller is never refused, so a file over its cap can be trimmed.
-    if (size > cap && size > bytesOf(current ?? "")) throw overCap(target.path, current, size, cap);
+    if (options.anyFile !== true && size > cap && size > bytesOf(current ?? "")) throw overCap(target.path, current, size, cap);
     const backup = backUpMemoryFile(home, bot, target.path, { clock });
     if (!existsSync(dirname(target.full))) mkdirSync(dirname(target.full), { recursive: true });
     writeFileAtomicSync(target.full, after);
     return { path: target.path, written: true, version: memoryVersion(after), skipped, ...(backup === undefined ? {} : { backup }) };
   });
+}
+
+/** A memory file's version and backups, the newest first, as the person sees them: any file of the memory folder. */
+export function memoryBackupsOf(
+  home: string,
+  bot: BackedUpBot,
+  path: string,
+): { readonly path: string; readonly version: string; readonly backups: readonly MemoryBackup[] } {
+  const target = writableTarget(bot, path, true);
+  return {
+    path: target.path,
+    version: memoryVersion(readCurrent(target.full, target.path)),
+    backups: listMemoryBackups(home, bot.id, target.path),
+  };
+}
+
+/**
+ * The person puts a backup of a memory file back, through an app: against the
+ * file's version, the file as it is kept as a backup first, unmarked and
+ * without a cap. Any file of the memory folder but a hidden one.
+ */
+export function restoreMemoryBackup(
+  home: string,
+  bot: BackedUpBot,
+  path: string,
+  backup: string,
+  options: Omit<MemoryWriteOptions, "anyFile" | "mark" | "caps">,
+): MemoryWriteResult {
+  return writeOwnMemory(home, bot, { op: "restore", path, backup }, { ...options, anyFile: true, mark: false });
 }

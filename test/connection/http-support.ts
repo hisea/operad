@@ -68,7 +68,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics">> = {},
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten">> = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
   /** The worker node endpoint, made on the fixture's store. */

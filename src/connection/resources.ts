@@ -16,6 +16,9 @@ import {
 } from "../agents/index.ts";
 import {
   agentChoices,
+  BotError,
+  memoryBackupsOf,
+  restoreMemoryBackup,
   botAccess,
   isBotAccess,
   botOptions,
@@ -129,6 +132,8 @@ export interface ResourcesOptions {
   readonly tailnet?: TailnetControl | undefined;
   /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */
   readonly topics?: TopicSync | undefined;
+  /** Told when the person restored a file of a bot's memory, so the check after a round takes it as accepted. */
+  readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -239,6 +244,22 @@ function botNamed(options: ResourcesOptions, id: string): Bot {
   const found = options.bots?.find(id);
   if (found === undefined) throw new HttpRefusal(404, `there is no bot "${id}"`);
   return found;
+}
+
+/** The home a bot's memory backups are kept in; a server without one keeps none. */
+function memoryHome(options: ResourcesOptions): string {
+  if (options.home === undefined) throw new HttpRefusal(409, "memory backups are not kept on this server");
+  return options.home;
+}
+
+/** A refusal of the memory functions, as a person reads it. */
+function memoryRefusing<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof BotError) throw new HttpRefusal(409, error.message);
+    throw error;
+  }
 }
 
 interface FoundTask {
@@ -1322,6 +1343,28 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const found = taskNamed(options, param(input, "task"));
     found.tasks.recheck(found.task.id);
     return afterAction(options, found);
+  },
+  listMemoryBackups: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    const found = memoryRefusing(() => memoryBackupsOf(memoryHome(options), bot, input.query.get("path") ?? ""));
+    return {
+      path: found.path,
+      version: found.version,
+      backups: found.backups.map((backup) => ({ id: backup.id, at: backup.at, bytes: backup.bytes, hash: backup.hash })),
+    };
+  },
+  restoreMemoryBackup: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    const given = body(input);
+    const restored = memoryRefusing(() =>
+      restoreMemoryBackup(memoryHome(options), bot, String(given.path), String(given.backup), {
+        version: String(given.version),
+        log: options.log,
+        ...(options.now === undefined ? {} : { clock: options.now }),
+      }),
+    );
+    if (restored.written) options.memoryWritten?.(bot.id, [restored.path]);
+    return { path: restored.path, version: restored.version, ...optional("backup", restored.backup?.id) };
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),

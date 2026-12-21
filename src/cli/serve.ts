@@ -481,6 +481,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           bots,
           home,
           botEffects: runner.botEffects,
+          memoryWritten: (bot: string, paths: readonly string[]) => fileGuard.acceptFiles(bot, paths),
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),

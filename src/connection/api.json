@@ -87,6 +87,32 @@
         }
       }
     },
+    "/v1/bots/{bot}/memory/backups": {
+      "get": {
+        "operationId": "listMemoryBackups",
+        "summary": "A file of a bot's memory, its version (the hash of its text, the version of the empty text when it is missing) and its backups, the newest first. A backup is kept each time a non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's memory folder but a hidden one; a path out of it is refused with 409.",
+        "parameters": [
+          { "$ref": "#/components/parameters/bot" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The file's path inside the bot's memory folder, such as index.md or topics/tea.md." }
+        ],
+        "responses": {
+          "200": { "description": "The file's version and backups.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryBackupList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/bots/{bot}/memory/restore": {
+      "post": {
+        "operationId": "restoreMemoryBackup",
+        "summary": "Put a backup of a file of a bot's memory back, as the person. The file must still be at the version given, else it is refused with 409 and nothing changes. The file as it is now is kept as a backup first. A backup the file does not have is refused with 409.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryRestore" } } } },
+        "responses": {
+          "200": { "description": "The file's version now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryRestored" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -918,6 +944,47 @@
         "type": "object",
         "properties": { "topics": { "type": "array", "items": { "$ref": "#/components/schemas/Topic" } } },
         "required": ["topics"],
+        "additionalProperties": false
+      },
+      "MemoryBackup": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "The backup's name among its file's: the time it was taken, in UTC." },
+          "at": { "type": "integer", "description": "When it was taken, in epoch milliseconds." },
+          "bytes": { "type": "integer" },
+          "hash": { "type": "string", "description": "The sha256 of its bytes." }
+        },
+        "required": ["id", "at", "bytes", "hash"],
+        "additionalProperties": false
+      },
+      "MemoryBackupList": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "version": { "type": "string" },
+          "backups": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryBackup" } }
+        },
+        "required": ["path", "version", "backups"],
+        "additionalProperties": false
+      },
+      "MemoryRestore": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "backup": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "minLength": 1, "description": "The file's version as listMemoryBackups gave it." }
+        },
+        "required": ["path", "backup", "version"],
+        "additionalProperties": false
+      },
+      "MemoryRestored": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "version": { "type": "string" },
+          "backup": { "type": "string", "description": "The backup kept of the file as it was; absent when it was missing or empty." }
+        },
+        "required": ["path", "version"],
         "additionalProperties": false
       },
       "NewTopic": {
