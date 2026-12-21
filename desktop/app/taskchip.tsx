@@ -3,6 +3,7 @@
 // click there copies the id; the chip is one stop of the keyboard (Return and Space open the task) and its menu
 // (a secondary click or the menu key) has Copy. The pill outside chats (./taskid.tsx) is another thing.
 import { cleanup, Clipboard, computed, Image, signal, Text, token, untracked, View } from "nsh";
+import { MENU_ITEM_CLASS } from "./choiceitem";
 import { FILL, fadeWhen, popupMotion, rules } from "./motion";
 import { Button as BaseButton, ContextMenu, MenuItem } from "nsh/base";
 import type { JSX } from "nsh/types";
@@ -107,7 +108,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         popupEndingStyle={popupMotion().popupEndingStyle}
         trigger={chip}
       >
-        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} style={FILL} class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill">
+        <MenuItem testID={`chip-copy:${id}`} onSelect={copy} style={FILL} class={`w-full ${MENU_ITEM_CLASS} hover:bg-fill focus:bg-fill`}>
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{WORDS.copy}</Text>
         </MenuItem>
       </ContextMenu>

@@ -110,7 +110,7 @@ function Line(props: {
       class={`min-h-[calc(var(--u)*52)] flex-row items-center gap-[calc(var(--u)*12)] ${tall() ? "py-[calc(var(--u)*8)]" : ""} ${props.first === true ? "" : HAIRLINE}`}
     >
       <View class="min-w-0 flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{props.label}</Text>
         {props.hint === undefined ? null : <Text testID={`hint:${props.field}`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{props.hint}</Text>}
         <Refusal field={props.field} text={props.problem} onRef={(el) => alert.set(el)} />
       </View>
@@ -156,7 +156,7 @@ function Choice(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={popupMotion().popupStyle}
       popupStartingStyle={popupMotion().popupStartingStyle}
       popupEndingStyle={popupMotion().popupEndingStyle}
@@ -257,7 +257,7 @@ function AccessSection(props: { readonly ops: Ops }) {
                   class={`min-h-[calc(var(--u)*58)] w-full flex-row items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : HAIRLINE} ${choice.carried ? "" : "opacity-45"}`}
                 >
                   <View class="min-w-0 flex-1">
-                    <Text class={`text-(length:--fs-ui-145) leading-5 text-ink ${on() ? "font-medium" : ""}`}>{words.title()}</Text>
+                    <Text class={`text-(length:--fs-ui-14) leading-5 text-ink ${on() ? "font-medium" : ""}`}>{words.title()}</Text>
                     <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.line()}</Text>
                   </View>
                   {() => (on() ? <Icon name="check" color={token("now")} /> : null)}
@@ -689,7 +689,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
             testID="remove-ask"
             class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*8)] py-[calc(var(--u)*8)]"
           >
-            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.removeBotLine}</Text>
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.removeBotLine}</Text>
             <Button
               label={WORDS.cancel}
               testID="remove-cancel"
@@ -720,7 +720,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
             onPress={() => props.form.askRemove()}
             class="min-h-14 w-full flex-row items-center focus-visible:ring-2 focus-visible:ring-now"
           >
-            <Text class="text-(length:--fs-ui-145) leading-5 text-err">{WORDS.remove}</Text>
+            <Text class="text-(length:--fs-ui-14) leading-5 text-err">{WORDS.remove}</Text>
           </BaseButton>
         )
       }

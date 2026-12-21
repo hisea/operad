@@ -329,3 +329,19 @@ test("the line under a running scheduled task starts at its title's edge", async
   if (line === null || title === null) throw new Error("no layout");
   expect(line.x).toBe(title.x);
 });
+
+test("the page of one task has 24 between its head and the months, and between the rule's line and a notice under it", async () => {
+  const app = await onThePage();
+  await app.waitFor("id:month:2026-12");
+  const head = app.layout("id:scheduled-head");
+  const month = app.layout("id:month:2026-12");
+  if (head === null || month === null) throw new Error("no layout");
+  expect(month.y - (head.y + head.height)).toBe(24);
+  await app.press("id:more:s-packages");
+  await app.press("id:close:s-packages");
+  await app.waitFor("id:risk-close:s-packages");
+  const rule = app.layout("id:scheduled-rule");
+  const notice = app.layout("id:risk-close:s-packages");
+  if (rule === null || notice === null) throw new Error("no layout");
+  expect(notice.y - (rule.y + rule.height)).toBe(24);
+});

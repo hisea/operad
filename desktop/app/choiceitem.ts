@@ -1,4 +1,5 @@
-// The class of a row in the menu of a choice (`Select`): the row is a column of one text, so without
-// `justify-center` the text sits at the top of its 32px row.
-export const CHOICE_ITEM_CLASS =
-  "h-8 justify-center rounded-(--radius-8) px-[calc(var(--u)*12)] text-(length:--fs-ui-13) text-ink focus:bg-ink/6 selected:font-medium";
+// A menu item, in every menu: 8 above and below the text, 10 at its sides.
+export const MENU_ITEM_CLASS = "rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*8)]";
+
+// The class of a row in the menu of a choice (`Select`): a menu item whose column is one text.
+export const CHOICE_ITEM_CLASS = `justify-center ${MENU_ITEM_CLASS} text-(length:--fs-ui-13) leading-[18px] text-ink focus:bg-ink/6 selected:font-medium`;

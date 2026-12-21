@@ -154,7 +154,7 @@ export function ModelMenu(props: {
         if (ring === undefined) return null;
         const columns = contextColumns(ring);
         return (
-          <View testID="menu-context" accessibilityLabel={ring.label} class="mt-[calc(var(--u)*4)] flex-row items-center gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-[calc(var(--u)*9)] pb-[calc(var(--u)*5)]">
+          <View testID="menu-context" accessibilityLabel={ring.label} class="mt-[calc(var(--u)*4)] flex-row items-center gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*4)]">
             <Text testID="menu-context-name" class="min-w-0 flex-1 text-xs text-weak">
               {columns.name}
             </Text>
@@ -300,7 +300,7 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
                 <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.line}</Text>
               </BaseButton>
             ))}
-            <View class="mt-[calc(var(--u)*4)] flex-row gap-[calc(var(--u)*14)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
+            <View class="mt-[calc(var(--u)*4)] flex-row gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
               <Text class="text-xs text-weak">{`↑↓ ${WORDS.select}`}</Text>
               <Text class="text-xs text-weak">{`↵ ${WORDS.confirm}`}</Text>
               <Text class="text-xs text-weak">{`Esc ${WORDS.close}`}</Text>

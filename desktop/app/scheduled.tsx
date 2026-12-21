@@ -407,7 +407,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
           if (offset.y + size.height >= contentSize.height - NEAR_END) void more();
         }}
       >
-        <View class="w-full max-w-(--size-chat-column) gap-[calc(var(--u)*26)] self-center">
+        <View class="w-full max-w-(--size-chat-column) gap-[calc(var(--u)*24)] self-center">
           {() => {
             const state = info.loaded();
             if (state.state === "loading") return <Weak text="…" />;
@@ -416,10 +416,10 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
             if (task === undefined) return <Weak text={WORDS.empty} />;
             const when = whenLine(task, now());
             return (
-              <View class="gap-[calc(var(--u)*26)]">
+              <View testID="scheduled-head" class="gap-[calc(var(--u)*24)]">
                 <View>
                   <Title text={task.title ?? task.id} />
-                  <View class="mt-[calc(var(--u)*10)] flex-row items-center gap-[calc(var(--u)*8)]">
+                  <View testID="scheduled-rule" class="mt-[calc(var(--u)*10)] flex-row items-center gap-[calc(var(--u)*8)]">
                     {task.paused ? <View testID="paused"><StateMark icon={stateIcon({ state: "queued" }, { paused: true })} /></View> : <Icon name="clock" color={token("weak")} />}
                     <Text testID="rule" class="text-sm leading-[18px] text-mid">{ruleLine(task.start)}</Text>
                     {when === undefined ? null : (
