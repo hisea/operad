@@ -272,11 +272,11 @@ export function chatFootKind(view: Pick<ChatView, "questions">): ChatFootKind {
   return view.questions.length > 0 ? "question" : "message";
 }
 
-/** The page's title: the task's, else the bot's or project's. */
-export function chatTitle(view: ChatView): string {
+/** The page's title: the task's, else the bot's or project's. `botName` is the bot's name as a person sees it. */
+export function chatTitle(view: ChatView, botName?: string): string {
   if (view.task !== undefined) return view.task.title ?? view.task.id;
   if (view.kind === "project") return `${WORDS.project} · ${view.owner}`;
-  if (view.kind === "bot") return `${WORDS.bot} · ${view.owner}`;
+  if (view.kind === "bot") return `${WORDS.bot} · ${botName ?? view.owner}`;
   return `${WORDS.task} · ${view.owner}`;
 }
 

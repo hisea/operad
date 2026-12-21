@@ -572,7 +572,7 @@ export function rowContextOf(view: ChatView, ownerName: (owner: Owner) => string
     owner: view.owner,
     ...(view.agent === undefined ? {} : { agent: view.agent }),
     // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
-    ...(view.kind === "bot" ? { botName: ownerName({ type: "bot", id: view.owner }) } : {}),
+    ...(view.kind === "bot" ? { botName: ownerName({ type: "bot", id: view.owner }), ownerName: ownerName({ type: "bot", id: view.owner }) } : {}),
     ...(view.task === undefined ? {} : { taskOwner: view.task.owner.id, ownerName: ownerName(view.task.owner) }),
   };
 }
