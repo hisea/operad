@@ -36,7 +36,7 @@ import { BackButton } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
-import { Button, Icon, LoadFailed, Sheet, Toolbar } from "./ui";
+import { Button, Icon, LoadFailed, Sheet, Toolbar, isNarrow } from "./ui";
 
 /** What the rows ask of the form under them: the New bot form and a bot's settings differ in when a typed value is sent. */
 interface Ops {
@@ -591,10 +591,10 @@ function Fields(props: { readonly ops: Ops; readonly children?: JSX.Element }) {
   );
 }
 
-/** The 680px column in the scrolling part of the sheet. */
+/** The 680px column in the scrolling part of the sheet, 16 under the header and 20 in at the sides in a narrow window. */
 function Column(props: { readonly children?: JSX.Element }) {
   return (
-    <Scroll testID="bot-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*32)]">
+    <Scroll testID="bot-scroll" class="min-h-0 flex-1" contentClass={`w-full pb-[calc(var(--u)*32)] ${isNarrow() ? "px-[calc(var(--u)*20)] pt-[calc(var(--u)*16)]" : "px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)]"}`}>
       <View testID="bot-column" class="w-full max-w-[680px] self-center">
         {props.children}
       </View>

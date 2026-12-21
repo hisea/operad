@@ -7882,6 +7882,18 @@ function oneLine(app: Awaited<ReturnType<typeof openApp>>, scale: number, ids: r
   expect(near(line.y - (run.y + run.height), (12 * scale) / 100)).toBe(true);
 }
 
+test("a chain's link well has a radius of 17 and its raised pill stands 2 under its top", async () => {
+  const progress = [link("code", "agent", "running", { startedAt: 0 }), link("check", "exec", "later")];
+  const { w } = chainWorld("working", progress, [{ number: 1, kind: "code", state: "open", startedAt: 0 }], { step: "work" });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link:1");
+  expect(app.viewStyle("id:links")?.cornerRadii).toEqual([17, 17, 17, 17]);
+  await app.waitUntil(() => indicatorOf(app, "links") !== undefined);
+  expect((indicatorOf(app, "links")?.y ?? 0) - box(app, "id:links").y).toBe(2);
+});
+
 test("a chain's link pills stay on one line inside the well with room, at 90, 100, 110 and 125 percent, and when a link starts", async () => {
   for (const scale of [90, 100, 110, 125]) {
     const chain = [
@@ -9754,7 +9766,9 @@ const BOT_OPTIONS = {
 };
 
 for (const width of [1280, 760]) {
-  test(`the New bot page at ${width}: the header and the footer are 32 in, a group's heading has 24 above it, a row's top 12 and a select 12 at its left`, async () => {
+  // BotNewNarrow draws 18 above and 20 at the sides; 18 is off the spacing table, so a narrow window has 16.
+  const [top, side] = width === 760 ? [16, 20] : [24, 32];
+  test(`the New bot page at ${width}: the header and the footer are 32 in, the column ${top} under the header, a group's heading has 24 above it, a row's top 12 and a select 12 at its left`, async () => {
     const w = running();
     w.botOptions = BOT_OPTIONS;
     const app = await openApp(w, { width });
@@ -9763,11 +9777,11 @@ for (const width of [1280, 760]) {
     await app.waitFor("id:bot-fields");
     expect(inPane(app, "id:bot-new", "id:bot-new >> text:New bot >> nth=0").x).toBe(33);
     expect(inPane(app, "id:bot-new", "id:create").right).toBe(-33);
-    // The header is 56 and the column begins 24 under it (inside the sheet's 1px border).
-    expect(box(app, "id:bot-column").y - box(app, "id:bot-new").y).toBe(1 + 56 + 24);
+    // The header is 56 and the column begins under it (inside the sheet's 1px border).
+    expect(box(app, "id:bot-column").y - box(app, "id:bot-new").y).toBe(1 + 56 + top);
     if (width === 760) {
-      expect(inPane(app, "id:bot-new", "id:bot-column").x).toBe(33);
-      expect(inPane(app, "id:bot-new", "id:bot-column").right).toBe(-33);
+      expect(inPane(app, "id:bot-new", "id:bot-column").x).toBe(1 + side);
+      expect(inPane(app, "id:bot-new", "id:bot-column").right).toBe(-(1 + side));
     }
     // The box of a heading's words holds the 24 above them and the 8 under them.
     expect(box(app, "id:section:access >> text:Access >> nth=0").height).toBe(24 + 18 + 8);
