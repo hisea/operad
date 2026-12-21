@@ -11,8 +11,10 @@
  *   noted for their sessions, the settings changes, the check records, check
  *   runs, command runs and flaky test history filed by the folder, the notes of
  *   expired tasks' logs and the paths into the project's log folder;
- * - in the home: the key and path in `projects.json`, the log folder,
- *   `desktop-updates.json` and the folders of bots in `bots.json`.
+ * - in the home: the key and path in `projects.json`, the log folder, the
+ *   project chat's attachments folder (and the paths to it in its messages),
+ *   `desktop-updates.json`, the folders of bots in `bots.json`, and what
+ *   names the project in `worker-nodes.json`.
  *
  * It does not move the folder itself, git's work trees, the GitHub remote, the
  * lead skill's link or Claude's MCP settings; it prints those steps. A second
@@ -21,8 +23,9 @@
 
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, renameSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { expandMemoryPath } from "../bots/memory.ts";
+import { safeFileName } from "../chats/attachments.ts";
 import { botsSettingsPath } from "../bots/settings.ts";
 import { DESKTOP_UPDATES_SETTINGS_FILE } from "../connection/desktop-updates.ts";
 import { LockTimeoutError, isAlive, withLockFile } from "../platform/file-lock.ts";
@@ -37,6 +40,9 @@ import { SCHEMA_VERSION } from "../store/schema.ts";
 import { lockPath, runFilePath, storePath } from "./home.ts";
 import { readRunFile, readServeStopping } from "./serve.ts";
 
+/** The home's file of worker nodes; nothing else reads it yet. */
+const WORKER_NODES_FILE = "worker-nodes.json";
+
 /** The cause of every object this command writes. */
 export const RENAME_PROJECT_CAUSE = "projects:rename-project";
 
@@ -48,6 +54,7 @@ export const RENAME_KINDS = [
   "task openers",
   "task message senders",
   "chat message senders",
+  "chat attachments",
   "project chat",
   "project chat history",
   "chat folders",
@@ -68,6 +75,8 @@ export const RENAME_KINDS = [
   "log folder",
   "desktop-updates.json",
   "bots.json",
+  "worker-nodes.json",
+  "attachment folder",
 ] as const;
 
 export type RenameKind = (typeof RENAME_KINDS)[number];
@@ -111,6 +120,28 @@ interface Context {
   readonly newFolder: string | undefined;
   readonly oldLogs: string;
   readonly newLogs: string;
+  /** The project chat's attachments folder, old and new; the same when the id stays. */
+  readonly oldAttachments: string;
+  readonly newAttachments: string;
+}
+
+/** The folder a chat's attached files are kept in, as the server keeps them. */
+function attachmentsFolder(home: string, chat: string): string {
+  return join(home, "attachments", safeFileName(chat));
+}
+
+/** A message's attachments with the paths under the project chat's old folder moved, and how many moved. */
+function movedAttachments(context: Context, value: unknown): { readonly list: unknown[]; readonly moved: number } | undefined {
+  if (!Array.isArray(value) || context.oldAttachments === context.newAttachments) return undefined;
+  let moved = 0;
+  const list = value.map((item: unknown) => {
+    if (!isRecord(item) || typeof item["path"] !== "string") return item;
+    const target = under(context.paths.read(item["path"]), context.oldAttachments, context.newAttachments);
+    if (target === undefined) return item;
+    moved += 1;
+    return { ...item, path: context.paths.stored(target) };
+  });
+  return moved === 0 ? undefined : { list, moved };
 }
 
 type Counts = Map<RenameKind, number>;
@@ -400,12 +431,13 @@ function moveStore(database: Database, context: Context, apply: boolean, time: n
         .get(`project-${context.from}`);
       if ((chat?.n ?? 0) > 0) add(counts, "project chat history", chat?.n ?? 0);
     }
-    // The senders of chat messages, in every chat.
+    // The senders of chat messages, in every chat, and the project chat's attached files.
+    const attachedName = context.oldAttachments.slice(context.oldAttachments.lastIndexOf(sep) + 1);
     const facts = database
-      .query<FactRow, []>(
-        "SELECT seq, payload FROM facts WHERE kind IN ('chat.message', 'chat.waiting') AND payload LIKE '%\"session\"%'",
+      .query<FactRow, [string]>(
+        "SELECT seq, payload FROM facts WHERE kind IN ('chat.message', 'chat.waiting') AND (payload LIKE '%\"session\"%' OR instr(payload, ?) > 0)",
       )
-      .all();
+      .all(`attachments/${attachedName}/`);
     const updateFact = database.prepare("UPDATE facts SET payload = ? WHERE seq = ?");
     try {
       for (const fact of facts) {
@@ -413,9 +445,16 @@ function moveStore(database: Database, context: Context, apply: boolean, time: n
         const payload: unknown = JSON.parse(fact.payload);
         if (!isRecord(payload)) continue;
         const sender = movedSender(context, payload["sender"]);
-        if (sender === undefined) continue;
-        add(counts, "chat message senders");
-        if (apply) updateFact.run(JSON.stringify({ ...payload, sender }), fact.seq);
+        const attachments = movedAttachments(context, payload["attachments"]);
+        if (sender === undefined && attachments === undefined) continue;
+        if (sender !== undefined) add(counts, "chat message senders");
+        if (attachments !== undefined) add(counts, "chat attachments", attachments.moved);
+        const next = {
+          ...payload,
+          ...(sender === undefined ? {} : { sender }),
+          ...(attachments === undefined ? {} : { attachments: attachments.list }),
+        };
+        if (apply) updateFact.run(JSON.stringify(next), fact.seq);
       }
     } finally {
       updateFact.finalize();
@@ -450,6 +489,38 @@ interface FilePlan {
   readonly desktop: Record<string, unknown> | undefined;
   readonly bots: { readonly value: Record<string, unknown>; readonly moved: number } | undefined;
   readonly logs: boolean;
+  readonly workerNodes: { readonly value: Record<string, unknown>; readonly moved: number } | undefined;
+  readonly attachments: boolean;
+}
+
+/**
+ * `worker-nodes.json` with what names the project moved: a `project` that is
+ * the old id, the old id in a `projects` list, and any path under the old
+ * folder. The server keeps no schema of the file yet, so every field is read.
+ */
+function plannedWorkerNodes(file: Record<string, unknown>, context: Context): { readonly value: Record<string, unknown>; readonly moved: number } | undefined {
+  let moved = 0;
+  const walk = (value: unknown, key: string, inProjects: boolean): unknown => {
+    if (typeof value === "string") {
+      if ((key === "project" || inProjects) && isOld(context, value)) {
+        moved += 1;
+        return context.to;
+      }
+      if (context.oldFolder !== undefined && context.newFolder !== undefined && isAbsolute(value)) {
+        const target = under(resolve(value), context.oldFolder, context.newFolder);
+        if (target !== undefined) {
+          moved += 1;
+          return target;
+        }
+      }
+      return value;
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, key, key === "projects"));
+    if (!isRecord(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, walk(item, name, false)]));
+  };
+  const value = walk(file, "", false);
+  return moved === 0 || !isRecord(value) ? undefined : { value, moved };
 }
 
 /** The new `projects.json`, or undefined when it already names the new id and folder. */
@@ -570,12 +641,20 @@ function renameLocked(home: string, from: string, to: string, path: string | und
     newFolder: folderMoves ? newFolder : undefined,
     oldLogs: projectLogDirectory(home, from),
     newLogs: projectLogDirectory(home, to),
+    oldAttachments: attachmentsFolder(home, `project-${from}`),
+    newAttachments: attachmentsFolder(home, `project-${to}`),
   };
 
   // The files outside the store.
   if (existsSync(context.oldLogs) && existsSync(context.newLogs) && context.oldLogs !== context.newLogs) {
     throw new RenameRefused(`both ${context.oldLogs} and ${context.newLogs} exist; nothing was changed`);
   }
+  const attachmentsMove = existsSync(context.oldAttachments) && context.oldAttachments !== context.newAttachments;
+  if (attachmentsMove && existsSync(context.newAttachments)) {
+    throw new RenameRefused(`both ${context.oldAttachments} and ${context.newAttachments} exist; nothing was changed`);
+  }
+  const workerNodesPath = join(home, WORKER_NODES_FILE);
+  const workerNodesFile = readJsonObject(workerNodesPath, workerNodesPath);
   const desktopPath = join(home, DESKTOP_UPDATES_SETTINGS_FILE);
   const desktopFile = readJsonObject(desktopPath, desktopPath);
   const botsFile = readJsonObject(botsSettingsPath(home), botsSettingsPath(home));
@@ -584,6 +663,8 @@ function renameLocked(home: string, from: string, to: string, path: string | und
     desktop: desktopFile !== undefined && isOld(context, desktopFile["project"]) ? { ...desktopFile, project: to } : undefined,
     bots: botsFile === undefined ? undefined : plannedBots(botsFile, context),
     logs: existsSync(context.oldLogs) && context.oldLogs !== context.newLogs,
+    workerNodes: workerNodesFile === undefined ? undefined : plannedWorkerNodes(workerNodesFile, context),
+    attachments: attachmentsMove,
   };
 
   const store = storePath(home);
@@ -600,7 +681,8 @@ function renameLocked(home: string, from: string, to: string, path: string | und
       }
       counts = writeImmediate(database, () => moveStore(database, context, false, now()));
     }
-    const fileCount = Number(files.projects !== undefined) + Number(files.desktop !== undefined) + Number(files.bots !== undefined) + Number(files.logs);
+    const fileCount = Number(files.projects !== undefined) + Number(files.desktop !== undefined) + Number(files.bots !== undefined) + Number(files.logs) +
+      Number(files.workerNodes !== undefined) + Number(files.attachments);
     if (counts.size === 0 && fileCount === 0) {
       return { counts, from, to, oldFolder: context.oldFolder, newFolder };
     }
@@ -615,6 +697,14 @@ function renameLocked(home: string, from: string, to: string, path: string | und
     if (files.logs) {
       renameSync(context.oldLogs, context.newLogs);
       add(counts, "log folder");
+    }
+    if (files.attachments) {
+      renameSync(context.oldAttachments, context.newAttachments);
+      add(counts, "attachment folder");
+    }
+    if (files.workerNodes !== undefined) {
+      writeJson(workerNodesPath, files.workerNodes.value);
+      add(counts, "worker-nodes.json", files.workerNodes.moved);
     }
     if (files.desktop !== undefined) {
       writeJson(desktopPath, files.desktop);

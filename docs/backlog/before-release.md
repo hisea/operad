@@ -51,8 +51,9 @@ does not run it in `scripts/verify.sh`. What is left is outside the repository.
    senders of task and chat messages, the project's chat `project-<id>` and
    its history, the folders of chats and kept work trees, the tokens and the
    sessions `project-<id>` and `<id>-lead`, check records, check runs, command
-   runs and flaky test history, the log folder `logs/<id>/`,
-   `desktop-updates.json`, the folders of bots). `operad serve rename-project`
+   runs and flaky test history, the log folder `logs/<id>/`, the project
+   chat's attachments folder, `desktop-updates.json`, the folders of bots,
+   what names the project in `worker-nodes.json`). `operad serve rename-project`
    moves all of them (`src/cli/rename-project.ts`):
    - first let running tasks end; then `bun bin/operad.ts serve uninstall` (the
      installed service holds the path of `bin/operad.ts`; with no service,
@@ -74,10 +75,9 @@ does not run it in `scripts/verify.sh`. What is left is outside the repository.
      (`serve token --project operad`), `claude mcp remove` the old name and add
      `operad`, and `serve install` from the new folder;
    - it leaves what the agent programs keep themselves: their saved sessions
-     and per-folder settings (Claude Code's under `~/.claude/`), the project
-     chat's attached files, which stay in their folder under the old chat id
-     and are still read from there, and the records of past requests to add or
-     remove a project. A chat whose agent session was saved in the old folder
+     and per-folder settings (Claude Code's under `~/.claude/`), files waiting
+     to be sent in the project chat (they expire), and the records of past
+     requests to add or remove a project. A chat whose agent session was saved in the old folder
      may need a new session.
 3. **Project id.** Done with step 2 by the same command.
 4. **MCP server name in the person's Claude settings.** After the folder is

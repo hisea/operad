@@ -197,8 +197,8 @@ channel messages.
 
 The home keeps the project's id (its key in `projects.json`) and its folder in
 many places: the tasks, the project's chat and its history, the chats and kept
-work trees in the folder, the tokens, the check records and the log folder
-`logs/<project>/`. Changing `projects.json` by hand leaves them behind. Stop
+work trees in the folder, the tokens, the check records, the log folder
+`logs/<project>/`, the project chat's attached files and `worker-nodes.json`. Changing `projects.json` by hand leaves them behind. Stop
 the server first (`serve uninstall` when it is installed, else `serve stop`);
 the command refuses while one runs. Then, with the folder still where it was:
 

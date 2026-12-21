@@ -61,6 +61,20 @@ async function makeHome(): Promise<Home> {
   writeFileSync(join(home, "logs", "beta", "t3-check.log"), "check\n");
   writeJson(join(home, "projects.json"), { projects: { alpha: { path: old }, beta: { path: other } } });
   writeJson(join(home, "desktop-updates.json"), { project: "alpha", sign: "-" });
+  writeJson(join(home, "worker-nodes.json"), {
+    nodes: {
+      mini: {
+        address: "100.64.0.2",
+        queues: { checks: { project: "alpha", tree: join(old, ".operad-worktrees") }, docs: { project: "beta", tree: join(other, "x") } },
+        projects: ["alpha", "beta"],
+        note: "alpha",
+      },
+    },
+  });
+  mkdirSync(join(home, "attachments", "project-alpha", "m6"), { recursive: true });
+  writeFileSync(join(home, "attachments", "project-alpha", "m6", "0-plan.txt"), "plan\n");
+  mkdirSync(join(home, "attachments", "project-beta", "m7"), { recursive: true });
+  writeFileSync(join(home, "attachments", "project-beta", "m7", "0-plan.txt"), "plan\n");
   writeJson(join(home, "bots.json"), {
     bots: {
       ada: { agent: "claude", folder: join(old, "notes") },
@@ -91,6 +105,18 @@ async function makeHome(): Promise<Home> {
       { kind: "chat.message", payload: message("m3", { type: "session", id: "alpha-lead" }), cause: "test", object: { type: "chat", id: "t1" } },
       { kind: "chat.waiting", payload: message("m4", { type: "session", id: "alpha-lead" }), cause: "test", object: { type: "chat", id: "t1" } },
       { kind: "chat.message", payload: message("m5", { type: "session", id: "beta-lead" }), cause: "test", object: { type: "chat", id: "project-beta" } },
+      {
+        kind: "chat.message",
+        payload: { ...message("m6", { type: "person" }), attachments: [{ path: join(home, "attachments", "project-alpha", "m6", "0-plan.txt"), name: "plan.txt", type: "text/plain", size: 5 }] },
+        cause: "test",
+        object: { type: "chat", id: "project-alpha" },
+      },
+      {
+        kind: "chat.message",
+        payload: { ...message("m7", { type: "person" }), attachments: [{ path: join(home, "attachments", "project-beta", "m7", "0-plan.txt"), name: "plan.txt", type: "text/plain", size: 5 }] },
+        cause: "test",
+        object: { type: "chat", id: "project-beta" },
+      },
     ]);
 
     store.put("kept-task-tree", "t1", { project: "alpha", path: join(old, ".operad-worktrees", "t1") }, "test");
@@ -251,13 +277,41 @@ describe("serve rename-project moves a project's id and folder in the home", () 
       ["m3", { type: "session", id: "gamma-lead" }],
       ["m4", { type: "session", id: "gamma-lead" }],
       ["m5", { type: "session", id: "beta-lead" }],
+      ["m6", { type: "person" }],
+      ["m7", { type: "person" }],
     ]);
+  });
+
+  test("the project chat's attached files: their folder and the paths in its messages", () => {
+    const paths = store
+      .readSync({ kinds: ["chat.message"] })
+      .flatMap((fact) => ((fact.payload as JsonObject)["attachments"] as JsonObject[]).map((item) => item["path"]));
+    const moved = join(home.home, "attachments", "project-gamma", "m6", "0-plan.txt");
+    expect(paths).toEqual([moved, join(home.home, "attachments", "project-beta", "m7", "0-plan.txt")]);
+    // The server reads a chat's file back only from under that chat's own folder.
+    expect(moved.startsWith(`${join(home.home, "attachments", "project-gamma")}/`)).toBe(true);
+    expect(readFileSync(moved, "utf8")).toBe("plan\n");
+    expect(existsSync(join(home.home, "attachments", "project-alpha"))).toBe(false);
+    expect(readFileSync(join(home.home, "attachments", "project-beta", "m7", "0-plan.txt"), "utf8")).toBe("plan\n");
+  });
+
+  test("worker-nodes.json: what names the project or its folder", () => {
+    expect(readJson(join(home.home, "worker-nodes.json"))).toEqual({
+      nodes: {
+        mini: {
+          address: "100.64.0.2",
+          queues: { checks: { project: "gamma", tree: join(home.fresh, ".operad-worktrees") }, docs: { project: "beta", tree: join(home.other, "x") } },
+          projects: ["gamma", "beta"],
+          note: "alpha",
+        },
+      },
+    });
   });
 
   test("the project chat and its history move to the new id", () => {
     expect(store.get("chat", "project-alpha")).toBeUndefined();
     expect(data(store, "chat", "project-gamma")?.["folder"]).toBe(home.fresh);
-    expect(store.readSync({ object: { type: "chat", id: "project-gamma" }, kinds: ["chat.message"] }).length).toBe(2);
+    expect(store.readSync({ object: { type: "chat", id: "project-gamma" }, kinds: ["chat.message"] }).length).toBe(3);
     expect(store.readSync({ object: { type: "chat", id: "project-alpha" } }).length).toBe(0);
   });
 
@@ -368,7 +422,7 @@ describe("serve rename-project moves a project's id and folder in the home", () 
     // Each changed object has one new put; the other facts are as they were but for the moved chat and senders.
     const facts = factRows(home.home);
     expect(facts.length).toBe(factsBefore.length + moved.size + changed.size);
-    const senders = new Set(["m2", "m3", "m4"]);
+    const senders = new Set(["m2", "m3", "m4", "m6"]);
     for (const [index, fact] of factsBefore.entries()) {
       const now = facts[index];
       const id = (JSON.parse(fact.data) as JsonObject)["id"];
@@ -383,7 +437,7 @@ describe("serve rename-project moves a project's id and folder in the home", () 
     // Files: only the four the command names.
     const files = filesOf(home.home);
     for (const [name, text] of filesBefore) {
-      if (["projects.json", "desktop-updates.json", "bots.json", "logs/alpha/t1-check.log", "serve.lock"].includes(name)) continue;
+      if (["projects.json", "desktop-updates.json", "bots.json", "logs/alpha/t1-check.log", "serve.lock", "worker-nodes.json", "attachments/project-alpha/m6/0-plan.txt"].includes(name)) continue;
       expect([name, files.get(name)]).toEqual([name, text]);
     }
     expect(data(store, "project-request", "r1")).toMatchObject({ project: "alpha", path: home.old });
