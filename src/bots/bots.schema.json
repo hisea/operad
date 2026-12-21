@@ -33,7 +33,7 @@
           "folder": {
             "type": "string",
             "minLength": 1,
-            "description": "The folder the bot works in and keeps its memory and skills in; absolute, relative to the home, or starting with ~. Without it, or naming the shared folder <home>/bots: the bot works in <home>/bots, which every such bot shares, and keeps its memory and skills in <home>/bots/<name>."
+            "description": "The folder the bot works in and keeps its memory and skills in; absolute, relative to the home, or starting with ~ (the server writes a folder under the home relative to it). Without it, or naming the shared folder <home>/bots: the bot works in <home>/bots, which every such bot shares, and keeps its memory and skills in <home>/bots/<name>."
           },
           "path": {
             "type": "string",
@@ -67,7 +67,7 @@
           "skillPaths": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
-            "description": "Extra skill directories given to the bot, besides its own skills folder."
+            "description": "Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home."
           },
           "skills": {
             "type": "array",
@@ -82,7 +82,7 @@
               "additionalProperties": false,
               "required": ["command"],
               "properties": {
-                "command": { "type": "string", "minLength": 1, "description": "The program, such as npx." },
+                "command": { "type": "string", "minLength": 1, "description": "The program, such as npx. $OPERAD_HOME/ at the start of it, or of an argument, means under the home." },
                 "args": { "type": "array", "items": { "type": "string" }, "description": "Its arguments, such as [\"-y\", \"some-server@1.2.3\"]." },
                 "envNames": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "The names of the environment values the server is given; their values are kept apart." }
               }

@@ -420,7 +420,7 @@ describe("changing a bot", () => {
     const w = await world(JSON.stringify({ bots: { mine: { agent: "claude", folder: "bot/mine" } } }));
     mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
     await changeBotInHome(w.ctx, "mine", { model: "m" });
-    expect((w.file() as { bots: Record<string, { folder?: string }> }).bots["mine"]?.folder).toBe(join(w.home, "bot", "mine"));
+    expect((w.file() as { bots: Record<string, { folder?: string }> }).bots["mine"]?.folder).toBe(join("bot", "mine"));
     w.close();
   });
 
@@ -433,7 +433,47 @@ describe("changing a bot", () => {
     expect(entryOf({ ...shared, ownFolder: join(w.home, "bot", "mine") }, w.home)["folder"]).toBeUndefined();
     // A bot that names its own folder, even the subfolder a shared bot would have, keeps it named.
     const named: Bot = { ...shared, folder: join(w.home, "bots", "mine"), ownFolder: join(w.home, "bots", "mine") };
-    expect(entryOf(named, w.home)["folder"]).toBe(join(w.home, "bots", "mine"));
+    expect(entryOf(named, w.home)["folder"]).toBe(join("bots", "mine"));
+    w.close();
+  });
+
+  test("an entry stores what is under the home relative to it, and old absolute paths follow a moved home", async () => {
+    const w = await world();
+    const bot: Bot = {
+      id: "mine",
+      name: "mine",
+      agent: "claude",
+      folder: join(w.home, "work"),
+      ownFolder: join(w.home, "work"),
+      skillPaths: [join(w.home, "kit")],
+      mcpServers: [{ name: "files", command: join(w.home, "tools", "files"), args: ["--root", join(w.home, "wiki")], envNames: [] }],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    const written = entryOf(bot, w.home);
+    expect(written).toMatchObject({
+      folder: "work",
+      skillPaths: ["$OPERAD_HOME/kit"],
+      mcpServers: { files: { command: "$OPERAD_HOME/tools/files", args: ["--root", "$OPERAD_HOME/wiki"] } },
+    });
+    const old = join(w.root, "gone", ".operad");
+    const moved = join(w.root, "now", ".operad");
+    const absolute = {
+      agent: "claude",
+      folder: join(old, "work"),
+      skillPaths: [join(old, "kit")],
+      mcpServers: { files: { command: join(old, "tools", "files"), args: ["--root", join(old, "wiki")] } },
+    };
+    mkdirSync(moved, { recursive: true });
+    for (const entry of [written, absolute]) {
+      writeFileSync(botsSettingsPath(moved), JSON.stringify({ bots: { mine: entry } }));
+      const read = await readHomeBots(moved);
+      expect(read.bots[0]).toMatchObject({
+        folder: join(moved, "work"),
+        skillPaths: [join(moved, "kit")],
+        mcpServers: [{ command: join(moved, "tools", "files"), args: ["--root", join(moved, "wiki")] }],
+      });
+    }
     w.close();
   });
 

@@ -13,6 +13,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
+import { homePaths } from "../platform/home-paths.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, botFolders, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, isSharedFolder, type Bot, type Bots } from "./bots.ts";
@@ -141,7 +142,10 @@ async function writeFileState(home: string, state: FileState, entries: Record<st
 /** The entry a bot has in the file, in the file's canonical names. */
 export function entryOf(bot: Bot, home: string): Record<string, unknown> {
   // A bot that works in the shared folder names none: reading it back gives the shared folder and its own subfolder again.
-  const folder = isSharedFolder(home, bot.folder) ? undefined : bot.folder;
+  // A folder under the home is written relative to it: the reader resolves it against the home.
+  const paths = homePaths(home);
+  const underHome = (path: string): string => paths.stored(path).replace(/^\$OPERAD_HOME\//u, "");
+  const folder = isSharedFolder(home, bot.folder) ? undefined : underHome(bot.folder);
   return {
     name: bot.name,
     agent: bot.agent,
@@ -149,7 +153,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.effort === undefined ? {} : { effort: bot.effort }),
     ...(bot.access === undefined ? {} : { access: bot.access }),
     ...(folder === undefined ? {} : { folder }),
-    ...(bot.skillPaths.length === 0 ? {} : { skillPaths: [...bot.skillPaths] }),
+    ...(bot.skillPaths.length === 0 ? {} : { skillPaths: bot.skillPaths.map(paths.stored) }),
     ...((bot.mcpServers ?? []).length === 0
       ? {}
       : {
@@ -157,8 +161,8 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
             (bot.mcpServers ?? []).map((server) => [
               server.name,
               {
-                command: server.command,
-                ...(server.args.length === 0 ? {} : { args: [...server.args] }),
+                command: paths.stored(server.command),
+                ...(server.args.length === 0 ? {} : { args: server.args.map(paths.stored) }),
                 ...(server.envNames.length === 0 ? {} : { envNames: [...server.envNames] }),
               },
             ]),

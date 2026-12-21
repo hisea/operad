@@ -7,9 +7,11 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { homePaths, type HomePaths } from "../platform/home-paths.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
+import { expandMemoryPath } from "./memory.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
 
 /** The file name of the bots settings under the operad home. */
@@ -122,6 +124,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
   if (entries === undefined) return [];
   if (!isRecord(entries)) fail("bots", "must be an object");
   const bots: HomeBot[] = [];
+  const paths = homePaths(home);
   for (const [name, entry] of Object.entries(entries)) {
     if (!BOT_NAME_PATTERN.test(name)) {
       fail(
@@ -155,9 +158,11 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const skillPaths =
       listedSkills === undefined
         ? []
-        : stringList(listedSkills, `bots.${name}.skillPaths`);
-    const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
-    const { folder, ownFolder } = botFolders(home, name, writtenFolder);
+        : stringList(listedSkills, `bots.${name}.skillPaths`).map((path) => paths.read(path));
+    const mcpServers = mcpServersOfEntry(paths, entry["mcpServers"], `bots.${name}.mcpServers`);
+    // A folder written absolute may name the home as it was before it moved.
+    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(writtenFolder, home));
+    const { folder, ownFolder } = botFolders(home, name, named);
     bots.push({
       id: name,
       name: String(displayName),
@@ -175,7 +180,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
 }
 
 /** The servers of one entry of the file: an object by name, each with a command, its arguments and the names of its secrets. */
-function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
+function mcpServersOfEntry(paths: HomePaths, value: unknown, field: string): BotMcpServer[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return fail(field, "must be an object of servers by name");
   const given: unknown[] = [];
@@ -196,7 +201,9 @@ function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
     });
   }
   try {
-    return checkMcpServers(given).map(mcpServerOf);
+    return checkMcpServers(given)
+      .map(mcpServerOf)
+      .map((server) => ({ ...server, command: paths.read(server.command), args: server.args.map((arg) => paths.read(arg)) }));
   } catch (error) {
     if (error instanceof McpSettingsError) return fail(field, error.message);
     throw error;

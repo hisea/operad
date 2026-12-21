@@ -1,0 +1,119 @@
+/**
+ * Paths under the home are stored relative to it, as `$OPERAD_HOME/…`, and
+ * resolved against the current home when read, so a moved home keeps working.
+ * A row written before this holds an absolute path, which is read by taking the
+ * part after a folder named like the home.
+ */
+
+import { existsSync, realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+const MARK = "$OPERAD_HOME";
+
+/** The default home's name, and the name it had before 2026-12-21. */
+const DEFAULT_NAMES = [".operad", ".operad-next"];
+
+/** What a project keeps in its own `.operad`, which is not a home. */
+const PROJECT_OWN = new Set(["project.json", "dev.json", "brief"]);
+
+/** The fields of stored JSON that hold a path, or a list of paths. */
+const PATH_KEYS = new Set([
+  "args",
+  "askPaths",
+  "command",
+  "cwd",
+  "denyPaths",
+  "folder",
+  "levelFile",
+  "log",
+  "ownFolder",
+  "path",
+  "readPaths",
+  "sessionId",
+  "skillPaths",
+  "skills",
+]);
+
+export interface HomePaths {
+  /** A path as it is stored: relative to the home when it is the home or under it. */
+  stored(path: string): string;
+  /** A stored path as it is used now. */
+  read(path: string): string;
+  /** A JSON value with every path field as it is stored. */
+  storedFields<T>(value: T): T;
+  /** A JSON text of stored data, parsed, with every path field as it is used now. */
+  parse(text: string): unknown;
+}
+
+function mapFields(value: unknown, map: (path: string) => string, holdsPath: boolean): unknown {
+  if (typeof value === "string") return holdsPath ? map(value) : value;
+  if (Array.isArray(value)) return value.map((item) => mapFields(item, map, holdsPath));
+  if (typeof value !== "object" || value === null) return value;
+  // An access grant names its path as `{ kind: "path", value }`.
+  const grant = (value as Record<string, unknown>)["kind"] === "path";
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      mapFields(item, map, PATH_KEYS.has(key) || (grant && key === "value")),
+    ]),
+  );
+}
+
+export function homePaths(homeFolder: string): HomePaths {
+  const home = resolve(homeFolder);
+  const name = basename(home);
+  const names = new Set(DEFAULT_NAMES.includes(name) ? DEFAULT_NAMES : [name]);
+  let real: string | undefined;
+
+  /** The part of `path` below `root`, or undefined when it is not there. */
+  const below = (root: string, path: string): string | undefined => {
+    const rest = relative(root, path);
+    return rest === ".." || rest.startsWith(`..${sep}`) || isAbsolute(rest) ? undefined : rest;
+  };
+  const belowHome = (path: string): string | undefined => {
+    const direct = below(home, path);
+    if (direct !== undefined) return direct;
+    // A program may answer with the home's real path when the home is named through a link.
+    try {
+      real ??= realpathSync(home);
+    } catch {
+      return undefined;
+    }
+    return below(real, path);
+  };
+
+  const stored = (path: string): string => {
+    if (!isAbsolute(path)) return path;
+    const rest = belowHome(path);
+    if (rest === undefined) return path;
+    return rest === "" ? MARK : `${MARK}/${rest.split(sep).join("/")}`;
+  };
+
+  const read = (path: string): string => {
+    if (path === MARK) return home;
+    if (path.startsWith(`${MARK}/`)) return join(home, path.slice(MARK.length + 1));
+    if (!isAbsolute(path) || belowHome(path) !== undefined) return path;
+    const parts = path.split(sep);
+    const at = parts.findIndex((part, index) => index > 0 && names.has(part));
+    if (at < 0) return path;
+    const rest = parts.slice(at + 1);
+    if (rest.includes("..")) return path;
+    const moved = join(home, ...rest);
+    // A home with a name of its own may share it with any folder, so there the
+    // old path must be gone and the new one present.
+    if (!name.startsWith(".")) return !existsSync(path) && existsSync(moved) ? moved : path;
+    return PROJECT_OWN.has(rest[0] ?? "") ? path : moved;
+  };
+
+  return {
+    stored,
+    read,
+    storedFields: <T>(value: T): T => mapFields(value, stored, false) as T,
+    parse: (text) => {
+      const value: unknown = JSON.parse(text);
+      // Most rows hold no path at all.
+      if (!text.includes(MARK) && ![...names].some((part) => text.includes(part))) return value;
+      return mapFields(value, read, false);
+    },
+  };
+}
