@@ -1,7 +1,8 @@
 /**
- * One check run on a worker node (ADR 0002 D8): wait until the node answers,
- * take a place, bring the commit to that place's tree, and run the commands
- * there. The node not answering does not fall back to the server's machine.
+ * One check run on a worker node (ADR 0002 D8): wait until the node's daemon
+ * is connected, take a place, bring the commit to that place's tree, and run
+ * the commands there. The node not answering does not fall back to the
+ * server's machine.
  */
 
 import { systemClock, type Clock } from "../platform/process-group.ts";
@@ -13,19 +14,14 @@ import {
   takeCheckPlaceSlot,
 } from "./check-queue.ts";
 import { type CommandOutcome, type RunLinePayload } from "./commands.ts";
-import { nodeProjectKey, pgidOfTree, sshNodeHost, type WorkerNodeHost, type WorkerNodeSession } from "./node-session.ts";
+import { noWorkerNodes, nodeProjectKey, type WorkerNodeHost, type WorkerNodeSession } from "./node-session.ts";
 import type { CheckWaitHooks } from "../tasks/types.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import {
-  readWorkerNodes,
   workerNodeCouldNotTake,
   workerNodeDoesNotAnswer,
-  workerNodeHasNoBun,
-  workerNodeHasNoFolder,
-  workerNodeNamed,
   workerNodeRefusal,
   WORKER_NODE_LOOK_AGAIN_MS,
-  type WorkerNode,
 } from "./worker-nodes.ts";
 
 export interface NodeCheckTarget {
@@ -66,25 +62,23 @@ function stringEnv(
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
-function lookAgain(clock: Clock, signal: AbortSignal): Promise<boolean> {
+/** Waits until the look-again time has passed or a node connected; false once `signal` aborted. */
+function lookAgain(clock: Clock, signal: AbortSignal, host: WorkerNodeHost): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const timer = clock.setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve(true);
-    }, WORKER_NODE_LOOK_AGAIN_MS);
-    const onAbort = (): void => {
+  const done = new AbortController();
+  return new Promise<boolean>((resolve) => {
+    const settle = (again: boolean): void => {
+      if (done.signal.aborted) return;
+      done.abort();
       clock.clearTimeout(timer);
-      resolve(false);
+      signal.removeEventListener("abort", onAbort);
+      resolve(again);
     };
+    const timer = clock.setTimeout(() => settle(true), WORKER_NODE_LOOK_AGAIN_MS);
+    const onAbort = (): void => settle(false);
     signal.addEventListener("abort", onAbort, { once: true });
+    void host.changed?.(done.signal).then(() => settle(!signal.aborted));
   });
-}
-
-function probeReason(name: string, kind: "unreachable" | "folder" | "bun"): string {
-  if (kind === "folder") return workerNodeHasNoFolder(name);
-  if (kind === "bun") return workerNodeHasNoBun(name);
-  return workerNodeDoesNotAnswer(name);
 }
 
 /**
@@ -263,7 +257,7 @@ export async function runNodeCommand(
 
 async function openReadyNode(
   target: NodeCheckTarget,
-  node: WorkerNode,
+  name: string,
   session: WorkerNodeSession,
 ): Promise<
   | { readonly kind: "wait"; readonly reason: string }
@@ -273,9 +267,9 @@ async function openReadyNode(
 > {
   const probe = await session.probe(target.signal);
   if (target.signal.aborted) return { kind: "cancelled" };
-  if (!probe.ok) return { kind: "wait", reason: probeReason(node.name, probe.kind) };
+  if (!probe.ok) return { kind: "wait", reason: workerNodeDoesNotAnswer(name) };
   const checks = checksWorkerNode(target.settings, target.queue);
-  if (checks === undefined) return { kind: "failed", reason: workerNodeDoesNotAnswer(node.name) };
+  if (checks === undefined) return { kind: "failed", reason: workerNodeDoesNotAnswer(name) };
   const acquired = await acquireCheckPlace({
     projectPath: target.projectPath,
     queue: checks.queue,
@@ -302,10 +296,8 @@ async function openReadyNode(
     giveCheckPlaceSlot(target.projectPath, slot, checks.places, checks.line);
     releaseCheckPlace(target.projectPath, checks.line);
     if (target.signal.aborted || brought.detail === "cancelled") return { kind: "cancelled" };
-    if (brought.kind === "unreachable" || brought.kind === "folder" || brought.kind === "bun") {
-      return { kind: "wait", reason: probeReason(node.name, brought.kind) };
-    }
-    return { kind: "failed", reason: workerNodeCouldNotTake(node.name) };
+    if (brought.kind === "unreachable") return { kind: "wait", reason: workerNodeDoesNotAnswer(name) };
+    return { kind: "failed", reason: workerNodeCouldNotTake(name) };
   }
   return { kind: "ready", tree: brought.tree, slot };
 }
@@ -319,29 +311,22 @@ export async function acquireWorkerPlace(target: NodeCheckTarget): Promise<NodeC
   const checks = checksWorkerNode(target.settings, target.queue);
   if (checks === undefined) return { kind: "local" };
   const clock = target.timerClock ?? systemClock;
-  const host = target.nodes ?? sshNodeHost();
+  const host = target.nodes ?? noWorkerNodes;
+  const name = checks.name;
   for (;;) {
     if (target.signal.aborted) return { kind: "cancelled" };
-    const read = await readWorkerNodes(target.home);
-    const refusal = workerNodeRefusal(target.settings, read);
+    const refusal = workerNodeRefusal(target.settings, host.known());
     if (refusal !== undefined) {
       target.wait?.onWait?.(refusal);
-      const again = await lookAgain(clock, target.signal);
+      const again = await lookAgain(clock, target.signal, host);
       if (!again) return { kind: "cancelled" };
       continue;
     }
-    const node = read.ok ? workerNodeNamed(read.settings, checks.name) : undefined;
-    if (node === undefined) {
-      target.wait?.onWait?.(workerNodeDoesNotAnswer(checks.name));
-      const again = await lookAgain(clock, target.signal);
-      if (!again) return { kind: "cancelled" };
-      continue;
-    }
-    const session = host.open(node);
-    const ready = await openReadyNode(target, node, session);
+    const session = host.open(name);
+    const ready = await openReadyNode(target, name, session);
     if (ready.kind === "wait") {
       target.wait?.onWait?.(ready.reason);
-      const again = await lookAgain(clock, target.signal);
+      const again = await lookAgain(clock, target.signal, host);
       if (!again) return { kind: "cancelled" };
       continue;
     }
@@ -357,13 +342,8 @@ export async function acquireWorkerPlace(target: NodeCheckTarget): Promise<NodeC
     };
     const place: NodePlace = {
       tree: ready.tree,
-      run: (payload) => runNodeCommand(session, node.name, ready.tree, payload),
+      run: (payload) => runNodeCommand(session, name, ready.tree, payload),
     };
     return { kind: "ready", place, release };
   }
-}
-
-/** The tree's process-group file, for a test that looks a run up on the node. */
-export function placeGroupFile(tree: string): string {
-  return pgidOfTree(tree);
 }

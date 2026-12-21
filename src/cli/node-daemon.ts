@@ -5,8 +5,8 @@
  * to a minute. When the server runs another commit, it takes that commit's
  * files from the server over the same connection, puts them in its folder's
  * `current` and ends, for its service to start it again on them: it never
- * runs another version for work. It runs no work yet; the stream has room for
- * it.
+ * runs another version for work. The server's work comes on the stream: the
+ * check commands, which `node-runs.ts` runs.
  *
  * It runs on a worker node, from an unpacked copy with no packages: it
  * imports only what Bun itself has and this repository's own files that do
@@ -30,6 +30,7 @@ import {
   type Challenge,
 } from "../connection/node-crypto.ts";
 import { COMMIT_FILE } from "../connection/node-version.ts";
+import { NodeRuns, type WaitedRun } from "./node-runs.ts";
 
 /** The longest wait between two tries. */
 export const BACKOFF_MAX_MS = 60_000;
@@ -96,6 +97,8 @@ export interface Connection {
   /** The commit the server runs. */
   readonly commit: string;
   readonly heartbeatMs: number;
+  /** The runs the server still waits for, with how much of each it got. */
+  readonly waited: readonly WaitedRun[];
   /** The server's lines after its welcome. */
   readonly lines: AsyncIterator<Record<string, unknown>>;
   /** Ends the connection. */
@@ -205,10 +208,17 @@ async function dial(config: NodeConfig, privatePem: string, commit: string | und
     abort.abort();
     throw new Error("the server did not welcome the node");
   }
+  const waited = Array.isArray(welcome.runs)
+    ? welcome.runs.flatMap((one: unknown): WaitedRun[] => {
+        const run = one as { id?: unknown; from?: unknown } | null;
+        return typeof run?.id === "string" && typeof run.from === "number" ? [{ id: run.id, from: run.from }] : [];
+      })
+    : [];
   return {
     session: welcome.session,
     commit: welcome.commit,
     heartbeatMs: welcome.heartbeatMs,
+    waited,
     lines,
     close: () => abort.abort(),
   };
@@ -275,7 +285,7 @@ function wait(clock: DaemonClock, ms: number, signal: AbortSignal | undefined): 
 }
 
 /** Keeps one connection: a heartbeat out, and a watch that ends it when the server says nothing for too long. */
-async function stayConnected(options: DaemonOptions, connection: Connection, clock: DaemonClock): Promise<void> {
+async function stayConnected(options: DaemonOptions, connection: Connection, clock: DaemonClock, runs: NodeRuns): Promise<void> {
   let heartbeat: unknown;
   let watch: unknown;
   const url = base(options.config.server);
@@ -310,7 +320,8 @@ async function stayConnected(options: DaemonOptions, connection: Connection, clo
       const next = await connection.lines.next();
       if (next.done === true) return;
       armWatch();
-      // A ping keeps the connection; work items come in a later step and are not sent yet.
+      // A ping only keeps the connection; work goes to the runs.
+      if (next.value.type !== "ping") runs.handle(next.value);
     }
   } catch {
     // The connection was closed or dropped.
@@ -331,6 +342,17 @@ function why(error: unknown): string {
  * service starts it again on that version).
  */
 export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
+  const runs = new NodeRuns({ dir: options.dir, server: base(options.config.server), log: options.log });
+  await runs.sweep();
+  try {
+    return await connectLoop(options, runs);
+  } finally {
+    // The daemon ends: nothing it started runs on without it.
+    await runs.stopAll();
+  }
+}
+
+async function connectLoop(options: DaemonOptions, runs: NodeRuns): Promise<DaemonEnd> {
   const clock = options.clock ?? daemonSystemClock;
   const { config, log } = options;
   let failures = 0;
@@ -360,7 +382,12 @@ export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
         return { kind: "update", commit: connection.commit };
       }
       log(`connected to ${config.server} as ${config.node}, version ${connection.commit.slice(0, 12)}`);
-      await stayConnected(options, connection, clock);
+      runs.attach(connection.session, connection.waited);
+      try {
+        await stayConnected(options, connection, clock, runs);
+      } finally {
+        runs.detach();
+      }
       if (stopped()) break;
       log("the connection to the server dropped");
     } catch (error) {

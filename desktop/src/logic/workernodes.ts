@@ -3,7 +3,7 @@
 // which deletes the node's key on the server and drops its connection at once.
 // The list is read when the page opens, when the stream reconnects, and after
 // a removal; a server that does not know the route leaves the section out.
-import { OperadApiError, type OperadClient, type WorkerNode } from "../api/operad-api";
+import type { OperadClient, WorkerNode } from "../api/operad-api";
 import { Answers } from "./changes";
 import { messageOf } from "./host";
 import { ago } from "./steps";
@@ -30,9 +30,14 @@ export interface NodesView {
 /** The part of the client the section uses. */
 export type NodesClient = Pick<OperadClient, "listWorkerNodes" | "removeWorkerNode">;
 
-/** A node's row: "Online", "Last seen 5m ago", or "Offline" for one never seen. */
+/**
+ * A node's row: "Online · Last seen 0m ago" while it is connected (its last
+ * heartbeat), "Last seen 5m ago" once it is not, or "Offline" for one never
+ * seen.
+ */
 export function rowOf(node: WorkerNode, now: number): NodeRow {
-  const line = node.online ? WORDS.online : node.lastSeenAt === undefined ? WORDS.offline : WORDS.lastSeen(ago(now, node.lastSeenAt));
+  const seen = node.lastSeenAt === undefined ? undefined : WORDS.lastSeen(ago(now, node.lastSeenAt));
+  const line = node.online ? (seen === undefined ? WORDS.online : `${WORDS.online} · ${seen}`) : (seen ?? WORDS.offline);
   return { name: cleanName(node.name), online: node.online, line };
 }
 
@@ -61,7 +66,11 @@ export class WorkerNodes {
     this.set({ rows: this.nodes.map((node) => rowOf(node, this.now())) });
   }
 
-  /** Reads the list. A server that does not know the route, or a read that failed, leaves the list as it was. */
+  /**
+   * Reads the list. A server that does not know the route, or a read that
+   * failed, the network's failure included, leaves the list as it was: the
+   * page calls this without waiting, so it never rejects.
+   */
   async read(): Promise<void> {
     const ticket = this.answers.ticket();
     try {
@@ -69,8 +78,8 @@ export class WorkerNodes {
       if (!this.answers.accept(ticket)) return;
       this.nodes = listed.nodes;
       this.show();
-    } catch (error) {
-      if (!(error instanceof OperadApiError)) throw error;
+    } catch {
+      // The list stays as it was; the next open or reconnection reads it again.
     }
   }
 

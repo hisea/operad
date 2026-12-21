@@ -5,8 +5,8 @@ import { main } from "../../src/cli/main.ts";
 import { nodeMain, NODE_SERVICE_LABEL } from "../../src/cli/node.ts";
 import { BACKOFF_MAX_MS, OPEN_TIMEOUT_MS, runDaemon } from "../../src/cli/node-daemon.ts";
 import { realServiceHost } from "../../src/cli/service.ts";
-import { createJoinCode, listNodeKeys, loadServerKey, useJoinCode, type ServerKey } from "../../src/connection/node-keys.ts";
-import { makeKeyPair } from "../../src/connection/node-crypto.ts";
+import { createJoinCode, listNodeKeys, loadServerKey, removeNodeKey, useJoinCode, type ServerKey } from "../../src/connection/node-keys.ts";
+import { makeKeyPair, publicKeyOf } from "../../src/connection/node-crypto.ts";
 import { startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
 import { openStore, type Store } from "../../src/store/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
@@ -140,6 +140,31 @@ describe("operad node join", () => {
       `systemctl --user enable --now ${NODE_SERVICE_LABEL}.service`,
       `systemctl --user restart ${NODE_SERVICE_LABEL}.service`,
     ]);
+    await s.stop();
+  });
+
+  test("a new code in a folder that joined before, after the node was removed, registers a new key there", async () => {
+    const s = await server();
+    const tools = await fakeTools();
+    const dir = join(await tempRoot("operad-node-"), "node");
+    const env = { PATH: tools.path, OPERAD_SERVICE_DIR: await tempRoot("operad-units-"), USER: "tester" };
+    const options = { io: collector().io, platform: "linux" as const, host: realServiceHost("linux", env) };
+    const first = createJoinCode(s.store, "linux", s.now).code;
+    expect(await nodeMain(["join", s.url, "--code", first, "--fingerprint", s.key.fingerprint, "--dir", dir], env, options)).toBe(0);
+    const oldPem = readFileSync(join(dir, "node-key.pem"), "utf8");
+    const oldKey = listNodeKeys(s.store)[0]?.publicKey;
+    removeNodeKey(s.store, "linux");
+    const second = createJoinCode(s.store, "linux", s.now).code;
+    const said = collector();
+    expect(await nodeMain(["join", s.url, "--code", second, "--fingerprint", s.key.fingerprint, "--dir", dir], env, { ...options, io: said.io })).toBe(0);
+    expect(said.out()).toContain(`joined ${s.url} as linux`);
+    const newPem = readFileSync(join(dir, "node-key.pem"), "utf8");
+    expect(newPem).not.toBe(oldPem);
+    expect(statSync(join(dir, "node-key.pem")).mode & 0o777).toBe(0o600);
+    const keys = listNodeKeys(s.store);
+    expect(keys.map((key) => key.node)).toEqual(["linux"]);
+    expect(keys[0]?.publicKey).not.toBe(oldKey);
+    expect(keys[0]?.publicKey).toBe(publicKeyOf(newPem));
     await s.stop();
   });
 

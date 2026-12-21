@@ -16,7 +16,8 @@ import {
   verifyText,
   type Challenge,
 } from "../../src/connection/node-crypto.ts";
-import { createJoinCode, loadServerKey, type ServerKey } from "../../src/connection/node-keys.ts";
+import { createJoinCode, JOIN_CODE_OBJECT_TYPE, JOIN_CODE_TTL_MS, loadServerKey, type ServerKey } from "../../src/connection/node-keys.ts";
+import { openStore } from "../../src/store/index.ts";
 import { CHALLENGE_TTL_MS, startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
 import { NodeRefusal, openConnection, type Connection, type NodeConfig } from "../../src/cli/node-daemon.ts";
 import { cleanupTempRoots, manualClock, tempRoot, type ManualClock } from "../support.ts";
@@ -295,5 +296,30 @@ describe("the worker node endpoint", () => {
     expect((await at(w.commit)).status).toBe(404);
     connection.close();
     await w.f.stop();
+  });
+});
+
+describe("join codes in the running server", () => {
+  test("an expired code goes when the server starts and once per code lifetime after, on the injected clock", async () => {
+    const root = await tempRoot("operad-codes-");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const clock = manualClock();
+    let now = 1_000_000;
+    const codes = (): number => store.list(JOIN_CODE_OBJECT_TYPE, { limit: 100 }).objects.length;
+    createJoinCode(store, "old", now);
+    now += JOIN_CODE_TTL_MS + 1;
+    const link = startNodeLink({ store, key: loadServerKey(root), version: undefined, clock, now: () => now, log: () => undefined });
+    try {
+      expect(codes()).toBe(0);
+      createJoinCode(store, "linux", now);
+      clock.fireTimeoutsOf(JOIN_CODE_TTL_MS);
+      expect(codes()).toBe(1);
+      now += JOIN_CODE_TTL_MS + 1;
+      clock.fireTimeoutsOf(JOIN_CODE_TTL_MS);
+      expect(codes()).toBe(0);
+    } finally {
+      link.stop();
+      store.close();
+    }
   });
 });
