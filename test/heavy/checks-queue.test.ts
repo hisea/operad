@@ -9,6 +9,8 @@ import {
 import { join } from "node:path";
 import {
   acquireCheckPlace,
+  LOAD_POLL_MS,
+  notCodeTestHooks,
   openProjects,
   openStore,
   projectSettingsPath,
@@ -785,4 +787,68 @@ describe("the project's checks queue", () => {
       }
     }
   });
+});
+
+test("a check entering the quiet wait lets the scheduler start a queued task, and takes a place back before the next", async () => {
+  const root = await tempRoot();
+  const folder = join(root, "p");
+  const counter = join(root, "invocations");
+  const again = join(root, "again");
+  const release = join(root, "release");
+  makeProject(folder, {
+    queues: { default: { agents: ["fake"], places: 1 } },
+    check: { rerun: 0, flakyTask: 2, loadLimit: 5, flakyLoadLimit: 8 },
+    checks: [{ run: "sh check.sh", failed: { match: "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$", rerun: "sh check.sh {pattern}", max: 10 } }],
+  });
+  // Every run fails on a test timeout; from the run after the wait on, it holds until released.
+  commitFile(
+    folder,
+    "check.sh",
+    [
+      `echo run >> '${counter}'`,
+      `if [ "$(grep -c . '${counter}')" -ge 3 ]; then touch '${again}'; ${waitLine(release)}; fi`,
+      "echo 'test/widget.test.ts:'",
+      "echo '(fail) widget > slow [30001ms]'",
+      "exit 1",
+    ].join("\n"),
+  );
+  let load = 20;
+  notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
+  const clock = manualClock();
+  // Agent sessions to spare, so only the queue place can keep a task waiting.
+  const w = openWorld({ root, clock, agents: { agents: { fake: { sessions: 8, wallTimeSecs: 600, stallSecs: 600 } } } });
+  try {
+    const a = w.open("a", {
+      doneBy: "accept",
+    });
+    const sessionA = await w.adapter.session();
+    commitFile(sessionA.request.cwd, "a.txt");
+    const b = w.open("b");
+    expect(w.runner.tasks.get(b.id)?.state).toBe("queued");
+
+    sessionA.end("done");
+    // Only the scheduler starts b: a gives its place up as it enters the wait.
+    await w.reach(b.id, (task) => task.state === "working");
+    await w.adapter.session();
+    await clock.when(() => w.store.get("task-check-wait", a.id) !== undefined && clock.pending > 0);
+
+    load = 3;
+    const full = w.reach(a.id, (task) => task.reason === 'queue "default" is full');
+    clock.advance(LOAD_POLL_MS);
+    await full;
+    const c = w.open("c");
+    expect(w.runner.tasks.get(c.id)?.state).toBe("queued");
+
+    w.runner.tasks.close(b.id);
+    await waitForFile(again);
+    expect(w.runner.tasks.get(c.id)?.state).toBe("queued");
+    writeFileSync(release, "");
+    await w.reach(a.id, (task) => task.state === "pending");
+    await w.reach(c.id, (task) => task.state === "working");
+  } finally {
+    notCodeTestHooks.load = undefined;
+    writeFileSync(release, "");
+    await w.runner.stop();
+    w.store.close();
+  }
 });
