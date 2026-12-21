@@ -105,7 +105,9 @@ export function homePaths(homeFolder: string): HomePaths {
     // A home with a name of its own may share it with any folder, so there the
     // old path must be gone and the new one present.
     if (!name.startsWith(".")) return !existsSync(path) && existsSync(moved) ? moved : path;
-    return PROJECT_OWN.has(rest[0] ?? "") ? path : moved;
+    // A folder that holds project settings is a project's `.operad`, whatever is under it (its logs too).
+    const project = PROJECT_OWN.has(rest[0] ?? "") || existsSync([...parts.slice(0, at + 1), "project.json"].join(sep));
+    return project ? path : moved;
   };
 
   return {
