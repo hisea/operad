@@ -20,10 +20,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 - `src/tasks/tasks.ts:183`: a task waiting for a quiet machine still holds its queue place (`holdsPlace` is true at the check step); ADR 0002 D3 says the wait holds no queue place. Make the stored wait not hold a place, or say "checks queue place" in D3.
 - Wording the task wanted and did not ship (a new line a person sees, owner to decide): "the task did not touch it".
 
-## Work trees removed when a task ends (task 261218-57mw, 2026-12-19)
-
-- Closing a task does not stop its running prepare command; the command runs to its end (found by 57mw's held-command test).
-
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
 
 - `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.
