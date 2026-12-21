@@ -2,18 +2,19 @@
 // owner, 2026-12-19). A click on the id opens the task; the steps turn into the copy mark under the pointer and a
 // click there copies the id; the chip is one stop of the keyboard (Return and Space open the task) and its menu
 // (a secondary click or the menu key) has Copy. The pill outside chats (./taskid.tsx) is another thing.
-import { cleanup, Clipboard, computed, Image, signal, Text, token, untracked, View } from "nsh";
+import { announce, cleanup, Clipboard, computed, Image, signal, Text, token, untracked, View } from "nsh";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { FILL, fadeWhen, popupMotion, rules } from "./motion";
-import { Button as BaseButton, ContextMenu, MenuItem } from "nsh/base";
+import { Button as BaseButton, ContextMenu, MenuItem, TextView } from "nsh/base";
+import type { TextViewDocument } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { TaskSummary } from "../src/api/operad-api";
 import { visibleCheck } from "../src/logic/steps";
 import { checkMarkSource, copyId, copyMark } from "../src/logic/taskid";
-import { chipFace, chipLabel, copyMarkSource } from "../src/logic/taskchip";
+import { candidateIds, CHIP_NODE, chipFace, chipLabel, copyMarkSource, withChips } from "../src/logic/taskchip";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
-import { heldTask } from "./taskbook";
+import { endedAgainOf, heldTask, isHeld } from "./taskbook";
 import { TIMERS } from "./taskid";
 import { codeStyle } from "./typeface";
 import { Steps } from "./ui";
@@ -26,10 +27,38 @@ export interface ChipEnv {
   readonly asking?: (task: TaskSummary) => boolean;
   /** A text has an id the app does not know: the page may have the app read its ended tasks (once). */
   readonly unknown?: () => void;
+  /** A finger and no pointer (the phone): a tap anywhere on the chip opens the task, a long press copies the id. */
+  readonly touch?: boolean;
 }
 
 /** How often chips were made, their steps drawn and a text read for chips, for a check of the page to count: an event of a reply makes no earlier chip again, and an event of a task draws the steps of its chips only. */
 export const chipBuilds = { chips: 0, steps: 0, read: 0 };
+
+/**
+ * A message's text as a read document with a chip in place of each id the app holds; undefined when it has none, and
+ * the text is shown as it is. Whether an id is held is a signal of its own that changes once: a change of a task makes
+ * no reading of any text. Both apps read their chats' text with it.
+ */
+export function chippedDocument(text: () => string, streaming: boolean, env: ChipEnv | undefined): () => TextViewDocument | undefined {
+  return computed((): TextViewDocument | undefined => {
+    if (env === undefined) return undefined;
+    const now = text();
+    // A reconnection makes every open text ask once more for the ids it still does not know.
+    endedAgainOf();
+    const document = TextView.parse(now, { streaming }, []);
+    const ids = candidateIds(document);
+    const held = new Set(ids.filter((id) => isHeld(id)));
+    if (held.size < ids.length) untracked(() => env.unknown?.());
+    if (held.size === 0) return undefined;
+    chipBuilds.read += 1;
+    return withChips(document, (id) => held.has(id));
+  });
+}
+
+/** What draws the chips of such a document. */
+export function chipRenderer(env: ChipEnv | undefined): (node: { readonly name: string; readonly text?: string | null }) => JSX.Element {
+  return (node) => (node.name === CHIP_NODE && env !== undefined ? <TaskChip id={node.text ?? ""} env={env} /> : <View />);
+}
 
 /** The steps of the task of an id, drawn again when that task changes and for no other reason. */
 function ChipSteps(props: { readonly id: string; readonly env: ChipEnv }) {
@@ -98,6 +127,51 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
     </View>
   );
   // The text around a chip, when it is selected and copied, takes the id in its place (`copyText`, which the menu around the chip has not).
+  if (props.env.touch === true) {
+    const hold = (): void => {
+      void copyId(id, (text) => Clipboard.writeText(text), mark).then((done) => {
+        if (done) announce(WORDS.copied);
+      });
+    };
+    // After a copy the check takes the steps' place and the word the id's, at the chip's own width.
+    return (
+      <View copyText={id}>
+        <View
+          testID={`chip:${id}`}
+          role="button"
+          accessible
+          accessibilityLabel={label()}
+          onPress={open}
+          onLongPress={hold}
+          hitSlop={{ top: 12, bottom: 12, left: 0, right: 0 }}
+          style={FILL}
+          class="h-[calc(var(--u)*21)] flex-row items-center rounded-[calc(var(--u)*6)] bg-fill focus-visible:ring-2 focus-visible:ring-now"
+        >
+          <View class="h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]">
+            <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
+              {() => (copied() ? <Image testID={`chip-copied:${id}`} src={checkMarkSource(token("ok"))} class="size-[calc(var(--u)*12)]" /> : <ChipSteps id={id} env={props.env} />)}
+            </View>
+          </View>
+          <View class="relative h-full justify-center px-[calc(var(--u)*7)]">
+            {() => (
+              <Text style={codeStyle()} class={`font-mono text-(length:--fs-code-12) leading-[calc(var(--u)*17)] ${copied() ? "invisible" : "text-ink"}`}>
+                {id}
+              </Text>
+            )}
+            {() =>
+              copied() ? (
+                <View class="absolute top-0 right-0 bottom-0 left-0 items-center justify-center">
+                  <Text testID={`chip-copied-word:${id}`} class="font-sans text-xs leading-none font-medium text-ink">
+                    {WORDS.copied}
+                  </Text>
+                </View>
+              ) : null
+            }
+          </View>
+        </View>
+      </View>
+    );
+  }
   return (
     <View copyText={id}>
       <ContextMenu

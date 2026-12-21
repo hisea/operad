@@ -1,0 +1,267 @@
+// Headless tests of a bot's chat on the phone (`nsh test botmenu.test.tsx`): the ring and the sheet of model, effort,
+// access and context used; the search of the models; the commands "/" lists; the line where a new session begins; and
+// a proposal for the bot's memory, answered in the chat. The words and the logic are the desktop's. The server is a
+// stand-in (./stand-in.ts) and the keychain a map.
+import { expect, open, test, type App, type LayoutTreeNode } from "nsh/test";
+import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+
+const SERVICE = "io.operad.ios.next";
+const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
+const CHAT = "chat-b1";
+
+function openApp(w: StandIn, languages?: string[]): Promise<App> {
+  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
+  return open("./tab-check.tsx", {
+    platform: "ios",
+    clock: { time: NOW },
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+    network: routes(w),
+    ...(languages === undefined ? {} : { localeSettings: { languages } }),
+    modules: {
+      "nsh-keychain": {
+        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
+        "Keychain.set": (service: string, account: string, value: string) => {
+          if (service === SERVICE) keychain.set(account, value);
+        },
+        "Keychain.delete": (service: string, account: string) => {
+          if (service === SERVICE) keychain.delete(account);
+        },
+      },
+    },
+  });
+}
+
+const person = (id: string, text: string) => ({ id, from: "person", text, attachments: [], time: NOW - 600_000 });
+const agent = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 300_000 });
+
+const own = (value?: string) => ({ ...(value === undefined ? {} : { value }), isDefault: value === undefined });
+
+const SETTINGS = {
+  model: own(),
+  effort: own(),
+  access: own(),
+  options: {
+    models: ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5", "openai/gpt-6"],
+    efforts: ["low", "high"],
+    access: ["plan", "edits", "full"],
+  },
+};
+
+function world(extra: Record<string, unknown> = {}): StandIn {
+  const w = makeStandIn();
+  w.chats[CHAT] = {
+    id: CHAT,
+    kind: "bot",
+    owner: "b1",
+    agent: "claude",
+    model: "anthropic/claude-opus-5",
+    context: { used: 76_000, window: 200_000 },
+    settings: SETTINGS,
+    messages: [person("m1", "Anything tomorrow?"), agent("m2", "A review at ten.")],
+    questions: [],
+    answered: [],
+    lastEventId: "5",
+    ...extra,
+  };
+  return w;
+}
+
+async function openBot(w: StandIn, languages?: string[]): Promise<App> {
+  const app = await openApp(w, languages);
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:draft");
+  return app;
+}
+
+const patches = (w: StandIn) => w.posts.filter((post) => post.path === `/v1/chats/${CHAT}/settings`).map((post) => JSON.parse(post.body) as unknown);
+
+/** The server takes a choice and answers what the chat runs with. */
+function takes(w: StandIn, answer: Record<string, unknown>): void {
+  w.answers[`/v1/chats/${CHAT}/settings`] = () => ({ body: { ...SETTINGS, ...answer } });
+}
+
+test("the ring beside Add a file opens a sheet with the model, the effort, the access and the context used", async () => {
+  const app = await openBot(world());
+  expect(app.shows("id:context-ring")).toBe(true);
+  expect(app.accessibility("id:chat-menu")?.label).toBe("Model, Effort, Access, Context used: 38%");
+  await app.press("id:chat-menu");
+  await app.waitFor("id:chat-sheet");
+  expect(app.accessibility("id:menu:model")?.label).toBe("Model, claude-opus-5");
+  expect(app.accessibility("id:menu:effort")?.label).toBe("Effort, Default");
+  expect(app.accessibility("id:menu:access")?.label).toBe("Access, Default");
+  expect(app.texts()).toContain("Context used");
+  expect(app.texts()).toContain("38%");
+  // A line between each row and the next, and one above the context.
+  const lines = (node: LayoutTreeNode): number => (node.testID === "hairline" ? 1 : 0) + node.children.reduce((sum, child) => sum + lines(child), 0);
+  expect((await app.layoutTree()).reduce((sum, node) => sum + lines(node), 0)).toBe(3);
+});
+
+test("a model chosen in the sheet is set for this chat only, and the sheet closes", async () => {
+  const w = world();
+  takes(w, { model: own("openai/gpt-6") });
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.press("id:menu:model");
+  await app.waitFor("id:list:model");
+  expect(app.shows("id:check:choice:model:default")).toBe(true);
+  expect(app.texts()).toContain("openai");
+  await app.press("id:choice:model:openai/gpt-6");
+  await app.waitFor("id:chat-sheet", { state: "gone" });
+  expect(patches(w)).toEqual([{ model: "openai/gpt-6" }]);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:menu:model");
+  expect(app.accessibility("id:menu:model")?.label).toBe("Model, gpt-6");
+});
+
+test("Search models keeps the models that match, and Return takes the best one", async () => {
+  const w = world();
+  takes(w, { model: own("anthropic/claude-sonnet-5") });
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.press("id:menu:model");
+  expect(app.accessibility("id:model-search")?.label).toBe("Search models");
+  await app.type("id:model-search", "sonn");
+  await app.waitFor("id:choice:model:anthropic/claude-opus-5", { state: "gone" });
+  expect(app.shows("id:choice:model:default")).toBe(false);
+  expect(app.shows("id:choice:model:openai/gpt-6")).toBe(false);
+  await app.submit("id:model-search");
+  await app.waitFor("id:chat-sheet", { state: "gone" });
+  expect(patches(w)).toEqual([{ model: "anthropic/claude-sonnet-5" }]);
+});
+
+test("effort and access have their lists, the access levels with their lines, and Back returns to the three rows", async () => {
+  const w = world();
+  takes(w, { access: own("plan") });
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.press("id:menu:effort");
+  expect(app.shows("id:choice:effort:high")).toBe(true);
+  await app.press("id:list-back");
+  await app.press("id:menu:access");
+  expect(app.texts()).toContain("Reads files and runs read-only commands. Asks before it writes.");
+  await app.press("id:choice:access:plan");
+  await app.waitFor("id:chat-sheet", { state: "gone" });
+  expect(patches(w)).toEqual([{ access: "plan" }]);
+});
+
+test("an agent that works only with full access dims the other levels and says why", async () => {
+  const app = await openBot(world({ settings: { ...SETTINGS, options: { ...SETTINGS.options, access: ["full"] } } }));
+  await app.press("id:chat-menu");
+  await app.press("id:menu:access");
+  expect(app.accessibility("id:choice:access:plan")?.disabled).toBe(true);
+  expect(app.accessibility("id:choice:access:full")?.disabled).toBe(false);
+  expect(app.texts()).toContain("claude works only with full access.");
+});
+
+test("a refused choice says why under the field", async () => {
+  const w = world();
+  w.answers[`/v1/chats/${CHAT}/settings`] = () => ({ status: 409, body: { message: "the model is gone" } });
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.press("id:menu:model");
+  await app.press("id:choice:model:openai/gpt-6");
+  await app.waitFor("text:the model is gone");
+});
+
+test("without settings from the server the ring only shows, and without numbers there is no ring but the button stays", async () => {
+  const old = await openBot(world({ settings: undefined }));
+  expect(old.shows("id:context-ring")).toBe(true);
+  expect(old.shows("id:chat-menu")).toBe(false);
+  old.dispose();
+  const app = await openBot(world({ context: undefined }));
+  expect(app.shows("id:context-ring")).toBe(false);
+  expect(app.accessibility("id:chat-menu")?.label).toBe("Model, Effort, Access");
+});
+
+test('"/" lists the commands above the field, what is typed narrows it, and nothing is sent', async () => {
+  const w = world();
+  const app = await openBot(w);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  expect(app.texts()).toContain("Choose the model");
+  expect(app.texts()).toContain("Choose the effort");
+  expect(app.texts()).toContain("New topic");
+  await app.type("id:draft", "e");
+  await app.waitFor("id:command:/model", { state: "gone" });
+  expect(app.shows("id:command:/effort")).toBe(true);
+  await app.press("id:command:/effort");
+  await app.waitFor("id:list:effort");
+  expect(app.value("id:draft") ?? "").toBe("");
+  expect(app.shows("id:commands")).toBe(false);
+  expect(w.posts.filter((post) => post.path === `/v1/chats/${CHAT}/messages`)).toHaveLength(0);
+});
+
+test('Return on "/model" opens the list of models; a text that is no command is sent as it is', async () => {
+  const w = world();
+  w.answers[`/v1/chats/${CHAT}/messages`] = () => ({ body: { chat: CHAT, delivered: true, message: person("m3", "/usr is full") } });
+  const app = await openBot(w);
+  await app.type("id:draft", "/model");
+  await app.submit("id:draft");
+  await app.waitFor("id:list:model");
+  await app.press("id:list-back");
+  await app.press("id:menu:model");
+  expect(w.posts).toHaveLength(0);
+});
+
+test('a line that only begins with "/" is sent', async () => {
+  const w = world();
+  w.answers[`/v1/chats/${CHAT}/messages`] = () => ({ body: { chat: CHAT, delivered: true, message: person("m3", "/usr is full") } });
+  const app = await openBot(w);
+  await app.type("id:draft", "/usr is full");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m3");
+});
+
+test('"/new" makes a topic of the bot and opens it', async () => {
+  const w = world();
+  const topic = { chat: "bot-b1.x1", bot: "b1", title: undefined, lastAt: NOW, fromTelegram: false, closed: false };
+  w.answers["/v1/bots/b1/topics"] = () => ({ body: topic });
+  w.chats["bot-b1.x1"] = { id: "bot-b1.x1", kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" };
+  const app = await openBot(w);
+  await app.type("id:draft", "/new");
+  await app.press("id:command:/new");
+  await app.waitFor("id:topic-empty");
+  expect(w.posts.filter((post) => post.path === "/v1/bots/b1/topics")).toHaveLength(1);
+});
+
+test("a line says New chat where a new session of the chat begins", async () => {
+  const app = await openBot(world({ messages: [person("m1", "Anything tomorrow?"), { ...agent("m2", "A review at ten."), newSession: true }] }));
+  await app.waitFor("id:session-begins");
+  expect(app.texts()).toContain("New chat");
+});
+
+test("a proposal for the bot's memory is a question in the chat, with the lines that change, answered there", async () => {
+  const text = "Change memory file topics/tea.md of Telegram?\n\nYou told me.\n\ntopics/tea.md\n- 90 degrees\n+ 85 degrees";
+  const w = world({ questions: [{ id: "q1", text, choices: [{ label: "Apply" }, { label: "Decline" }], freeText: false, multiple: false, time: NOW }] });
+  w.answers[`/v1/chats/${CHAT}/answers`] = () => ({ body: {} });
+  w.answers[`/v1/chats/${CHAT}/questions/q1/answer`] = () => ({ body: {} });
+  const app = await openApp(w);
+  await app.waitFor("id:inbox");
+  await app.press("id:go:bots");
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:question-card:q1");
+  expect(app.texts()).toContain(text);
+  await app.press("id:choice:q1:0");
+  await app.waitFor("id:question-card:q1", { state: "gone" });
+  expect(w.posts.some((post) => post.path.includes("q1") || post.body.includes("q1"))).toBe(true);
+});
+
+test("in Chinese the sheet and the commands say the desktop's words", async () => {
+  const app = await openBot(world(), ["zh-Hans-CN"]);
+  await app.type("id:draft", "/");
+  await app.waitFor("text:选择模型");
+  await app.clear("id:draft");
+  await app.press("id:chat-menu");
+  await app.waitFor("text:已用上下文");
+});
+
+test("an event of the stream changes the context used on the ring", async () => {
+  const w = world();
+  w.chatStreams[CHAT] = { body: "", parts: [{ delay: 1_000, body: event(6, { type: "message", message: { ...agent("m3", "And at noon."), context: { used: 180_000, window: 200_000 } } }) }] };
+  const app = await openBot(w);
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => app.accessibility("id:chat-menu")?.label?.endsWith("90%") === true);
+});

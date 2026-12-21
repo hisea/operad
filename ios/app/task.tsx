@@ -14,6 +14,8 @@ import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail, Topic } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
+import type { ChipEnv } from "../../desktop/app/taskchip";
+import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
 import { currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
@@ -348,6 +350,23 @@ function TaskBody(props: {
   const keyboard = computed(() => keyboardFrame().height);
   const dockMax = computed(() => Math.max(160, windowSize().height - keyboard() - insets().top - 44 - 96));
 
+  // The tasks the chips of this chat's text show are followed while a chat is open (the connection reads them again).
+  openChats.count += 1;
+  cleanup(() => {
+    openChats.count -= 1;
+  });
+  // A tap on a task's chip opens the task above this page, with the way back to it; a long press copies the id.
+  const chipEnv: ChipEnv = {
+    touch: true,
+    open: (task) => {
+      if (task.chat === opened.chat) return;
+      const from = untracked(() => (topicChat ? topicName() : titleNow()));
+      (props.onOpenAbove ?? props.onOpen)({ chat: task.chat, title: task.title ?? task.id, task: task.id, from });
+    },
+    asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }),
+    unknown: () => readEnded(session.client),
+  };
+
   const send = async (): Promise<void> => {
     const result = await session.send(draft(), composing());
     if (result.kind === "sent") draft.set("");
@@ -436,14 +455,24 @@ function TaskBody(props: {
               continued={current.continued}
               first={current.first}
               folds={folds}
+              env={chipEnv}
               onFold={() => returnToRun(untracked(listIndex))}
               {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
               {...(taskDetail === undefined ? {} : { detail: taskDetail })}
             />
           );
         }
-        // Where a new session of a bot's chat begins is drawn on the desktop only (the phone's step comes later).
-        if (current.kind === "output" || current.kind === "begin") return null;
+        // Where a new session of a bot's chat begins, as on the desktop.
+        if (current.kind === "begin") {
+          return (
+            <View testID="session-begins" class="w-full flex-row items-center gap-3">
+              <View class="h-px flex-1 bg-edge" />
+              <Text class="text-xs text-weak">{WORDS.newChat}</Text>
+              <View class="h-px flex-1 bg-edge" />
+            </View>
+          );
+        }
+        if (current.kind === "output") return null;
         const { ended } = current;
         return <EndedRow id={ended.id} text={ended.text} line={WORDS.questionEnded(ended.reason === "answered", ended.answer)} />;
       }}
@@ -456,7 +485,7 @@ function TaskBody(props: {
       const current = item();
       return current.kind === "output" ? current.pieces : first.pieces;
     };
-    return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
+    return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} env={chipEnv} onFold={() => returnToRun(untracked(listIndex))} />;
   };
 
   const isBot = computed(() => view()?.kind === "bot");
@@ -626,7 +655,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
+                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={() => add?.()} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
