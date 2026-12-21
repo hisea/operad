@@ -260,11 +260,15 @@ export interface TaskSummary {
   readonly reason?: string;
   readonly step?: TaskStep;
   readonly queue: string;
+  /** The agent that has the task, had it last, or is first in line for it. */
+  readonly agent?: string;
   readonly model?: string;
   /** The id of the task's chat. */
   readonly chat: string;
   /** The id of the task this task reviews, when this task is a review. */
   readonly reviewOf?: string;
+  /** The steps a task with no chain goes through, in order; absent for a task with a chain. */
+  readonly steps?: readonly TaskBarStep[];
   /**
    * The links of the task's chain in order and how each stands. Absent for a task with no
    * chain.
@@ -398,6 +402,8 @@ export interface TaskFile {
 
 export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "stopped" | "later";
 
+export type TaskBarStep = "prepare" | "work" | "check" | "merge";
+
 /**
  * How one link of a chain stands. later is a link that has not begun or that waits for a
  * place, waiting one that waits for the person, and stopped one that ran and ended without
@@ -414,6 +420,8 @@ export interface LinkProgress {
   readonly failures: number;
   /** How many times the chain came back to it and it was entered again. */
   readonly sentBack: number;
+  /** True for the project's check when its link has no commands: it has no bar. */
+  readonly runsNothing?: boolean;
   /** When its last run began. */
   readonly startedAt?: number;
   /** When its last run ended. */
@@ -442,6 +450,8 @@ export interface TaskDetail {
   readonly reason?: string;
   readonly step?: TaskStep;
   readonly queue: string;
+  /** The agent that has the task, had it last, or is first in line for it. */
+  readonly agent?: string;
   readonly model?: string;
   readonly chat: string;
   readonly createdAt: number;
@@ -466,6 +476,8 @@ export interface TaskDetail {
   readonly brief?: string;
   /** The chain fixed when a project task was opened. */
   readonly chain?: readonly ChainLink[];
+  /** The steps a task with no chain goes through, in order; absent for a task with a chain. */
+  readonly steps?: readonly TaskBarStep[];
   /**
    * The links of the task's chain in order and how each stands. Absent for a task with no
    * chain.
@@ -694,6 +706,12 @@ export interface Message {
    * line where a session begins from it. Absent otherwise, and from older servers.
    */
   readonly newSession?: boolean;
+  /**
+   * On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time
+   * in its session it reached 75% or 90%. A client shows under it that memory can be saved
+   * now, with Save memory (saveMemory). Absent otherwise.
+   */
+  readonly memoryHint?: number;
   readonly time: number;
 }
 
@@ -1507,6 +1525,13 @@ export interface OperadClient {
    */
   runNowTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
   /**
+   * Save memory: the person's message "Save memory" in a bot's chat, which gives the bot one
+   * turn to propose to its memory what it should keep from the chat before the chat is
+   * compacted. It is sent and answered as any message: while a reply runs it waits, as
+   * `waiting`. A chat that is not a bot's refuses it with 409.
+   */
+  saveMemory(chat: string, signal?: AbortSignal): Promise<MessageReceipt>;
+  /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
    * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
@@ -1722,6 +1747,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
     runNowTask: (task, signal) =>
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
+    saveMemory: (chat, signal) =>
+      json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/save-memory`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

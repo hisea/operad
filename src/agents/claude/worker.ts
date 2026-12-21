@@ -59,6 +59,7 @@ import {
   DEFAULT_BASH_TIMEOUT_SECS,
   type CostQuality,
   type FailureReason,
+  type WorkerCompaction,
   type WorkerInput,
   type WorkerLine,
   type WorkerModelError,
@@ -479,6 +480,8 @@ interface Turn {
   lastUsage: Required<WorkerUsage> | undefined;
   partialUsage: WorkerUsage;
   modelError: WorkerModelError | undefined;
+  /** The last compaction claude reported in the turn (its compact_boundary). */
+  compaction: WorkerCompaction | undefined;
   thrown: string | undefined;
   /** Whether the run's own last message says claude could not authenticate. */
   signedOut: boolean;
@@ -516,6 +519,7 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
     lastUsage: undefined,
     partialUsage: {},
     modelError: undefined,
+    compaction: undefined,
     thrown: undefined,
     signedOut: false,
     continued: false,
@@ -918,7 +922,22 @@ class ClaudeSession {
           turn.continued = true;
           return "stop";
         }
+        if (message.subtype === "compact_boundary") {
+          // claude compacted on its own, inside the turn (ADR 0002 D12): the
+          // chat gives the bot its memory again on its next turn.
+          const meta = message.compact_metadata;
+          turn.compaction = {
+            reason: meta.trigger === "auto" ? "threshold" : "manual",
+            before: meta.pre_tokens,
+            ...(meta.post_tokens === undefined ? {} : { after: meta.post_tokens }),
+            flushed: false,
+          };
+          break;
+        }
         if (message.subtype === "status") {
+          if (message.compact_result === "failed") {
+            turn.io.log(`claude could not compact the session: ${message.compact_error ?? "no reason given"}`);
+          }
           if (liveAccess(turn.profile).background === true) {
             this.followReportedMode(turn, message.permissionMode);
           }
@@ -1133,6 +1152,7 @@ class ClaudeSession {
       finalMessage: text,
       model: names[0] ?? null,
       ...(context === undefined ? {} : { context }),
+      ...(turn.compaction === undefined ? {} : { compaction: turn.compaction }),
     };
     if (turn.continued) {
       return {

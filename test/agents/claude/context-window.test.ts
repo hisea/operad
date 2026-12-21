@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ClaudeAdapter } from "../../../src/agents/claude/index.ts";
 import { claudeContextWindow } from "../../../src/agents/claude/protocol.ts";
 import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
-import { assistant, fakeSpawn, result, streamBlock, systemInit, type FakeStep } from "./fake-claude.ts";
+import { assistant, fakeSpawn, result, SESSION, streamBlock, systemInit, type FakeStep } from "./fake-claude.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -17,13 +17,14 @@ async function endOf(session: AgentSession): Promise<Extract<AgentEvent, { type:
   throw new Error("the session ended without an end event");
 }
 
-async function runWith(modelUsage: Record<string, unknown>, model?: string) {
+async function runWith(modelUsage: Record<string, unknown>, model?: string, before: FakeStep[] = []) {
   const root = mkdtempSync(join(tmpdir(), "operad-claude-window-"));
   roots.push(root);
   const work = join(root, "work");
   mkdirSync(work, { recursive: true });
   const steps: FakeStep[] = [
     { say: systemInit() },
+    ...before,
     ...streamBlock("text", "the answer"),
     { say: assistant("m1", "the answer") },
     { say: result({ modelUsage }) },
@@ -65,5 +66,31 @@ describe("the context window of a claude session", () => {
     expect(claudeContextWindow(usage, [undefined, "main"])).toBe(1_000);
     expect(claudeContextWindow(usage, ["helper", "main"])).toBe(200);
     expect(claudeContextWindow(usage, ["opus"])).toBeUndefined();
+  });
+});
+
+function boundary(trigger: "auto" | "manual", pre: number, post?: number): FakeStep {
+  return {
+    say: {
+      type: "system",
+      subtype: "compact_boundary",
+      compact_metadata: { trigger, pre_tokens: pre, ...(post === undefined ? {} : { post_tokens: post }) },
+      uuid: "00000000-0000-4000-8000-00000000000c",
+      session_id: SESSION,
+    },
+  };
+}
+
+describe("a compaction claude does on its own", () => {
+  test("its compact_boundary ends the turn with a compaction that had no save turn", async () => {
+    const end = await runWith({}, undefined, [boundary("auto", 180_000, 20_000)]);
+    expect(end.compaction).toEqual({ reason: "threshold", before: 180_000, after: 20_000, flushed: false });
+  });
+
+  test("one the person asked for is manual, and a turn without one has no compaction", async () => {
+    const manual = await runWith({}, undefined, [boundary("manual", 50_000)]);
+    expect(manual.compaction).toEqual({ reason: "manual", before: 50_000, flushed: false });
+    const none = await runWith({});
+    expect(none.compaction).toBeUndefined();
   });
 });

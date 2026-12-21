@@ -32,6 +32,7 @@ import {
   type ChatMessageSender,
   type PendingQuestion,
   type QuestionOptions,
+  type MemoryHint,
 } from "./types.ts";
 
 /** The metadata a chat object row holds. */
@@ -199,6 +200,9 @@ function encodeMessagePayload(message: {
   readonly context?: ChatContext | undefined;
   readonly items?: readonly ChatMessageItem[] | undefined;
   readonly itemsOmitted?: number | undefined;
+  readonly saveMemory?: boolean | undefined;
+  readonly compacted?: boolean | undefined;
+  readonly memoryHint?: MemoryHint | undefined;
 }): JsonObject {
   const data: { [key: string]: JsonValue } = {
     id: message.id,
@@ -226,6 +230,9 @@ function encodeMessagePayload(message: {
   if (message.context !== undefined) data.context = { used: message.context.used, window: message.context.window };
   if (message.items !== undefined) data.items = message.items.map(encodeItem);
   if (message.itemsOmitted !== undefined) data.itemsOmitted = message.itemsOmitted;
+  if (message.saveMemory === true) data.saveMemory = true;
+  if (message.compacted === true) data.compacted = true;
+  if (message.memoryHint !== undefined) data.memoryHint = message.memoryHint;
   return data;
 }
 
@@ -249,6 +256,9 @@ export function messageFactPayload(message: {
   readonly context?: ChatContext | undefined;
   readonly items?: readonly ChatMessageItem[] | undefined;
   readonly itemsOmitted?: number | undefined;
+  readonly saveMemory?: boolean | undefined;
+  readonly compacted?: boolean | undefined;
+  readonly memoryHint?: MemoryHint | undefined;
 }): JsonObject {
   return encodeMessagePayload(message);
 }
@@ -355,6 +365,9 @@ function decodeMessage(fact: Fact, kind: string = MESSAGE_FACT): ChatMessage | u
     ...(context === undefined ? {} : { context }),
     ...(items === undefined || items.length === 0 ? {} : { items }),
     ...(itemsOmitted === undefined || itemsOmitted === 0 ? {} : { itemsOmitted }),
+    ...(data.saveMemory === true ? { saveMemory: true } : {}),
+    ...(data.compacted === true ? { compacted: true } : {}),
+    ...(data.memoryHint === 75 || data.memoryHint === 90 ? { memoryHint: data.memoryHint } : {}),
     time: fact.time,
     seq: fact.seq,
   };

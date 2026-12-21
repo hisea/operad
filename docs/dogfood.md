@@ -187,7 +187,7 @@ mkdir -p ~/.claude/skills
 ln -sfn "$PWD/skills/lead" ~/.claude/skills/lead
 ```
 
-Then start a Claude Code session in `~/Code/operad-next`. Ask it to use the
+Then start a Claude Code session in `~/Code/operad`. Ask it to use the
 `lead` skill, list the project's tasks and inbox items, and lead the work
 through the operad tools. The server also opens an event stream on the same
 URL: tasks the session opened report pending, done, closed and reports as

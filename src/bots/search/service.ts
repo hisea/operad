@@ -33,7 +33,7 @@ import {
   markdownFiles,
   messageAtLine,
 } from "./sources.ts";
-import { wikiDirectory } from "../memory.ts";
+import { DORMANT_DIR, wikiDirectory } from "../memory.ts";
 import {
   SEARCH_SCOPES,
   SearchError,
@@ -227,7 +227,8 @@ export class MemorySearch {
 
     const botFolders = botFoldersOf(this.options, effectiveStore);
     for (const root of rootsOf(this.home, this.settings, botFolders)) {
-      for (const file of markdownFiles(root.directory)) {
+      // A bot's dormant topics are not in its index and never load by themselves, but search finds them.
+      for (const file of markdownFiles(root.directory, root.scope === "memory" ? [DORMANT_DIR] : [])) {
         const id = documentId(root, file);
         seen.add(id);
         let stat;

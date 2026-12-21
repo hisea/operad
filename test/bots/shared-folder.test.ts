@@ -208,8 +208,9 @@ describe("the home as it is laid out before the folder was shared", () => {
     expect(memory.prompt).toContain("LEAD_MEMORY");
     expect(memory.prompt).toContain("release");
     expect(botSkills(lead)).toEqual([join(own, "skills", "review")]);
-    // Nothing on disk moved, was made or was changed; bots.json is as it was.
-    expect(tree(home)).toEqual(before);
+    // Nothing on disk moved or was changed; bots.json is as it was. The person's profile is now shared:
+    // the bot's own is copied to the home once, and stays where it was.
+    expect(tree(home)).toEqual({ ...before, "profile.md": "# Profile\n\nThe person.\n" });
     expect(readFileSync(botsSettingsPath(home), "utf8")).toBe(fileBefore);
     h.close();
   });

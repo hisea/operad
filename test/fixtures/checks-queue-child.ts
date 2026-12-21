@@ -7,6 +7,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { waitForFile, waitUntil } from "../support.ts";
 import { commitFile, openWorld } from "./runner-world.ts";
+import { waitLine } from "./wait-line.ts";
+import { initialParent } from "./waiting.ts";
 
 const root = process.argv[2];
 if (root === undefined) throw new Error("give the test's folder");
@@ -15,7 +17,7 @@ const script = (name: string): string =>
   [
     `echo ${name} >> '${join(root, "runs")}'`,
     `touch '${join(root, `started-${name}`)}'`,
-    `while [ ! -f '${join(root, `release-${name}`)}' ]; do sleep 0.01; done`,
+    waitLine(join(root, `release-${name}`), initialParent),
   ].join("; ");
 
 const world = openWorld({ root });

@@ -8,7 +8,9 @@
  * that round says which. Nothing is changed back. "Accepted" is the state when
  * the server first saw the bot's chat speak (for a bot made later, when the
  * round first saw it), and after each proposal the person accepted. A change
- * is told once, in the first round that ends after it.
+ * is told once, in the first round that ends after it. The person's profile,
+ * `<home>/profile.md`, is shared by every bot and read-only to them (ADR 0002
+ * D12): it is watched the same way, and no proposal accepts a change to it.
  */
 
 import { createHash } from "node:crypto";
@@ -20,6 +22,7 @@ import {
   getBot,
   listBots,
   memoryDirectory,
+  sharedProfilePath,
   skillsDirectory,
   type Bot,
   type BotProposal,
@@ -94,6 +97,8 @@ export interface BotFileGuard {
 
 export interface BotFileGuardOptions {
   readonly store: Store;
+  /** The operad home, whose shared profile is watched too; without it only the bots' own folders are. */
+  readonly home?: string | undefined;
   readonly chats: Chats;
   readonly log: (message: string) => void;
 }
@@ -114,9 +119,25 @@ interface Seen {
 
 const placesOf = (bot: Bot): string => botProtectedFolders(bot).map((folder) => resolve(folder)).join("\u0000");
 
+/** The key the shared profile is kept under beside the bots: no bot's name holds a NUL. */
+const PROFILE_KEY = "\u0000profile";
+
+/** The shared profile's state: its path with the hash of its text, or nothing when it is missing. */
+function profileFingerprint(home: string): ReadonlyMap<string, string> {
+  const path = sharedProfilePath(home);
+  try {
+    const info = lstatSync(path);
+    if (info.isSymbolicLink()) return new Map([[path, "link"]]);
+    if (info.isFile()) return new Map([[path, createHash("sha256").update(readFileSync(path)).digest("hex")]]);
+  } catch {
+    // A missing profile is a state too.
+  }
+  return new Map();
+}
+
 /** Watches the chats of the bots and of the tasks they own: the first message of a chat takes the state as accepted, the end of a reply checks every bot's files. */
 export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
-  const { store, chats, log } = options;
+  const { store, chats, log, home } = options;
   // By the bot whose rounds are checked, then by the bot whose files they are.
   const accepted = new Map<string, Map<string, Seen>>();
   const botNamed = (id: string): Bot | undefined => {
@@ -169,7 +190,23 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
         for (const path of paths) changed.add(path);
         acceptEverywhere(owner, paths, now);
       }
-      const present = new Set(bots.map((owner) => owner.id));
+      if (home !== undefined) {
+        const now = profileFingerprint(home);
+        const places = sharedProfilePath(home);
+        const before = mine.get(PROFILE_KEY);
+        if (before === undefined || before.places !== places || !check) {
+          mine.set(PROFILE_KEY, { places, files: new Map(now) });
+        } else {
+          const paths = differing(before.files, now);
+          for (const path of paths) changed.add(path);
+          // Told once: what it is now is what every round's bot has seen.
+          for (const seen of accepted.values()) {
+            const files = seen.get(PROFILE_KEY);
+            if (files !== undefined && files.places === places) seen.set(PROFILE_KEY, { places, files: new Map(now) });
+          }
+        }
+      }
+      const present = new Set([...bots.map((owner) => owner.id), PROFILE_KEY]);
       for (const owner of [...mine.keys()]) if (!present.has(owner)) mine.delete(owner);
       if (changed.size === 0) return;
       const shown = [...changed].sort().map((path) => shownPath(bot.folder, path));

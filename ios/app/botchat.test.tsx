@@ -490,13 +490,15 @@ for (const [language, field, other] of [
   ["en-US", "Message Tech Lead…", "Message pi…"],
   ["zh-Hans", "给 Tech Lead 发消息…", "给 pi 发消息…"],
 ] as const) {
-  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with the bot's name and letter`, async () => {
+  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with its agent's mark and the bot's name`, async () => {
     const app = await openBot(namedWorld("Tech Lead"), { languages: [language] });
     await app.waitFor("id:who:m2");
     expect(app.shows(`text:${field}`)).toBe(true);
     expect(app.shows(`text:${other}`)).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
-    expect(app.shows("id:who:m2 >> text:T")).toBe(true);
+    expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
+    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
+    expect(app.shows("id:who:m2 >> text:T")).toBe(false);
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
 }
@@ -521,7 +523,7 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   await clockOf(app).runFor(6_000);
   await app.waitFor("id:who:m2 >> text:Architect");
   expect(app.shows("text:Message Architect…")).toBe(true);
-  expect(app.shows("id:who:m2 >> text:A")).toBe(true);
+  expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
 });
 
 test("a long bot name signs a reply on one line, cut, with the time still beside it", async () => {

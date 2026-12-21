@@ -57,6 +57,7 @@ interface ChatOptions {
   readonly questions?: readonly unknown[];
   readonly answered?: readonly unknown[];
   readonly state?: string;
+  readonly agent?: string;
   readonly summary?: Record<string, unknown>;
 }
 
@@ -67,7 +68,7 @@ function withTask(w: StandIn, id: string, options: ChatOptions = {}): void {
     id: `chat-${id}`,
     kind: "task",
     owner: id,
-    agent: "claude",
+    agent: options.agent ?? "claude",
     task: summary,
     messages: options.messages ?? [person("m1", "Do the work")],
     questions: options.questions ?? [],
@@ -113,7 +114,7 @@ test("an opened task shows the person's message, the agent's Markdown with its c
   expect(app.texts()).toContain("手机的 token 作废以后，要能重新配对。");
   expect(app.shows("id:message:m1")).toBe(true);
   expect(app.shows("id:code-block")).toBe(true);
-  expect(app.texts()).toContain("claude");
+  expect(app.accessibility("id:mark:m2")?.label).toBe("claude");
   expect(app.texts()).toContain("48s · 12k tokens");
   expect(app.shows("id:copy:m2")).toBe(true);
 });
@@ -154,6 +155,22 @@ test("an agent's steps are folded into one line with their counts, open to their
   expect(app.texts()).toContain("×2");
   expect(app.texts()).toContain("failed");
   expect(app.texts()).toContain("nsh: no display to draw on");
+  // The list's steps start 12 after its 1px line; every row has 4 above and below.
+  const at = (selector: string) => {
+    const found = app.layout(selector);
+    if (found === null) throw new Error(`no layout for ${selector}`);
+    return found;
+  };
+  const list = at("id:run:1:0:list");
+  const thought = at("id:thought:1:0:0");
+  expect(thought.x - list.x).toBe(1 + 12);
+  const words = at("id:thought:1:0:0 >> text:The brief asks for the whole change, so I need the diff first.");
+  expect(at("id:thought:1:0:0 >> text:Thinking").y - thought.y).toBe(4);
+  expect(thought.y + thought.height - (words.y + words.height)).toBe(4);
+  const one = at("id:call:1:0:1");
+  expect(at("id:call:1:0:1 >> text:run_command").y - one.y).toBe(4);
+  const two = at("id:calls:1:0:2");
+  expect(at("id:calls:1:0:2 >> text:read_file").y - two.y).toBe(4);
   await app.press("id:run:1:0");
   expect(app.shows("id:run:1:0:list")).toBe(false);
 });
@@ -919,8 +936,23 @@ for (const [language, field] of [
     const app = await openTask(w, "t1", { languages: [language] });
     await app.waitFor("id:who:m2");
     expect(app.shows(`text:${field}`)).toBe(true);
-    expect(app.shows("id:who:m2 >> text:claude")).toBe(true);
-    expect(app.shows("id:who:m2 >> text:C")).toBe(true);
+    expect(app.shows("id:mark:m2 >> id:agent-mark:claude")).toBe(true);
+    expect(app.accessibility("id:mark:m2")).toMatchObject({ role: "image", label: "claude" });
+    expect(app.layout("id:mark:m2")).toMatchObject({ width: 22, height: 22 });
+    expect(app.layout("id:mark:m2 >> id:agent-mark:claude")).toMatchObject({ width: 13, height: 13 });
+    expect(app.shows("id:who:m2 >> text:claude")).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(false);
+  });
+}
+
+for (const language of ["en-US", "zh-Hans"] as const) {
+  test(`${language}: a task's reply by an agent with no mark keeps the circle with its first letter`, async () => {
+    const w = makeStandIn();
+    withTask(w, "t1", { agent: "newcomer", messages: [person("m1", "Do the work"), agent("m2", "On it.")] });
+    const app = await openTask(w, "t1", { languages: [language] });
+    await app.waitFor("id:who:m2");
+    expect(app.shows("id:mark:m2 >> text:N")).toBe(true);
+    expect(app.accessibility("id:mark:m2")?.label).toBe("newcomer");
+    expect(app.shows("id:who:m2 >> text:newcomer")).toBe(false);
   });
 }

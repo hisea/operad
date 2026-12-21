@@ -316,13 +316,14 @@ export function spawnServe(
   port: number,
   userHome: string,
   extraEnv: Readonly<Record<string, string>> = {},
+  bunArgs: readonly string[] = [],
 ): ServeChild {
   installHandlers();
   const marker = `${process.pid}-${nextServerId}`;
   nextServerId += 1;
   const env = childEnv(userHome, extraEnv);
   env[MEASURE_CHILD_ENV] = marker;
-  const child = spawn(BUN, [BIN, "serve", "--home", home, "--port", String(port)], {
+  const child = spawn(BUN, [...bunArgs, BIN, "serve", "--home", home, "--port", String(port)], {
     env,
     stdio: ["ignore", "ignore", "pipe"],
     detached: true,

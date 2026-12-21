@@ -30,8 +30,10 @@ import {
   toggledSkill,
   type FormField,
 } from "../src/logic/botform";
+import { listTone } from "../src/logic/agentmarks";
 import { svgColor } from "../src/logic/icons";
 import { WORDS } from "../src/logic/words";
+import { AgentIcon } from "./agentmark";
 import { BackButton } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
@@ -120,13 +122,14 @@ function Line(props: {
 }
 
 /** The pill that opens a list of choices: its value and a chevron, 190px wide. */
-function Pill(props: { readonly testID: string; readonly value: string }) {
+function Pill(props: { readonly testID: string; readonly value: string; readonly agent?: string | undefined }) {
   return (
     <BaseButton
       testID={props.testID}
       style={{ boxShadow: shadow("lift") }}
       class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
     >
+      {props.agent === undefined ? null : <AgentIcon agent={props.agent} color={token("ink")} />}
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
       <Icon name="down" color={token("weak")} size={14} />
     </BaseButton>
@@ -144,6 +147,8 @@ function Choice(props: {
   readonly value: () => string;
   readonly onChoose: (value: string) => void;
   readonly describedBy: () => ViewRef | undefined;
+  /** The values are agents: each has its mark before its name. */
+  readonly marked?: boolean;
 }) {
   const shown = (): string => props.items().find((item) => item.value === props.value())?.title ?? props.value();
   return (
@@ -162,7 +167,17 @@ function Choice(props: {
       popupEndingStyle={popupMotion().popupEndingStyle}
       listClass={LIST_MAX}
       itemClass={CHOICE_ITEM_CLASS}
-      trigger={<Pill testID={props.testID} value={shown()} />}
+      {...(props.marked === true
+        ? {
+            renderItem: (item: { readonly value: string; readonly title: string }) => (
+              <View testID={`choice:${item.value}`} class="flex-row items-center gap-[calc(var(--u)*8)]">
+                <AgentIcon agent={item.value} color={token(listTone(item.value, props.value()))} />
+                <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
+              </View>
+            ),
+          }
+        : {})}
+      trigger={<Pill testID={props.testID} value={shown()} agent={props.marked === true ? props.value() : undefined} />}
     />
   );
 }
@@ -518,6 +533,7 @@ function IdentitySection(props: { readonly ops: Ops }) {
         control={(described) => (
           <Choice
             testID="agent"
+            marked
             label={WORDS.agent}
             items={() => (ops.options()?.agents ?? []).map((agent) => ({ value: agent.name, title: agent.name }))}
             value={agentName}

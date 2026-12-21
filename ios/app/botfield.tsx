@@ -1,18 +1,21 @@
 // What stands at the foot of a bot's chat on the phone: the messages that wait above the field, and the field itself
 // (desktop board Composer, states 1 to 3, in the phone's measures: every target at least 44, the field a raised pill
-// 52 tall that becomes a card of radius 20 while files are in it, sizes 12, 14 and 16 only). The phone's board draws
-// the field with the add button, the text and the send button; the files, Stop and the waiting messages are the
-// desktop's, with the same words. The model's menu and the commands are not on the phone (see ios/design/README.md).
-import { computed, effect, Image, Picker, signal, Text, token, View, type Signal } from "nsh";
+// 52 tall that becomes a card of radius 20 while files are in it, sizes 12, 14 and 16 only). The phone's boards draw
+// the field with the add button, the ring that opens the model sheet (./chatmenu.tsx), the text and the send button,
+// and the list "/" opens above it (boards BotChat, BotReview); the files, Stop and the waiting messages are the
+// desktop's, with the same words.
+import { computed, effect, Image, Picker, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
 import type { Message } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { MAX_FILE_BYTES, chipLine, fieldEmpty, uploading, type Chip } from "../../desktop/src/logic/botfield";
-import { waitingLine } from "../../desktop/src/logic/botmenu";
+import { commandsFor, waitingLine, type Command } from "../../desktop/src/logic/botmenu";
+import { codeStyle } from "../../desktop/app/typeface";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { ChatSession } from "./chat";
+import { ChatMenuButton, ChatMenuSheet, type ChatMenu } from "./chatmenu";
 import { addFiles, heldOf, incomingOfPicked, incomingOfPictures, removeFile } from "./files";
 import { RoundButton } from "./ui";
 
@@ -60,12 +63,64 @@ function StopButton(props: { readonly onPress: () => void }) {
   );
 }
 
+/** The commands "/" at the start of the line lists, above the field; the first is the one Return runs (board BotReview). */
+function CommandList(props: { readonly commands: () => readonly Command[]; readonly onChoose: (command: Command) => void }) {
+  return (
+    <>
+      {() => {
+        const commands = props.commands();
+        if (commands.length === 0) return null;
+        return (
+          <View testID="commands" role="listbox" accessibilityLabel={WORDS.commands} style={{ boxShadow: shadow("pop") }} class="mb-2 rounded-(--radius-20) bg-menu p-[6px]">
+            {commands.map((command, at) => (
+              <BaseButton
+                testID={`command:${command.name}`}
+                role="option"
+                accessibilityState={{ selected: at === 0 }}
+                accessibilityLabel={WORDS.joined([command.name, command.line])}
+                onPress={() => props.onChoose(command)}
+                class={`min-h-[52px] w-full justify-center rounded-[14px] px-[14px] py-2 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "bg-well" : ""}`}
+              >
+                <Text style={codeStyle()} class="font-mono text-sm leading-5 font-semibold text-ink">
+                  {command.name}
+                </Text>
+                <Text class="text-sm leading-5 text-mid">{command.line}</Text>
+              </BaseButton>
+            ))}
+          </View>
+        );
+      }}
+    </>
+  );
+}
+
 /** The bot's message field: files, text and Send, which is Stop while a reply runs and nothing is written. */
-export function BotMessageField(props: { readonly session: ChatSession; readonly name: () => string | undefined; readonly onComposition: (composing: boolean) => void; readonly composing: () => boolean }) {
+export function BotMessageField(props: {
+  readonly session: ChatSession;
+  readonly name: () => string | undefined;
+  readonly onComposition: (composing: boolean) => void;
+  readonly composing: () => boolean;
+  /** /new: a new topic of the bot, opened. */
+  readonly onNewTopic: () => void;
+}) {
   const { session } = props;
   const held = heldOf(session.chat);
   let inputRef: InputRef | undefined;
-  const send = (): void => void session.sendBot(held.text(), props.composing(), held.chips());
+  // What the model sheet shows; a command opens it at its list.
+  const menu = signal<ChatMenu>(undefined);
+  const settings = () => session.view()?.settings;
+  // "/" at the start of the line lists the commands the server's settings carry; Return and Send run the first.
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), settings()));
+  const run = (command: Command): void => {
+    held.text.set("");
+    if (command.name === "/new") props.onNewTopic();
+    else menu.set(command.name === "/model" ? "model" : "effort");
+  };
+  const send = (): void => {
+    const command = untracked(commands)[0];
+    if (command !== undefined && !props.composing()) run(command);
+    else void session.sendBot(held.text(), props.composing(), held.chips());
+  };
   const pickFiles = async (): Promise<void> => {
     let picked: Awaited<ReturnType<typeof Picker.pickFiles>> = [];
     try {
@@ -101,6 +156,16 @@ export function BotMessageField(props: { readonly session: ChatSession; readonly
     );
   };
   return (
+    <View>
+    <CommandList commands={commands} onChoose={run} />
+    <ChatMenuSheet
+      open={menu}
+      settings={settings}
+      context={() => session.view()?.context}
+      agent={() => session.view()?.agent}
+      model={() => session.view()?.model}
+      onChoose={(list, value) => void session.choose(list, value)}
+    />
     <View
       testID="message-field"
       onPress={() => inputRef?.focus()}
@@ -121,6 +186,7 @@ export function BotMessageField(props: { readonly session: ChatSession; readonly
       <View class="h-[52px] flex-row items-center py-1 pr-1 pl-1">
         <RoundButton icon="plus" label={WORDS.addFile} testID="add-file" color={token("mid")} onPress={() => void pickFiles()} />
         <RoundButton icon="clip" label={WORDS.addFile} testID="add-picture" color={token("mid")} onPress={() => void pickPictures()} />
+        <ChatMenuButton settings={settings} context={() => session.view()?.context} open={menu} />
         <Input
           ref={(el) => {
             inputRef = el;
@@ -140,6 +206,7 @@ export function BotMessageField(props: { readonly session: ChatSession; readonly
         />
         {sendButton}
       </View>
+    </View>
     </View>
   );
 }
