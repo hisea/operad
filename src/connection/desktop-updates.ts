@@ -74,13 +74,23 @@ export function isDesktopUpdatePath(pathname: string): boolean {
   return pathname.startsWith(DESKTOP_UPDATES_PATH);
 }
 
+/** A feed file's name from its escaped form in a path; undefined when the escapes are malformed. */
+function feedFileName(escaped: string): string | undefined {
+  try {
+    return decodeURIComponent(escaped);
+  } catch (error) {
+    if (error instanceof URIError) return undefined;
+    throw error;
+  }
+}
+
 /** Answers `GET` or `HEAD /updates/desktop/<file>` from the feed folder. */
 export async function answerDesktopUpdate(home: string, request: Request): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }
-  const name = decodeURIComponent(new URL(request.url).pathname.slice(DESKTOP_UPDATES_PATH.length));
-  if (!FEED_FILE.test(name) || name.includes("..")) return new Response("not found", { status: 404 });
+  const name = feedFileName(new URL(request.url).pathname.slice(DESKTOP_UPDATES_PATH.length));
+  if (name === undefined || !FEED_FILE.test(name) || name.includes("..")) return new Response("not found", { status: 404 });
   const path = join(desktopFeedFolder(home), name);
   try {
     if (!(await stat(path)).isFile()) return new Response("not found", { status: 404 });

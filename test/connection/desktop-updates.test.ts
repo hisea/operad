@@ -47,7 +47,7 @@ test("serves the feed's files without a token, and nothing outside the feed", as
     const head = await raw(f, "HEAD", "/updates/desktop/latest.json");
     expect(head.status).toBe(200);
 
-    for (const path of ["/updates/desktop/missing.json", "/updates/desktop/..%2Fstate.json", "/updates/desktop/.hidden", "/updates/desktop/"]) {
+    for (const path of ["/updates/desktop/missing.json", "/updates/desktop/..%2Fstate.json", "/updates/desktop/.hidden", "/updates/desktop/", "/updates/desktop/%"]) {
       expect((await raw(f, "GET", path)).status).toBe(404);
     }
     expect((await raw(f, "POST", "/updates/desktop/latest.json")).status).toBe(405);

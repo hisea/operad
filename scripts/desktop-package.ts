@@ -30,9 +30,17 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 export const REPO_ROOT = resolve(import.meta.dir, "..");
-/** The app's folder in the repository, and the folders of `desktop/` it is built from. */
+/** The app's folder in the repository. */
 export const APP_FOLDER = "desktop/app";
-export const BUILT_FOLDERS: readonly string[] = ["desktop/app", "desktop/src", "desktop/native"];
+/** The folders of `desktop/` the app is not built from; every other one is staged. */
+export const UNBUILT_FOLDERS: readonly string[] = [
+  "desktop/chat-check",
+  "desktop/design",
+  "desktop/operad-path-check",
+  "desktop/research",
+  "desktop/scripts",
+  "desktop/test",
+];
 /** The system's folders, after those of `operad` and `bun`, on the PATH the app runs `operad` with. */
 export const SYSTEM_PATH: readonly string[] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
@@ -157,8 +165,8 @@ export function stageCommit(repo: string, sha: string, build: string): void {
   try {
     const archive = join(fresh, "desktop.tar");
     const present = mustRun(["git", "-C", repo, "ls-tree", "--name-only", sha, "desktop/"]).split("\n");
-    const folders = BUILT_FOLDERS.filter((folder) => present.includes(folder));
-    mustRun(["git", "-C", repo, "archive", "--format=tar", "-o", archive, sha, "--", ...folders]);
+    const entries = present.filter((entry) => entry !== "" && !UNBUILT_FOLDERS.includes(entry));
+    mustRun(["git", "-C", repo, "archive", "--format=tar", "-o", archive, sha, "--", ...entries]);
     const tree = join(fresh, "tree");
     mkdirSync(tree);
     mustRun(["tar", "-xf", archive, "-C", tree]);
@@ -167,6 +175,42 @@ export function stageCommit(repo: string, sha: string, build: string): void {
   } finally {
     rmSync(fresh, { recursive: true, force: true });
   }
+}
+
+const SOURCE_FILE = /\.(ts|tsx)$/;
+const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*"(\.{1,2}\/[^"]+)"/g;
+const RESOLVED_ENDINGS: readonly string[] = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
+
+function sourceFiles(folder: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.name === ".nsh" || entry.name === "target" || entry.name === "node_modules") continue;
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) files.push(...sourceFiles(path));
+    else if (SOURCE_FILE.test(entry.name)) files.push(path);
+  }
+  return files;
+}
+
+/**
+ * What a staged app misses: the icon its `nsh.json` names, and every file a
+ * relative import of the staged sources names. Empty when nothing is missing.
+ */
+export function stagedProblems(staged: string): string[] {
+  const problems: string[] = [];
+  const config = objectOf(JSON.parse(readFileSync(join(staged, "nsh.json"), "utf8")));
+  const icon = config["icon"];
+  if (typeof icon === "string" && !existsSync(resolve(staged, icon))) problems.push(`nsh.json names the icon ${icon}, which is not staged`);
+  const desktop = dirname(staged);
+  for (const file of sourceFiles(desktop)) {
+    for (const match of readFileSync(file, "utf8").matchAll(RELATIVE_IMPORT)) {
+      const target = resolve(dirname(file), match[1] ?? "");
+      if (!RESOLVED_ENDINGS.some((ending) => existsSync(`${target}${ending}`))) {
+        problems.push(`${file.slice(desktop.length + 1)} imports ${match[1] ?? ""}, which is not staged`);
+      }
+    }
+  }
+  return problems;
 }
 
 /** What is wrong with a packaged app's signature; empty when it is sound. */
@@ -244,6 +288,8 @@ export function stageApp(options: Omit<PackageOptions, "sign">): Omit<Packaged, 
   const config = stagedConfig(original, { version, build });
   writeFileSync(join(staged, "nsh.json"), `${JSON.stringify(config, null, 2)}\n`);
   writeFileSync(join(staged, "launchpath.ts"), launchPathModule(options.launchPath ?? launchPath(foundPrograms())));
+  const missing = stagedProblems(staged);
+  if (missing.length > 0) throw new Error(`the staged app misses files:\n- ${missing.join("\n- ")}`);
   return { sha, build, version, staged, config };
 }
 

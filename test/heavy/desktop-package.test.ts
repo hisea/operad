@@ -2,7 +2,8 @@
 // scripts/desktop-publish.ts), for real: a small app in a repository of its
 // own, packaged with `nsh package`, signed ad hoc with the Hardened Runtime,
 // and published into a feed with a throwaway updater key made in this test's
-// folder. It needs a Mac with nsh (MAC_TEST_FILES), and runs alone
+// folder; then the real desktop app, from a clone of this repository with
+// that key. It needs a Mac with nsh (MAC_TEST_FILES), and runs alone
 // (SERIAL_TEST_FILES): the first package of a folder builds nsh's release
 // runner, minutes of compiling, which is why its tests have long timeouts.
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -122,6 +123,21 @@ test.skipIf(!ready)("a check after signing finds an app without the Hardened Run
   expect(signatureProblems(plain).join("\n")).toContain("Hardened Runtime is off");
 });
 
+test.skipIf(!ready)("a check after signing finds an app a debugger may attach to", () => {
+  const debuggable = join(root, "debuggable.app");
+  run(["cp", "-R", join(dist, "fixture.app"), debuggable]);
+  const entitlements = join(root, "get-task-allow.plist");
+  writeFileSync(
+    entitlements,
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n' +
+      '<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>\n',
+  );
+  const signed = run(["codesign", "--force", "--options", "runtime", "--entitlements", entitlements, "--sign", "-", debuggable]);
+  expect(signed.code).toBe(0);
+  // Only the entitlement is wrong: the Hardened Runtime is on.
+  expect(signatureProblems(debuggable)).toEqual(["the app has the get-task-allow entitlement"]);
+});
+
 test.skipIf(!ready)("publishes the whole app first, then code packages, then the whole app again when the native part changes", () => {
   const first = publish();
   expect(first.out).toContain("Published the app");
@@ -136,7 +152,7 @@ test.skipIf(!ready)("publishes the whole app first, then code packages, then the
 
   write("README.md", "not the app\n");
   commit("outside the app");
-  expect(publish().out).toContain("nothing under desktop/ changed");
+  expect(publish().out).toContain("nothing the app is built from changed");
 
   write("desktop/app/App.tsx", app("two"));
   commit("code only");
@@ -161,4 +177,39 @@ test.skipIf(!ready)("publishes the whole app first, then code packages, then the
   expect(left).toHaveLength(4);
   expect(left.filter((entry) => /^fixture-1\.4\.5-macos-.+\.tar\.gz$/.test(entry))).toHaveLength(1);
   expect(left.filter((entry) => !entry.endsWith(".tar.gz"))).toEqual(["latest.json", "latest.json.sig", "state.json"]);
+}, BUILD_MS);
+
+test.skipIf(!ready)("packages the real desktop app with its icon and its themes", () => {
+  // This repository's commit, cloned with only desktop/app checked out, and
+  // the throwaway updater key committed on top.
+  const clone = join(root, "operad");
+  const cloned = run(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, clone]);
+  expect(cloned.out).toBe("");
+  run(["git", "-C", clone, "sparse-checkout", "set", "desktop/app"]);
+  expect(run(["git", "-C", clone, "checkout", "-q"]).code).toBe(0);
+  expect(run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", clone]).code).toBe(0);
+  const keyed = run(["git", "-C", clone, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "the updater key"]);
+  expect(keyed.code).toBe(0);
+
+  const out = join(root, "operad-dist");
+  const done = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", clone, "--out", out, "--launch-path", LAUNCH_PATH]);
+  expect(done.out).toContain("Made");
+  expect(done.code).toBe(0);
+  const contents = join(out, "operad.app", "Contents");
+  expect(signatureProblems(join(out, "operad.app"))).toEqual([]);
+
+  // The icon nsh.json names, as the bundle's largest image.
+  const config = JSON.parse(readFileSync(join(ROOT, "desktop/app/nsh.json"), "utf8")) as { icon: string };
+  const iconset = join(root, "AppIcon.iconset");
+  expect(run(["iconutil", "-c", "iconset", "-o", iconset, join(contents, "Resources", "AppIcon.icns")]).code).toBe(0);
+  expect(readFileSync(join(iconset, "icon_512x512@2x.png")).equals(readFileSync(resolve(ROOT, "desktop/app", config.icon)))).toBe(true);
+
+  // Every built-in theme, compiled into the app's code.
+  const bundle = readFileSync(join(contents, "Resources", "nsh", "bundle.nshc")).toString("utf8");
+  const themes = readdirSync(join(ROOT, "desktop/themes")).filter((entry) => entry.endsWith(".tokens.json"));
+  expect(themes.length).toBeGreaterThan(0);
+  for (const theme of themes) {
+    const tokens = JSON.parse(readFileSync(join(ROOT, "desktop/themes", theme), "utf8")) as { $description: string };
+    expect([theme, bundle.includes(tokens.$description)]).toEqual([theme, true]);
+  }
 }, BUILD_MS);

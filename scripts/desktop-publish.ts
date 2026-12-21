@@ -20,7 +20,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { appVersion, commitOf, mustRun, optionOf, packageDesktop, stageApp, type NshConfig } from "./desktop-package.ts";
+import { appVersion, commitOf, mustRun, optionOf, packageDesktop, stageApp, UNBUILT_FOLDERS, type NshConfig } from "./desktop-package.ts";
 
 /** What the feed holds, kept beside the manifest. */
 export interface FeedState {
@@ -35,9 +35,19 @@ export interface FeedState {
 export const STATE_FILE = "state.json";
 export const MANIFEST_FILES: readonly string[] = ["latest.json", "latest.json.sig"];
 
-/** Files whose change needs a new app, not only new code. */
+/** Files whose change needs a new app, not only new code: the native part, the bundle's icon, nsh's settings. */
 export function isNativeFile(file: string): boolean {
-  return file.startsWith("desktop/native/") || file === "desktop/app/nsh.json" || file === "desktop/app/nsh.lock";
+  return (
+    file.startsWith("desktop/native/") ||
+    file.startsWith("desktop/assets/") ||
+    file === "desktop/app/nsh.json" ||
+    file === "desktop/app/nsh.lock"
+  );
+}
+
+/** Files the app is built from: `desktop/` but its tests, designs and notes. */
+export function isBuiltFile(file: string): boolean {
+  return file.startsWith("desktop/") && !UNBUILT_FOLDERS.some((folder) => file.startsWith(`${folder}/`));
 }
 
 export type PublishKind = "none" | "full" | "package";
@@ -45,7 +55,7 @@ export type PublishKind = "none" | "full" | "package";
 /** What a commit publishes, from the files changed since the last published commit. */
 export function publishKind(state: FeedState | undefined, changed: readonly string[], nshVersion: string): PublishKind {
   if (state === undefined) return "full";
-  if (!changed.some((file) => file.startsWith("desktop/"))) return "none";
+  if (!changed.some(isBuiltFile)) return "none";
   if (state.full.nsh !== nshVersion) return "full";
   return changed.some(isNativeFile) ? "full" : "package";
 }
@@ -129,7 +139,7 @@ export function publish(options: PublishOptions): PublishKind {
   const nsh = nshVersion();
   const kind = publishKind(state, changedFiles(options.repo, state?.commit, sha), nsh);
   if (kind === "none") {
-    log(`nothing under desktop/ changed since ${state?.commit.slice(0, 12) ?? "the start"}`);
+    log(`nothing the app is built from changed since ${state?.commit.slice(0, 12) ?? "the start"}`);
     return "none";
   }
   let next: FeedState;
