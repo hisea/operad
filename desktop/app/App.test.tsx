@@ -8338,11 +8338,12 @@ test("the strip does not move the text: the list's offset is the same when it co
   };
   const list = app.layout("id:messages");
   const sizeBefore = list === null ? "" : `${list.y}:${list.height}`;
-  // Scrolling by equal steps moves every message by the same step whether or not the strip stands.
+  // Scrolling by equal steps moves every message by the same step whether or not the strip stands. The strip goes
+  // near the top of the page, so the step is small enough not to reach the list's end as it does.
   const places = [seen()];
   const strips = [app.shows("id:link-strip")];
-  for (let step = 0; step < 60 && strips.at(-1) === true; step += 1) {
-    await app.scroll("id:messages", -150);
+  for (let step = 0; step < 200 && strips.at(-1) === true; step += 1) {
+    await app.scroll("id:messages", -50);
     places.push(seen());
     strips.push(app.shows("id:link-strip"));
   }
@@ -8358,7 +8359,7 @@ test("the strip does not move the text: the list's offset is the same when it co
     }
   });
   expect(moved.length).toBeGreaterThan(5);
-  expect(moved.every((step) => step === 150)).toBe(true);
+  expect(moved.every((step) => step === 50)).toBe(true);
   expect(strips.slice(-3)).toEqual([true, true, false]);
   const nowList = app.layout("id:messages");
   expect(nowList === null ? "" : `${nowList.y}:${nowList.height}`).toBe(sizeBefore);
@@ -8637,7 +8638,7 @@ test("the strip's spacing and its state: nothing above the pills, 12 below, then
   expect(near(well.x, column.x)).toBe(true);
   expect(app.spanStyle("id:strip-state-word >> text:Pending").color).toBe("#4d4d56ff");
   expect(app.spanStyle("id:strip-state-word >> text:Pending").fontSize).toBe(13);
-  // The header: 18 above the pills and 12 below, before the line of the shown link.
+  // The header: 24 above the pills, as above every block under the state line, and 12 below, before the line of the shown link.
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   const top = app.layout("id:chat-header >> id:links");
@@ -8645,7 +8646,7 @@ test("the strip's spacing and its state: nothing above the pills, 12 below, then
   const line = app.layout("id:link-line");
   expect(top !== null && task !== null && line !== null).toBe(true);
   if (top === null || task === null || line === null) return;
-  expect(near(top.y - (task.y + task.height), 18)).toBe(true);
+  expect(top.y - (task.y + task.height)).toBe(24);
   const runs = app.layout("id:runs");
   expect(runs !== null && near(runs.y - (top.y + top.height), 12) && near(line.y - (runs.y + runs.height), 12)).toBe(true);
   // A narrow window with many steps: the word goes, the icon stays and the state is its name.
