@@ -10,7 +10,7 @@
 import type { Store } from "../../store/index.ts";
 import type { Bot } from "../bots.ts";
 import { MemorySearch, untrustedFields } from "./service.ts";
-import { SearchError, type SearchScope } from "./types.ts";
+import { SearchError, type Backlink, type NoteLinkInfo, type SearchHit, type SearchScope } from "./types.ts";
 
 /** The scopes a bot reaches: its chats, its notes and the shared knowledge base. */
 export const OWN_SCOPES: readonly SearchScope[] = ["chats", "memory", "wiki"];
@@ -101,6 +101,19 @@ export class OwnSearch {
         ...(hit.message === undefined ? {} : { message: hit.message }),
         ...(untrustedFields(hit.fields) ? { untrusted: true as const } : {}),
       }));
+  }
+
+  /** Searches the text of the knowledge base, for a person: the index brought up to date first. */
+  async findInWiki(text: string, limit?: number): Promise<readonly SearchHit[]> {
+    await this.refreshed();
+    return this.search.search({ text, scopes: ["wiki"], ...(limit === undefined ? {} : { limit }) }).hits;
+  }
+
+  /** The links a note of the knowledge base writes and the notes that link to it, the index brought up to date first. */
+  async wikiLinks(path: string): Promise<{ readonly links: readonly NoteLinkInfo[]; readonly backlinks: readonly Backlink[] }> {
+    await this.refreshed();
+    const id = `wiki:${path}`;
+    return { links: this.search.linksFrom(id), backlinks: this.search.readBacklinks(id) };
   }
 
   /** Reads one result of the bot's own or of the knowledge base, or part of it, with its links and backlinks. */

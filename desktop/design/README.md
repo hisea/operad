@@ -335,3 +335,18 @@ edge. Only a menu, a popover and a dialog have a spread shadow, on a ground of t
 `pri` is unchanged. A theme file may leave out `menu` and `card`: `menu` is then its `lift` surface and `card` its `lift`
 shadow. Every menu is on `menu` now, also the ones that were on `sheet` (the More menu, the model menu of a chat, the New
 terminal popover, the tray panel). An expanded row of a scheduled task is a card.
+
+## The wiki, 2026-12-21
+
+`Wiki`, `WikiDark`, `WikiPaper`, `WikiLinks`, `WikiFind`, `WikiSearch`,
+`WikiMissing` and `WikiEmpty` (design commit 13188c11) are built in
+`app/wiki.tsx`. The words are the owner's (ADR 0002 D2, 2026-12-21). The book
+of the sidebar's Wiki item and the magnifier of the search field and of Find a
+note are copied from the boards into `system/assets/icons/` (`book.svg`,
+`search.svg`); the book has no marked stroke, as the board draws it.
+Differences from the boards:
+
+- A link to a note nobody wrote is in `weak` but keeps the solid underline of
+  every link: the reader's text view gives a link one underline style.
+- The board's tree is in no order a rule gives (学习, 运营, tools); the app
+  lists each folder's notes, then its folders, each in code-point order.

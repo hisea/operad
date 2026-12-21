@@ -39,6 +39,7 @@ import { SidebarGroup, type ChildItem, type GroupItem } from "./sidebargroup";
 import { newTopic, topicItems, TopicPage, TopicsPage } from "./topics";
 import { sidebarTopics, topicTitle } from "../src/logic/topics";
 import { TerminalPage } from "./terminal";
+import { WikiPage } from "./wiki";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
@@ -518,6 +519,7 @@ function Sidebar() {
             <SidebarItem label={WORDS.inbox} testID="nav:inbox" icon="inbox" rail={rail} on={at("inbox")} count={waiting()} onPress={() => openPage({ page: "inbox" })} />
             <SidebarItem label={WORDS.tasks} testID="nav:tasks" icon="tasks" rail={rail} on={at("tasks")} onPress={() => openPage({ page: "tasks" })} />
             <SidebarItem label={WORDS.terminal} testID="nav:terminal" icon="term" rail={rail} on={at("terminal")} onPress={() => openPage({ page: "terminal" })} />
+            <SidebarItem label={WORDS.wiki} testID="nav:wiki" icon="book" rail={rail} on={at("wiki")} onPress={() => openPage({ page: "wiki" })} />
             {rail ? <View class="h-4" /> : null}
             {/* The groups are what scrolls: the pages above and Settings and the server below stay in view, and each item brings its piece of the branch line along. */}
             <Scroll testID="sidebar-scroll" class="min-h-0 w-full flex-1" contentClass={`w-full ${rail ? "items-center gap-[3px]" : "gap-px"}`}>
@@ -768,6 +770,7 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
+        if (now.page === "wiki") return <WikiPage client={props.client} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
         if (now.page === "settings") return <SettingsPage client={props.client} computer={() => computerOf(server())} reset={pageReset} />;
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {

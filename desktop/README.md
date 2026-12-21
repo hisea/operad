@@ -105,6 +105,16 @@ asked).
   `chat-check/` runs the page alone under `nsh test` on a fake of the
   generated client, whose requests and stream the test answers as the
   embedding app (nsh's `host`), so the app itself is granted no `host`.
+- **The wiki** (`app/wiki.tsx`, boards `Wiki*`), opened by Wiki in the
+  sidebar under Terminal: the knowledge base the bots write, read only. The
+  list beside the sheet is the folder tree (notes first, then folders; a
+  closed folder shows how many notes it holds) with the field that searches
+  the text; the sheet is one note with its folders and name in the bar, its
+  title, tags, Markdown and "Linked from". A `[[link]]` opens its note, or
+  the page that says no note has that name; ⌘P (or the bar's button) opens
+  Find a note, and ⇥ there takes the words to the search of the text. The
+  logic is `src/logic/wiki.ts`; `app/wiki-check.tsx` runs the page alone
+  under `nsh test`.
 - **Menu bar.** The menu bar item below, on nsh's tray (`app/menubar.ts`).
 - **Terminal.** The Terminal page below, on nsh's own terminal element
   (`app/terminal.tsx`).

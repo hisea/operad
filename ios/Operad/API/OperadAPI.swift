@@ -881,6 +881,135 @@ public struct ScheduledRun: Codable, Sendable, Equatable {
     }
 }
 
+/// A note of the knowledge base.
+public struct WikiEntry: Codable, Sendable, Equatable {
+    /// Its path inside the knowledge base, with its extension.
+    public var path: String
+    /// Its file name without the extension.
+    public var name: String
+
+    public init(path: String, name: String) {
+        self.path = path
+        self.name = name
+    }
+}
+
+public struct WikiNotes: Codable, Sendable, Equatable {
+    public var notes: [WikiEntry]
+
+    public init(notes: [WikiEntry]) {
+        self.notes = notes
+    }
+}
+
+/// [[target]] or a Markdown link.
+public enum WikiLinkKind: String, Codable, Sendable, Equatable, CaseIterable {
+    case wikilink
+    case markdown
+}
+
+/// A link a note writes: [[target]], [[target#heading|label]] or a Markdown link to another
+/// note.
+public struct WikiLink: Codable, Sendable, Equatable {
+    /// The note it names, as written.
+    public var target: String
+    public var heading: String?
+    public var kind: WikiLinkKind
+    /// The note it leads to; absent when there is no such note.
+    public var path: String?
+
+    public init(target: String, heading: String? = nil, kind: WikiLinkKind, path: String? = nil) {
+        self.target = target
+        self.heading = heading
+        self.kind = kind
+        self.path = path
+    }
+}
+
+/// A note that links to the one read.
+public struct WikiBacklink: Codable, Sendable, Equatable {
+    public var path: String
+    public var name: String
+    public var title: String
+    /// The line around the link, shortened.
+    public var excerpt: String
+
+    public init(path: String, name: String, title: String, excerpt: String) {
+        self.path = path
+        self.name = name
+        self.title = title
+        self.excerpt = excerpt
+    }
+}
+
+public struct WikiNote: Codable, Sendable, Equatable {
+    public var path: String
+    public var name: String
+    public var title: String
+    public var tags: [String]
+    /// The note's Markdown after its frontmatter.
+    public var text: String
+    /// The links the note writes, in their order.
+    public var links: [WikiLink]
+    /// The notes that link to it.
+    public var linkedFrom: [WikiBacklink]
+
+    public init(path: String, name: String, title: String, tags: [String], text: String, links: [WikiLink], linkedFrom: [WikiBacklink]) {
+        self.path = path
+        self.name = name
+        self.title = title
+        self.tags = tags
+        self.text = text
+        self.links = links
+        self.linkedFrom = linkedFrom
+    }
+}
+
+public struct WikiFoundNote: Codable, Sendable, Equatable {
+    public var path: String
+    public var name: String
+    /// The places in name, counted in UTF-16 code units from 0, of the characters the query
+    /// matched.
+    public var marks: [Int]
+
+    public init(path: String, name: String, marks: [Int]) {
+        self.path = path
+        self.name = name
+        self.marks = marks
+    }
+}
+
+public struct WikiFound: Codable, Sendable, Equatable {
+    public var notes: [WikiFoundNote]
+
+    public init(notes: [WikiFoundNote]) {
+        self.notes = notes
+    }
+}
+
+public struct WikiHit: Codable, Sendable, Equatable {
+    public var path: String
+    public var name: String
+    public var title: String
+    /// A short piece of the note's text around the match.
+    public var snippet: String
+
+    public init(path: String, name: String, title: String, snippet: String) {
+        self.path = path
+        self.name = name
+        self.title = title
+        self.snippet = snippet
+    }
+}
+
+public struct WikiHits: Codable, Sendable, Equatable {
+    public var notes: [WikiHit]
+
+    public init(notes: [WikiHit]) {
+        self.notes = notes
+    }
+}
+
 public struct ScheduledRuns: Codable, Sendable, Equatable {
     public var runs: [ScheduledRun]
     /// The cursor of the page after; absent on the last page.
@@ -2289,6 +2418,13 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/done", query: [], body: body ?? Done())
     }
 
+    /// Find a note by its name: every space-separated part of the query must match the note's
+    /// path, each as letters in order; a match in the file name ranks first. At most 50, best
+    /// first; with an empty query the first notes.
+    public func findWikiNotes(q: String? = nil) async throws -> WikiFound {
+        try await send("GET", path: "/v1/wiki/find", query: Self.query([("q", q)]), body: Optional<NoBody>.none)
+    }
+
     /// The bots.
     public func listBots() async throws -> BotList {
         try await send("GET", path: "/v1/bots", query: [], body: Optional<NoBody>.none)
@@ -2345,6 +2481,13 @@ public struct OperadAPI: Sendable {
     /// first. A topic a Telegram topic opened says so.
     public func listTopics(bot: String) async throws -> TopicList {
         try await send("GET", path: "/v1/bots/\(Self.segment(bot))/topics", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Every note of the knowledge base (the wiki), by its path inside it, folders with / between
+    /// them, in the order of their paths. Hidden folders and symbolic links are left out. Reading
+    /// only: a change to the wiki goes through a bot.
+    public func listWikiNotes() async throws -> WikiNotes {
+        try await send("GET", path: "/v1/wiki", query: [], body: Optional<NoBody>.none)
     }
 
     /// The worker nodes that joined, by name: whether each is connected now, the version it runs
@@ -2472,6 +2615,15 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/tasks/\(Self.segment(task))/file", query: Self.query([("commit", commit), ("path", path)]), body: Optional<NoBody>.none)
     }
 
+    /// One note of the knowledge base: its title (the frontmatter's title, its first heading or
+    /// its file name), its tags, its Markdown after the frontmatter, the links it writes and the
+    /// notes that link to it. Refused with 400 for a path that is not a note inside the knowledge
+    /// base (a .. part, a hidden part, a symbolic link, a file that is not .md or .markdown), 404
+    /// when there is no such note.
+    public func readWikiNote(path: String? = nil) async throws -> WikiNote {
+        try await send("GET", path: "/v1/wiki/note", query: Self.query([("path", path)]), body: Optional<NoBody>.none)
+    }
+
     /// Delete a file uploaded to a chat that no message has taken.
     public func removeUpload(chat: String, upload: String) async throws -> Upload {
         try await send("DELETE", path: "/v1/chats/\(Self.segment(chat))/uploads/\(Self.segment(upload))", query: [], body: Optional<NoBody>.none)
@@ -2541,6 +2693,12 @@ public struct OperadAPI: Sendable {
     /// `waiting`. A chat that is not a bot's refuses it with 409.
     public func saveMemory(chat: String) async throws -> MessageReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/save-memory", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Search the text of the knowledge base, as the bots search it: the best place in each note,
+    /// best first.
+    public func searchWiki(q: String? = nil, limit: String? = nil) async throws -> WikiHits {
+        try await send("GET", path: "/v1/wiki/search", query: Self.query([("q", q), ("limit", limit)]), body: Optional<NoBody>.none)
     }
 
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a

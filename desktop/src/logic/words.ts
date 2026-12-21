@@ -381,6 +381,21 @@ const en = {
   // ADR 0002 D2: a bot's tool servers in its settings (not yet approved by the owner). "Name", "Command", "Add", "Cancel", "Remove" and "Nothing here" are the words above.
   toolServers: "Tool servers",
   addToolServer: "Add a tool server…",
+  // ADR 0002 D2 (owner, 2026-12-21): reading the wiki, the knowledge base the bots write.
+  wiki: "Wiki",
+  searchTheWiki: "Search the wiki",
+  findANote: "Find a note",
+  openNote: "Open",
+  searchTheText: "Search the text",
+  /** `3 notes`: how many notes a search of the text found. */
+  notesCount: (count: number): string => (count === 1 ? "1 note" : `${count} notes`),
+  linkedFrom: "Linked from",
+  /** The missing-note page: a link names a note nobody wrote. */
+  noNoteNamed: (name: string): string => `There is no note named ${name}`,
+  linksToIt: (from: string): string => `${from} links to it. Ask a bot to write it.`,
+  backToNote: (name: string): string => `Back to ${name}`,
+  wikiEmpty: "The wiki is empty",
+  wikiEmptyLine: "Notes are written by your bots. Ask one to write the first note.",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -669,6 +684,18 @@ const zhHans: Words = {
   lastSeen: (span) => `${span}前在线`,
   toolServers: "工具服务",
   addToolServer: "添加工具服务…",
+  wiki: "知识库",
+  searchTheWiki: "搜索知识库",
+  findANote: "查找笔记",
+  openNote: "打开",
+  searchTheText: "搜索正文",
+  notesCount: (count) => `${count} 篇笔记`,
+  linkedFrom: "链接到这里的笔记",
+  noNoteNamed: (name) => `没有名为“${name}”的笔记`,
+  linksToIt: (from) => `${from} 链接到了它。可以让 bot 写这篇笔记。`,
+  backToNote: (name) => `回到 ${name}`,
+  wikiEmpty: "知识库是空的",
+  wikiEmptyLine: "笔记由你的 bot 来写。让其中一个写第一篇。",
 };
 
 /** The words of each language, for a test or a table to read whole. */

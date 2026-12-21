@@ -32,7 +32,15 @@ import {
   syncBotChat,
   botOfChat,
   withHomeFilesProtected,
+  findWikiNotes,
+  noteName,
+  readKnowledgeBase,
+  readWikiNote,
+  wikiNotes,
+  WikiPathError,
   type Bot,
+  type KnowledgeBase,
+  type OwnSearch,
   type BotChange,
   type BotEffects,
   type BotManageContext,
@@ -132,6 +140,8 @@ export interface ResourcesOptions {
   readonly tailnet?: TailnetControl | undefined;
   /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */
   readonly topics?: TopicSync | undefined;
+  /** The bots' search index, for the wiki's links, the notes that link to a note and the search of its text. */
+  readonly ownSearch?: OwnSearch | undefined;
   /** Told when the person restored a file of a bot's memory, so the check after a round takes it as accepted. */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
 }
@@ -690,6 +700,61 @@ function listScheduledRuns(input: HandlerInput, options: ResourcesOptions): Json
     if (error instanceof RangeError) throw new HttpRefusal(400, error.message, "after");
     throw error;
   }
+}
+
+// --- the wiki (reading only) ---------------------------------------------
+
+function knowledgeOf(options: ResourcesOptions): KnowledgeBase {
+  if (options.home === undefined) throw new HttpRefusal(409, "this server has no wiki");
+  return readKnowledgeBase(options.home);
+}
+
+function searchOf(options: ResourcesOptions): OwnSearch {
+  if (options.ownSearch === undefined) throw new HttpRefusal(409, "this server does not search the wiki");
+  return options.ownSearch;
+}
+
+/** One note of the knowledge base with its links and the notes that link to it. */
+async function readWikiNoteJson(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const path = input.query.get("path") ?? "";
+  let note;
+  try {
+    note = readWikiNote(knowledgeOf(options), path);
+  } catch (error) {
+    if (error instanceof WikiPathError) throw new HttpRefusal(error.kind === "missing" ? 404 : 400, error.message, "path");
+    throw error;
+  }
+  const found = options.ownSearch === undefined ? { links: [], backlinks: [] } : await options.ownSearch.wikiLinks(path);
+  return {
+    path: note.path,
+    name: note.name,
+    title: note.title,
+    tags: [...note.tags],
+    text: note.text,
+    links: found.links.map((link) => ({
+      target: link.target,
+      ...optional("heading", link.heading),
+      kind: link.kind,
+      ...optional("path", link.toPath),
+    })),
+    linkedFrom: found.backlinks.map((back) => ({ path: back.path, name: noteName(back.path), title: back.title, excerpt: back.excerpt })),
+  };
+}
+
+/** The notes whose text matches, from the bots' search index. */
+async function searchWikiJson(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const text = (input.query.get("q") ?? "").trim();
+  if (text.length === 0) throw new HttpRefusal(400, "search needs some text", "q");
+  const given = input.query.get("limit");
+  const limit = given === null ? undefined : Number(given);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) throw new HttpRefusal(400, "limit must be a whole number above zero", "limit");
+  knowledgeOf(options);
+  const hits = await searchOf(options).findInWiki(text, limit);
+  return {
+    notes: hits.flatMap((hit) =>
+      hit.path === undefined ? [] : [{ path: hit.path, name: noteName(hit.path), title: hit.title, snippet: hit.snippet }],
+    ),
+  };
 }
 
 function afterAction(options: ResourcesOptions, found: FoundTask): Json {
@@ -1335,6 +1400,12 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     return afterAction(options, found);
   },
   listScheduledRuns,
+  listWikiNotes: (_input, options) => ({ notes: wikiNotes(knowledgeOf(options)).map((entry) => ({ ...entry })) }),
+  readWikiNote: readWikiNoteJson,
+  findWikiNotes: (input, options) => ({
+    notes: findWikiNotes(knowledgeOf(options), input.query.get("q") ?? "").map((note) => ({ path: note.path, name: note.name, marks: [...note.marks] })),
+  }),
+  searchWiki: searchWikiJson,
   listScheduled: (_input, options) => {
     const found = allTasks(options);
     const owners = new Map(found.map((item) => [item.task.id, item.tasks]));
