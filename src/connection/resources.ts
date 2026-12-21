@@ -312,11 +312,11 @@ function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
 }
 
 /** Every chat that is not a task's: the projects' and the bots'. */
-async function ownChatIds(options: ResourcesOptions): Promise<string[]> {
+function ownChatIds(options: ResourcesOptions): string[] {
   const bots = (options.bots?.list() ?? []).map((bot) => botChatId(bot.id));
   // The chats a bot has beside its own (one per Telegram topic).
-  const beside = (await options.chats.list())
-    .map((chat) => chat.id)
+  const beside = options.chats
+    .ids()
     .filter((id) => id.startsWith(`${BOT_CHAT_PREFIX}`) && id.includes(".") && bots.includes(botChatId(botOfChat(id) ?? "")));
   return [...options.projects.map((project) => projectChatId(project.id)), ...bots, ...beside];
 }
@@ -963,11 +963,12 @@ async function answerQuestion(input: HandlerInput, options: ResourcesOptions): P
 async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   // The key orders items of the same time: the task or chat, then the question.
   const items: { time: number; key: string; item: Json }[] = [];
+  const open = await options.chats.openQuestions();
   for (const { task, tasks } of allTasks(options)) {
     if (task.state === "pending") {
       items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots) } });
     } else if (task.state === "working") {
-      for (const question of (await options.chats.get(task.id))?.pending ?? []) {
+      for (const question of open.get(task.id) ?? []) {
         items.push({
           time: question.askedAt,
           key: `${task.id}\u0000${question.id}`,
@@ -976,8 +977,8 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
       }
     }
   }
-  for (const id of await ownChatIds(options)) {
-    for (const question of (await options.chats.get(id))?.pending ?? []) {
+  for (const id of ownChatIds(options)) {
+    for (const question of open.get(id) ?? []) {
       items.push({
         time: question.askedAt,
         key: `${id}\u0000${question.id}`,

@@ -150,7 +150,7 @@ export function openFeed(options: FeedOptions): Feed {
     const before = readTold(store, grant.session).get(id);
     const key = stateKey(task);
     const reports = task.reports ?? [];
-    const openQuestions = (await options.chats.get(id))?.pending ?? [];
+    const openQuestions = (await options.chats.openQuestions(id)).get(id) ?? [];
     const toldQuestions = new Set(before?.questions ?? []);
     const newQuestions = openQuestions.filter((question) => !toldQuestions.has(question.seq));
     if (

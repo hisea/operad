@@ -333,6 +333,35 @@ class ChatService implements Chats {
     }
   }
 
+  ids(): readonly string[] {
+    return [...this.store.versions(CHAT_OBJECT_TYPE).keys()].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+  }
+
+  async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
+    await this.ready;
+    // Only the question facts are read first: a chat none of whose questions is still open is not read at all.
+    const asked = new Map<string, Set<string>>();
+    const kinds = [QUESTION_FACT, QUESTION_END_FACT];
+    const read = chat === undefined ? { kinds } : { kinds, object: { type: CHAT_OBJECT_TYPE, id: requireText(chat, "chat id") } };
+    for await (const fact of this.store.read(read)) {
+      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
+      const open = asked.get(fact.object.id) ?? new Set<string>();
+      asked.set(fact.object.id, open);
+      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
+      if (fact.kind === QUESTION_FACT) open.add(question);
+      else open.delete(question);
+    }
+    const found = new Map<string, readonly PendingQuestion[]>();
+    for (const id of [...asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))) {
+      if ((asked.get(id)?.size ?? 0) === 0 || this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
+      const pending = readChatFacts(await this.readFacts(id)).pending;
+      if (pending.length > 0) found.set(id, pending);
+    }
+    return found;
+  }
+
   async messages(id: string): Promise<readonly ChatMessage[]> {
     const facts = await this.requireFacts(id);
     return readChatFacts(facts).messages;

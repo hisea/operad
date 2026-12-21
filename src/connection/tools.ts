@@ -14,6 +14,7 @@ import {
   diffSummary,
   latestCheck,
   latestReview,
+  latestReviews,
   openReviewLink,
   reviewInstructionsText,
   reviewRangeText,
@@ -798,8 +799,10 @@ function runChecksAgain(args: Record<string, unknown>, context: ToolContext): un
 async function listInbox(_args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const items: Record<string, unknown>[] = [];
   const followUps: Record<string, unknown>[] = [];
+  const open = await context.chats.openQuestions();
   for (const project of visible(context)) {
     const all = tasksOf(project);
+    const reviews = latestReviews(all);
     for (const task of all) {
       if (task.state === "pending") {
         const yours =
@@ -812,8 +815,7 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
           waits_for: yours ? "you" : "person",
         });
       } else if (task.state === "working") {
-        const chat = await context.chats.get(task.id);
-        for (const question of chat?.pending ?? []) {
+        for (const question of open.get(task.id) ?? []) {
           items.push({
             ...summaryOf(project, task),
             question: question.prompt,
@@ -823,7 +825,7 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
         }
       }
       if (task.state !== "done" || task.review !== undefined) continue;
-      const review = latestReview(project.projects.tasks, task);
+      const review = reviews.get(task.id);
       if (review === undefined || review.followUpsDismissed === true) continue;
       const minors = (review.findings ?? []).filter(
         (finding) => finding.severity === "minor" || finding.severity === "nit",
