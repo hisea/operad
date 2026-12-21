@@ -73,7 +73,7 @@ import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
-import { clearCheckWait } from "./check-wait.ts";
+import { clearCheckWait, readCheckWait } from "./check-wait.ts";
 import {
   DEFAULT_MAX_CHECK_FAILURES,
   assertAfterExists,
@@ -397,6 +397,10 @@ class TaskService implements Tasks {
   private readonly unservedProjects = new Set<string>();
   private globalProjectSettings: ProjectSettings | undefined;
   private readonly active = new Map<string, AbortController>();
+  /** Checks that took a queue place again after waiting for a quiet machine. */
+  private readonly placedAgain = new Set<string>();
+  /** Looks for a free queue place, for each check that waits to take one again. */
+  private readonly placeWaits = new Set<() => void>();
   private frontCounter = 0;
 
   constructor(options: TasksOptions) {
@@ -857,7 +861,7 @@ class TaskService implements Tasks {
       ) {
         throw new TaskRuleError(`queue "${queue}" has no agents`);
       }
-      if (holdsPlace(task)) {
+      if (this.takesPlace(task)) {
         const moved = { ...task, rules: { ...task.rules, queue } };
         const places = this.placesFor(queue, moved);
         if (places !== undefined && this.usedPlaces(queue, map, moved) >= places) {
@@ -1607,7 +1611,7 @@ class TaskService implements Tasks {
 
   queuePlacesUsed(queue: string): number {
     assertName(queue, "queue");
-    return this.list({ queue }).filter(holdsPlace).length;
+    return this.list({ queue }).filter((task) => this.takesPlace(task)).length;
   }
 
   tick(now?: number): TickResult {
@@ -1728,6 +1732,8 @@ class TaskService implements Tasks {
     now?: number,
     scope: { readonly owner?: TaskOwner | undefined; readonly prepare?: boolean | undefined } = {},
   ): readonly Task[] {
+    // A check that waits for its place again is ahead of the queued tasks.
+    for (const look of [...this.placeWaits]) look();
     const started: Task[] = [];
     const groups = new Set<string>();
     const filter = scope.owner === undefined ? {} : { owner: scope.owner };
@@ -1928,6 +1934,8 @@ class TaskService implements Tasks {
     const wait: CheckWaitHooks = {
       onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
       onStart: () => this.clearWaitReason(id, controller, "check"),
+      onQuietWait: () => this.releaseForQuiet(id, controller),
+      placeAgain: () => this.placeAgain(id, controller),
     };
     let result;
     try {
@@ -1936,7 +1944,10 @@ class TaskService implements Tasks {
       if (controller.signal.aborted) return this.requireTask(id);
       throw error;
     } finally {
-      if (this.active.get(id) === controller) this.active.delete(id);
+      if (this.active.get(id) === controller) {
+        this.active.delete(id);
+        this.placedAgain.delete(id);
+      }
     }
     const current = this.requireTask(id);
     if (
@@ -2638,7 +2649,7 @@ class TaskService implements Tasks {
             (item) =>
               item.owner.type === task.owner.type && item.owner.id === task.owner.id,
           );
-    return scoped.filter(holdsPlace).length;
+    return scoped.filter((item) => this.takesPlace(item)).length;
   }
 
   private mergeInProgress(
@@ -2804,6 +2815,50 @@ class TaskService implements Tasks {
     );
   }
 
+  /** Whether the task counts against its queue's places now: a wait for a quiet machine does not (D3). */
+  private takesPlace(task: Task): boolean {
+    if (!holdsPlace(task)) return false;
+    if (task.step !== "check" || this.placedAgain.has(task.id)) return true;
+    return readCheckWait(this.store, task.id)?.revision !== task.head;
+  }
+
+  private releaseForQuiet(id: string, controller: AbortController): void {
+    if (this.active.get(id) !== controller) return;
+    this.placedAgain.delete(id);
+    const task = readTask(this.store, id);
+    if (task === undefined || task.state !== "working" || task.step !== "check") return;
+    // The fact this writes is what lets a queued task start in the freed place.
+    saveTask(this.store, changeTask(task, this.clock(), { reason: undefined }), "tasks:waiting");
+  }
+
+  /** Takes a queue place for a check's second run, waiting while the queue is full. */
+  private placeAgain(id: string, controller: AbortController): Promise<boolean> {
+    return new Promise((resolve) => {
+      const finish = (placed: boolean): void => {
+        this.placeWaits.delete(look);
+        controller.signal.removeEventListener("abort", cancel);
+        resolve(placed);
+      };
+      const cancel = (): void => finish(false);
+      const look = (): void => {
+        const task = readTask(this.store, id);
+        if (task === undefined || task.state !== "working" || task.step !== "check") return cancel();
+        const places = this.placesFor(task.rules.queue, task);
+        if (places !== undefined && this.usedPlaces(task.rules.queue, undefined, task) >= places) {
+          this.setWaitReason(id, controller, "check", fullQueueReason(task.rules.queue));
+          return;
+        }
+        this.placedAgain.add(id);
+        this.clearWaitReason(id, controller, "check");
+        finish(true);
+      };
+      if (controller.signal.aborted) return cancel();
+      controller.signal.addEventListener("abort", cancel, { once: true });
+      this.placeWaits.add(look);
+      look();
+    });
+  }
+
   private leaveWorking(id: string): void {
     const place = this.agentPlaces.get(id);
     if (place === undefined) return;
@@ -2859,6 +2914,7 @@ class TaskService implements Tasks {
     if (controller === undefined) return;
     controller.abort();
     this.active.delete(id);
+    this.placedAgain.delete(id);
   }
 }
 

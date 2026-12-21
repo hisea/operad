@@ -17,7 +17,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 ## A failed check on an untouched test (review of task 261218-x5vj, 2026-12-18)
 
-- `src/tasks/tasks.ts:183`: a task waiting for a quiet machine still holds its queue place (`holdsPlace` is true at the check step); ADR 0002 D3 says the wait holds no queue place. Make the stored wait not hold a place, or say "checks queue place" in D3.
 - Wording the task wanted and did not ship (a new line a person sees, owner to decide): "the task did not touch it".
 
 ## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
