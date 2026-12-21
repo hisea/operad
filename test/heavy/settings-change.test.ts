@@ -377,6 +377,7 @@ describe("what starting reads", () => {
           listed += page.objects.length;
           return page;
         },
+        purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => {
           objectsRead += 1;
           store.remove(type, id, cause);
@@ -442,6 +443,7 @@ describe("what starting reads", () => {
           objectsRead += page.objects.length;
           return page;
         },
+        purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),

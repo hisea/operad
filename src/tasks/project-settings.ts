@@ -5,6 +5,7 @@
  * is missing, so settings copied from the old repository still load.
  */
 
+import { isKeepRunsDays, KEEP_RUNS_DAYS } from "./retention.ts";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join, normalize, sep } from "node:path";
@@ -196,6 +197,8 @@ export interface ProjectSettings {
   readonly commandTimeoutSecs?: number | undefined;
   readonly stallSecs?: number | undefined;
   readonly check?: ProjectCheckSettings | undefined;
+  /** How many days the ended runs of a repeating task are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
 }
 
 /** The full settings after reading or validating a project file. */
@@ -411,6 +414,7 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     commandTimeoutSecs: settings.commandTimeoutSecs ?? defaults.commandTimeoutSecs,
     ...(settings.stallSecs === undefined ? {} : { stallSecs: settings.stallSecs }),
     check: settings.check ?? defaults.check,
+    ...(settings.keepRunsDays === undefined ? {} : { keepRunsDays: settings.keepRunsDays }),
   };
 }
 
@@ -964,6 +968,7 @@ export function validateProjectSettings(
     "commandTimeoutSecs",
     "timeoutSecs",
     "stallSecs",
+    "keepRunsDays",
     "flakyTask",
     "flakyLoadLimit",
     "loadLimit",
@@ -1142,6 +1147,10 @@ export function validateProjectSettings(
     review = { queue, rounds };
   }
   const { kinds, defaultKind } = kindsOf(raw, queues, options.projectPath);
+  const keepRunsDays = raw["keepRunsDays"];
+  if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
+    fail("keepRunsDays", `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
+  }
   return {
     ...(name === undefined ? {} : { name }),
     ...(remote === undefined ? {} : { remote }),
@@ -1163,6 +1172,7 @@ export function validateProjectSettings(
     ...(defaultKind === undefined ? {} : { defaultKind }),
     commandTimeoutSecs,
     ...(stallSecs === undefined ? {} : { stallSecs }),
+    ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     check: {
       rerun,
       flakyTask,

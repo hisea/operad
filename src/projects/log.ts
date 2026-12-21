@@ -9,14 +9,18 @@ import {
   appendFile,
   mkdir,
   open,
+  readdir,
   readFile,
   rename,
+  rm,
   stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { isMissingFile } from "../platform/support.ts";
+import type { Store } from "../store/index.ts";
 
 export interface ProjectLogLocation {
   readonly projectPath: string;
@@ -252,4 +256,62 @@ export async function createProjectLogger(
     writtenBytes: () => written,
     readFrom,
   };
+}
+
+/** Deletes the logs a task's own prepare, check, link and merge runs wrote in a log folder. */
+export async function removeTaskLogs(directory: string, taskId: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (isMissingFile(error)) return;
+    throw error;
+  }
+  const id = safeLogName(taskId);
+  const prefixes = [`task-${id}-`, `merge-${id}-`, `${id}-`];
+  for (const name of names) {
+    if (prefixes.some((prefix) => name.startsWith(prefix))) await rm(join(directory, name), { force: true });
+  }
+}
+
+/** The store object kind that names the tasks a shared merge log is about, by log name. */
+export const BATCH_LOG_TYPE = "merge-batch-log";
+
+/** Records whose log a merge of several tasks writes, so it can go when all of them have. */
+export function noteBatchLog(store: Store, logName: string, taskIds: readonly string[]): void {
+  const held = store.get(BATCH_LOG_TYPE, logName)?.data["tasks"];
+  const before = Array.isArray(held) ? held.filter((id): id is string => typeof id === "string") : [];
+  store.put(BATCH_LOG_TYPE, logName, { tasks: [...new Set([...before, ...taskIds])] }, "projects:batch-log");
+}
+
+/** Takes a removed task out of the shared merge logs; a log no task is left of is deleted. */
+export async function removeBatchLogs(store: Store, directory: string, taskId: string): Promise<void> {
+  const found: { readonly name: string; readonly left: readonly string[] }[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = store.list(BATCH_LOG_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+    for (const object of page.objects) {
+      const held = object.data["tasks"];
+      if (!Array.isArray(held) || !held.includes(taskId)) continue;
+      found.push({ name: object.id, left: held.filter((id): id is string => typeof id === "string" && id !== taskId) });
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  for (const { name, left } of found) {
+    if (left.length > 0) {
+      store.put(BATCH_LOG_TYPE, name, { tasks: [...left] }, "projects:batch-log");
+      continue;
+    }
+    const safe = safeLogName(name);
+    let files: string[] = [];
+    try {
+      files = await readdir(directory);
+    } catch (error) {
+      if (!isMissingFile(error)) throw error;
+    }
+    for (const file of files) {
+      if (file === `${safe}.log` || file.startsWith(`${safe}-`)) await rm(join(directory, file), { force: true });
+    }
+    store.purge([{ type: BATCH_LOG_TYPE, id: name }], "projects:expired");
+  }
 }

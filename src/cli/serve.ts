@@ -345,6 +345,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           ...(bot.effort === undefined ? {} : { effort: bot.effort }),
           ...(bot.access === undefined ? {} : { access: bot.access }),
           skillPaths: bot.skillPaths,
+          ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
           ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
         });
       }
