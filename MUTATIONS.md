@@ -3933,3 +3933,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-dsmq-M5 | src/bots/settings.ts | an old absolute folder in the bots file is used as written | test/bots/manage.test.ts: an entry stores what is under the home relative to it, and old absolute paths follow a moved home |
 | 261221-dsmq-M6 | src/bots/manage.ts | a bot's folder under the home is written absolute | test/bots/manage.test.ts: an entry leaves the folder out only when the bot works in the shared folder |
 | 261221-dsmq-M7 | src/projects/cleanup.ts | kept trees are counted from the row as it lies in the file | test/store/home-paths.test.ts: the store keeps path fields relative in rows and facts, and leaves text alone |
+| 261221-uuuy-M1 | test/fixtures/waiting.ts | only parent 1 counts as orphaned at load, the starter's pid ignored (run on Linux) | test/fixtures/waiting.test.ts: a fixture orphaned to a subreaper when its module loads ends at once |
