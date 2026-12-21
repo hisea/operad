@@ -141,7 +141,12 @@ export class NodeRuns {
     }
   }
 
-  /** Stops every run and waits until each has ended; used when the daemon ends. */
+  /** How many runs the daemon holds that nothing has asked to stop yet. */
+  running(): number {
+    return [...this.runs.values()].filter((run) => !run.unwanted).length;
+  }
+
+  /** Stops every run and waits until each has ended: the daemon ends, or the server refused it. */
   async stopAll(): Promise<void> {
     const all = [...this.runs.values()];
     for (const run of all) this.forget(run);

@@ -156,8 +156,9 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     if (sessions.get(session.id) !== session) return;
     sessions.delete(session.id);
     if (byNode.get(session.node) === session) {
-      byNode.delete(session.node);
+      // Still the node's session: a removed node is told to stop its runs on it before it closes.
       work.disconnected(session.node, why === "removed");
+      byNode.delete(session.node);
     }
     if (session.timer !== undefined) clock.clearTimeout(session.timer);
     if (session.ping !== undefined) clock.clearTimeout(session.ping);
@@ -183,6 +184,8 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     if (fact.object?.type !== NODE_KEY_OBJECT_TYPE || fact.cause !== NODE_REMOVED_CAUSE) return;
     const session = byNode.get(fact.object.id);
     if (session !== undefined) end(session, "removed");
+    // A node removed while away: the server stops waiting for its runs; the node ends them once it is refused.
+    else work.disconnected(fact.object.id, true);
   });
 
   const challenge = async (request: Request): Promise<Response> => {

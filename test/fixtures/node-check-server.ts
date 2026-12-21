@@ -10,13 +10,14 @@
  *   a file on its branch and runs its check; prints `checked <task> <json>`
  *   with the task's state and last failure when the check ends.
  * - `close <task>`: closes the task, which stops its check.
+ * - `remove <node>`: removes the node, as Remove in the apps does.
  *
  * While a check waits it prints `reason <task> <line>`.
  */
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createJoinCode, loadServerKey } from "../../src/connection/node-keys.ts";
+import { createJoinCode, loadServerKey, removeNodeKey } from "../../src/connection/node-keys.ts";
 import { startNodeLink } from "../../src/connection/node-link.ts";
 import { systemClock } from "../../src/platform/process-group.ts";
 import { openProjects } from "../../src/projects/projects.ts";
@@ -87,6 +88,7 @@ async function commands(): Promise<void> {
       const [verb = "", id = "", ...rest] = line.split(" ");
       if (verb === "check") check(id, rest.join(" "));
       else if (verb === "close") projects.tasks.close(id);
+      else if (verb === "remove") removeNodeKey(store, id);
     }
   }
 }

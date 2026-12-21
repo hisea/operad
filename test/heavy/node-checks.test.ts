@@ -320,6 +320,50 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     await waitForGone(grandchild, 10_000);
   });
 
+  test("removing the node while it runs a check ends the run on the node", async () => {
+    const where = await project();
+    const served = await startServer(where, 0, "linux");
+    const dir = await joinedFolder(served);
+    const daemon = startDaemon(dir);
+    await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    const folder = await tempRoot("operad-run-");
+
+    served.say(`check a sh '${holdingScript(folder)}'`);
+    const line = await waitForPid(join(folder, "line"));
+    const grandchild = await waitForPid(join(folder, "grandchild"));
+    served.say("remove linux");
+    await served.out.next((one) => one === "worker node linux: offline (removed)", 0);
+    await waitForGone(line, 10_000);
+    await waitForGone(grandchild, 10_000);
+    // The stop came on the connection: when the daemon dials again and is refused, it has no run left to stop.
+    await daemon.err.next((one) => one.endsWith("the node is not known or its signature does not hold"), 0);
+    expect(daemon.err.seen.join("\n")).not.toContain("the server will not take");
+  });
+
+  test("a node removed while it was away is refused when it dials again, and ends its runs", async () => {
+    const where = await project();
+    const served = await startServer(where, 0, "linux");
+    const proxy = startProxy(() => served.port);
+    const dir = await joinedFolder(served, proxy.url);
+    const daemon = startDaemon(dir);
+    await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    const folder = await tempRoot("operad-run-");
+
+    served.say(`check a sh '${holdingScript(folder)}'`);
+    const line = await waitForPid(join(folder, "line"));
+    const grandchild = await waitForPid(join(folder, "grandchild"));
+    const dropped = daemon.err.seen.length;
+    proxy.drop();
+    await daemon.err.next((one) => one.endsWith("the connection to the server dropped"), dropped);
+    served.say("remove linux");
+    // The server no longer waits for the run of a node that is gone.
+    expect((await checked(served, "a")).lastFailure).toBe(workerNodeDoesNotAnswer("linux"));
+    proxy.open();
+    await daemon.err.next((one) => one.endsWith("stopping 1 run(s) the server will not take"), dropped);
+    await waitForGone(line, 10_000);
+    await waitForGone(grandchild, 10_000);
+  });
+
   test("a daemon that starts stops what a run of an earlier daemon in its folder left running", async () => {
     const where = await project();
     const served = await startServer(where, 0, "linux");

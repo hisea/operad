@@ -63,7 +63,11 @@ export interface NodeWork {
   runsOf(node: string): readonly WaitedRun[];
   /** A node connected: a check waiting for it looks again. */
   connected(node: string): void;
-  /** A node's connection ended: its brings fail; its runs wait for it unless it was removed. */
+  /**
+   * A node's connection ends: its brings fail; its runs wait for it, unless
+   * it was removed: then each is stopped on the node, while the connection
+   * still carries the line, and fails here.
+   */
   disconnected(node: string, removed: boolean): void;
   /** Answers one of the daemon's work requests, or undefined when the path is not one. */
   answer(path: string, node: string, request: Request): Promise<Response | undefined>;
@@ -332,7 +336,10 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
       for (const work of [...works.values()]) {
         if (work.node !== node) continue;
         if (work.kind === "bring") work.resolve({ ok: false, kind: "unreachable", detail: "the worker node went away" });
-        else if (removed) work.resolve({ exitCode: null, signal: null, dropped: true });
+        else if (removed) {
+          link.send(node, { type: "stop", id: work.id });
+          work.resolve({ exitCode: null, signal: null, dropped: true });
+        }
       }
     },
     async answer(path, node, request) {

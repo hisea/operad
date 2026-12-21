@@ -200,6 +200,8 @@ async function dial(config: NodeConfig, privatePem: string, commit: string | und
     body: JSON.stringify({ node: config.node, nonce: made.nonce, signature: signText(privatePem, nodeProofText(config.node, made)), commit: commit ?? "unknown" }),
     signal: abort.signal,
   });
+  // A server that does not know the node's key (it was removed) will not take its work again.
+  if (response.status === 401) throw new NodeRefusal(await messageOfResponse(response));
   if (!response.ok || response.body === null) throw new Error(await messageOfResponse(response));
   const lines = jsonLines(response.body);
   const first = await lines.next();
@@ -398,6 +400,12 @@ async function connectLoop(options: DaemonOptions, runs: NodeRuns): Promise<Daem
           ? reason
           : `cannot reach the server at ${config.server} (is the tailnet up on this machine?): ${reason}`,
       );
+      // The server refused this node: nothing it runs will be taken, so nothing runs on for it.
+      if (error instanceof NodeRefusal) {
+        const left = runs.running();
+        if (left > 0) log(`stopping ${left} run(s) the server will not take`);
+        await runs.stopAll();
+      }
       failures += 1;
     }
     const ms = backoffMs(failures - 1);
