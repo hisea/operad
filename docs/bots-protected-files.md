@@ -1,7 +1,10 @@
 # How a bot's memory and skills are kept to proposals
 
 A bot's memory and skills, its own or another bot's, change only through a
-proposal the person accepts (ADR 0001 D6, ADR 0002 D12). Bots share one working
+proposal the person accepts (ADR 0001 D6, ADR 0002 D12), or, for the bot's own
+main memory and topics, through the server's `write_memory` tool when the person
+clearly told the bot to in its chat (`src/connection/bot-memory-tools.ts`). The
+agent itself never writes them. Bots share one working
 folder, `<home>/bots/`, and each keeps its memory and skills in its own
 subfolder `<home>/bots/<bot>/` (a bot that names a folder keeps them in that
 folder), so every bot's memory is within reach of every bot. Three things hold
@@ -29,7 +32,7 @@ this, and only the first two can stop a write:
    `<bot>/memory/…`, or whole when the file is outside it). It changes nothing
    back. "Accepted" is the state when the server first saw the bot's chat speak
    (for a bot made later, when the round first saw it), and after each proposal
-   the person accepted. A change is told once, in the first round that ends
+   the person accepted and each direct write the server made. A change is told once, in the first round that ends
    after it.
 
 ## What the profile does, for each agent and level

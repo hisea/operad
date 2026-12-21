@@ -75,6 +75,27 @@ describe("reading updates", () => {
     w.close();
   });
 
+  test("a message records the Telegram chat it came in and who wrote it", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    api.updates = [update(100, 42, 42, "remember: tea")];
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+    });
+    await source.poll();
+    await w.adapter.session();
+    const message = (await w.chats.get("bot-default"))?.messages[0];
+    expect(message?.sender).toEqual({ type: "person", telegram: { chat: 42, from: 42 } });
+    w.close();
+  });
+
   test("an update that keeps failing is retried with growing capped waits and skipped with one line", async () => {
     const w = await createTelegramWorld({ users: [42, 43], bot: "default", withBot: null });
     w.bots.create({ name: "default", agent: "fake" });

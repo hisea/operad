@@ -875,6 +875,22 @@ export async function runWorker(
       ? undefined
       : tally.lastUsage.input + tally.lastUsage.cache_read + tally.lastUsage.cache_write;
 
+  // The context the reply ended with, and the compaction it had: every ending carries them.
+  const endState = (): { readonly compaction?: WorkerCompaction; readonly context?: { readonly used: number; readonly window?: number } } => {
+    const used = heldUsed ?? usedNow();
+    return {
+      ...(compaction === undefined ? {} : { compaction }),
+      ...(used === undefined
+        ? {}
+        : {
+            context: {
+              used,
+              ...(model?.contextWindow !== undefined && model.contextWindow > 0 ? { window: model.contextWindow } : {}),
+            },
+          }),
+    };
+  };
+
   const result = (name: "done" | "cancelled"): WorkerResult => {
     const used = heldUsed ?? usedNow();
     return {
@@ -1096,6 +1112,7 @@ export async function runWorker(
           usage: tally.usage,
           cost: tally.cost,
           finalMessage: tally.lastText ?? null,
+          ...endState(),
         },
         EXIT_FAILED,
       );

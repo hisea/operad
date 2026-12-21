@@ -82,6 +82,8 @@ export interface McpServerOptions {
   readonly home?: string | undefined;
   /** The agents this server can run; defaults to the resources'. */
   readonly agentNames?: readonly string[] | undefined;
+  /** Told when a bot wrote files of its own memory directly (`bot-memory-tools.ts`). */
+  readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
   /** The worker node endpoint (`node-link.ts`); without it no node can connect. */
   readonly nodeLink?: NodeLink | undefined;
   /** The apps' resources; without them only MCP is served. */
@@ -224,6 +226,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
       ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
       ...(options.now === undefined ? {} : { clock: options.now }),
+      ...(options.memoryWritten === undefined ? {} : { memoryWritten: options.memoryWritten }),
       ...((options.tasks ?? options.resources?.tasks) === undefined
         ? {}
         : { tasks: options.tasks ?? options.resources?.tasks }),

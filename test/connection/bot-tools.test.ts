@@ -31,6 +31,7 @@ const BOT_TOOLS = [
   "propose_mcp_server",
   "propose_memory_change",
   "propose_skill_change",
+  "read_memory_file",
   "read_memory_result",
   "read_task",
   "remove_project",
@@ -39,6 +40,7 @@ const BOT_TOOLS = [
   "resume_scheduled",
   "run_scheduled_now",
   "search_memory",
+  "write_memory",
 ];
 
 /** Waits, on the store's own facts, until a chat has this many messages. */
@@ -71,7 +73,7 @@ async function toolNames(f: Fixture, token: string): Promise<string[]> {
 }
 
 describe("the tools of a bot's session", () => {
-  test("are exactly the seventeen: the twelve that read and open tasks, talk to them, close them and keep their schedules, and the five that search its own memory and propose changes to it and a tool server of another maker", async () => {
+  test("are exactly these: the ones that read and open tasks, talk to them, close them and keep their schedules, the five that search its own memory and propose changes to it and a tool server of another maker, and the two that read and write its own memory when the person says so", async () => {
     const f = await fixture();
     expect(await toolNames(f, botToken(f))).toEqual(BOT_TOOLS);
     await f.stop();

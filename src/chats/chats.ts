@@ -727,6 +727,13 @@ class ChatService implements Chats {
     return unansweredMessages(readChatFacts(await this.readFacts(id)).messages).length > 0;
   }
 
+  async turn(id: string): Promise<readonly ChatMessage[] | undefined> {
+    const active = this.active.get(id);
+    if (active === undefined || active.ended) return undefined;
+    const taken = new Set(active.taken);
+    return (await this.messages(id)).filter((message) => taken.has(message.id));
+  }
+
   async beginUpload(id: string, declared?: number): Promise<UploadClaim> {
     await this.requireChat(id);
     return await this.uploadsOrRefuse().begin(id, declared);

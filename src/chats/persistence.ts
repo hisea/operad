@@ -164,7 +164,17 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
 }
 
 function encodeSender(sender: ChatMessageSender): JsonObject {
-  return sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type };
+  if (sender.type === "session") return { type: "session", id: sender.id };
+  if (sender.type === "person" && sender.telegram !== undefined) {
+    const { chat, from } = sender.telegram;
+    return { type: "person", telegram: from === undefined ? { chat } : { chat, from } };
+  }
+  return { type: sender.type };
+}
+
+function decodeTelegram(value: unknown): { readonly chat: number; readonly from?: number } | undefined {
+  if (!isRecord(value) || typeof value.chat !== "number") return undefined;
+  return typeof value.from === "number" ? { chat: value.chat, from: value.from } : { chat: value.chat };
 }
 
 function encodeItem(item: ChatMessageItem): JsonObject {
@@ -298,7 +308,11 @@ function decodeItems(value: unknown): readonly ChatMessageItem[] | undefined {
 
 function decodeSender(value: unknown): ChatMessageSender | undefined {
   if (!isRecord(value)) return undefined;
-  if (value.type === "person" || value.type === "server") return { type: value.type };
+  if (value.type === "person") {
+    const telegram = decodeTelegram(value.telegram);
+    return telegram === undefined ? { type: "person" } : { type: "person", telegram };
+  }
+  if (value.type === "server") return { type: value.type };
   if (value.type === "session" && typeof value.id === "string" && value.id.length > 0) {
     return { type: "session", id: value.id };
   }
