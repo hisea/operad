@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "rootDir": ".", "outDir": ".tsbuild" },
-  "include": ["package.json", "src", "test", "scripts", "bin", "desktop/src/api"]
+  "include": ["package.json", "src", "test", "scripts", "bin", "desktop/src/api", "desktop/scripts/macos-icon.ts"]
 }
