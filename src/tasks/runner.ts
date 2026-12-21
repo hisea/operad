@@ -59,10 +59,7 @@ import {
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
-import {
-  readWorkerNodesSync,
-  workerNodeRefusal,
-} from "../projects/worker-nodes.ts";
+import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
@@ -768,7 +765,7 @@ class TaskRunner implements Runner {
   }
 
   private reportWorkerNodes(projectPath: string, settings: ResolvedProjectSettings): void {
-    const refusal = workerNodeRefusal(settings, readWorkerNodesSync(this.home));
+    const refusal = workerNodeRefusal(settings, this.nodes?.known() ?? []);
     if (refusal !== undefined) this.reportInvalid(projectSettingsPath(projectPath), refusal);
   }
 
@@ -894,7 +891,7 @@ class TaskRunner implements Runner {
       return;
     }
     this.reportIgnored(path, read.ignored);
-    const refusal = workerNodeRefusal(read.settings, readWorkerNodesSync(this.home));
+    const refusal = workerNodeRefusal(read.settings, this.nodes?.known() ?? []);
     if (refusal !== undefined) this.reportInvalid(path, refusal);
     else this.noteGoodRead(path);
     if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;

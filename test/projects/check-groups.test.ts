@@ -14,7 +14,6 @@ import {
   WORKER_NODE_LOOK_AGAIN_MS,
   type NodeProbe,
   type ResolvedProjectSettings,
-  type WorkerNode,
   type WorkerNodeHost,
   type WorkerNodeSession,
 } from "../../src/index.ts";
@@ -56,12 +55,18 @@ class FakeNode implements WorkerNodeHost {
     exitCode: 0,
   });
   private readonly waiting: (() => void)[] = [];
+  /** The nodes that joined. */
+  joined: readonly string[] = ["linux"];
 
-  open(node: WorkerNode): WorkerNodeSession {
+  known(): readonly string[] {
+    return this.joined;
+  }
+
+  open(name: string): WorkerNodeSession {
     return {
       probe: () => Promise.resolve(this.probe),
       bring: (request) =>
-        Promise.resolve({ ok: true, tree: `/node/${node.name}/place-${request.place}` }),
+        Promise.resolve({ ok: true, tree: `/node/${name}/place-${request.place}` }),
       run: (request) => {
         const run: NodeRun = { line: request.line, tree: request.tree, aborted: false, ended: false };
         this.runs.push(run);
@@ -103,12 +108,6 @@ async function setup(): Promise<{ home: string; tree: string; logs: string }> {
   const root = await tempRoot();
   const home = join(root, "home");
   mkdirSync(home, { recursive: true });
-  writeFileSync(
-    join(home, "worker-nodes.json"),
-    JSON.stringify({
-      nodes: [{ name: "linux", ssh: "linux-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" }],
-    }),
-  );
   const tree = join(root, "tree");
   mkdirSync(tree, { recursive: true });
   return { home, tree, logs: join(root, "logs") };
@@ -315,15 +314,6 @@ describe("a check's entries name queues", () => {
 
   test("a group that throws stops the others, and the check returns only when they have ended", async () => {
     const where = await setup();
-    writeFileSync(
-      join(where.home, "worker-nodes.json"),
-      JSON.stringify({
-        nodes: [
-          { name: "linux", ssh: "linux-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" },
-          { name: "boom", ssh: "boom-host", folder: "/var/checks", bun: "/opt/bun/bin/bun" },
-        ],
-      }),
-    );
     const settings = settingsOf({
       queues: {
         pi: { agents: ["fake"], places: 1 },
@@ -339,10 +329,12 @@ describe("a check's entries name queues", () => {
     const node = new FakeNode();
     node.hold = true;
     node.holdAbort = true;
+    node.joined = ["linux", "boom"];
     const host: WorkerNodeHost = {
+      known: () => node.known(),
       open: (named) => {
         const session = node.open(named);
-        if (named.name !== "boom") return session;
+        if (named !== "boom") return session;
         return {
           ...session,
           // Breaks once the other entry is running on its node.

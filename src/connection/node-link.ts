@@ -17,11 +17,16 @@
  * and the node signs the challenge with its key. A challenge works once and
  * for a minute. A node's key allows nothing but this endpoint: no MCP, no
  * resource of the apps.
+ *
+ * Work for the node (the check commands, `node-work.ts`) goes as lines on the
+ * stream, and the node answers with short requests on its session.
  */
 
 import { randomId, serverProofText, nodeProofText, signText, verifyText, isPublicKey, NODE_HEARTBEAT_MS, NODE_MISSED_HEARTBEATS, NODE_PATHS, NODE_SESSION_HEADER, type Challenge } from "./node-crypto.ts";
-import { JoinRefusal, listNodeKeys, markNodeSeen, nodeKey, NODE_KEY_OBJECT_TYPE, NODE_REMOVED_CAUSE, useJoinCode, type ServerKey } from "./node-keys.ts";
+import { dropExpiredJoinCodes, JOIN_CODE_TTL_MS, JoinRefusal, listNodeKeys, markNodeSeen, nodeKey, NODE_KEY_OBJECT_TYPE, NODE_REMOVED_CAUSE, useJoinCode, type ServerKey } from "./node-keys.ts";
 import type { Clock } from "../platform/process-group.ts";
+import type { WorkerNodeHost } from "../projects/node-session.ts";
+import { createNodeWork, WORK_PATHS } from "./node-work.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 
@@ -72,6 +77,8 @@ export interface NodeLink {
   answer(request: Request, keepOpen: () => void): Promise<Response>;
   /** Every node that joined, with whether it is connected now. */
   nodes(): readonly NodeState[];
+  /** The nodes as the checks reach them: their work goes over their connections. */
+  readonly host: WorkerNodeHost;
   /** Ends every connection. */
   stop(): void;
 }
@@ -89,6 +96,7 @@ interface Session {
   lastSeenAt: number;
   timer: unknown;
   ping: unknown;
+  send(message: Record<string, unknown>): void;
   close(): void;
 }
 
@@ -126,11 +134,32 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
   const challenges = new Map<string, { readonly node: string; readonly challenge: Challenge }>();
   const sessions = new Map<string, Session>();
   const byNode = new Map<string, Session>();
+  const ready = (node: string): boolean => {
+    const session = byNode.get(node);
+    return session !== undefined && options.version !== undefined && session.commit === options.version.commit;
+  };
+  const work = createNodeWork(
+    {
+      send: (node, message) => {
+        const session = byNode.get(node);
+        if (session === undefined) return false;
+        session.send(message);
+        return true;
+      },
+      ready,
+      known: () => listNodeKeys(store).map((known) => known.node),
+    },
+    log,
+  );
 
   const end = (session: Session, why: string): void => {
     if (sessions.get(session.id) !== session) return;
     sessions.delete(session.id);
-    if (byNode.get(session.node) === session) byNode.delete(session.node);
+    if (byNode.get(session.node) === session) {
+      // Still the node's session: a removed node is told to stop its runs on it before it closes.
+      work.disconnected(session.node, why === "removed");
+      byNode.delete(session.node);
+    }
     if (session.timer !== undefined) clock.clearTimeout(session.timer);
     if (session.ping !== undefined) clock.clearTimeout(session.ping);
     if (nodeKey(store, session.node) !== undefined) markNodeSeen(store, session.node, session.lastSeenAt, true);
@@ -143,10 +172,20 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     session.timer = clock.setTimeout(() => end(session, "no heartbeat"), heartbeatMs * NODE_MISSED_HEARTBEATS);
   };
 
+  // Join codes that expired go at start and then once per code lifetime, so the store keeps no dead ones.
+  let sweepTimer: unknown;
+  const sweepCodes = (): void => {
+    dropExpiredJoinCodes(store, now());
+    sweepTimer = clock.setTimeout(sweepCodes, JOIN_CODE_TTL_MS);
+  };
+  sweepCodes();
+
   const stopWatch = store.watch((fact) => {
     if (fact.object?.type !== NODE_KEY_OBJECT_TYPE || fact.cause !== NODE_REMOVED_CAUSE) return;
     const session = byNode.get(fact.object.id);
     if (session !== undefined) end(session, "removed");
+    // A node removed while away: the server stops waiting for its runs; the node ends them once it is refused.
+    else work.disconnected(fact.object.id, true);
   });
 
   const challenge = async (request: Request): Promise<Response> => {
@@ -205,6 +244,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
           lastSeenAt: now(),
           timer: undefined,
           ping: undefined,
+          send,
           close() {
             if (!open) return;
             open = false;
@@ -230,8 +270,10 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
         };
         ping();
         log(`worker node ${node}: online, version ${commit.slice(0, 12)}${commit === serverCommit ? "" : ` (the server runs ${serverCommit.slice(0, 12)})`}`);
-        // Room for work (later steps): a node on another version is never sent any.
-        send({ type: "welcome", session: made.id, commit: serverCommit, heartbeatMs });
+        // A node on another version is never sent work: it takes the server's version and starts again.
+        const current = commit === serverCommit;
+        send({ type: "welcome", session: made.id, commit: serverCommit, heartbeatMs, runs: current ? work.runsOf(node) : [] });
+        if (current) work.connected(node);
       },
       cancel() {
         if (session !== undefined) end(session, "disconnected");
@@ -293,6 +335,12 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
         if (url.pathname === NODE_PATHS.challenge) return await challenge(request);
         if (url.pathname === NODE_PATHS.connect) return await connect(request, keepOpen);
         if (url.pathname === NODE_PATHS.heartbeat) return heartbeat(request);
+        if ((Object.values(WORK_PATHS) as string[]).includes(url.pathname)) {
+          const session = sessionOf(request);
+          if (session === undefined) return refuse(404, "the connection is gone; connect again");
+          const answered = await work.answer(url.pathname, session.node, request);
+          if (answered !== undefined) return answered;
+        }
         return refuse(404, "there is nothing at this address");
       } catch (error) {
         log(`worker node request ${url.pathname} failed: ${messageOf(error)}`);
@@ -308,14 +356,17 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
           fingerprint: known.fingerprint,
           joinedAt: known.joinedAt,
           online: session !== undefined,
-          ready: session !== undefined && session.commit === options.version?.commit,
+          ready: ready(known.node),
           ...(session === undefined ? {} : { version: session.commit }),
           ...(lastSeenAt === undefined ? {} : { lastSeenAt }),
         };
       });
     },
+    host: work.host,
     stop() {
       stopWatch();
+      clock.clearTimeout(sweepTimer);
+      work.stop();
       for (const session of [...sessions.values()]) end(session, "the server stops");
     },
   };

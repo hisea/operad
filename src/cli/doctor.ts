@@ -32,13 +32,8 @@ import { projectSettingsPath, readProjectSettings } from "../tasks/project-setti
 import { countKeptTrees } from "../projects/cleanup.ts";
 import { checkProjectBriefs } from "../projects/brief.ts";
 import { projectLogDirectory } from "../projects/log.ts";
-import {
-  queuesUsingNode,
-  readWorkerNodes,
-  workerNodeRefusal,
-  type WorkerNode,
-} from "../projects/worker-nodes.ts";
-import { sshNodeHost, type NodeProbe } from "../projects/node-session.ts";
+import { workerNodeRefusal } from "../projects/worker-nodes.ts";
+import { NODE_KEY_OBJECT_TYPE } from "../connection/node-keys.ts";
 import { AGENT_PROGRAMS } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { earlierHomeRefusal, runFilePath, storePath } from "./home.ts";
@@ -68,8 +63,6 @@ export interface DoctorOptions {
   readonly tailnetLibrary?: (() => string | undefined) | undefined;
   /** The interfaces listen addresses are checked against; defaults to this machine. */
   readonly interfaces?: Interfaces | undefined;
-  /** Replaces the question whether a worker node answers. */
-  readonly nodeProbe?: ((node: WorkerNode) => Promise<NodeProbe>) | undefined;
 }
 
 export function formatDoctorLine(line: DoctorLine): string {
@@ -136,6 +129,24 @@ function storedTailnetNode(home: string): unknown {
     return parsed;
   } catch {
     return undefined;
+  } finally {
+    database?.close();
+  }
+}
+
+/** The names of the worker nodes that joined, from the store; none when it cannot be read. */
+function joinedNodes(home: string): readonly string[] {
+  const path = storePath(home);
+  if (!existsSync(path)) return [];
+  let database: Database | undefined;
+  try {
+    database = new Database(path, { readonly: true });
+    return database
+      .query<{ readonly id: string }, [string]>("SELECT id FROM objects WHERE type = ?")
+      .all(NODE_KEY_OBJECT_TYPE)
+      .map((row) => row.id);
+  } catch {
+    return [];
   } finally {
     database?.close();
   }
@@ -251,8 +262,7 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
     add(found !== undefined, `agent ${name}`, found ?? `${program} is not on the PATH`);
   }
 
-  const nodes = await readWorkerNodes(home);
-  const nodeUses = new Map<string, string[]>();
+  const joined = joinedNodes(home);
   for (const project of projects.projects) {
     const check = `project ${project.id}`;
     if (!existsSync(project.path) || !statSync(project.path).isDirectory()) {
@@ -264,16 +274,7 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
       continue;
     }
     const settings = await readProjectSettings(project.path);
-    const refusal = settings.ok ? workerNodeRefusal(settings.settings, nodes) : undefined;
-    if (settings.ok) {
-      for (const node of nodes.ok ? nodes.settings.nodes : []) {
-        for (const queue of queuesUsingNode(settings.settings, node.name)) {
-          const list = nodeUses.get(node.name) ?? [];
-          list.push(`project ${project.id} queue "${queue}"`);
-          nodeUses.set(node.name, list);
-        }
-      }
-    }
+    const refusal = settings.ok ? workerNodeRefusal(settings.settings, joined) : undefined;
     const keptTrees = countKeptTrees(storePath(home), project.id);
     add(
       settings.ok && refusal === undefined,
@@ -297,28 +298,6 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
         ? `${logs}; old ${oldLogs} can be removed by hand`
         : logs,
     );
-  }
-
-  if (!nodes.ok) {
-    add(false, "worker nodes", nodes.message);
-  } else {
-    const probe =
-      options.nodeProbe ??
-      ((node: WorkerNode): Promise<NodeProbe> =>
-        sshNodeHost().open(node).probe(AbortSignal.timeout(10_000)));
-    for (const node of nodes.settings.nodes) {
-      const result = await probe(node);
-      const used = nodeUses.get(node.name) ?? [];
-      const who = used.length === 0 ? "no queue uses it" : used.join(", ");
-      const state = result.ok
-        ? "answers"
-        : result.kind === "folder"
-          ? "has no folder"
-          : result.kind === "bun"
-            ? "has no bun"
-            : "does not answer";
-      add(result.ok, `worker node ${node.name}`, `${state}; ${who}`);
-    }
   }
 
   let mine: { readonly url: string; readonly pid: number } | undefined;

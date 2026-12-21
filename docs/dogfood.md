@@ -21,12 +21,12 @@ folder name (and port `8765`): a folder that still has its layout (a
   null` keeps merges on the local `main`. A project may set `checksQueue` to a
   queue (one with no agents is valid, for example `"checks": { "places": 1 }`)
   to bound how many of its check commands that name no queue of their own run at
-  once; this repository sets it to `checks`. A queue may also name a `workerNode`. The name is one the home
-  knows in `worker-nodes.json` (schema: `src/projects/worker-nodes.schema.json`),
-  which holds the ssh destination, the folder the node may use, and the path of
-  bun there when bun is not on the PATH. A queue that names one runs the
-  checks that use it on that worker node; a queue that names none runs on the
-  server's machine. An entry of `checks` may also name its own queue, one with
+  once; this repository sets it to `checks`. A queue may also name a `workerNode`: the name a worker node
+  joined the server with (`operad serve join-code --node <name>` on the
+  server's machine, then `operad node join` on the node, whose daemon dials the
+  server). A queue that names one runs the checks that use it on that worker
+  node, through its daemon, in the daemon's folder (`~/.operad-node/work`);
+  a queue that names none runs on the server's machine. An entry of `checks` may also name its own queue, one with
   no agents (`{ "run": "bash scripts/verify.sh server", "queue": "linux" }`);
   entries that name none use `checksQueue`. A check runs each entry on its own
   queue's machine, entries of different queues side by side except on the
@@ -227,7 +227,7 @@ checks and the merged check, the queue a check names, a person or review link in
    Omit `queue` for the default queue; use `"review"` for a review. A project
    whose settings set `checksQueue` runs each check entry that names no queue of
    its own in that queue's places (an entry that names a queue runs in that
-   queue's) and shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` (or that it has no folder, or no bun) while that node does not answer, and does not run that entry on the server's machine; the other entries of the check go on.
+   queue's) and shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` while that node's daemon is not connected, and does not run that entry on the server's machine; the other entries of the check go on.
 3. Note the new task id and whether the receipt says it is working or queued.
    If the task needed to keep a dependency in the old system, finish that
    dependency first or open it too and put its new id in `after`.

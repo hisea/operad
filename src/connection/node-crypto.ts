@@ -95,6 +95,10 @@ export const NODE_PATHS = {
   connect: "/worker-node/connect",
   heartbeat: "/worker-node/heartbeat",
   source: "/worker-node/source",
+  pack: "/worker-node/pack",
+  brought: "/worker-node/brought",
+  output: "/worker-node/output",
+  exit: "/worker-node/exit",
 } as const;
 
 /** The header that names a connected node's session on its heartbeats and its code request. */
