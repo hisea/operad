@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { JsonValue, Store } from "../../store/index.ts";
+import type { Store } from "../../store/index.ts";
 import { homePaths, type HomePaths } from "../../platform/home-paths.ts";
 import { isRecord } from "../../platform/support.ts";
 import { lineCountOf, queryTerms, snippetOf } from "./chunks.ts";
@@ -34,7 +34,8 @@ import {
   markdownFiles,
   messageAtLine,
 } from "./sources.ts";
-import { DORMANT_DIR, wikiDirectory } from "../memory.ts";
+import { DORMANT_DIR } from "../memory.ts";
+import { readKnowledgeBase } from "../settings.ts";
 import {
   SEARCH_SCOPES,
   SearchError,
@@ -102,11 +103,10 @@ function indexedLinksOf(text: string): readonly IndexedNoteLink[] {
 
 function rootsOf(
   home: string,
-  settings: Readonly<Record<string, JsonValue>>,
   botFolders: readonly string[] = [],
 ): readonly FileRoot[] {
   const roots: FileRoot[] = [
-    { scope: "wiki", owner: "", directory: wikiDirectory(home, settings) },
+    { scope: "wiki", owner: "", directory: readKnowledgeBase(home).directory },
   ];
   for (const memory of botMemoryDirectories(home, botFolders)) {
     roots.push({ scope: "memory", owner: dirname(memory), directory: memory });
@@ -194,17 +194,15 @@ export class MemorySearch {
   private readonly home: string;
   /** The index keeps a note's file relative to the home, so a moved home keeps its index. */
   private readonly paths: HomePaths;
-  private readonly settings: Readonly<Record<string, JsonValue>>;
   private readonly options: OpenSearchOptions;
   private readonly chatCache = new Map<string, readonly IndexedChatMessage[]>();
   private readonly chatRevisions = new Map<string, number>();
   private readonly knownChatRevisions = new Map<string, number>();
   private lastSeenSeq = 0;
 
-  constructor(home: string, settings: Readonly<Record<string, JsonValue>> = {}, options: OpenSearchOptions = {}) {
+  constructor(home: string, options: OpenSearchOptions = {}) {
     this.home = home;
     this.paths = homePaths(home);
-    this.settings = settings;
     this.options = options;
     this.backend =
       options.backend ??
@@ -230,7 +228,7 @@ export class MemorySearch {
     let notesChanged = false;
 
     const botFolders = botFoldersOf(this.options, effectiveStore);
-    for (const root of rootsOf(this.home, this.settings, botFolders)) {
+    for (const root of rootsOf(this.home, botFolders)) {
       // A bot's dormant topics are not in its index and never load by themselves, but search finds them.
       for (const file of markdownFiles(root.directory, root.scope === "memory" ? [DORMANT_DIR] : [])) {
         const id = documentId(root, file);
@@ -497,11 +495,11 @@ export class MemorySearch {
   /** Reads one document, or the requested line range of it. */
   read(request: ReadRequest): ReadResult {
     const found = this.backend.get(request.id);
-    // Another owner's document, and the wiki for a bot, do not exist for the reader.
+    // Another owner's document does not exist for the reader; the wiki is everyone's.
     const document =
       found !== undefined &&
       request.owner !== undefined &&
-      (found.scope === "wiki" || found.owner !== resolve(request.owner))
+      (found.scope !== "wiki" && found.owner !== resolve(request.owner))
         ? undefined
         : found;
     if (document === undefined) {
@@ -670,23 +668,14 @@ function linkInfo(link: StoredNoteLink, notes: ReadonlyMap<string, DocumentKey>)
   };
 }
 
-/** Opens the index a home uses, with the memory plugin's settings. */
-export function openMemorySearch(
-  home: string,
-  settings: Readonly<Record<string, JsonValue>> = {},
-  options: OpenSearchOptions = {},
-): MemorySearch {
-  return new MemorySearch(home, settings, options);
+/** Opens the index a home uses. */
+export function openMemorySearch(home: string, options: OpenSearchOptions = {}): MemorySearch {
+  return new MemorySearch(home, options);
 }
 
 /** Opens the index over a home and a store, indexing every bot's memory and chats. */
-export function openBotSearch(
-  store: Store,
-  home: string,
-  settings: Readonly<Record<string, JsonValue>> = {},
-  options: OpenSearchOptions = {},
-): MemorySearch {
-  return new MemorySearch(home, settings, { ...options, store });
+export function openBotSearch(store: Store, home: string, options: OpenSearchOptions = {}): MemorySearch {
+  return new MemorySearch(home, { ...options, store });
 }
 
 /** Whether a parsed value can be a field filter. */

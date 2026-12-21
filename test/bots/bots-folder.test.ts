@@ -85,7 +85,7 @@ describe("the search of memories reads the old and the new place", () => {
     mkdirSync(join(h, "bot", "memory"), { recursive: true });
     writeFileSync(join(h, "bot", "memory", "old.md"), "quokkaword in the old default\n");
     expect(botMemoryDirectories(h)).toEqual([join(h, "bot", "memory"), join(h, "bots", "memory", "memory")].sort());
-    const search = new MemorySearch(h, {}, { file: searchDatabasePath(h) });
+    const search = new MemorySearch(h, { file: searchDatabasePath(h) });
     await search.refresh();
     const hits = search.search({ text: "quokkaword", scopes: ["memory"] }).hits.map((hit) => hit.id).sort();
     search.close();
@@ -108,7 +108,7 @@ describe("the search of memories reads the old and the new place", () => {
     mkdirSync(join(h, "bots", "new", "memory"), { recursive: true });
     writeFileSync(join(h, "bot", "old", "memory", "a.md"), "zebrafinch lives in the old place\n");
     writeFileSync(join(h, "bots", "new", "memory", "b.md"), "zebrafinch lives in the new place\n");
-    const search = new MemorySearch(h, {}, { file: searchDatabasePath(h), botFolders: [join(h, "bots", "new"), join(h, "bot", "old")] });
+    const search = new MemorySearch(h, { file: searchDatabasePath(h), botFolders: [join(h, "bots", "new"), join(h, "bot", "old")] });
     await search.refresh();
     const hits = search.search({ text: "zebrafinch", scopes: ["memory"] }).hits.map((hit) => hit.id).sort();
     search.close();

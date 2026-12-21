@@ -41,7 +41,7 @@ interface World extends Fixture {
 async function world(): Promise<World> {
   const f = await fixture({
     ownSearch: (store, root) => {
-      const search = openBotSearch(store, join(root, "home"), {}, { file: join(root, "search.sqlite") });
+      const search = openBotSearch(store, join(root, "home"), { file: join(root, "search.sqlite") });
       searches.push(search);
       return new OwnSearch(search, store);
     },
@@ -107,21 +107,9 @@ describe("searching what the bot knows", () => {
     expect(hits[0]?.snippet).toContain("Ada");
     const read = await ok(f, "read_memory_result", { id: hits[0]?.id }, f.token);
     expect(String(read.text)).toContain("Ada likes oolong tea");
-    // Bob's note by its id, and the wiki, are not there for Ada.
+    // Bob's note by its id is not there for Ada.
     const bobs = (await ok(f, "search_memory", { query: "oolong" }, f.bobToken)).hits as { id: string }[];
     expect(await refused(f, "read_memory_result", { id: bobs[0]?.id }, f.token)).toContain("no document");
-  });
-
-  test("the shared wiki is not a scope it can ask for", async () => {
-    const f = await world();
-    const response = await post(f.server.url, f.token, {
-      jsonrpc: "2.0",
-      id: 1,
-      method: "tools/call",
-      params: { name: "search_memory", arguments: { query: "x", scope: "wiki" } },
-    });
-    const body = (await response.json()) as { error?: { message: string } };
-    expect(body.error?.message).toContain("must be one of: chats, memory");
   });
 });
 
