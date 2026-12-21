@@ -3,6 +3,7 @@
  * what a list of tasks shows of it. Pure functions over a task record; no I/O.
  */
 
+import { isProjectCheck } from "./chain-run.ts";
 import { hasTaskLinks, linkChainOf, linkFailed, nextLinkToRun, taskLinks, type TaskLink } from "./links.ts";
 import { openPersonLink } from "./person-link.ts";
 import type { Task } from "./types.ts";
@@ -25,6 +26,8 @@ export interface LinkProgress {
   readonly failures: number;
   /** How many times the chain came back to it and it was entered again; a run after its own failure is none. */
   readonly sentBack: number;
+  /** True for the project's check of a task with no check commands: it has no bar. */
+  readonly runsNothing?: true | undefined;
   /** When its last run began and ended. */
   readonly startedAt?: number | undefined;
   readonly endedAt?: number | undefined;
@@ -71,10 +74,14 @@ export function chainProgress(task: Task): readonly LinkProgress[] | undefined {
     const last = records.at(-1);
     const counted = records.filter((item) => item.state !== "stoppedByRestart");
     const startedAt = last?.reenteredAt?.at(-1) ?? last?.startedAt;
+    const state = stateAt(task, index, position, last);
+    // A check that failed is shown even so: a review that changed files fails there.
+    const runsNothing = isProjectCheck(link) && task.rules.checks.length === 0 && state !== "failed";
     return {
       kind: link.kind,
       doer: link.doer,
-      state: stateAt(task, index, position, last),
+      state,
+      ...(runsNothing ? { runsNothing } : {}),
       runs: counted.reduce((sum, item) => sum + 1 + (item.reenteredAt?.length ?? 0), 0),
       failures: counted.reduce((sum, item) => sum + (item.earlierFailures ?? 0) + (linkFailed(item) ? 1 : 0), 0),
       // Entered again after its own failure, it was not sent back.

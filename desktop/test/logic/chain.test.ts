@@ -131,6 +131,13 @@ describe("the bar and the opened row of a chain", () => {
     expect(stepBars(task({}))).toHaveLength(4);
   });
 
+  test("has no segment for a check that runs nothing, and keeps a current one while it is passed through", () => {
+    const none = (state: Parameters<typeof exec>[1]) => exec("check", state, { runsNothing: true });
+    expect(stepBars(task({ progress: [step("code", "running"), none("later")] }))).toEqual(["now"]);
+    expect(stepBars(task({ progress: [step("code", "passed"), none("running"), step("review", "later")] }))).toEqual(["now", "todo"]);
+    expect(stepBars(task({ progress: [step("code", "passed"), none("passed")] }))).toEqual(["done"]);
+  });
+
   test("each link has its state, its text, and how often it ran", () => {
     const links = [
       step("Code", "passed", { runs: 4, sentBack: 3, startedAt: 0, endedAt: 5 * MINUTE }),
