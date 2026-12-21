@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BOT_FIELDS, DEFAULT_MEMORY_CAPS, readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
+import { entryOf } from "../../src/bots/manage.ts";
 import { runDoctor, type DoctorLine } from "../../src/cli/doctor.ts";
 import { startServe } from "../../src/cli/serve.ts";
 import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
@@ -17,6 +18,14 @@ async function homeWith(text: string): Promise<string> {
 }
 
 describe("reading the home's bots settings", () => {
+  test("a folder that is the home itself, or under it, reads back as written", () => {
+    for (const folder of ["/h/.operad", "/h/.operad/notes"]) {
+      const bot = { id: "ada", name: "ada", folder, ownFolder: folder, agent: "fake", skillPaths: [], createdAt: 0, updatedAt: 0 };
+      const [read] = validateBotsSettings("/h/.operad", { bots: { ada: entryOf(bot, "/h/.operad") } });
+      expect([read?.folder, read?.ownFolder]).toEqual([folder, folder]);
+    }
+  });
+
   test("is validated against its schema and names the file on a bad value", async () => {
     const bad: readonly (readonly [string, string, string])[] = [
       ["invalid JSON", "{", "is not valid JSON"],
