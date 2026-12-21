@@ -381,6 +381,10 @@ test("a task's chat shows the task's state and its actions (Close behind More wi
   await app.press("id:close:t9");
   await app.waitFor("id:risk-close:t9");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:risk-close:t9");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:done:t9")).toBe(false);
   await app.press("id:cancel-close:t9");
   await app.waitFor("id:done:t9");
@@ -798,6 +802,10 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:detail-error");
   expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:detail-error");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:brief:m1")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
@@ -828,6 +836,10 @@ test("answering a task question shows 'Sent to <agent>. The task goes on.'", asy
   await app.press("text:Yes");
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:status-notice");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
 });
 
 test("sending a reply to a pending task shows 'Sent to <agent>. The task is working again.'", async () => {
@@ -1135,6 +1147,11 @@ test("a refusal right before an agent message with no words shows the run and it
   if (refused === null || word === null) throw new Error("no layout");
   expect(word.y - refused.y).toBe(1 + 12);
   expect(word.x - refused.x).toBe(1 + 16 + 6 + 10);
+  const summary = app.layout("id:refused:1:0:2 >> text:security find-generic-password -s operad");
+  const why = app.layout(`id:refused:1:0:2 >> text:${reason}`);
+  if (summary === null || why === null) throw new Error("no layout");
+  expect(refused.x + refused.width - (summary.x + summary.width)).toBe(1 + 16);
+  expect(refused.y + refused.height - (why.y + why.height)).toBe(1 + 12);
   expect(app.viewStyle("id:message:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
   expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);

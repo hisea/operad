@@ -1837,6 +1837,8 @@ test("Inbox sheet keeps Close and failed-checks Done risk notices visible until 
   await app.press("id:close:t1");
   await app.waitFor("id:risk-close:t1");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  // The notice stands 24 under the state line.
+  expect(box(app, "id:risk-close:t1").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   expect(app.shows("id:done:t1")).toBe(false);
   await app.press("id:confirm-close:t1");
   await app.waitUntil(() => w.sentClose.length === 1);
@@ -5434,6 +5436,8 @@ test("a link that waits for the person shows what it asks: the result, the files
   const app = await openApp(w, { time: 100_000 });
   // In the Inbox too.
   await app.waitFor("id:approval");
+  // What the link asks stands 24 under what is above it.
+  expect(box(app, "id:approval").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   await app.waitFor("id:picture:art/icon.png");
   expect(app.count("id:runChecksAgain:t1")).toBe(0);
   await app.press("id:nav:tasks");
@@ -9595,6 +9599,9 @@ test("the failed check's card has 12 above its reason and 16 at its side, and th
   const reason = box(app, "id:check-reason");
   expect(reason.y - card.y).toBe(12);
   expect(reason.x - card.x).toBe(16);
+  const log = box(app, "id:check-log-scroll");
+  expect(card.x + card.width - (log.x + log.width)).toBe(16);
+  expect(card.y + card.height - (log.y + log.height)).toBe(12);
   await app.press("id:more:t1");
   await app.waitFor("id:close:t1");
   const item = box(app, "id:close:t1");
@@ -9633,4 +9640,19 @@ test("the rows of the fonts section are set in 14, and the list of a font's choi
   // The popup starts where its trigger does, so the list stands the popup's padding in from it.
   expect(list.x - box(app, "id:weight:reading").x).toBe(6);
   expect(box(app, "role:option >> nth=0 >> text:Regular").x - item.x).toBe(10);
+});
+
+test("the status line on a task's sheet stands 24 under the state line", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" })];
+  // The task comes back still waiting, so its sheet stays and carries the line.
+  w.done = () => ({ body: task("t1", "pending", { step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t1");
+  await app.waitFor("id:status-notice");
+  const line = box(app, "id:state-line:t1");
+  expect(box(app, "id:status-notice").y - (line.y + line.height)).toBe(24);
 });
