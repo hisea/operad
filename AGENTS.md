@@ -93,7 +93,10 @@ Tests that cannot run in parallel (`SERIAL_TEST_FILES`: `test/heavy/serve-launch
 own temporary folder through `scripts/test/per-file-tmpdir.ts`, and an entry
 left in one fails the check, as does an `io.operad.test.*` LaunchAgent still
 loaded after the serial step (one loaded from this run's folder, or whose plist
-folder is gone). Each step's output is printed whole so every
+folder is gone). A process still alive after the suite that carries the run's
+token, or whose command names the run's `operad-test` folder, fails it too. A
+shell line in a test that waits uses `test/fixtures/wait-line.ts`, and a test
+that starts a process ignoring TERM ends it with `killGroupsNaming`. Each step's output is printed whole so every
 `(fail) …` line stays readable, and a failed step fails the check, but a suite
 that fails only by named tests does not stop the desktop and phone checks: they
 still run. A check passes only when every command it planned ran and passed, or

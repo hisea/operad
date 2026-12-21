@@ -25,6 +25,7 @@ import {
   waitForFile,
   waitForGone,
 } from "../support.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -194,7 +195,7 @@ describe("what a step leaves behind", () => {
     // waits for the step to look: the step watches the processes itself, as it runs.
     writeFileSync(
       join(root, "tool.sh"),
-      `for k in 1 2 3; do ( while :; do :; done ) & echo $! >> "${pids}"; done\nsleep 0.05\n`,
+      `for k in 1 2 3; do ( ${holdLine(root)} ) & echo $! >> "${pids}"; done\nsleep 0.05\n`,
     );
     writeFileSync(
       join(root, "agent.js"),
@@ -244,7 +245,7 @@ describe("what a step leaves behind", () => {
       "/bin/sh",
       [
         "-c",
-        `echo $$ > "${pidFile}"; while :; do "$0" -e ${JSON.stringify(childCode)}; done`,
+        `echo $$ > "${pidFile}"; while [ -d "${root}" ]; do "$0" -e ${JSON.stringify(childCode)}; done`,
         process.execPath,
       ],
       { env: { ...process.env, ...markerEnv(marker("run-dead", home)) }, stdio: "ignore" },

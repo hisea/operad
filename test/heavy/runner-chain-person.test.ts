@@ -15,6 +15,7 @@ import {
 import { approvalAsked } from "../../src/index.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -217,7 +218,7 @@ describe("an approval no longer holds", () => {
     makeChainProject(root, {
       chain: ["code", "look"],
       person: ["look"],
-      check: `touch '${started}'; while [ ! -f '${gate}' ]; do sleep 0.01; done`,
+      check: `touch '${started}'; ${waitLine(gate)}`,
     });
     const w = openChainWorld(root);
     try {
