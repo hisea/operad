@@ -3934,3 +3934,11 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261220-52c6-M6 | test/fixtures/waiting.ts | a fixture handed to systemd when its parent ended went on waiting | test/fixtures/waiting.test.ts: a fixture whose parent is the systemd that takes in orphans ends at once |
 | 261220-52c6-M6 | test/fixtures/waiting.ts | reverted: that change and its test are not in the code | superseded by 261221-uuuy-M1 |
 | 261221-uuuy-M1 | test/fixtures/waiting.ts | only parent 1 counts as orphaned at load, the starter's pid ignored (run on Linux) | test/fixtures/waiting.test.ts: a fixture orphaned to a subreaper when its module loads ends at once |
+| 261221-83ut-M1 | src/store/sqlite.ts | an object page has no LIMIT in its SQL | test/store/objects-batch.test.ts: the query asks for one row past the limit, with the filter in it |
+| 261221-83ut-M2 | src/store/schema.ts | the schema 4 migration writes no message rows | test/store/migrate-task-messages.test.ts: a store the previous build wrote keeps every task and message |
+| 261221-83ut-M3 | src/tasks/persistence.ts | saving a task writes every message row again | test/tasks/task-store.test.ts: a reply writes the task and its new message, not the earlier ones |
+| 261221-83ut-M4 | src/tasks/persistence.ts | the in-memory copy of the tasks is read once and never again | test/tasks/task-store.test.ts: a write by another connection is seen at the next read |
+| 261221-83ut-M5 | src/tasks/persistence.ts | the in-memory copy compares versions on every read, the change stamp unused | test/tasks/task-store.test.ts: reading again with nothing changed reads no rows |
+| 261221-83ut-M6 | src/store/sqlite.ts | the change stamp leaves out this store's own writes | test/store/objects-batch.test.ts: moves on a write of its type here and on any write by another connection |
+| 261221-83ut-M7 | src/store/sqlite.ts | the end of an id prefix range is one character too far | test/store/objects-batch.test.ts: only ids that start with the prefix are listed |
+| 261221-83ut-M8 | src/store/sqlite.ts | a removal in a batch write deletes nothing | test/store/objects-batch.test.ts: puts and removals land together, each with its fact in order |

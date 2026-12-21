@@ -58,12 +58,14 @@ import type {
   ListPage,
   NewFact,
   ObjectRef,
+  ObjectWrite,
   ReadOptions,
   Store,
   StoreOptions,
   StoredObject,
   WatchOptions,
 } from "./types.ts";
+import type { FilterValue } from "./types.ts";
 
 /** The fact kind a `put` writes with the object row. */
 export const OBJECT_PUT_FACT = "object.put";
@@ -137,6 +139,36 @@ function objectOfRow(row: ObjectRow): StoredObject {
   };
 }
 
+/** The first id after every id that starts with `prefix`, in sqlite's byte order. */
+function prefixEnd(prefix: string): string {
+  const last = prefix.charCodeAt(prefix.length - 1);
+  if (prefix.length === 0 || Number.isNaN(last) || last >= 0xd800) {
+    throw new InvalidPayloadError("a list prefix must end in a character below U+D800");
+  }
+  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
+}
+
+/** A field name sqlite's JSON path can quote as it is. */
+const PLAIN_FIELD = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The SQL test of one `where` filter, the same as `matchesWhere`: a field of
+ * the same JSON type and value; a missing field matches no filter, not even null.
+ */
+function whereClause(field: string, value: FilterValue): { sql: string; params: (string | number)[] } {
+  const path = `$."${field}"`;
+  if (value === null) return { sql: "json_type(data, ?) = 'null'", params: [path] };
+  if (value === true) return { sql: "json_type(data, ?) = 'true'", params: [path] };
+  if (value === false) return { sql: "json_type(data, ?) = 'false'", params: [path] };
+  if (typeof value === "number") {
+    return {
+      sql: "json_type(data, ?) IN ('integer', 'real') AND json_extract(data, ?) = ?",
+      params: [path, path, value],
+    };
+  }
+  return { sql: "json_type(data, ?) = 'text' AND json_extract(data, ?) = ?", params: [path, path, value] };
+}
+
 function sameObject(fact: Fact, object: ObjectRef | undefined): boolean {
   if (object === undefined) return true;
   return fact.object !== undefined && fact.object.type === object.type && fact.object.id === object.id;
@@ -183,6 +215,8 @@ class SqliteStore implements Store {
   private readonly schema: SchemaVersionGuard;
   private readonly onQuery: ((sql: string) => void) | undefined;
   private readonly listeners = new Set<WatchEntry>();
+  /** Writes through this store by object type, for `changeStamp`. */
+  private readonly writes = new Map<string, number>();
   private pending: QueueItem[] = [];
   private draining = false;
   private stopWatch: (() => void) | undefined;
@@ -358,6 +392,7 @@ class SqliteStore implements Store {
       );
       return { object, facts: stored };
     });
+    this.wrote(type);
     this.notify(result.facts);
     return result.object;
   }
@@ -407,6 +442,7 @@ class SqliteStore implements Store {
       );
       return { object, facts: stored };
     });
+    this.wrote(type);
     this.notify(result.facts);
     return result.object;
   }
@@ -455,6 +491,7 @@ class SqliteStore implements Store {
       );
       return { changed: true, facts: stored };
     });
+    if (result.changed) this.wrote(type);
     this.notify(result.facts);
     return result.changed;
   }
@@ -490,7 +527,79 @@ class SqliteStore implements Store {
       );
       return { facts: stored };
     });
+    this.wrote(type);
     this.notify(result.facts);
+  }
+
+  putMany(writes: readonly ObjectWrite[], cause: FactCause): readonly (StoredObject | undefined)[] {
+    if (!Array.isArray(writes)) throw new InvalidPayloadError("putMany needs a list of writes");
+    for (const write of writes) {
+      assertName(write.type, "object type");
+      assertName(write.id, "object id");
+      if ("data" in write) assertJsonObject(write.data, "object data");
+      else if (write.remove !== true) throw new InvalidPayloadError("a write has data or removes");
+    }
+    assertCause(cause);
+    this.assertOpen();
+    if (writes.length === 0) return [];
+
+    const result = this.write(() => {
+      const time = this.clock();
+      const objects: (StoredObject | undefined)[] = [];
+      const facts: Fact[] = [];
+      for (const write of writes) {
+        const { type, id } = write;
+        const previous = this.objectRow(type, id);
+        if (!("data" in write)) {
+          objects.push(undefined);
+          if (previous === null) continue;
+          this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+          facts.push(
+            ...this.insertFactsLocked([{ kind: OBJECT_REMOVE_FACT, payload: {}, cause, object: { type, id } }], time),
+          );
+          continue;
+        }
+        const version = (previous?.version ?? this.objectPutCount(type, id)) + 1;
+        this.database.run(
+          "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT (type, id) DO UPDATE SET " +
+            "data = excluded.data, version = excluded.version, cause = excluded.cause, time = excluded.time",
+          [type, id, JSON.stringify(write.data), version, JSON.stringify(cause), time],
+        );
+        objects.push({ type, id, data: write.data, version, cause, time });
+        facts.push(
+          ...this.insertFactsLocked(
+            [{ kind: OBJECT_PUT_FACT, payload: { data: write.data }, cause, object: { type, id } }],
+            time,
+          ),
+        );
+      }
+      return { objects, facts };
+    });
+    for (const write of writes) this.wrote(write.type);
+    this.notify(result.facts);
+    return result.objects;
+  }
+
+  versions(type: string): ReadonlyMap<string, number> {
+    assertName(type, "object type");
+    this.assertOpen();
+    const sql = "SELECT id, version FROM objects WHERE type = ?";
+    this.onQuery?.(sql);
+    const rows = this.database.query<{ readonly id: string; readonly version: number }, [string]>(sql).all(type);
+    return new Map(rows.map((row) => [row.id, row.version]));
+  }
+
+  changeStamp(type: string): string {
+    assertName(type, "object type");
+    this.assertOpen();
+    return `${this.readDataVersion()}:${this.writes.get(type) ?? 0}`;
+  }
+
+  snapshot<T>(work: () => T): T {
+    this.assertOpen();
+    if (this.database.inTransaction) return work();
+    return this.database.transaction(work).deferred();
   }
 
   list(type: string, options: ListOptions = {}): ListPage {
@@ -503,27 +612,55 @@ class SqliteStore implements Store {
     const after = listCursor(type, options, fingerprint);
     const limit = pageLimit(options.limit);
 
-    const sql =
-      after === undefined
-        ? "SELECT type, id, data, version, cause, time FROM objects WHERE type = ? ORDER BY id"
-        : "SELECT type, id, data, version, cause, time FROM objects " +
-          "WHERE type = ? AND id > ? ORDER BY id";
+    const clauses = ["type = ?"];
+    const params: (string | number)[] = [type];
+    if (after !== undefined) {
+      clauses.push("id > ?");
+      params.push(after);
+    }
+    const prefix = options.prefix;
+    if (prefix !== undefined) {
+      if (typeof prefix !== "string") throw new InvalidPayloadError(`${label}: prefix must be a string`);
+      clauses.push("id >= ?", "id < ?");
+      params.push(prefix, prefixEnd(prefix));
+    }
+    // Every filter on a plain field name is tested in SQL, so the page stops at
+    // its limit there; a field name sqlite's path cannot quote is tested below.
+    let allInSql = true;
+    for (const [field, value] of Object.entries(where)) {
+      if (!PLAIN_FIELD.test(field)) {
+        allInSql = false;
+        continue;
+      }
+      const clause = whereClause(field, value);
+      clauses.push(clause.sql);
+      params.push(...clause.params);
+    }
+    let sql = `SELECT type, id, data, version, cause, time FROM objects WHERE ${clauses.join(" AND ")} ORDER BY id`;
+    if (allInSql) {
+      sql += " LIMIT ?";
+      params.push(limit + 1);
+    }
     this.onQuery?.(sql);
-    const rows =
-      after === undefined
-        ? this.database.query<ObjectRow, [string]>(sql).all(type)
-        : this.database.query<ObjectRow, [string, string]>(sql).all(type, after);
-
+    // A page cut by LIMIT is read whole; otherwise its own statement steps
+    // only as far as the page needs and is finalized after.
+    const statement = allInSql
+      ? this.database.query<ObjectRow, (string | number)[]>(sql)
+      : this.database.prepare<ObjectRow, (string | number)[]>(sql);
     const objects: StoredObject[] = [];
     let more = false;
-    for (const row of rows) {
-      const object = objectOfRow(row);
-      if (!matchesWhere(object.data, where)) continue;
-      if (objects.length === limit) {
-        more = true;
-        break;
+    try {
+      for (const row of allInSql ? statement.all(...params) : statement.iterate(...params)) {
+        const object = objectOfRow(row);
+        if (!matchesWhere(object.data, where)) continue;
+        if (objects.length === limit) {
+          more = true;
+          break;
+        }
+        objects.push(object);
       }
-      objects.push(object);
+    } finally {
+      if (!allInSql) statement.finalize();
     }
     const last = objects[objects.length - 1];
     return {
@@ -660,6 +797,10 @@ class SqliteStore implements Store {
     const sql = "SELECT type, id, data, version, cause, time FROM objects WHERE type = ? AND id = ?";
     this.onQuery?.(sql);
     return this.database.query<ObjectRow, [string, string]>(sql).get(type, id);
+  }
+
+  private wrote(type: string): void {
+    this.writes.set(type, (this.writes.get(type) ?? 0) + 1);
   }
 
   private assertOpen(): void {
