@@ -8,6 +8,8 @@ for (const platform of ["macos", "windows", "linux"] as const) {
     const app = await open("./raised-check.tsx", { platform, width: 400, height: 300, clock: {}, colorScheme: "light" });
     const pill = app.viewStyle("id:pill");
     expect(pill?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
+    // The pill's words start 12 inside it, as the board's pill.
+    expect((app.layout("id:pill >> text:Done")?.x ?? 0) - (app.layout("id:pill")?.x ?? 0)).toBe(12);
     expect(pill?.boxShadow?.length).toBe(3);
     expect(pill?.boxShadow?.[0]).toMatchObject({ x: 0, y: 0, blur: 0, spread: 1, inset: false });
     expect(pill?.boxShadow?.[2]).toMatchObject({ x: 0, y: 3, blur: 8, spread: 0, inset: false });

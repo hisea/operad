@@ -60,7 +60,7 @@ function WaitingRow(props: { readonly item: PanelItem; readonly choose: (action:
       ref={(node: ViewRef) => props.reg(item.key, node)}
       onFocusIn={() => props.seen(item.key)}
       onPress={() => props.choose(item.action, item.chat === undefined ? undefined : { chat: item.chat })}
-      style={FILL} class={`${ROW} px-2.5 pt-2 pb-[9px]`}
+      style={FILL} class={`${ROW} px-2.5 py-2`}
     >
       <View class="w-full flex-row items-baseline gap-2.5">
         <Text testID={`waiting-title:${item.key}`} class="min-w-0 flex-1 text-[13px] leading-[18px] font-semibold text-ink line-clamp-1">{item.title}</Text>

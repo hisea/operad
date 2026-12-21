@@ -1317,7 +1317,7 @@ function InboxTaskSheet(props: {
         {props.backButton !== null && initialTask !== undefined ? <View class="w-2.5" /> : null}
         {initialTask === undefined ? null : <TaskBreadcrumb owner={props.nameOf(initialTask.owner)} id={initialTask.id} />}
       </Toolbar>
-      <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
+      <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*16)]">
         <Column>
           <View>
             <View class="gap-[calc(var(--u)*12)]">
@@ -1636,7 +1636,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           return (
             <View class="flex-1 min-h-0">
               <Toolbar edge>{backButton}</Toolbar>
-              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
+              <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*16)]">
                 <Column>
                   <View class="gap-[calc(var(--u)*16)]">
                     {() => <Title text={loginNow().prompt} />}

@@ -374,7 +374,7 @@ function ThinkingRow(props: {
         openClose(box, thoughtKey, !isOpen());
         props.toggle(thoughtKey);
       }}
-      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) pt-[calc(var(--u)*4)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
+      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[calc(var(--u)*4)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
@@ -1747,7 +1747,7 @@ export function ChatPage(props: ChatPageProps) {
           panelRef = el;
         }}
         testID="link-scroll"
-        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
           {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
@@ -1895,7 +1895,8 @@ export function ChatPage(props: ChatPageProps) {
               }}
               testID="messages"
               class="flex-1 min-h-0"
-              contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*12)]"
+              contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] py-[calc(var(--u)*16)]"
+              // An inverted list draws its padding upside down: the same at both ends.
               inverted
               onScroll={({ offset }) => {
                 scrollOffset.set(offset.y);

@@ -1207,6 +1207,8 @@ test("an opened run shows failed calls with their error line, folds calls of one
   // The line at the list's left takes 1, then 12.
   expect(thinking.x - steps.x).toBe(1 + 12);
   expect(boxOf(app, "id:thought:1:0:0 >> text:Thinking").y - thinking.y).toBe(4);
+  // 4 above the thought's two parts and 4 under them: Thinking is 18, three lines of 20.
+  expect(thinking.height).toBe(4 + 18 + 3 * 20 + 4);
   const folded = boxOf(app, "id:calls:1:0:1 >> text:read_file");
   expect(folded.y - boxOf(app, "id:calls:1:0:1").y).toBe(4);
   // Thinking shows three lines until clicked.
@@ -1234,6 +1236,23 @@ test("an opened run shows failed calls with their error line, folds calls of one
   expect(app.shows("id:call:1:0:4 >> text:failed")).toBe(true);
   expect(app.shows("id:call:1:0:4:why")).toBe(true);
   expect(app.shows("text:nsh: no display to draw on")).toBe(true);
+});
+
+test("a chat's column starts 16 under the toolbar", async () => {
+  const messages = Array.from({ length: 20 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
+  const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { title: "Fix the login page", reason: "waiting for acceptance" }), messages }));
+  const { app } = await openChat(w, undefined, { width: 1000, height: 600 });
+  await app.waitFor("id:message:m20");
+  // At the oldest end of the list, its head stands at the top of the column.
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:title");
+  expect(boxOf(app, "id:title").y - boxOf(app, "id:messages").y).toBe(16);
+  // And 16 stands under the newest message at the other end.
+  await app.scroll("id:messages", 100_000);
+  await app.waitFor("id:message:m20");
+  const list = boxOf(app, "id:messages");
+  const last = boxOf(app, "id:message:m20");
+  expect(list.y + list.height - (last.y + last.height)).toBe(16);
 });
 
 test("the header scrolls with the page under the fixed top bar; once the title leaves view the top bar shows it with the id, steps, state and an edge line, and restores on return", async () => {
@@ -1768,7 +1787,7 @@ test("a task's id in the text, or the whole of an inline code span, is a chip wh
   expect(line).toContain(`but not 261219-cccc, work/${A}, ${A}-M24, work/${A}, ${A}.ts or a link ${A}.`);
 });
 
-test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 2 apart in 34px, the id 7px after them, mono 12px", async () => {
+test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 2 apart in 34px, the id 8px after them, mono 12px", async () => {
   const { app } = await openChips(`See ${A}.`, [held(A, "working", { step: "check" })]);
   const chip = app.layout(chipOf(A));
   const steps = app.layout(`${chipOf(A)} >> id:steps:${A}`);
@@ -1777,10 +1796,10 @@ test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 
   expect(app.viewStyle(chipOf(A))).toMatchObject({ backgroundColor: "#f4f4f6ff", cornerRadii: [6, 6, 6, 6] });
   expect(chip !== null && steps !== null && id !== null).toBe(true);
   if (chip !== null && steps !== null && id !== null) {
-    expect(steps.x).toBe(chip.x + 7);
+    expect(steps.x).toBe(chip.x + 8);
     expect(steps.width).toBe(34);
-    expect(id.x).toBe(steps.x + steps.width + 7);
-    expect(chip.width).toBe(id.x + id.width + 7 - chip.x);
+    expect(id.x).toBe(steps.x + steps.width + 8);
+    expect(chip.width).toBe(id.x + id.width + 8 - chip.x);
   }
   const bars = barFrames(app.layoutTree(), A);
   expect(bars.map((bar) => bar.testID)).toEqual(["bar:done", "bar:done", "bar:now", "bar:todo"]);
@@ -1856,7 +1875,7 @@ test("under the pointer the chip is tinted; over the steps they become the copy 
   expect(mark?.width).toBe(12);
   expect(mark?.height).toBe(12);
   // Centered in the 34px the steps take, which stay where they were.
-  expect(part !== null && mark !== null && mark.x - (part.x + 7)).toBe(11);
+  expect(part !== null && mark !== null && mark.x - (part.x + 8)).toBe(11);
   expect(app.layout(chipOf(A))).toEqual(rest);
   expect(app.layout("id:message:m1")).toEqual(after);
   await app.hover(idOf(A));

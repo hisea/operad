@@ -45,8 +45,6 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("fonts-check.tsx", "fontSize: size()", "a test page that measures fonts, not a page of the app"),
 ];
 
-/** A pending entry whose board already draws a table value: that task changes the app and removes it. */
-const XS4W = "fixed by task 261220-xs4w";
 /** A pending entry that no board draws: a question for the owner. */
 const ASKED = "not on a board: asked in the result";
 
@@ -56,17 +54,6 @@ const ASKED = "not on a board: asked in the result";
  * decided; do not add to the table for one of these.
  */
 export const PENDING: readonly Allowed[] = [
-  allow("chat.tsx", u("pt", 18), `boards Chat, TaskReview: the page column under the toolbar, now 16; ${XS4W}`, 2),
-  allow("pages.tsx", u("pt", 18), `boards Project, TaskPending: the page column under the toolbar, now 16; ${XS4W}`, 2),
-  allow("scheduled.tsx", u("pt", 18), `board ScheduledTask: the page column under the toolbar, now 16; ${XS4W}`),
-  allow("ui.tsx", u("gap", 7), `board Pair: a field's label and the field, now 8; ${XS4W}`),
-  allow("ui.tsx", u("px", 13), `board Pair: inside a field, now 12; ${XS4W}`),
-  allow("ui.tsx", u("pr", 13), `board Terminal: the end of the toolbar, now 12; ${XS4W}`),
-  allow("terminal.tsx", u("pr", 13), `board Terminal: the end of the tab bar, now 12; ${XS4W}`),
-  allow("raised-check.tsx", "px-[13px]", `board DarkShadows: inside a pill (a test page), now 12; ${XS4W}`, 5),
-  allow("taskchip.tsx", u("pl", 7), `board ChipCopy: inside a task chip, now 8; ${XS4W}`),
-  allow("taskchip.tsx", u("px", 7), `board ChipCopy: inside a task chip, now 8; ${XS4W}`),
-  allow("panel.tsx", "pb-[9px]", `board MenuBar: under a waiting row, now 8; ${XS4W}`),
 
   allow("botform.tsx", u("mt", 30), "board BotSettingsEnd: 30 above the Remove card"),
   allow("terminal.tsx", u("px", 26), "board Terminal: 26 beside the screen"),

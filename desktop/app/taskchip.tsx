@@ -79,7 +79,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
         onPress={copy}
         onMouseEnter={() => over.set(true)}
         onMouseLeave={() => over.set(false)}
-        class="h-full w-[calc(var(--u)*41)] shrink-0 items-center justify-end pl-[calc(var(--u)*7)]"
+        class="h-full w-[calc(var(--u)*42)] shrink-0 items-center justify-end pl-[calc(var(--u)*8)]"
       >
         <View class="h-full w-[calc(var(--u)*34)] items-center justify-center">
           {() => {
@@ -90,7 +90,7 @@ export function TaskChip(props: { readonly id: string; readonly env: ChipEnv }):
           }}
         </View>
       </BaseButton>
-      <BaseButton testID={`chip-id:${id}`} accessibilityLabel={label()} onPress={open} class="h-full justify-center px-[calc(var(--u)*7)]">
+      <BaseButton testID={`chip-id:${id}`} accessibilityLabel={label()} onPress={open} class="h-full justify-center px-[calc(var(--u)*8)]">
         <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) leading-[calc(var(--u)*17)] text-ink">
           {id}
         </Text>

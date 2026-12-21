@@ -113,7 +113,7 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
       {() => {
         const call = props.call();
         return (
-          <View testID={props.testID} class="flex-row items-baseline gap-[10px] py-[3px]">
+          <View testID={props.testID} class="flex-row items-baseline gap-[10px] py-1">
             <Text class="w-[100px] shrink-0 text-sm leading-[22px] text-weak line-clamp-1">{call.name}</Text>
             <Text style={codeStyle()} class={`min-w-0 flex-1 font-mono text-xs leading-[22px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
             {call.failed ? <Text class="shrink-0 text-sm leading-[22px] text-err">{WORDS.failed}</Text> : null}
@@ -149,7 +149,7 @@ function CallsRow(props: { readonly rowIndex: number; readonly ordinal: number; 
         expanded={isOpen()}
         hitSlop={{ top: 8, bottom: 8, left: 0, right: 0 }}
         onPress={() => props.folds.toggle(groupKey)}
-        class="w-full flex-row items-baseline gap-[10px] py-[3px] focus-visible:ring-2 focus-visible:ring-now"
+        class="w-full flex-row items-baseline gap-[10px] py-1 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Text class="w-[100px] shrink-0 text-left text-sm leading-[22px] text-weak line-clamp-1">{props.line().name}</Text>}
         {() => <Text style={codeStyle()} class="min-w-0 flex-1 text-left font-mono text-xs leading-[22px] text-mid line-clamp-1">{props.line().summary}</Text>}
@@ -177,7 +177,7 @@ function ThinkingRow(props: { readonly rowIndex: number; readonly ordinal: numbe
       testID={thoughtKey}
       expanded={isOpen()}
       onPress={() => props.folds.toggle(thoughtKey)}
-      class="w-full flex-col items-stretch gap-0 py-[5px] pb-[6px] focus-visible:ring-2 focus-visible:ring-now"
+      class="w-full flex-col items-stretch gap-0 py-1 focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-sm leading-[22px] text-weak">{WORDS.thinking}</Text>
       {() => <Text style={readStyle()} class={`text-left font-(family-name:--font-read) text-base leading-[22px] text-mid ${isOpen() ? "" : "line-clamp-3"}`}>{props.line().text}</Text>}
@@ -273,7 +273,7 @@ function RunBlock(props: {
       </Each>
       {() =>
         isOpen() ? (
-          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-1 pl-[13px]">
+          <View testID={`${runKey}:list`} class="-ml-px flex-col border-l border-edge py-1 pl-3">
             <Each of={props.run().lines} key={(line) => `${line.kind}:${line.key}`}>
               {(line) => <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} folds={props.folds} />}
             </Each>
