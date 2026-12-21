@@ -13,6 +13,7 @@ import {
   TOPIC_INDEX_MOST,
   botAccessProfile,
   ensureSharedProfile,
+  saveBot,
   memoryAfterCompaction,
   memoryCapsOfSettings,
   readMemoryCaps,
@@ -203,12 +204,40 @@ describe("the memory snapshot at the start of a session", () => {
     const r = rig();
     rmSync(sharedProfilePath(r.home));
     const old = writeMemory(r.bot, PROFILE_FILE, "THE PERSON LIKES TEA\n");
-    ensureSharedProfile(r.home, old);
+    ensureSharedProfile(r.home, [old]);
     expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON LIKES TEA\n");
     expect(readFileSync(old, "utf8")).toBe("THE PERSON LIKES TEA\n");
     writeFileSync(old, "CHANGED\n");
-    ensureSharedProfile(r.home, old);
+    ensureSharedProfile(r.home, [old]);
     expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON LIKES TEA\n");
+  });
+
+  test("an old home's profile is found in any bot, whichever bot is saved first", () => {
+    const root = mkdtempSync(join(tmpdir(), "bots-profile-"));
+    roots.push(root);
+    const home = join(root, "home");
+    // As before the profile was shared: ada's profile is still the template, bob's holds the person.
+    mkdirSync(join(home, "bots", "ada", "memory"), { recursive: true });
+    writeFileSync(join(home, "bots", "ada", "memory", PROFILE_FILE), PROFILE_TEMPLATE);
+    mkdirSync(join(home, "bots", "bob", "memory"), { recursive: true });
+    writeFileSync(join(home, "bots", "bob", "memory", PROFILE_FILE), "BOB KNOWS THE PERSON\n");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    stores.push(store);
+    saveBot({ store, home }, { id: "ada", name: "ada", agent: "pi" });
+    expect(readFileSync(sharedProfilePath(home), "utf8")).toBe("BOB KNOWS THE PERSON\n");
+    saveBot({ store, home }, { id: "bob", name: "bob", agent: "pi" });
+    expect(readFileSync(sharedProfilePath(home), "utf8")).toBe("BOB KNOWS THE PERSON\n");
+  });
+
+  test("a shared profile still the template is replaced by a bot's own from before, found later; one the person wrote is not", () => {
+    const r = rig();
+    expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe(PROFILE_TEMPLATE);
+    const old = writeMemory(r.bot, PROFILE_FILE, "LATER FOUND\n");
+    ensureSharedProfile(r.home, [old]);
+    expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("LATER FOUND\n");
+    writeFileSync(sharedProfilePath(r.home), "THE PERSON WROTE THIS\n");
+    ensureSharedProfile(r.home, [old]);
+    expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON WROTE THIS\n");
   });
 
   test("a bot reads the shared profile and cannot write it", () => {

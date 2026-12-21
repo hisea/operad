@@ -149,17 +149,49 @@ export function ensureMemoryLayout(memoryDir: string): void {
 }
 
 /**
- * The person's profile in the home, made when missing; an existing one is
- * never overwritten. A bot's own `memory/profile.md` (`earlier`, where a home
- * laid out before the profile was shared keeps it) that holds more than the
- * template becomes the shared profile; it is copied, never moved.
+ * The person's profile in the home, made when missing. A home laid out before
+ * the profile was shared keeps it in each bot's own `memory/profile.md`
+ * (`earlier`, in order): the first of those that holds more than the template
+ * becomes the shared profile, copied, never moved. A shared profile the person
+ * wrote is never overwritten; one that is still the template is replaced by
+ * such an earlier profile, so the order bots are saved in does not matter.
  */
-export function ensureSharedProfile(home: string, earlier?: string | undefined): void {
+export function ensureSharedProfile(home: string, earlier: readonly string[] = []): void {
   const path = sharedProfilePath(home);
-  if (existsSync(path)) return;
-  const old = earlier === undefined ? "" : readText(earlier);
+  const now = existsSync(path) ? readText(path) : undefined;
+  if (now !== undefined && now !== PROFILE_TEMPLATE) return;
+  const written = earlier.map((file) => readText(file)).find((text) => text.trim().length > 0 && text !== PROFILE_TEMPLATE);
+  if (written === undefined && now !== undefined) return;
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, old.trim().length > 0 && old !== PROFILE_TEMPLATE ? old : PROFILE_TEMPLATE);
+  writeFileSync(path, written ?? PROFILE_TEMPLATE);
+}
+
+/**
+ * Where a home laid out before the profile was shared may keep the person's
+ * profile: `memory/profile.md` in each folder under `<home>/bots` and the old
+ * `<home>/bot`, and in each own folder given, sorted, each once.
+ */
+export function earlierProfiles(home: string, ownFolders: readonly string[] = []): readonly string[] {
+  const found = new Set<string>();
+  for (const root of [join(home, "bots"), join(home, "bot")]) {
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(root).sort();
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.startsWith(".")) found.add(join(root, entry, MEMORY_DIR, PROFILE_FILE));
+    }
+  }
+  for (const folder of ownFolders) found.add(join(resolve(folder), MEMORY_DIR, PROFILE_FILE));
+  return [...found].filter((file) => {
+    try {
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** The bot's own folder a `BotFolder` argument names. */
