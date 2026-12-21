@@ -698,6 +698,12 @@ export interface Message {
    * line where a session begins from it. Absent otherwise, and from older servers.
    */
   readonly newSession?: boolean;
+  /**
+   * On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time
+   * in its session it reached 75% or 90%. A client shows under it that memory can be saved
+   * now, with Save memory (saveMemory). Absent otherwise.
+   */
+  readonly memoryHint?: number;
   readonly time: number;
 }
 
@@ -1511,6 +1517,13 @@ export interface OperadClient {
    */
   runNowTask(task: string, signal?: AbortSignal): Promise<Scheduled>;
   /**
+   * Save memory: the person's message "Save memory" in a bot's chat, which gives the bot one
+   * turn to propose to its memory what it should keep from the chat before the chat is
+   * compacted. It is sent and answered as any message: while a reply runs it waits, as
+   * `waiting`. A chat that is not a bot's refuses it with 409.
+   */
+  saveMemory(chat: string, signal?: AbortSignal): Promise<MessageReceipt>;
+  /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
    * runs waits: the answer carries it as `waiting`, and it is sent with the others when the
@@ -1726,6 +1739,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/run-checks-again`, undefined, {}, signal)),
     runNowTask: (task, signal) =>
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
+    saveMemory: (chat, signal) =>
+      json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/save-memory`, undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

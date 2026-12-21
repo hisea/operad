@@ -31,6 +31,8 @@ async function run(
   where: Folders,
   responses: readonly FakeResponse[],
   resumeSession?: string,
+  compact?: WorkerInput["compact"],
+  seen: unknown[] = [],
 ): Promise<Record<string, unknown>> {
   const provider = new FakeProvider();
   for (const response of responses) provider.enqueue(response);
@@ -44,6 +46,7 @@ async function run(
     agentDir: where.agentDir,
     sessionDir: where.sessionDir,
     ...(resumeSession === undefined ? {} : { resumeSession }),
+    ...(compact === undefined ? {} : { compact }),
   };
   await runWorker(
     input,
@@ -68,6 +71,7 @@ async function run(
       },
     },
   );
+  seen.push(...provider.contexts);
   const result = lines.filter((line) => line["type"] === "result").at(-1);
   if (result === undefined) throw new Error(`the worker wrote no result: ${JSON.stringify(lines.at(-1))}`);
   return result;
@@ -90,6 +94,30 @@ describe("a message that stopped for lack of room", () => {
     expect(result["finalMessage"]).toBe("CONTINUED");
     // The fake model reports 12 input, 3 cache read and 2 cache write tokens.
     expect(result["context"]).toMatchObject({ used: 17 });
+  });
+
+  test("a bot's chat gets its save turn before this compaction too, and its words are not the reply's", async () => {
+    const { where, session } = await earlier();
+    const seen: unknown[] = [];
+    const result = await run(
+      where,
+      [{ text: "", length: true }, { text: "SAVED" }, { text: "SUMMARY" }, { text: "CONTINUED" }],
+      session,
+      { at: 0.99, flush: "SAVE WHAT YOU SHOULD KEEP" },
+      seen,
+    );
+    expect(result["result"]).toBe("done");
+    expect(result["finalMessage"]).toBe("CONTINUED");
+    expect(result["compaction"]).toMatchObject({ reason: "threshold", flushed: true });
+    expect(JSON.stringify(seen)).toContain("SAVE WHAT YOU SHOULD KEEP");
+  });
+
+  test("a save turn before a compaction that then fails leaves the turn failed with its own last text", async () => {
+    const { where, session } = await earlier();
+    // No answer is left for the summary, so the compaction fails after the save turn.
+    const result = await run(where, [{ text: "PART", length: true }, { text: "SAVED" }], session, { at: 0.99, flush: "SAVE" });
+    expect(result["result"]).toBe("failed");
+    expect(result["finalMessage"]).toBe("PART");
   });
 
   test("a turn that fails for lack of room still gives the last text it said", async () => {

@@ -47,6 +47,7 @@ import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
+import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
@@ -79,7 +80,7 @@ import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
-import { Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
+import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
 import { SentFiles } from "./sentfiles";
 import { addFiles, heldOf, incomingOfDrop, sentFiles } from "./botfiles";
@@ -561,6 +562,21 @@ function ReplyLine(props: { readonly message: Message }) {
   );
 }
 
+// The card under a reply whose context reached 75% or 90% (the phone's BotContext boards): how much is used, why to save now, and Save memory.
+function MemoryHintCard(props: { readonly message: Message; readonly onSave: () => void }) {
+  const card = memoryCard(props.message);
+  if (card === undefined) return null;
+  return (
+    <View testID={`memory-hint:${props.message.id}`} class="flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-16) border border-edge py-[calc(var(--u)*10)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*16)]">
+      <View class="min-w-0 flex-1 gap-[calc(var(--u)*2)]">
+        <Text class="text-xs leading-[18px] tabular-nums text-weak">{card.used}</Text>
+        <Text class="text-(length:--fs-ui-13) leading-[19px] text-ink">{card.line}</Text>
+      </View>
+      <Button label={WORDS.saveMemory} testID={`save-memory:${props.message.id}`} sm onPress={props.onSave} />
+    </View>
+  );
+}
+
 /** What a row needs of the chat besides its own message: little, and it changes rarely. */
 interface RowContext {
   readonly isTask: boolean;
@@ -623,6 +639,8 @@ function MessageRow(props: {
   readonly toggle: (key: string) => void;
   readonly onFold?: () => void;
   readonly env?: ChipEnv;
+  /** Save memory, pressed on the card under a reply that carries a memory hint. */
+  readonly onSaveMemory: () => void;
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
@@ -712,6 +730,7 @@ function MessageRow(props: {
       <Pieces rowIndex={props.index} pieces={() => pieces} open={props.open} toggle={props.toggle} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} {...(props.env === undefined ? {} : { env: props.env })} />
       <SentFiles client={props.client} chat={props.chat} message={message} />
       <ReplyLine message={message} />
+      <MemoryHintCard message={message} onSave={props.onSaveMemory} />
     </View>
   );
 }
@@ -1172,6 +1191,25 @@ export function ChatPage(props: ChatPageProps) {
     }
   };
 
+  /** Save memory: the chat's stream brings the person's message and the bot's reply; a refusal says why. */
+  let savingMemory = false;
+  const saveMemory = async (): Promise<void> => {
+    if (savingMemory) return;
+    savingMemory = true;
+    refusal.set(undefined);
+    try {
+      await client.saveMemory(chat, stop.signal);
+    } catch (error) {
+      if (!stop.signal.aborted) {
+        const line = saveMemoryRefusal(error, messageOf(error));
+        refusal.set(line);
+        props.onRefusal?.(line);
+      }
+    } finally {
+      savingMemory = false;
+    }
+  };
+
   const send = async (): Promise<void> => {
     const text = draftToSend(draft(), composing());
     if (text === undefined || sending()) return;
@@ -1433,6 +1471,7 @@ export function ChatPage(props: ChatPageProps) {
                 open={isOpen}
                 toggle={toggleBlock}
                 onFold={() => returnToRun(untracked(listIndex))}
+                onSaveMemory={() => void saveMemory()}
                 env={chipEnv}
                 {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
                 {...(taskDetail === undefined ? {} : { detail: taskDetail })}

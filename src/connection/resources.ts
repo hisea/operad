@@ -526,6 +526,7 @@ export function messageJson(message: ChatMessage): Json {
     ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
     ...optional("itemsOmitted", message.itemsOmitted),
     ...(message.newSession === true ? { newSession: true } : {}),
+    ...optional("memoryHint", message.memoryHint),
     time: message.time,
   };
 }
@@ -727,6 +728,28 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
   });
   return { chat: id, delivered: false, message: messageJson(message) };
 }
+
+/** Save memory: the person's message that gives a bot one turn to save what it should keep (ADR 0002 D12). */
+async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const id = param(input, "chat");
+  const target = chatTarget(options, id);
+  if (target.kind !== "bot") throw new HttpRefusal(409, SAVE_MEMORY_REFUSED);
+  await ensureOwnChat(options, id, target);
+  const given = { text: SAVE_MEMORY_TEXT, saveMemory: true };
+  const waiting = await options.chats.enqueue(id, given);
+  if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
+  const message = await options.chats.post(id, given);
+  void options.chats.run(id).catch((error: unknown) => {
+    options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
+  });
+  return { chat: id, delivered: false, message: messageJson(message) };
+}
+
+/** The refusal of Save memory in a chat that is not a bot's, in the words of ADR 0002 D2; the apps show it in their language. */
+export const SAVE_MEMORY_REFUSED = "Only a bot's chat has a memory to save.";
+
+/** The person's message that saves memory, in the words of the button (ADR 0002 D2). */
+export const SAVE_MEMORY_TEXT = "Save memory";
 
 /** The chat of a bot or a project, opened; a task's chat is refused with the words of `why`. */
 async function ownChat(input: HandlerInput, options: ResourcesOptions, why: string): Promise<string> {
@@ -1307,6 +1330,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   openTopic: (input, options) => closeTopic(options, param(input, "chat"), false),
   readChat,
   sendMessage,
+  saveMemory,
   stopChat,
   changeChatSettings,
   changeWaiting,
