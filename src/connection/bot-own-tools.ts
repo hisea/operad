@@ -13,6 +13,7 @@ import {
   addKnowledgeNote,
   answerProposalWith,
   BotError,
+  botOfReviewChat,
   checkMcpServers,
   expireProposals,
   finishProposal,
@@ -199,6 +200,7 @@ async function proposeMemory(args: Record<string, unknown>, context: ToolContext
   const proposal = refusing(() =>
     proposeMemoryChange(context.store, bot.id, files, {
       chat,
+      ...(botOfReviewChat(context.grant.session) === bot.id ? { review: true } : {}),
       ...(context.clock === undefined ? {} : { clock: context.clock }),
     }),
   );

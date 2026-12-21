@@ -38,6 +38,9 @@ interface World {
   readonly made: unknown[];
   readonly changed: { readonly id: string; readonly body: Record<string, unknown> }[];
   readonly removed: string[];
+  /** The bots a review was started of. */
+  readonly reviewed: string[];
+  review: () => StubResponse;
   /** The answers: a function, or a refusal as [status, message, field]. */
   make: (body: Record<string, unknown>) => StubResponse;
   change: (id: string, body: Record<string, unknown>) => StubResponse;
@@ -58,6 +61,8 @@ function world(): World {
     made: [],
     changed: [],
     removed: [],
+    reviewed: [],
+    review: () => ({ status: 202, body: { started: true } }),
     make: (body) => {
       const bot = { id: String(body["name"]).toLowerCase(), name: body["name"], agent: body["agent"], chat: `chat-${String(body["name"]).toLowerCase()}`, ...body };
       w.bots = [...w.bots, bot];
@@ -105,6 +110,10 @@ function routes(w: World, origin: string = LOCAL): Record<string, (request: Stub
       const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
       w.changed.push({ id: lastPart(request), body });
       return w.change(lastPart(request), body);
+    },
+    [`POST ${origin}/v1/bots/*/review`]: (request) => {
+      w.reviewed.push(decodeURIComponent(request.url.split("/").at(-2) ?? ""));
+      return w.review();
     },
     [`DELETE ${origin}/v1/bots/*`]: (request) => {
       w.removed.push(lastPart(request));
@@ -1026,6 +1035,38 @@ test("a rename Back: Settings opened from the page that was opened with the old 
   expect(app.accessibility("id:back")?.name).toBe("Back: ResearchX");
 });
 
+test("Memory: Review automatically with its line, a switch that sends the change at once, and Review now", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.waitFor("id:section:memory");
+  expect(app.texts()).toContain("Memory");
+  expect(app.texts()).toContain("Review automatically");
+  expect(app.texts()).toContain("A review reads the recent chats and proposes what to remember. At most 4 times a day.");
+  expect(app.accessibility("id:review-switch")).toMatchObject({ role: "switch", label: "Review automatically", checked: "false" });
+  await app.press("id:review-switch");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed).toEqual([{ id: "research", body: { autoReview: true } }]);
+  await app.waitUntil(() => app.accessibility("id:review-switch")?.checked === "true");
+  await app.press("id:review-now");
+  await app.waitUntil(() => w.reviewed.length === 1);
+  expect(w.reviewed).toEqual(["research"]);
+  w.review = () => refused("this server does not review bots");
+  await app.press("id:review-now");
+  await app.waitFor("id:problem:memory");
+  expect(app.texts()).toContain("this server does not review bots");
+  expect(app.accessibility("id:review-switch")?.description).toBe("this server does not review bots");
+});
+
+test("Memory in Chinese: 记忆, 自动回顾 with its line, and 立即回顾", async () => {
+  const w = world();
+  const app = await settingsPage(w, { languages: ["zh-Hans"] });
+  await app.waitFor("id:section:memory");
+  expect(app.texts()).toContain("记忆");
+  expect(app.texts()).toContain("自动回顾");
+  expect(app.texts()).toContain("回顾会读最近的对话，提议该记住什么。每天最多 4 次。");
+  expect(app.texts()).toContain("立即回顾");
+});
+
 test("the refusal of a changed agent, model, effort or access is the description of its own control", async () => {
   const w = world();
   const app = await settingsPage(w);
@@ -1393,10 +1434,10 @@ test("640px: a refusal under its field, and one above the buttons, fit the windo
   expect(form.y + form.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
 });
 
-test("keyboard: Settings is reached by Tab in the reading order of its rows, the tool servers after Skills, Remove last", async () => {
+test("keyboard: Settings is reached by Tab in the reading order of its rows, Memory and the tool servers after Skills, Remove last", async () => {
   const w = world();
   const app = await settingsPage(w);
-  const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "remove"];
+  const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "review-switch", "remove"];
   const seen: string[] = [];
   for (let step = 0; step < 30; step += 1) {
     await app.keyboard.press("Tab");
@@ -1404,7 +1445,7 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, the
   }
   const start = seen.indexOf("field:name");
   expect(start).toBeGreaterThanOrEqual(0);
-  expect(seen.slice(start, start + 13)).toEqual([
+  expect(seen.slice(start, start + 15)).toEqual([
     "field:name",
     "?",
     "?",
@@ -1415,8 +1456,10 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, the
     "skill:better-colors",
     "skill:better-layout",
     "skill:writing",
+    // Add a folder…, then after the switch Review now and Add a tool server…: a button's focus ring is not told apart here.
     "?",
-    // Add a folder… and Add a tool server…: a button's focus ring is not told apart here.
+    "review-switch",
+    "?",
     "?",
     "remove",
   ]);

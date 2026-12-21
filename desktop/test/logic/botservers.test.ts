@@ -120,6 +120,7 @@ function settings(answer?: (body: BotUpdate) => Promise<Bot> | undefined) {
         return Promise.resolve(held);
       },
       deleteBot: () => Promise.resolve(held),
+      startReview: () => Promise.resolve({ started: true }),
     },
     "research",
     () => undefined,

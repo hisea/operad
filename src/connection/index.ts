@@ -36,7 +36,16 @@ export {
   type TerminalProcess,
   type TerminalsOptions,
 } from "./terminals.ts";
-export { toolsOffered } from "./offered.ts";
+export { toolsOffered, REVIEW_TOOL_NAMES } from "./offered.ts";
+export {
+  openBotReviews,
+  reviewEndedLine,
+  REVIEW_STARTED_LINE,
+  type BotReviews,
+  type BotReviewsOptions,
+  type ReviewOutcome,
+  type ReviewStart,
+} from "./bot-review.ts";
 export {
   ADD_CHOICE,
   ADD_QUESTION,

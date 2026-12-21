@@ -839,6 +839,44 @@ function ServersSection(props: { readonly form: BotSettingsForm; readonly server
   );
 }
 
+/**
+ * Memory: the switch of the bot's automatic review with its line (the words of the phone board BotMemory), and Review
+ * now, which starts one at once; the bot's chat says when it starts and ends. The desktop has no board for it yet.
+ */
+function MemorySection(props: { readonly form: BotSettingsForm; readonly on: () => boolean; readonly problem: () => string | undefined }) {
+  const { form } = props;
+  return (
+    <View testID="section:memory">
+      <Heading text={WORDS.memory} />
+      <Card>
+        <Line
+          field="memory"
+          label={WORDS.reviewAutomatically}
+          first
+          hint={WORDS.reviewAutomaticallyLine}
+          problem={props.problem}
+          control={(describedBy) => (
+            <Switch
+              testID="review-switch"
+              accessibilityLabel={WORDS.reviewAutomatically}
+              accessibilityDescribedBy={describedBy()}
+              checked={props.on()}
+              onChange={({ checked }) => form.choose({ autoReview: checked })}
+              class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+              trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
+              thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+              thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+            />
+          )}
+        />
+      </Card>
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row">
+        <Button label={WORDS.reviewNow} testID="review-now" kind="fill" onPress={() => void form.reviewNow()} />
+      </View>
+    </View>
+  );
+}
+
 /** Remove, the last row: a line that asks "Remove this bot?" in place, with Cancel and Remove. */
 function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: () => boolean; readonly problem: () => string | undefined }) {
   let remove: ViewRef | undefined;
@@ -895,7 +933,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
 
 /**
  * A bot's settings: the same page with no Create. `back` goes to the bot's pages, `removed` leaves them; both are the
- * app's. Between Skills and Remove stand the tool servers.
+ * app's. Between Skills and Remove stand Memory (the automatic review and Review now) and the tool servers.
  */
 export function BotSettingsPage(props: {
   readonly client: SettingsClient;
@@ -941,6 +979,7 @@ export function BotSettingsPage(props: {
           if (!ready()) return null;
           return (
             <Fields ops={ops}>
+              <MemorySection form={form} on={() => draft()?.autoReview === true} problem={() => problems().fields.memory} />
               <ServersSection form={form} servers={servers} problem={() => problems().fields.servers} />
               <RemoveRow form={form} removing={removing} problem={() => problems().form} />
             </Fields>

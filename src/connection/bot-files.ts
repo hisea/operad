@@ -18,6 +18,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   botOfChat,
+  botOfReviewChat,
   botProtectedFolders,
   getBot,
   listBots,
@@ -164,8 +165,9 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
   };
   const stop = store.watch((fact) => {
     if (fact.kind !== MESSAGE_FACT || fact.object?.type !== "chat") return;
-    const task = botOfChat(fact.object.id) === undefined;
-    const id = botOfChat(fact.object.id) ?? botOfTask(store, fact.object.id);
+    const review = botOfReviewChat(fact.object.id);
+    const task = botOfChat(fact.object.id) === undefined && review === undefined;
+    const id = botOfChat(fact.object.id) ?? review ?? botOfTask(store, fact.object.id);
     if (id === undefined) return;
     const bot = botNamed(id);
     if (bot === undefined) return;
@@ -212,8 +214,10 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
       for (const owner of [...mine.keys()]) if (!present.has(owner)) mine.delete(owner);
       if (changed.size === 0) return;
       const shown = [...changed].sort().map((path) => shownPath(bot.folder, path));
-      // The person reads the chat of the round: the bot's chat that ran it, or the chat of the bot that owns the task.
-      chats.note(task ? chatOfStoredTask(store, fact.object.id, id) : fact.object.id, changedLine(shown, task ? fact.object.id : undefined));
+      // The person reads the chat of the round: the bot's chat that ran it, the bot's own chat for a review (no app
+      // lists a review's chat), or the chat of the bot that owns the task.
+      const where = task ? chatOfStoredTask(store, fact.object.id, id) : review === undefined ? fact.object.id : `bot-${id}`;
+      chats.note(where, changedLine(shown, task ? fact.object.id : undefined));
     } catch (error) {
       log(`bot ${id}: looking at the bots' memory and skills failed: ${messageOf(error)}`);
     }

@@ -31,10 +31,15 @@ public struct Bot: Codable, Sendable, Equatable {
     /// The tool servers of other makers given to the bot. Absent when it has none. No secret
     /// value is ever given back: only the names.
     public var mcpServers: [McpServer]?
+    /// True when the bot reviews its recent chats by itself and proposes what to remember: at
+    /// most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's)
+    /// or a message of the person has waited 3 days, never while its chat writes a reply. Absent
+    /// when it is off.
+    public var autoReview: Bool?
     /// The id of the bot's chat.
     public var chat: String
 
-    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServer]? = nil, chat: String) {
+    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServer]? = nil, autoReview: Bool? = nil, chat: String) {
         self.id = id
         self.name = name
         self.agent = agent
@@ -44,6 +49,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.access = access
         self.skillPaths = skillPaths
         self.mcpServers = mcpServers
+        self.autoReview = autoReview
         self.chat = chat
     }
 }
@@ -176,8 +182,10 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     /// instead of servers and serversText. A name the bot has already is refused. Adding is the
     /// person's consent, as for servers.
     public var addServersText: String?
+    /// True turns on the bot's automatic review, false turns it off.
+    public var autoReview: Bool?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil, autoReview: Bool? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -188,6 +196,7 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.servers = servers
         self.serversText = serversText
         self.addServersText = addServersText
+        self.autoReview = autoReview
     }
 }
 
@@ -341,6 +350,15 @@ public struct MemoryRestored: Codable, Sendable, Equatable {
         self.path = path
         self.version = version
         self.backup = backup
+    }
+}
+
+public struct ReviewStarted: Codable, Sendable, Equatable {
+    /// False when a review of the bot runs already: nothing new is started.
+    public var started: Bool
+
+    public init(started: Bool) {
+        self.started = started
     }
 }
 
@@ -2716,6 +2734,15 @@ public struct OperadAPI: Sendable {
     /// changeWaiting.
     public func sendWaiting(chat: String, message: String) async throws -> WaitingReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Start a review of a bot, as the person: a session of the bot apart from its chats, with no
+    /// tool that writes memory, reads the messages of its chats since its last review (the newest
+    /// 80) and its memory, and proposes memory changes in the bot's chat. First the memory lines
+    /// that ended on a day before today are removed, with a backup. The bot's chat says when it
+    /// starts and ends. It answers at once; the review goes on.
+    public func startReview(bot: String) async throws -> ReviewStarted {
+        try await send("POST", path: "/v1/bots/\(Self.segment(bot))/review", query: [], body: Optional<NoBody>.none)
     }
 
     /// Start a command, or the person's login shell when the command is empty or absent, on a new

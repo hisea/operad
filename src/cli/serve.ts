@@ -12,6 +12,7 @@ import {
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openBotReviews,
   openDesktopPublisher,
   openBotFileGuard,
   openBotMcp,
@@ -347,6 +348,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           ...(bot.access === undefined ? {} : { access: bot.access }),
           skillPaths: bot.skillPaths,
           ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
+          ...(bot.autoReview === true ? { autoReview: true } : {}),
           ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
         });
       }
@@ -431,7 +433,24 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     });
     runner.setMcpSource((chatId, agent) => botMcp.forChat(chatId, agent));
     await time("bots' tool servers", () => botMcp.recover());
-    undo.push(time("repeating tasks", () => tickTimer(options.clock, () => runner.tick())));
+    // A bot's reviews: the person starts one; a bot with automatic review starts its own on the tick.
+    const reviews = openBotReviews({
+      store,
+      chats: runner.chats,
+      home,
+      bots: () => bots.list(),
+      log,
+      memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
+      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
+    });
+    undo.push(
+      time("repeating tasks", () =>
+        tickTimer(options.clock, () => {
+          runner.tick();
+          void reviews.check();
+        }),
+      ),
+    );
     const terminals = time(
       "terminals",
       () =>
@@ -477,6 +496,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           home,
           botEffects: runner.botEffects,
           memoryWritten: (bot: string, paths: readonly string[]) => fileGuard.acceptFiles(bot, paths),
+          reviews,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),

@@ -44,6 +44,8 @@ export interface HomeBot {
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
   /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
   readonly keepRunsDays?: number | undefined;
+  /** True when the bot reviews its chats by itself; off when absent. */
+  readonly autoReview?: boolean | undefined;
 }
 
 /** The longest name a person gives a bot, in characters. */
@@ -178,6 +180,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "skills",
   "mcpServers",
   "keepRunsDays",
+  "autoReview",
 ]);
 
 /** Validates a bots settings value against the shipped schema, resolving folders. */
@@ -236,6 +239,8 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
       fail(`bots.${name}.keepRunsDays`, `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
     }
+    const autoReview = entry["autoReview"];
+    if (autoReview !== undefined && typeof autoReview !== "boolean") fail(`bots.${name}.autoReview`, "must be true or false");
     // A folder written absolute may name the home as it was before it moved.
     const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(paths.read(writtenFolder), home));
     const { folder, ownFolder } = botFolders(home, name, named);
@@ -251,6 +256,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       skillPaths,
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
       ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
+      ...(autoReview === true ? { autoReview: true } : {}),
     });
   }
   return bots;
