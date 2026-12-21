@@ -739,6 +739,22 @@ class ChatService implements Chats {
     return made;
   }
 
+  async removeFiles(id: string): Promise<void> {
+    if (this.attachmentsDir === undefined || this.attachmentsDir.length === 0) return;
+    const folder = join(this.attachmentsDir, safeFileName(requireText(id, "chat id")));
+    await rm(folder, { recursive: true, force: true });
+  }
+
+  remove(id: string): void {
+    if (this.drains.has(id)) throw new ChatError(`the chat "${id}" is replying`);
+    this.store.purge(CHAT_OBJECT_TYPE, requireText(id, "chat id"), "chats:expired");
+    this.lastMessages.delete(id);
+    this.outputs.delete(id);
+    this.liveRaw.delete(id);
+    this.liveItems.delete(id);
+    this.questionClaims.delete(id);
+  }
+
   async stop(id: string): Promise<void> {
     const drain = this.drains.get(id);
     if (drain === undefined) return;

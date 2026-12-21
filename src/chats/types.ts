@@ -446,6 +446,10 @@ export interface ServerQuestions {
 /** The chats module on one store. */
 export interface Chats {
   open(input: OpenChatInput): Chat;
+  /** Deletes the files attached to a chat's messages. */
+  removeFiles(id: string): Promise<void>;
+  /** Deletes a chat that is not replying, its messages and history included (ADR 0002 D7). */
+  remove(id: string): void;
   get(id: string): Promise<Chat | undefined>;
   list(): Promise<readonly Chat[]>;
   messages(id: string): Promise<readonly ChatMessage[]>;

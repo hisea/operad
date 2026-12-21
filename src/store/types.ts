@@ -152,6 +152,11 @@ export interface Store {
   list(type: string, options?: ListOptions): ListPage;
   /** Delete the object row, record its removal fact with a cause, and keep earlier facts. */
   remove(type: string, id: string, cause: FactCause): void;
+  /**
+   * Delete an object with every fact about it, leaving one removal fact. Only
+   * for what has expired (ADR 0002 D7). Nothing happens when there is nothing.
+   */
+  purge(type: string, id: string, cause: FactCause): void;
 
   /** Close the database and stop any watches. */
   close(): void;

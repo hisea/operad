@@ -381,6 +381,13 @@
       "default": "accept",
       "description": "Whether a task becomes done by itself once its checks pass (checks) or waits to be accepted (accept)."
     },
+    "keepRunsDays": {
+      "type": "integer",
+      "minimum": 7,
+      "maximum": 14,
+      "default": 14,
+      "description": "How many days the ended runs of a repeating task are kept; then each is removed with its chat and logs. The last run is always kept."
+    },
     "commandTimeoutSecs": {
       "type": "number",
       "exclusiveMinimum": 0,

@@ -12,6 +12,7 @@ import { dropPins } from "./mcp-pins.ts";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
+import { isKeepRunsDays } from "../tasks/retention.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
@@ -55,6 +56,8 @@ export interface Bot {
   readonly skillPaths: readonly string[];
   /** The servers of other makers the bot is given; none when absent. */
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
+  /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -92,6 +95,8 @@ export interface CreateBotInput {
   readonly effort?: string | undefined;
   readonly skillPaths?: readonly string[] | undefined;
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
+  /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
 }
 
 export interface BotUpdateInput {
@@ -205,6 +210,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
   const effort = typeof data["effort"] === "string" ? data["effort"] : undefined;
   const access = isBotAccess(data["access"]) ? data["access"] : undefined;
   const mcpServers = decodeMcpServers(data["mcpServers"]);
+  const keepRunsDays = isKeepRunsDays(data["keepRunsDays"]) ? data["keepRunsDays"] : undefined;
   return {
     id,
     name,
@@ -216,6 +222,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     ...(access === undefined ? {} : { access }),
     skillPaths,
     ...(mcpServers.length === 0 ? {} : { mcpServers }),
+    ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     createdAt,
     updatedAt,
   };
@@ -231,6 +238,7 @@ function encodeBot(bot: Bot): JsonObject {
     model: bot.model ?? null,
     effort: bot.effort ?? null,
     access: bot.access ?? null,
+    keepRunsDays: bot.keepRunsDays ?? null,
     skillPaths: [...bot.skillPaths],
     mcpServers: (bot.mcpServers ?? []).map((server) => ({
       name: server.name,
@@ -296,6 +304,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
+    ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
     createdAt: now,
     updatedAt: now,
   };
@@ -336,6 +345,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.access === undefined ? {} : { access: input.access }),
     skillPaths: [...(input.skillPaths ?? [])],
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
+    ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -378,6 +388,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     ...(next.access === undefined ? {} : { access: next.access }),
     skillPaths: next.skillPaths,
     ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
+    ...(next.keepRunsDays === undefined ? {} : { keepRunsDays: next.keepRunsDays }),
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };

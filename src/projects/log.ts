@@ -9,14 +9,17 @@ import {
   appendFile,
   mkdir,
   open,
+  readdir,
   readFile,
   rename,
+  rm,
   stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
+import { isMissingFile } from "../platform/support.ts";
 
 export interface ProjectLogLocation {
   readonly projectPath: string;
@@ -252,4 +255,19 @@ export async function createProjectLogger(
     writtenBytes: () => written,
     readFrom,
   };
+}
+
+/** Deletes the logs a task's prepare, check and link runs wrote in a log folder. */
+export async function removeTaskLogs(directory: string, taskId: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(directory);
+  } catch (error) {
+    if (isMissingFile(error)) return;
+    throw error;
+  }
+  const prefixes = [`task-${safeLogName(taskId)}-`, `${safeLogName(taskId)}-`];
+  for (const name of names) {
+    if (prefixes.some((prefix) => name.startsWith(prefix))) await rm(join(directory, name), { force: true });
+  }
 }

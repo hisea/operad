@@ -5,6 +5,7 @@
  * `bots.schema.json` beside this module.
  */
 
+import { isKeepRunsDays, KEEP_RUNS_DAYS } from "../tasks/retention.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
@@ -37,6 +38,8 @@ export interface HomeBot {
   readonly skillPaths: readonly string[];
   /** The servers of other makers the bot is given; no secret value is in the file. */
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
+  /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
 }
 
 /** The longest name a person gives a bot, in characters. */
@@ -105,6 +108,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "skillPaths",
   "skills",
   "mcpServers",
+  "keepRunsDays",
 ]);
 
 /** Validates a bots settings value against the shipped schema, resolving folders. */
@@ -157,6 +161,10 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
         ? []
         : stringList(listedSkills, `bots.${name}.skillPaths`);
     const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
+    const keepRunsDays = entry["keepRunsDays"];
+    if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
+      fail(`bots.${name}.keepRunsDays`, `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
+    }
     const { folder, ownFolder } = botFolders(home, name, writtenFolder);
     bots.push({
       id: name,
@@ -169,6 +177,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       ...(isBotAccess(written) ? { access: written } : {}),
       skillPaths,
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
+      ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     });
   }
   return bots;

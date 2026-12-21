@@ -148,6 +148,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.model === undefined ? {} : { model: bot.model }),
     ...(bot.effort === undefined ? {} : { effort: bot.effort }),
     ...(bot.access === undefined ? {} : { access: bot.access }),
+    ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
     ...(folder === undefined ? {} : { folder }),
     ...(bot.skillPaths.length === 0 ? {} : { skillPaths: [...bot.skillPaths] }),
     ...((bot.mcpServers ?? []).length === 0
@@ -380,6 +381,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         model: bot.model,
         effort: bot.effort,
         access: bot.access,
+        keepRunsDays: bot.keepRunsDays,
         skillPaths: [...bot.skillPaths],
         mcpServers: bot.mcpServers ?? [],
       })),
@@ -486,6 +488,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
+      ...(before.keepRunsDays === undefined ? {} : { keepRunsDays: before.keepRunsDays }),
       skillPaths,
       ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });

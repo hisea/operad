@@ -493,6 +493,32 @@ class SqliteStore implements Store {
     this.notify(result.facts);
   }
 
+  purge(type: string, id: string, cause: FactCause): void {
+    assertName(type, "object type");
+    assertName(id, "object id");
+    assertCause(cause);
+    this.assertOpen();
+    const result = this.write(() => {
+      const known = this.database
+        .query("SELECT 1 FROM facts WHERE object_type = ? AND object_id = ? LIMIT 1")
+        .get(type, id);
+      if (known === null && this.objectRow(type, id) === null) return { facts: [] as Fact[] };
+      this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+      // The removal fact goes in first, so the highest sequence number is never used twice.
+      const stored = this.insertFactsLocked(
+        [{ kind: OBJECT_REMOVE_FACT, payload: {}, cause, object: { type, id } }],
+        this.clock(),
+      );
+      this.database.run("DELETE FROM facts WHERE object_type = ? AND object_id = ? AND seq < ?", [
+        type,
+        id,
+        stored[0]?.seq ?? 0,
+      ]);
+      return { facts: stored };
+    });
+    this.notify(result.facts);
+  }
+
   list(type: string, options: ListOptions = {}): ListPage {
     assertName(type, "object type");
     this.assertOpen();

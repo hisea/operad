@@ -40,6 +40,13 @@ function keyOf(repository: string, taskId: string): string {
   return `${repository}/${taskId}`;
 }
 
+/** Deletes what is recorded of a task's checks, history included (ADR 0002 D7). */
+export function forgetCheckRecords(store: Store, repository: string, taskId: string): void {
+  for (const type of [CHECK_RECORD_TYPE, CHECK_RUN_TYPE]) {
+    store.purge(type, keyOf(repository, taskId), "projects:expired");
+  }
+}
+
 /** Records that a new check run started for a task. */
 export function claimCheckRun(
   store: Store,

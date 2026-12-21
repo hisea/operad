@@ -74,6 +74,13 @@
             "items": { "type": "string", "minLength": 1 },
             "description": "Extra skill directories, the older name of skillPaths."
           },
+          "keepRunsDays": {
+            "type": "integer",
+            "minimum": 7,
+            "maximum": 14,
+            "default": 14,
+            "description": "How many days the ended runs of the bot's repeating tasks are kept; then each is removed with its chat and logs. The last run is always kept."
+          },
           "mcpServers": {
             "type": "object",
             "description": "Servers of other makers given to the bot, by name. Each is a program that runs on this computer; a package runner needs the exact version of the package. The values of the secrets are not here: they are kept in mcp-secrets.json.",

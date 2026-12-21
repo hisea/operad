@@ -169,3 +169,8 @@ export function uncommittedStatus(tree: string, made: ReadonlySet<string>): GitR
   if (status.out.split("\n").some((line) => !line.startsWith("??"))) return status;
   return untrackedFiles(tree).every((file) => made.has(file)) ? { ...status, out: "" } : status;
 }
+
+/** Deletes what is recorded of a task's exec links, history included (ADR 0002 D7). */
+export function forgetExecRecord(store: Store, projectPath: string, taskId: string): void {
+  store.purge(EXEC_RUN_TYPE, keyOf(projectPath, taskId), "projects:expired");
+}

@@ -46,7 +46,7 @@ import type { ChatMcp, ChatMessage, ChatSessionTools, Chats } from "../chats/typ
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
-import { cleanupEndedTask, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
+import { cleanupEndedTask, KEPT_TREE_TYPE, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
 import { git } from "../projects/git.ts";
 import { ensureProjectBriefs } from "../projects/brief.ts";
 import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
@@ -62,7 +62,12 @@ import type { WorkerNodeHost } from "../projects/node-session.ts";
 import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
-import { projectLogDirectory } from "../projects/log.ts";
+import { projectLogDirectory, removeTaskLogs } from "../projects/log.ts";
+import { forgetExecRecord } from "../projects/exec-record.ts";
+import { forgetCheckRecords } from "../projects/state.ts";
+import { expiredRuns, KEEP_RUNS_DAYS } from "./retention.ts";
+import { CHECK_WAIT_TYPE } from "./check-wait.ts";
+import { existsSync } from "node:fs";
 import {
   acceptProjectTask,
   filesOnlyPersonAccepts,
@@ -113,6 +118,9 @@ const RUN_OBJECT_TYPE = "task-run";
 
 /** Marks a work round whose cancelled reply came from stopping the server. */
 const RUN_STOP_OBJECT_TYPE = "task-run-stop";
+const TREE_CLEANUP_TYPE = "task-tree-cleanup";
+/** How often old runs are looked for. */
+const EXPIRY_EVERY_MS = 3_600_000;
 
 /** How many cancelled rounds in a row are continued before a person is asked. */
 const MAX_CONTINUES = 3;
@@ -206,6 +214,8 @@ export interface Runner {
   tick(): void;
   /** Cleans up ended tasks after the server is listening. */
   sweepEnded(): Promise<void>;
+  /** Removes the runs kept long enough now; `tick` starts it once an hour. */
+  expireRuns(): Promise<void>;
   /** Resolves when every settings reload queued or running now has finished. */
   settled(): Promise<void>;
   /** Stops running commands and sessions without recording them as failed. */
@@ -431,6 +441,8 @@ class TaskRunner implements Runner {
   private closed = false;
   private stopping: Promise<void> | undefined;
   private cleanupSweep: Promise<void> | undefined;
+  private expiry: Promise<void> | undefined;
+  private nextExpiry = 0;
   private readonly stopController = new AbortController();
   private readonly mergeAttempts: MergeAttempts = createMergeAttempts();
 
@@ -926,6 +938,7 @@ class TaskRunner implements Runner {
         ...(given.model === undefined ? {} : { model: given.model }),
         ...(given.effort === undefined ? {} : { effort: given.effort }),
         ...(given.access === undefined ? {} : { access: given.access }),
+        ...(given.keepRunsDays === undefined ? {} : { keepRunsDays: given.keepRunsDays }),
         skillPaths: given.skillPaths,
         ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
       });
@@ -1045,6 +1058,87 @@ class TaskRunner implements Runner {
     if (this.closed) return;
     this.tasks.fireRepeats();
     this.schedule();
+    if (this.nowMs() >= this.nextExpiry) void this.expireRuns();
+  }
+
+  /** Removes the runs of repeating tasks kept long enough (ADR 0002 D7); one pass at a time. */
+  expireRuns(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.expiry !== undefined) return this.expiry;
+    this.nextExpiry = this.nowMs() + EXPIRY_EVERY_MS;
+    this.expiry = this.removeExpired()
+      .catch((error: unknown) => this.log(`removing old runs failed: ${messageOf(error)}`))
+      .finally(() => {
+        this.expiry = undefined;
+      });
+    return this.expiry;
+  }
+
+  private expiredNow(): readonly (readonly Task[])[] {
+    return expiredRuns(this.tasks.list(), (run) => this.keptDays(run), this.nowMs());
+  }
+
+  /** How long an ended run is kept; undefined while its project or bot is not served. */
+  private keptDays(run: Task): number | undefined {
+    if (run.owner.type === "bot") {
+      const bot = this.botOf(run.owner.id);
+      return bot === undefined ? undefined : (bot.keepRunsDays ?? KEEP_RUNS_DAYS.default);
+    }
+    const served = this.byId.get(run.owner.id);
+    return served === undefined ? undefined : (served.projects.settings().keepRunsDays ?? KEEP_RUNS_DAYS.default);
+  }
+
+  private async removeExpired(): Promise<void> {
+    for (const family of this.expiredNow()) {
+      const run = family.at(-1);
+      if (run === undefined || this.closed) return;
+      try {
+        if (await this.inUse(family)) continue;
+        for (const task of family) {
+          this.cleanupTask(task.id);
+          await this.chats.removeFiles(task.id);
+          await removeTaskLogs(this.logDirectoryOf(task), task.id);
+        }
+        // Looked at again: something may have come to name it while the files went.
+        const still = this.expiredNow().some((found) => found.at(-1)?.id === run.id);
+        if (still && !(await this.inUse(family)) && !this.closed) this.forgetRun(family);
+      } catch (error) {
+        this.log(`task ${run.id}: could not be removed: ${messageOf(error)}`);
+      }
+    }
+  }
+
+  /** Whether something still runs for one of these tasks, or its worktree is still there. */
+  private async inUse(family: readonly Task[]): Promise<boolean> {
+    for (const task of family) {
+      if (this.drivers.has(task.id) || (await this.chats.running(task.id))) return true;
+      if (task.owner.type !== "project" || task.treeOf !== undefined || task.review !== undefined) continue;
+      this.cleanupTask(task.id);
+      const served = this.byId.get(task.owner.id);
+      if (served === undefined || existsSync(served.projects.worktreePath(task.id))) return true;
+    }
+    return false;
+  }
+
+  private logDirectoryOf(task: Task): string {
+    return projectLogDirectory(this.home, task.owner.type === "bot" ? `bot-${task.owner.id}` : task.owner.id);
+  }
+
+  /** Forgets the tasks that go together, the run last, so a stop in the middle is taken up again. */
+  private forgetRun(family: readonly Task[]): void {
+    for (const task of family) {
+      this.chats.remove(task.id);
+      const served = task.owner.type === "project" ? this.byId.get(task.owner.id) : undefined;
+      if (served !== undefined) {
+        forgetCheckRecords(this.store, served.projects.projectPath, task.id);
+        forgetExecRecord(this.store, served.projects.projectPath, task.id);
+      }
+      for (const type of [RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]) {
+        this.store.purge(type, task.id, "tasks:expired");
+      }
+      this.store.purge(TASK_OBJECT_TYPE, task.id, "tasks:expired");
+      this.cleanupTried.delete(task.id);
+    }
   }
 
   async settled(): Promise<void> {
@@ -1097,6 +1191,7 @@ class TaskRunner implements Runner {
     }
     await this.mergeAttempts.wait();
     await this.cleanupSweep;
+    await this.expiry;
     this.retiredTasks.clear();
   }
 
@@ -1184,7 +1279,7 @@ class TaskRunner implements Runner {
       });
       if (result !== "wait") {
         this.cleanupTried.add(id);
-        if (result !== "nothing") this.store.put("task-tree-cleanup", id, { result }, "tasks:tree-cleanup");
+        if (result !== "nothing") this.store.put(TREE_CLEANUP_TYPE, id, { result }, "tasks:tree-cleanup");
       }
       if (prune && (result === "removed" || result === "branch-failed")) git(served.projects.projectPath, ["worktree", "prune"]);
       return result;
