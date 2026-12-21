@@ -83,6 +83,19 @@ async function world(text?: string): Promise<World> {
   };
 }
 
+describe("a bot's kept days", () => {
+  test("a change from the app leaves keepRunsDays in the file", async () => {
+    const w = await world(JSON.stringify({ bots: { ada: { agent: "fake", keepRunsDays: 9 } } }));
+    try {
+      const changed = await changeBotInHome(w.ctx, "ada", { name: "Ada" });
+      expect(changed.keepRunsDays).toBe(9);
+      expect(w.file()).toMatchObject({ bots: { ada: { keepRunsDays: 9 } } });
+    } finally {
+      w.close();
+    }
+  });
+});
+
 async function refusal(work: Promise<unknown>): Promise<{ field: unknown; message: string }> {
   try {
     await work;
@@ -238,6 +251,29 @@ describe("refusals, each with the field it is about", () => {
         message: "a name is 1 to 60 characters on one line",
       });
     }
+    w.close();
+  });
+
+  test("a name with a control character; the spaces around a name are dropped before it is measured", async () => {
+    const w = await world();
+    for (const name of ["a\tb", "a\u0000b", "a\u007fb", "a\u0085b"]) {
+      expect(await refusal(createBotInHome(w.ctx, { name, agent: "claude" }))).toMatchObject({ field: "name" });
+    }
+    const made = await createBotInHome(w.ctx, { name: `  ${"字".repeat(60)}\n`, agent: "claude" });
+    expect(made.name).toBe("字".repeat(60));
+    expect(await refusal(changeBotInHome(w.ctx, made.id, { name: "a\tb" }))).toMatchObject({ field: "name" });
+    const renamed = await changeBotInHome(w.ctx, made.id, { name: " 小助手 " });
+    expect([renamed.id, renamed.name]).toEqual([made.id, "小助手"]);
+    w.close();
+  });
+
+  test("the file's names are read trimmed, and one with a control character does not read", async () => {
+    const w = await world(JSON.stringify({ bots: { b: { agent: "claude", name: "  写作助手 " } } }));
+    const read = await readHomeBots(w.home);
+    expect(read.ok && read.bots[0]?.name).toBe("写作助手");
+    writeFileSync(botsSettingsPath(w.home), JSON.stringify({ bots: { b: { agent: "claude", name: "a\tb" } } }));
+    const again = await readHomeBots(w.home);
+    expect(again.ok ? "read" : again.message).toContain("bots.b.name");
     w.close();
   });
 
@@ -527,6 +563,13 @@ describe("removing a bot", () => {
     expect(w.ctx.bots.find("stay")).toBeDefined();
     expect(w.removed).toEqual([]);
     expect(readFileSync(botsSettingsPath(w.home), "utf8")).toBe(text);
+    w.close();
+  });
+
+  test("the refusal to remove a busy bot names it as a person sees it", async () => {
+    const w = await world(JSON.stringify({ bots: { b1: { agent: "claude", name: "写作助手" } } }));
+    w.unended.set("b1", 1);
+    expect((await refusal(removeBotFromHome(w.ctx, "b1"))).message).toBe('bot "写作助手" has a task that has not ended, so it stays');
     w.close();
   });
 

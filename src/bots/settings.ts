@@ -6,6 +6,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { isKeepRunsDays, KEEP_RUNS_DAYS } from "../tasks/retention.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homePaths, type HomePaths } from "../platform/home-paths.ts";
@@ -41,17 +42,17 @@ export interface HomeBot {
   readonly skillPaths: readonly string[];
   /** The servers of other makers the bot is given; no secret value is in the file. */
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
+  /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
 }
 
 /** The longest name a person gives a bot, in characters. */
 export const BOT_DISPLAY_NAME_MAX = 60;
 
-/** Why a display name is refused, or undefined when it is one: 1 to 60 characters on one line. */
+/** Why a display name is refused, or undefined when it is one: trimmed, 1 to 60 characters on one line, no control characters. */
 export function displayNameProblem(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return "a name is 1 to 60 characters on one line";
-  }
-  if ([...value].length > BOT_DISPLAY_NAME_MAX || /[\r\n\u2028\u2029]/.test(value)) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (name.length === 0 || [...name].length > BOT_DISPLAY_NAME_MAX || /[\p{Cc}\u2028\u2029]/u.test(name)) {
     return "a name is 1 to 60 characters on one line";
   }
   return undefined;
@@ -131,6 +132,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "skillPaths",
   "skills",
   "mcpServers",
+  "keepRunsDays",
 ]);
 
 /** Validates a bots settings value against the shipped schema, resolving folders. */
@@ -184,12 +186,16 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
         ? []
         : stringList(listedSkills, `bots.${name}.skillPaths`).map((path) => paths.read(path));
     const mcpServers = mcpServersOfEntry(paths, entry["mcpServers"], `bots.${name}.mcpServers`);
+    const keepRunsDays = entry["keepRunsDays"];
+    if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
+      fail(`bots.${name}.keepRunsDays`, `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
+    }
     // A folder written absolute may name the home as it was before it moved.
     const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(writtenFolder, home));
     const { folder, ownFolder } = botFolders(home, name, named);
     bots.push({
       id: name,
-      name: String(displayName),
+      name: String(displayName).trim(),
       folder,
       ownFolder,
       agent,
@@ -198,6 +204,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       ...(isBotAccess(written) ? { access: written } : {}),
       skillPaths,
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
+      ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     });
   }
   return bots;

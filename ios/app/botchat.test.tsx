@@ -503,6 +503,16 @@ for (const [language, field, other] of [
   });
 }
 
+test("a session's message in a bot's chat is signed with the bot's name, never its id", async () => {
+  const report = { id: "m3", from: "person", text: "Done.", attachments: [], time: 3_000, sender: { type: "session", id: "s1" } };
+  const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), report]);
+  w.bots = [{ id: "b1", name: "写作助手", agent: "pi", chat: CHAT }];
+  const app = await openBot(w);
+  await app.waitFor("id:message:m3");
+  expect(app.shows("id:message:m3 >> text:写作助手")).toBe(true);
+  expect(app.shows("id:message:m3 >> text:b1")).toBe(false);
+});
+
 test("a bot renamed while its chat is open shows the new name in the field and on its replies, without a reload", async () => {
   const w = namedWorld("Tech Lead");
   w.streams.push({ body: "", parts: [{ body: event(1, { type: "bot", bot: "b1" }), delay: 5_000 }] });

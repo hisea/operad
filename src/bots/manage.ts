@@ -152,6 +152,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.model === undefined ? {} : { model: bot.model }),
     ...(bot.effort === undefined ? {} : { effort: bot.effort }),
     ...(bot.access === undefined ? {} : { access: bot.access }),
+    ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
     ...(folder === undefined ? {} : { folder }),
     ...(bot.skillPaths.length === 0 ? {} : { skillPaths: bot.skillPaths.map(paths.stored) }),
     ...((bot.mcpServers ?? []).length === 0
@@ -384,6 +385,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         model: bot.model,
         effort: bot.effort,
         access: bot.access,
+        keepRunsDays: bot.keepRunsDays,
         skillPaths: [...bot.skillPaths],
         mcpServers: bot.mcpServers ?? [],
       })),
@@ -490,6 +492,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
+      ...(before.keepRunsDays === undefined ? {} : { keepRunsDays: before.keepRunsDays }),
       skillPaths,
       ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });
@@ -508,8 +511,8 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
 }
 
 /** The line that says why a bot stays: it has a task that has not ended. */
-export function keptLine(id: string): string {
-  return `bot "${id}" has a task that has not ended`;
+export function keptLine(bot: string): string {
+  return `bot "${bot}" has a task that has not ended`;
 }
 
 /**
@@ -537,7 +540,7 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
     // The check and the removal from the lists follow each other with nothing awaited between,
     // so a task opened meanwhile either was seen or finds no bot. Then the file is written; when
     // that fails the bot comes back, so the file and the lists are never left apart.
-    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
+    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(bot.name)}, so it stays`);
     ctx.bots.remove(id);
     try {
       const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));

@@ -36,8 +36,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "pattern": "^[^\\r\\n\\u2028\\u2029]*[^\\s][^\\r\\n\\u2028\\u2029]*$",
-            "description": "What a person sees: 1 to 60 characters on one line, any language. Without it the bot's key is its name."
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "description": "What a person sees: free text in any language, 1 to 60 characters on one line with no control characters, read without the spaces around it. No two bots are made or renamed to the same name. Without it the bot's key is its name. The key is the bot's id and does not change with the name."
           },
           "access": {
             "enum": ["plan", "edits", "full"],
@@ -86,6 +86,13 @@
             "type": "array",
             "items": { "type": "string", "minLength": 1 },
             "description": "Extra skill directories, the older name of skillPaths."
+          },
+          "keepRunsDays": {
+            "type": "integer",
+            "minimum": 7,
+            "maximum": 14,
+            "default": 14,
+            "description": "How many days the ended runs of the bot's repeating tasks are kept; then each is removed with its chat and logs. The last run is always kept."
           },
           "mcpServers": {
             "type": "object",

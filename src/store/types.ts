@@ -160,6 +160,12 @@ export interface Store {
   /** Delete the object row, record its removal fact with a cause, and keep earlier facts. */
   remove(type: string, id: string, cause: FactCause): void;
   /**
+   * Delete objects with every fact about them, leaving one removal fact each,
+   * in one transaction. Only for what has expired (ADR 0002 D7). An object
+   * there is nothing of is passed over.
+   */
+  purge(objects: readonly ObjectRef[], cause: FactCause): void;
+  /**
    * Store and delete several objects in one transaction, each with its own
    * fact, in the order given. Returns each stored object, or undefined for a
    * removal (also of an object that was not there, which writes nothing).
