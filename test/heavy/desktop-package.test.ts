@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { readPng } from "../../desktop/scripts/macos-icon.ts";
 import { signatureProblems } from "../../scripts/desktop-package.ts";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -198,11 +199,15 @@ test.skipIf(!ready)("packages the real desktop app with its icon and its themes"
   const contents = join(out, "operad.app", "Contents");
   expect(signatureProblems(join(out, "operad.app"))).toEqual([]);
 
-  // The icon nsh.json names, as the bundle's largest image.
+  // The icon nsh.json names, as the bundle's largest image. Packaging writes
+  // the PNG again (other chunks, other compression), so its pixels are compared.
   const config = JSON.parse(readFileSync(join(ROOT, "desktop/app/nsh.json"), "utf8")) as { icon: string };
   const iconset = join(root, "AppIcon.iconset");
   expect(run(["iconutil", "-c", "iconset", "-o", iconset, join(contents, "Resources", "AppIcon.icns")]).code).toBe(0);
-  expect(readFileSync(join(iconset, "icon_512x512@2x.png")).equals(readFileSync(resolve(ROOT, "desktop/app", config.icon)))).toBe(true);
+  const packagedIcon = readPng(join(iconset, "icon_512x512@2x.png"));
+  const namedIcon = readPng(resolve(ROOT, "desktop/app", config.icon));
+  expect([packagedIcon.width, packagedIcon.height]).toEqual([namedIcon.width, namedIcon.height]);
+  expect(Buffer.from(packagedIcon.pixels).equals(Buffer.from(namedIcon.pixels))).toBe(true);
 
   // Every built-in theme, compiled into the app's code.
   const bundle = readFileSync(join(contents, "Resources", "nsh", "bundle.nshc")).toString("utf8");
