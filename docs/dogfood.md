@@ -252,6 +252,102 @@ Move one task first and watch it reach `done`. Then open new work only in the
 new server, and move the remaining tasks over one at a time. Keep the old
 server untouched until no task is left in it.
 
+## Install and update the desktop app
+
+The desktop app is a packaged, signed `operad.app` in `/Applications`, not a
+run from source (`nsh run App.tsx` stays for development only). It updates
+itself from this server: after each merge into `main` that changes
+`desktop/`, the server builds the update and serves it at
+`/updates/desktop/latest.json`, on 127.0.0.1 and the tailnet name alike; the
+app checks at its start, when it connects and every hour, downloads what it
+finds, checks its signature and then offers "Restart to update" in the menu
+bar's menu (a secondary click on the icon). A change to `desktop/native/`,
+`desktop/app/nsh.json` or `nsh.lock`, or a new nsh, brings a new whole app;
+any other change only the app's code. The app's version is `nsh.json`'s
+major and minor with the commit count as its third part (`0.7.1432`).
+
+Packaging by hand, from a commit (HEAD by default), into `dist/desktop/`
+(ignored by git):
+
+```sh
+bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"
+```
+
+`--sign -` signs ad hoc, as the tests do. The script signs with the
+Hardened Runtime, checks the signature (`codesign --verify --deep --strict`,
+the runtime flag, no `get-task-allow`) and writes the update archive beside
+the app. Notarization is only for giving the app to someone else and is not
+done.
+
+### The first time
+
+1. The updater key, made once and kept only in the home (never printed,
+   committed or pasted anywhere), and its public key in `nsh.json`:
+
+   ```sh
+   mkdir -p ~/.operad/secrets && chmod 700 ~/.operad/secrets
+   nsh keygen ~/.operad/secrets/desktop-updater
+   chmod 600 ~/.operad/secrets/desktop-updater.secret
+   bun scripts/desktop-package.ts set-key ~/.operad/secrets/desktop-updater.pub
+   git diff desktop/app/nsh.json
+   ```
+
+   Commit that change of `desktop/app/nsh.json` to `main` (a task, or by
+   hand). Keep a copy of `desktop-updater.secret` somewhere safe and offline:
+   an app built with this key accepts updates only signed with it.
+
+2. The first package, from `main` with the key, signed with the Developer ID
+   (its exact name: `security find-identity -v -p codesigning`):
+
+   ```sh
+   git switch main
+   bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"
+   codesign --verify --deep --strict --verbose=2 dist/desktop/operad.app
+   codesign -dv dist/desktop/operad.app 2>&1 | grep -E "Authority=Developer ID|flags=.*runtime"
+   ```
+
+   macOS may ask once whether `codesign` may use the Developer ID key; choose
+   Always Allow, so the server can sign later without asking.
+
+3. Install it in place of the old app (0.6.0, the same id
+   `io.operad.desktop`), keeping the old one in the Trash to go back:
+
+   ```sh
+   osascript -e 'quit app "operad"'
+   mv /Applications/operad.app ~/.Trash/operad-0.6.0.app
+   ditto dist/desktop/operad.app /Applications/operad.app
+   open /Applications/operad.app
+   ```
+
+4. Let the server publish the updates:
+
+   ```sh
+   printf '{ "project": "operad", "sign": "Developer ID Application: <name> (<team>)" }\n' > ~/.operad/desktop-updates.json
+   ```
+
+   The server reads it at each merge; the next start of the server or the
+   next merge publishes the first update. The schema is
+   `src/connection/desktop-updates.schema.json`.
+
+### What to check after
+
+- The app opens from Finder and its first-open steps find `operad`: the
+  package stored the PATH that found `operad` and `bun` when it was built
+  (`launchpath.ts` in `dist/desktop/build/desktop/app/`, or under
+  `~/.operad/updates/desktop/work/` for the server's builds), and the app runs
+  `operad` with it.
+- `curl -s http://127.0.0.1:8766/updates/desktop/latest.json` shows the
+  manifest after the first publication; `~/.operad/logs/operad/desktop-updates.log`
+  holds the output of the last run, and the server's log says when one failed
+  or what is missing (the settings file, the key). The server's runs use the
+  server's own PATH: `nsh`, `git`, `codesign` and `rsync` must be on it, and
+  the PATH stored in its builds is the folders of `operad` and `bun` on it.
+  Signing with the Developer ID asks Apple's timestamp service, so a build
+  needs the network.
+- After a merge that changes `desktop/`, within the hour (or at the app's
+  next start), the menu bar's menu offers "Restart to update", and after it
+  the app shows the new build.
+
 ## What is not there yet
 
 - Desktop and iPhone apps: the new server has MCP and no fixed pages client

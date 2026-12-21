@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://operad.io/schemas/desktop-updates.schema.json",
+  "title": "operad desktop updates",
+  "description": "In $OPERAD_HOME/desktop-updates.json: the project the desktop app is built from after each merge, and the identity that signs it. Without this file the server publishes no desktop update. The updater key is $OPERAD_HOME/secrets/desktop-updater.secret.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "project": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The project whose main branch the desktop app is built from: this repository's name in projects.json."
+    },
+    "sign": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The code signing identity, \"Developer ID Application: …\", or - to sign ad hoc."
+    }
+  },
+  "required": ["project", "sign"],
+  "additionalProperties": false
+}

@@ -63,3 +63,4 @@ export {
 export { startNodeLink, CHALLENGE_TTL_MS, type NodeLink, type NodeLinkOptions, type NodeState, type ServerVersion } from "./node-link.ts";
 export { createJoinCode, dropExpiredJoinCodes, JoinRefusal, listNodeKeys, loadServerKey, removeNodeKey, JOIN_CODE_TTL_MS, type NodeKey, type ServerKey } from "./node-keys.ts";
 export { sourceCommit, SOURCE_ROOT } from "./node-version.ts";
+export { openDesktopPublisher, readDesktopUpdatesSettings, type DesktopPublisher } from "./desktop-updates.ts";

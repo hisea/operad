@@ -27,6 +27,7 @@ import { Answers, CoalescedRead, touchesInbox, touchesProjects } from "../src/lo
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
 import { startMenuBar } from "./menubar";
+import { startUpdates } from "./updates";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
 import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
@@ -126,6 +127,16 @@ const menuBar = startMenuBar({
       const now = client();
       return now === undefined ? undefined : readInbox(now);
     }),
+  restartToUpdate: () => void updates.restart().catch((error: unknown) => console.log(`update: ${String(error)}`)),
+});
+
+/** The app's own updates, from the server in use; the menu bar offers the restart once one is downloaded. */
+const updates = startUpdates({
+  server: () => {
+    const state = server();
+    return state?.state === "running" ? state.url : undefined;
+  },
+  ready: () => menuBar.setUpdateReady(true),
 });
 
 /**
@@ -308,6 +319,7 @@ async function connect(start: () => Promise<ServerState>): Promise<void> {
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));
   client.set(now === undefined ? undefined : heldClient(now));
   server.set(state);
+  void updates.check();
   stopChanges?.();
   stopChanges = undefined;
   menuBar.setLive(false);

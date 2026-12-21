@@ -5,3 +5,4 @@ node_modules/
 /.operad-worktrees/
 src/connection/tailnet/native/
 desktop/native/target/
+/dist/
