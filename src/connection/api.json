@@ -113,6 +113,56 @@
         }
       }
     },
+    "/v1/wiki": {
+      "get": {
+        "operationId": "listWikiNotes",
+        "summary": "Every note of the knowledge base (the wiki), by its path inside it, folders with / between them, in the order of their paths. Hidden folders and symbolic links are left out. Reading only: a change to the wiki goes through a bot.",
+        "responses": {
+          "200": { "description": "The notes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WikiNotes" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/wiki/note": {
+      "get": {
+        "operationId": "readWikiNote",
+        "summary": "One note of the knowledge base: its title (the frontmatter's title, its first heading or its file name), its tags, its Markdown after the frontmatter, the links it writes and the notes that link to it. Refused with 400 for a path that is not a note inside the knowledge base (a .. part, a hidden part, a symbolic link, a file that is not .md or .markdown), 404 when there is no such note.",
+        "parameters": [
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 4096 }, "description": "The note's path inside the knowledge base, as the list gives it, such as Research/agent-memory.md." }
+        ],
+        "responses": {
+          "200": { "description": "The note.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WikiNote" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/wiki/find": {
+      "get": {
+        "operationId": "findWikiNotes",
+        "summary": "Find a note by its name: every space-separated part of the query must match the note's path, each as letters in order; a match in the file name ranks first. At most 50, best first; with an empty query the first notes.",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string", "maxLength": 500 } }
+        ],
+        "responses": {
+          "200": { "description": "The notes found.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WikiFound" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/wiki/search": {
+      "get": {
+        "operationId": "searchWiki",
+        "summary": "Search the text of the knowledge base, as the bots search it: the best place in each note, best first.",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 500 } },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "string" }, "description": "How many notes, a whole number, at most 100; 20 when it is not given." }
+        ],
+        "responses": {
+          "200": { "description": "The notes whose text matches.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WikiHits" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/bots/{bot}/review": {
       "post": {
         "operationId": "startReview",
@@ -1310,6 +1360,100 @@
           "result": { "type": "string", "description": "The result line of a run that ended without a merge." }
         },
         "required": ["id", "state", "startedAt"],
+        "additionalProperties": false
+      },
+      "WikiEntry": {
+        "type": "object",
+        "description": "A note of the knowledge base.",
+        "properties": {
+          "path": { "type": "string", "description": "Its path inside the knowledge base, with its extension." },
+          "name": { "type": "string", "description": "Its file name without the extension." }
+        },
+        "required": ["path", "name"],
+        "additionalProperties": false
+      },
+      "WikiNotes": {
+        "type": "object",
+        "properties": {
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/WikiEntry" } }
+        },
+        "required": ["notes"],
+        "additionalProperties": false
+      },
+      "WikiLinkKind": { "type": "string", "enum": ["wikilink", "markdown"], "description": "[[target]] or a Markdown link." },
+      "WikiLink": {
+        "type": "object",
+        "description": "A link a note writes: [[target]], [[target#heading|label]] or a Markdown link to another note.",
+        "properties": {
+          "target": { "type": "string", "description": "The note it names, as written." },
+          "heading": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/WikiLinkKind" },
+          "path": { "type": "string", "description": "The note it leads to; absent when there is no such note." }
+        },
+        "required": ["target", "kind"],
+        "additionalProperties": false
+      },
+      "WikiBacklink": {
+        "type": "object",
+        "description": "A note that links to the one read.",
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "title": { "type": "string" },
+          "excerpt": { "type": "string", "description": "The line around the link, shortened." }
+        },
+        "required": ["path", "name", "title", "excerpt"],
+        "additionalProperties": false
+      },
+      "WikiNote": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "title": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "text": { "type": "string", "description": "The note's Markdown after its frontmatter." },
+          "links": { "type": "array", "items": { "$ref": "#/components/schemas/WikiLink" }, "description": "The links the note writes, in their order." },
+          "linkedFrom": { "type": "array", "items": { "$ref": "#/components/schemas/WikiBacklink" }, "description": "The notes that link to it." }
+        },
+        "required": ["path", "name", "title", "tags", "text", "links", "linkedFrom"],
+        "additionalProperties": false
+      },
+      "WikiFoundNote": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "marks": { "type": "array", "items": { "type": "integer" }, "description": "The places in name, counted in UTF-16 code units from 0, of the characters the query matched." }
+        },
+        "required": ["path", "name", "marks"],
+        "additionalProperties": false
+      },
+      "WikiFound": {
+        "type": "object",
+        "properties": {
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/WikiFoundNote" } }
+        },
+        "required": ["notes"],
+        "additionalProperties": false
+      },
+      "WikiHit": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "title": { "type": "string" },
+          "snippet": { "type": "string", "description": "A short piece of the note's text around the match." }
+        },
+        "required": ["path", "name", "title", "snippet"],
+        "additionalProperties": false
+      },
+      "WikiHits": {
+        "type": "object",
+        "properties": {
+          "notes": { "type": "array", "items": { "$ref": "#/components/schemas/WikiHit" } }
+        },
+        "required": ["notes"],
         "additionalProperties": false
       },
       "ScheduledRuns": {

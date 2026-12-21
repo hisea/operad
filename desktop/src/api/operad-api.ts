@@ -602,6 +602,82 @@ export interface ScheduledRun {
   readonly result?: string;
 }
 
+/** A note of the knowledge base. */
+export interface WikiEntry {
+  /** Its path inside the knowledge base, with its extension. */
+  readonly path: string;
+  /** Its file name without the extension. */
+  readonly name: string;
+}
+
+export interface WikiNotes {
+  readonly notes: readonly WikiEntry[];
+}
+
+/** [[target]] or a Markdown link. */
+export type WikiLinkKind = "wikilink" | "markdown";
+
+/**
+ * A link a note writes: [[target]], [[target#heading|label]] or a Markdown link to another
+ * note.
+ */
+export interface WikiLink {
+  /** The note it names, as written. */
+  readonly target: string;
+  readonly heading?: string;
+  readonly kind: WikiLinkKind;
+  /** The note it leads to; absent when there is no such note. */
+  readonly path?: string;
+}
+
+/** A note that links to the one read. */
+export interface WikiBacklink {
+  readonly path: string;
+  readonly name: string;
+  readonly title: string;
+  /** The line around the link, shortened. */
+  readonly excerpt: string;
+}
+
+export interface WikiNote {
+  readonly path: string;
+  readonly name: string;
+  readonly title: string;
+  readonly tags: readonly string[];
+  /** The note's Markdown after its frontmatter. */
+  readonly text: string;
+  /** The links the note writes, in their order. */
+  readonly links: readonly WikiLink[];
+  /** The notes that link to it. */
+  readonly linkedFrom: readonly WikiBacklink[];
+}
+
+export interface WikiFoundNote {
+  readonly path: string;
+  readonly name: string;
+  /**
+   * The places in name, counted in UTF-16 code units from 0, of the characters the query
+   * matched.
+   */
+  readonly marks: readonly number[];
+}
+
+export interface WikiFound {
+  readonly notes: readonly WikiFoundNote[];
+}
+
+export interface WikiHit {
+  readonly path: string;
+  readonly name: string;
+  readonly title: string;
+  /** A short piece of the note's text around the match. */
+  readonly snippet: string;
+}
+
+export interface WikiHits {
+  readonly notes: readonly WikiHit[];
+}
+
 export interface ScheduledRuns {
   readonly runs: readonly ScheduledRun[];
   /** The cursor of the page after; absent on the last page. */
@@ -1423,6 +1499,12 @@ export interface OperadClient {
    * is accepted only with pastReviewFindings.
    */
   doneTask(task: string, body?: Done, signal?: AbortSignal): Promise<TaskSummary>;
+  /**
+   * Find a note by its name: every space-separated part of the query must match the note's
+   * path, each as letters in order; a match in the file name ranks first. At most 50, best
+   * first; with an empty query the first notes.
+   */
+  findWikiNotes(query?: { readonly q?: string }, signal?: AbortSignal): Promise<WikiFound>;
   /** The bots. */
   listBots(signal?: AbortSignal): Promise<BotList>;
   /** The apps' tokens, with their name, creation time and last use; never their secret. */
@@ -1463,6 +1545,12 @@ export interface OperadClient {
    * first. A topic a Telegram topic opened says so.
    */
   listTopics(bot: string, signal?: AbortSignal): Promise<TopicList>;
+  /**
+   * Every note of the knowledge base (the wiki), by its path inside it, folders with / between
+   * them, in the order of their paths. Hidden folders and symbolic links are left out. Reading
+   * only: a change to the wiki goes through a bot.
+   */
+  listWikiNotes(signal?: AbortSignal): Promise<WikiNotes>;
   /**
    * The worker nodes that joined, by name: whether each is connected now, the version it runs
    * and when it was last seen; never a key.
@@ -1552,6 +1640,14 @@ export interface OperadClient {
    * that commit, and a file larger than 10 MiB.
    */
   readTaskFile(task: string, query?: { readonly commit?: string; readonly path?: string }, signal?: AbortSignal): Promise<TaskFile>;
+  /**
+   * One note of the knowledge base: its title (the frontmatter's title, its first heading or
+   * its file name), its tags, its Markdown after the frontmatter, the links it writes and the
+   * notes that link to it. Refused with 400 for a path that is not a note inside the knowledge
+   * base (a .. part, a hidden part, a symbolic link, a file that is not .md or .markdown), 404
+   * when there is no such note.
+   */
+  readWikiNote(query?: { readonly path?: string }, signal?: AbortSignal): Promise<WikiNote>;
   /** Delete a file uploaded to a chat that no message has taken. */
   removeUpload(chat: string, upload: string, signal?: AbortSignal): Promise<Upload>;
   /**
@@ -1601,6 +1697,11 @@ export interface OperadClient {
    * `waiting`. A chat that is not a bot's refuses it with 409.
    */
   saveMemory(chat: string, signal?: AbortSignal): Promise<MessageReceipt>;
+  /**
+   * Search the text of the knowledge base, as the bots search it: the best place in each note,
+   * best first.
+   */
+  searchWiki(query?: { readonly q?: string; readonly limit?: string }, signal?: AbortSignal): Promise<WikiHits>;
   /**
    * Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a
    * new task that follows it. In a chat of a bot or a project, a message sent while a reply
@@ -1745,6 +1846,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Bot>(send("DELETE", `/v1/bots/${segment(bot)}`, undefined, {}, signal)),
     doneTask: (task, body, signal) =>
       json<TaskSummary>(send("POST", `/v1/tasks/${segment(task)}/done`, body ?? {}, {}, signal)),
+    findWikiNotes: (query, signal) =>
+      json<WikiFound>(send("GET", "/v1/wiki/find" + search(query), undefined, {}, signal)),
     listBots: (signal) =>
       json<BotList>(send("GET", "/v1/bots", undefined, {}, signal)),
     listClientTokens: (signal) =>
@@ -1765,6 +1868,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TerminalList>(send("GET", "/v1/terminals", undefined, {}, signal)),
     listTopics: (bot, signal) =>
       json<TopicList>(send("GET", `/v1/bots/${segment(bot)}/topics`, undefined, {}, signal)),
+    listWikiNotes: (signal) =>
+      json<WikiNotes>(send("GET", "/v1/wiki", undefined, {}, signal)),
     listWorkerNodes: (signal) =>
       json<WorkerNodeList>(send("GET", "/v1/worker-nodes", undefined, {}, signal)),
     logOutTailnet: (signal) =>
@@ -1807,6 +1912,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<TaskDetail>(send("GET", `/v1/tasks/${segment(task)}`, undefined, {}, signal)),
     readTaskFile: (task, query, signal) =>
       json<TaskFile>(send("GET", `/v1/tasks/${segment(task)}/file` + search(query), undefined, {}, signal)),
+    readWikiNote: (query, signal) =>
+      json<WikiNote>(send("GET", "/v1/wiki/note" + search(query), undefined, {}, signal)),
     removeUpload: (chat, upload, signal) =>
       json<Upload>(send("DELETE", `/v1/chats/${segment(chat)}/uploads/${segment(upload)}`, undefined, {}, signal)),
     removeWorkerNode: (node, signal) =>
@@ -1831,6 +1938,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/run-now`, undefined, {}, signal)),
     saveMemory: (chat, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/save-memory`, undefined, {}, signal)),
+    searchWiki: (query, signal) =>
+      json<WikiHits>(send("GET", "/v1/wiki/search" + search(query), undefined, {}, signal)),
     sendMessage: (chat, body, signal) =>
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>

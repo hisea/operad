@@ -121,7 +121,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
   const resources: ResourceServer | undefined =
     options.resources === undefined
       ? undefined
-      : resourceServer({ ...options.resources, store, chats, projects, log });
+      : resourceServer({ ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch }), ...options.resources, store, chats, projects, log });
 
   const events = (token: string, grant: SessionGrant): Response => {
     const encoder = new TextEncoder();

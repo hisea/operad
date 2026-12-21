@@ -71,6 +71,8 @@ export type Route =
   /** One scheduled task: its rule, its next time and all its runs; `project` and `bot` are the Tasks page it came from. */
   | { readonly page: "scheduled"; readonly task: string; readonly project?: string; readonly bot?: string }
   | { readonly page: "terminal" }
+  /** The wiki, the knowledge base the bots write: read here, never changed. */
+  | { readonly page: "wiki" }
   | { readonly page: "settings" }
   | { readonly page: "server" };
 
@@ -354,7 +356,7 @@ function RowList<T>(props: {
 }
 
 /** The list column inside the one sheet: its heading + count, then rows separated by 10px, with a right `edge` divider on wide. */
-function ListColumn(props: {
+export function ListColumn(props: {
   readonly heading: string;
   readonly count?: number | (() => number);
   readonly action?: JSX.Element;
@@ -402,7 +404,7 @@ function ListColumn(props: {
  * One sheet holding the list and the open thing side by side separated by one
  * `edge` line; in a narrow window one of them at a time, with a back button.
  */
-function ListAndSheet(props: {
+export function ListAndSheet(props: {
   readonly list: () => JSX.Element;
   readonly sheet: (backButton: JSX.Element | null) => JSX.Element;
   readonly open: () => boolean;

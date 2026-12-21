@@ -16,6 +16,7 @@ import {
 } from "../../desktop/src/api/operad-api.ts";
 import type { NodeLink } from "../../src/connection/node-link.ts";
 import type { Store } from "../../src/store/index.ts";
+import type { OwnSearch } from "../../src/bots/index.ts";
 import { API, matchRoute, routesOf, schemaProblem, successOf } from "../../src/connection/api.ts";
 import {
   createClientToken,
@@ -68,12 +69,16 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews">> = {},
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews">> & {
+    /** The bots' search, made on the fixture's store. */
+    readonly search?: (store: Store) => OwnSearch;
+  } = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
   /** The worker node endpoint, made on the fixture's store. */
   withNodeLink?: (store: Store, log: (line: string) => void) => NodeLink,
 ) {
+  const { search: _search, ...withoutSearch } = extra;
   const root = await tempRoot();
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
@@ -107,7 +112,8 @@ export async function httpFixture(
     agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
     agentNames: ["fake", "pi"],
     readUsage: () => Promise.resolve(USAGE),
-    ...extra,
+    ...withoutSearch,
+    ...(extra.search === undefined ? {} : { ownSearch: extra.search(store) }),
     ...(nodeLink === undefined ? {} : { workerNodes: () => nodeLink.nodes() }),
     clock: beats,
     now,

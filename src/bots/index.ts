@@ -22,3 +22,5 @@ export * from "./chat.ts";
 export * from "./home-files.ts";
 export * from "./links.ts";
 export * from "./search/index.ts";
+export * from "./wiki.ts";
+export * from "./wiki-find.ts";

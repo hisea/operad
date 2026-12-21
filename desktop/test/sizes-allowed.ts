@@ -21,6 +21,7 @@ export const EXCEPTIONS: readonly Allowed[] = [
   allow("pages.tsx", u("ml", -13), `${TOOLBAR} (narrow window)`),
 
   allow("chat.tsx", u("mx", -10), `${HANG}: the brief's fold`),
+  allow("wiki.tsx", u("mx", -10), `${HANG}: a row of Linked from (board WikiLinks)`),
   allow("chat.tsx", u("ml", -8), `${HANG}: a run's fold`),
   allow("chat.tsx", u("mt", -4), `${HANG}: the line under a reply`),
   allow("chat.tsx", u("ml", -7), `${HANG}: the line under a reply`),
@@ -59,6 +60,7 @@ export const PENDING: readonly Allowed[] = [
   allow("terminal.tsx", u("px", 26), "board Terminal: 26 beside the screen"),
   allow("terminal.tsx", "gap-px", "board Terminal: 1 between the places of a new terminal"),
   allow("App.tsx", "gap-px", "board SidebarTree: 1 between sidebar items", 2),
+  allow("wiki.tsx", "gap-px", "board Wiki and WikiSearch: 1 between the rows of the tree and of the notes found", 3),
   allow("App.tsx", "gap-[3px]", "board InboxRail: 3 between items of the closed sidebar", 2),
   allow("chat.tsx", u("ml", 102), "board TaskReview: a failed call's reason starts under its summary (92 and 10)"),
   allow("chat.tsx", u("mb", -2), "boards Chat, TaskReview: the speaker line pulls its words 2 toward it"),

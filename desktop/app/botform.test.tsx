@@ -263,8 +263,8 @@ for (const theme of THEMES) {
     await app.hover("id:new-bot");
     expect(app.viewStyle("id:new-bot")?.backgroundColor).toBe(theme.hov);
     await app.hover("id:nav:tasks");
-    // The sidebar's toggle, Inbox, Tasks, Terminal, the Bots heading, then the plus.
-    for (let stop = 0; stop < 6; stop += 1) await app.keyboard.press("tab");
+    // The sidebar's toggle, Inbox, Tasks, Terminal, Wiki, the Bots heading, then the plus.
+    for (let stop = 0; stop < 7; stop += 1) await app.keyboard.press("tab");
     const ring = app.viewStyle("id:new-bot")?.boxShadow ?? [];
     expect(ring.length).toBeGreaterThan(0);
     expect(ring.every((layer) => layer.color === theme.now)).toBe(true);
@@ -1254,7 +1254,7 @@ test("the plus is ink under the pointer and with the keyboard focus, weak otherw
   expect(app.shows("id:new-bot:ink")).toBe(true);
   await app.hover("id:nav:tasks");
   expect(app.shows("id:new-bot:ink")).toBe(false);
-  for (let stop = 0; stop < 6; stop += 1) await app.keyboard.press("tab");
+  for (let stop = 0; stop < 7; stop += 1) await app.keyboard.press("tab");
   expect(app.shows("id:new-bot:ink")).toBe(true);
   await app.keyboard.press("tab");
   expect(app.shows("id:new-bot:ink")).toBe(false);
