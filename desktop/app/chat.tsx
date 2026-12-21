@@ -14,7 +14,7 @@ import { cleanup, Clipboard, computed, effect, Image, keymap, linkedSignal, List
 import { AgentCircle } from "./agentmark";
 import { FILL, fadeIn, openClose, revealed, rules } from "./motion";
 import { Button as BaseButton, Input, TextView } from "nsh/base";
-import type { TextViewCodeBlock, TextViewDocument, TextViewRef } from "nsh/base";
+import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
@@ -49,7 +49,6 @@ import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
-import { candidateIds, CHIP_NODE, withChips } from "../src/logic/taskchip";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
@@ -76,9 +75,9 @@ import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
-import { endedAgainOf, isHeld, noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
+import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
-import { chipBuilds, TaskChip, type ChipEnv } from "./taskchip";
+import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
@@ -180,28 +179,14 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
       ? "text-(length:--fs-ui-13) leading-[19px] text-mid"
       : "font-(family-name:--font-read) text-(length:--size-reading) leading-(length:--size-reading-line) text-ink";
   // With the ids of tasks the app holds in the text, the document is read here and those ids are chips in it (the view
-  // keeps the blocks that did not change as it does for the text). With none it is the text, as it was. Whether an id
-  // is held is a signal of its own that changes once: a change of a task makes no reading of any text.
-  // Chips and their steps are drawn by ./taskchip.tsx; this counts the readings.
-  const chipped = computed((): TextViewDocument | undefined => {
-    if (props.env === undefined) return undefined;
-    const text = props.text;
-    // A reconnection makes every open text ask once more for the ids it still does not know.
-    endedAgainOf();
-    const document = TextView.parse(text, { streaming: props.streaming === true }, []);
-    const ids = candidateIds(document);
-    const held = new Set(ids.filter((id) => isHeld(id)));
-    if (held.size < ids.length) untracked(() => props.env?.unknown?.());
-    if (held.size === 0) return undefined;
-    chipBuilds.read += 1;
-    return withChips(document, (id) => held.has(id));
-  });
+  // keeps the blocks that did not change as it does for the text). With none it is the text, as it was (./taskchip.tsx).
+  const chipped = chippedDocument(() => props.text, props.streaming === true, props.env);
   return (
     <TextView
       markdown={chipped() === undefined ? props.text : undefined}
       document={chipped()}
       options={{ streaming: props.streaming === true }}
-      renderCustom={(node) => (node.name === CHIP_NODE && props.env !== undefined ? <TaskChip id={node.text ?? ""} env={props.env} /> : <View />)}
+      renderCustom={chipRenderer(props.env)}
       links="report"
       selectable
       ref={(text) => {
