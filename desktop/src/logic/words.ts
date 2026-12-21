@@ -388,7 +388,7 @@ const en = {
   openNote: "Open",
   searchTheText: "Search the text",
   /** `3 notes`: how many notes a search of the text found. */
-  notesCount: (count: number): string => (count === 1 ? "1 note" : `${count} notes`),
+  notesCount: (count: number): string => `${count} notes`,
   linkedFrom: "Linked from",
   /** The missing-note page: a link names a note nobody wrote. */
   noNoteNamed: (name: string): string => `There is no note named ${name}`,

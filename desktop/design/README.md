@@ -350,3 +350,6 @@ Differences from the boards:
   every link: the reader's text view gives a link one underline style.
 - The board's tree is in no order a rule gives (学习, 运营, tools); the app
   lists each folder's notes, then its folders, each in code-point order.
+- The foot of Find a note names ↵ and ⇥ but not the board's "esc", and one
+  note is counted "1 notes": "esc" and the singular "1 note" wait for the
+  owner (ADR 0002 D2).

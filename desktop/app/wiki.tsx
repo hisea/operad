@@ -407,7 +407,7 @@ function NoteBody(props: {
   );
 }
 
-/** WikiFind: a note by its name. ↵ opens the chosen one, ⇥ searches the text with the words, esc closes. */
+/** WikiFind: a note by its name. ↵ opens the chosen one, ⇥ searches the text with the words, Escape closes. */
 function FindNote(props: {
   readonly presence: { readonly style: () => Record<string, unknown> };
   readonly client: OperadClient;
@@ -494,8 +494,6 @@ function FindNote(props: {
         <View class="mt-1.5 flex-row gap-4 border-t border-edge px-3 pt-2 pb-1">
           <Text class="text-xs text-weak">{`↵ ${WORDS.openNote}`}</Text>
           <Text class="text-xs text-weak">{`⇥ ${WORDS.searchTheText}`}</Text>
-          <View class="flex-1" />
-          <Text class="text-xs text-weak">esc</Text>
         </View>
       </View>
     </View>

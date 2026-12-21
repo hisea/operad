@@ -89,13 +89,15 @@ test("a [[link]] to a note opens it; one to a note nobody wrote opens the missin
   await app.waitFor("id:linked-from");
 });
 
-test("⌘P opens Find a note: the names with what matched, their folders, ↵ opens the chosen one and esc closes", async () => {
+test("⌘P opens Find a note: the names with what matched, their folders, ↵ opens the chosen one and Escape closes", async () => {
   const app = await opened();
   await app.keyboard.press("cmd+p");
   await app.waitFor("id:find-dialog");
   expect(app.accessibility("id:find-dialog")?.label).toBe("Find a note");
   expect(app.texts()).toContain("↵ Open");
   expect(app.texts()).toContain("⇥ Search the text");
+  // "esc" waits for the owner (ADR 0002 D2), so the foot does not name it.
+  expect(app.texts()).not.toContain("esc");
   await app.type("id:find-input", "mem");
   await app.waitFor("id:found:学习/笔记/xMemory.md");
   expect(app.texts()).toContain("学习 / 笔记");

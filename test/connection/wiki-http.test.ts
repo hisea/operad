@@ -4,7 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
-import { openBotSearch, OwnSearch, type MemorySearch } from "../../src/index.ts";
+import { createBot, openBotSearch, OwnSearch, type MemorySearch } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -174,6 +174,9 @@ describe("the wiki over HTTP", () => {
 
   test("searches the text with the bots' index, the wiki only", async () => {
     const w = await world();
+    // A bot's own memory note with the same word is not the wiki's.
+    const ada = createBot({ store: w.f.store, home: w.home }, { name: "ada", agent: "fake" });
+    file(join(ada.ownFolder, "memory", "topics", "recall.md"), "# Recall\n\nAda's own recall notes.\n");
     const found = await w.f.api.searchWiki({ q: "recall" });
     expect(found.notes.map((note) => [note.path, note.name, note.title])).toEqual([["学习/agent-memory.md", "agent-memory", "Agent Memory"]]);
     expect(found.notes[0]?.snippet).toContain("Top-5 recall");
