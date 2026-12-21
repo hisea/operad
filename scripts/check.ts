@@ -17,6 +17,8 @@
  * followed by `bun run test:real` by the person or the lead, by hand. Each
  * test file gets its own TMPDIR through the preload; a leftover fails with
  * status 70, and so does a test LaunchAgent still loaded after the serial step.
+ * A process the run left alive, found by its token or by a command that names
+ * the run's test folder, fails with its own status.
  * Each step's whole output is written in one piece and any failed
  * step fails the check.
  *
@@ -44,7 +46,7 @@ import {
   statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
 import { messageOf } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
@@ -606,33 +608,48 @@ export interface LeftoverProcess {
 }
 
 /**
- * Reports the live processes that still carry this run's environment token.
- * A process that clears its environment is not found, and on macOS the system
- * withholds the environment of Apple's own binaries, so those are left out.
+ * Reports the live processes that still carry this run's environment token, or
+ * whose command names the run's test folder. The second is what finds Apple's
+ * own binaries (`sh`, `sleep`): macOS withholds their environment. A process
+ * that clears its environment and names no test folder is not found.
  * It only reports, never signals: each candidate's token is read first and its
  * start time after it, so a pid reused between those reads is dropped. The
  * guard only reports, so a remaining window of that size is accepted.
  */
 export class RunProcessGuard {
   readonly runId: string;
+  /** The folder's own name, which is random: it is the same under /var and /private/var. */
+  private readonly folder: string | undefined;
 
-  constructor(runId: string = randomUUID()) { this.runId = runId; }
+  constructor(runId: string = randomUUID(), testFolder?: string) {
+    this.runId = runId;
+    this.folder = testFolder === undefined ? undefined : basename(testFolder);
+  }
 
   async findLeftovers(): Promise<readonly LeftoverProcess[]> {
     const carriers = new Set(await listEnvCarriers(CHECK_RUN_ENV, this.runId));
     const rows = await readProcessTable();
     const found: LeftoverProcess[] = [];
     for (const row of rows) {
-      if (!carriers.has(row.pid)) continue;
+      const named = this.folder !== undefined && row.pid !== process.pid && row.command.includes(this.folder);
+      if (!named && !carriers.has(row.pid)) continue;
       const env = await envOfPid(row.pid);
-      if (env === undefined || envValue(env, CHECK_RUN_ENV) !== this.runId) continue;
+      const carried = env !== undefined && envValue(env, CHECK_RUN_ENV) === this.runId;
+      if (!named && !carried) continue;
       const fresh = (await readProcessTable()).find((one) => one.pid === row.pid);
       if (fresh === undefined || fresh.startSec !== row.startSec) continue;
-      const testFile = envValue(env, CHECK_TEST_FILE_ENV);
+      const testFile = (carried ? envValue(env, CHECK_TEST_FILE_ENV) : undefined) ?? testFileNamed(fresh.command, this.folder);
       found.push({ pid: fresh.pid, command: fresh.command, ...(testFile === undefined ? {} : { testFile }) });
     }
     return found.sort((left, right) => left.pid - right.pid);
   }
+}
+
+// The test file whose temporary folder a command names under the run's own folder,
+// as `per-file-tmpdir.ts` names it. A run inside a run names the outer folders first.
+function testFileNamed(command: string, folder: string | undefined): string | undefined {
+  const under = folder === undefined ? undefined : command.split(`${folder}/files/`)[1];
+  return under === undefined ? undefined : /^([^/'" ]+\.test\.ts)\//.exec(under)?.[1]?.replaceAll("__", "/");
 }
 
 export function reportLeftovers(found: readonly LeftoverProcess[], write: (line: string) => void): boolean {
@@ -1040,7 +1057,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
   const testsRoot = join(scratch, "files");
   mkdirSync(testsRoot, { recursive: true });
   const runId = randomUUID();
-  const guard = new RunProcessGuard(runId);
+  const guard = new RunProcessGuard(runId, scratch);
   try {
     const serial = new Set(SERIAL_TEST_FILES);
     const light: string[] = [];
@@ -1190,7 +1207,9 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
   const runId = randomUUID();
-  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId };
+  // IBToolNeverDeque: Xcode compiles an asset catalog in its own process, not in
+  // an `ibtoold` daemon that would outlive the run and count as left behind.
+  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId, IBToolNeverDeque: "1" };
   const plan = decideCheck(options);
   for (const line of formatPlan(plan)) log(line);
   const run = options.run;

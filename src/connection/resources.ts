@@ -312,11 +312,11 @@ function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
 }
 
 /** Every chat that is not a task's: the projects' and the bots'. */
-async function ownChatIds(options: ResourcesOptions): Promise<string[]> {
+function ownChatIds(options: ResourcesOptions): string[] {
   const bots = (options.bots?.list() ?? []).map((bot) => botChatId(bot.id));
   // The chats a bot has beside its own (one per Telegram topic).
-  const beside = (await options.chats.list())
-    .map((chat) => chat.id)
+  const beside = options.chats
+    .ids()
     .filter((id) => id.startsWith(`${BOT_CHAT_PREFIX}`) && id.includes(".") && bots.includes(botChatId(botOfChat(id) ?? "")));
   return [...options.projects.map((project) => projectChatId(project.id)), ...bots, ...beside];
 }
@@ -329,7 +329,7 @@ function stepsJson(tasks: Tasks, task: Task): Json {
   return progress === undefined ? { steps: tasks.barSteps(task) } : { progress };
 }
 
-export function taskSummary(tasks: Tasks, task: Task): Json {
+export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): Json {
   const reason =
     task.reason !== undefined &&
     (task.state === "queued" ||
@@ -343,6 +343,7 @@ export function taskSummary(tasks: Tasks, task: Task): Json {
     ...(reason ? optional("reason", task.reason) : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
+    ...optional("agent", tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined)),
     ...optional("model", tasks.modelOf(task)),
     chat: task.id,
     ...optional("reviewOf", task.review?.of),
@@ -596,7 +597,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
       ...optional("after", question.after),
       closedAt: question.closedAt,
     })),
-    ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task) } : {}),
+    ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task, options.bots) } : {}),
     lastEventId: String(lastEventId),
   };
 }
@@ -658,7 +659,7 @@ function listScheduledRuns(input: HandlerInput, options: ResourcesOptions): Json
 function afterAction(options: ResourcesOptions, found: FoundTask): Json {
   if (found.project !== undefined) startWaiting(options, found.project);
   const task = found.tasks.get(found.task.id) ?? found.task;
-  return taskSummary(found.tasks, task);
+  return taskSummary(found.tasks, task, options.bots);
 }
 
 /** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
@@ -714,7 +715,7 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     }
     const after = tasks.reply(task.id, text, { delivered });
     if (project !== undefined) startWaiting(options, project);
-    return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after) };
+    return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots) };
   }
   await ensureOwnChat(options, id, target);
   // A message sent while a reply runs waits for it to end, with its files.
@@ -939,21 +940,22 @@ async function answerQuestion(input: HandlerInput, options: ResourcesOptions): P
 async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   // The key orders items of the same time: the task or chat, then the question.
   const items: { time: number; key: string; item: Json }[] = [];
+  const open = await options.chats.openQuestions();
   for (const { task, tasks } of allTasks(options)) {
     if (task.state === "pending") {
-      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task) } });
+      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots) } });
     } else if (task.state === "working") {
-      for (const question of (await options.chats.get(task.id))?.pending ?? []) {
+      for (const question of open.get(task.id) ?? []) {
         items.push({
           time: question.askedAt,
           key: `${task.id}\u0000${question.id}`,
-          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task) },
+          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots) },
         });
       }
     }
   }
-  for (const id of await ownChatIds(options)) {
-    for (const question of (await options.chats.get(id))?.pending ?? []) {
+  for (const id of ownChatIds(options)) {
+    for (const question of open.get(id) ?? []) {
       items.push({
         time: question.askedAt,
         key: `${id}\u0000${question.id}`,
@@ -978,7 +980,7 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const check = project === undefined ? undefined : latestCheck(options.store, project.projects.projectPath, task.id);
   const review = reviewView(tasks, task);
   return {
-    ...taskSummary(tasks, task),
+    ...taskSummary(tasks, task, options.bots),
     ...optional("chain", taskChainView(task)),
     ...optional(
       "links",
@@ -1085,7 +1087,7 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
       .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
       .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
       .filter(({ task }) => states.length === 0 || states.includes(task.state))
-      .map(({ task, tasks }) => taskSummary(tasks, task)),
+      .map(({ task, tasks }) => taskSummary(tasks, task, options.bots)),
   };
 }
 

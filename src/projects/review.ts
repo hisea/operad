@@ -372,6 +372,21 @@ export function latestReview(tasks: Tasks, task: Task): Task | undefined {
   return latest;
 }
 
+/**
+ * `latestReview` of every task at once: the latest review that was not closed
+ * of each task among `tasks` that has one, by the reviewed task's id.
+ */
+export function latestReviews(tasks: readonly Task[]): ReadonlyMap<string, Task> {
+  const found = new Map<string, Task>();
+  for (const candidate of tasks) {
+    const of = candidate.review?.of;
+    if (of === undefined || candidate.state === "closed") continue;
+    const latest = found.get(of);
+    if (latest === undefined || newerReview(candidate, latest)) found.set(of, candidate);
+  }
+  return found;
+}
+
 function newerReview(candidate: Task, latest: Task): boolean {
   if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
     return candidate.createdOrder > latest.createdOrder;

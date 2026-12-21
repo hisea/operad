@@ -17,6 +17,7 @@ import { inboxItemKey, taskIsAsking, taskListRows, waitingForTask, waitingTasksT
 import { chainLineChangeIn } from "../../desktop/src/logic/chain";
 import { liveClock } from "../../desktop/app/liveclock";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
+import { AgentIcon } from "../../desktop/app/agentmark";
 import { clock, type Connection } from "./connection";
 import { isHeld } from "../../desktop/app/taskbook";
 import { Feed } from "./feed";
@@ -128,7 +129,12 @@ function WorkingRow(props: { readonly task: TaskSummary; readonly last: boolean;
       <Icon name={icon.name} color={token(icon.color)} mark={token("sheet")} />
       <View class="min-w-0 flex-1">
         <Text class="text-base leading-[22px] font-medium text-ink line-clamp-1">{props.task.title ?? props.task.id}</Text>
-        {line === "" ? null : <Text class="text-sm leading-[18px] tabular-nums text-weak line-clamp-1">{() => workingLine(props.task, props.now())}</Text>}
+        {line === "" ? null : (
+          <View class="flex-row items-center gap-2">
+            <AgentIcon agent={props.task.agent} color={token("weak")} />
+            <Text class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1">{() => workingLine(props.task, props.now())}</Text>
+          </View>
+        )}
         <View class="mt-1">
           <IdPill id={props.task.id} />
         </View>

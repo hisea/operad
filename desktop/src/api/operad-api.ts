@@ -252,6 +252,8 @@ export interface TaskSummary {
   readonly reason?: string;
   readonly step?: TaskStep;
   readonly queue: string;
+  /** The agent that has the task, had it last, or is first in line for it. */
+  readonly agent?: string;
   readonly model?: string;
   /** The id of the task's chat. */
   readonly chat: string;
@@ -440,6 +442,8 @@ export interface TaskDetail {
   readonly reason?: string;
   readonly step?: TaskStep;
   readonly queue: string;
+  /** The agent that has the task, had it last, or is first in line for it. */
+  readonly agent?: string;
   readonly model?: string;
   readonly chat: string;
   readonly createdAt: number;

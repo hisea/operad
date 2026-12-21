@@ -447,7 +447,15 @@ export interface ServerQuestions {
 export interface Chats {
   open(input: OpenChatInput): Chat;
   get(id: string): Promise<Chat | undefined>;
+  /** Every chat, each with all its messages: it reads every chat's whole history. */
   list(): Promise<readonly Chat[]>;
+  /** The id of every chat, in id order, without reading any chat's messages. */
+  ids(): readonly string[];
+  /**
+   * The questions still open, by chat in chat id order, of every chat or of the one named; a chat with none, or
+   * one that does not exist, is left out. Reads only the chats that have one.
+   */
+  openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>>;
   messages(id: string): Promise<readonly ChatMessage[]>;
   pending(id: string): Promise<readonly PendingQuestion[]>;
 

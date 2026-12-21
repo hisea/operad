@@ -382,9 +382,9 @@ export function FormField(props: {
   readonly onSubmit?: () => void;
 }) {
   return (
-    <View class="gap-[calc(var(--u)*7)]">
+    <View class="gap-[calc(var(--u)*8)]">
       <Text class="text-(length:--fs-ui-13) font-medium text-ink">{props.label}</Text>
-      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[calc(var(--u)*13)] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
+      <View testID={`field:${props.testID}`} class={`h-(--size-control-input) justify-center rounded-(--radius-8) px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.problem === true ? "bg-errbg" : "bg-fill"}`}>
         <Input
           testID={props.testID}
           accessibilityLabel={props.label}
@@ -482,7 +482,7 @@ export function Toolbar(props: { readonly children?: JSX.Element; readonly actio
     <View
       testID={props.testID}
       style={side === undefined ? undefined : { paddingLeft: side, paddingRight: side }}
-      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] ${side === undefined ? "pr-[calc(var(--u)*13)] pl-[calc(var(--u)*26)]" : ""} ${props.line === true ? "border-b border-edge" : ""}`}
+      class={`h-(--size-toolbar) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] ${side === undefined ? "pr-[calc(var(--u)*12)] pl-[calc(var(--u)*26)]" : ""} ${props.line === true ? "border-b border-edge" : ""}`}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*4)]">{props.children}</View>
       {props.actions === undefined ? null : <View class="shrink-0">{props.actions}</View>}

@@ -304,10 +304,10 @@ test("the page of one task: the back chevron's box starts at 32 and the dots' ci
   }
 });
 
-test("the page of one task in the narrow layout is not changed: the back button's box at 13 and the dots' circle 13 from the edge", async () => {
+test("the page of one task in the narrow layout is not changed: the back button's box at 13 and the dots' circle 12 from the edge", async () => {
   const bar = barOf(await onThePageAt(800));
   expect(bar.back).toBe(13);
-  expect(bar.dotsRight).toBe(-13);
+  expect(bar.dotsRight).toBe(-12);
 });
 
 test("the scheduled rows' well has 24 above it, as a group heading does", async () => {
@@ -337,6 +337,9 @@ test("the page of one task has 24 between its head and the months, and between t
   const month = app.layout("id:month:2026-12");
   if (head === null || month === null) throw new Error("no layout");
   expect(month.y - (head.y + head.height)).toBe(24);
+  // The page's column starts 16 under the toolbar.
+  const scroll = app.layout("id:scheduled-scroll");
+  expect(scroll === null ? undefined : head.y - scroll.y).toBe(16);
   await app.press("id:more:s-packages");
   await app.press("id:close:s-packages");
   await app.waitFor("id:risk-close:s-packages");

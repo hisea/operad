@@ -70,6 +70,7 @@ async function orphanedAtLoadEnds(subreaper: boolean): Promise<void> {
     `import { waitForChange } from ${JSON.stringify(PLATFORM)};`,
     "writeFileSync(process.env.WAIT_READY, String(process.pid));",
     "while (!existsSync(process.env.WAIT_GO)) {",
+    "  if (!existsSync(dirname(process.env.WAIT_GO))) process.exit(0);",
     "  await waitForChange(dirname(process.env.WAIT_GO), basename(process.env.WAIT_GO), 100);",
     "}",
     `const waiting = await import(${JSON.stringify(WAITING)});`,

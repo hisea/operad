@@ -3,18 +3,19 @@
 // A value outside them fails here, naming the file, the line, the value and the
 // nearest table value. The only ways past are the lists in ../sizes-allowed.ts.
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { findSizes, judge, message, readTables } from "../sizes";
 import { EXCEPTIONS, PENDING } from "../sizes-allowed";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
 const tables = readTables(join(DESKTOP, "design", "system", "tokens.json"));
 
-/** The app's sources; the tests in it assert values and draw nothing. */
-const appSources = (): string[] =>
-  readdirSync(join(DESKTOP, "app"), { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.includes("node_modules"))
+/** The app's sources under `dir`: not the tests, which assert values and draw nothing, nor what a tool wrote there (hidden folders such as `.nsh`, installed packages, declaration files). */
+const appSources = (dir: string = join(DESKTOP, "app")): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !/\.(?:test\.tsx?|d\.ts)$/.test(f) && !f.split("/").some((part) => part.startsWith(".") || part === "node_modules"))
     .sort();
 
 const check = (source: string): string[] => findSizes(tables, "app/x.tsx", source).map(message);
@@ -73,6 +74,29 @@ describe("the check", () => {
       "app/x.tsx:1  gap-[calc(var(--u)*  cannot be read as a number, so it cannot be checked",
       "app/x.tsx:2  padding: room()  cannot be read as a number, so it cannot be checked",
     ]);
+  });
+
+  test("fails a class a template builds, which cannot be read", () => {
+    const unreadable = "cannot be read as a number, so it cannot be checked";
+    expect(check("const a = `flex p-${n}`;")).toEqual([`app/x.tsx:1  p-  ${unreadable}`]);
+    expect(check("const a = `text-[${n}px]`;")).toEqual([`app/x.tsx:1  text-[  ${unreadable}`]);
+    expect(check("const a = `text-(length:--fs-ui-${n})`;")).toEqual([`app/x.tsx:1  text-(length:--fs-ui-  ${unreadable}`]);
+    expect(check("const a = `${x} gap-1${n} ${y} hover:-mt-${n}`;")).toEqual([`app/x.tsx:1  gap-1  ${unreadable}`, `app/x.tsx:1  hover:-mt-  ${unreadable}`]);
+    // A color, or a whole class before a `${…}`, is nothing to read.
+    expect(check("const a = `text-${tone} p-2 ${extra} w-${n}`;")).toEqual([]);
+  });
+
+  test("reads the app's own sources, not what tools write beside them", () => {
+    const dir = mkdtempSync(join(tmpdir(), "operad-sizes-"));
+    try {
+      for (const file of ["a.tsx", "sub/b.ts", "a.test.tsx", "types.d.ts", ".nsh/types/c.ts", "sub/.cache/d.tsx", "node_modules/e/f.ts"]) {
+        mkdirSync(dirname(join(dir, file)), { recursive: true });
+        writeFileSync(join(dir, file), "");
+      }
+      expect(appSources(dir)).toEqual(["a.tsx", "sub/b.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("passes a listed exception, no more often than listed, and fails a stale one", () => {

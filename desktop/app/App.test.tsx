@@ -554,6 +554,11 @@ test("the Pair page is one sheet 8 from every edge with a 360px form, a 26px tit
   // The board's 38px fields (the form-field token) and its 44px mark.
   expect(app.layout("id:field:link")?.height).toBe(38);
   expect(app.layout("id:field:token")?.height).toBe(38);
+  // A field's text starts 12 inside it, and its label stands 8 over it.
+  const field = box(app, "id:field:link");
+  const label = box(app, "id:pair >> text:Pairing link");
+  expect(box(app, "id:link").x - field.x).toBe(12);
+  expect(field.y - (label.y + label.height)).toBe(8);
   expect(app.layout("id:mark")?.width).toBe(44);
   expect(app.spanStyle("id:title >> text:operad").fontSize).toBe(26);
   expect(app.viewStyle("id:pair")?.borderWidths).toBeUndefined();
@@ -947,6 +952,10 @@ test("the Terminal page: a tab is 30px tall with radius 8 and a round close butt
   const pad = app.layout("id:screen-pad");
   const screen = app.layout("id:screen:x1");
   expect(pad !== null && screen !== null && [screen.x - pad.x, screen.y - pad.y]).toEqual([26, 6]);
+  // The tab bar's right end stands 12 in from the sheet's edge line.
+  const sheet = box(app, "id:sheet");
+  const add = box(app, "id:new-terminal");
+  expect(sheet.x + sheet.width - 1 - (add.x + add.width)).toBe(12);
 });
 
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
@@ -6795,6 +6804,7 @@ test("the login sheet follows its item: another prompt and a link that appears w
   const app = await openApp(w);
   await app.waitFor("text:Log in to the tailnet");
   expect(app.shows("text:Open the link")).toBe(false);
+  expect(box(app, "id:sheet-scroll >> text:Log in to the tailnet").y - box(app, "id:sheet-scroll").y).toBe(16);
   w.inbox = [{ kind: "login", prompt: "Log in to the tailnet again", url: "https://login.tailscale.com/a/2" }];
   await app.clock?.runFor(10_000);
   await app.waitFor("text:Open the link");
@@ -8619,6 +8629,9 @@ test("one pill for each step: a step that failed, passed and failed again is one
     const cross = app.layout(`${where} >> id:link-dot:4:failed`);
     expect(cross?.width).toBe(10);
     expect(cross?.height).toBe(10);
+    // The dot's place is 8 after the text before it.
+    const count = box(app, `${where} >> id:link-count:4`);
+    expect((cross?.x ?? 0) - (count.x + count.width)).toBe(8);
     expect(app.count(`${where} >> id:link-dot:8:failed`)).toBe(0);
   }
   expect(app.accessibility("id:link-strip >> id:link:8")?.label).toBe("Review 4");
@@ -8799,6 +8812,7 @@ test("a run that begins while the page is read further down moves nothing the pe
   await app.press("id:run:8");
   await app.press("id:run:7");
   await app.waitUntil(() => says(app, "link-id", "t1-7"));
+  expect(box(app, "id:link-scroll >> id:title").y - box(app, "id:link-scroll").y).toBe(16);
   await app.scroll("id:link-scroll", 300);
   const before = app.layout("id:link-line")?.y;
   const detail = made.w.taskDetails.get("t1") as Record<string, unknown>;
@@ -9033,7 +9047,7 @@ for (const [language, field, other] of [
   ["en-US", "Message Tech Lead…", "Message pi…"],
   ["zh-CN", "给 Tech Lead 发消息…", "给 pi 发消息…"],
 ] as const) {
-  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with the bot's name and letter`, async () => {
+  test(`${language}: a bot's chat names the bot in its message field, and signs its replies with its agent's mark and the bot's name`, async () => {
     const w = running();
     w.botsResponse = () => namedBot("Tech Lead");
     w.chats.set("chat-b1", botChat());
@@ -9041,7 +9055,9 @@ for (const [language, field, other] of [
     expect(app.shows(`id:message-field >> text:${field}`)).toBe(true);
     expect(app.shows(`text:${other}`)).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
-    expect(app.shows("id:mark:m2 >> text:T")).toBe(true);
+    expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
+    expect(app.shows("id:mark:m2 >> text:T")).toBe(false);
+    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
 
@@ -9057,8 +9073,9 @@ for (const [language, field, other] of [
     await app.waitFor("id:open:t9");
     await app.press("id:open:t9");
     await app.waitFor("id:who:m2");
-    expect(app.shows("id:who:m2 >> text:pi")).toBe(true);
-    expect(app.shows("id:mark:m2 >> text:P")).toBe(true);
+    expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
+    expect(app.accessibility("id:mark:m2")).toMatchObject({ role: "image", label: "pi" });
+    expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(false);
     expect(app.shows(`text:${other}`)).toBe(true);
     expect(app.shows(`text:${field}`)).toBe(false);
@@ -9077,7 +9094,7 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   await app.clock?.runFor(6_000);
   await app.waitFor("id:who:m2 >> text:Architect");
   expect(app.shows("id:message-field >> text:Message Architect…")).toBe(true);
-  expect(app.shows("id:mark:m2 >> text:A")).toBe(true);
+  expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
 });
 
 test("the names of the steps: the built-in kinds in the strip, the header and a later step, a project's own kind as it named it", async () => {
@@ -9536,13 +9553,13 @@ test("the Tasks page's content starts 32 from the sheet's left edge and a group 
   }
 });
 
-test("Inbox right pane in the narrow layout is not changed: the old 13 and 13 for the back button, the Done pill 13 from the edge", async () => {
+test("Inbox right pane in the narrow layout is not changed: the back button at 13, the Done pill 12 from the edge", async () => {
   const app = await openApp(inboxDetail(), { width: 640 });
   await app.waitFor("id:row:question:chat-t1:q1");
   await app.press("id:row:question:chat-t1:q1");
   await app.waitFor("id:back");
   expect(inPane(app, "id:detail", "id:back").x).toBe(13);
-  expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-13);
+  expect(inPane(app, "id:detail", "id:done:t1").right).toBe(-12);
 });
 
 test("an opened task and Chat: the back chevron's box starts at 32, the three dots and the Done pill end at 32, narrower and wider than 824", async () => {
@@ -9567,11 +9584,11 @@ test("an opened task and Chat: the back chevron's box starts at 32, the three do
   }
 });
 
-test("an opened task in the narrow layout is not changed: the back button's box at 13", async () => {
+test("an opened task in the narrow layout: the back button's box at 13, the Done pill 12 from the edge", async () => {
   const app = await openTaskPage("pending", 640);
   await app.waitFor("id:back");
   expect(inPane(app, "id:sheet", "id:back").x).toBe(13);
-  expect(inPane(app, "id:sheet", "id:done:t1").right).toBe(-13);
+  expect(inPane(app, "id:sheet", "id:done:t1").right).toBe(-12);
 });
 
 test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill ends at 32 (a bot's: its menu after the pill, as the task's menu), narrower and wider than 824", async () => {
@@ -9587,7 +9604,7 @@ test("a project's chat and a bot's chat: the name starts at 32 and the Chat pill
   }
 });
 
-test("a project's chat in the narrow layout is not changed: the back button's box at 13, the Chat pill 13 from the edge", async () => {
+test("a project's chat in the narrow layout is not changed: the back button's box at 13, the Chat pill 12 from the edge", async () => {
   const app = await openApp(running(), { width: 640 });
   await app.waitFor("id:nav:project:p1");
   await app.press("id:nav:project:p1");
@@ -9595,7 +9612,7 @@ test("a project's chat in the narrow layout is not changed: the back button's bo
   await app.press("id:open-owner:p1");
   await app.waitFor("id:back");
   expect(inPane(app, "id:detail", "id:back").x).toBe(13);
-  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-13);
+  expect(inPane(app, "id:detail", "id:chat:p1").right).toBe(-12);
 });
 
 test("Chat from a project's Chat button (no task): the back chevron's box starts at 32, narrower and wider than 824", async () => {
@@ -9620,8 +9637,8 @@ test("the scrolled top bar of a task with the steps strip pages: the chevron's b
   }
 });
 
-test("the Tasks table drops its model column exactly when the room beside the 32 padding is under 740: the window is 1042 wide, not 1058", async () => {
-  for (const [width, shown] of [[1042, true], [1041, false]] as const) {
+test("the Tasks table drops its model column exactly when the room beside the 32 padding is under 756: the window is 1058 wide, not 1057", async () => {
+  for (const [width, shown] of [[1058, true], [1057, false]] as const) {
     const w = running();
     w.tasks = [task("t1", "pending", { model: "anthropic/claude-sonnet-4" })];
     const app = await openApp(w, { width });
@@ -9957,6 +9974,8 @@ test("the facts table is set in 14, its title stands 12 over the steps line, and
   await app.waitFor("id:task-card");
   expect(app.spanStyle("id:meta-review >> text:Review").fontSize).toBe(14);
   const title = box(app, "id:sheet-scroll >> id:title");
+  // The page's column starts 16 under the toolbar.
+  expect(title.y - box(app, "id:sheet-scroll").y).toBe(16);
   const state = box(app, "id:state-line:t1");
   expect(state.y - (title.y + title.height)).toBe(12);
   expect(box(app, "id:task-metadata").y - (state.y + state.height)).toBe(24);
@@ -10141,7 +10160,7 @@ for (const width of [1280, 760]) {
     expect(box(app, "id:section:access >> text:Access >> nth=0").height).toBe(24 + 18 + 8);
     // The Skills card starts under its heading; its first row is 12 under the card's top.
     expect(box(app, "id:field:find-skill").y - box(app, "id:section:skills").y).toBe(24 + 18 + 8 + 12);
-    expect(box(app, "id:agent >> text:claude").x - box(app, "id:agent").x).toBe(12);
+    expect(box(app, "id:agent >> id:agent-mark:claude").x - box(app, "id:agent").x).toBe(12);
     expect(sides(app, "id:cancel", "Cancel")).toBe(12);
     expect(sides(app, "id:change-folder", "Change…")).toBe(10);
   });
@@ -10198,3 +10217,63 @@ test("the Pair page's title is 16 under the mark and the line 6 under the title"
   expect(under(app, "id:mark", "id:title")).toBe(16);
   expect(under(app, "id:title", "id:pair-line")).toBe(6);
 });
+
+// --- Each agent's mark (boards AgentIcons, TaskReview, BotAccess, Tasks) ----------------------------------
+
+const MARKED = ["claude", "codex", "gemini", "agy", "grok", "pi"] as const;
+
+async function openAgentTaskChat(agent: string, languages?: readonly string[]) {
+  const w = running();
+  const own = task("t9", "working", { title: "Agent task", agent });
+  w.tasks = [own];
+  w.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", agent, task: own });
+  const app = await openApp(w, languages === undefined ? {} : { languages: [...languages] });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t9");
+  await app.press("id:open:t9");
+  await app.waitFor("id:who:m2");
+  return app;
+}
+
+for (const agent of MARKED) {
+  test(`a task's reply line has ${agent}'s mark alone, 13 in a circle of 22, and its name for a screen reader`, async () => {
+    const app = await openAgentTaskChat(agent);
+    expect(app.layout("id:mark:m2")).toMatchObject({ width: 22, height: 22 });
+    expect(app.layout(`id:mark:m2 >> id:agent-mark:${agent}`)).toMatchObject({ width: 13, height: 13 });
+    expect(app.accessibility("id:mark:m2")).toMatchObject({ role: "image", label: agent });
+    expect(app.shows(`id:who:m2 >> text:${agent}`)).toBe(false);
+    expect(app.shows(`id:mark:m2 >> text:${agent.slice(0, 1).toUpperCase()}`)).toBe(false);
+  });
+}
+
+for (const language of ["en-US", "zh-CN"] as const) {
+  test(`${language}: an agent with no mark keeps the circle with its first letter, under its name for a screen reader`, async () => {
+    const app = await openAgentTaskChat("newcomer", [language]);
+    expect(app.shows("id:mark:m2 >> text:N")).toBe(true);
+    expect(app.accessibility("id:mark:m2")).toMatchObject({ role: "image", label: "newcomer" });
+    expect(app.layout("id:mark:m2")).toMatchObject({ width: 22, height: 22 });
+    expect(app.shows("id:who:m2 >> text:newcomer")).toBe(false);
+  });
+
+  test(`${language}: a task row's agent column has the agent's mark 14 and 8 before the model's word, read by no screen reader; no mark keeps the room`, async () => {
+    const w = running();
+    w.tasks = [
+      task("t1", "pending", { agent: "codex", model: "deepseek-v4.1-flash" }),
+      task("t2", "pending", { agent: "newcomer", model: "opus" }),
+    ];
+    const app = await openApp(w, { width: 1280, languages: [language] });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    const column = app.layout("id:col-model:t1");
+    const mark = app.layout("id:col-model:t1 >> id:agent-mark:codex");
+    const word = app.layout("id:col-model:t1 >> text:deepseek-v4.1-flash");
+    expect(column?.width).toBe(156);
+    expect([mark?.width, mark?.height, (mark?.x ?? 0) - (column?.x ?? 0)]).toEqual([14, 14, 0]);
+    expect((word?.x ?? 0) - (mark?.x ?? 0)).toBe(14 + 8);
+    expect(app.accessibility("id:col-model:t1 >> id:agent-mark:codex")?.label ?? "").toBe("");
+    expect(app.shows("id:col-model:t2 >> id:agent-mark:newcomer")).toBe(false);
+    expect((app.layout("id:col-model:t2 >> text:opus")?.x ?? 0) - (app.layout("id:col-model:t2")?.x ?? 0)).toBe(14 + 8);
+  });
+}

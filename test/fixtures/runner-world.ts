@@ -13,6 +13,7 @@ import {
   type Clock,
   type FakeSession,
   linkProblem,
+  type FactCause,
   type Store,
   type Task,
 } from "../../src/index.ts";
@@ -27,19 +28,25 @@ export function checkedTaskWritesCount(): number {
 
 /** Checks every task a test stores against its state and step. */
 export function hookTaskSaves(store: Store): void {
+  const check = (id: string, cause: FactCause): void => {
+    const task = readTask(store, id);
+    if (task === undefined) return;
+    checkedTaskWrites += 1;
+    const problem = linkProblem(task);
+    if (problem !== undefined) {
+      throw new Error(`task link check after ${String(cause)}: ${problem}`);
+    }
+  };
   const put = store.put.bind(store);
   store.put = (type, id, data, cause) => {
     const result = put(type, id, data, cause);
-    if (type === "task") {
-      const task = readTask(store, id);
-      if (task !== undefined) {
-        checkedTaskWrites += 1;
-        const problem = linkProblem(task);
-        if (problem !== undefined) {
-          throw new Error(`task link check after ${cause}: ${problem}`);
-        }
-      }
-    }
+    if (type === "task") check(id, cause);
+    return result;
+  };
+  const putMany = store.putMany.bind(store);
+  store.putMany = (writes, cause) => {
+    const result = putMany(writes, cause);
+    for (const write of writes) if (write.type === "task") check(write.id, cause);
     return result;
   };
 }
