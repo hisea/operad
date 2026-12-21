@@ -8,7 +8,6 @@
   "checks": [
     {
       "run": "bash scripts/verify.sh server",
-      "queue": "linux",
       "failed": {
         "match": "^\\(fail\\) (.+?) \\[[0-9.]+m?s\\]$",
         "rerun": "bun scripts/rerun-test.ts {pattern}"
