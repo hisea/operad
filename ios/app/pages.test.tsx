@@ -641,3 +641,35 @@ test("the Tasks filter's track is 2 around its pills, radius 24, and an inbox ro
   expect([(pill?.x ?? 0) - (track?.x ?? 0), (pill?.y ?? 0) - (track?.y ?? 0), track?.height]).toEqual([2, 2, 48]);
   expect(app.viewStyle("id:tasks-filter")?.cornerRadii).toEqual([24, 24, 24, 24]);
 });
+
+// 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's text tabs.
+test("the Tasks filter stands 10 under the title and 12 under a project's tabs, with 12 to the first heading or the empty line", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  withChats(w);
+  w.tasks = [...w.tasks, row("t9", "pending", "A task of the project", { owner: { type: "project", id: "p1" } })];
+  w.scheduled = [];
+  w.projects = [{ id: "p1", name: "operad", chat: "chat-p1" }];
+  const app = await openApp(w);
+  const top = (selector: string): number => app.layout(selector)?.y ?? Number.NaN;
+  const bottom = (selector: string): number => top(selector) + (app.layout(selector)?.height ?? Number.NaN);
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t1");
+  expect(top("id:tasks-filter") - bottom("id:page-title")).toBe(10);
+  expect(top("id:group:pending") - bottom("id:tasks-filter")).toBe(12);
+  // The first heading has no room of its own above it (its line, then 4 to the row); a later one keeps its 14.
+  expect([app.layout("id:group:pending")?.height, app.layout("id:group:working")?.height]).toEqual([26, 40]);
+
+  await goTo(app, "projects");
+  await app.press("id:owner:project:p1");
+  await app.waitFor("id:tab:tasks");
+  await app.press("id:tab:tasks");
+  await app.waitFor("id:row:t9");
+  // The tabs' own hairline is 1, under the 44 of a tab.
+  expect(top("id:tasks-filter") - bottom("id:tab:tasks")).toBe(1 + 12);
+  expect(top("id:group:pending") - bottom("id:tasks-filter")).toBe(12);
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:tasks-empty");
+  expect(top("id:tasks-empty") - bottom("id:tasks-filter")).toBe(12);
+});

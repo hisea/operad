@@ -60,6 +60,9 @@ Where the phone differs from the desktop:
   track radius of 25 and 44px buttons of radius 22; the active one is raised. There are three:
   Active, Done, Closed (owner, 2026-12-19); "Active" is first and is the
   default, and holds the Pending, Working and Queued groups.
+  Gaps (261221-y2et; where this differs from the board, this wins): 10 under the page's title; under a project's
+  text tabs 12 (no board draws that tab); 12 from the track to the first group heading, row or empty line. The
+  track is 2 around its pills, radius 24.
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.

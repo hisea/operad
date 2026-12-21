@@ -48,7 +48,7 @@ function filterWord(filter: PhoneFilter): string {
 /** The filters: the desktop's pill tabs in a `well` track (radius 24), 44 tall buttons of radius 22, the active one raised. */
 function FilterTabs(props: { readonly chosen: Signal<PhoneFilter>; readonly options: () => readonly PhoneFilter[]; readonly onChoose: (filter: PhoneFilter) => void }) {
   return (
-    <View testID="tasks-filter" role="tablist" class="mx-5 mb-[14px] shrink-0 flex-row gap-[2px] self-start bg-well p-[2px]" style={{ borderRadius: 24 }}>
+    <View testID="tasks-filter" role="tablist" class="mx-5 mb-3 shrink-0 flex-row gap-[2px] self-start bg-well p-[2px]" style={{ borderRadius: 24 }}>
       {() => props.options().map((filter) => (
         <BaseButton
           testID={`filter:${filter}`}
@@ -274,8 +274,10 @@ function TasksBody(props: {
             {() => {
               const entry = item();
               if (entry.kind === "heading") {
+                const first = entries()[0];
                 return (
-                  <View testID={`group:${entry.state}`} class="bg-sheet pt-[14px] pb-[2px]">
+                  // The first heading stands right under the filters, whose own margin is the gap.
+                  <View testID={`group:${entry.state}`} class={`bg-sheet pb-[2px] ${first?.kind === "heading" && first.state === entry.state ? "" : "pt-[14px]"}`}>
                     <GroupHeading text={STATE_WORDS[entry.state]} count={entry.count} />
                   </View>
                 );
@@ -314,7 +316,8 @@ export function TasksPage(props: {
   readonly from: string;
 }) {
   return (
-    <View testID="page:tasks" class="min-h-0 flex-1 bg-sheet">
+    // Under its own title the header's padding is the gap above; under a project's text tabs the page has its own.
+    <View testID="page:tasks" class={`min-h-0 flex-1 bg-sheet ${props.scope === undefined ? "" : "pt-3"}`}>
       {props.scope === undefined ? <PageHeader title={WORDS.tasks} /> : null}
       {() => {
         const client = props.connection.client();
