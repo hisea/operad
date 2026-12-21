@@ -153,10 +153,11 @@ export interface Store {
   /** Delete the object row, record its removal fact with a cause, and keep earlier facts. */
   remove(type: string, id: string, cause: FactCause): void;
   /**
-   * Delete an object with every fact about it, leaving one removal fact. Only
-   * for what has expired (ADR 0002 D7). Nothing happens when there is nothing.
+   * Delete objects with every fact about them, leaving one removal fact each,
+   * in one transaction. Only for what has expired (ADR 0002 D7). An object
+   * there is nothing of is passed over.
    */
-  purge(type: string, id: string, cause: FactCause): void;
+  purge(objects: readonly ObjectRef[], cause: FactCause): void;
 
   /** Close the database and stop any watches. */
   close(): void;

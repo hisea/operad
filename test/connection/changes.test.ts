@@ -53,7 +53,7 @@ describe("the change stream", () => {
     const f = await httpFixture();
     const task = await openTask(f, "one");
     const stream = await followChanges(f);
-    f.store.purge("task", task, "test");
+    f.store.purge([{ type: "task", id: task }], "test");
     expect((await stream.next()).data).toEqual({ type: "task", task, owner: { type: "project", id: "alpha" } });
     stream.close();
     await f.stop();

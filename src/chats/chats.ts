@@ -745,9 +745,11 @@ class ChatService implements Chats {
     await rm(folder, { recursive: true, force: true });
   }
 
-  remove(id: string): void {
-    if (this.drains.has(id)) throw new ChatError(`the chat "${id}" is replying`);
-    this.store.purge(CHAT_OBJECT_TYPE, requireText(id, "chat id"), "chats:expired");
+  replying(id: string): boolean {
+    return this.drains.has(id);
+  }
+
+  forget(id: string): void {
     this.lastMessages.delete(id);
     this.outputs.delete(id);
     this.liveRaw.delete(id);

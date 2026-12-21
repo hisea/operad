@@ -503,6 +503,10 @@ describe("project merge", () => {
       expect(readFileSync(marker, "utf8").trim().split("\n")).toHaveLength(1);
       expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("line\n");
       expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("line\n");
+      // The log both share names both, so it goes only when both have.
+      expect(store.list("merge-batch-log").objects.map((note) => [note.id, note.data["tasks"]])).toEqual([
+        ["merge-batch-2-a", ["a", "b"]],
+      ]);
     } finally {
       store.close();
     }

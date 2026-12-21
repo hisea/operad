@@ -52,7 +52,7 @@ import {
   type ResolvedProjectSettings,
 } from "./settings.ts";
 import { readCheckRecord } from "./state.ts";
-import { projectLogDirectoryFor } from "./log.ts";
+import { noteBatchLog, projectLogDirectoryFor } from "./log.ts";
 import { gateWorktreePath, resolveRemote, workBranch, worktreePath } from "./worktree.ts";
 
 /** How many times a moved main makes a candidate build again. */
@@ -715,6 +715,7 @@ async function processBatch(entries: readonly MergeEntry[], batchSize: number): 
   const context = leader.request.context;
   const settings = contextSettings(context);
   const logName = `merge-batch-${entries.length}-${leader.task.id}`;
+  if (context.store !== undefined) noteBatchLog(context.store, logName, entries.map((entry) => entry.task.id));
   let attempt: AttemptResult;
   try {
     attempt = await trackAttempt(context, attemptLand(entries, settings, context, logName));

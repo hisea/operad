@@ -4,6 +4,7 @@
  * again, and the untracked files the runs made, which are no uncommitted work.
  */
 
+import type { ObjectRef } from "../store/index.ts";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -170,7 +171,7 @@ export function uncommittedStatus(tree: string, made: ReadonlySet<string>): GitR
   return untrackedFiles(tree).every((file) => made.has(file)) ? { ...status, out: "" } : status;
 }
 
-/** Deletes what is recorded of a task's exec links, history included (ADR 0002 D7). */
-export function forgetExecRecord(store: Store, projectPath: string, taskId: string): void {
-  store.purge(EXEC_RUN_TYPE, keyOf(projectPath, taskId), "projects:expired");
+/** What is recorded of a task's exec links, to purge with the task (ADR 0002 D7). */
+export function execRecordRef(projectPath: string, taskId: string): ObjectRef {
+  return { type: EXEC_RUN_TYPE, id: keyOf(projectPath, taskId) };
 }

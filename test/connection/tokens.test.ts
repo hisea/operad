@@ -258,7 +258,7 @@ describe("token store writes", () => {
           return found;
         },
         list: (type, options) => store.list(type, options),
-        purge: (type, id, cause) => store.purge(type, id, cause),
+        purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
         close: () => store.close(),
       };

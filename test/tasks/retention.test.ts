@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
 import { createBot } from "../../src/bots/bots.ts";
 import { validateBotsSettings } from "../../src/bots/settings.ts";
+import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
+import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
+import { CHECK_RECORD_TYPE, CHECK_RUN_TYPE } from "../../src/projects/state.ts";
 import { openStore } from "../../src/store/sqlite.ts";
 import { validateProjectSettings } from "../../src/tasks/project-settings.ts";
 import { expiredRuns } from "../../src/tasks/retention.ts";
@@ -102,13 +105,13 @@ describe("the store forgets an object", () => {
       store.put("task", "b", { n: 1 }, "test");
       store.append([{ kind: "chat.message", object: { type: "task", id: "a" }, cause: "test", payload: {} }]);
       const before = store.lastSeq();
-      store.purge("task", "a", "test");
+      store.purge([{ type: "task", id: "a" }], "test");
       expect(store.get("task", "a")).toBeUndefined();
       expect(store.readSync({ object: { type: "task", id: "a" } }).map((fact) => fact.kind)).toEqual(["object.remove"]);
       expect(store.lastSeq()).toBeGreaterThan(before);
       expect(store.get("task", "b")).toBeDefined();
       const after = store.lastSeq();
-      store.purge("task", "never", "test");
+      store.purge([{ type: "task", id: "never" }], "test");
       expect(store.lastSeq()).toBe(after);
     } finally {
       store.close();
@@ -119,18 +122,26 @@ describe("the store forgets an object", () => {
 interface Fixture {
   readonly runner: Runner;
   readonly store: ReturnType<typeof openStore>;
+  readonly repo: string;
   readonly home: string;
   readonly now: { value: number };
   /** A paused repeating task whose runs stay queued, and one of its runs, closed. */
   series(owner: TaskOwner): { readonly closedRun: () => string; readonly openRun: () => string };
 }
 
+const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
 async function fixture(): Promise<Fixture> {
   const root = await tempRoot();
   const repo = join(root, "project");
   const home = join(root, "home");
   mkdirSync(join(repo, ".operad"), { recursive: true });
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.name", "test");
+  git(repo, "config", "user.email", "test@example.com");
+  writeFileSync(join(repo, ".gitignore"), ".operad/\n.operad-worktrees/\n");
+  git(repo, "add", ".gitignore");
+  git(repo, "commit", "-qm", "start");
   writeFileSync(
     join(repo, ".operad", "project.json"),
     JSON.stringify({ remote: null, keepRunsDays: 7, queues: { default: { agents: ["fake"], places: 5 } } }),
@@ -177,7 +188,7 @@ async function fixture(): Promise<Fixture> {
     };
     return { openRun, closedRun };
   };
-  return { runner, store, home, now, series };
+  return { runner, store, repo, home, now, series };
 }
 
 async function close({ runner, store }: Fixture): Promise<void> {
@@ -211,7 +222,8 @@ describe("the running server removes old runs", () => {
       f.now.value = START + 8 * DAY;
       // The tick starts the pass by itself.
       f.runner.tick();
-      await waitUntil(() => f.runner.tasks.get(old) === undefined);
+      await waitUntil(() => [attached, ...mine].every((path) => !existsSync(path)));
+      expect(f.runner.tasks.get(old)).toBeUndefined();
       expect(await f.runner.chats.get(old)).toBeUndefined();
       expect(f.store.readSync({ object: { type: "chat", id: old } }).map((fact) => fact.kind)).toEqual([
         "object.remove",
@@ -254,6 +266,165 @@ describe("the running server removes old runs", () => {
       f.now.value = START + 100 * DAY;
       await f.runner.expireRuns();
       expect(f.runner.tasks.get(old)).toBeDefined();
+    } finally {
+      await close(f);
+    }
+  });
+});
+
+const PROJECT: TaskOwner = { type: "project", id: "p1" };
+
+/** A run's own worktree with one commit on its branch. */
+function addTree(f: Fixture, id: string): string {
+  const tree = f.runner.served[0]?.projects.worktreePath(id) ?? "";
+  git(f.repo, "worktree", "add", "-q", "-b", `work/${id}`, tree);
+  writeFileSync(join(tree, `${id}.txt`), id);
+  git(tree, "add", ".");
+  git(tree, "commit", "-qm", id);
+  return tree;
+}
+
+const branches = (f: Fixture, id: string): string => git(f.repo, "branch", "--list", `work/${id}`);
+
+function logFiles(f: Fixture, names: readonly string[]): readonly string[] {
+  const logs = join(f.home, "logs", "p1");
+  mkdirSync(logs, { recursive: true });
+  return names.map((name) => {
+    writeFileSync(join(logs, name), "x");
+    return join(logs, name);
+  });
+}
+
+describe("everything of a removed run", () => {
+  test("its review and link tasks and the records of its checks and exec links go with it", async () => {
+    const f = await fixture();
+    try {
+      const { closedRun } = f.series(PROJECT);
+      const old = closedRun();
+      closedRun();
+      const child = (more: object): string => {
+        const opened = f.runner.tasks.open({
+          owner: PROJECT,
+          opener: { type: "chat", id: "chat" },
+          message: "part",
+          rules: { queue: "default" },
+          ...more,
+        });
+        f.runner.tasks.close(opened.id);
+        return opened.id;
+      };
+      const ids = [old, child({ review: { of: old, commit: "c" } }), child({ treeOf: old })];
+      const path = f.runner.served[0]?.projects.projectPath ?? "";
+      const records = ids.flatMap((id) =>
+        [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE].map((type) => ({ type, id: `${path}/${id}` })),
+      );
+      for (const record of records) f.store.put(record.type, record.id, { kept: true }, "test");
+      f.now.value = START + 8 * DAY;
+      await f.runner.expireRuns();
+      expect(ids.map((id) => f.runner.tasks.get(id))).toEqual([undefined, undefined, undefined]);
+      expect(records.map((record) => f.store.get(record.type, record.id))).toEqual(records.map(() => undefined));
+      expect(records.flatMap((record) => f.store.readSync({ object: record })).map((fact) => fact.kind)).toEqual(
+        records.map(() => "object.remove"),
+      );
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("a merged run's tree and branch are gone; a closed run's branch stays", async () => {
+    const f = await fixture();
+    try {
+      const { openRun, closedRun } = f.series(PROJECT);
+      const merged = openRun();
+      const mergedTree = addTree(f, merged);
+      git(f.repo, "merge", "-q", "--no-ff", "-m", "land", `work/${merged}`);
+      const data = f.store.get("task", merged)?.data ?? {};
+      f.store.put("task", merged, { ...data, state: "done", merged: 0 }, "test");
+      const closed = openRun();
+      const closedTree = addTree(f, closed);
+      f.runner.tasks.close(closed);
+      closedRun();
+      f.now.value = START + 8 * DAY;
+      await f.runner.expireRuns();
+      expect([merged, closed].map((id) => f.runner.tasks.get(id))).toEqual([undefined, undefined]);
+      expect([mergedTree, closedTree].map((tree) => existsSync(tree))).toEqual([false, false]);
+      expect(branches(f, merged)).toBe("");
+      expect(branches(f, closed)).toContain(`work/${closed}`);
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("its own merge logs go; a batch's log goes with the last of its tasks", async () => {
+    const f = await fixture();
+    try {
+      const { closedRun } = f.series(PROJECT);
+      const first = closedRun();
+      const second = closedRun();
+      const name = `merge-batch-2-${first}`;
+      noteBatchLog(f.store, name, [first, second]);
+      const own = logFiles(f, [`merge-${first}-r0.log`, `merge-${first}-r0-e1.log`]);
+      const shared = logFiles(f, [`${name}.log`, `${name}-prepare.log`]);
+      f.now.value = START + 8 * DAY;
+      await f.runner.expireRuns();
+      expect(own.map((path) => existsSync(path))).toEqual([false, false]);
+      expect(shared.map((path) => existsSync(path))).toEqual([true, true]);
+      closedRun();
+      f.now.value = START + 30 * DAY;
+      await f.runner.expireRuns();
+      expect(shared.map((path) => existsSync(path))).toEqual([false, false]);
+      expect(f.store.get(BATCH_LOG_TYPE, name)).toBeUndefined();
+    } finally {
+      await close(f);
+    }
+  });
+});
+
+describe("a removal and what happens beside it", () => {
+  test("a run is out of the store before its files go, and one named meanwhile keeps all of its own", async () => {
+    const f = await fixture();
+    try {
+      const { closedRun } = f.series(PROJECT);
+      const first = closedRun();
+      const second = closedRun();
+      closedRun();
+      // The one removed first is whichever the store lists first.
+      const [gone, named] = f.runner.tasks.list().map((task) => task.id).filter((id) => id === first || id === second);
+      if (gone === undefined || named === undefined) throw new Error("two runs expected");
+      const files = logFiles(f, [`task-${gone}-r0-check.log`, `task-${named}-r0-check.log`]);
+      f.now.value = START + 8 * DAY;
+      const pass = f.runner.expireRuns();
+      // Nothing was awaited yet: the run is gone, its files are not.
+      expect(f.runner.tasks.get(gone)).toBeUndefined();
+      expect(files.map((path) => existsSync(path))).toEqual([true, true]);
+      expect(() => f.runner.tasks.reply(gone, "again")).toThrow();
+      f.runner.tasks.open({
+        owner: PROJECT,
+        opener: { type: "chat", id: "chat" },
+        message: "after it",
+        rules: { queue: "default", after: [named, f.runner.tasks.open({
+          owner: PROJECT,
+          opener: { type: "chat", id: "chat" },
+          message: "never",
+          rules: { queue: "default", start: { kind: "at", at: START + 1000 * DAY } },
+        }, { confirmed: true }).id] },
+      });
+      await pass;
+      expect(f.runner.tasks.get(named)).toBeDefined();
+      expect(files.map((path) => existsSync(path))).toEqual([false, true]);
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("files left by a stopped pass are deleted by the next", async () => {
+    const f = await fixture();
+    try {
+      f.store.put("task-expired", "gone", { tasks: [{ id: "gone", logs: "p1" }] }, "test");
+      const [log] = logFiles(f, ["task-gone-r0-check.log"]);
+      await f.runner.expireRuns();
+      expect(existsSync(log ?? "")).toBe(false);
+      expect(f.store.get("task-expired", "gone")).toBeUndefined();
     } finally {
       await close(f);
     }
