@@ -587,7 +587,7 @@ class ChatService implements Chats {
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
         if (session === undefined || active.ended) return false;
         try {
-          if (!(await session.sendMessage(promptFor([message])))) return false;
+          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save)))) return false;
         } catch {
           return false;
         }
@@ -1147,7 +1147,7 @@ class ChatService implements Chats {
       const session = active.session ?? (await active.sessionReady);
       if (session === undefined || active.ended) return;
       try {
-        const delivered = await session.sendMessage(promptFor([message]));
+        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save));
         if (delivered) active.taken.add(message.id);
       } catch {
         // The message waits for the next round.

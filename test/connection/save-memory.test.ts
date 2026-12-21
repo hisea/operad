@@ -51,6 +51,7 @@ describe("Save memory", () => {
     const f = await httpFixture();
     const refused = await refusal(f.api.saveMemory("project-alpha"));
     expect(refused.status).toBe(409);
+    expect(refused.message).toBe("Only a bot's chat has a memory to save.");
     await f.stop();
   });
 

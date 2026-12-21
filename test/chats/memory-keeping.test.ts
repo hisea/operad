@@ -90,12 +90,12 @@ describe("a compaction", () => {
     expect(session.request.compact).toEqual({ at: 0.9, flush: SAVE });
   });
 
-  test("after the agent says it compacted, the next turn is given L0 and L1 again, and the one after is not", async () => {
+  test("the reply that reaches 90% and compacts carries no 90% hint; after it the next turn is given L0 and L1 again, and the one after is not", async () => {
     const f = await setup();
     await turn(f.chats, f.adapter, "one", 400);
     const compacted = await turn(f.chats, f.adapter, "two", 950, { compaction: { reason: "threshold", before: 950, flushed: true } });
     expect(compacted.reply?.compacted).toBe(true);
-    // A compacted reply carries no hint: the context is no longer that full.
+    // The rule: a reply that compacted shows no hint, even at 90% (ADR 0002 D12); only the compaction stands.
     expect(compacted.reply?.memoryHint).toBeUndefined();
     const next = await turn(f.chats, f.adapter, "three", 300);
     expect(next.session.request.prompt.startsWith(`${AGAIN}\n\n`)).toBe(true);
@@ -118,6 +118,36 @@ describe("a compaction", () => {
 });
 
 describe("Save memory", () => {
+  test("a waiting Save memory sent with Send now gives the running agent the save prompt", async () => {
+    const f = await setup();
+    const sent = f.chats.sendMessage("bot-ada", { text: "begin" });
+    const session = await f.adapter.session();
+    const waiting = await f.chats.enqueue("bot-ada", { text: "Save memory", saveMemory: true });
+    if (waiting === undefined) throw new Error("the message did not wait");
+    const outcome = await f.chats.sendWaitingNow("bot-ada", waiting.id);
+    expect(outcome.ok).toBe(true);
+    expect(session.messages).toEqual([SAVE]);
+    session.end("done", { sessionId: "s-1" });
+    await sent;
+  });
+
+  test("a Save memory delivered to a reply that runs gives the agent the save prompt", async () => {
+    const f = await setup();
+    const sent = f.chats.sendMessage("bot-ada", { text: "begin" });
+    const session = await f.adapter.session();
+    const given = session.sendMessage.bind(session);
+    const reached = new Promise<string>((resolve) => {
+      session.sendMessage = (text) => {
+        resolve(text);
+        return given(text);
+      };
+    });
+    const delivered = f.chats.sendMessage("bot-ada", { text: "Save memory", saveMemory: true });
+    expect(await reached).toBe(SAVE);
+    session.end("done", { sessionId: "s-1" });
+    await Promise.all([sent, delivered]);
+  });
+
   test("the person's message is Save memory and the agent is given the bot's save prompt; it is kept over a restart", async () => {
     const f = await setup();
     const sent = f.chats.sendMessage("bot-ada", { text: "Save memory", saveMemory: true });

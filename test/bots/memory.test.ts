@@ -12,6 +12,8 @@ import {
   PROFILE_TEMPLATE,
   TOPIC_INDEX_MOST,
   botAccessProfile,
+  cutLayerText,
+  earlierProfiles,
   ensureSharedProfile,
   saveBot,
   memoryAfterCompaction,
@@ -238,6 +240,30 @@ describe("the memory snapshot at the start of a session", () => {
     writeFileSync(sharedProfilePath(r.home), "THE PERSON WROTE THIS\n");
     ensureSharedProfile(r.home, [old]);
     expect(readFileSync(sharedProfilePath(r.home), "utf8")).toBe("THE PERSON WROTE THIS\n");
+  });
+
+  test("the earlier single-bot layout's profile, <home>/bot/memory/profile.md, is a profile from before too", () => {
+    const root = mkdtempSync(join(tmpdir(), "bots-profile-"));
+    roots.push(root);
+    const home = join(root, "home");
+    mkdirSync(join(home, "bot", "memory"), { recursive: true });
+    writeFileSync(join(home, "bot", "memory", PROFILE_FILE), "THE SINGLE BOT KNEW THE PERSON\n");
+    expect(earlierProfiles(home)).toEqual([join(home, "bot", "memory", PROFILE_FILE)]);
+    const store = openStore({ path: join(root, "store.sqlite") });
+    stores.push(store);
+    createBot({ store, home }, { name: "ada", agent: "pi" });
+    expect(readFileSync(sharedProfilePath(home), "utf8")).toBe("THE SINGLE BOT KNEW THE PERSON\n");
+  });
+
+  test("a cut always ends with a cut line within the cap: a long name at the smallest cap gets the short line", () => {
+    const label = `memory/topics/${"a-very-long-topic-name/".repeat(20)}note.md`;
+    const cut = cutLayerText("x".repeat(1_000), 256, label);
+    expect(Buffer.byteLength(cut.text)).toBeLessThanOrEqual(256);
+    expect(cut.text.endsWith("\n[cut at 256 bytes.]\n")).toBe(true);
+    // A short name keeps the line that names the file.
+    expect(cutLayerText("x".repeat(1_000), 256, "memory/index.md").text.endsWith("\n[memory/index.md was cut at 256 bytes.]\n")).toBe(true);
+    // A cap with no room even for the short line is refused, never cut silently.
+    expect(() => cutLayerText("x".repeat(100), 10, label)).toThrow("leaves no room");
   });
 
   test("a bot reads the shared profile and cannot write it", () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { memoryCard } from "../../src/logic/memoryhint";
+import { OperadApiError } from "../../src/api/operad-api";
+import { memoryCard, saveMemoryRefusal } from "../../src/logic/memoryhint";
 import { setWordsLanguage } from "../../src/logic/words";
 
 describe("the card under a reply whose context reached 75% or 90%", () => {
@@ -16,6 +17,13 @@ describe("the card under a reply whose context reached 75% or 90%", () => {
   test("a reply without a hint has no card", () => {
     expect(memoryCard({})).toBeUndefined();
     expect(memoryCard({ memoryHint: 50 })).toBeUndefined();
+  });
+
+  test("the refusal of a chat that is not a bot's is shown in the app's words; any other in the server's", () => {
+    setWordsLanguage("zh-Hans");
+    const refused = new OperadApiError(409, "Only a bot's chat has a memory to save.");
+    expect(saveMemoryRefusal(refused, refused.message)).toBe("只有 Bot 的聊天才有记忆可以保存。");
+    expect(saveMemoryRefusal(new OperadApiError(404, "there is no chat"), "there is no chat")).toBe("there is no chat");
   });
 
   test("in Chinese, the owner's words", () => {

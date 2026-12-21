@@ -733,7 +733,7 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
 async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
-  if (target.kind !== "bot") throw new HttpRefusal(409, "only a bot's chat has a memory to save");
+  if (target.kind !== "bot") throw new HttpRefusal(409, SAVE_MEMORY_REFUSED);
   await ensureOwnChat(options, id, target);
   const given = { text: SAVE_MEMORY_TEXT, saveMemory: true };
   const waiting = await options.chats.enqueue(id, given);
@@ -744,6 +744,9 @@ async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promi
   });
   return { chat: id, delivered: false, message: messageJson(message) };
 }
+
+/** The refusal of Save memory in a chat that is not a bot's, in the words of ADR 0002 D2; the apps show it in their language. */
+export const SAVE_MEMORY_REFUSED = "Only a bot's chat has a memory to save.";
 
 /** The person's message that saves memory, in the words of the button (ADR 0002 D2). */
 export const SAVE_MEMORY_TEXT = "Save memory";

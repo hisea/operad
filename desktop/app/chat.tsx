@@ -47,7 +47,7 @@ import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
-import { memoryCard } from "../src/logic/memoryhint";
+import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
@@ -1201,7 +1201,7 @@ export function ChatPage(props: ChatPageProps) {
       await client.saveMemory(chat, stop.signal);
     } catch (error) {
       if (!stop.signal.aborted) {
-        const line = messageOf(error);
+        const line = saveMemoryRefusal(error, messageOf(error));
         refusal.set(line);
         props.onRefusal?.(line);
       }

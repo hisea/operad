@@ -181,9 +181,13 @@ export function earlierProfiles(home: string, ownFolders: readonly string[] = []
       continue;
     }
     for (const entry of entries) {
+      // Under the old `<home>/bot`, `memory` is the old single bot's own memory folder, not a bot.
+      if (root === join(home, "bot") && entry === MEMORY_DIR) continue;
       if (!entry.startsWith(".")) found.add(join(root, entry, MEMORY_DIR, PROFILE_FILE));
     }
   }
+  // The earlier operad's single bot kept its memory in `<home>/bot/memory`.
+  found.add(join(home, "bot", MEMORY_DIR, PROFILE_FILE));
   for (const folder of ownFolders) found.add(join(resolve(folder), MEMORY_DIR, PROFILE_FILE));
   return [...found].filter((file) => {
     try {
@@ -333,10 +337,26 @@ export function cutLayerText(
   checkCap(max);
   const originalBytes = bytesOf(text);
   if (originalBytes <= max) return { text, originalBytes, cut: false };
-  const marker = `\n${cutLine(label, max)}\n`;
-  const room = max - bytesOf(marker);
-  if (room <= 0) return { text: startWithin(text, max), originalBytes, cut: true };
-  return { text: `${startWithin(text, room)}${marker}`, originalBytes, cut: true };
+  const marker = cutMarker(label, max);
+  return { text: `${startWithin(text, max - bytesOf(marker))}${marker}`, originalBytes, cut: true };
+}
+
+/** The shortest line that says a text was cut, without the file's name. */
+export function shortCutLine(maxBytes: number): string {
+  return `[cut at ${maxBytes} bytes.]`;
+}
+
+/**
+ * The cut line a text over `max` bytes ends with, room always kept for it:
+ * the line that names the file while it takes at most half the cap, else the
+ * short one. A cap with no room even for the short one is refused.
+ */
+function cutMarker(label: string, max: number): string {
+  const named = `\n${cutLine(label, max)}\n`;
+  if (bytesOf(named) * 2 <= max) return named;
+  const short = `\n${shortCutLine(max)}\n`;
+  if (bytesOf(short) <= max) return short;
+  throw new MemoryError(`a memory size cap of ${max} bytes leaves no room for the line that says the text was cut`);
 }
 
 function oneLine(text: string): string {

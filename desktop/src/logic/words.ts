@@ -371,6 +371,7 @@ const en = {
   memoryHintSave: "Save what matters before the chat is compacted.",
   memoryHintSoon: "The chat will be compacted soon.",
   saveMemory: "Save memory",
+  saveMemoryRefused: "Only a bot's chat has a memory to save.",
   // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
   workerNodes: "Worker nodes",
   online: "Online",
@@ -658,6 +659,7 @@ const zhHans: Words = {
   memoryHintSave: "在对话被压缩之前，先把重要的存下来。",
   memoryHintSoon: "对话很快会被压缩。",
   saveMemory: "保存记忆",
+  saveMemoryRefused: "只有 Bot 的聊天才有记忆可以保存。",
   workerNodes: "Worker 节点",
   online: "在线",
   offline: "离线",
