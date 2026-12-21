@@ -395,9 +395,12 @@ export async function runWorker(
     }
   }
 
+  // The session file's header names the folder as it was when the session
+  // began; a home that moved since has it elsewhere, so the folder of this run
+  // is given over it.
   const sessionManager =
     input.resumeSession !== undefined
-      ? SessionManager.open(input.resumeSession, input.sessionDir)
+      ? SessionManager.open(input.resumeSession, input.sessionDir, input.cwd)
       : SessionManager.create(input.cwd, input.sessionDir);
 
   // The one extension operad loads. Its tool_call handler asks the access

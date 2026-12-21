@@ -4101,3 +4101,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-dsmq-M9 | src/store/sqlite.ts | a filter on a path field is tested in SQL against the stored form | test/store/home-paths.test.ts: a batch write stores path fields relative, and a filter on one takes the path as it is used |
 | 261221-nesu-M14 | src/tasks/runner.ts | the message rows of a removed run stay | test/tasks/retention.test.ts: everything of a removed run > its review and link tasks and the records of its checks and exec links go with it |
 | 261221-nesu-M15 | src/store/sqlite.ts | a purge does not tell the task copy that tasks changed | test/tasks/retention.test.ts: the running server removes old runs > a bot's run is kept the bot's days, and a run not ended stays |
+| 261221-dsmq-M10 | src/agents/pi/worker.ts | a resumed pi session works in the folder its file header names | test/agents/pi/moved-home.test.ts: resumes a stored pi session from relative rows |
