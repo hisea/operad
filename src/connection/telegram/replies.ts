@@ -137,8 +137,8 @@ export class ReplySender {
   /** Sweeps every bot chat that has a Telegram chat bound to it once. */
   async sweepAll(): Promise<void> {
     const startedAt = this.clock();
-    const ids = (await this.chats.list())
-      .map((chat) => chat.id)
+    const ids = this.chats
+      .ids()
       .filter((id) => this.targetsFor(id).length > 0);
     await Promise.all(ids.map((id) => this.sweepChat(id)));
     const since = Math.max(this.state.since, startedAt - SENT_STATE_MARGIN_MS);
