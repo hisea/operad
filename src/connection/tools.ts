@@ -66,6 +66,8 @@ export interface ToolContext {
   /** The agents this server can run, for the agent of a project a bot proposes. */
   readonly agentNames?: readonly string[] | undefined;
   readonly clock?: (() => number) | undefined;
+  /** Told when a bot wrote these files of its own memory directly, so the check after a round takes them as accepted. */
+  readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
 }
 
 /** A call the server refuses, with the reason the agent reads. */

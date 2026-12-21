@@ -92,6 +92,8 @@ function pathsOf(bot: Bot, proposal: BotProposal): readonly string[] {
 export interface BotFileGuard {
   /** A proposal was applied: its files, and only those, are as the person accepted them now. */
   accept(bot: string, proposal: BotProposal): void;
+  /** A bot wrote these files of its own memory directly, as the person said: they are as accepted now. */
+  acceptFiles(bot: string, paths: readonly string[]): void;
   close(): void;
 }
 
@@ -222,6 +224,12 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
       // Before any chat has spoken nothing is accepted yet: its first message takes the state as it is.
       if (found === undefined) return;
       acceptEverywhere(found, pathsOf(found, proposal), fingerprintOf(found));
+    },
+    acceptFiles(bot, paths) {
+      const found = botNamed(bot);
+      if (found === undefined) return;
+      const root = memoryDirectory(found.ownFolder);
+      acceptEverywhere(found, paths.map((path) => resolve(root, path)), fingerprintOf(found));
     },
     close: stop,
   };

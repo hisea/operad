@@ -6,7 +6,7 @@
  */
 
 import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
-import type { AttachmentInput, Chats } from "../../chats/index.ts";
+import type { AttachmentInput, ChatMessageSender, Chats } from "../../chats/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { isThreadGone, type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
@@ -97,6 +97,12 @@ function topicServiceOf(message: TelegramMessage): { readonly name?: string | un
   if (message.forum_topic_edited !== undefined) return { name: message.forum_topic_edited.name };
   if (message.forum_topic_closed !== undefined || message.forum_topic_reopened !== undefined) return {};
   return undefined;
+}
+
+/** The person who wrote a Telegram message, as its chat message records them: the private chat and who wrote in it. */
+function personSender(message: TelegramMessage): ChatMessageSender {
+  const from = message.from?.id;
+  return { type: "person", telegram: from === undefined ? { chat: message.chat.id } : { chat: message.chat.id, from } };
 }
 
 /** The thread a send goes into; nothing for the user's own chat. */
@@ -395,11 +401,12 @@ export class TelegramSource {
   private async sendText(message: TelegramMessage, text: string): Promise<void> {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
-    if (await this.chats.deliver(chatId, text)) {
+    const sender = personSender(message);
+    if (await this.chats.deliver(chatId, text, { sender })) {
       this.typing?.received(chatId, target);
       return;
     }
-    await this.chats.post(chatId, { text }, { sender: { type: "person" } });
+    await this.chats.post(chatId, { text }, { sender });
     this.typing?.received(chatId, target);
     void this.chats.run(chatId).catch((error: unknown) => {
       void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
@@ -491,7 +498,7 @@ export class TelegramSource {
     await this.chats.post(
       chatId,
       { text: caption ?? "", attachments },
-      { sender: { type: "person" } },
+      { sender: personSender(said?.message ?? first.message) },
     );
     this.typing?.received(chatId, target);
     void this.chats.run(chatId).catch((error: unknown) => {

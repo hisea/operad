@@ -105,10 +105,10 @@ export async function writeFileAtomic(
   }
 }
 
-/** The synchronous form of {@link writeFileAtomic}. */
+/** The synchronous form of {@link writeFileAtomic}; it also writes bytes as they are. */
 export function writeFileAtomicSync(
   path: string,
-  text: string,
+  text: string | Uint8Array,
   options: AtomicWriteOptions = {},
 ): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -118,7 +118,8 @@ export function writeFileAtomicSync(
   try {
     const fd = openSync(temporary, "w", options.mode ?? 0o666);
     try {
-      writeSync(fd, text);
+      if (typeof text === "string") writeSync(fd, text);
+      else writeSync(fd, text);
       fsyncSync(fd);
     } finally {
       closeSync(fd);

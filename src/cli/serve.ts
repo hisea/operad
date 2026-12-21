@@ -410,7 +410,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }).recover(),
     );
     await time("bots' proposals", () =>
-      openProposalQuestions({ store, chats: runner.chats, log, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
+      openProposalQuestions({ store, chats: runner.chats, log, home, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
     );
     // The servers of other makers a bot's chat is given; a person's own settings call adds one a bot proposed.
     const botMcp = openBotMcp({
@@ -466,6 +466,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         port: options.port,
         ownSearch: new OwnSearch(search, store),
         mask,
+        memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,
@@ -474,6 +475,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           bots,
           home,
           botEffects: runner.botEffects,
+          memoryWritten: (bot: string, paths: readonly string[]) => fileGuard.acceptFiles(bot, paths),
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),

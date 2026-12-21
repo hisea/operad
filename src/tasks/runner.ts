@@ -36,6 +36,7 @@ import {
   readHomeBots,
   removeBot,
   saveBot,
+  keepMemorySafe,
   sessionMemoryPrefix,
   memoryAfterCompaction,
   MEMORY_COMPACT_AT,
@@ -734,6 +735,8 @@ class TaskRunner implements Runner {
   private memoryFor(chatId: string, text: string): string | undefined {
     const bot = this.botOfChat(chatId);
     if (bot === undefined) return undefined;
+    // Damaged files are put back and today's snapshot taken before the session reads its memory.
+    keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
     return sessionMemoryPrefix(bot, text, this.snapshotOptions());
   }
 

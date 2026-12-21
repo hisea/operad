@@ -48,6 +48,16 @@ describe("atomic writes", () => {
     expect(readdirSync(dirname(file)).filter((name) => name.includes(".tmp"))).toEqual([]);
   });
 
+  test("the synchronous form writes bytes as they are, with a named mode", () => {
+    const root = tempRootSync("operad-atomic-");
+    const file = join(root, "d.bin");
+    const bytes = new Uint8Array([0, 1, 255, 0, 10]);
+    writeFileAtomicSync(file, bytes, { mode: 0o600 });
+    expect([...readFileSync(file)]).toEqual([...bytes]);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readdirSync(root).filter((name) => name.includes(".tmp"))).toEqual([]);
+  });
+
   test("a write refused before the rename leaves the old file and no temporary file", async () => {
     const root = tempRootSync("operad-atomic-");
     const file = join(root, "c.txt");

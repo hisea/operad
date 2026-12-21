@@ -120,6 +120,15 @@ describe("a message that stopped for lack of room", () => {
     expect(result["finalMessage"]).toBe("PART");
   });
 
+  test("a continuation after the compaction that ends with a model error still carries the compaction and the context", async () => {
+    const { where, session } = await earlier();
+    const result = await run(where, [{ text: "", length: true }, { text: "SUMMARY" }, { text: "", error: "the provider broke" }], session);
+    expect(result["result"]).toBe("failed");
+    expect(String(result["message"])).toContain("the provider broke");
+    expect(result["compaction"]).toMatchObject({ reason: "threshold" });
+    expect(result["context"]).toMatchObject({ used: expect.any(Number) });
+  });
+
   test("a turn that fails for lack of room still gives the last text it said", async () => {
     const { where, session } = await earlier();
     const result = await run(

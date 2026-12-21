@@ -1091,6 +1091,8 @@ class ClaudeSession {
           cost: null,
           finalMessage: null,
           model: null,
+          // A compaction claude reported before the stop still happened: the next turn gets the memory again.
+          ...(turn.compaction === undefined ? {} : { compaction: turn.compaction }),
         },
         code: EXIT_CANCELLED,
       };
@@ -1102,6 +1104,7 @@ class ClaudeSession {
           ...failure(isSessionMissing(message) ? "session_missing" : "model_error", message),
           ...signInOf(turn),
           sessionId: this.sessionId,
+          ...(turn.compaction === undefined ? {} : { compaction: turn.compaction }),
         },
         code: EXIT_FAILED,
       };
