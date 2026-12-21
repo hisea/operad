@@ -2394,6 +2394,15 @@ test("the field is the board's: the add button 32px, a chip 40px high with a 28p
   expect(app.layout("id:chip:file-1")?.height).toBe(40);
   expect(app.layout("id:remove:file-1")).toMatchObject({ width: 24, height: 24 });
   expect(app.viewStyle("id:chip:file-1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+  // 6 before the picture and 4 after Remove; the edge is a ring inside, which adds nothing to them.
+  const held = boxOf(app, "id:chip:file-1");
+  const fileName = boxOf(app, "id:chip-name:file-1");
+  const remove = boxOf(app, "id:remove:file-1");
+  // 6, the picture of 28 and 8, then the name.
+  expect(fileName.x - held.x).toBe(6 + 28 + 8);
+  expect(held.x + held.width - (remove.x + remove.width)).toBe(4);
+  expect(String(JSON.stringify(app.viewStyle("id:chip:file-1")?.boxShadow))).toContain("inset");
+  expect(app.viewStyle("id:chip:file-1")?.borderWidths).toBeUndefined();
   const chip = app.layout("id:chip:file-1");
   const input = app.layout("id:draft");
   expect(chip !== null && input !== null && chip.y + chip.height <= input.y).toBe(true);

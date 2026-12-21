@@ -45,8 +45,9 @@ export function ContextRing(props: { readonly context: Context | undefined }) {
 function ChipView(props: { readonly chip: Chip; readonly onRemove: (key: string) => void; readonly onButton: (key: string, el: ViewRef) => void }) {
   const { chip } = props;
   const failed = chip.state === "failed";
+  // The chip's edge is a ring drawn inside it, so it takes no room from the 6 and 4 beside what it holds.
   return (
-    <View testID={`chip:${chip.key}`} class="h-10 flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-12) border border-edge pr-[calc(var(--u)*3)] pl-[calc(var(--u)*5)]">
+    <View testID={`chip:${chip.key}`} style={{ boxShadow: `inset 0 0 0 1px ${token("edge")}` }} class="h-10 flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-12) pr-[calc(var(--u)*4)] pl-[calc(var(--u)*6)]">
       <View accessibilityElementsHidden class="size-7 shrink-0 items-center justify-center overflow-hidden rounded-[7px] bg-fill">
         {chip.preview === undefined ? <Icon name="file" color={token("weak")} size={14} /> : <Image testID={`preview:${chip.key}`} src={chip.preview} style={{ objectFit: "cover" }} class="size-7" />}
       </View>
