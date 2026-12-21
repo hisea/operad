@@ -8,14 +8,14 @@
 import { readFileSync } from "node:fs";
 import { isKeepRunsDays, KEEP_RUNS_DAYS } from "../tasks/retention.ts";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { homePaths, type HomePaths } from "../platform/home-paths.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
-import { expandMemoryPath } from "./memory.ts";
+import { DEFAULT_KNOWLEDGE_INBOX, type KnowledgeBase } from "./knowledge.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
-import { memoryCaps, type MemoryCaps } from "./memory.ts";
+import { expandMemoryPath, memoryCaps, type MemoryCaps } from "./memory.ts";
 
 /** The file name of the bots settings under the operad home. */
 export const BOTS_SETTINGS_FILE = "bots.json";
@@ -86,6 +86,51 @@ export function memoryCapsOfSettings(value: unknown): MemoryCaps {
   return memoryCaps(caps);
 }
 
+/** The inbox as written: a folder inside the knowledge base, none of its parts hidden. */
+function inboxOf(value: unknown): string {
+  const written = nonEmpty(value, "knowledgeBase.inbox").replace(/\/+$/u, "");
+  const parts = written.split("/");
+  if (written.includes("\\") || parts.some((part) => part === "" || part.startsWith("."))) {
+    fail("knowledgeBase.inbox", "must name a folder inside the knowledge base");
+  }
+  return written;
+}
+
+/** The knowledge base the file names (`knowledgeBase`): `<home>/wiki` with the inbox `Inbox` by default. */
+export function knowledgeBaseOfSettings(home: string, value: unknown, userHome?: string): KnowledgeBase {
+  const given = isRecord(value) && Object.hasOwn(value, "knowledgeBase") ? value["knowledgeBase"] : {};
+  if (!isRecord(given)) fail("knowledgeBase", "must be an object");
+  for (const key of Object.keys(given)) {
+    if (key !== "directory" && key !== "inbox") fail(`knowledgeBase.${key}`, "is not a knowledge base setting");
+  }
+  const directory = Object.hasOwn(given, "directory") ? nonEmpty(given["directory"], "knowledgeBase.directory") : "wiki";
+  return {
+    // Read as a bot's folder is: the store reads the saved access rules this way, so both name one folder.
+    directory: homePaths(home).read(expandMemoryPath(directory, resolve(home), userHome)),
+    inbox: Object.hasOwn(given, "inbox") ? inboxOf(given["inbox"]) : DEFAULT_KNOWLEDGE_INBOX,
+  };
+}
+
+/** The last knowledge base each home's file named. */
+const lastKnowledgeBase = new Map<string, KnowledgeBase>();
+
+/**
+ * The knowledge base in force, read from the file when it is needed. While the
+ * file is broken the last one read holds, so a slip in the file does not take
+ * the person's notes out of the bots' access rules.
+ */
+export function readKnowledgeBase(home: string): KnowledgeBase {
+  let found: KnowledgeBase;
+  try {
+    found = knowledgeBaseOfSettings(home, JSON.parse(readFileSync(botsSettingsPath(home), "utf8")));
+  } catch (error) {
+    if (!isMissingFile(error)) return lastKnowledgeBase.get(home) ?? knowledgeBaseOfSettings(home, {});
+    found = knowledgeBaseOfSettings(home, {});
+  }
+  lastKnowledgeBase.set(home, found);
+  return found;
+}
+
 export const botsSettingsPath = (home: string): string => join(home, BOTS_SETTINGS_FILE);
 
 /** A bots settings value that breaks the schema. */
@@ -142,13 +187,14 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
 export function validateBotsSettings(home: string, value: unknown): readonly HomeBot[] {
   if (!isRecord(value)) fail("settings", "must be a JSON object");
   for (const key of Object.keys(value)) {
-    if (key !== "$schema" && key !== "bots" && key !== "memoryCaps") {
+    if (key !== "$schema" && key !== "bots" && key !== "memoryCaps" && key !== "knowledgeBase") {
       fail(key, "is not a bot setting");
     }
   }
   if (Object.hasOwn(value, "$schema") && typeof value["$schema"] !== "string") {
     fail("$schema", "must be a string");
   }
+  knowledgeBaseOfSettings(home, value);
   const entries = value["bots"];
   if (entries === undefined) return [];
   if (!isRecord(entries)) fail("bots", "must be an object");

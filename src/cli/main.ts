@@ -7,6 +7,7 @@
  *   operad serve install | uninstall                  the per-user service
  *   operad serve token --project <name> [--session <id>]   print a session token once
  *   operad serve token --client <name>                     print an app's token once
+ *   operad serve rename-project <old> <new> [--path <folder>]   move a project's id and folder in the home, server stopped
  *   operad doctor
  *   operad pair [--url <url>] [--name <name>] [--show-token]   show the pairing code in a terminal
  *   operad mcp --url <endpoint> [--token-file <path>]
@@ -48,6 +49,7 @@ import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { earlierHomeRefusal, homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
 import { runMcp } from "./mcp.ts";
+import { renameProject, renameReport } from "./rename-project.ts";
 import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
   DEFAULT_SERVICE_LABEL,
@@ -61,7 +63,7 @@ import {
   type ServiceSpec,
 } from "./service.ts";
 
-const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>|join-code --node <name>] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
+const USAGE = `usage: operad serve [stop|restart|install|uninstall|token --project <name>|token --client <name>|join-code --node <name>|rename-project <old> <new> [--path <folder>]] | doctor | pair [--url <url>] [--name <name>] [--show-token] | mcp --url <url>`;
 
 /** The name `operad pair` gives the client token it makes. */
 export const PAIR_CLIENT = "operad app";
@@ -532,6 +534,44 @@ async function serveToken(args: readonly string[], settings: Settings): Promise<
   }
 }
 
+/** `serve rename-project <old> <new> [--path <folder>]`, with the server stopped. */
+async function serveRenameProject(
+  argv: readonly string[],
+  settings: Settings,
+  io: CliIo,
+  options: Pick<MainOptions, "now" | "alive">,
+): Promise<void> {
+  const ids: string[] = [];
+  let path: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index] ?? "";
+    if (arg === "--home" || arg === "--port") {
+      index += 1;
+    } else if (arg === "--path") {
+      path = argv[index + 1];
+      index += 1;
+      if (path === undefined || path.length === 0) throw new UsageError("--path needs a folder");
+    } else if (arg.startsWith("--")) {
+      throw new UsageError(`rename-project: unknown argument "${arg}"`);
+    } else {
+      ids.push(arg);
+    }
+  }
+  const [from, to] = ids;
+  if (from === undefined || to === undefined || ids.length !== 2) {
+    throw new UsageError("usage: operad serve rename-project <old id> <new id> [--path <new folder>]");
+  }
+  const result = await renameProject({
+    home: settings.home,
+    from,
+    to,
+    ...(path === undefined ? {} : { path }),
+    ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.alive === undefined ? {} : { alive: options.alive }),
+  });
+  for (const line of renameReport(result, settings.home)) io.write(`${line}\n`);
+}
+
 export async function main(
   args: readonly string[],
   env: Env = process.env,
@@ -609,6 +649,9 @@ export async function main(
         return 0;
       case "join-code":
         serveJoinCode(args, settings, io, options.now ?? Date.now);
+        return 0;
+      case "rename-project":
+        await serveRenameProject(args.slice(2), settings, io, options);
         return 0;
       default:
         note(USAGE);

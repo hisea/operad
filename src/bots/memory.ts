@@ -103,20 +103,6 @@ export function expandMemoryPath(path: string, home: string, userHome: string = 
   return isAbsolute(path) ? resolve(path) : resolve(home, path);
 }
 
-/** The shared knowledge base directory, `wiki` under the home unless the settings name another. */
-export function knowledgeBaseDirectory(
-  home: string,
-  settings: Readonly<Record<string, unknown>> = {},
-  userHome: string = homedir(),
-): string {
-  const written = settings["wikiDir"];
-  const path = typeof written === "string" && written.length > 0 ? written : join(home, "wiki");
-  return expandMemoryPath(path, home, userHome);
-}
-
-/** Old name for the shared knowledge base directory. */
-export const wikiDirectory = knowledgeBaseDirectory;
-
 /** The memory directory of a bot's own folder. */
 export function memoryDirectory(folder: string): string {
   return join(folder, MEMORY_DIR);
@@ -277,6 +263,8 @@ export interface SnapshotOptions {
    * `memory/profile.md`, where a home laid out before the profile was shared keeps it.
    */
   readonly home?: string | undefined;
+  /** What the snapshot says about the knowledge base (`knowledgeBasePrompt`); absent says nothing. */
+  readonly knowledge?: string | undefined;
 }
 
 function readText(path: string): string {
@@ -545,7 +533,8 @@ export function loadMemorySnapshot(bot: BotFolder, options: SnapshotOptions = {}
     topicsLeftOut: index.leftOut,
     topicIndex: index.text,
   };
-  return { ...base, prompt: snapshotPrompt(base) };
+  const prompt = snapshotPrompt(base);
+  return { ...base, prompt: options.knowledge === undefined ? prompt : `${prompt}\n\n${options.knowledge}` };
 }
 
 /** Alias for a new session's snapshot. */

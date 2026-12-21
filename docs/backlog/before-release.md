@@ -44,49 +44,42 @@ does not run it in `scripts/verify.sh`. What is left is outside the repository.
 
 1. **GitHub repository.** Rename it on GitHub, then point the clone at it:
    `git remote set-url origin <new address>`.
-2. **Folder.** First let running tasks end. Then run
-   `bun bin/operad.ts serve uninstall` (the installed service holds the path of
-   `bin/operad.ts`; with no service, `serve stop`). Rename the folder, then:
-   - run `git worktree repair <new path of each worktree>` from the new folder,
-     for the worktrees under `.operad-worktrees/` and any elsewhere;
-   - change the project's `path` in `~/.operad/projects.json`, then run
-     `bun bin/operad.ts serve install` from the new folder;
-   - before `serve install`, move the paths the store holds: the `folder` of
-     every chat under the old path (the project chat and the task chats) and
-     the `path` of every kept worktree. No command does this, and a chat
-     cannot be opened again under the same id, so it is a task of its own,
-     done with the server stopped and `~/.operad/` copied first. Without it
-     the project chat's agent keeps being started in the old folder; a task's
-     chat gets the new path only when the server next runs that task, and a
-     kept worktree is no longer counted;
-   - change the folder of any bot that works in the old path, in the bot's
-     settings (the bot's chat follows them);
-   - link the lead skill again (`~/.claude/skills/lead` points at the old
-     path), as `docs/dogfood.md` says;
-   - know what is filed by the folder's path and stays behind: the store's
-     check records, check runs, command runs and flaky test history
-     (`src/projects/state.ts`, `exec-record.ts`, `flaky.ts`), and the agent
-     programs' own saved sessions and per-folder settings (Claude Code's are
-     under `~/.claude/`).
-3. **Project id.** It is the key in `~/.operad/projects.json`, not the `name`
-   in `.operad/project.json` (already `operad`, and it stays). If the key is
-   already `operad`, there is nothing to do. If it is `operad-next`, do not
-   just change the key: the store keys these by it, and there is no command
-   that moves them:
-   - every task's owner id (the tasks would no longer be listed);
-   - every task's opener id that is `project-<id>` or `<id>-lead`, and the
-     same session id as the sender of task and chat messages (or the opener
-     may no longer answer or accept its task, its replies read as another
-     session's, and reports go to the old id);
-   - the `project` field of kept worktrees;
-   - the project's chat and its history, `project-<id>`;
-   - the tokens' project lists, and the sessions `project-<id>` and
-     `<id>-lead`;
-   - the log folder `~/.operad/logs/<id>/`.
-
-   Moving them is a task of its own, done before the key changes, with the
-   server stopped and `~/.operad/` copied first. Make the tokens again
-   afterwards.
+2. **Folder and project id, with one command.** The project id is the key in
+   `~/.operad/projects.json`, not the `name` in `.operad/project.json`
+   (already `operad`, and it stays). The store and the home keep both the id
+   and the folder's path in many places (tasks' owners and openers, the
+   senders of task and chat messages, the project's chat `project-<id>` and
+   its history, the folders of chats and kept work trees, the tokens and the
+   sessions `project-<id>` and `<id>-lead`, check records, check runs, command
+   runs and flaky test history, the log folder `logs/<id>/`, the project
+   chat's attachments folder, `desktop-updates.json`, the folders of bots,
+   what names the project in `worker-nodes.json`). `operad serve rename-project`
+   moves all of them (`src/cli/rename-project.ts`):
+   - first let running tasks end; then `bun bin/operad.ts serve uninstall` (the
+     installed service holds the path of `bin/operad.ts`; with no service,
+     `serve stop`). The command refuses while a server runs;
+   - with the old folder still in place, run
+     `bun bin/operad.ts serve rename-project operad-next operad --path ~/Code/operad`
+     (the earlier operad at `~/Code/operad` is renamed `~/Code/operad-old`
+     first). It copies `store.sqlite` beside it first and prints the copy's
+     path, then moves everything in one store transaction and the files of the
+     home, and prints what it changed, a count for each kind. A second run
+     changes nothing. With the key already `operad`, give the same id twice
+     to move only the folder:
+     `serve rename-project operad operad --path ~/Code/operad`;
+   - it does not rename the folder, git's work trees, the GitHub remote, the
+     lead skill's link or Claude's MCP settings. It prints those steps at the
+     end: `mv` the folder, `git worktree repair <new folder>/.operad-worktrees/*`
+     from the new folder (and any work tree elsewhere), link
+     `~/.claude/skills/lead` again, make a token
+     (`serve token --project operad`), `claude mcp remove` the old name and add
+     `operad`, and `serve install` from the new folder;
+   - it leaves what the agent programs keep themselves: their saved sessions
+     and per-folder settings (Claude Code's under `~/.claude/`), files waiting
+     to be sent in the project chat (they expire), and the records of past
+     requests to add or remove a project. A chat whose agent session was saved in the old folder
+     may need a new session.
+3. **Project id.** Done with step 2 by the same command.
 4. **MCP server name in the person's Claude settings.** After the folder is
    renamed (an entry kept for one folder is filed by that folder's path), find
    the entry with `claude mcp get operad-next`, remove it with

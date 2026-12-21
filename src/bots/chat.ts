@@ -8,8 +8,10 @@ import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/in
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
+import { knowledgeBaseFolders } from "./knowledge.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, sharedProfilePath, skillsDirectory } from "./memory.ts";
+import { readKnowledgeBase } from "./settings.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
@@ -84,8 +86,10 @@ export function botAccessProfile(
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
   // The person's profile is shared by every bot and read-only to them (ADR 0002 D12).
   const profile = home === undefined ? [] : [sharedProfilePath(home)];
-  const denied = [...folders, ...profile, ...apart];
-  const readable = [...folders, ...profile];
+  // Every bot reads the knowledge base; a new note goes through `add_knowledge_note`, and no other write is the bot's.
+  const knowledge = home === undefined ? [] : knowledgeBaseFolders(readKnowledgeBase(home));
+  const denied = [...folders, ...profile, ...knowledge, ...apart];
+  const readable = [...folders, ...profile, ...knowledge];
   // A list of allowed tools that is empty puts every tool of another maker under the level: below full it asks first.
   const servers = (bot.mcpServers ?? []).length > 0 ? { allowMcp: [] as string[] } : {};
   const base: AccessProfile = background

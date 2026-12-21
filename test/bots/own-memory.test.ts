@@ -46,7 +46,7 @@ function rig() {
 }
 
 function openSearch(store: Store, home: string, root: string): OwnSearch {
-  const search = openBotSearch(store, home, {}, { file: join(root, "search.sqlite") });
+  const search = openBotSearch(store, home, { file: join(root, "search.sqlite") });
   searches.push(search);
   return new OwnSearch(search, store);
 }
@@ -82,16 +82,7 @@ describe("a bot's search", () => {
     expect(JSON.stringify(read)).toContain("Ada once flew a quetzal kite.");
   });
 
-  test("never reaches the wiki, and refuses to be asked for it", async () => {
-    const { store, home, root, ada } = rig();
-    mkdirSync(join(home, "wiki"), { recursive: true });
-    writeFileSync(join(home, "wiki", "shared.md"), "# Shared\n\nzebrafish facts\n");
-    const own = openSearch(store, home, root);
-    expect(await own.find(ada, { text: "zebrafish" })).toEqual([]);
-    await expect(own.find(ada, { text: "zebrafish", scope: "wiki" })).rejects.toThrow("own chats and notes only");
-  });
-
-  test("reads a result of its own and refuses the id of another bot's note or of the wiki", async () => {
+  test("reads a result of its own and of the wiki, and refuses the id of another bot's note", async () => {
     const { store, home, root, ada, bob } = rig();
     note(ada, "tea.md", "# Tea\n\nAda likes oolong tea.\n");
     note(bob, "coffee.md", "# Coffee\n\nBob likes espresso.\n");
@@ -100,9 +91,9 @@ describe("a bot's search", () => {
     const own = openSearch(store, home, root);
     const [mine] = await own.find(ada, { text: "oolong" });
     expect(own.read(ada, { id: mine?.id ?? "" }).text).toContain("oolong");
+    expect(own.read(ada, { id: "wiki:shared.md" }).text).toContain("zebrafish");
     const other = await own.find(bob, { text: "espresso" });
     expect(() => own.read(ada, { id: other[0]?.id ?? "" })).toThrow("no document");
-    expect(() => own.read(ada, { id: "wiki:shared.md" })).toThrow("no document");
   });
 
   test("reads a long note in cut pieces that follow each other with nothing lost or repeated, and reads a range", async () => {

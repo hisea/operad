@@ -26,13 +26,13 @@ import {
   earlierProfiles,
   ensureSharedProfile,
   expandMemoryPath,
-  knowledgeBaseDirectory,
   memoryDirectory,
   skillsDirectory,
   type MemorySnapshot,
   type SnapshotOptions,
   loadMemorySnapshot,
 } from "./memory.ts";
+import { readKnowledgeBase } from "./settings.ts";
 
 /** The store object type of a bot. */
 export const BOT_OBJECT_TYPE = "bot";
@@ -327,7 +327,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...earlierProfiles(options.home, listBots(options.store).map((one) => one.ownFolder)),
   ]);
   mkdirSync(skillsDirectory(ownFolder), { recursive: true });
-  mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
+  mkdirSync(readKnowledgeBase(options.home).directory, { recursive: true });
   writeBot(store, bot, `bot.create:${bot.id}`);
   return bot;
 }
@@ -374,7 +374,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...earlierProfiles(options.home, listBots(options.store).map((one) => one.ownFolder)),
   ]);
   mkdirSync(skillsDirectory(ownFolder), { recursive: true });
-  mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
+  mkdirSync(readKnowledgeBase(options.home).directory, { recursive: true });
   const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
   writeBot(options.store, bot, existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`);
   return bot;
