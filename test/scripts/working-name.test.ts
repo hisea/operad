@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 const WORKING_NAME = ["operad", "next"].join("-");
 
 // Files that must keep the working name, each with the reason. The home was
-// `~/.operad-next` until 2026-12-21, and rows stored then hold absolute paths
+// named by it until 2026-12-21, and rows stored then hold absolute paths
 // under it. The steps left for the owner are in `docs/backlog/before-release.md`.
 const KEPT: Readonly<Record<string, string>> = {
   "src/platform/home-paths.ts": "reads the paths stored under the home's earlier name",
