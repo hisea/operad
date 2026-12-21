@@ -15,6 +15,7 @@ import {
   botSkills,
   botsSettingsPath,
   changeBotInHome,
+  createBot,
   createBotInHome,
   match,
   openBots,
@@ -255,5 +256,46 @@ describe("the bot form", () => {
       'this folder is inside the folder of bot "Ada"',
     );
     m.close();
+  });
+});
+
+describe("a bot being made, beside an earlier <home>/bot/<id>", () => {
+  test("gets <home>/bots/<id>, and the earlier folder is left as it is", async () => {
+    const { root, home } = await freshHome("{}");
+    write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const ada = createBot({ store, home }, { name: "ada", agent: "fake" });
+    expect(ada).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
+    expect(sessionMemoryFor(ada).prompt).not.toContain("EARLIER_MEMORY");
+    expect(tree(join(home, "bot"))).toEqual({ "ada/": "", "ada/memory/": "", "ada/memory/index.md": "EARLIER_MEMORY\n" });
+    store.close();
+  });
+
+  test("made by the form, it gets <home>/bots/<id>, and reading bots.json back finds the same place", async () => {
+    const { root, home } = await freshHome("{}");
+    write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
+    const h = await started(home, root);
+    const ctx: BotManageContext = {
+      home,
+      bots: h.bots,
+      agentNames: ["fake"],
+      userHome: root,
+      effects: { applied: () => undefined, removed: () => Promise.resolve(), unended: () => 0 },
+    };
+    const made = await createBotInHome(ctx, { name: "Ada", agent: "fake" });
+    expect(made).toMatchObject({ id: "ada", folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
+    const read = await readHomeBots(home);
+    expect(read.ok && read.bots.map((bot) => bot.ownFolder)).toEqual([join(home, "bots", "ada")]);
+    expect(readFileSync(join(home, "bot", "ada", "memory", "index.md"), "utf8")).toBe("EARLIER_MEMORY\n");
+    h.close();
+  });
+
+  test("a bots.json entry read back still keeps the earlier folder it lives in", async () => {
+    const { root, home } = await freshHome(JSON.stringify({ bots: { ada: { agent: "fake" } } }));
+    write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
+    const h = await started(home, root);
+    expect(h.bots.get("ada")).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bot", "ada") });
+    expect(sessionMemoryFor(h.bots.get("ada")).prompt).toContain("EARLIER_MEMORY");
+    h.close();
   });
 });

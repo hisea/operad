@@ -388,7 +388,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
 
 // --- make, change, remove --------------------------------------------------
 
-/** Makes a bot: checks the request, makes its folder, writes the file, brings the bot into force, answers it. */
+/** Makes a bot: checks the request, makes its folders, writes the file, brings the bot into force, answers it. */
 export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<Bot> {
   return serial(ctx.home, async () => {
     const state = await readFileState(ctx.home);
@@ -406,8 +406,10 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
       others.some((bot) => resolve(bot.ownFolder) === resolve(botFolder(ctx.home, id)));
     const id = uniqueId(name, taken, ctx.random ?? randomPart);
     const mcp = input.mcpServers === undefined ? undefined : checkMcp(ctx, id, input.mcpServers);
-    // No folder, or the shared one: the bot works in the shared folder and keeps its memory in its own subfolder.
-    const places = botFolders(ctx.home, id, input.folder === undefined ? undefined : folderPath(ctx, input.folder));
+    // No folder, or the shared one: the bot works in the shared folder and keeps its memory in its own subfolder,
+    // <home>/bots/<id> even when an earlier <home>/bot/<id> is there. It is made before the bot is applied, so
+    // reading the entry back (which names no folder) finds it again.
+    const places = botFolders(ctx.home, id, input.folder === undefined ? undefined : folderPath(ctx, input.folder), true);
     const folder = places.folder;
     checkFolderFree(places.ownFolder, others);
     makeFolder(folder);
@@ -437,7 +439,7 @@ export function createBotInHome(ctx: BotManageContext, input: NewBot): Promise<B
   });
 }
 
-/** Changes a bot's settings; renaming changes neither its id nor its folder. */
+/** Changes a bot's settings; renaming changes neither its id nor its folders. */
 export function changeBotInHome(ctx: BotManageContext, id: string, change: BotChange): Promise<Bot> {
   return serial(ctx.home, async () => {
     const before = ctx.bots.find(id);
@@ -509,7 +511,7 @@ export function keptLine(id: string): string {
 /**
  * Takes a bot out of the lists and stops its running reply, unless it has a
  * task that has not ended. Answers the line that says why it stayed, or
- * undefined when it is gone. Its folder and its chat stay.
+ * undefined when it is gone. Its own folder and its chat stay.
  */
 export async function takeBotOut(
   bots: { remove(id: string): void },

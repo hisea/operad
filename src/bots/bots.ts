@@ -160,13 +160,16 @@ export interface BotPlaces {
 /**
  * Where a bot works and keeps its memory and skills, from the folder it names.
  * None, or the shared folder: it works in the shared folder and keeps them in
- * its own subfolder (`listedBotFolder`). Any other folder: it works there and
- * keeps them there, as a bot did before the folder was shared.
+ * its own subfolder: `<home>/bots/<id>` for a bot being made (`made`), and for
+ * a bot read back from `bots.json` the place it already has
+ * (`listedBotFolder`, which may be the earlier `<home>/bot/<id>`). Any other
+ * folder: it works there and keeps them there, as a bot did before the folder
+ * was shared.
  */
-export function botFolders(home: string, id: string, named: string | undefined): BotPlaces {
+export function botFolders(home: string, id: string, named: string | undefined, made = false): BotPlaces {
   const written = named === undefined || named.length === 0 ? undefined : resolve(expandMemoryPath(named, home));
   if (written === undefined || isSharedFolder(home, written)) {
-    return { folder: resolve(botsFolder(home)), ownFolder: resolve(listedBotFolder(home, id)) };
+    return { folder: resolve(botsFolder(home)), ownFolder: resolve(made ? botFolder(home, id) : listedBotFolder(home, id)) };
   }
   return { folder: written, ownFolder: written };
 }
@@ -279,7 +282,8 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   }
   const agent = requireName(input.agent, "agent");
   if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const { folder, ownFolder } = botFolders(options.home, id, input.folder);
+  // A bot being made gets <home>/bots/<id>, even when an earlier <home>/bot/<id> of the same name is there.
+  const { folder, ownFolder } = botFolders(options.home, id, input.folder, true);
   const now = (options.clock ?? Date.now)();
   const bot: Bot = {
     id,
