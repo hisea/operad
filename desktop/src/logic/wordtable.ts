@@ -94,6 +94,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
       ["1", words.queuedCount(1)],
       ["2", words.queuedCount(2)],
     ],
+    topicLine: [["Research", words.topicLine("Research")]],
     lastSeen: [["5 minutes", words.lastSeen(words.spanText({ minutes: 5 }))]],
     fileSize: [
       ["12 bytes", words.fileSize("12", "B")],

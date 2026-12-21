@@ -2656,7 +2656,8 @@ test("the slash at the start of the line lists /model, /effort and /new only, wi
   expect(app.accessibility("id:commands")?.label).toBe("Commands");
   expect(app.texts()).toContain("Choose the model");
   expect(app.texts()).toContain("Choose the effort");
-  expect(app.texts()).toContain("Start a new chat");
+  expect(app.texts()).toContain("New topic");
+  expect(app.texts()).not.toContain("Start a new chat");
   expect(app.texts()).toContain("↑↓ Select");
   expect(app.texts()).toContain("↵ Confirm");
   expect(app.texts()).toContain("Esc Close");
@@ -2705,31 +2706,20 @@ test("/model opens the menu at the models", async () => {
   expect(app.shows("id:choice:effort:high")).toBe(false);
 });
 
-test("/new starts a new session: the chat shows where it begins, and the line stays between the old messages and the new", async () => {
+test("/new makes a new topic of the bot and opens it: the chat itself starts no new session", async () => {
   const w = menuWorld();
-  w.answers["startNewSession"] = () => ({ value: { chat: "chat-task-aaaa", newSession: true } });
-  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: person("m-new", "Fresh start.") } });
+  w.answers["makeTopic"] = () => ({ value: { chat: "bot-scout.topic-1", bot: "scout", lastAt: 1, fromTelegram: false, closed: false } });
   const { app, named } = await openChat(w);
   await app.waitFor("id:draft");
-  expect(app.shows("id:session-begins")).toBe(false);
   await app.type("id:draft", "/new");
   await app.waitFor("id:command:/new");
   await app.submit("id:draft");
-  await app.waitFor("id:session-begins");
-  expect(named("startNewSession").map((call) => call.args)).toEqual([["chat-task-aaaa"]]);
+  await app.waitUntil(() => w.routes.length === 1);
+  expect(named("makeTopic").map((call) => call.args[0])).toEqual(["scout"]);
+  expect(w.routes).toEqual([{ page: "topic", bot: "scout", name: "scout", chat: "bot-scout.topic-1" }]);
   expect(app.value("id:draft")).toBe("");
-  expect(app.texts()).toContain("New chat");
-  const line = app.layout("id:session-begins");
-  const last = app.layout("id:message:m0");
-  expect(line !== null && last !== null && line.y > last.y).toBe(true);
-  await app.type("id:draft", "Fresh start.");
-  await app.press("id:send");
-  await app.waitFor("id:message:m-new");
-  expect(app.count("id:session-begins")).toBe(1);
-  const after = app.layout("id:session-begins");
-  const first = app.layout("id:message:m-new");
-  const before = app.layout("id:message:m0");
-  expect(after !== null && first !== null && before !== null && before.y < after.y && after.y < first.y).toBe(true);
+  expect(app.shows("id:session-begins")).toBe(false);
+  expect(named("sendMessage")).toHaveLength(0);
 });
 
 test("a chat that is told a new session begins on the next message shows the line when it is opened", async () => {
@@ -2738,15 +2728,16 @@ test("a chat that is told a new session begins on the next message shows the lin
   await app.waitFor("id:session-begins");
 });
 
-test("/new that is refused says why and shows no line", async () => {
+test("/new that is refused says why and opens nothing", async () => {
   const w = menuWorld();
-  w.answers["startNewSession"] = () => ({ refusal: { status: 409, message: "a project's chat has no new session" } });
+  w.answers["makeTopic"] = () => ({ refusal: { status: 404, message: "there is no bot \"scout\"" } });
   const { app } = await openChat(w);
   await app.waitFor("id:draft");
   await app.type("id:draft", "/new");
   await app.waitFor("id:command:/new");
   await app.submit("id:draft");
-  await app.waitFor("text:a project's chat has no new session");
+  await app.waitFor('text:there is no bot "scout"');
+  expect(w.routes).toEqual([]);
   expect(app.shows("id:session-begins")).toBe(false);
 });
 
@@ -2760,7 +2751,7 @@ test("text that starts with a slash and is no command is sent as text", async ()
   await app.submit("id:draft");
   await app.waitFor("id:message:m-slash");
   expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "/usr/bin is where it lives" }]]);
-  expect(named("startNewSession")).toHaveLength(0);
+  expect(named("makeTopic")).toHaveLength(0);
   // A name that no command starts is text too.
   await app.type("id:draft", "/zzz");
   expect(app.shows("id:commands")).toBe(false);
@@ -2779,7 +2770,7 @@ test("on an older server the slash lists nothing and Return sends the text", asy
   await app.submit("id:draft");
   await app.waitFor("id:message:m-old");
   expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "/new" }]]);
-  expect(named("startNewSession")).toHaveLength(0);
+  expect(named("makeTopic")).toHaveLength(0);
 });
 
 test("the body of a picture that breaks after the answer came leaves a file with its name, like a refused request", async () => {

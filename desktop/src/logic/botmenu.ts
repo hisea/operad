@@ -26,7 +26,7 @@ export function commandsFor(text: string, settings: ChatSettings | undefined): r
   const all: readonly Command[] = [
     { name: "/model", line: WORDS.chooseModel },
     { name: "/effort", line: WORDS.chooseEffort },
-    { name: "/new", line: WORDS.startNewChat },
+    { name: "/new", line: WORDS.newTopic },
   ];
   return all.filter((command) => command.name.startsWith(typed) && (command.name !== "/model" || hasList(settings, "model")) && (command.name !== "/effort" || hasList(settings, "effort")));
 }

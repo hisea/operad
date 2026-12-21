@@ -68,7 +68,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models">> = {},
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics">> = {},
   alsoListenOn: readonly string[] = [],
   listen?: McpListenerStarter,
   /** The worker node endpoint, made on the fixture's store. */
@@ -78,8 +78,9 @@ export async function httpFixture(
   const alphaPath = join(root, "alpha");
   mkdirSync(alphaPath);
   writeSettings(alphaPath, { queues: { default: { agents: [{ agent: "fake", models: ["small"] }], places: 1 } } });
-  // The store's time stands still: ties in time are ordered by the server alone.
-  const clock = (): number => 1_000;
+  // The store's time stands still unless a test moves it: ties in time are ordered by the server alone.
+  let storeNow = 1_000;
+  const clock = (): number => storeNow;
   const beats = manualClock();
   const store = openStore({ path: join(root, "store.sqlite"), clock });
   const adapter = new AwaitedAdapter("fake");
@@ -159,6 +160,10 @@ export async function httpFixture(
     },
     setChatNow(value: number): void {
       chatNow = value;
+    },
+    /** Moves the store's time, which a message's time is. */
+    setStoreNow(value: number): void {
+      storeNow = value;
     },
     resources,
     async stop(): Promise<void> {

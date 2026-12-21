@@ -38,6 +38,7 @@ import {
   type ServerVersion,
   type TailnetControl,
   type TailscaleBinding,
+  type TopicSync,
 } from "../connection/index.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { writeJsonAtomicSync } from "../platform/atomic-write.ts";
@@ -443,6 +444,12 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       setEnabled: async (enabled) => await requireTailnet(runningTailnet).setEnabled(enabled),
       logOut: async () => await requireTailnet(runningTailnet).logOut(),
     };
+    // Telegram starts after the server listens: a topic made before that is the app's only.
+    let runningTelegram: RunningTelegram | undefined;
+    const topicSync: TopicSync = {
+      create: async (botId, name) => await runningTelegram?.topics?.create(botId, name),
+      rename: async (chatId, name) => await runningTelegram?.topics?.rename(chatId, name),
+    };
     const commit = sourceCommit();
     const nodeLink = startNodeLink({
       store,
@@ -482,6 +489,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           terminals,
           tailnet: tailnetControl,
           workerNodes: () => nodeLink.nodes(),
+          topics: topicSync,
         },
       }),
     );
@@ -506,6 +514,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         ...(options.telegram?.retry === undefined ? {} : { retry: options.telegram.retry }),
       }),
     );
+    runningTelegram = telegram;
     undo.push(() => telegram.stop());
     const port = Number(new URL(mcp.url).port);
     const injected = options.tailnet;
