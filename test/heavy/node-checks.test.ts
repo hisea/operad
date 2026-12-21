@@ -114,6 +114,10 @@ interface Proxy {
   open(): void;
   /** While on, each output send is taken and never answered, as over a link that died without a word. */
   holdOutput(on: boolean): void;
+  /** Holds the next output send until `fail` answers it with an error; the connection stays open. */
+  failNextOutput(): void;
+  /** Answers the held send with an error. */
+  fail(): void;
   stop(): void;
 }
 
@@ -122,6 +126,8 @@ function startProxy(target: () => number): Proxy {
   let up = true;
   let holding = false;
   let held = 0;
+  let failNext = false;
+  let failing: ((answer: Response) => void) | undefined;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -129,6 +135,13 @@ function startProxy(target: () => number): Proxy {
     async fetch(request) {
       if (!up) return new Response("down", { status: 503 });
       const url = new URL(request.url);
+      if (failNext && url.pathname === NODE_PATHS.output) {
+        failNext = false;
+        held += 1;
+        return await new Promise<Response>((answer) => {
+          failing = answer;
+        });
+      }
       if (holding && url.pathname === NODE_PATHS.output) {
         held += 1;
         return await new Promise<Response>(() => undefined);
@@ -174,6 +187,14 @@ function startProxy(target: () => number): Proxy {
     },
     holdOutput: (on) => {
       holding = on;
+    },
+    failNextOutput: () => {
+      failNext = true;
+    },
+    fail: () => {
+      if (failing === undefined) throw new Error("no output send is held");
+      failing(new Response("stumbled", { status: 500 }));
+      failing = undefined;
     },
     drop: () => {
       up = false;
@@ -332,6 +353,34 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     const log = checkLog(where.home, "a");
     expect(count(log, "before-the-drop")).toBe(1);
     expect(count(log, "after-the-drop")).toBe(1);
+    expect(readFileSync(join(folder, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
+    await waitUntil(() => readdirSync(join(dir, "runs")).length === 0, 10_000);
+  });
+
+  test("an output send the server fails, while the run ends, is sent again at once on the same connection, with the exit, once", async () => {
+    const where = await project();
+    const served = await startServer(where, 0, "linux");
+    const proxy = startProxy(() => served.port);
+    const dir = await joinedFolder(served, proxy.url);
+    startDaemon(dir);
+    await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    const folder = await tempRoot("operad-run-");
+
+    proxy.failNextOutput();
+    served.say(`check a echo before-the-failure; echo $$ >> '${folder}/ran'; while [ ! -e '${folder}/go' ]; do sleep 0.05; done; echo after-the-failure`);
+    await waitForPid(join(folder, "ran"));
+    await waitUntil(() => proxy.held > 0, 10_000);
+    // While the first send waits, the command writes more and ends: both ask for another send.
+    writeFileSync(join(folder, "go"), "");
+    await waitUntil(() => existsSync(join(dir, "runs")) && readdirSync(join(dir, "runs")).some((id) => existsSync(join(dir, "runs", id, "exit.json"))), 10_000);
+    // The send fails with the connection still open; nothing else happens after it.
+    proxy.fail();
+
+    const result = await checked(served, "a");
+    expect(result.lastFailure).toBeNull();
+    const log = checkLog(where.home, "a");
+    expect(count(log, "before-the-failure")).toBe(1);
+    expect(count(log, "after-the-failure")).toBe(1);
     expect(readFileSync(join(folder, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
     await waitUntil(() => readdirSync(join(dir, "runs")).length === 0, 10_000);
   });
