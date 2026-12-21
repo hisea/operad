@@ -43,46 +43,51 @@ export const EXCEPTIONS: readonly Allowed[] = [
 ];
 
 /**
- * Waiting for the owner: drawn on a board, or deliberate, and not in the table.
- * Empty it as each is decided; do not add to the table for one of these.
+ * Values drawn on a board that the owner has not decided yet: 5, 7, 9, 11, 13,
+ * 18, 22, 26, 28, 30 and 36. Empty it as each is decided; do not add to the
+ * table for one of these, and do not add any other value here.
  */
 export const PENDING: readonly Allowed[] = [
-  allow("chat.tsx", u("pt", 18), "boards Chat, TaskReview: the page column under the toolbar", 2),
-  allow("pages.tsx", u("pt", 18), "boards Project, TaskPending: the page column under the toolbar", 2),
-  allow("scheduled.tsx", u("pt", 18), "board ScheduledTask: the page column under the toolbar"),
+  // Still drawn on a board.
   allow("botform.tsx", u("mt", 30), "board BotSettingsEnd: above the Remove card"),
+  allow("terminal.tsx", u("px", 26), "board Terminal: beside the screen"),
 
-  allow("ui.tsx", u("gap", 7), "board Pair: a field's label and the field"),
-  allow("ui.tsx", u("px", 13), "board Pair: inside a field"),
-  allow("ui.tsx", u("gap", 1), "the two halves of a failed step's bar"),
-  allow("ui.tsx", u("pl", 26), "the toolbar that is not on the 32 edge (narrow window, Terminal); board Terminal draws 0 13 0 8"),
-  allow("ui.tsx", u("pr", 13), "the toolbar that is not on the 32 edge; board Terminal"),
-  allow("raised-check.tsx", "px-[13px]", "board DarkShadows: inside a pill (a test page)", 5),
+  // The boards now draw a table value here (commit 5234eb3d); the app has not followed.
+  allow("chat.tsx", u("pt", 18), "boards Chat, TaskReview now draw 16: the page column under the toolbar", 2),
+  allow("pages.tsx", u("pt", 18), "boards Project, TaskPending now draw 16: the page column under the toolbar", 2),
+  allow("scheduled.tsx", u("pt", 18), "board ScheduledTask now draws 16: the page column under the toolbar"),
+  allow("ui.tsx", u("gap", 7), "board Pair now draws 8: a field's label and the field"),
+  allow("ui.tsx", u("px", 13), "board Pair now draws 12: inside a field"),
+  allow("ui.tsx", u("pr", 13), "board Terminal now draws 12: the end of the toolbar"),
+  allow("terminal.tsx", u("pr", 13), "board Terminal now draws 12: the end of the tab bar"),
+  allow("raised-check.tsx", "px-[13px]", "board DarkShadows now draws 12: inside a pill (a test page)", 5),
+  allow("taskchip.tsx", u("pl", 7), "board ChipCopy now draws 8: inside a task chip"),
+  allow("taskchip.tsx", u("px", 7), "board ChipCopy now draws 8: inside a task chip"),
+  allow("panel.tsx", "pb-[9px]", "board MenuBar now draws 8: under a waiting row"),
+];
 
-  allow("App.tsx", "gap-px", "board SidebarTree: between sidebar items", 2),
-  allow("App.tsx", "gap-[3px]", "board InboxRail: between items of the closed sidebar", 2),
-
-  allow("chat.tsx", u("ml", 102), "board TaskReview: a failed call's reason starts under its summary (92 and 10)"),
-  allow("chat.tsx", u("mt", -2), "board TaskReview: a failed call's reason stands close under its call"),
-  allow("chat.tsx", u("mb", -2), "boards Chat, TaskReview: the speaker line pulls its words 2 toward it"),
-  allow("chat.tsx", u("mt", -12), "the chat input's own padding reaches the field's edge"),
-  allow("chat.tsx", u("mb", -8), "the chat input's own padding reaches the field's edge"),
-  allow("composer.tsx", u("mt", -12), "the message input's own padding reaches the field's edge"),
-  allow("composer.tsx", u("mb", -8), "the message input's own padding reaches the field's edge"),
-
-  allow("taskchip.tsx", u("pl", 7), "board Chat: inside a task chip"),
-  allow("taskchip.tsx", u("px", 7), "board Chat: inside a task chip"),
-
-  allow("panel.tsx", "pb-[9px]", "board MenuBar: under a waiting row"),
+/**
+ * Not approved: neither an exception nor one of the undecided values above.
+ * Each is here so the check can run while the question is open; an answer
+ * either moves it to EXCEPTIONS or changes the app, and the entry goes.
+ */
+export const UNANSWERED: readonly Allowed[] = [
+  allow("ui.tsx", u("pl", 26), "the toolbar off the 32 edge (narrow window, Terminal): no board draws this 26"),
+  allow("ui.tsx", u("gap", 1), "between the two halves of a failed step's bar"),
+  allow("App.tsx", "gap-px", "board SidebarTree draws 1 between sidebar items", 2),
+  allow("App.tsx", "gap-[3px]", "board InboxRail draws 3 between items of the closed sidebar", 2),
+  allow("terminal.tsx", "gap-px", "board Terminal draws 1 between the places of a new terminal"),
+  allow("chat.tsx", u("ml", 102), "a failed call's reason starts under its summary (92 and 10)"),
+  allow("chat.tsx", u("mt", -2), "a failed call's reason stands close under its call"),
+  allow("chat.tsx", u("mb", -2), "boards Chat, TaskReview draw -2: the speaker line pulls its words toward it"),
+  allow("chat.tsx", u("mt", -12), "cancels the chat input's own padding, so it reaches the field's edge"),
+  allow("chat.tsx", u("mb", -8), "cancels the chat input's own padding, so it reaches the field's edge"),
+  allow("composer.tsx", u("mt", -12), "cancels the message input's own padding, so it reaches the field's edge"),
+  allow("composer.tsx", u("mb", -8), "cancels the message input's own padding, so it reaches the field's edge"),
   allow("panel.tsx", "pb-9", "the clear margin of the menu bar window, room for the card's shadow"),
   allow("panel.tsx", "paddingLeft: 96", "an agent's note starts under its bar (the 88 name column and the 8 gap)"),
-
+  allow("settings.tsx", u("m", 1), "around each scale choice: 3 from its well's edge, 2 between choices"),
   allow("settings.tsx", `-${u("m", 6)}`, "cancels the 6 around each font control, which makes their 12 gap"),
-  allow("settings.tsx", u("m", 1), "around each scale choice in its well"),
-
-  allow("terminal.tsx", "gap-px", "board Terminal: between the places of a new terminal"),
-  allow("terminal.tsx", u("pr", 13), "board Terminal: the end of the tab bar"),
-  allow("terminal.tsx", u("px", 26), "board Terminal: beside the screen"),
-  allow("terminal.tsx", `-${u("m", 1)}`, "cancels the 1 around each tab, which makes their 2 gap"),
+  allow("terminal.tsx", `-${u("m", 1)}`, "cancels the 1 around each tab; with a gap instead, a tab wraps at 90 percent"),
   allow("terminal.tsx", u("m", 1), "around each terminal tab", 2),
 ];

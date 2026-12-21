@@ -1,12 +1,12 @@
 // The app keeps to the two size tables of the design system
 // (design/system/README.md, "Sizes come from two short tables"; tokens.json).
 // A value outside them fails here, naming the file, the line, the value and the
-// nearest table value. The only ways past are the two lists in ../sizes-allowed.ts.
+// nearest table value. The only ways past are the lists in ../sizes-allowed.ts.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { findSizes, judge, message, readTables } from "../sizes";
-import { EXCEPTIONS, PENDING } from "../sizes-allowed";
+import { EXCEPTIONS, PENDING, UNANSWERED } from "../sizes-allowed";
 
 const DESKTOP = join(import.meta.dir, "..", "..");
 const tables = readTables(join(DESKTOP, "design", "system", "tokens.json"));
@@ -23,7 +23,7 @@ test("the app's paddings, gaps, margins and font sizes are in the tables", () =>
   const sources = appSources();
   expect(sources).toContain("ui.tsx");
   const findings = sources.flatMap((f) => findSizes(tables, `app/${f}`, readFileSync(join(DESKTOP, "app", f), "utf8"), join(DESKTOP, "app", f)));
-  expect(judge(findings, [...EXCEPTIONS, ...PENDING])).toEqual([]);
+  expect(judge(findings, [...EXCEPTIONS, ...PENDING, ...UNANSWERED])).toEqual([]);
 });
 
 describe("the check", () => {
