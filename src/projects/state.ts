@@ -4,6 +4,7 @@ import type { ObjectRef } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { readCheckPlan, type CheckPlan } from "./check-plan.ts";
+import { EXEC_RUN_TYPE } from "./exec-record.ts";
 
 /** The store object kind for the result of checking one task revision. */
 export const CHECK_RECORD_TYPE = "project-check";
@@ -41,9 +42,25 @@ function keyOf(repository: string, taskId: string): string {
   return `${repository}/${taskId}`;
 }
 
-/** What is recorded of a task's checks, to purge with the task (ADR 0002 D7). */
-export function checkRecordRefs(repository: string, taskId: string): readonly ObjectRef[] {
-  return [CHECK_RECORD_TYPE, CHECK_RUN_TYPE].map((type) => ({ type, id: keyOf(repository, taskId) }));
+/**
+ * What is recorded of these tasks' checks and exec links, to purge with them
+ * (ADR 0002 D7). Each is keyed by the project's path and the task id. They are
+ * found by the task id, which is unique, so a project that is no longer served,
+ * or has moved since, leaves none behind.
+ */
+export function taskRecordRefs(store: Store, taskIds: ReadonlySet<string>): readonly ObjectRef[] {
+  const refs: ObjectRef[] = [];
+  for (const type of [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE]) {
+    let cursor: string | undefined;
+    do {
+      const page = store.list(type, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+      for (const { id } of page.objects) {
+        if (taskIds.has(id.slice(id.lastIndexOf("/") + 1))) refs.push({ type, id });
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+  }
+  return refs;
 }
 
 /** Records that a new check run started for a task. */

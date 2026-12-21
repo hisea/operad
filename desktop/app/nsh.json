@@ -3,7 +3,7 @@
   "id": "io.operad.desktop",
   "version": "0.7.0",
   "build": 1,
-  "icon": "../assets/icon/AppIcon-1024.png",
+  "icon": "../assets/icon/AppIcon-macos-1024.png",
   "dependencies": {
     "nsh-mermaid": {
       "path": "../native/nsh-mermaid"
@@ -47,7 +47,8 @@
     },
     "process": {
       "execute": [
-        "operad"
+        "operad",
+        "/usr/bin/env"
       ],
       "env": [
         "OPERAD_HOME"
@@ -299,6 +300,18 @@
         "text-base": "16px",
         "u": "1px"
       }
+    }
+  },
+  "updater": {
+    "source": "runtime",
+    "allowHttp": true,
+    "publicKey": "qqlE02cc4OobnxHfpynYoE9u+oucG4cszhiveScsuqI=",
+    "packages": {
+      "roots": [
+        "qqlE02cc4OobnxHfpynYoE9u+oucG4cszhiveScsuqI="
+      ],
+      "source": "runtime",
+      "allowHttp": true
     }
   }
 }

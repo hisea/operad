@@ -13,6 +13,7 @@ import type { Store } from "../store/index.ts";
 import type { Tasks } from "../tasks/types.ts";
 import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
 import { bearer, resourceServer, type ResourceServer } from "./http.ts";
+import { answerDesktopUpdate, isDesktopUpdatePath } from "./desktop-updates.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
 import {
   TOKEN_OBJECT_TYPE,
@@ -182,6 +183,11 @@ export function startMcpServer(options: McpServerOptions): McpServer {
     // A worker node proves itself with its key, never with a token, and reaches nothing else.
     if (options.nodeLink !== undefined && isNodePath(new URL(request.url).pathname)) {
       return await options.nodeLink.answer(request, () => self.timeout?.(request, 0));
+    }
+    // The desktop app's updater sends no token; what it downloads is signed (`desktop-updates.ts`).
+    const home = homeOf(options);
+    if (home !== undefined && isDesktopUpdatePath(new URL(request.url).pathname)) {
+      return await answerDesktopUpdate(home, request);
     }
     if (resources !== undefined && new URL(request.url).pathname !== MCP_PATH) {
       return resources.answer(

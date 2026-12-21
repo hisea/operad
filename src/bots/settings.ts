@@ -196,7 +196,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const autoReview = entry["autoReview"];
     if (autoReview !== undefined && typeof autoReview !== "boolean") fail(`bots.${name}.autoReview`, "must be true or false");
     // A folder written absolute may name the home as it was before it moved.
-    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(writtenFolder, home));
+    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(paths.read(writtenFolder), home));
     const { folder, ownFolder } = botFolders(home, name, named);
     bots.push({
       id: name,
