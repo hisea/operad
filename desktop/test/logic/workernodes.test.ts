@@ -15,8 +15,9 @@ const node = (name: string, extra: Partial<WorkerNode> = {}): WorkerNode => ({
 });
 
 describe("a worker node's row", () => {
-  test("says Online, Last seen … ago, or Offline for one never seen", () => {
-    expect(rowOf(node("linux", { online: true, ready: true, lastSeenAt: NOW }), NOW)).toEqual({ name: "linux", online: true, line: "Online" });
+  test("says Online for a connected node, Last seen … ago for one away, or Offline for one never seen", () => {
+    expect(rowOf(node("linux", { online: true, ready: true, lastSeenAt: NOW - 2 * 60_000 }), NOW)).toEqual({ name: "linux", online: true, line: "Online" });
+    expect(rowOf(node("linux", { online: true, ready: true }), NOW)).toEqual({ name: "linux", online: true, line: "Online" });
     expect(rowOf(node("linux", { lastSeenAt: NOW - 5 * 60_000 }), NOW)).toEqual({ name: "linux", online: false, line: "Last seen 5m ago" });
     expect(rowOf(node("linux"), NOW)).toEqual({ name: "linux", online: false, line: "Offline" });
   });
@@ -76,5 +77,24 @@ describe("the Worker nodes section", () => {
     );
     await old.read();
     expect(old.current().rows).toBeUndefined();
+  });
+
+  test("a network failure of the read, alone or after a removal, does not reject and keeps the list", async () => {
+    let fail = false;
+    const section = new WorkerNodes(
+      {
+        listWorkerNodes: (): Promise<WorkerNodeList> => (fail ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve({ nodes: [node("linux")] })),
+        removeWorkerNode: (): Promise<WorkerNode> => Promise.reject(new TypeError("fetch failed")),
+      },
+      () => undefined,
+      () => NOW,
+    );
+    await section.read();
+    fail = true;
+    await section.read();
+    expect(section.current().rows?.map((row) => row.name)).toEqual(["linux"]);
+    await section.remove("linux");
+    expect(section.current().refusal).toBe("fetch failed");
+    expect(section.current().rows?.map((row) => row.name)).toEqual(["linux"]);
   });
 });

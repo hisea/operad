@@ -27,10 +27,20 @@ describe("the worker node's command", () => {
     expect(packages.every((name) => name.startsWith("node:") || name.startsWith("bun:"))).toBe(true);
     expect(files).toEqual([
       "src/cli/node-daemon.ts",
+      "src/cli/node-runs.ts",
       "src/cli/node.ts",
       "src/cli/service.ts",
       "src/connection/node-crypto.ts",
       "src/connection/node-version.ts",
+      // Process groups and the sweep of what a run left: the same the server's own checks use.
+      "src/platform/git-program.ts",
+      "src/platform/job-object.ts",
+      "src/platform/process-group.ts",
+      "src/platform/process-watch.ts",
+      "src/platform/step-reap.ts",
+      "src/platform/support.ts",
+      "src/platform/watch.ts",
+      "src/platform/windows-run.ts",
     ]);
   });
 

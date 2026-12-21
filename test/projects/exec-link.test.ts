@@ -26,6 +26,7 @@ interface NodeCalls {
 
 function fakeNode(calls: NodeCalls, output: (line: string) => string): WorkerNodeHost {
   return {
+    known: () => ["linux"],
     open: () => ({
       probe: () => Promise.resolve({ ok: true }),
       bring: (request) => {
@@ -69,10 +70,6 @@ async function nodeWorld(output: (line: string) => string = () => "") {
   mkdirSync(join(path, ".operad", "brief"), { recursive: true });
   writeFileSync(join(path, ".operad", "brief", "work.md"), "Work.");
   mkdirSync(home, { recursive: true });
-  writeFileSync(
-    join(home, "worker-nodes.json"),
-    JSON.stringify({ nodes: [{ name: "linux", ssh: "host", folder: "/node", bun: "/bun" }] }),
-  );
   const calls: NodeCalls = { keys: [], commits: [], lines: [] };
   const store = openStore({ path: join(root, "store.sqlite"), follow: false });
   hookTaskSaves(store);

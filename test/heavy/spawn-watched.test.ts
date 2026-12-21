@@ -119,7 +119,10 @@ describe("spawnWatched", () => {
       script,
       `const fs = require("node:fs");\n` +
         `fs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));\n` +
-        `setInterval(() => { if (fs.existsSync(${JSON.stringify(die)})) process.exit(0); }, 10);\n`,
+        // It also ends once its launcher is gone: the test kills the launcher, and a test stopped
+        // before it writes `die` must not leave this running for good.
+        `const parent = process.ppid;\n` +
+        `setInterval(() => { if (fs.existsSync(${JSON.stringify(die)}) || process.ppid !== parent) process.exit(0); }, 10);\n`,
     );
     const kernel = new FakeKernel();
     const proc = spawnWatched(

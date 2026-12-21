@@ -797,6 +797,8 @@ export async function reapStale(options: {
   readonly home: string;
   readonly activeRunIds: readonly string[];
   readonly log: (message: string) => void;
+  /** What the line names as the one that stops them; the server's start by default. */
+  readonly what?: string | undefined;
   readonly clock?: Clock | undefined;
   readonly list?: ProcessLister | undefined;
   readonly table?: ProcessTable | undefined;
@@ -810,7 +812,7 @@ export async function reapStale(options: {
   const lines: string[] = [];
   const found = await reapMarked({
     select: (one) => one.home === home && !active.some((prefix) => one.marker.startsWith(prefix)),
-    what: "serve start",
+    what: options.what ?? "serve start",
     write: (text) => {
       lines.push(text);
       return Promise.resolve();
