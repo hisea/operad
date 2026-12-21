@@ -301,5 +301,17 @@
         "u": "1px"
       }
     }
+  },
+  "updater": {
+    "source": "runtime",
+    "allowHttp": true,
+    "publicKey": "qqlE02cc4OobnxHfpynYoE9u+oucG4cszhiveScsuqI=",
+    "packages": {
+      "roots": [
+        "qqlE02cc4OobnxHfpynYoE9u+oucG4cszhiveScsuqI="
+      ],
+      "source": "runtime",
+      "allowHttp": true
+    }
   }
 }
