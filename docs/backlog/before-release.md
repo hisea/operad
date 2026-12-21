@@ -51,6 +51,16 @@ does not run it in `scripts/verify.sh`. What is left is outside the repository.
      for the worktrees under `.operad-worktrees/` and any elsewhere;
    - change the project's `path` in `~/.operad/projects.json`, then run
      `bun bin/operad.ts serve install` from the new folder;
+   - before `serve install`, move the paths the store holds: the `folder` of
+     every chat under the old path (the project chat and the task chats) and
+     the `path` of every kept worktree. No command does this, and a chat
+     cannot be opened again under the same id, so it is a task of its own,
+     done with the server stopped and `~/.operad/` copied first. Without it
+     the project chat's agent keeps being started in the old folder; a task's
+     chat gets the new path only when the server next runs that task, and a
+     kept worktree is no longer counted;
+   - change the folder of any bot that works in the old path, in the bot's
+     settings (the bot's chat follows them);
    - link the lead skill again (`~/.claude/skills/lead` points at the old
      path), as `docs/dogfood.md` says;
    - know what is filed by the folder's path and stays behind: the store's
@@ -64,6 +74,10 @@ does not run it in `scripts/verify.sh`. What is left is outside the repository.
    just change the key: the store keys these by it, and there is no command
    that moves them:
    - every task's owner id (the tasks would no longer be listed);
+   - every task's opener id that is `project-<id>` or `<id>-lead`, and the
+     same session id as the sender of task and chat messages (or the opener
+     may no longer answer or accept its task, its replies read as another
+     session's, and reports go to the old id);
    - the `project` field of kept worktrees;
    - the project's chat and its history, `project-<id>`;
    - the tokens' project lists, and the sessions `project-<id>` and
