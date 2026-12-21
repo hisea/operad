@@ -25,7 +25,6 @@ export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 export const FRAME = {
   glass: "bg-ground/68",
   solid: "bg-ground",
-  windowGround: (os: string): string => (os === "macos" ? FRAME.glass : FRAME.solid),
   sidebarWidthPx: (closed: boolean): number => (closed ? 72 : 196),
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
   sheet: "my-2 mr-2 flex-1 min-h-0 overflow-hidden rounded-(--radius-20) border border-edge bg-sheet",

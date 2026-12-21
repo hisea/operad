@@ -3,10 +3,10 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { cleanup, effect, openUrl, Scroll, signal, Text, token, View, type Signal } from "nsh";
+import { cleanup, effect, openUrl, platform, Scroll, signal, Text, token, View, type Signal } from "nsh";
 import { popupMotion } from "./motion";
 import { FILL } from "./motion";
-import { Button as BaseButton, Select, Switch } from "nsh/base";
+import { Button as BaseButton, Select, Slider, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
 import {
   familiesOffered,
@@ -37,6 +37,8 @@ import { shadow } from "./raised";
 import { chooseFontFamily, chooseFontSize, chooseFontWeight, chooseScale, fontChoice, interfaceScale, useThemeFonts } from "./fontchoice";
 import { appliedFonts, chooseTheme, currentTheme, importTheme, removeTheme, themeFiles, themeNotice, themeRow, themeSwatches } from "./theme";
 import { TaskId } from "./taskid";
+import { nudgedTransparency } from "../src/logic/sidebarglass";
+import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
 import { Button, Icon, Sheet, Toolbar } from "./ui";
 
@@ -178,6 +180,45 @@ function ThemeFilesSection() {
   );
 }
 
+// The sidebar's transparency: its name and line, and the slider from the opaque ground (left) to glass (right).
+function TransparencyRow() {
+  return (
+    <View testID="transparency-row" class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] border-t border-ink/9 py-[calc(var(--u)*6)]">
+      <View class="min-w-[180px] flex-1">
+        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.transparency}</Text>
+        <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.transparencyLine}</Text>
+      </View>
+      <View
+        testID="transparency"
+        accessible
+        role="adjustable"
+        accessibilityLabel={WORDS.transparency}
+        accessibilityValue={{ min: 0, max: 100, now: transparency(), text: `${transparency()}%` }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ actionName }) => chooseTransparency(nudgedTransparency(transparency(), actionName))}
+        class="w-[180px]"
+      >
+        {/* The slider has no formatter for what a screen reader says (the bare number): the view around it says "50%", and the slider's thumb is hidden from assistive technologies. It keeps the pointer and the keyboard. */}
+        <Slider
+          testID="transparency-slider"
+          importantForAccessibility="no-hide-descendants"
+          min={0}
+          max={100}
+          step={1}
+          value={transparency()}
+          onChange={({ value }) => chooseTransparency(typeof value === "number" ? value : value[1])}
+          class="w-full"
+          trackClass="h-6 w-full justify-center"
+          indicatorClass="h-1 rounded-full bg-faint"
+          rangeClass="rounded-full bg-pri"
+          thumbClass="size-4 rounded-full bg-lift focus-visible:ring-2 focus-visible:ring-now"
+          thumbStyle={{ boxShadow: shadow("lift") }}
+        />
+      </View>
+    </View>
+  );
+}
+
 function ThemeSection() {
   return (
     <View testID="section:theme">
@@ -185,6 +226,7 @@ function ThemeSection() {
       <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)]">
         <ThemeRow scheme="light" label={WORDS.whenSystemLight} first />
         <ThemeRow scheme="dark" label={WORDS.whenSystemDark} first={false} />
+        {platform.os === "macos" ? <TransparencyRow /> : null}
       </View>
       <ThemeFilesSection />
     </View>

@@ -25,6 +25,7 @@ import {
   settingsFileIn,
   settingsFolderOf,
   sidebarClosedOf,
+  transparencyOf,
   withAsked,
   withChoice,
   withFontChoice,
@@ -33,6 +34,7 @@ import {
   withScale,
   withSidebarClosed,
   withThemeChoice,
+  withTransparency,
 } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
 import { runOperad } from "./operad";
@@ -205,4 +207,14 @@ export async function readScale(): Promise<Scale> {
 /** Persists the interface scale in `desktop.json`, keeping every other key. */
 export async function writeScale(scale: Scale): Promise<void> {
   await updateSettings((current) => withScale(current, scale));
+}
+
+/** The sidebar's transparency chosen in `desktop.json`, the default when it holds none. */
+export async function readTransparency(): Promise<number> {
+  return transparencyOf(await readSettings());
+}
+
+/** Persists the sidebar's transparency in `desktop.json`, keeping every other key. */
+export async function writeTransparency(transparency: number): Promise<void> {
+  await updateSettings((current) => withTransparency(current, transparency));
 }
