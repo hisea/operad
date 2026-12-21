@@ -20,3 +20,7 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 ## 261219-fucu (nsh-tailnet as a package)
 
 - before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.
+
+## 261221-385f (review 261221-wkqf, 2026-12-21)
+
+- `src/tasks/tasks.ts:2831`: the test for a check waiting for a quiet machine starts tasks by hand and has no queued rival, so it does not cover the scheduler starting a queued task when a check enters the quiet wait, nor the returning check taking a freed place before a queued task. Add a runner-driven test and a mutation row.

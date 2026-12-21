@@ -1,8 +1,9 @@
 /** macOS only: `operad serve install` loads a real LaunchAgent under a unique label; the server answers; it is unloaded. */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runLaunchctl, unloadOrphanAgents, unloadTestAgent } from "../../scripts/launch-agents.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -47,10 +48,23 @@ async function waitForServeUrl(home: string): Promise<string> {
 }
 
 describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", () => {
+  const uid = process.getuid?.() ?? 0;
+  const labels: string[] = [];
+
+  beforeAll(() => {
+    unloadOrphanAgents(runLaunchctl, uid);
+  });
+
+  // A test that times out never reaches its `finally`; this hook still runs.
+  afterEach(() => {
+    for (const label of labels.splice(0)) unloadTestAgent(label, runLaunchctl, uid);
+  });
+
   test("install loads it, the server answers, doctor sees it, stop and uninstall unload it", async () => {
     const root = await tempRoot();
     const home = join(root, "home");
     const label = `io.operad.test.${crypto.randomUUID()}`;
+    labels.push(label);
     const env = {
       OPERAD_HOME: home,
       OPERAD_PORT: "0",

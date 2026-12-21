@@ -642,6 +642,24 @@ test("the Tasks filter's track is 2 around its pills, radius 24, and an inbox ro
   expect(app.viewStyle("id:tasks-filter")?.cornerRadii).toEqual([24, 24, 24, 24]);
 });
 
+test("an inbox row has a bar for each step the server says its task has", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  w.inbox = () => ({
+    body: {
+      items: [
+        { kind: "task", task: row("t1", "working", "A bot's note", { step: "work", steps: ["work"], owner: { type: "bot", id: "b1" } }) },
+        { kind: "task", task: row("t2", "working", "No checks", { step: "work", steps: ["work", "merge"] }) },
+      ],
+    },
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:steps:t2");
+  const bars = (id: string) => ["done", "now", "todo"].map((bar) => app.count(`id:steps:${id} >> id:bar:${bar}`));
+  expect(bars("t1")).toEqual([0, 1, 0]);
+  expect(bars("t2")).toEqual([0, 1, 1]);
+});
+
 // 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's text tabs.
 test("the Tasks filter stands 10 under the title and 12 under a project's tabs, with 12 to the first heading or the empty line", async () => {
   const w = makeStandIn();

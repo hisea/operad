@@ -56,6 +56,18 @@ describe("the check of a chain", () => {
     }
   });
 
+  test("runs the checks its task was opened with, not the project's", async () => {
+    const { w, log, runs } = await countingWorld({ chain: ["code", "check"] });
+    try {
+      const task = w.open("one", { checks: [`echo own >> '${log}'`] });
+      commits(await w.adapter.session(), "a.txt", "Written.");
+      await w.done(task.id);
+      expect(runs()).toEqual(["own"]);
+    } finally {
+      await w.close();
+    }
+  });
+
   test("is run again at the merge when main moved after it passed", async () => {
     const { w, runs } = await countingWorld({ chain: ["code", "check", "review"] });
     try {

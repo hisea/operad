@@ -115,6 +115,7 @@ import type {
   ChainMove,
   Task,
   TaskAcceptActor,
+  TaskBarStep,
   TaskCheckRunner,
   TaskDoneRule,
   TaskFilter,
@@ -792,6 +793,23 @@ class TaskService implements Tasks {
 
   takeAgentPlace(id: string): AgentPlace | undefined {
     return this.agentPlace(id);
+  }
+
+  /**
+   * The steps a task with no chain goes through: a prepare only where its
+   * project has prepare commands, a check only with check commands (or one that
+   * failed), a merge only for project work that may still have something to merge.
+   */
+  barSteps(task: Task): readonly TaskBarStep[] {
+    const ownTree = task.owner.type === "project" && task.review === undefined && task.treeOf === undefined;
+    const prepares = ownTree &&
+      (task.step === "prepare" || (this.settingsForOwner(task.owner)?.prepare?.length ?? 0) > 0);
+    return [
+      ...(prepares ? (["prepare"] as const) : []),
+      "work",
+      ...(task.rules.checks.length > 0 || checksFailedOn(task) ? (["check"] as const) : []),
+      ...(ownTree && needsMerge(task) ? (["merge"] as const) : []),
+    ];
   }
 
   list(filter: TaskFilter = {}): readonly Task[] {
