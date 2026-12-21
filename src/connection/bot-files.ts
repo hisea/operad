@@ -1,20 +1,24 @@
 /**
- * A second guard for a bot's memory and skills (ADR 0001 D6). The access
+ * A second guard for the bots' memory and skills (ADR 0001 D6). The access
  * profile stops an agent's write where its agent can be made to (see
- * `docs/bots-protected-files.md`); this watches the files themselves. When a
- * round of a bot ends and a file of its memory or skills differs from what was
- * accepted, one line in the chat says which. Nothing is changed back.
- * "Accepted" is the state when the server first saw the bot's chat speak, and
- * after each proposal the person accepted.
+ * `docs/bots-protected-files.md`); this watches the files themselves. Bots
+ * share the folder they work in, so a round of one bot can reach every bot's
+ * memory: when a round of a bot ends and a file of any bot's memory or skills,
+ * its own or another's, differs from what was accepted, one line in the chat of
+ * that round says which. Nothing is changed back. "Accepted" is the state when
+ * the server first saw the bot's chat speak (for a bot made later, when the
+ * round first saw it), and after each proposal the person accepted. A change
+ * is told once, in the first round that ends after it.
  */
 
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   botOfChat,
   botProtectedFolders,
   getBot,
+  listBots,
   memoryDirectory,
   skillsDirectory,
   type Bot,
@@ -29,7 +33,7 @@ import { chatOfStoredTask } from "./bot-session.ts";
 /** Most files one fingerprint reads: a folder with more is not followed further. */
 const MOST_FILES = 5000;
 
-/** Every file under the bot's protected folders, by path, with the hash of its text. Links are not followed. */
+/** Every file under the bot's protected folders, by absolute path, with the hash of its text. Links are not followed. */
 export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   const visit = (directory: string): void => {
@@ -45,15 +49,14 @@ export function fingerprintOf(bot: Bot): ReadonlyMap<string, string> {
       try {
         const info = lstatSync(path);
         if (info.isDirectory()) visit(path);
-        else if (info.isFile()) {
-          found.set(relative(bot.folder, path), createHash("sha256").update(readFileSync(path)).digest("hex"));
-        } else if (info.isSymbolicLink()) found.set(relative(bot.folder, path), "link");
+        else if (info.isFile()) found.set(path, createHash("sha256").update(readFileSync(path)).digest("hex"));
+        else if (info.isSymbolicLink()) found.set(path, "link");
       } catch {
         // A file that vanished while it was read is a change the next round says.
       }
     }
   };
-  for (const folder of botProtectedFolders(bot)) visit(folder);
+  for (const folder of botProtectedFolders(bot)) visit(resolve(folder));
   return found;
 }
 
@@ -63,18 +66,24 @@ export function differing(before: ReadonlyMap<string, string>, after: ReadonlyMa
   return [...paths].filter((path) => before.get(path) !== after.get(path)).sort();
 }
 
+/** A changed file as the chat names it: inside the folder the round's bot works in, relative to it; else whole. */
+export function shownPath(folder: string, path: string): string {
+  const inside = relative(resolve(folder), path);
+  return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside) ? inside : path;
+}
+
 /** The line a round that changed files adds to the chat. */
 export function changedLine(paths: readonly string[], task?: string | undefined): string {
   return `Changed without a proposal: ${paths.join(", ")}${task === undefined ? "" : ` (task ${task})`}.`;
 }
 
-/** The files of a proposal, by path in the bot's folder. */
+/** The files of a proposal, by absolute path in the bot's own folder. */
 function pathsOf(bot: Bot, proposal: BotProposal): readonly string[] {
   const root =
     proposal.kind === "memory"
-      ? memoryDirectory(bot.folder)
-      : join(skillsDirectory(bot.folder), proposal.skill ?? "");
-  return proposal.changes.map((change) => relative(bot.folder, join(root, change.path)));
+      ? memoryDirectory(bot.ownFolder)
+      : join(skillsDirectory(bot.ownFolder), proposal.skill ?? "");
+  return proposal.changes.map((change) => resolve(root, change.path));
 }
 
 export interface BotFileGuard {
@@ -97,15 +106,37 @@ function botOfTask(store: Store, chat: string): string | undefined {
     : undefined;
 }
 
-/** Watches the chats of the bots and of the tasks they own: the first message of a chat takes the state as accepted, the end of a reply checks it. */
+/** What a round's bot accepted of one bot's files: where they are (a folder that moves is seen anew) and their state. */
+interface Seen {
+  readonly places: string;
+  readonly files: Map<string, string>;
+}
+
+const placesOf = (bot: Bot): string => botProtectedFolders(bot).map((folder) => resolve(folder)).join("\u0000");
+
+/** Watches the chats of the bots and of the tasks they own: the first message of a chat takes the state as accepted, the end of a reply checks every bot's files. */
 export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
   const { store, chats, log } = options;
-  const accepted = new Map<string, ReadonlyMap<string, string>>();
+  // By the bot whose rounds are checked, then by the bot whose files they are.
+  const accepted = new Map<string, Map<string, Seen>>();
   const botNamed = (id: string): Bot | undefined => {
     try {
       return getBot(store, id);
     } catch {
       return undefined;
+    }
+  };
+  /** Takes these files of a bot as accepted, in what every round's bot has seen of it. */
+  const acceptEverywhere = (owner: Bot, paths: readonly string[], now: ReadonlyMap<string, string>): void => {
+    const places = placesOf(owner);
+    for (const seen of accepted.values()) {
+      const files = seen.get(owner.id);
+      if (files === undefined || files.places !== places) continue;
+      for (const path of paths) {
+        const state = now.get(path);
+        if (state === undefined) files.files.delete(path);
+        else files.files.set(path, state);
+      }
     }
   };
   const stop = store.watch((fact) => {
@@ -116,37 +147,44 @@ export function openBotFileGuard(options: BotFileGuardOptions): BotFileGuard {
     const bot = botNamed(id);
     if (bot === undefined) return;
     try {
-      const before = accepted.get(id);
-      const now = fingerprintOf(bot);
-      if (before === undefined) {
-        accepted.set(id, now);
-        return;
-      }
+      const first = !accepted.has(id);
+      const mine = accepted.get(id) ?? new Map<string, Seen>();
+      accepted.set(id, mine);
       const role = isRecord(fact.payload) ? fact.payload["role"] : undefined;
-      if (role !== "agent") return;
-      const paths = differing(before, now);
-      if (paths.length === 0) return;
-      accepted.set(id, now);
+      const check = !first && role === "agent";
+      if (!first && !check) return;
+      const bots = listBots(store);
+      const changed = new Set<string>();
+      for (const owner of bots) {
+        const now = fingerprintOf(owner);
+        const places = placesOf(owner);
+        const before = mine.get(owner.id);
+        // A bot first seen, or whose folders moved, is taken as it is.
+        if (before === undefined || before.places !== places || !check) {
+          mine.set(owner.id, { places, files: new Map(now) });
+          continue;
+        }
+        const paths = differing(before.files, now);
+        if (paths.length === 0) continue;
+        for (const path of paths) changed.add(path);
+        acceptEverywhere(owner, paths, now);
+      }
+      const present = new Set(bots.map((owner) => owner.id));
+      for (const owner of [...mine.keys()]) if (!present.has(owner)) mine.delete(owner);
+      if (changed.size === 0) return;
+      const shown = [...changed].sort().map((path) => shownPath(bot.folder, path));
       // The person reads the chat of the round: the bot's chat that ran it, or the chat of the bot that owns the task.
-      chats.note(task ? chatOfStoredTask(store, fact.object.id, id) : fact.object.id, changedLine(paths, task ? fact.object.id : undefined));
+      chats.note(task ? chatOfStoredTask(store, fact.object.id, id) : fact.object.id, changedLine(shown, task ? fact.object.id : undefined));
     } catch (error) {
-      log(`bot ${id}: looking at its memory and skills failed: ${messageOf(error)}`);
+      log(`bot ${id}: looking at the bots' memory and skills failed: ${messageOf(error)}`);
     }
   });
   return {
     accept(bot, proposal) {
       const found = botNamed(bot);
-      const before = accepted.get(bot);
-      // Before the chat has spoken nothing is accepted yet: its first message takes the state as it is.
-      if (found === undefined || before === undefined) return;
-      const now = fingerprintOf(found);
-      const next = new Map(before);
-      for (const path of pathsOf(found, proposal)) {
-        const state = now.get(path);
-        if (state === undefined) next.delete(path);
-        else next.set(path, state);
-      }
-      accepted.set(bot, next);
+      // Before any chat has spoken nothing is accepted yet: its first message takes the state as it is.
+      if (found === undefined) return;
+      acceptEverywhere(found, pathsOf(found, proposal), fingerprintOf(found));
     },
     close: stop,
   };

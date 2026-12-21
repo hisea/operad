@@ -13,7 +13,7 @@ import { memoryDirectory, skillsDirectory } from "./memory.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
-  return [skillsDirectory(bot.folder), ...bot.skillPaths];
+  return [skillsDirectory(bot.ownFolder), ...bot.skillPaths];
 }
 
 /**
@@ -22,7 +22,23 @@ export function botSkillFolders(bot: Bot): readonly string[] {
  * An agent reads them and its access profile denies it every write there.
  */
 export function botProtectedFolders(bot: Bot): readonly string[] {
-  return [memoryDirectory(bot.folder), ...botSkillFolders(bot)];
+  return [memoryDirectory(bot.ownFolder), ...botSkillFolders(bot)];
+}
+
+/**
+ * The folders only a proposal the person accepts changes, of every bot: the
+ * bot's own (`botProtectedFolders`), then those of each other bot in `bots`,
+ * as the check after a round (`bot-files.ts`) watches them. Bots share the
+ * folder they work in, so another bot's memory is within reach wherever its
+ * own folder lies; it is read, and only a proposal the person accepts changes
+ * it. Each folder once.
+ */
+export function everyBotProtectedFolders(bot: Bot, bots: readonly Bot[]): readonly string[] {
+  const found: string[] = [];
+  for (const one of [bot, ...bots.filter((other) => other.id !== bot.id)]) {
+    for (const folder of botProtectedFolders(one)) if (!found.includes(folder)) found.push(folder);
+  }
+  return found;
 }
 
 /**
@@ -31,7 +47,7 @@ export function botProtectedFolders(bot: Bot): readonly string[] {
  * session, so a skill the person accepted shows from the next message.
  */
 export function botSkills(bot: Bot): readonly string[] {
-  const own = listSkills(skillsDirectory(bot.folder)).map((skill) => skill.path);
+  const own = listSkills(skillsDirectory(bot.ownFolder)).map((skill) => skill.path);
   return [...own, ...bot.skillPaths.filter((path) => !own.includes(path))];
 }
 
@@ -52,10 +68,17 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
  * them. Which agents enforce it at which level, and where it is not enforced
  * (codex writes inside its own workspace with no question), is in
  * `docs/bots-protected-files.md`; `bot-files.ts` checks the files after a
- * round for every agent.
+ * round for every agent. The memory and skills of every other bot in `bots`
+ * (the list of bots, this one in it or not) are held the same way
+ * (`everyBotProtectedFolders`).
  */
-export function botAccessProfile(bot: Bot, background: boolean, home?: string | undefined): AccessProfile {
-  const folders = botProtectedFolders(bot);
+export function botAccessProfile(
+  bot: Bot,
+  background: boolean,
+  home?: string | undefined,
+  bots: readonly Bot[] = [],
+): AccessProfile {
+  const folders = everyBotProtectedFolders(bot, bots);
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
@@ -68,20 +91,26 @@ export function botAccessProfile(bot: Bot, background: boolean, home?: string | 
   return withAccessLevel(base, botAccess(bot));
 }
 
-/** What a bot's chat is opened with, and kept in line with while the settings change. */
-export function botChatInput(bot: Bot, home?: string | undefined): Omit<OpenChatInput, "id"> {
+/** What a bot's chat is opened with, and kept in line with while the settings change; `bots` is the list of bots whose memory it may read and not write. */
+export function botChatInput(bot: Bot, home?: string | undefined, bots: readonly Bot[] = []): Omit<OpenChatInput, "id"> {
   return {
     agent: bot.agent,
     folder: bot.folder,
-    access: botAccessProfile(bot, false, home),
+    access: botAccessProfile(bot, false, home, bots),
     ...(bot.model === undefined ? {} : { model: bot.model }),
   };
 }
 
 /** Opens the bot's chat, or brings an open one in line with the bot's settings; a reply in progress keeps what it started with. */
-export async function syncBotChat(chats: Chats, bot: Bot, id: string, home?: string | undefined): Promise<void> {
-  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home) });
-  else chats.configure(id, botChatInput(bot, home));
+export async function syncBotChat(
+  chats: Chats,
+  bot: Bot,
+  id: string,
+  home?: string | undefined,
+  bots: readonly Bot[] = [],
+): Promise<void> {
+  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home, bots) });
+  else chats.configure(id, botChatInput(bot, home, bots));
 }
 
 /**

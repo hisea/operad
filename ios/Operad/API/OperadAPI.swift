@@ -21,7 +21,9 @@ public struct Bot: Codable, Sendable, Equatable {
     public var agent: String
     public var model: String?
     public var effort: String?
-    /// The bot's own folder.
+    /// The folder the bot works in: the shared bot folder unless the bot names its own. Its
+    /// memory and skills are in <folder>/<id> in the shared folder, or in the folder itself when
+    /// it names its own.
     public var folder: String?
     public var access: BotAccess?
     /// The skill folders given to the bot.
@@ -115,7 +117,9 @@ public struct NewBot: Codable, Sendable, Equatable {
     public var agent: String
     public var model: String?
     public var effort: String?
-    /// The bot's own folder; without it the default folder of the options, as <folder>/<id>.
+    /// The folder the bot works in; without it, or naming the shared bot folder of the options,
+    /// the bot works in the shared folder and keeps its memory and skills in <folder>/<id>.
+    /// Another folder holds its memory and skills itself.
     public var folder: String?
     public var access: BotAccess?
     /// Skill folders, each with a SKILL.md.
@@ -213,7 +217,8 @@ public struct SkillOption: Codable, Sendable, Equatable {
 
 public struct BotOptions: Codable, Sendable, Equatable {
     public var agents: [AgentOption]
-    /// The default folder: a new bot's own folder is made in it, as <folder>/<id>.
+    /// The shared bot folder: a new bot that names no folder works in it and keeps its memory and
+    /// skills in <folder>/<id>.
     public var folder: String
     public var skills: [SkillOption]
 

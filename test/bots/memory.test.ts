@@ -51,7 +51,7 @@ function rig(): Rig {
 }
 
 function writeMemory(bot: Bot, file: string, text: string): string {
-  const path = join(bot.folder, "memory", file);
+  const path = join(bot.ownFolder, "memory", file);
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, text);
   return path;
@@ -71,17 +71,19 @@ describe("a bot on the store", () => {
     expect(bot).toMatchObject({
       id: "reader",
       name: "reader",
-      folder: join(home, "bots", "reader"),
+      folder: join(home, "bots"),
+      ownFolder: join(home, "bots", "reader"),
       agent: "pi",
       model: "m1",
       createdAt: 1000,
       updatedAt: 1000,
     });
-    expect(readFileSync(join(bot.folder, "memory", PROFILE_FILE), "utf8")).toContain("Profile");
-    expect(readFileSync(join(bot.folder, "memory", BOT_TEXT_FILE), "utf8")).toContain("Instructions");
-    expect(readFileSync(join(bot.folder, "memory", MAIN_MEMORY_FILE), "utf8")).toContain("Memory index");
+    expect(readFileSync(join(bot.ownFolder, "memory", PROFILE_FILE), "utf8")).toContain("Profile");
+    expect(readFileSync(join(bot.ownFolder, "memory", BOT_TEXT_FILE), "utf8")).toContain("Instructions");
+    expect(readFileSync(join(bot.ownFolder, "memory", MAIN_MEMORY_FILE), "utf8")).toContain("Memory index");
     const stored = store.get("bot", "reader");
     expect(stored?.data["folder"]).toBe(bot.folder);
+    expect(stored?.data["ownFolder"]).toBe(bot.ownFolder);
     expect(() => createBot({ store, home }, { name: "reader", agent: "pi" })).toThrow(
       "already a bot",
     );
@@ -163,7 +165,7 @@ describe("the memory snapshot at the start of a session", () => {
   test("a cap can be given per layer, and a missing file is an empty layer", () => {
     const r = rig();
     writeMemory(r.bot, MAIN_MEMORY_FILE, "0123456789".repeat(20));
-    rmSync(join(r.bot.folder, "memory", PROFILE_FILE));
+    rmSync(join(r.bot.ownFolder, "memory", PROFILE_FILE));
     const snapshot = loadMemorySnapshot(r.bot, { maxChars: { mainMemory: 50 } });
     expect(snapshot.mainMemory.cut).toBe(true);
     expect([...snapshot.mainMemory.text].length).toBeLessThanOrEqual(50);
@@ -185,7 +187,7 @@ describe("the memory snapshot at the start of a session", () => {
     writeMemory(r.bot, PROFILE_FILE, "PROFILE TEXT\n");
     const memory = sessionMemoryFor(r.bot, { clock: () => 10 });
     expect(memory.bot).toBe("default");
-    expect(memory.folder).toBe(r.bot.folder);
+    expect(memory.folder).toBe(r.bot.ownFolder);
     expect(memory.prompt).toBe(memory.snapshot.prompt);
     expect(memory.prompt).toContain("PROFILE TEXT");
   });
@@ -242,7 +244,7 @@ describe("topic loading on demand", () => {
     expect(() => readTopic(r.bot, "/tmp/x")).toThrow("not a topic name");
     const outside = join(r.root, "outside.md");
     writeFileSync(outside, "OUTSIDE_SECRET\n");
-    symlinkSync(outside, join(r.bot.folder, "memory", TOPICS_DIR, "escaped.md"));
+    symlinkSync(outside, join(r.bot.ownFolder, "memory", TOPICS_DIR, "escaped.md"));
     expect(listTopics(r.bot).map((topic) => topic.name)).toEqual(["inside"]);
     expect(() => readTopic(r.bot, "escaped")).toThrow("no topic");
     expect(JSON.stringify(listTopics(r.bot))).not.toContain("OUTSIDE_SECRET");
@@ -253,7 +255,7 @@ describe("topic loading on demand", () => {
     const outside = join(r.root, "outside-topics");
     mkdirSync(outside, { recursive: true });
     writeFileSync(join(outside, "secret.md"), "OUTSIDE_FOLDER_SECRET\n");
-    const topics = join(r.bot.folder, "memory", TOPICS_DIR);
+    const topics = join(r.bot.ownFolder, "memory", TOPICS_DIR);
     rmSync(topics, { recursive: true, force: true });
     symlinkSync(outside, topics);
     expect(listTopics(r.bot)).toEqual([]);

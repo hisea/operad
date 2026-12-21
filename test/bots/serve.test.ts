@@ -51,7 +51,7 @@ describe("bots from the home settings", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.bots).toEqual([
-      { id: "helper", name: "helper", folder, agent: "fake", model: "small", skillPaths: [] },
+      { id: "helper", name: "helper", folder, ownFolder: folder, agent: "fake", model: "small", skillPaths: [] },
     ]);
 
     const store = openStore({ path: join(home, "store.sqlite") });
@@ -150,10 +150,10 @@ describe("a bot's chat memory and tasks", () => {
     try {
       const bots = openBots({ store, home });
       const bot = bots.create({ name: "helper", agent: "fake", model: "small" });
-      memoryFile(bot.folder, "profile.md", "PROFILE_SECRET\n");
-      memoryFile(bot.folder, "instructions.md", "INSTRUCTIONS_SECRET\n");
-      memoryFile(bot.folder, "index.md", "MAIN_MEMORY_SECRET\n");
-      memoryFile(bot.folder, "topics/tea.md", "# Tea\n\nTOPIC_BODY_SECRET\n");
+      memoryFile(bot.ownFolder, "profile.md", "PROFILE_SECRET\n");
+      memoryFile(bot.ownFolder, "instructions.md", "INSTRUCTIONS_SECRET\n");
+      memoryFile(bot.ownFolder, "index.md", "MAIN_MEMORY_SECRET\n");
+      memoryFile(bot.ownFolder, "topics/tea.md", "# Tea\n\nTOPIC_BODY_SECRET\n");
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,

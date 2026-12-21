@@ -89,7 +89,7 @@ function skillFolder(root: string, name: string): string {
 
 /** Writes one skill into a bot's own skills folder and answers its folder. */
 function ownSkill(bot: Bot, name: string): string {
-  const folder = join(bot.folder, "skills", name);
+  const folder = join(bot.ownFolder, "skills", name);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: ${name}.\n---\n`);
   return folder;
@@ -244,8 +244,8 @@ describe("a chat stored without a session start", () => {
   test("starts a new session, with the memory snapshot, when the agent changed", async () => {
     const h = await openHome();
     const made = await createBotInHome(h.ctx, { name: "Oldmover", agent: "claude" });
-    mkdirSync(join(made.folder, "memory"), { recursive: true });
-    writeFileSync(join(made.folder, "memory", "index.md"), "OLD_MEMORY_MARK\n");
+    mkdirSync(join(made.ownFolder, "memory"), { recursive: true });
+    writeFileSync(join(made.ownFolder, "memory", "index.md"), "OLD_MEMORY_MARK\n");
     await say(h, made, "claude", "one");
     forgetSessionStart(h, `bot-${made.id}`);
     const changed = await changeBotInHome(h.ctx, made.id, { agent: "pi" });
@@ -295,8 +295,8 @@ describe("a change of agent", () => {
   test("starts a new session on the new agent, with the memory snapshot as any new session has", async () => {
     const h = await openHome();
     const made = await createBotInHome(h.ctx, { name: "Mover", agent: "claude" });
-    mkdirSync(join(made.folder, "memory"), { recursive: true });
-    writeFileSync(join(made.folder, "memory", "index.md"), "MAIN_MEMORY_MARK\n");
+    mkdirSync(join(made.ownFolder, "memory"), { recursive: true });
+    writeFileSync(join(made.ownFolder, "memory", "index.md"), "MAIN_MEMORY_MARK\n");
     await say(h, made, "claude", "one");
     const changed = await changeBotInHome(h.ctx, made.id, { agent: "pi" });
     await say(h, changed, "pi", "two");
@@ -419,6 +419,7 @@ describe("a bot's skill and memory folders", () => {
     id: "reader",
     name: "reader",
     folder: "/tmp/operad-bot-skills/reader",
+    ownFolder: "/tmp/operad-bot-skills/reader",
     agent: "claude",
     access,
     skillPaths: [skillPath],

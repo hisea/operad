@@ -91,7 +91,8 @@ export async function httpFixture(
   const attachmentsDir = join(root, "attachments");
   const chats = openChats({ store, adapters: [adapter], clock: chatClock, attachmentsDir, timers: uploadClock });
   const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
-  const bots = openBots({ store, home: root, clock });
+  // The home the bots live in: the one the test gives the server, so the shared folder of a made bot is the same one.
+  const bots = openBots({ store, home: extra.home ?? root, clock });
   bots.create({ name: "helper", agent: "fake", model: "small" });
   const logged: string[] = [];
   const projects = [{ id: "alpha", projects: alpha }];

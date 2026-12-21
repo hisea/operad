@@ -1,12 +1,15 @@
 /**
- * Bots on the store: a bot is a chat that does not end, with its own folder,
- * memory and knowledge base (ADR 0002 D1, D12). The bot object records where
- * its folder is and which agent it runs on; its memory files live in that
- * folder and are loaded through `memory.ts`.
+ * Bots on the store: a bot is a chat that does not end, with its own memory
+ * and knowledge base (ADR 0002 D1, D12). The bot object records the folder its
+ * agent works in, its own folder and which agent it runs on. By default every
+ * bot works in the shared folder `<home>/bots` and keeps its memory and skills
+ * in its own subfolder `<home>/bots/<id>`; a bot that names a folder of its own
+ * works there and keeps its memory and skills there too. Memory files are
+ * loaded through `memory.ts`.
  */
 
 import { dropPins } from "./mcp-pins.ts";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isRecord } from "../platform/support.ts";
@@ -38,8 +41,10 @@ export const BOT_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 export interface Bot {
   readonly id: string;
   readonly name: string;
-  /** The bot's own folder, holding its memory and skills. */
+  /** The folder its agent works in: the shared folder `<home>/bots`, or the one it names. */
   readonly folder: string;
+  /** The bot's own folder, holding its memory and skills: `<home>/bots/<id>`, or the folder it names. */
+  readonly ownFolder: string;
   /** The agent the bot runs on. */
   readonly agent: string;
   readonly model?: string | undefined;
@@ -76,7 +81,11 @@ export interface CreateBotInput {
   /** What a person sees. */
   readonly name: string;
   readonly access?: AccessLevel | undefined;
-  /** The bot's folder; defaults to `<home>/bots/<name>`. */
+  /**
+   * The folder the bot names, where it works and keeps its memory and skills.
+   * Absent, empty or the shared folder: it works in the shared folder `<home>/bots`
+   * and keeps them in `<home>/bots/<id>` (`botFolders`).
+   */
   readonly folder?: string | undefined;
   readonly agent: string;
   readonly model?: string | undefined;
@@ -114,7 +123,7 @@ export function validateBotName(name: string): void {
   }
 }
 
-/** The folder that holds the bots of a home: `<home>/bots`. */
+/** The shared folder of a home's bots, `<home>/bots`: where a bot works unless it names a folder, and where each keeps its own subfolder. */
 export function botsFolder(home: string): string {
   return join(home, "bots");
 }
@@ -124,14 +133,14 @@ export function oldBotsFolder(home: string): string {
   return join(home, "bot");
 }
 
-/** The default folder of a new bot inside the home. */
+/** The default own folder of a bot, holding its memory and skills: `<home>/bots/<name>`. */
 export function botFolder(home: string, name: string): string {
   validateBotName(name);
   return join(botsFolder(home), name);
 }
 
 /**
- * The folder of a bot that `bots.json` lists without one. Bots used to default
+ * The own folder of a bot that `bots.json` lists without a folder. Bots used to default
  * to `<home>/bot/<id>`; a bot already living there keeps that place, so nothing
  * is moved, copied or deleted. Only when the old folder exists and the new one
  * does not.
@@ -142,9 +151,48 @@ export function listedBotFolder(home: string, name: string): string {
   return existsSync(old) && !existsSync(current) ? old : current;
 }
 
+/** Where a bot works and where it keeps its memory and skills. */
+export interface BotPlaces {
+  readonly folder: string;
+  readonly ownFolder: string;
+}
+
+/**
+ * Where a bot works and keeps its memory and skills, from the folder it names.
+ * None, or the shared folder: it works in the shared folder and keeps them in
+ * its own subfolder: `<home>/bots/<id>` for a bot being made (`made`), and for
+ * a bot read back from `bots.json` the place it already has
+ * (`listedBotFolder`, which may be the earlier `<home>/bot/<id>`). Any other
+ * folder: it works there and keeps them there, as a bot did before the folder
+ * was shared.
+ */
+export function botFolders(home: string, id: string, named: string | undefined, made = false): BotPlaces {
+  const written = named === undefined || named.length === 0 ? undefined : resolve(expandMemoryPath(named, home));
+  if (written === undefined || isSharedFolder(home, written)) {
+    return { folder: resolve(botsFolder(home)), ownFolder: resolve(made ? botFolder(home, id) : listedBotFolder(home, id)) };
+  }
+  return { folder: written, ownFolder: written };
+}
+
+/** One spelling of a path for comparing: through its links when it exists. */
+function canonical(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** Whether a folder is the home's shared folder `<home>/bots`, however it is spelled. */
+export function isSharedFolder(home: string, folder: string): boolean {
+  return canonical(folder) === canonical(botsFolder(home));
+}
+
 function decodeBot(object: { readonly id: string; readonly data: Readonly<Record<string, unknown>> }): Bot {
   const data = object.data;
   const folder = requireName(data["folder"], "bot folder");
+  // A bot stored before the folder was shared had one folder for both.
+  const ownFolder = typeof data["ownFolder"] === "string" && data["ownFolder"].length > 0 ? data["ownFolder"] : folder;
   const agent = requireName(data["agent"], "bot agent");
   const id = typeof data["id"] === "string" && data["id"].length > 0 ? data["id"] : object.id;
   const name = typeof data["name"] === "string" && data["name"].length > 0 ? data["name"] : object.id;
@@ -161,6 +209,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     id,
     name,
     folder,
+    ownFolder,
     agent,
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
@@ -177,6 +226,7 @@ function encodeBot(bot: Bot): JsonObject {
     id: bot.id,
     name: bot.name,
     folder: bot.folder,
+    ownFolder: bot.ownFolder,
     agent: bot.agent,
     model: bot.model ?? null,
     effort: bot.effort ?? null,
@@ -191,11 +241,6 @@ function encodeBot(bot: Bot): JsonObject {
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
   };
-}
-
-function resolveFolder(home: string, name: string, folder: string | undefined): string {
-  if (folder === undefined || folder.length === 0) return resolve(botFolder(home, name));
-  return resolve(expandMemoryPath(folder, home));
 }
 
 /** Reads a bot by id, or undefined when there is none. */
@@ -227,7 +272,7 @@ export function listBots(store: Store): readonly Bot[] {
   return found;
 }
 
-/** Creates a bot, its folder, its memory layout and the shared knowledge base. */
+/** Creates a bot, the folder it works in, its own folder with its memory layout, and the shared knowledge base. */
 export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   const id = input.id ?? input.name;
   validateBotName(id);
@@ -237,12 +282,14 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   }
   const agent = requireName(input.agent, "agent");
   if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const folder = resolveFolder(options.home, id, input.folder);
+  // A bot being made gets <home>/bots/<id>, even when an earlier <home>/bot/<id> of the same name is there.
+  const { folder, ownFolder } = botFolders(options.home, id, input.folder, true);
   const now = (options.clock ?? Date.now)();
   const bot: Bot = {
     id,
     name: input.name,
     folder,
+    ownFolder,
     agent,
     ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
@@ -253,8 +300,9 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     updatedAt: now,
   };
   mkdirSync(folder, { recursive: true });
-  ensureMemoryLayout(memoryDirectory(folder));
-  mkdirSync(skillsDirectory(folder), { recursive: true });
+  mkdirSync(ownFolder, { recursive: true });
+  ensureMemoryLayout(memoryDirectory(ownFolder));
+  mkdirSync(skillsDirectory(ownFolder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   writeBot(store, bot, `bot.create:${bot.id}`);
   return bot;
@@ -268,19 +316,20 @@ function writeBot(store: Store, bot: Bot, cause: string): void {
   dropPins(store, bot.id, bot.mcpServers ?? []);
 }
 
-/** Creates or replaces a bot from the home's settings, making its folder and memory layout. */
+/** Creates or replaces a bot from the home's settings, making its folders and memory layout. */
 export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   const id = input.id ?? input.name;
   validateBotName(id);
   const existing = findBot(options.store, id);
   const agent = requireName(input.agent, "agent");
   if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const folder = resolveFolder(options.home, id, input.folder);
+  const { folder, ownFolder } = botFolders(options.home, id, input.folder);
   const now = (options.clock ?? Date.now)();
   const next: Bot = {
     id,
     name: input.name,
     folder,
+    ownFolder,
     agent,
     ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
     ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
@@ -291,8 +340,9 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     updatedAt: now,
   };
   mkdirSync(folder, { recursive: true });
-  ensureMemoryLayout(memoryDirectory(folder));
-  mkdirSync(skillsDirectory(folder), { recursive: true });
+  mkdirSync(ownFolder, { recursive: true });
+  ensureMemoryLayout(memoryDirectory(ownFolder));
+  mkdirSync(skillsDirectory(ownFolder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
   writeBot(options.store, bot, existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`);
@@ -321,6 +371,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     id: next.id,
     name: next.name,
     folder: next.folder,
+    ownFolder: next.ownFolder,
     agent: next.agent,
     ...(next.model === undefined ? {} : { model: next.model }),
     ...(next.effort === undefined ? {} : { effort: next.effort }),
@@ -334,7 +385,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
   return clean;
 }
 
-/** Removes a bot's object; its folder stays on disk. */
+/** Removes a bot's object; its folders stay on disk. */
 export function removeBot(store: Store, id: string): void {
   getBot(store, id);
   store.remove(BOT_OBJECT_TYPE, id, `bot.remove:${id}`);
@@ -342,16 +393,16 @@ export function removeBot(store: Store, id: string): void {
   dropPins(store, id, []);
 }
 
-/** The directory of one named skill inside the bot's folder. */
+/** The directory of one named skill inside the bot's own folder. */
 export function botSkillDirectory(bot: Bot, name: string): string {
   validateBotName(name);
-  return join(skillsDirectory(bot.folder), name);
+  return join(skillsDirectory(bot.ownFolder), name);
 }
 
 /** The skill directories a bot mounts: its own approved skills and its listed paths. */
 export function botSkillDirectories(bot: Bot): readonly string[] {
   const found: string[] = [];
-  const root = skillsDirectory(bot.folder);
+  const root = skillsDirectory(bot.ownFolder);
   if (existsSync(root)) {
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
@@ -385,6 +436,7 @@ export function botMemorySnapshot(bot: Bot, options: SnapshotOptions = {}): Memo
 /** What the agents module needs to put a bot's memory snapshot into a new session. */
 export interface SessionMemory {
   readonly bot: string;
+  /** The bot's own folder, where the memory was read. */
   readonly folder: string;
   /** The snapshot text, ready to prepend to the session's first prompt. */
   readonly prompt: string;
@@ -394,7 +446,7 @@ export interface SessionMemory {
 /** Builds the session-start memory for one bot, giving the agents module its prompt and snapshot. */
 export function sessionMemoryFor(bot: Bot, options: SnapshotOptions = {}): SessionMemory {
   const snapshot = loadMemorySnapshot(bot, options);
-  return { bot: bot.id, folder: bot.folder, prompt: snapshot.prompt, snapshot };
+  return { bot: bot.id, folder: bot.ownFolder, prompt: snapshot.prompt, snapshot };
 }
 
 /** Whether a stored object is a bot; useful to callers that list by hand. */
