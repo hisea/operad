@@ -371,13 +371,15 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var chat: String
     /// The id of the task this task reviews, when this task is a review.
     public var reviewOf: String?
+    /// The steps a task with no chain goes through, in order; absent for a task with a chain.
+    public var steps: [TaskBarStep]?
     /// The links of the task's chain in order and how each stands. Absent for a task with no
     /// chain.
     public var progress: [LinkProgress]?
     public var createdAt: Int
     public var updatedAt: Int
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -389,6 +391,7 @@ public struct TaskSummary: Codable, Sendable, Equatable {
         self.model = model
         self.chat = chat
         self.reviewOf = reviewOf
+        self.steps = steps
         self.progress = progress
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -597,6 +600,13 @@ public enum LinkProgressState: String, Codable, Sendable, Equatable, CaseIterabl
     case later
 }
 
+public enum TaskBarStep: String, Codable, Sendable, Equatable, CaseIterable {
+    case prepare
+    case work
+    case check
+    case merge
+}
+
 /// How one link of a chain stands. later is a link that has not begun or that waits for a
 /// place, waiting one that waits for the person, and stopped one that ran and ended without
 /// passing or failing.
@@ -611,18 +621,21 @@ public struct LinkProgress: Codable, Sendable, Equatable {
     public var failures: Int
     /// How many times the chain came back to it and it was entered again.
     public var sentBack: Int
+    /// True for the project's check when its link has no commands: it has no bar.
+    public var runsNothing: Bool?
     /// When its last run began.
     public var startedAt: Int?
     /// When its last run ended.
     public var endedAt: Int?
 
-    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, sentBack: Int, startedAt: Int? = nil, endedAt: Int? = nil) {
+    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, sentBack: Int, runsNothing: Bool? = nil, startedAt: Int? = nil, endedAt: Int? = nil) {
         self.kind = kind
         self.doer = doer
         self.state = state
         self.runs = runs
         self.failures = failures
         self.sentBack = sentBack
+        self.runsNothing = runsNothing
         self.startedAt = startedAt
         self.endedAt = endedAt
     }
@@ -678,6 +691,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var brief: String?
     /// The chain fixed when a project task was opened.
     public var chain: [ChainLink]?
+    /// The steps a task with no chain goes through, in order; absent for a task with a chain.
+    public var steps: [TaskBarStep]?
     /// The links of the task's chain in order and how each stands. Absent for a task with no
     /// chain.
     public var progress: [LinkProgress]?
@@ -691,7 +706,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -713,6 +728,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.instructionMessages = instructionMessages
         self.brief = brief
         self.chain = chain
+        self.steps = steps
         self.progress = progress
         self.links = links
         self.mayAccept = mayAccept

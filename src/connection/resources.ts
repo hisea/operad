@@ -323,6 +323,12 @@ async function ownChatIds(options: ResourcesOptions): Promise<string[]> {
 
 // --- shapes --------------------------------------------------------------
 
+/** What a task's bars are drawn from: its chain's links, or the steps of a task with no chain. */
+function stepsJson(tasks: Tasks, task: Task): Json {
+  const progress = chainProgress(task);
+  return progress === undefined ? { steps: tasks.barSteps(task) } : { progress };
+}
+
 export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): Json {
   const reason =
     task.reason !== undefined &&
@@ -341,7 +347,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...optional("model", tasks.modelOf(task)),
     chat: task.id,
     ...optional("reviewOf", task.review?.of),
-    ...optional("progress", chainProgress(task)),
+    ...stepsJson(tasks, task),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };

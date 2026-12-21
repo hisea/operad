@@ -7388,6 +7388,53 @@ for (const scale of [100, 125]) {
     await app.waitFor(`id:chip:${B}`);
   });
 
+  test("a chip keeps the server's steps when the task is read again, and follows a change of the steps alone", async () => {
+    const w = running();
+    const first = opened(A, `After ${B}.`);
+    const bot = (state: string, steps: string[], updatedAt: number) => task(B, state, { title: `Task ${B}`, steps, updatedAt });
+    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+    w.tasks = [first.own, bot("queued", ["work"], 2)];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) }, { after: 10_000, event: taskChange(B) })];
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor(`id:chip:${B}`);
+    const bars = (bar: string): number => app.count(`id:chip:${B} >> id:bar:${bar}`);
+    expect(bars("todo")).toBe(1);
+    w.taskDetails.set(B, detail(bot("done", ["work"], 3)));
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => bars("done") > 0);
+    expect(bars("done")).toBe(1);
+    // Nothing but the steps differs, as when the project's settings changed.
+    w.taskDetails.set(B, detail(bot("done", ["work", "merge"], 3)));
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => bars("done") === 2);
+  });
+
+  test("a chip keeps the new steps of a detail that also brings a check result, at the same time of change", async () => {
+    const w = running();
+    const first = opened(A, `After ${B}.`);
+    const waiting = task(B, "pending", { title: `Task ${B}`, steps: ["work"], updatedAt: 2 });
+    w.tasks = [first.own, waiting];
+    w.chats.set(`chat-${A}`, first.chat);
+    w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
+    const app = await openApp(w);
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor(`id:open:${A}`);
+    await app.press(`id:open:${A}`);
+    await app.waitFor(`id:chip:${B}`);
+    const bars = (bar: string): number => app.count(`id:chip:${B} >> id:bar:${bar}`);
+    expect(bars("done")).toBe(1);
+    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true } });
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => bars("bad") === 1);
+    expect(bars("done")).toBe(1);
+  });
+
   test("a chip shows the broken bar of a task whose check failed, as the lists do", async () => {
     const w = running();
     const first = opened(A, `After ${B}.`);

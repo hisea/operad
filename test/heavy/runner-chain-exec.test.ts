@@ -13,6 +13,7 @@ import {
 } from "../fixtures/chain-world.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { holdLine, waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -101,7 +102,7 @@ describe("an exec link", () => {
     const release = join(root, "release");
     makeChainProject(root, {
       chain: ["code", "package", "check"],
-      exec: { package: [`(cat '${started}' 2>/dev/null || true; echo run) > '${started}.next' && mv '${started}.next' '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`] },
+      exec: { package: [`(cat '${started}' 2>/dev/null || true; echo run) > '${started}.next' && mv '${started}.next' '${started}'; ${waitLine(release)}`] },
       settings: BY_CHECKS,
     });
     const w = openChainWorld(root);
@@ -235,7 +236,7 @@ describe("an exec link", () => {
       exec: {
         package: [
           `if [ -f '${pidFile}' ] && kill -0 $(cat '${pidFile}') 2>/dev/null; then echo overlap >> '${log}'; fi; echo first >> '${log}'`,
-          `[ -f '${restarted}' ] && exit 0; echo half > half.txt; echo $$ > '${pidFile}'; touch '${started}'; while :; do sleep 0.01; done`,
+          `[ -f '${restarted}' ] && exit 0; echo half > half.txt; echo $$ > '${pidFile}'; touch '${started}'; ${holdLine(root)}`,
         ],
       },
       settings: BY_CHECKS,

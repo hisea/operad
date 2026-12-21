@@ -967,6 +967,7 @@
           "model": { "type": "string" },
           "chat": { "type": "string", "description": "The id of the task's chat." },
           "reviewOf": { "type": "string", "description": "The id of the task this task reviews, when this task is a review." },
+          "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" }
@@ -1099,6 +1100,10 @@
         "additionalProperties": false
       },
       "LinkProgressState": { "type": "string", "enum": ["passed", "running", "waiting", "failed", "stopped", "later"] },
+      "TaskBarStep": {
+        "type": "string",
+        "enum": ["prepare", "work", "check", "merge"]
+      },
       "LinkProgress": {
         "type": "object",
         "description": "How one link of a chain stands. later is a link that has not begun or that waits for a place, waiting one that waits for the person, and stopped one that ran and ended without passing or failing.",
@@ -1109,6 +1114,7 @@
           "runs": { "type": "integer", "description": "How many times it ran, the running one included." },
           "failures": { "type": "integer", "description": "How many of its runs failed." },
           "sentBack": { "type": "integer", "description": "How many times the chain came back to it and it was entered again." },
+          "runsNothing": { "type": "boolean", "description": "True for the project's check when its link has no commands: it has no bar." },
           "startedAt": { "type": "integer", "description": "When its last run began." },
           "endedAt": { "type": "integer", "description": "When its last run ended." }
         },
@@ -1152,6 +1158,7 @@
           "instructionMessages": { "type": "array", "items": { "$ref": "#/components/schemas/InstructionMessage" }, "description": "The same messages as the chat will show them once the task starts, one for each of instructions in the same order: who sent each and when. Absent from older servers." },
           "brief": { "type": "string", "description": "The project's brief file added to the first message for the agent, relative to the project." },
           "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ChainLink" }, "description": "The chain fixed when a project task was opened." },
+          "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
           "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },

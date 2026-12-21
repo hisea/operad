@@ -7,6 +7,8 @@
  * the sentinel's, as `<pid file>.line`.
  */
 import { runLine } from "../../src/platform/index.ts";
+import { waitLine } from "./wait-line.ts";
+import { initialParent } from "./waiting.ts";
 
 const [root, pidFile, release] = process.argv.slice(2);
 if (root === undefined || pidFile === undefined || release === undefined) {
@@ -14,8 +16,9 @@ if (root === undefined || pidFile === undefined || release === undefined) {
   process.exit(2);
 }
 
+// The line, and with it this host, ends with the folder or the test that started it.
 await runLine({
-  line: `echo $$ > '${pidFile}.line'; echo $PPID > '${pidFile}'; while [ ! -f '${release}' ]; do sleep 0.05; done`,
+  line: `echo $$ > '${pidFile}.line'; echo $PPID > '${pidFile}'; ${waitLine(release, initialParent)}`,
   cwd: root,
   signal: new AbortController().signal,
 });
