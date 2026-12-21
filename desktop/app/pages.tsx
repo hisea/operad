@@ -28,6 +28,7 @@ import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { interfaceScale } from "./scale";
+import { BACK_SHIFT, ICON_END_SHIFT, scaled } from "../src/logic/toolbaredge";
 import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
 import { isHeld } from "./taskbook";
@@ -36,7 +37,7 @@ import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
-import { Button as UiButton, Column, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -81,8 +82,7 @@ export interface PageProps {
 }
 
 /** Below this width the list goes away and a back button leads to it (the Narrow board). */
-export const NARROW_WIDTH = 900;
-export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
+export { NARROW_WIDTH, isNarrow };
 
 /** How often a task list made a row and drew its list: what a test counts to see that a switch does little. */
 export const builds = { rows: 0, list: 0, waits: 0 };
@@ -252,13 +252,13 @@ function useCheckCache(client: OperadClient) {
 }
 
 /** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
-export function BackButton(props: { readonly label: string; readonly onPress: () => void }) {
+export function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly edge?: boolean }) {
   return (
     <BaseButton
       testID="back"
       accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      style={FILL} class="ml-[calc(var(--u)*-13)] h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now"
+      style={edgeOn(props.edge) ? [FILL, { marginLeft: scaled(BACK_SHIFT, interfaceScale()) }] : FILL} class={`${edgeOn(props.edge) ? "" : "ml-[calc(var(--u)*-13)] "}h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*4)] rounded-(--radius-8) pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
     >
       <Icon name="left" color={token("mid")} />
       <Text class="text-(length:--fs-ui-13) font-medium text-mid">{props.label}</Text>
@@ -270,7 +270,7 @@ export function BackButton(props: { readonly label: string; readonly onPress: ()
 export function TaskBreadcrumb(props: { readonly owner: string; readonly id: string }) {
   return (
     <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*4)]">
-      <Text class="text-(length:--fs-ui-13) text-weak line-clamp-1">{props.owner}</Text>
+      <Text testID="crumb" class="text-(length:--fs-ui-13) text-weak line-clamp-1">{props.owner}</Text>
       <Text class="px-[calc(var(--u)*4)] text-(length:--fs-ui-13) text-faint">/</Text>
       <TaskId id={props.id} slot={`toolbar:${props.id}`} />
     </View>
@@ -417,7 +417,7 @@ function ListAndSheet(props: {
         if (!props.open()) return props.list();
         return (
           <View testID="detail" class="flex-1 min-w-0 min-h-0 flex-col">
-            {props.sheet(<BackButton label={props.backLabel} onPress={props.onBack} />)}
+            {props.sheet(<BackButton edge label={props.backLabel} onPress={props.onBack} />)}
           </View>
         );
       }}
@@ -445,6 +445,8 @@ export function MoreMenu(props: {
   readonly taskId: string;
   readonly items: readonly { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[];
   readonly sm?: boolean;
+  /** At the right end of a chat-style page's toolbar: the dots end on its edge, the hover circle hangs past it. */
+  readonly edge?: boolean;
 }) {
   if (props.items.length === 0) return null;
   const size = props.sm === true ? "size-(--size-control-sm)" : "size-(--size-control)";
@@ -461,7 +463,7 @@ export function MoreMenu(props: {
         <BaseButton
           testID={`more:${props.taskId}`}
           accessibilityLabel="…"
-          style={FILL} class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
+          style={edgeOn(props.edge) ? [FILL, { marginRight: scaled(ICON_END_SHIFT, interfaceScale()) }] : FILL} class={`${size} shrink-0 items-center justify-center rounded-full hover:bg-fill focus-visible:ring-2 focus-visible:ring-now`}
         >
           <Icon name="more" color={token("weak")} />
         </BaseButton>
@@ -617,13 +619,15 @@ export function useTaskControls(options: {
       moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
     }
     const kind = doneKind(task);
+    const doneShown = available.includes("done") && !showingRisk();
+    const lastIsDots = !available.includes("runChecksAgain") && !doneShown;
     return (
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
-        <MoreMenu taskId={task.id} items={moreItems} />
+        <MoreMenu taskId={task.id} items={moreItems} edge={lastIsDots} />
         {available.includes("runChecksAgain") ? (
           <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
         ) : null}
-        {available.includes("done") && !showingRisk() ? (
+        {doneShown ? (
           <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={kind} onPress={requestDone} />
         ) : null}
       </View>
@@ -1301,7 +1305,7 @@ function InboxTaskSheet(props: {
         });
   return (
     <View class="flex-1 min-h-0">
-      <Toolbar actions={controls === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
+      <Toolbar edge actions={controls === undefined ? undefined : <View>{() => controls.toolbarActions()}</View>}>
         {props.backButton}
         {props.backButton !== null && initialTask !== undefined ? <View class="w-2.5" /> : null}
         {initialTask === undefined ? null : <TaskBreadcrumb owner={props.nameOf(initialTask.owner)} id={initialTask.id} />}
@@ -1610,7 +1614,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
       {() => {
         sheetKey();
         const item = untracked(shown);
-        if (item === undefined) return <Toolbar>{backButton}</Toolbar>;
+        if (item === undefined) return <Toolbar edge>{backButton}</Toolbar>;
         const key = itemKey(item);
         const itemNow = computed((): Extract<InboxItem, { readonly kind: "task" | "question" }> | undefined => {
           const found = items().find((entry) => itemKey(entry) === key);
@@ -1624,7 +1628,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
           });
           return (
             <View class="flex-1 min-h-0">
-              <Toolbar>{backButton}</Toolbar>
+              <Toolbar edge>{backButton}</Toolbar>
               <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
                 <Column>
                   <View class="gap-[calc(var(--u)*16)]">
@@ -2159,6 +2163,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   const sheet = (backButton: JSX.Element | null): JSX.Element => (
     <View class="flex-1 min-h-0">
       <Toolbar
+        edge
         actions={
           <View class="flex-row gap-[calc(var(--u)*6)]">
             {props.kind === "bot" ? (
@@ -2181,7 +2186,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
       >
         {backButton}
         {backButton !== null ? <View class="w-2.5" /> : null}
-        <Text class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
+        <Text testID="crumb" class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
       </Toolbar>
       <ChatPage client={props.client} chat={props.chat} go={props.go} bare opensFrom={props.kind === "project" ? { page: "project", project: props.id, name: props.name, chat: props.chat } : { page: "bot", bot: props.id, name: props.name, chat: props.chat }} {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
     </View>

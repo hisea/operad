@@ -10,7 +10,7 @@ import {
   INITIAL_GROUPS,
   branchColor,
   branchHeight,
-  branchPaths,
+  branchPath,
   branchSvg,
   leadSvg,
   groupsOpenFrom,
@@ -75,12 +75,11 @@ test("an item's piece of the line: down from the heading's icon, a curve of radi
   // and the line ends at x 30: the item starts at 32.
   expect(BRANCH).toMatchObject({ lineX: 18, radius: 8, endX: 30, width: 32, stroke: 1.5 });
   expect(BRANCH.width - BRANCH.endX).toBe(2);
-  expect(branchPaths(false)).toEqual({ down: "M18 0V31", turn: "M18 7Q18 15 26 15H30" });
+  expect(branchPath(false)).toBe("M18 0V31M18 7Q18 15 26 15H30");
 });
 
 test("the last item's piece stops at its curve: no vertical runs past it, and it is a gap shorter", () => {
-  expect(branchPaths(true)).toEqual({ turn: "M18 0V7Q18 15 26 15H30" });
-  expect(branchPaths(true).down).toBeUndefined();
+  expect(branchPath(true)).toBe("M18 0V7Q18 15 26 15H30");
   expect(branchHeight(false)).toBe(31);
   expect(branchHeight(true)).toBe(30);
 });
@@ -92,10 +91,30 @@ test("the pieces of a list join: each one's vertical reaches the next one's top,
     expect(svg).toContain('stroke-width="1.5"');
     expect(svg).toContain(`viewBox="0 0 32 ${branchHeight(last)}"`);
   }
-  expect(branchSvg(false, "#dcdce2")).toContain('d="M18 0V31"');
+  expect(branchSvg(false, "#dcdce2")).toContain('d="M18 0V31M18 7Q18 15 26 15H30"');
   expect(branchSvg(true, "#dcdce2")).not.toContain("V31");
   expect(branchSvg(true, "#dcdce2")).toContain('d="M18 0V7Q18 15 26 15H30"');
 });
+
+// The line is translucent, so no point may be stroked twice: each piece is one path (one stroke), and the pieces (the
+// 1px lead, then one per item) are stacked in a column that meets end to end.
+for (const count of [1, 2, 3]) {
+  test(`a group of ${count}: every piece is one stroked path and the pieces meet end to end without overlap`, () => {
+    const pieces: { top: number; height: number; svg: string }[] = [{ top: -1, height: BRANCH.gap, svg: leadSvg("#000000") }];
+    let top = 0;
+    for (let at = 0; at < count; at += 1) {
+      const last = at === count - 1;
+      pieces.push({ top, height: branchHeight(last), svg: branchSvg(last, "#000000") });
+      top += branchHeight(last);
+    }
+    pieces.forEach((piece, at) => {
+      expect(piece.svg.match(/<path /g)?.length).toBe(1);
+      expect(piece.svg).toContain(`height="${piece.height}"`);
+      const before = pieces[at - 1];
+      if (before !== undefined) expect(before.top + before.height).toBe(piece.top);
+    });
+  });
+}
 
 test("the 1px between the heading and the first item is drawn as the line's own piece: as wide as the others, 1 high, on the same vertical", () => {
   const svg = leadSvg("#dcdce2");
