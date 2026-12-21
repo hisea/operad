@@ -16,6 +16,7 @@ import {
 } from "../fixtures/chain-world.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -210,7 +211,7 @@ describe("returns", () => {
     const started = join(root, "check-started");
     const release = join(root, "check-release");
     const pidFile = join(root, "check.pid");
-    const check = `echo $$ > '${pidFile}'; touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`;
+    const check = `echo $$ > '${pidFile}'; touch '${started}'; ${waitLine(release)}`;
     makeChainProject(root, {
       chain,
       check,
@@ -343,7 +344,7 @@ describe("a reply", () => {
     const root = await tempRoot();
     const started = join(root, "check-started");
     const release = join(root, "check-release");
-    const check = `touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`;
+    const check = `touch '${started}'; ${waitLine(release)}`;
     makeChainProject(root, { chain: ["code", "check"], check, settings: { doneBy: "checks" } });
     const w = openChainWorld(root);
     try {

@@ -69,11 +69,11 @@ describe("a link whose work the server commits", () => {
       const code = await w.adapter.session();
       expect(code.request.prompt).not.toContain("commit your changes");
       const ends: (readonly unknown[])[] = [];
-      const put = w.store.put.bind(w.store);
-      w.store.put = (type, id, data, cause) => {
-        const result = put(type, id, data, cause);
-        if (type === "task" && id === task.id && cause === "tasks:agent-link-finished") {
-          ends.push((w.task(id).links ?? []).slice(1).map((link) => [link.kind, link.state, link.commit]));
+      const putMany = w.store.putMany.bind(w.store);
+      w.store.putMany = (writes, cause) => {
+        const result = putMany(writes, cause);
+        if (writes.some((write) => write.type === "task" && write.id === task.id) && cause === "tasks:agent-link-finished") {
+          ends.push((w.task(task.id).links ?? []).slice(1).map((link) => [link.kind, link.state, link.commit]));
         }
         return result;
       };

@@ -88,6 +88,11 @@ for (const [name, languages] of [
     expect(app.shows("id:waiting:task:t1 >> text:Phone: pair again after a token is revoked")).toBe(true);
     expect(app.shows("id:waiting:task:t1 >> text:Waiting for acceptance, checks passed")).toBe(true);
     expect(app.shows("id:waiting:task:t1 >> id:steps:t1")).toBe(true);
+    // A waiting row has 8 above its title and 8 under its last line.
+    const waiting = box(app, "id:waiting:task:t1");
+    const last = box(app, "id:waiting-line:task:t1");
+    expect(box(app, "id:waiting-title:task:t1").y - waiting.y).toBe(8);
+    expect(waiting.y + waiting.height - (last.y + last.height)).toBe(8);
     expect(app.shows("id:waiting:task:t3 >> id:bar:bad")).toBe(false);
     // A question shows its text and its task's steps.
     expect(app.shows("id:waiting:question:chat-t2:q1 >> id:steps:t2")).toBe(true);
@@ -248,10 +253,10 @@ for (const [name, languages] of [
       expect(box(app, `id:waiting-title:${key}`).height).toBeLessThanOrEqual(18);
       expect(box(app, `id:waiting-line:${key}`).height).toBeLessThanOrEqual(18);
       expect(box(app, `id:waiting-age:${key}`).height).toBeLessThanOrEqual(18);
-      expect(box(app, `id:waiting:${key}`).height).toBe(53);
+      expect(box(app, `id:waiting:${key}`).height).toBe(52);
     }
     expect(box(app, "id:waiting-title:login:https://login.tailscale.com/a/xyz").height).toBeLessThanOrEqual(18);
-    expect(box(app, "id:waiting:login:https://login.tailscale.com/a/xyz").height).toBe(35);
+    expect(box(app, "id:waiting:login:https://login.tailscale.com/a/xyz").height).toBe(34);
     for (const id of ["open", "settings", "quit"]) {
       expect(box(app, `id:action:${id}`).height).toBe(28);
       expect(box(app, `id:action-label:${id}`).height).toBeLessThanOrEqual(18);

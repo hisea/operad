@@ -5,6 +5,7 @@
  * `bots.schema.json` beside this module.
  */
 
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homePaths, type HomePaths } from "../platform/home-paths.ts";
@@ -13,6 +14,7 @@ import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
 import { expandMemoryPath } from "./memory.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
+import { memoryCaps, type MemoryCaps } from "./memory.ts";
 
 /** The file name of the bots settings under the operad home. */
 export const BOTS_SETTINGS_FILE = "bots.json";
@@ -56,8 +58,30 @@ export function displayNameProblem(value: unknown): string | undefined {
 }
 
 export type HomeBotsRead =
-  | { readonly ok: true; readonly bots: readonly HomeBot[] }
+  | { readonly ok: true; readonly bots: readonly HomeBot[]; readonly memoryCaps: MemoryCaps }
   | { readonly ok: false; readonly bots: readonly HomeBot[]; readonly message: string };
+
+const MEMORY_CAP_KEYS: readonly string[] = ["profile", "botText", "mainMemory", "topicIndex", "topic"];
+
+function isMemoryCapKey(key: string): key is keyof MemoryCaps {
+  return MEMORY_CAP_KEYS.includes(key);
+}
+
+/** The memory caps of every bot, in UTF-8 bytes (`memoryCaps`): each layer the file names over its default. */
+export function memoryCapsOfSettings(value: unknown): MemoryCaps {
+  if (!isRecord(value) || !Object.hasOwn(value, "memoryCaps")) return memoryCaps();
+  const given = value["memoryCaps"];
+  if (!isRecord(given)) fail("memoryCaps", "must be an object");
+  const caps: { -readonly [K in keyof MemoryCaps]?: number } = {};
+  for (const [key, size] of Object.entries(given)) {
+    if (!isMemoryCapKey(key)) fail(`memoryCaps.${key}`, "is not a memory cap");
+    if (typeof size !== "number" || !Number.isInteger(size) || size < 256 || size > 1048576) {
+      fail(`memoryCaps.${key}`, "must be a whole number of bytes from 256 to 1048576");
+    }
+    caps[key] = size;
+  }
+  return memoryCaps(caps);
+}
 
 export const botsSettingsPath = (home: string): string => join(home, BOTS_SETTINGS_FILE);
 
@@ -113,7 +137,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
 export function validateBotsSettings(home: string, value: unknown): readonly HomeBot[] {
   if (!isRecord(value)) fail("settings", "must be a JSON object");
   for (const key of Object.keys(value)) {
-    if (key !== "$schema" && key !== "bots") {
+    if (key !== "$schema" && key !== "bots" && key !== "memoryCaps") {
       fail(key, "is not a bot setting");
     }
   }
@@ -222,7 +246,7 @@ export async function readHomeBots(home: string): Promise<HomeBotsRead> {
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (isMissingFile(error)) return { ok: true, bots: [] };
+    if (isMissingFile(error)) return { ok: true, bots: [], memoryCaps: memoryCaps() };
     return failRead(`cannot be read: ${messageOf(error)}`);
   }
   let raw: unknown;
@@ -232,8 +256,21 @@ export async function readHomeBots(home: string): Promise<HomeBotsRead> {
     return failRead(`is not valid JSON: ${messageOf(error)}`);
   }
   try {
-    return { ok: true, bots: validateBotsSettings(home, raw) };
+    return { ok: true, bots: validateBotsSettings(home, raw), memoryCaps: memoryCapsOfSettings(raw) };
   } catch (error) {
     return failRead(messageOf(error));
+  }
+}
+
+/**
+ * The memory caps in force, read from the file when a session needs them: a
+ * missing or broken file gives the defaults (a broken file is reported where
+ * the bots are read).
+ */
+export function readMemoryCaps(home: string): MemoryCaps {
+  try {
+    return memoryCapsOfSettings(JSON.parse(readFileSync(botsSettingsPath(home), "utf8")));
+  } catch {
+    return memoryCaps();
   }
 }

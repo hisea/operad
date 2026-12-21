@@ -35,6 +35,11 @@ import {
   removeBot,
   saveBot,
   sessionMemoryPrefix,
+  memoryAfterCompaction,
+  MEMORY_COMPACT_AT,
+  MEMORY_SAVE_PROMPT,
+  readMemoryCaps,
+  type SnapshotOptions,
   takeBotOut,
   type Bot,
   type BotEffects,
@@ -42,7 +47,7 @@ import {
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
-import type { ChatMcp, ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
+import type { ChatMcp, ChatMemoryKeeping, ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
@@ -425,6 +430,8 @@ class TaskRunner implements Runner {
   private readonly restarted = new Set<string>();
   /** Wakes a task's wait after a passing failure, by task id. */
   private readonly retryWaits = new Map<string, () => void>();
+  /** Stops a task's running prepare command, by task id. */
+  private readonly prepareStops = new Map<string, AbortController>();
   private readonly unwatch: () => void;
   private readonly unwatchPlaces: () => void;
   private scheduling = false;
@@ -541,6 +548,7 @@ class TaskRunner implements Runner {
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       memoryFor: (chatId, text) => this.memoryFor(chatId, text),
+      memoryKeepingFor: (chatId) => this.memoryKeepingFor(chatId),
       settingsFor: (chatId) => {
         const bot = this.botOfChat(chatId);
         if (bot === undefined) return undefined;
@@ -698,10 +706,31 @@ class TaskRunner implements Runner {
     return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }
 
+  /** How memory is read now: the home's shared profile and the caps the bots settings give. */
+  private snapshotOptions(): SnapshotOptions {
+    return {
+      home: this.home,
+      caps: readMemoryCaps(this.home),
+      ...(this.clock === undefined ? {} : { clock: this.clock }),
+    };
+  }
+
   private memoryFor(chatId: string, text: string): string | undefined {
     const bot = this.botOfChat(chatId);
     if (bot === undefined) return undefined;
-    return sessionMemoryPrefix(bot, text, this.clock === undefined ? {} : { clock: this.clock });
+    return sessionMemoryPrefix(bot, text, this.snapshotOptions());
+  }
+
+  /** A bot's own chat or a chat beside it (not its tasks) keeps its memory across a compaction (ADR 0002 D12). */
+  private memoryKeepingFor(chatId: string): ChatMemoryKeeping | undefined {
+    const id = botOfChat(chatId);
+    const bot = id === undefined ? undefined : this.botOf(id);
+    if (bot === undefined) return undefined;
+    return {
+      again: () => memoryAfterCompaction(bot, this.snapshotOptions()),
+      save: MEMORY_SAVE_PROMPT,
+      compactAt: MEMORY_COMPACT_AT,
+    };
   }
 
   private openServedProject(project: RunnerProject, settings: ResolvedProjectSettings): Served {
@@ -1147,6 +1176,7 @@ class TaskRunner implements Runner {
         }
       }
     }
+    if (task?.state === "closed") this.prepareStops.get(id)?.abort();
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -1697,8 +1727,14 @@ class TaskRunner implements Runner {
       this.tasks.finishPrepare(task.id, task.prepareRun);
       return;
     }
-    const outcome = await project.runPrepare(task.id, this.stopController.signal);
-    if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
+    const stop = new AbortController();
+    this.prepareStops.set(task.id, stop);
+    try {
+      const outcome = await project.runPrepare(task.id, AbortSignal.any([this.stopController.signal, stop.signal]));
+      if (outcome.kind === "nothing") this.chats.note(task.id, outcome.answer ?? "nothing to do");
+    } finally {
+      this.prepareStops.delete(task.id);
+    }
   }
 
   /** Keeps the commit the chain's own link begins on, before its agent runs. */

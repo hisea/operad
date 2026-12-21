@@ -93,4 +93,19 @@ describe("paths under the home", () => {
     expect(countKeptTrees(join(moved, "store.sqlite"), "p")).toBe(1);
     reopened.close();
   });
+
+  test("a batch write stores path fields relative, and a filter on one takes the path as it is used", async () => {
+    const root = await tempRoot();
+    const home = join(root, ".operad");
+    const folder = join(home, "bots");
+    const store = openStore({ path: join(home, "store.sqlite") });
+    store.putMany([{ type: "chat", id: "c1", data: { folder } }], "test");
+    expect(store.list("chat", { where: { folder } }).objects.map((object) => object.id)).toEqual(["c1"]);
+    store.close();
+
+    const database = new Database(join(home, "store.sqlite"), { readonly: true });
+    const row = database.query<{ data: string }, []>("SELECT data FROM objects WHERE type = 'chat'").get();
+    database.close();
+    expect(row?.data).toBe('{"folder":"$OPERAD_HOME/bots"}');
+  });
 });

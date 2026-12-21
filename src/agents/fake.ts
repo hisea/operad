@@ -6,6 +6,7 @@
 import type {
   AgentAdapter,
   AgentAnswer,
+  AgentCompaction,
   AgentEvent,
   AgentQuestion,
   AgentResumeRequest,
@@ -100,6 +101,7 @@ export class FakeSession implements AgentSession {
       readonly message?: string | undefined;
       readonly usage?: AgentUsage | undefined;
       readonly retryable?: boolean | undefined;
+      readonly compaction?: AgentCompaction | undefined;
     } = {},
   ): void {
     const sessionId = extra.sessionId === undefined ? this.id : extra.sessionId;
@@ -110,6 +112,7 @@ export class FakeSession implements AgentSession {
       ...(extra.message === undefined ? {} : { message: extra.message }),
       ...(extra.usage === undefined ? {} : { usage: extra.usage }),
       ...(extra.retryable === true ? { retryable: true } : {}),
+      ...(extra.compaction === undefined ? {} : { compaction: extra.compaction }),
     });
   }
 

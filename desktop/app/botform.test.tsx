@@ -325,7 +325,9 @@ test("what can be chosen is what the options route says, read when the page open
   // A menu item: 8 above and below its word and 10 at its sides, in a popup with 6 inside.
   const item = frame(app, "role:option >> nth=0");
   expect(item.height).toBe(34);
-  expect(frame(app, "role:option >> nth=0 >> text:claude").x - item.x).toBe(10);
+  // The agent's mark is at the item's 10, its name 8 after the mark.
+  expect(frame(app, "role:option >> nth=0 >> id:agent-mark:claude")).toMatchObject({ x: item.x + 10, width: 14, height: 14 });
+  expect(frame(app, "role:option >> nth=0 >> text:claude").x - item.x).toBe(10 + 14 + 8);
   expect(frame(app, "role:listbox").x - frame(app, "id:agent").x).toBe(6);
   await app.press("text:claude >> nth=1");
   await app.press("id:model");
@@ -1489,3 +1491,18 @@ test("a long list of models scrolls inside the list at a fixed greatest height, 
   await app.waitUntil(() => w.changed.length === 1);
   expect(w.changed[0]).toEqual({ id: "research", body: { model: "provider/model-299" } });
 });
+
+for (const language of ["en-US", "zh-CN"] as const) {
+  test(`${language}: the Agent select has its agent's mark before the name, and its open list one before each, and the pill's follows the choice`, async () => {
+    const app = await newBotPage(world(), { languages: [language] });
+    await app.waitFor("id:agent >> id:agent-mark:claude");
+    const mark = frame(app, "id:agent >> id:agent-mark:claude");
+    expect([mark.width, mark.height]).toEqual([14, 14]);
+    expect(frame(app, "id:agent >> text:claude").x - mark.x).toBe(14 + 8);
+    await app.press("id:agent");
+    for (const agent of ["claude", "codex", "pi"]) expect(app.shows(`id:choice:${agent} >> id:agent-mark:${agent}`)).toBe(true);
+    await app.press("text:codex >> nth=0");
+    await app.waitFor("id:agent >> id:agent-mark:codex");
+    expect(app.shows("id:agent >> id:agent-mark:claude")).toBe(false);
+  });
+}

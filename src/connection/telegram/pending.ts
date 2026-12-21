@@ -164,7 +164,7 @@ export class InboxSender implements PendingResponder {
   sync(): Promise<void> {
     this.dirty = true;
     if (this.draining !== undefined) return this.draining;
-    let work: Promise<void>;
+    let work: Promise<void> | undefined;
     work = (async () => {
       while (this.dirty && !this.stopped) {
         this.dirty = false;
@@ -174,6 +174,8 @@ export class InboxSender implements PendingResponder {
           await this.logLine(`could not send inbox items: ${messageOf(error)}`);
         }
       }
+      // Let go at once, in the same step that saw nothing new: a change that comes after it starts a pass of its own.
+      if (this.draining === work) this.draining = undefined;
     })().finally(() => {
       if (this.draining === work) this.draining = undefined;
     });
@@ -193,12 +195,12 @@ export class InboxSender implements PendingResponder {
         });
       }
     }
-    for (const chat of await this.chats.list()) {
-      for (const question of chat.pending) {
+    for (const [chatId, pending] of await this.chats.openQuestions()) {
+      for (const question of pending) {
         items.push({
-          key: questionKey(chat.id, question),
+          key: questionKey(chatId, question),
           kind: "question",
-          chatId: chat.id,
+          chatId,
           question,
           ...(question.localOnly === true ? { localOnly: true as const } : {}),
         });

@@ -34,6 +34,9 @@ const PATH_KEYS = new Set([
   "skills",
 ]);
 
+/** Whether a field of stored JSON holds a path, so its row may differ from what is read. */
+export const isPathField = (key: string): boolean => PATH_KEYS.has(key);
+
 export interface HomePaths {
   /** A path as it is stored: relative to the home when it is the home or under it. */
   stored(path: string): string;

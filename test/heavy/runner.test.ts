@@ -33,7 +33,9 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
+  killGroupsNaming,
 } from "../support.ts";
+import { holdLine, waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -316,10 +318,10 @@ describe("a started task", () => {
     try {
       const session = await w.adapter.session();
       commitFile(session.request.cwd, "feature.txt");
-      const originalPut = w.store.put.bind(w.store);
-      w.store.put = (type, id, data, cause) => {
-        if (type === "task" && cause === "tasks:merged") throw new Error("disk full");
-        return originalPut(type, id, data, cause);
+      const originalPutMany = w.store.putMany.bind(w.store);
+      w.store.putMany = (writes, cause) => {
+        if (writes.some((write) => write.type === "task") && cause === "tasks:merged") throw new Error("disk full");
+        return originalPutMany(writes, cause);
       };
       session.end("done");
       const failed = await w.reach(
@@ -475,7 +477,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "prepare-started");
     const pidFile = join(root, "prepare.pid");
     const ran = join(root, "prepare-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; ${holdLine(root)}; fi; echo ran >> '${ran}'`;
     makeProject(folder, { prepare: [script], checks: ["true"], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -513,7 +515,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "check-started");
     const pidFile = join(root, "check.pid");
     const ran = join(root, "check-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; ${holdLine(root)}; fi; echo ran >> '${ran}'`;
     makeProject(folder, { checks: [script], doneBy: "accept" });
     const w = openWorld({ root });
     const task = w.open("one");
@@ -554,7 +556,7 @@ describe("after the server is stopped", () => {
     const started = join(root, "merge-started");
     const pidFile = join(root, "merge.pid");
     const ran = join(root, "merge-ran");
-    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; while true; do sleep 1; done; fi; echo ran >> '${ran}'`;
+    const script = `echo $$ > '${pidFile}'; if [ ! -f '${started}' ]; then touch '${started}'; ${holdLine(root)}; fi; echo ran >> '${ran}'`;
     makeProject(folder, {
       checks: ["true"],
       mergedCheck: { commands: [script], batch: 1 },
@@ -603,7 +605,7 @@ describe("after the server is stopped", () => {
     const root = await tempRoot();
     const folder = join(root, "p");
     const started = join(root, "merge-started");
-    const script = `touch '${started}'; while true; do sleep 1; done`;
+    const script = `touch '${started}'; ${holdLine(root)}`;
     makeProject(folder, {
       checks: ["true"],
       mergedCheck: { commands: [script], batch: 1 },
@@ -684,7 +686,7 @@ describe("after the server is stopped", () => {
     const script = [
       "trap '' TERM",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childFile}'`,
       `touch '${started}'`,
       "wait",
@@ -745,14 +747,7 @@ describe("after the server is stopped", () => {
       });
       expect(git(folder, ["rev-parse", "main"])).toBe(before);
     } finally {
-      for (const value of [pid, childPid]) {
-        if (value === undefined) continue;
-        try {
-          process.kill(value, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       await w.runner.stop();
       w.store.close();
     }
@@ -850,7 +845,7 @@ describe("after the server is stopped", () => {
     const script = [
       "trap '' TERM",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childFile}'`,
       `touch '${started}'`,
       "wait",
@@ -880,14 +875,7 @@ describe("after the server is stopped", () => {
       });
       expect(readCheckRecord(w.store, folder, task.id)).toBeUndefined();
     } finally {
-      for (const value of [pid, childPid]) {
-        if (value === undefined) continue;
-        try {
-          process.kill(value, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       await w.runner.stop();
       w.store.close();
     }
@@ -902,7 +890,7 @@ describe("after the server is stopped", () => {
     const script = [
       "trap '' TERM",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childFile}'`,
       `touch '${started}'`,
       "wait",
@@ -937,14 +925,7 @@ describe("after the server is stopped", () => {
       });
       expectCleanMain(folder, gate);
     } finally {
-      for (const value of [pid, childPid]) {
-        if (value === undefined) continue;
-        try {
-          process.kill(value, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       await w.runner.stop();
       w.store.close();
     }
@@ -983,7 +964,7 @@ describe("after the server is stopped", () => {
     makeProject(join(rootB, "p"), {
       checks: ["true"],
       mergedCheck: {
-        commands: [`touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.05; done`],
+        commands: [`touch '${started}'; ${waitLine(release)}`],
         batch: 1,
       },
       doneBy: "checks",
