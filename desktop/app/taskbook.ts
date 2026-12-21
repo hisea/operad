@@ -43,7 +43,7 @@ export function isHeld(id: string): boolean {
 
 // What decides how a task shows its steps and its state: nothing else of it makes a chip draw again.
 function sameShown(a: TaskSummary, b: TaskSummary): boolean {
-  return a === b || (a.state === b.state && a.step === b.step && a.updatedAt === b.updatedAt && a.chat === b.chat && a.title === b.title && a.reviewOf === b.reviewOf && JSON.stringify(a.progress) === JSON.stringify(b.progress));
+  return a === b || (a.state === b.state && a.step === b.step && a.updatedAt === b.updatedAt && a.chat === b.chat && a.title === b.title && a.reviewOf === b.reviewOf && JSON.stringify(a.progress) === JSON.stringify(b.progress) && JSON.stringify(a.steps) === JSON.stringify(b.steps));
 }
 
 function held(task: TaskSummary): Held {
@@ -76,6 +76,7 @@ function summaryOf(detail: TaskDetail): TaskSummary {
     chat: detail.chat,
     ...(detail.reviewOf === undefined ? {} : { reviewOf: detail.reviewOf }),
     ...(detail.progress === undefined ? {} : { progress: detail.progress }),
+    ...(detail.steps === undefined ? {} : { steps: detail.steps }),
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
   };

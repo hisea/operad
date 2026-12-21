@@ -14,7 +14,7 @@ async function served(settings: Record<string, unknown>) {
       validateProjectSettings({ remote: null, defaultQueue: "default", queues: { default: { agents: ["fake"], places: 1 } }, ...settings }),
     ),
   );
-  const open = (input: { review?: { of: string; commit: string } } = {}): string =>
+  const open = (input: { rules?: { checks: string[] } } = {}): string =>
     f.alpha.openTask({ owner: { type: "project", id: "alpha" }, opener: { type: "session", id: "lead" }, message: "do it", ...input }).id;
   const summary = async (id: string) => {
     const found = (await f.api.listTasks({ project: "alpha" })).tasks.find((task) => task.id === id);
@@ -70,6 +70,20 @@ describe("the steps in a task's summary", () => {
       expect(await reviewed.bars(reviewed.open())).toEqual(["code", "check", "review"]);
     } finally {
       await reviewed.f.stop();
+    }
+  });
+
+  test("follow a chain task's own checks over its project's", async () => {
+    for (const [checks, own, kinds] of [
+      [[], ["true"], ["code", "check"]],
+      [["true"], [], ["code"]],
+    ] as const) {
+      const { f, open, bars } = await served({ checks });
+      try {
+        expect(await bars(open({ rules: { checks: [...own] } }))).toEqual([...kinds]);
+      } finally {
+        await f.stop();
+      }
     }
   });
 
