@@ -46,7 +46,7 @@ import { AlreadyExistsError, openStore, type Store } from "../store/index.ts";
 import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
-import { homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
+import { earlierHomeRefusal, homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
 import { runMcp } from "./mcp.ts";
 import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
@@ -562,6 +562,13 @@ export async function main(
       const lines = await runDoctor({ ...settings, service: spec, host, path: env.PATH });
       for (const line of lines) say(formatDoctorLine(line));
       return lines.every((line) => line.ok) ? 0 : 1;
+    }
+    if (command === "pair" || command === "serve") {
+      const refusal = earlierHomeRefusal(settings.home);
+      if (refusal !== undefined) {
+        io.error(`${refusal}\n`);
+        return 1;
+      }
     }
     if (command === "pair") {
       return await commandPair(settings, io, args.slice(1), options.isTTY ?? isatty(1));

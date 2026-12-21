@@ -36,7 +36,7 @@ const OPTIONS: BotOptions = {
     { name: "codex", access: ["full"], efforts: ["low", "high"], skills: true, models: ["gpt-5"], typed: false },
     { name: "pi", access: ["plan", "edits", "full"], efforts: [], skills: true, models: [], typed: true },
   ],
-  folder: "/Users/p/.operad-next/bots",
+  folder: "/Users/p/.operad/bots",
   skills: [
     { name: "better-colors", description: "Colors", path: "/Users/p/.agents/skills/better-colors" },
     { name: "better-layout", description: "Layout", path: "/Users/p/.agents/skills/better-layout" },
@@ -44,7 +44,7 @@ const OPTIONS: BotOptions = {
   ],
 };
 
-const BOT: Bot = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: "/Users/p/.operad-next/bots/research", access: "edits", skillPaths: [] };
+const BOT: Bot = { id: "research", name: "Research", agent: "claude", chat: "chat-research", folder: "/Users/p/.operad/bots/research", access: "edits", skillPaths: [] };
 
 function refusal(message: string, field?: string): OperadApiError {
   return new OperadApiError(409, message, field);
@@ -547,16 +547,16 @@ describe("a bot's settings", () => {
 
 describe("the Folder field's text", () => {
   const HOME_DIR = "/Users/p";
-  const BASE = `${HOME_DIR}/.operad-next/bots`;
+  const BASE = `${HOME_DIR}/.operad/bots`;
 
   test("a new bot starts with the default folder and its slash, written with ~; the folder already chosen without one", () => {
-    expect(folderStart("new", undefined, BASE)).toBe("~/.operad-next/bots/");
+    expect(folderStart("new", undefined, BASE)).toBe("~/.operad/bots/");
     expect(folderStart("new", `${HOME_DIR}/Work/notes`, BASE)).toBe("~/Work/notes");
     expect(folderStart("new", undefined, undefined)).toBe("");
   });
 
   test("a bot's settings start with its present folder", () => {
-    expect(folderStart("settings", `${BASE}/research`, BASE)).toBe("~/.operad-next/bots/research");
+    expect(folderStart("settings", `${BASE}/research`, BASE)).toBe("~/.operad/bots/research");
     expect(folderStart("settings", undefined, BASE)).toBe("");
   });
 
@@ -569,28 +569,28 @@ describe("the Folder field's text", () => {
   });
 
   test("new bot: the default folder unchanged, with or without its slash, or an emptied field, chooses nothing", () => {
-    expect(folderTyped("new", "~/.operad-next/bots/", BASE, undefined)).toBeUndefined();
-    expect(folderTyped("new", "~/.operad-next/bots", BASE, undefined)).toBeUndefined();
+    expect(folderTyped("new", "~/.operad/bots/", BASE, undefined)).toBeUndefined();
+    expect(folderTyped("new", "~/.operad/bots", BASE, undefined)).toBeUndefined();
     expect(folderTyped("new", `${BASE}/`, BASE, undefined)).toBeUndefined();
     expect(folderTyped("new", "  ", BASE, undefined)).toBeUndefined();
   });
 
   test("new bot: anything longer is the folder as typed, with ~ written out", () => {
-    expect(folderTyped("new", "~/.operad-next/bots/scout", BASE, undefined)).toBe(`${BASE}/scout`);
+    expect(folderTyped("new", "~/.operad/bots/scout", BASE, undefined)).toBe(`${BASE}/scout`);
     expect(folderTyped("new", "/srv/work", BASE, undefined)).toBe("/srv/work");
     expect(folderTyped("new", "~/Work/notes/", BASE, undefined)).toBe(`${HOME_DIR}/Work/notes/`);
   });
 
   test("settings: the folder as typed with ~ written out, the same as the one written out; an emptied field is no change", () => {
     const present = `${BASE}/research`;
-    expect(folderTyped("settings", "~/.operad-next/bots/research", BASE, present)).toBe(present);
+    expect(folderTyped("settings", "~/.operad/bots/research", BASE, present)).toBe(present);
     expect(folderTyped("settings", BASE, BASE, present)).toBe(BASE);
     expect(folderTyped("settings", "", BASE, present)).toBeUndefined();
   });
 
   test("options that come while the field is open and nothing is typed fill it with the default, caret at the end; what was typed stays", () => {
     expect(folderField(undefined, "new", undefined, undefined)).toEqual({ text: "", caret: 0 });
-    expect(folderField(undefined, "new", undefined, BASE)).toEqual({ text: "~/.operad-next/bots/", caret: 20 });
+    expect(folderField(undefined, "new", undefined, BASE)).toEqual({ text: "~/.operad/bots/", caret: 15 });
     expect(folderField("~/Wo", "new", undefined, undefined)).toEqual({ text: "~/Wo", caret: undefined });
     expect(folderField("~/Wo", "new", undefined, BASE)).toEqual({ text: "~/Wo", caret: undefined });
     expect(folderField("", "new", undefined, BASE)).toEqual({ text: "", caret: undefined });

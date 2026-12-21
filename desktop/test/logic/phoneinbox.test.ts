@@ -17,7 +17,7 @@ const task = (id: string, extra: Partial<TaskSummary> = {}): TaskSummary => ({
   ...extra,
 });
 const taskItem = (id: string, extra: Partial<TaskSummary> = {}): InboxItem => ({ kind: "task", task: task(id, extra) });
-const names = (owner: Owner): string => (owner.id === "p1" ? "operad-next" : owner.id === "b1" ? "Telegram" : owner.id);
+const names = (owner: Owner): string => (owner.id === "p1" ? "operad" : owner.id === "b1" ? "Telegram" : owner.id);
 
 test("items are grouped by owner name in the order each first appears; a login stands alone", () => {
   const items: InboxItem[] = [
@@ -28,7 +28,7 @@ test("items are grouped by owner name in the order each first appears; a login s
   ];
   const groups = inboxGroups(items, names);
   expect(groups.map((group) => [group.heading, group.items.map((item) => itemTitle(item))])).toEqual([
-    ["operad-next", ["a", "c"]],
+    ["operad", ["a", "c"]],
     [undefined, ["Log in"]],
     ["Telegram", ["b"]],
   ]);
@@ -41,7 +41,7 @@ test("a question belongs to its task's owner and is titled by its task; with no 
   expect(itemTitle(without)).toBe("Chat");
   expect(itemTask(without)).toBeUndefined();
   expect(itemLine(withTask)).toBe("Which one?");
-  expect(inboxGroups([withTask, without], names).map((group) => group.heading)).toEqual(["operad-next", undefined]);
+  expect(inboxGroups([withTask, without], names).map((group) => group.heading)).toEqual(["operad", undefined]);
 });
 
 test("a task's line is its note: the reason of a pending or queued task, the step of a working one", () => {

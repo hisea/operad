@@ -211,7 +211,7 @@ test("Projects lists each project with what waits on it; a project opens on its 
   withActive(w);
   withChats(w);
   w.projects = [
-    { id: "p1", name: "operad-next", chat: "chat-p1" },
+    { id: "p1", name: "operad", chat: "chat-p1" },
     { id: "p2", name: "comonad", chat: "chat-p2" },
   ];
   w.inbox = () => ({ body: { items: [{ kind: "task", task: row("t1", "pending", "Desktop on nsh: the native module") }, { kind: "task", task: row("t9", "pending", "Another waits", { owner: { type: "project", id: "p1" } }) }] } });
@@ -220,7 +220,7 @@ test("Projects lists each project with what waits on it; a project opens on its 
   await goTo(app, "projects");
   await app.waitFor("id:owner:project:p1");
   expect(app.texts()).toContain("Projects");
-  expect(app.texts()).toContain("operad-next");
+  expect(app.texts()).toContain("operad");
   expect(app.texts()).toContain("comonad");
   expect(app.texts()).toContain("2");
   expect(app.count("id:count:p1")).toBe(1);
@@ -229,7 +229,7 @@ test("Projects lists each project with what waits on it; a project opens on its 
   await app.waitFor("text:Four tasks, each waiting for the one it needs.");
   // The way back says Projects; the top shows the project's name; Chat and Tasks are text tabs.
   expect(app.texts()).toContain("Projects");
-  expect(app.texts()).toContain("operad-next");
+  expect(app.texts()).toContain("operad");
   expect(app.shows("id:tab:chat")).toBe(true);
   expect(app.shows("id:tab:tasks")).toBe(true);
   expect(app.shows("id:tabs")).toBe(false);
@@ -259,7 +259,7 @@ test("the tasks the app holds stay when a project's Tasks tab is opened, and go 
   withActive(w);
   withChats(w);
   w.tasks.push(row("t7", "working", "Review of a task that is done", { step: "review", reviewOf: "d1" }));
-  w.projects = [{ id: "p1", name: "operad-next", chat: "chat-p1" }];
+  w.projects = [{ id: "p1", name: "operad", chat: "chat-p1" }];
   const other = makeStandIn();
   other.tasks = [row("t7", "working", "Review of a task that is done", { step: "review", reviewOf: "d1" })];
   const app = await openApp(w, { other });

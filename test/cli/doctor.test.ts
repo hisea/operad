@@ -36,8 +36,8 @@ async function lines(home: string, extra: Partial<DoctorOptions> = {}) {
 }
 
 describe("home and port", () => {
-  test("the home defaults to ~/.operad-next and OPERAD_HOME overrides it; the port defaults to 8766", () => {
-    expect(homeOf({})).toMatch(/\/\.operad-next$/);
+  test("the home defaults to ~/.operad and OPERAD_HOME overrides it; the port defaults to 8766", () => {
+    expect(homeOf({})).toMatch(/\/\.operad$/);
     expect(homeOf({ OPERAD_HOME: "/tmp/h" })).toBe("/tmp/h");
     expect(portOf({})).toBe(DEFAULT_PORT);
     expect(portOf({ OPERAD_PORT: "9000" })).toBe(9000);

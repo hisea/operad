@@ -90,7 +90,7 @@ describe("sidebar state", () => {
   });
 
   test("extracts a single uppercase initial for projects on the rail", () => {
-    expect(projectInitial("operad-next")).toBe("O");
+    expect(projectInitial("operad")).toBe("O");
     expect(projectInitial("Alpha")).toBe("A");
     expect(projectInitial("  comonad")).toBe("C");
     expect(projectInitial("项目")).toBe("项");
