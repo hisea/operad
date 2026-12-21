@@ -397,7 +397,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     );
     const search = time("bots' search", () => openBotSearch(store, home));
     undo.push(() => search.close());
-    const fileGuard = openBotFileGuard({ store, chats: runner.chats, log });
+    const fileGuard = openBotFileGuard({ store, home, chats: runner.chats, log });
     undo.push(() => fileGuard.close());
     await time("questions about the list", () =>
       openProjectQuestions({

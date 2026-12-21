@@ -160,6 +160,11 @@ export class PiAdapter implements AgentAdapter {
     const modelsPath = expandHome(options.modelsPath ?? DEFAULT_MODELS_PATH);
     const model = request.model ?? options.model;
     const skills = request.skills ?? options.skills;
+    // A request's compaction (a bot's chat, with its save turn) wins over the adapter's own.
+    const compact: WorkerCompact | undefined =
+      request.compact === undefined
+        ? options.compact
+        : { at: request.compact.at, ...(request.compact.flush === undefined ? {} : { flush: request.compact.flush }) };
     const thinkingLevel = THINKING_LEVELS.find((level) => level === request.effort) ?? options.thinkingLevel;
     const input: WorkerInput = {
       prompt: request.prompt,
@@ -180,7 +185,7 @@ export class PiAdapter implements AgentAdapter {
       ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
       ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
       ...(options.retry === undefined ? {} : { retry: options.retry }),
-      ...(options.compact === undefined ? {} : { compact: options.compact }),
+      ...(compact === undefined ? {} : { compact }),
       ...(options.prune === undefined ? {} : { prune: options.prune }),
       ...(skills === undefined ? {} : { skills }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),

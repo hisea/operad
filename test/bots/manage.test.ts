@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { entryOf } from "../../src/bots/manage.ts";
+import { DEFAULT_MEMORY_CAPS } from "../../src/bots/memory.ts";
 import {
   botOptions,
   botsSettingsPath,
@@ -119,6 +120,7 @@ describe("the file, as before and with the new fields", () => {
     expect(read).toEqual({
       ok: true,
       bots: [{ id: "old", name: "old", folder: join(w.home, "f"), ownFolder: join(w.home, "f"), agent: "claude", skillPaths: ["s"] }],
+      memoryCaps: DEFAULT_MEMORY_CAPS,
     });
     w.close();
   });

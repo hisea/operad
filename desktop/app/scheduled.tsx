@@ -402,7 +402,7 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
       <Scroll
         testID="scheduled-scroll"
         class="flex-1 min-h-0"
-        contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*32)]"
+        contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*32)]"
         onScroll={({ offset, contentSize, size }) => {
           if (offset.y + size.height >= contentSize.height - NEAR_END) void more();
         }}

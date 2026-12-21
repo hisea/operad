@@ -91,7 +91,12 @@ as two steps started together: the light tests (`test/` without
 `test/heavy/` in `OPERAD_TEST_HEAVY_PARALLEL` worker processes (default 8).
 Tests that cannot run in parallel (`SERIAL_TEST_FILES`: `test/heavy/serve-launchd.test.ts` installs and unloads a real LaunchAgent) run in a third, serial step after them. `test/agents/*/real-*.test.ts` drive the machine's real agent programs and their providers' network; the check never runs them, including with `OPERAD_CHECK_ALL=1`. Run them by hand with `bun run test:real`. A change under `src/agents/<agent>/` should be followed by `bun run test:real` by the person or the lead, by hand. Every test file gets its
 own temporary folder through `scripts/test/per-file-tmpdir.ts`, and an entry
-left in one fails the check. Each step's output is printed whole so every
+left in one fails the check, as does an `io.operad.test.*` LaunchAgent still
+loaded after the serial step (one loaded from this run's folder, or whose plist
+folder is gone). A process still alive after the suite that carries the run's
+token, or whose command names the run's `operad-test` folder, fails it too. A
+shell line in a test that waits uses `test/fixtures/wait-line.ts`, and a test
+that starts a process ignoring TERM ends it with `killGroupsNaming`. Each step's output is printed whole so every
 `(fail) …` line stays readable, and a failed step fails the check, but a suite
 that fails only by named tests does not stop the desktop and phone checks: they
 still run. A check passes only when every command it planned ran and passed, or

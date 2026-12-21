@@ -222,6 +222,8 @@ export interface Task {
   readonly agentModel?: string | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
+  /** The agent that last took the task; it stays when the place is given up. */
+  readonly lastAgent?: string | undefined;
   /** True while a person paused a repeating task: no run opens until it goes on. */
   readonly paused?: boolean | undefined;
   /** True once a person confirmed a repeating task, so its times may run. */
@@ -243,6 +245,9 @@ export interface Task {
   readonly createdAt: number;
   readonly updatedAt: number;
 }
+
+/** A step of a task with no chain, of those its bars show. */
+export type TaskBarStep = "prepare" | "work" | "check" | "merge";
 
 /** A task and the changes a caller makes to its fields. */
 export interface TaskRuleChanges {
@@ -353,6 +358,10 @@ export interface CheckWaitHooks {
   readonly onWait?: (reason: string) => void;
   /** The place is taken and the command is about to start. */
   readonly onStart?: () => void;
+  /** The check now waits for a quiet machine, so its task holds no queue place (ADR 0002 D3). */
+  readonly onQuietWait?: () => void;
+  /** The machine is quiet: resolves true once the task has a queue place again, false when the check was cancelled. */
+  readonly placeAgain?: () => Promise<boolean>;
 }
 
 /** Runs a task's checks; the projects module supplies the real one later. */
@@ -467,6 +476,10 @@ export interface Tasks {
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */
   modelOf(task: Task): string | undefined;
+  /** The agent that has a task, had it last, or is first in line for it; none for a task whose queue names none. */
+  agentOf(task: Task): string | undefined;
+  /** The steps a task with no chain goes through, in order. */
+  barSteps(task: Task): readonly TaskBarStep[];
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
   taskPlace(id: string): AgentPlace | undefined;

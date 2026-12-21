@@ -23,6 +23,8 @@ import {
   BOT_TEXT_FILE,
   MAIN_MEMORY_FILE,
   ensureMemoryLayout,
+  earlierProfiles,
+  ensureSharedProfile,
   expandMemoryPath,
   knowledgeBaseDirectory,
   memoryDirectory,
@@ -311,6 +313,11 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
   mkdirSync(folder, { recursive: true });
   mkdirSync(ownFolder, { recursive: true });
   ensureMemoryLayout(memoryDirectory(ownFolder));
+  // This bot's own profile from before first, then any other bot's: the first that is not the template is the person's.
+  ensureSharedProfile(options.home, [
+    join(memoryDirectory(ownFolder), PROFILE_FILE),
+    ...earlierProfiles(options.home, listBots(options.store).map((one) => one.ownFolder)),
+  ]);
   mkdirSync(skillsDirectory(ownFolder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   writeBot(store, bot, `bot.create:${bot.id}`);
@@ -352,6 +359,11 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   mkdirSync(folder, { recursive: true });
   mkdirSync(ownFolder, { recursive: true });
   ensureMemoryLayout(memoryDirectory(ownFolder));
+  // This bot's own profile from before first, then any other bot's: the first that is not the template is the person's.
+  ensureSharedProfile(options.home, [
+    join(memoryDirectory(ownFolder), PROFILE_FILE),
+    ...earlierProfiles(options.home, listBots(options.store).map((one) => one.ownFolder)),
+  ]);
   mkdirSync(skillsDirectory(ownFolder), { recursive: true });
   mkdirSync(knowledgeBaseDirectory(options.home), { recursive: true });
   const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };

@@ -93,6 +93,8 @@ export interface WatchOptions extends ReadOptions {
 /** Options for listing objects of one type with equality filters on top-level fields. */
 export interface ListOptions {
   readonly where?: Readonly<Record<string, FilterValue>> | undefined;
+  /** Only objects whose id starts with this text; its last character is below U+D800. */
+  readonly prefix?: string | undefined;
   readonly cursor?: string | undefined;
   readonly limit?: number | undefined;
 }
@@ -102,6 +104,11 @@ export interface ListPage {
   readonly objects: readonly StoredObject[];
   readonly next?: string | undefined;
 }
+
+/** One write of a batch: store an object's new data, or delete the object. */
+export type ObjectWrite =
+  | { readonly type: string; readonly id: string; readonly data: JsonObject }
+  | { readonly type: string; readonly id: string; readonly remove: true };
 
 /** Options for opening the store. */
 export interface StoreOptions extends SubscriptionWatchOptions {
@@ -158,6 +165,21 @@ export interface Store {
    * there is nothing of is passed over.
    */
   purge(objects: readonly ObjectRef[], cause: FactCause): void;
+  /**
+   * Store and delete several objects in one transaction, each with its own
+   * fact, in the order given. Returns each stored object, or undefined for a
+   * removal (also of an object that was not there, which writes nothing).
+   */
+  putMany(writes: readonly ObjectWrite[], cause: FactCause): readonly (StoredObject | undefined)[];
+  /** The version of every object of a type, by id, without reading their data. */
+  versions(type: string): ReadonlyMap<string, number>;
+  /**
+   * A text that changes whenever objects of this type may have changed: a write
+   * of that type through this store, or any write by another connection.
+   */
+  changeStamp(type: string): string;
+  /** Run reads that all see one state of the store. */
+  snapshot<T>(work: () => T): T;
 
   /** Close the database and stop any watches. */
   close(): void;

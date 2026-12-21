@@ -153,6 +153,9 @@ From `desktop/`:
 cd app && nsh run App.tsx         # the app, in a development host
 ```
 
+The app icon is `assets/icon/AppIcon-1024.png`, named by `icon` in
+`app/nsh.json`. nsh takes one image, so the dark and tinted files are not used.
+
 `src/api/operad-api.ts` is also compiled by the root `tsconfig.json`, because
 the server's tests use the generated client.
 

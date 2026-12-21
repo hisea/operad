@@ -8,9 +8,57 @@ import { SchemaVersionError } from "./errors.ts";
 /**
  * The store schema version. Version 1 held facts and objects; version 2 adds
  * idempotent appends and the by-object fact index; version 3 adds the by-kind
- * fact index. A newer store is refused rather than guessed at.
+ * fact index; version 4 keeps a task's messages as objects of their own, not
+ * inside the task. A newer store is refused rather than guessed at.
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
+
+/** The object type of one message of a task (schema version 4). */
+export const TASK_MESSAGE_OBJECT_TYPE = "task-message";
+
+/** The id of a task's message: the task's id, "/", and its place from 0 in eight digits. */
+export function taskMessageId(task: string, index: number): string {
+  return `${task}/${String(index).padStart(8, "0")}`;
+}
+
+/**
+ * Version 4: every task row's `messages` become one object each, with the
+ * task row's cause and time, and the task row keeps the rest of its data and
+ * its version. A row whose messages are not a list of objects is left as it
+ * is; the task reader still reads messages held inside a task.
+ */
+function moveTaskMessages(database: Database): void {
+  const rows = database
+    .query<{ readonly id: string; readonly data: string; readonly cause: string; readonly time: number }, []>(
+      "SELECT id, data, cause, time FROM objects WHERE type = 'task'",
+    )
+    .all();
+  const insert = database.prepare(
+    "INSERT OR REPLACE INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, 1, ?, ?)",
+  );
+  const update = database.prepare("UPDATE objects SET data = ? WHERE type = 'task' AND id = ?");
+  try {
+    for (const row of rows) {
+      let data: unknown;
+      try {
+        data = JSON.parse(row.data);
+      } catch {
+        continue;
+      }
+      if (typeof data !== "object" || data === null || Array.isArray(data)) continue;
+      const { messages, ...rest } = data as Record<string, unknown>;
+      if (!Array.isArray(messages)) continue;
+      if (!messages.every((item) => typeof item === "object" && item !== null && !Array.isArray(item))) continue;
+      messages.forEach((message, index) => {
+        insert.run(TASK_MESSAGE_OBJECT_TYPE, taskMessageId(row.id, index), JSON.stringify(message), row.cause, row.time);
+      });
+      update.run(JSON.stringify(rest), row.id);
+    }
+  } finally {
+    insert.finalize();
+    update.finalize();
+  }
+}
 
 /** The current base schema; every statement is `IF NOT EXISTS`. */
 export const SCHEMA = `
@@ -95,6 +143,14 @@ export function migrateSchema(
         database.run("UPDATE schema_version SET version = ? WHERE id = 1", [3]);
       });
       version = 3;
+      continue;
+    }
+    if (version === 3) {
+      writeImmediate(database, () => {
+        moveTaskMessages(database);
+        database.run("UPDATE schema_version SET version = ? WHERE id = 1", [4]);
+      });
+      version = 4;
       continue;
     }
     throw new SchemaVersionError(

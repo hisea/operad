@@ -24,6 +24,7 @@ import {
   waitForFile,
   waitUntil,
 } from "../support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -123,7 +124,7 @@ function prepareCheck(
 }
 
 const hold = (started: string, release: string, log?: string): string =>
-  `${log === undefined ? "" : `echo A >> '${log}'; `}touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`;
+  `${log === undefined ? "" : `echo A >> '${log}'; `}touch '${started}'; ${waitLine(release)}`;
 
 function baseQueues(places = 1): Record<string, unknown> {
   return {
@@ -306,7 +307,7 @@ describe("the project's checks queue", () => {
         try {
           const scriptA =
             how === "fails"
-              ? `touch '${startedA}'; while [ ! -f '${releaseA}' ]; do sleep 0.01; done; exit 1`
+              ? `touch '${startedA}'; ${waitLine(releaseA)}; exit 1`
               : hold(startedA, releaseA);
           prepareCheck(projects, "a", scriptA);
           prepareCheck(projects, "b", `touch '${startedB}'`);
@@ -653,7 +654,7 @@ describe("the project's checks queue", () => {
       await waitForFile(startedA);
 
       const b = w.open("b", {
-        checks: [`touch '${startedB}'; while [ ! -f '${releaseB}' ]; do sleep 0.01; done`],
+        checks: [`touch '${startedB}'; ${waitLine(releaseB)}`],
         doneBy: "accept",
       });
       const sessionB = await w.adapter.session();

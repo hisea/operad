@@ -247,6 +247,19 @@ test("a server without reviewOf keeps the review row and its four steps as befor
   expect(app.count("id:task:r001 >> id:bar:todo")).toBe(2);
 });
 
+test("a row has a bar for each step the server says its task has", async () => {
+  const { app } = await opened();
+  await app.press("id:ctl:steps-bot");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001");
+  expect(["done", "now", "todo"].map((bar) => app.count(`id:task:r001 >> id:bar:${bar}`))).toEqual([0, 1, 0]);
+
+  await app.press("id:ctl:steps-unchecked");
+  await app.press("id:ctl:emit-review");
+  await app.waitFor("id:task:r001 >> id:bar:todo");
+  expect(["done", "now", "todo"].map((bar) => app.count(`id:task:r001 >> id:bar:${bar}`))).toEqual([0, 1, 1]);
+});
+
 test("a review row comes and goes with the change stream without drawing the other rows again", async () => {
   const { app, counts } = await opened();
   await app.press("id:ctl:review-pending");

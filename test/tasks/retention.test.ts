@@ -8,6 +8,7 @@ import { validateBotsSettings } from "../../src/bots/settings.ts";
 import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
 import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
 import { CHECK_RECORD_TYPE, CHECK_RUN_TYPE } from "../../src/projects/state.ts";
+import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../../src/store/schema.ts";
 import { openStore } from "../../src/store/sqlite.ts";
 import { validateProjectSettings } from "../../src/tasks/project-settings.ts";
 import { expiredRuns } from "../../src/tasks/retention.ts";
@@ -314,6 +315,8 @@ describe("everything of a removed run", () => {
         return opened.id;
       };
       const ids = [old, child({ review: { of: old, commit: "c" } }), child({ treeOf: old })];
+      const messages = ids.map((id) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(id, 0) }));
+      expect(messages.map((row) => f.store.get(row.type, row.id) !== undefined)).toEqual([true, true, true]);
       const path = f.runner.served[0]?.projects.projectPath ?? "";
       const records = ids.flatMap((id) =>
         [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE].map((type) => ({ type, id: `${path}/${id}` })),
@@ -322,6 +325,10 @@ describe("everything of a removed run", () => {
       f.now.value = START + 8 * DAY;
       await f.runner.expireRuns();
       expect(ids.map((id) => f.runner.tasks.get(id))).toEqual([undefined, undefined, undefined]);
+      // What was said to each is gone from the history too.
+      expect(messages.flatMap((row) => f.store.readSync({ object: row })).map((fact) => fact.kind)).toEqual(
+        messages.map(() => "object.remove"),
+      );
       expect(records.map((record) => f.store.get(record.type, record.id))).toEqual(records.map(() => undefined));
       expect(records.flatMap((record) => f.store.readSync({ object: record })).map((fact) => fact.kind)).toEqual(
         records.map(() => "object.remove"),

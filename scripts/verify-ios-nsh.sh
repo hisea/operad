@@ -10,7 +10,8 @@
 #      that target is installed). The parser of a scanned code is desktop/src/logic/pairlink.ts, whose
 #      `bun:test` runs with the desktop's.
 #   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`),
-#      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`, `nsh test scheduled.test.tsx`, `nsh test scanner.test.tsx`, `nsh test tailnet.test.tsx`),
+#      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`, `nsh test scheduled.test.tsx`, `nsh test scanner.test.tsx`, `nsh test tailnet.test.tsx`,
+#      `nsh test botchat.test.tsx`, `nsh test botmenu.test.tsx`, `nsh test taskchip.test.tsx`),
 #      and for ios/native/nsh-tailnet/check (`nsh check`, `nsh test App.test.tsx`).
 #   3. Simulator tests, one at a time under the simulator lock: ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
@@ -27,6 +28,10 @@ cd "$(dirname "$0")/.."
 
 require_tools=0
 if [ "${1:-}" = "--require-tools" ]; then require_tools=1; fi
+
+# The apps' icon files; a change to the phone alone does not run the desktop's tests.
+echo "verify-ios-nsh: checking the app icons"
+(cd desktop && bun test test/logic/appicons.test.ts)
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: cargo is not installed on this machine"
@@ -53,7 +58,7 @@ echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 (cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/app"
-(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx && nsh test scheduled.test.tsx && nsh test scanner.test.tsx && nsh test tailnet.test.tsx)
+(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx && nsh test scheduled.test.tsx && nsh test scanner.test.tsx && nsh test tailnet.test.tsx && nsh test botchat.test.tsx && nsh test botmenu.test.tsx && nsh test taskchip.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/native/nsh-tailnet/check"
 (cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)

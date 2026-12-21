@@ -399,14 +399,19 @@ export async function runProjectChecks(
           : { flakyLoadLimit: settings.check.flakyLoadLimit }),
       });
     };
-    const waitQuiet = (): Promise<boolean> =>
-      waitForQuiet({
+    /** Gives up the queue place, waits for the machine, then takes a place again; false when cancelled. */
+    const waitQuiet = async (): Promise<boolean> => {
+      options.wait?.onQuietWait?.();
+      const quiet = await waitForQuiet({
         ...(settings.check.loadLimit === undefined
           ? {}
           : { loadLimit: settings.check.loadLimit }),
         ...(context.timerClock === undefined ? {} : { clock: context.timerClock }),
         signal,
       });
+      if (!quiet) return false;
+      return (await options.wait?.placeAgain?.()) ?? true;
+    };
     const settleSecond = (
       second: CheckRunOutcome,
       secondLoad: MachineLoad,

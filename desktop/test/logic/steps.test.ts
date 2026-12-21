@@ -28,6 +28,20 @@ test("the four bars follow the state, the step, and check.passed (never reason w
   expect(stepBars(task("a", "queued"))).toEqual(["todo", "todo", "todo", "todo"]);
 });
 
+test("a task with no chain has a bar for each step the server says it has", () => {
+  const bot = (state: TaskSummary["state"], extra: Partial<TaskSummary> = {}) => task("b", state, { steps: ["work"], ...extra });
+  expect(stepBars(bot("queued"))).toEqual(["todo"]);
+  expect(stepBars(bot("working", { step: "work" }))).toEqual(["now"]);
+  // A check with no commands is a step with no bar: the last one stays current.
+  expect(stepBars(bot("working", { step: "check" }))).toEqual(["now"]);
+  expect(stepBars(bot("pending"))).toEqual(["done"]);
+  expect(stepBars(bot("done"))).toEqual(["done"]);
+  expect(stepBars(task("u", "working", { step: "check", steps: ["work", "merge"] }))).toEqual(["done", "now"]);
+  expect(stepBars(task("u", "pending", { steps: ["work", "merge"] }))).toEqual(["done", "todo"]);
+  expect(stepBars(task("c", "pending", { steps: ["work", "check"] }), { passed: false, current: true })).toEqual(["done", "bad"]);
+  expect(stepBars(task("p", "working", { step: "prepare", steps: ["prepare", "work", "merge"] }))).toEqual(["now", "todo", "todo"]);
+});
+
 test("a review has one bar, following its state", () => {
   expect(stepBars(task("r", "working", { reviewOf: "t1", step: "work" }))).toEqual(["now"]);
   expect(stepBars(task("r", "pending", { reviewOf: "t1" }))).toEqual(["now"]);
@@ -73,8 +87,8 @@ test("shortModel returns the part after the last slash", () => {
 
 test("tasksTableColumns drops model first, then id, to keep title >= 240px", () => {
   expect(tasksTableColumns(1120)).toEqual({ showModel: true, showId: true });
-  expect(tasksTableColumns(740)).toEqual({ showModel: true, showId: true });
-  expect(tasksTableColumns(739)).toEqual({ showModel: false, showId: true });
+  expect(tasksTableColumns(756)).toEqual({ showModel: true, showId: true });
+  expect(tasksTableColumns(755)).toEqual({ showModel: false, showId: true });
   expect(tasksTableColumns(584)).toEqual({ showModel: false, showId: true });
   expect(tasksTableColumns(583)).toEqual({ showModel: false, showId: false });
 });

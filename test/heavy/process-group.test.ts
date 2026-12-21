@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,11 @@ import {
   waitForGone,
   waitForPid,
   type ManualClock,
+  killGroupsNaming,
+  makeDirectory,
 } from "../support.ts";
+import { holdLine, waitLine } from "../fixtures/wait-line.ts";
+import { STARTER_VARIABLE } from "../fixtures/waiting.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -335,14 +339,14 @@ describe("process groups", () => {
     // below starts before `ready` can arrive.
     const sentinelScript = [
       `echo $$ > '${sentinelFile}'`,
-      `while [ ! -f '${release}' ]; do sleep 0.01; done`,
+      waitLine(release),
       "trap ':' TERM",
       `touch '${readyFile}'`,
       "printf 'ready\\n' >&2",
       'sh -c "$1" 2>&1',
       "status=$?",
       "printf 'end %s\\n' \"$status\" >&2",
-      "while :; do sleep 1; done",
+      holdLine(root),
     ].join("\n");
     const controller = new AbortController();
     const signals: { readonly signal: string | number; readonly ready: boolean }[] = [];
@@ -506,7 +510,7 @@ describe("process groups", () => {
       [
         `trap 'sleep 60 >/dev/null 2>&1 & echo $! > "${childPidFile}.next"; mv "${childPidFile}.next" "${childPidFile}"; echo $$ > "${forked}"; wait' TERM`,
         `echo $$ > "${marker}"`,
-        "while :; do :; done",
+        holdLine(root),
       ].join("\n") + "\n",
     );
     const controller = new AbortController();
@@ -649,6 +653,7 @@ describe("the sentinel's host", () => {
     // The release file is never written: the line stays blocked.
     const child = Bun.spawn({
       cmd: [process.execPath, fixture, root, pidFile, join(root, "never")],
+      env: { ...process.env, [STARTER_VARIABLE]: String(process.pid) },
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -681,6 +686,33 @@ describe("the sentinel's host", () => {
     }
   }, 20_000);
 
+  test("a host whose folder is gone ends, and its line with it", async () => {
+    const root = await tempRoot();
+    const pidFile = join(root, "sentinel.pid");
+    const waited = join(root, "waited");
+    await makeDirectory(waited);
+    const fixture = fileURLToPath(
+      new URL("../fixtures/run-line-orphan.ts", import.meta.url),
+    );
+    const child = Bun.spawn({
+      cmd: [process.execPath, fixture, root, pidFile, join(waited, "never")],
+      env: { ...process.env, [STARTER_VARIABLE]: String(process.pid) },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    try {
+      const linePid = await waitForPid(`${pidFile}.line`);
+      const sentinelPid = await waitForPid(pidFile);
+      rmSync(waited, { recursive: true, force: true });
+      await waitForGone(checkedPid(child.pid, "the host pid"), 10_000);
+      await Promise.all([waitForGone(sentinelPid, 10_000), waitForGone(linePid, 10_000)]);
+    } finally {
+      child.kill("SIGKILL");
+      await child.exited;
+      await killGroupsNaming(root);
+    }
+  }, 20_000);
+
   test("a sentinel whose host was killed ends when its line finishes", async () => {
     const root = await tempRoot();
     const pidFile = join(root, "sentinel.pid");
@@ -690,6 +722,7 @@ describe("the sentinel's host", () => {
     );
     const child = Bun.spawn({
       cmd: [process.execPath, fixture, root, pidFile, release],
+      env: { ...process.env, [STARTER_VARIABLE]: String(process.pid) },
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -763,7 +796,7 @@ describe("a command's output log", () => {
       script,
       [
         `printf '%s\\n' '${first}'`,
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
         "printf 'second\\n'",
       ].join("\n") + "\n",
     );
@@ -812,9 +845,9 @@ describe("a command's output log", () => {
       script,
       [
         `touch '${ready}'`,
-        `while [ ! -f '${print}' ]; do :; done`,
+        waitLine(print),
         "printf 'first\\n'",
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
       ].join("\n") + "\n",
     );
     let logged = "";
@@ -870,7 +903,7 @@ describe("a command's output log", () => {
       [
         "printf 'line\\npartial'",
         `touch '${marker}'`,
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
         "printf ' rest\\n'",
       ].join("\n") + "\n",
     );
@@ -949,7 +982,7 @@ describe("a command's output log", () => {
         "  i=$((i + 1))",
         "done",
         `touch '${marker}'`,
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
       ].join("\n") + "\n",
     );
     const expected = Array.from({ length: count }, (_, i) => `line ${i}\n`).join("");
@@ -1049,7 +1082,7 @@ describe("a command's output log", () => {
       [
         "printf 'line\\n\\303'",
         `touch '${marker}'`,
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
         "printf '\\251\\n'",
       ].join("\n") + "\n",
     );
@@ -1094,7 +1127,7 @@ describe("a command's output log", () => {
       script,
       [
         `printf '%s\\n' '${first}'`,
-        `while [ ! -f '${release}' ]; do :; done`,
+        waitLine(release),
         "printf 'second\\n'",
       ].join("\n") + "\n",
     );

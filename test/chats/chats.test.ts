@@ -1450,6 +1450,10 @@ describe("review regressions", () => {
         list: (type, options) => store.list(type, options),
         purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
+        putMany: (writes, cause) => store.putMany(writes, cause),
+        versions: (type) => store.versions(type),
+        changeStamp: (type) => store.changeStamp(type),
+        snapshot: (work) => store.snapshot(work),
         close: () => store.close(),
       };
 
@@ -2192,6 +2196,55 @@ describe("attachments", () => {
         f.chats.sendMessage(chat.id, { text: "missing", attachments: [{ path: join(f.root, "nope") }] }),
       ).rejects.toThrow("is not there");
       await expect(f.chats.sendMessage(chat.id, {})).rejects.toThrow("needs text or an attachment");
+    } finally {
+      f.store.close();
+    }
+  });
+});
+
+describe("reading open questions and ids", () => {
+  test("open questions come by chat in id order, and a chat with none is never read", async () => {
+    const f = await setup();
+    try {
+      const reads: (string | undefined)[] = [];
+      const spied = new Proxy(f.store, {
+        get(target, property) {
+          if (property === "read") {
+            return (options: Parameters<Store["read"]>[0]) => {
+              reads.push(options?.object?.id);
+              return target.read(options);
+            };
+          }
+          const value: unknown = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const chats = openChats({ store: spied, adapters: [f.adapter], attachmentsDir: f.attachmentsDir, clock: () => 2_000 });
+      chats.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+      const asked = chats.open({ agent: "fake", folder: "/work" });
+      const quiet = chats.open({ agent: "fake", folder: "/work" });
+      const answered = chats.open({ agent: "fake", folder: "/work" });
+      await chats.post(quiet.id, { text: "nothing to ask" });
+      await chats.post(asked.id, { text: "before the question" });
+      await chats.ask(asked.id, { id: "q1", prompt: "Which branch?" });
+      await chats.ask(answered.id, { id: "q2", prompt: "Merge?" });
+      await chats.ask(answered.id, { id: "q3", prompt: "Close it?" });
+      expect(await chats.answerQuestion(answered.id, "q2", { choices: [], text: "yes" })).toBe(true);
+      reads.length = 0;
+
+      const open = await chats.openQuestions();
+      expect([...open.keys()]).toEqual([asked.id, answered.id].sort());
+      for (const id of [asked.id, answered.id]) expect(open.get(id)).toEqual((await chats.get(id))?.pending ?? []);
+      expect(open.get(answered.id)?.map((question) => question.id)).toEqual(["q3"]);
+      expect(open.get(asked.id)?.[0]?.after).toBe((await chats.get(asked.id))?.messages.at(-1)?.id ?? "missing");
+      reads.length = 0;
+      await chats.openQuestions();
+      expect(reads).not.toContain(quiet.id);
+
+      expect([...(await chats.openQuestions(quiet.id)).keys()]).toEqual([]);
+      expect([...(await chats.openQuestions(answered.id)).keys()]).toEqual([answered.id]);
+      expect([...(await chats.openQuestions("no-such-chat")).keys()]).toEqual([]);
+      expect(chats.ids()).toEqual([asked.id, quiet.id, answered.id].sort());
     } finally {
       f.store.close();
     }

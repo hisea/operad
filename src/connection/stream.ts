@@ -275,8 +275,8 @@ function endsToken(fact: Fact, authorised: () => boolean): boolean {
 }
 
 /** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
-function seenOf(tasks: Tasks, task: Task): string {
-  return JSON.stringify({ ...taskSummary(tasks, task), updatedAt: 0, front: task.queueFront ?? 0 });
+function seenOf(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): string {
+  return JSON.stringify({ ...taskSummary(tasks, task, bots), updatedAt: 0, front: task.queueFront ?? 0 });
 }
 
 export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
@@ -313,10 +313,10 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         const task = found.tasks.get(found.task.id);
         if (task === undefined) return;
         // Only a change a person sees is sent, not every stored change.
-        const key = seenOf(found.tasks, task);
+        const key = seenOf(found.tasks, task, options.bots);
         if (key === lastTask) return;
         lastTask = key;
-        stream.send({ type: "task", task: taskSummary(found.tasks, task) }, fact.seq);
+        stream.send({ type: "task", task: taskSummary(found.tasks, task, options.bots) }, fact.seq);
       }
     });
     stream.own(
@@ -388,7 +388,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     const owners = new Map<string, Task["owner"]>();
     for (const { task, tasks } of allTasks(options)) {
       owners.set(task.id, task.owner);
-      if (!resumed) seen.set(task.id, seenOf(tasks, task));
+      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots));
     }
     // A login already waiting is not a change; after a resume it may have come during the gap.
     // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
@@ -423,7 +423,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
           return;
         }
         owners.set(object.id, task.owner);
-        const key = seenOf(found.tasks, task);
+        const key = seenOf(found.tasks, task, options.bots);
         if (seen.get(object.id) === key) return;
         seen.set(object.id, key);
         stream.send({ type: "task", task: task.id, owner: { type: task.owner.type, id: task.owner.id } }, fact.seq);

@@ -21,6 +21,7 @@ import {
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { hookTaskSaves } from "../fixtures/runner-world.ts";
+import { holdLine, waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -803,10 +804,10 @@ describe("projects rework fixes", () => {
       `if [ ! -f '${once}' ]; then`,
       `  touch '${once}'`,
       `  echo started > '${started}'`,
-      "  while true; do sleep 0.02; done",
+      `  ${holdLine(root)}`,
       "fi",
       `echo started2 > '${started2}'`,
-      `while [ ! -f '${release2}' ]; do sleep 0.02; done`,
+      waitLine(release2),
       "test -f gate-marker",
     ].join("\n");
     writeSettings(repo, {
@@ -1454,7 +1455,7 @@ describe("projects rework fixes", () => {
       `if [ "$n" = 1 ]; then`,
       `  trap 'touch "${aborted}"; exit 143' TERM`,
       `  touch '${started}'`,
-      `  while [ ! -f '${release}' ]; do sleep 0.02; done`,
+      `  ${waitLine(release)}`,
       "  exit 1",
       "fi",
       "exit 0",

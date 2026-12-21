@@ -36,6 +36,7 @@ import {
   REAL_TEST_SKIP_REASON,
 } from "../../scripts/test-real.ts";
 import { alive, checkedPid, cleanupTempRoots, tempRootSync, waitForFile, waitForGone } from "../support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -630,6 +631,24 @@ describe("scripts/check.ts changed files", () => {
     expect(events).toEqual([...ALWAYS_COMMANDS, DESKTOP_COMMAND]);
   });
 
+  test("tells Xcode's asset compiler to leave no daemon behind, in every command", async () => {
+    const repo = makeRepo();
+    branchWith(repo, { "ios/project.yml": "name: Operad\n" });
+    const seen: (string | undefined)[] = [];
+    await runCheck({
+      cwd: repo,
+      env: {},
+      phoneNshExists: true,
+      log: () => {},
+      run: (_command, _cwd, env) => {
+        seen.push(env["IBToolNeverDeque"]);
+        return 0;
+      },
+    });
+    expect(seen.length).toBeGreaterThan(ALWAYS_COMMANDS.length);
+    expect(seen).toEqual(seen.map(() => "1"));
+  });
+
   test("stops at the first failed command and does not report a pass", async () => {
     const repo = makeRepo();
     branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
@@ -756,13 +775,17 @@ describe("scripts/check.ts working folder", () => {
     mkdirSync(cwd, { recursive: true });
     const started = join(scratch, "started");
     const release = join(scratch, "release");
-    const preload = join(scratch, "preload.cjs");
+    const preload = join(scratch, "preload.ts");
     writeFileSync(
       preload,
       [
-        'const { existsSync, writeFileSync } = require("node:fs");',
+        'import { existsSync, writeFileSync } from "node:fs";',
+        `import { waitingEnded } from ${JSON.stringify(join(import.meta.dir, "..", "fixtures", "waiting.ts"))};`,
         `writeFileSync(${JSON.stringify(started)}, "ready\\n");`,
-        `while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(5);`,
+        `while (!existsSync(${JSON.stringify(release)})) {`,
+        `  if (waitingEnded(${JSON.stringify(release)})) process.exit(0);`,
+        "  await Bun.sleep(5);",
+        "}",
         "",
       ].join("\n"),
     );
@@ -817,7 +840,7 @@ describe("scripts/check.ts working folder", () => {
         "#!/bin/sh",
         'if [ "$1" = "run" ] && [ "$2" = "lint" ]; then',
         `  printf started > '${started}'`,
-        `  while [ ! -f '${release}' ]; do sleep 0.01; done`,
+        `  ${waitLine(release)}`,
         "  exit 7",
         "fi",
         "exit 0",
@@ -882,7 +905,7 @@ describe("scripts/check.ts working folder", () => {
         "#!/bin/sh",
         'if [ "$1" = "test" ]; then',
         `  printf started > '${started}'`,
-        `  while [ ! -f '${release}' ]; do sleep 0.01; done`,
+        `  ${waitLine(release)}`,
         "  exit 0",
         "fi",
         "exit 0",

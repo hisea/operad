@@ -55,7 +55,7 @@ import {
   type ChatMeta,
   type SessionStart,
 } from "./persistence.ts";
-import { contextOfUsage } from "./context.ts";
+import { compactedLast, contextDropped, contextOfUsage, memoryHintFor } from "./context.ts";
 import { recoverOpenQuestions } from "./recovery.ts";
 import {
   CHAT_OBJECT_TYPE,
@@ -78,6 +78,7 @@ import {
   type ChatOutput,
   type ChatMessageSender,
   type ChatMcp,
+  type ChatMemoryKeeping,
   type ChatSessionTools,
   type ChatStreamOptions,
   type Chats,
@@ -118,8 +119,10 @@ interface QuestionClaim {
 }
 
 /** The prompt for a set of messages: each in its own block, with its files. */
-export function promptFor(messages: readonly ChatMessage[]): string {
+export function promptFor(messages: readonly ChatMessage[], savePrompt?: string | undefined): string {
   const parts = messages.map((message) => {
+    // A person's "Save memory" gives the agent the bot's save prompt, not the words on the button.
+    if (message.saveMemory === true && savePrompt !== undefined) return savePrompt;
     const fileLines = message.attachments.map(
       (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
     );
@@ -229,6 +232,7 @@ class ChatService implements Chats {
   private readonly sending = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
+  private readonly memoryKeepingFor: ((chatId: string) => ChatMemoryKeeping | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
   private readonly toolsFor: ChatsOptions["toolsFor"];
   private readonly mcpFor: ChatsOptions["mcpFor"];
@@ -261,6 +265,7 @@ class ChatService implements Chats {
     this.sessions = options.sessions ?? new AgentSessions();
     this.placeFor = options.placeFor;
     this.memoryFor = options.memoryFor;
+    this.memoryKeepingFor = options.memoryKeepingFor;
     this.settingsFor = options.settingsFor;
     this.toolsFor = options.toolsFor;
     this.mcpFor = options.mcpFor;
@@ -328,6 +333,35 @@ class ChatService implements Chats {
     }
   }
 
+  ids(): readonly string[] {
+    return [...this.store.versions(CHAT_OBJECT_TYPE).keys()].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+  }
+
+  async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
+    await this.ready;
+    // Only the question facts are read first: a chat none of whose questions is still open is not read at all.
+    const asked = new Map<string, Set<string>>();
+    const kinds = [QUESTION_FACT, QUESTION_END_FACT];
+    const read = chat === undefined ? { kinds } : { kinds, object: { type: CHAT_OBJECT_TYPE, id: requireText(chat, "chat id") } };
+    for await (const fact of this.store.read(read)) {
+      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
+      const open = asked.get(fact.object.id) ?? new Set<string>();
+      asked.set(fact.object.id, open);
+      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
+      if (fact.kind === QUESTION_FACT) open.add(question);
+      else open.delete(question);
+    }
+    const found = new Map<string, readonly PendingQuestion[]>();
+    for (const id of [...asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))) {
+      if ((asked.get(id)?.size ?? 0) === 0 || this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
+      const pending = readChatFacts(await this.readFacts(id)).pending;
+      if (pending.length > 0) found.set(id, pending);
+    }
+    return found;
+  }
+
   async messages(id: string): Promise<readonly ChatMessage[]> {
     const facts = await this.requireFacts(id);
     return readChatFacts(facts).messages;
@@ -376,6 +410,7 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
+      ...(input.saveMemory === true ? { saveMemory: true } : {}),
     });
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
@@ -398,6 +433,7 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
+      ...(input.saveMemory === true ? { saveMemory: true } : {}),
       time: fact.time,
       seq: fact.seq,
     };
@@ -505,6 +541,7 @@ class ChatService implements Chats {
           attachments,
           sender,
           ...(fresh ? { newSession: true } : {}),
+          ...(input.saveMemory === true ? { saveMemory: true } : {}),
         }),
         cause: "chats:waiting",
         object: { type: CHAT_OBJECT_TYPE, id },
@@ -521,6 +558,7 @@ class ChatService implements Chats {
       attachments,
       sender,
       ...(fresh ? { newSession: true } : {}),
+      ...(input.saveMemory === true ? { saveMemory: true } : {}),
       time: fact.time,
       seq: fact.seq,
     };
@@ -578,7 +616,7 @@ class ChatService implements Chats {
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
         if (session === undefined || active.ended) return false;
         try {
-          if (!(await session.sendMessage(promptFor([message])))) return false;
+          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save)))) return false;
         } catch {
           return false;
         }
@@ -653,6 +691,7 @@ class ChatService implements Chats {
           attachments: message.attachments,
           ...(message.sender === undefined ? {} : { sender: message.sender }),
           ...(message.newSession === true ? { newSession: true } : {}),
+          ...(message.saveMemory === true ? { saveMemory: true } : {}),
         }),
         cause: "chats:waiting-sent",
         object: { type: CHAT_OBJECT_TYPE, id },
@@ -1155,7 +1194,7 @@ class ChatService implements Chats {
       const session = active.session ?? (await active.sessionReady);
       if (session === undefined || active.ended) return;
       try {
-        const delivered = await session.sendMessage(promptFor([message]));
+        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save));
         if (delivered) active.taken.add(message.id);
       } catch {
         // The message waits for the next round.
@@ -1329,6 +1368,7 @@ class ChatService implements Chats {
     let lastPiece: number | undefined;
     let endUsage: AgentUsage | undefined;
     let lastUsage: AgentUsage | undefined;
+    let endCompacted = false;
     let builder: MessageItemBuilder | undefined;
     let tools: ChatSessionTools | undefined;
     try {
@@ -1367,9 +1407,15 @@ class ChatService implements Chats {
           : earlier;
       const model = meta.chosen?.model ?? meta.model;
       const effort = meta.chosen?.effort ?? given?.effort;
-      const inputPrompt = promptFor(pending);
+      const keeping = this.memoryKeepingFor?.(chatId);
+      const inputPrompt = promptFor(pending, keeping?.save);
+      // A new session starts with the bot's memory; a session whose context was compacted gets L0 and L1 again.
       const memory =
-        sessionId === undefined ? this.memoryFor?.(chatId, inputPrompt) : undefined;
+        sessionId === undefined
+          ? this.memoryFor?.(chatId, inputPrompt)
+          : keeping !== undefined && compactedLast(messages, sessionId)
+            ? keeping.again()
+            : undefined;
       tools = this.toolsFor?.(chatId, adapter.name);
       const request = {
         cwd: meta.folder,
@@ -1381,6 +1427,7 @@ class ChatService implements Chats {
         ...(skills.length === 0 ? {} : { skills }),
         ...(tools === undefined ? {} : { operad: tools.operad }),
         ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
+        ...(keeping === undefined ? {} : { compact: { at: keeping.compactAt, flush: keeping.save } }),
       };
       const held = this.placeFor?.(chatId);
       const options = {
@@ -1452,6 +1499,7 @@ class ChatService implements Chats {
           endMessage = event.message === undefined ? undefined : this.maskFor(event.message);
           endRetryable = event.retryable === true;
           endUsage = event.usage;
+          endCompacted = event.compaction !== undefined;
           lastPiece ??= this.clock();
           break;
         }
@@ -1470,6 +1518,12 @@ class ChatService implements Chats {
           : Math.max(0, lastPiece - turnStart);
       const tokens = tokensOf(endUsage);
       const context = contextOfUsage(lastUsage, endUsage);
+      const keepsMemory = keeping !== undefined;
+      // Compacted when the agent says so, or when the context is smaller than the last reply's in the same session.
+      const compacted =
+        keepsMemory && (endCompacted || contextDropped(messages, endSessionId ?? sessionId, context));
+      const memoryHint =
+        keepsMemory && !compacted && !failed ? memoryHintFor(messages, endSessionId ?? sessionId, context) : undefined;
       const built = builder.build();
       const replyPayload = messageFactPayload({
         id: replyId,
@@ -1491,6 +1545,8 @@ class ChatService implements Chats {
         ...(context === undefined ? {} : { context }),
         ...(built.items.length === 0 ? {} : { items: built.items }),
         ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
+        ...(compacted ? { compacted: true } : {}),
+        ...(memoryHint === undefined ? {} : { memoryHint }),
       });
       // The stored reply replaces what streamed.
       this.outputs.delete(chatId);
@@ -1526,6 +1582,8 @@ class ChatService implements Chats {
         ...(context === undefined ? {} : { context }),
         ...(built.items.length === 0 ? {} : { items: built.items }),
         ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
+        ...(compacted ? { compacted: true } : {}),
+        ...(memoryHint === undefined ? {} : { memoryHint }),
         time: replyFact.time,
         seq: replyFact.seq,
       };

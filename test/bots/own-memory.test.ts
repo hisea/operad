@@ -68,6 +68,20 @@ describe("a bot's search", () => {
     expect(hits.every((hit) => !hit.snippet.includes("Bob"))).toBe(true);
   });
 
+  test("finds a dormant topic, which is in memory/.dormant, and reads it; other hidden folders stay out", async () => {
+    const { store, home, root, ada } = rig();
+    mkdirSync(join(ada.ownFolder, "memory", ".dormant"), { recursive: true });
+    writeFileSync(join(ada.ownFolder, "memory", ".dormant", "kites.md"), "# Kites\n\nAda once flew a quetzal kite.\n");
+    mkdirSync(join(ada.ownFolder, "memory", ".hidden"), { recursive: true });
+    writeFileSync(join(ada.ownFolder, "memory", ".hidden", "other.md"), "# Other\n\nquetzal hidden note\n");
+    const own = openSearch(store, home, root);
+    const hits = await own.find(ada, { text: "quetzal" });
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.snippet).toContain("kite");
+    const read = own.read(ada, { id: hits[0]?.id ?? "" });
+    expect(JSON.stringify(read)).toContain("Ada once flew a quetzal kite.");
+  });
+
   test("never reaches the wiki, and refuses to be asked for it", async () => {
     const { store, home, root, ada } = rig();
     mkdirSync(join(home, "wiki"), { recursive: true });

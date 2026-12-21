@@ -260,6 +260,10 @@ describe("token store writes", () => {
         list: (type, options) => store.list(type, options),
         purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
+        putMany: (writes, cause) => store.putMany(writes, cause),
+        versions: (type) => store.versions(type),
+        changeStamp: (type) => store.changeStamp(type),
+        snapshot: (work) => store.snapshot(work),
         close: () => store.close(),
       };
       markClientTokenUsed(racing, "desktop", () => 200);

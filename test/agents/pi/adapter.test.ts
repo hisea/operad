@@ -340,7 +340,7 @@ describe("the pi adapter session", () => {
 
   test("a message sent right after resume waits for the initial prompt and reaches the session", async () => {
     const h = setup([{ text: "A" }, { text: "B" }, { text: "C" }]);
-    const first = await runSession(await h.adapter.start(request(h)));
+    const first = await runSession(await h.adapter.start({ ...request(h), prompt: "word ".repeat(40_000) }));
     const sessionId = first.end.sessionId;
     expect(typeof sessionId).toBe("string");
     const resumed = await h.adapter.resume({ ...request(h), sessionId: String(sessionId) });
@@ -480,6 +480,22 @@ describe("the pi adapter session", () => {
     const text = JSON.stringify(context);
     expect(text).toContain("given-skill");
     expect(text).not.toContain("own-skill");
+  });
+
+  test("a request's compaction runs its silent save turn first, then compacts, and the end says so", async () => {
+    // The fake model's turn leaves 17 tokens in a window of 128,000: over a share of 0.0001.
+    // A session that holds one turn already, so the compaction has something to cut.
+    const h = setup([{ text: "EARLIER" }, { text: "THE ANSWER" }, { text: "SAVED" }, { text: "SUMMARY" }]);
+    const first = await runSession(await h.adapter.start({ ...request(h), prompt: "word ".repeat(40_000) }));
+    const sessionId = String(first.end.sessionId);
+    const { events, end } = await runSession(
+      await h.adapter.resume({ ...request(h), prompt: "word ".repeat(40_000), sessionId, compact: { at: 0.0001, flush: "SAVE WHAT YOU SHOULD KEEP" } }),
+    );
+    expect(end.reason).toBe("done");
+    expect(end.compaction).toMatchObject({ reason: "threshold", flushed: true });
+    expect(JSON.stringify(h.provider.contexts)).toContain("SAVE WHAT YOU SHOULD KEEP");
+    const text = events.filter((event) => event.type === "text").map((event) => (event.type === "text" ? event.text : "")).join("");
+    expect(text).toBe("THE ANSWER");
   });
 
   test("an unknown model or a missing resumed session fails with a clear message", async () => {

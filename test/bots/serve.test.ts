@@ -150,7 +150,8 @@ describe("a bot's chat memory and tasks", () => {
     try {
       const bots = openBots({ store, home });
       const bot = bots.create({ name: "helper", agent: "fake", model: "small" });
-      memoryFile(bot.ownFolder, "profile.md", "PROFILE_SECRET\n");
+      // The person's profile is shared by every bot, in the home.
+      writeFileSync(join(home, "profile.md"), "PROFILE_SECRET\n");
       memoryFile(bot.ownFolder, "instructions.md", "INSTRUCTIONS_SECRET\n");
       memoryFile(bot.ownFolder, "index.md", "MAIN_MEMORY_SECRET\n");
       memoryFile(bot.ownFolder, "topics/tea.md", "# Tea\n\nTOPIC_BODY_SECRET\n");

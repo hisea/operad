@@ -12,10 +12,10 @@ const PRI_LIGHT = "inset 0 1px 0 rgba(255,255,255,.16), 0 1px 2px rgba(0,0,0,.22
 function App() {
   return (
     <View class="gap-3 p-6 bg-sheet">
-      <View testID="pill" class="h-[30px] self-start rounded-full px-[13px] justify-center bg-fill" style={{ boxShadow: LIFT_LIGHT }}>
+      <View testID="pill" class="h-[30px] self-start rounded-full px-3 justify-center bg-fill" style={{ boxShadow: LIFT_LIGHT }}>
         <Text class="text-[13px] text-ink">Done</Text>
       </View>
-      <View testID="pri" class="h-[30px] self-start rounded-full px-[13px] justify-center bg-pri" style={{ boxShadow: PRI_LIGHT }}>
+      <View testID="pri" class="h-[30px] self-start rounded-full px-3 justify-center bg-pri" style={{ boxShadow: PRI_LIGHT }}>
         <Text class="text-[13px] text-onpri">Done</Text>
       </View>
       <View testID="well" class="gap-0.5 rounded-[16px] p-1 bg-fill">
@@ -23,13 +23,13 @@ function App() {
           <Text class="text-[15px] text-ink">A row</Text>
         </View>
       </View>
-      <View testID="by-token" class="h-[30px] self-start rounded-full px-[13px] justify-center bg-lift" style={{ boxShadow: shadow("lift") }}>
+      <View testID="by-token" class="h-[30px] self-start rounded-full px-3 justify-center bg-lift" style={{ boxShadow: shadow("lift") }}>
         <Text class="text-[13px] text-ink">Done</Text>
       </View>
-      <View testID="pri-by-token" class="h-[30px] self-start rounded-full px-[13px] justify-center bg-pri" style={{ boxShadow: shadow("pri") }}>
+      <View testID="pri-by-token" class="h-[30px] self-start rounded-full px-3 justify-center bg-pri" style={{ boxShadow: shadow("pri") }}>
         <Text class="text-[13px] text-onpri">Done</Text>
       </View>
-      <View testID="by-class" class="h-[30px] self-start rounded-full px-[13px] justify-center bg-well">
+      <View testID="by-class" class="h-[30px] self-start rounded-full px-3 justify-center bg-well">
         <Text class="text-[13px] text-ink">Done</Text>
       </View>
     </View>

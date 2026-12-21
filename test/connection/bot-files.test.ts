@@ -8,6 +8,7 @@ import {
   createBot,
   openBotFileGuard,
   openProposalQuestions,
+  sharedProfilePath,
   type Bot,
 } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -52,6 +53,23 @@ function write(bot: Bot, path: string, text: string): void {
 }
 
 describe("a round that changed the bot's memory or skills", () => {
+  test("a change to the person's shared profile is told too, once, with its whole path", async () => {
+    const f = await fixture();
+    open = f;
+    const home = join(f.root, "home");
+    const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+    f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
+    const guard = openBotFileGuard({ store: f.store, home, chats: f.chats, log: (line) => f.logged.push(line) });
+    say(f, "person", "hello");
+    writeFileSync(sharedProfilePath(home), "THE BOT REWROTE THE PERSON\n");
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual([`Changed without a proposal: ${sharedProfilePath(home)}.`]);
+    say(f, "person", "again");
+    say(f, "agent", "done again");
+    expect(await notes(f)).toHaveLength(1);
+    guard.close();
+  });
+
   test("says which files in one line, once, and changes nothing back", async () => {
     const { f, ada, guard } = await world();
     say(f, "person", "hello");

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOT_FIELDS, readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
+import { BOT_FIELDS, DEFAULT_MEMORY_CAPS, readHomeBots, validateBotsSettings } from "../../src/bots/index.ts";
 import { runDoctor, type DoctorLine } from "../../src/cli/doctor.ts";
 import { startServe } from "../../src/cli/serve.ts";
 import type { ServiceHost, ServiceSpec } from "../../src/cli/service.ts";
@@ -47,7 +47,7 @@ describe("reading the home's bots settings", () => {
 
   test("a missing file is no bots and a valid file resolves folders and fields", async () => {
     const empty = await tempRoot();
-    expect(await readHomeBots(empty)).toEqual({ ok: true, bots: [] });
+    expect(await readHomeBots(empty)).toEqual({ ok: true, bots: [], memoryCaps: DEFAULT_MEMORY_CAPS });
     const home = await tempRoot();
     const parsed = validateBotsSettings(home, {
       bots: {
