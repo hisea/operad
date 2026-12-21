@@ -4,7 +4,7 @@
 // again when the app comes back, and forgets the pairing when the server
 // refuses the token.
 import { signal } from "nsh";
-import type { BotList, Inbox, OperadClient, Owner, ProjectList } from "../../desktop/src/api/operad-api";
+import type { BotList, Inbox, OperadClient, Owner, ProjectList, WikiNotes } from "../../desktop/src/api/operad-api";
 import { ChangeHub, CoalescedRead, touchesInbox, touchesProjects, type ReadClock } from "../../desktop/src/logic/changes";
 import { HeldInbox } from "../../desktop/src/logic/heldinbox";
 import type { PairInput, ServerState } from "../../desktop/src/logic/host";
@@ -64,6 +64,8 @@ export class Connection {
   /** The projects and the bots of the server: the names of the groups, and the Projects and Bots pages. */
   readonly projects: Feed<ProjectList>;
   readonly bots: Feed<BotList>;
+  /** The notes of the wiki: read when one of its pages is shown (./wiki.tsx), and again after a reconnect once read. */
+  readonly wikiNotes: Feed<WikiNotes>;
 
   private readonly session: Session;
   private readonly held: HeldInbox;
@@ -120,6 +122,7 @@ export class Connection {
     this.changes.onLive = (live) => this.live.set(live);
     this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => touchesProjects(change), this.changes, timers);
     this.bots = new Feed(() => this.client()?.listBots(), () => this.client(), (change) => change.reconnected || change.events.some((event) => event.type === "bot"), this.changes, timers);
+    this.wikiNotes = new Feed(() => this.client()?.listWikiNotes(), () => this.client(), (change) => change.reconnected && this.wikiNotes.value() !== undefined, this.changes, timers);
   }
 
   /** The name of a project or a bot; its id while the lists are not read. */

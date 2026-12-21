@@ -9,7 +9,9 @@ import { tabTitle } from "../../desktop/src/logic/phonetabs";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import type { Opened } from "./inbox";
-import { Glyph, PageHeader, ReconnectingLine } from "./ui";
+import { Glyph, PageHeader, ReconnectingLine, RoundButton } from "./ui";
+import { wikiOpened } from "./wiki";
+import type { JSX } from "nsh/types";
 
 interface ListRow {
   readonly id: string;
@@ -47,11 +49,13 @@ function OwnerList(props: {
   readonly from: string;
   /** The rows open a bot's page. */
   readonly botPage?: boolean;
+  /** What stands at the right of the title. */
+  readonly action?: JSX.Element;
 }) {
   const empty = computed(() => props.rows()?.length === 0);
   return (
     <View testID={props.testID} class="min-h-0 flex-1 bg-sheet">
-      <PageHeader title={props.title} />
+      <PageHeader title={props.title}>{props.action}</PageHeader>
       {() => (props.connection.waiting() || !props.connection.live() || !network().online ? <ReconnectingLine text={WORDS.reconnecting} /> : null)}
       <Scroll testID={`${props.testID}-list`} class="flex-1" contentClass="px-3 pb-6">
         {() =>
@@ -104,5 +108,15 @@ export function BotsPage(props: { readonly connection: Connection; readonly onOp
       owner: { type: "bot", id: bot.id },
     })),
   );
-  return <OwnerList botPage testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} />;
+  // The book button: the way into the wiki (board BotsWiki).
+  const wiki = (
+    <RoundButton
+      testID="open-wiki"
+      icon="book"
+      label={WORDS.wiki}
+      color={token("mid")}
+      onPress={() => props.onOpen(wikiOpened({ at: "home" }, WORDS.wiki, tabTitle("bots")))}
+    />
+  );
+  return <OwnerList botPage testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} action={wiki} />;
 }

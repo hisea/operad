@@ -23,6 +23,7 @@ import { ScheduledPage } from "./scheduled";
 import { TaskPage } from "./task";
 import { applyTheme, loadTheme } from "./theme";
 import { applyScale, loadScale } from "./textscale";
+import { WikiPage } from "./wiki";
 
 const connection = new Connection({
   ...sessionPorts,
@@ -63,8 +64,10 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
    */
   const stack = signal<readonly { readonly id: number; readonly opened: Opened; readonly tabs: Signal<boolean> }[]>([]);
   let made = 0;
-  // A list of a bot's topics keeps the tab bar (boards BotTopics, BotTopicsClosed); a bot's page says which it is.
-  const entry = (opened: Opened) => ({ id: (made += 1), opened, tabs: signal(opened.closedTopics === true) });
+  // A list of a bot's topics keeps the tab bar (boards BotTopics, BotTopicsClosed), and so do the wiki's first page and
+  // its folders (Wiki, WikiFolder, WikiSearch); a bot's page says which it is.
+  const listed = (opened: Opened): boolean => opened.closedTopics === true || opened.wiki?.at === "home" || opened.wiki?.at === "folder";
+  const entry = (opened: Opened) => ({ id: (made += 1), opened, tabs: signal(listed(opened)) });
   const top = computed(() => stack().at(-1));
   const covered = computed(() => top() !== undefined);
   const tabsShown = computed(() => top()?.tabs() ?? true);
@@ -110,6 +113,10 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
             <View class={top()?.id === page().id ? "flex-1" : "hidden"}>
               {untracked(() => {
                 const now = page().opened;
+                if (now.wiki !== undefined) {
+                  const { id } = page();
+                  return <WikiPage connection={connection} opened={now} active={() => top()?.id === id} onBack={back} onOpen={push} />;
+                }
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
                 if (now.botPage === true && now.owner !== undefined) {

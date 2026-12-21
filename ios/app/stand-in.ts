@@ -36,6 +36,17 @@ export interface StandIn {
   scheduledRuns: Record<string, Record<string, unknown>[]>;
   /** The query of each read of the runs, as the URL has it. */
   runQueries: string[];
+  /** The wiki: its notes, what a note reads as (none is a 404), and what finding by name and searching the text answer. */
+  wiki: {
+    notes: { path: string; name: string }[];
+    details: Record<string, Record<string, unknown>>;
+    found: Record<string, unknown[]>;
+    hits: Record<string, unknown[]>;
+    /** Every read, as the URL has it. */
+    reads: string[];
+    /** Every read is refused with this line while it is set. */
+    broken?: string;
+  };
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
   /** Chats by id, as a read of a chat answers them. */
@@ -86,6 +97,7 @@ export function makeStandIn(): StandIn {
     scheduledRuns: {},
     runQueries: [],
     details: {},
+    wiki: { notes: [], details: {}, found: {}, hits: {}, reads: [] },
     chats: {},
     chatDelay: 0,
     chatReads: 0,
@@ -120,7 +132,20 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     if (w.refuse || request.headers["authorization"] !== `Bearer ${TOKEN}`) return { status: 401, body: { message: "the token is not known" } };
     return answer(request);
   };
+  const wiki = (answer: (url: URL) => Answer) =>
+    guard((request) => {
+      const url = new URL(request.url);
+      w.wiki.reads.push(`${url.pathname}${url.search}`);
+      return w.wiki.broken === undefined ? answer(url) : { status: 409, body: { message: w.wiki.broken } };
+    });
   return {
+    [`GET ${server}/v1/wiki`]: wiki(() => ({ body: { notes: w.wiki.notes } })),
+    [`GET ${server}/v1/wiki/note*`]: wiki((url) => {
+      const note = w.wiki.details[url.searchParams.get("path") ?? ""];
+      return note === undefined ? { status: 404, body: { message: "There is no such note on the server" } } : { body: note };
+    }),
+    [`GET ${server}/v1/wiki/find*`]: wiki((url) => ({ body: { notes: w.wiki.found[url.searchParams.get("q") ?? ""] ?? [] } })),
+    [`GET ${server}/v1/wiki/search*`]: wiki((url) => ({ body: { notes: w.wiki.hits[url.searchParams.get("q") ?? ""] ?? [] } })),
     [`GET ${server}/v1/projects`]: guard(() => ({
       delay: (w.projectsReads += 1) === 1 ? 0 : w.projectsDelay,
       body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },

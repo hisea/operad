@@ -106,7 +106,7 @@ export function PrimaryButton(props: { readonly label: string; readonly onPress:
 }
 
 /** A chevron and a label: the way back from an opened page (44 tall). */
-export function BackButton(props: { readonly label: string; readonly accessibilityLabel: string; readonly onPress: () => void }) {
+export function BackButton(props: { readonly label: string; readonly accessibilityLabel: string; readonly onPress: () => void; readonly clamp?: boolean }) {
   return (
     <BaseButton
       testID="back"
@@ -115,7 +115,7 @@ export function BackButton(props: { readonly label: string; readonly accessibili
       class="h-11 flex-row items-center gap-[2px] rounded-(--radius-8) pr-[10px] pl-[6px] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Glyph name="left" color={token("mid")} />
-      <Text class="text-base font-medium text-mid">{props.label}</Text>
+      <Text class={`text-base font-medium text-mid ${props.clamp === true ? "min-w-0 shrink line-clamp-1" : ""}`}>{props.label}</Text>
     </BaseButton>
   );
 }

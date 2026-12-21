@@ -185,3 +185,20 @@ approved word or no server call for:
   "Copied" in the id's. A text with a chip in it cannot be selected on the phone: a held finger would select the text
   before the chip hears the hold. A reply keeps its copy button.
 
+## The wiki (261221-d37f, 2026-12-21)
+
+`BotsWiki`, `Wiki`, `WikiFolder`, `WikiNote`, `WikiLinks`, `WikiSearch` and `WikiMissing`; built in `ios/app/wiki.tsx`.
+Where the app differs from the boards, or they draw nothing:
+
+- **One field** finds a note by its name and searches the text. The best five names come first, then the notes whose
+  text matched, then the other names; a note found by name only has no piece of text. A note's search button opens the
+  first page with the field focused.
+- **Folders** are in code-point order, as on the desktop (`tools` before `学习`).
+- **Empty, gone, refused.** An empty wiki is the desktop's two lines in the middle of the page; a note the server no
+  longer has says "There is no note named X"; a search that finds nothing says "Nothing here"; a refusal is the
+  server's line with "Try again".
+- **A note's tags** are not shown, as no board draws them.
+- **Images** are their description, or their file's name; a diagram is its source in a code block; neither is fetched.
+- **A link to a note nobody wrote** is `weak` and underlined like the others, not dashed.
+- **Web links** open outside the app, https only, as in a chat.
+
