@@ -7,6 +7,7 @@
  */
 
 import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../store/schema.ts";
+import { basename } from "node:path";
 import { CHAT_OBJECT_TYPE } from "../chats/types.ts";
 import type { SecretMask } from "../chats/secret-mask.ts";
 import {
@@ -1111,14 +1112,13 @@ class TaskRunner implements Runner {
     return expiredRuns(this.tasks.list(), (run) => this.keptDays(run), this.nowMs());
   }
 
-  /** How long an ended run is kept; undefined while its project or bot is not served. */
-  private keptDays(run: Task): number | undefined {
-    if (run.owner.type === "bot") {
-      const bot = this.botOf(run.owner.id);
-      return bot === undefined ? undefined : (bot.keepRunsDays ?? KEEP_RUNS_DAYS.default);
-    }
-    const served = this.byId.get(run.owner.id);
-    return served === undefined ? undefined : (served.projects.settings().keepRunsDays ?? KEEP_RUNS_DAYS.default);
+  /** How long an ended run is kept: the default once its project is not served or its bot is removed. */
+  private keptDays(run: Task): number {
+    const said =
+      run.owner.type === "bot"
+        ? this.botOf(run.owner.id)?.keepRunsDays
+        : this.byId.get(run.owner.id)?.projects.settings().keepRunsDays;
+    return said ?? KEEP_RUNS_DAYS.default;
   }
 
   private async removeExpired(): Promise<void> {
@@ -1145,9 +1145,18 @@ class TaskRunner implements Runner {
       if (task.owner.type !== "project" || task.treeOf !== undefined || task.review !== undefined) continue;
       this.cleanupTask(task.id);
       const served = this.byId.get(task.owner.id);
-      if (served === undefined || existsSync(served.projects.worktreePath(task.id))) return true;
+      if (served === undefined ? this.treeStored(task.id) : existsSync(served.projects.worktreePath(task.id))) return true;
     }
     return false;
+  }
+
+  /** Whether a worktree the store names is still there, for a project whose settings cannot say where it is. */
+  private treeStored(id: string): boolean {
+    const kept = this.store.get(KEPT_TREE_TYPE, id)?.data["path"];
+    const folder = this.store.get(CHAT_OBJECT_TYPE, id)?.data["folder"];
+    // A run's worktree is the folder named for it; a chat elsewhere works in no tree of its own.
+    const tree = typeof folder === "string" && basename(folder) === id ? folder : undefined;
+    return [kept, tree].some((path) => typeof path === "string" && existsSync(path));
   }
 
   /** Purges the tasks that go together, in one transaction, after noting whose files are to go. */
