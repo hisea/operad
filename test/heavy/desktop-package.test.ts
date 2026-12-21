@@ -1,0 +1,215 @@
+// The desktop app's packaging and update feed (scripts/desktop-package.ts,
+// scripts/desktop-publish.ts), for real: a small app in a repository of its
+// own, packaged with `nsh package`, signed ad hoc with the Hardened Runtime,
+// and published into a feed with a throwaway updater key made in this test's
+// folder; then the real desktop app, from a clone of this repository with
+// that key. It needs a Mac with nsh (MAC_TEST_FILES), and runs alone
+// (SERIAL_TEST_FILES): the first package of a folder builds nsh's release
+// runner, minutes of compiling, which is why its tests have long timeouts.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { signatureProblems } from "../../scripts/desktop-package.ts";
+
+const ROOT = resolve(import.meta.dir, "../..");
+const ready = process.platform === "darwin" && Bun.which("nsh") !== null && Bun.which("codesign") !== null;
+/** Compiling nsh's release runner for a new folder takes minutes; nothing here waits on time. */
+const BUILD_MS = 900_000;
+const LAUNCH_PATH = "/opt/operad-test/bin:/usr/bin:/bin";
+
+let root = "";
+let repo = "";
+let keys = "";
+let dist = "";
+let feed = "";
+
+function run(cmd: readonly string[], cwd = ROOT): { code: number; out: string } {
+  const done = Bun.spawnSync({ cmd: [...cmd], cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  return { code: done.exitCode, out: `${done.stdout.toString()}${done.stderr.toString()}` };
+}
+
+function git(...args: string[]): string {
+  const done = run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], repo);
+  if (done.code !== 0) throw new Error(done.out);
+  return done.out.trim();
+}
+
+function write(file: string, text: string): void {
+  mkdirSync(join(repo, file, ".."), { recursive: true });
+  writeFileSync(join(repo, file), text);
+}
+
+function commit(message: string): void {
+  git("add", "-A");
+  git("commit", "-q", "-m", message);
+}
+
+function app(word: string): string {
+  return `import { Text } from "nsh";\n\nexport default function App() {\n  return <Text>${word}</Text>;\n}\n`;
+}
+
+function publish(): { code: number; out: string } {
+  return run([
+    process.execPath, "scripts/desktop-publish.ts",
+    "--repo", repo, "--feed", feed, "--work", dist,
+    "--key", join(keys, "updater.secret"), "--sign", "-", "--launch-path", LAUNCH_PATH,
+  ]);
+}
+
+function manifest(): { version: string; platforms: Record<string, { url: string }>; package?: { build: number; url: string } } {
+  return JSON.parse(readFileSync(join(feed, "latest.json"), "utf8")) as ReturnType<typeof manifest>;
+}
+
+beforeAll(() => {
+  if (!ready) return;
+  root = realpathSync(mkdtempSync(join(tmpdir(), "desktop-package-")));
+  repo = join(root, "repo");
+  keys = join(root, "keys");
+  dist = join(root, "dist");
+  feed = join(root, "feed");
+  mkdirSync(repo);
+  mkdirSync(keys);
+  const made = run(["nsh", "keygen", join(keys, "updater")]);
+  if (made.code !== 0) throw new Error(made.out);
+  git("init", "-q", "-b", "main");
+  write("desktop/app/App.tsx", app("one"));
+  write("desktop/app/nsh.json", `${JSON.stringify({ name: "fixture", id: "io.operad.test.desktop-package", version: "1.4.0", build: 1 }, null, 2)}\n`);
+  write("desktop/native/README.md", "native one\n");
+  commit("one");
+});
+
+afterAll(() => {
+  if (root !== "") rmSync(root, { recursive: true, force: true });
+});
+
+test.skipIf(!ready)("refuses to package an app whose nsh.json has no updater key, and set-key writes it", () => {
+  const refused = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", repo, "--out", dist]);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain("has no updater.publicKey");
+  const set = run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", repo]);
+  expect(set.code).toBe(0);
+  const config = JSON.parse(readFileSync(join(repo, "desktop/app/nsh.json"), "utf8")) as { updater: { publicKey: string; packages: { roots: string[] } } };
+  const publicKey = readFileSync(join(keys, "updater.pub"), "utf8").trim();
+  expect(config.updater.publicKey).toBe(publicKey);
+  expect(config.updater.packages.roots).toEqual([publicKey]);
+  commit("the updater key");
+});
+
+test.skipIf(!ready)("packages a signed app with the Hardened Runtime, its version, build and launch PATH, and its update archive", () => {
+  const done = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", repo, "--out", dist, "--launch-path", LAUNCH_PATH]);
+  expect(done.out).toContain("Made");
+  expect(done.code).toBe(0);
+  const packaged = join(dist, "fixture.app");
+  expect(signatureProblems(packaged)).toEqual([]);
+  const plist = (key: string): string => run(["plutil", "-extract", key, "raw", "-o", "-", join(packaged, "Contents/Info.plist")]).out.trim();
+  // Two commits: build 2, and the version's third part is the build.
+  expect(plist("CFBundleShortVersionString")).toBe("1.4.2");
+  expect(plist("CFBundleVersion")).toBe("2");
+  // The PATH the app runs operad with, stored in the copy it was packaged from.
+  expect(readFileSync(join(dist, "build", "desktop", "app", "launchpath.ts"), "utf8")).toContain(`= ${JSON.stringify(LAUNCH_PATH)};`);
+  const archives = readdirSync(dist).filter((entry) => entry.endsWith(".tar.gz"));
+  expect(archives).toHaveLength(1);
+  expect(archives[0]).toMatch(/^fixture-1\.4\.2-macos-[a-z0-9_]+\.tar\.gz$/);
+  // The repository's own nsh.json is not touched by packaging.
+  expect(git("status", "--porcelain")).toBe("");
+}, BUILD_MS);
+
+test.skipIf(!ready)("a check after signing finds an app without the Hardened Runtime", () => {
+  const plain = join(root, "plain.app");
+  run(["cp", "-R", join(dist, "fixture.app"), plain]);
+  const signed = run(["codesign", "--force", "--sign", "-", plain]);
+  expect(signed.code).toBe(0);
+  expect(signatureProblems(plain).join("\n")).toContain("Hardened Runtime is off");
+});
+
+test.skipIf(!ready)("a check after signing finds an app a debugger may attach to", () => {
+  const debuggable = join(root, "debuggable.app");
+  run(["cp", "-R", join(dist, "fixture.app"), debuggable]);
+  const entitlements = join(root, "get-task-allow.plist");
+  writeFileSync(
+    entitlements,
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n' +
+      '<plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>\n',
+  );
+  const signed = run(["codesign", "--force", "--options", "runtime", "--entitlements", entitlements, "--sign", "-", debuggable]);
+  expect(signed.code).toBe(0);
+  // Only the entitlement is wrong: the Hardened Runtime is on.
+  expect(signatureProblems(debuggable)).toEqual(["the app has the get-task-allow entitlement"]);
+});
+
+test.skipIf(!ready)("publishes the whole app first, then code packages, then the whole app again when the native part changes", () => {
+  const first = publish();
+  expect(first.out).toContain("Published the app");
+  expect(first.code).toBe(0);
+  expect(manifest().version).toBe("1.4.2");
+  expect(manifest().package).toBeUndefined();
+  const [platform] = Object.values(manifest().platforms);
+  expect(platform?.url).toMatch(/^fixture-1\.4\.2-macos-.+\.tar\.gz$/);
+  expect(existsSync(join(feed, "latest.json.sig"))).toBe(true);
+
+  expect(publish().out).toContain("already published");
+
+  write("README.md", "not the app\n");
+  commit("outside the app");
+  expect(publish().out).toContain("nothing the app is built from changed");
+
+  write("desktop/app/App.tsx", app("two"));
+  commit("code only");
+  const code = publish();
+  expect(code.out).toContain("Published the code");
+  expect(code.code).toBe(0);
+  expect(manifest().version).toBe("1.4.2");
+  expect(manifest().package?.build).toBe(4);
+  expect(manifest().package?.url).toBe("fixture-4.nshpkg");
+  const verified = run(["nsh", "verify", "--root", join(keys, "updater.pub"), join(feed, "fixture-4.nshpkg")]);
+  expect(verified.out).toContain("valid");
+  expect(verified.code).toBe(0);
+
+  write("desktop/native/README.md", "native two\n");
+  commit("native");
+  const full = publish();
+  expect(full.out).toContain("Published the app");
+  expect(manifest().version).toBe("1.4.5");
+  expect(manifest().package).toBeUndefined();
+  // What the manifest no longer names is gone.
+  const left = readdirSync(feed).sort();
+  expect(left).toHaveLength(4);
+  expect(left.filter((entry) => /^fixture-1\.4\.5-macos-.+\.tar\.gz$/.test(entry))).toHaveLength(1);
+  expect(left.filter((entry) => !entry.endsWith(".tar.gz"))).toEqual(["latest.json", "latest.json.sig", "state.json"]);
+}, BUILD_MS);
+
+test.skipIf(!ready)("packages the real desktop app with its icon and its themes", () => {
+  // This repository's commit, cloned with only desktop/app checked out, and
+  // the throwaway updater key committed on top.
+  const clone = join(root, "operad");
+  const cloned = run(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, clone]);
+  expect(cloned.out).toBe("");
+  run(["git", "-C", clone, "sparse-checkout", "set", "desktop/app"]);
+  expect(run(["git", "-C", clone, "checkout", "-q"]).code).toBe(0);
+  expect(run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", clone]).code).toBe(0);
+  const keyed = run(["git", "-C", clone, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qam", "the updater key"]);
+  expect(keyed.code).toBe(0);
+
+  const out = join(root, "operad-dist");
+  const done = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", clone, "--out", out, "--launch-path", LAUNCH_PATH]);
+  expect(done.out).toContain("Made");
+  expect(done.code).toBe(0);
+  const contents = join(out, "operad.app", "Contents");
+  expect(signatureProblems(join(out, "operad.app"))).toEqual([]);
+
+  // The icon nsh.json names, as the bundle's largest image.
+  const config = JSON.parse(readFileSync(join(ROOT, "desktop/app/nsh.json"), "utf8")) as { icon: string };
+  const iconset = join(root, "AppIcon.iconset");
+  expect(run(["iconutil", "-c", "iconset", "-o", iconset, join(contents, "Resources", "AppIcon.icns")]).code).toBe(0);
+  expect(readFileSync(join(iconset, "icon_512x512@2x.png")).equals(readFileSync(resolve(ROOT, "desktop/app", config.icon)))).toBe(true);
+
+  // Every built-in theme, compiled into the app's code.
+  const bundle = readFileSync(join(contents, "Resources", "nsh", "bundle.nshc")).toString("utf8");
+  const themes = readdirSync(join(ROOT, "desktop/themes")).filter((entry) => entry.endsWith(".tokens.json"));
+  expect(themes.length).toBeGreaterThan(0);
+  for (const theme of themes) {
+    const tokens = JSON.parse(readFileSync(join(ROOT, "desktop/themes", theme), "utf8")) as { $description: string };
+    expect([theme, bundle.includes(tokens.$description)]).toEqual([theme, true]);
+  }
+}, BUILD_MS);

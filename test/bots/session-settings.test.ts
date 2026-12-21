@@ -1,8 +1,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   agentCapabilities,
+  backUpMemoryFile,
   botAccessProfile,
   botChatInput,
   botsSettingsPath,
@@ -450,4 +451,21 @@ describe("a bot's skill and memory folders", () => {
       });
     }
   }
+});
+
+describe("a bot's memory is kept safe when a session starts", () => {
+  test("a damaged memory file is put back from its newest good backup before the session reads it, with a line in the log", async () => {
+    const h = await openHome(["claude"]);
+    const made = await createBotInHome(h.ctx, { name: "Keeper", agent: "claude" });
+    const index = join(made.ownFolder, "memory", "index.md");
+    mkdirSync(join(made.ownFolder, "memory"), { recursive: true });
+    writeFileSync(index, "- likes oolong\n");
+    backUpMemoryFile(h.home, made, "index.md");
+    writeFileSync(index, new Uint8Array(100));
+    await say(h, made, "claude", "hello");
+    expect(readFileSync(index, "utf8")).toBe("- likes oolong\n");
+    expect(h.adapters["claude"]?.starts[0]?.prompt).toContain("- likes oolong");
+    const put = `bot ${made.id}: memory/index.md was damaged and is put back from the backup of`;
+    expect(h.logged.some((line) => line.startsWith(put))).toBe(true);
+  });
 });

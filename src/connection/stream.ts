@@ -29,7 +29,7 @@ import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Fact } from "../store/index.ts";
-import { OBJECT_PUT_FACT } from "../store/sqlite.ts";
+import { OBJECT_PUT_FACT, OBJECT_REMOVE_FACT } from "../store/sqlite.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
 import { tailnetLoginItem } from "./tailnet/inbox.ts";
@@ -385,7 +385,11 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // What each task showed when the stream began: a stored change that shows the same is not sent.
     // After a resume the gap may hold changes, so each task is sent once at its first fact.
     const seen = new Map<string, string>();
-    if (!resumed) for (const { task, tasks } of allTasks(options)) seen.set(task.id, seenOf(tasks, task, options.bots));
+    const owners = new Map<string, Task["owner"]>();
+    for (const { task, tasks } of allTasks(options)) {
+      owners.set(task.id, task.owner);
+      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots));
+    }
     // A login already waiting is not a change; after a resume it may have come during the gap.
     // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
     // sent. After a resume each bot is sent once at its first fact. It is what the list's answer holds, so a field
@@ -409,7 +413,16 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
       if (object.type === TASK_OBJECT_TYPE) {
         const found = findTask(options, object.id);
         const task = found?.tasks.get(object.id);
-        if (found === undefined || task === undefined) return;
+        if (found === undefined || task === undefined) {
+          // A task that was removed (ADR 0002 D7): the lists that showed it read again.
+          const owner = owners.get(object.id);
+          if (fact.kind !== OBJECT_REMOVE_FACT || owner === undefined) return;
+          owners.delete(object.id);
+          seen.delete(object.id);
+          stream.send({ type: "task", task: object.id, owner: { type: owner.type, id: owner.id } }, fact.seq);
+          return;
+        }
+        owners.set(object.id, task.owner);
         const key = seenOf(found.tasks, task, options.bots);
         if (seen.get(object.id) === key) return;
         seen.set(object.id, key);

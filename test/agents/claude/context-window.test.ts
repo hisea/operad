@@ -94,3 +94,35 @@ describe("a compaction claude does on its own", () => {
     expect(none.compaction).toBeUndefined();
   });
 });
+
+describe("a turn that reported a compaction and then did not finish", () => {
+  async function start(steps: FakeStep[]): Promise<AgentSession> {
+    const root = mkdtempSync(join(tmpdir(), "operad-claude-window-"));
+    roots.push(root);
+    const work = join(root, "work");
+    mkdirSync(work, { recursive: true });
+    const adapter = new ClaudeAdapter({
+      env: { ...process.env },
+      spawnClaudeCodeProcess: fakeSpawn({ steps }, join(root, "record.jsonl"), () => undefined),
+    });
+    return adapter.start({ cwd: work, prompt: "go", access: { level: "edits" } });
+  }
+
+  test("a claude that ends without a result still carries the compaction in its failure", async () => {
+    const session = await start([{ say: systemInit() }, boundary("auto", 180_000, 20_000), { exit: 1 }]);
+    const end = await endOf(session);
+    expect(end.reason).toBe("failed");
+    expect(end.compaction).toEqual({ reason: "threshold", before: 180_000, after: 20_000, flushed: false });
+  });
+
+  test("a turn stopped after the compaction still carries it", async () => {
+    const session = await start([{ say: systemInit() }, boundary("auto", 180_000, 20_000), ...streamBlock("text", "after"), { hang: true }]);
+    let end: Extract<AgentEvent, { type: "end" }> | undefined;
+    for await (const event of session.events) {
+      if (event.type === "text") void session.stop();
+      if (event.type === "end") end = event;
+    }
+    expect(end?.reason).toBe("cancelled");
+    expect(end?.compaction).toEqual({ reason: "threshold", before: 180_000, after: 20_000, flushed: false });
+  });
+});

@@ -1,7 +1,9 @@
 /** Safe removal of a task's own worktree. */
 
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { Database } from "bun:sqlite";
+import { homePaths } from "../platform/home-paths.ts";
 import { baseRef, branchExists, currentBranch, git, isAncestor, isRegistered } from "./git.ts";
 import { filesExecMade, removeFilesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { resolveRemote, workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
@@ -180,8 +182,9 @@ export function countKeptTrees(databasePath: string, project: string): number {
   try {
     db = new Database(databasePath, { readonly: true });
     const rows = db.query<{ data: string }, [string]>("SELECT data FROM objects WHERE type = ?").all(KEPT_TREE_TYPE);
+    const paths = homePaths(dirname(databasePath));
     return rows.filter((row) => {
-      const data: unknown = JSON.parse(row.data);
+      const data = paths.parse(row.data);
       return typeof data === "object" && data !== null && "project" in data && data.project === project &&
         "path" in data && typeof data.path === "string" && existsSync(data.path);
     }).length;

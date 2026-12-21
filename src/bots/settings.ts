@@ -6,8 +6,10 @@
  */
 
 import { readFileSync } from "node:fs";
+import { isKeepRunsDays, KEEP_RUNS_DAYS } from "../tasks/retention.ts";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { homePaths, type HomePaths } from "../platform/home-paths.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
@@ -40,17 +42,17 @@ export interface HomeBot {
   readonly skillPaths: readonly string[];
   /** The servers of other makers the bot is given; no secret value is in the file. */
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
+  /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
+  readonly keepRunsDays?: number | undefined;
 }
 
 /** The longest name a person gives a bot, in characters. */
 export const BOT_DISPLAY_NAME_MAX = 60;
 
-/** Why a display name is refused, or undefined when it is one: 1 to 60 characters on one line. */
+/** Why a display name is refused, or undefined when it is one: trimmed, 1 to 60 characters on one line, no control characters. */
 export function displayNameProblem(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    return "a name is 1 to 60 characters on one line";
-  }
-  if ([...value].length > BOT_DISPLAY_NAME_MAX || /[\r\n\u2028\u2029]/.test(value)) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (name.length === 0 || [...name].length > BOT_DISPLAY_NAME_MAX || /[\p{Cc}\u2028\u2029]/u.test(name)) {
     return "a name is 1 to 60 characters on one line";
   }
   return undefined;
@@ -101,7 +103,8 @@ export function knowledgeBaseOfSettings(home: string, value: unknown, userHome?:
   }
   const directory = Object.hasOwn(given, "directory") ? nonEmpty(given["directory"], "knowledgeBase.directory") : "wiki";
   return {
-    directory: expandMemoryPath(directory, resolve(home), userHome),
+    // Read as a bot's folder is: the store reads the saved access rules this way, so both name one folder.
+    directory: homePaths(home).read(expandMemoryPath(directory, resolve(home), userHome)),
     inbox: Object.hasOwn(given, "inbox") ? inboxOf(given["inbox"]) : DEFAULT_KNOWLEDGE_INBOX,
   };
 }
@@ -174,6 +177,7 @@ export const BOT_FIELDS: ReadonlySet<string> = new Set([
   "skillPaths",
   "skills",
   "mcpServers",
+  "keepRunsDays",
 ]);
 
 /** Validates a bots settings value against the shipped schema, resolving folders. */
@@ -192,6 +196,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
   if (entries === undefined) return [];
   if (!isRecord(entries)) fail("bots", "must be an object");
   const bots: HomeBot[] = [];
+  const paths = homePaths(home);
   for (const [name, entry] of Object.entries(entries)) {
     if (!BOT_NAME_PATTERN.test(name)) {
       fail(
@@ -225,12 +230,18 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
     const skillPaths =
       listedSkills === undefined
         ? []
-        : stringList(listedSkills, `bots.${name}.skillPaths`);
-    const mcpServers = mcpServersOfEntry(entry["mcpServers"], `bots.${name}.mcpServers`);
-    const { folder, ownFolder } = botFolders(home, name, writtenFolder);
+        : stringList(listedSkills, `bots.${name}.skillPaths`).map((path) => paths.read(path));
+    const mcpServers = mcpServersOfEntry(paths, entry["mcpServers"], `bots.${name}.mcpServers`);
+    const keepRunsDays = entry["keepRunsDays"];
+    if (keepRunsDays !== undefined && !isKeepRunsDays(keepRunsDays)) {
+      fail(`bots.${name}.keepRunsDays`, `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
+    }
+    // A folder written absolute may name the home as it was before it moved.
+    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(writtenFolder, home));
+    const { folder, ownFolder } = botFolders(home, name, named);
     bots.push({
       id: name,
-      name: String(displayName),
+      name: String(displayName).trim(),
       folder,
       ownFolder,
       agent,
@@ -239,21 +250,24 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       ...(isBotAccess(written) ? { access: written } : {}),
       skillPaths,
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
+      ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     });
   }
   return bots;
 }
 
 /** The servers of one entry of the file: an object by name, each with a command, its arguments and the names of its secrets. */
-function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
+function mcpServersOfEntry(paths: HomePaths, value: unknown, field: string): BotMcpServer[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return fail(field, "must be an object of servers by name");
   const given: unknown[] = [];
   for (const [serverName, server] of Object.entries(value)) {
     if (!isRecord(server)) return fail(`${field}.${serverName}`, "must be an object");
     for (const key of Object.keys(server)) {
-      if (key !== "command" && key !== "args" && key !== "envNames") fail(`${field}.${serverName}.${key}`, "is not a server setting");
+      if (key !== "command" && key !== "args" && key !== "envNames" && key !== "off") fail(`${field}.${serverName}.${key}`, "is not a server setting");
     }
+    const off = server["off"];
+    if (off !== undefined && typeof off !== "boolean") fail(`${field}.${serverName}.off`, "must be true or false");
     const names = server["envNames"];
     if (names !== undefined && (!Array.isArray(names) || names.some((item) => typeof item !== "string"))) {
       fail(`${field}.${serverName}.envNames`, "must be a list of names");
@@ -263,10 +277,13 @@ function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
       command: server["command"],
       args: server["args"],
       env: Object.fromEntries((Array.isArray(names) ? names : []).map((item) => [String(item), null])),
+      off,
     });
   }
   try {
-    return checkMcpServers(given).map(mcpServerOf);
+    return checkMcpServers(given)
+      .map(mcpServerOf)
+      .map((server) => ({ ...server, command: paths.read(server.command), args: server.args.map((arg) => paths.read(arg)) }));
   } catch (error) {
     if (error instanceof McpSettingsError) return fail(field, error.message);
     throw error;

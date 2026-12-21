@@ -125,6 +125,8 @@ export const TEST_TIMEOUT_MS = 30000;
  */
 export const SERIAL_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
+  // Packages a real app: minutes of compiling nsh's release runner, which slows every test beside it.
+  "test/heavy/desktop-package.test.ts",
 ];
 /**
  * The two parts of one check (ADR 0002 D8): `server` is install, type check,
@@ -137,13 +139,15 @@ export const CHECK_SIDES: readonly CheckSide[] = ["server", "apps"];
 
 /**
  * The server tests that need a Mac: one drives a real LaunchAgent through
- * launchd, one loads the native tailnet library built for the Mac. They run
+ * launchd, one loads the native tailnet library built for the Mac, one
+ * packages the desktop app with nsh and codesign. They run
  * in the `apps` part and never in the `server` part; the whole check runs
  * them with the rest.
  */
 export const MAC_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
   "test/heavy/tailnet-native.test.ts",
+  "test/heavy/desktop-package.test.ts",
 ];
 
 /** The flag that makes a missing nsh or cargo a failure instead of a skip. */

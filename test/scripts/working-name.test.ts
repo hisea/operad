@@ -6,11 +6,14 @@ import { basename, dirname, join, resolve } from "node:path";
 // The rewrite's working name, put together so this file does not carry it.
 const WORKING_NAME = ["operad", "next"].join("-");
 
-// Files that must keep the working name until the owner renames the repository
-// folder and the MCP server, each with the reason. None does today:
-// `.operad/project.json` already says `operad`, and the steps left for the owner
-// are in `docs/backlog/before-release.md`.
-const KEPT: Readonly<Record<string, string>> = {};
+// Files that must keep the working name, each with the reason. The home was
+// named by it until 2026-12-21, and rows stored then hold absolute paths
+// under it. The steps left for the owner are in `docs/backlog/before-release.md`.
+const KEPT: Readonly<Record<string, string>> = {
+  "src/platform/home-paths.ts": "reads the paths stored under the home's earlier name",
+  "test/agents/pi/moved-home.test.ts": "moves a home from its earlier name",
+  "test/store/home-paths.test.ts": "reads paths under the home's earlier name",
+};
 
 // History and plans name the working name on purpose.
 function isRecord(path: string): boolean {

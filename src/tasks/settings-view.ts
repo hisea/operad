@@ -5,6 +5,7 @@
  * validated settings, never a file of the home (agents, worker nodes, tokens).
  */
 
+import { KEEP_RUNS_DAYS } from "./retention.ts";
 import { expandChain, generatedDefaultChain, type ChainLink } from "./chain.ts";
 import {
   PROJECT_SETTINGS_FILE,
@@ -59,6 +60,7 @@ export interface SettingsView {
   readonly access?: Readonly<Record<string, readonly string[]>>;
   readonly command_timeout_secs: number;
   readonly stall_secs?: number;
+  readonly keep_runs_days: number;
   readonly check: Readonly<Record<string, number>>;
   readonly default_kind?: string;
   readonly kinds: readonly KindView[];
@@ -123,6 +125,7 @@ export function projectSettingsView(settings: ProjectSettings): SettingsView {
     ...(access === undefined ? {} : { access: accessView }),
     command_timeout_secs: settings.commandTimeoutSecs ?? 0,
     ...(settings.stallSecs === undefined ? {} : { stall_secs: settings.stallSecs }),
+    keep_runs_days: settings.keepRunsDays ?? KEEP_RUNS_DAYS.default,
     check: {
       ...(settings.check === undefined ? {} : checkNumbers(settings.check)),
     },

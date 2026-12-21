@@ -16,6 +16,9 @@ import {
 } from "../agents/index.ts";
 import {
   agentChoices,
+  BotError,
+  memoryBackupsOf,
+  restoreMemoryBackup,
   botAccess,
   isBotAccess,
   botOptions,
@@ -129,6 +132,8 @@ export interface ResourcesOptions {
   readonly tailnet?: TailnetControl | undefined;
   /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */
   readonly topics?: TopicSync | undefined;
+  /** Told when the person restored a file of a bot's memory, so the check after a round takes it as accepted. */
+  readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -239,6 +244,22 @@ function botNamed(options: ResourcesOptions, id: string): Bot {
   const found = options.bots?.find(id);
   if (found === undefined) throw new HttpRefusal(404, `there is no bot "${id}"`);
   return found;
+}
+
+/** The home a bot's memory backups are kept in; a server without one keeps none. */
+function memoryHome(options: ResourcesOptions): string {
+  if (options.home === undefined) throw new HttpRefusal(409, "memory backups are not kept on this server");
+  return options.home;
+}
+
+/** A refusal of the memory functions, as a person reads it. */
+function memoryRefusing<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof BotError) throw new HttpRefusal(409, error.message);
+    throw error;
+  }
 }
 
 interface FoundTask {
@@ -366,7 +387,15 @@ export function botJson(bot: Bot): Json {
     skillPaths: [...bot.skillPaths],
     ...((bot.mcpServers ?? []).length === 0
       ? {}
-      : { mcpServers: (bot.mcpServers ?? []).map((server) => ({ name: server.name, command: server.command, args: [...server.args], envNames: [...server.envNames] })) }),
+      : {
+          mcpServers: (bot.mcpServers ?? []).map((server) => ({
+            name: server.name,
+            command: server.command,
+            args: [...server.args],
+            envNames: [...server.envNames],
+            ...(server.off === true ? { off: true } : {}),
+          })),
+        }),
     chat: botChatId(bot.id),
   };
 }
@@ -408,12 +437,17 @@ function botSettingsOf(given: Json): BotChange {
   };
 }
 
-// The tool servers a body names, as a list or as pasted text; a secret is kept when it has no value.
-function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] } {
+// The tool servers a body names, as a list or as pasted text, or the pasted ones to add; a secret is kept when it has no value.
+function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[]; readonly addMcpServers?: readonly McpServerGiven[] } {
   const list = given["servers"];
   const text = given["serversText"];
+  const added = given["addServersText"];
   if (list !== undefined && text !== undefined) throw new BotFieldError("mcpServers", "give the servers as a list or as text, not both");
+  if (added !== undefined && (list !== undefined || text !== undefined)) {
+    throw new BotFieldError("mcpServers", "give all the servers or the ones to add, not both");
+  }
   try {
+    if (typeof added === "string") return { addMcpServers: parseMcpServersText(added) };
     if (typeof text === "string") return { mcpServers: parseMcpServersText(text) };
     if (!Array.isArray(list)) return {};
     return {
@@ -425,6 +459,7 @@ function mcpOf(given: Json): { readonly mcpServers?: readonly McpServerGiven[] }
             name: one["name"],
             command: one["command"],
             args: one["args"],
+            off: one["off"],
             ...(env === undefined
               ? {}
               : {
@@ -1322,6 +1357,28 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const found = taskNamed(options, param(input, "task"));
     found.tasks.recheck(found.task.id);
     return afterAction(options, found);
+  },
+  listMemoryBackups: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    const found = memoryRefusing(() => memoryBackupsOf(memoryHome(options), bot, input.query.get("path") ?? ""));
+    return {
+      path: found.path,
+      version: found.version,
+      backups: found.backups.map((backup) => ({ id: backup.id, at: backup.at, bytes: backup.bytes, hash: backup.hash })),
+    };
+  },
+  restoreMemoryBackup: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    const given = body(input);
+    const restored = memoryRefusing(() =>
+      restoreMemoryBackup(memoryHome(options), bot, String(given.path), String(given.backup), {
+        version: String(given.version),
+        log: options.log,
+        ...(options.now === undefined ? {} : { clock: options.now }),
+      }),
+    );
+    if (restored.written) options.memoryWritten?.(bot.id, [restored.path]);
+    return { path: restored.path, version: restored.version, ...optional("backup", restored.backup?.id) };
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),

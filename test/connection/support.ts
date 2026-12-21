@@ -41,6 +41,8 @@ export interface FixtureOptions {
   readonly mask?: SecretMask;
   /** Sessions of the agent that may run at once; one without it. */
   readonly sessions?: number;
+  /** Told when a bot wrote files of its own memory directly. */
+  readonly memoryWritten?: (bot: string, paths: readonly string[]) => void;
 }
 
 export async function fixture(options: FixtureOptions = {}) {
@@ -94,6 +96,8 @@ export async function fixture(options: FixtureOptions = {}) {
     log: (line) => logged.push(line),
     ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
     ...(options.mask === undefined ? {} : { mask: options.mask }),
+    ...(options.memoryWritten === undefined ? {} : { memoryWritten: options.memoryWritten }),
+    ...(options.clock === undefined ? {} : { now: options.clock }),
   });
   const { token } = createSessionToken(store, { session: "lead", projects: ["alpha"] });
   return {

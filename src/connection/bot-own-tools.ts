@@ -57,7 +57,7 @@ import type { PropertySchema } from "./arguments.ts";
 /** Most files one proposal changes. */
 const MOST_FILES = 10;
 
-function ownBot(context: ToolContext): Bot {
+export function ownBot(context: ToolContext): Bot {
   const id = context.grant.bot;
   if (id === undefined) throw new ToolRefused("these tools are for a bot's own session");
   try {
@@ -348,6 +348,8 @@ export interface ProposalQuestionsOptions {
   readonly chats: Chats;
   readonly log: (message: string) => void;
   readonly clock?: (() => number) | undefined;
+  /** The home, where a memory file is backed up before an accepted proposal changes it. */
+  readonly home?: string | undefined;
   /** Told when a proposal was applied, so the files are as accepted now. */
   readonly applied?: ((bot: string, proposal: BotProposal) => void) | undefined;
 }
@@ -375,7 +377,10 @@ function toldOf(proposal: BotProposal, outcome: Told): string {
  */
 export function openProposalQuestions(options: ProposalQuestionsOptions): ProposalQuestions {
   const { store, chats, log } = options;
-  const clock = options.clock === undefined ? {} : { clock: options.clock };
+  const clock = {
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+    ...(options.home === undefined ? {} : { home: options.home }),
+  };
   const tell = (proposal: BotProposal, outcome: Told): Promise<void> =>
     tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`, proposal.chat ?? `bot-${proposal.bot}`);
   const handler: ServerQuestions = {

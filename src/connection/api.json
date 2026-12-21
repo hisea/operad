@@ -87,6 +87,32 @@
         }
       }
     },
+    "/v1/bots/{bot}/memory/backups": {
+      "get": {
+        "operationId": "listMemoryBackups",
+        "summary": "A file of a bot's memory, its version (the hash of its text, the version of the empty text when it is missing) and its backups, the newest first. A backup is kept each time a non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's memory folder but a hidden one; a path out of it is refused with 409.",
+        "parameters": [
+          { "$ref": "#/components/parameters/bot" },
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The file's path inside the bot's memory folder, such as index.md or topics/tea.md." }
+        ],
+        "responses": {
+          "200": { "description": "The file's version and backups.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryBackupList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/bots/{bot}/memory/restore": {
+      "post": {
+        "operationId": "restoreMemoryBackup",
+        "summary": "Put a backup of a file of a bot's memory back, as the person. The file must still be at the version given, else it is refused with 409 and nothing changes. The file as it is now is kept as a backup first. A backup the file does not have is refused with 409.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryRestore" } } } },
+        "responses": {
+          "200": { "description": "The file's version now.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemoryRestored" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -795,7 +821,8 @@
           "name": { "type": "string" },
           "command": { "type": "string", "description": "The program, such as npx." },
           "args": { "type": "array", "items": { "type": "string" }, "description": "Its arguments. A package runner has the exact version of its package." },
-          "envNames": { "type": "array", "items": { "type": "string" }, "description": "The names of the environment values the server is given. Their values are kept apart and never given back." }
+          "envNames": { "type": "array", "items": { "type": "string" }, "description": "The names of the environment values the server is given. Their values are kept apart and never given back." },
+          "off": { "type": "boolean", "description": "True when the person turned it off: no session is given it. Absent when it is on." }
         },
         "required": ["name", "command", "args", "envNames"],
         "additionalProperties": false
@@ -807,7 +834,8 @@
           "name": { "type": "string", "description": "Letters, digits, - and _, up to 40." },
           "command": { "type": "string", "description": "The program that runs on this computer. A package runner (npx, bunx, uvx, pnpm dlx and the like) needs the exact version of its package; @latest, a range or none is refused with the reason. A web address is refused." },
           "args": { "type": "array", "items": { "type": "string" } },
-          "env": { "type": "array", "items": { "$ref": "#/components/schemas/McpEnvInput" }, "description": "The environment values the server is given." }
+          "env": { "type": "array", "items": { "$ref": "#/components/schemas/McpEnvInput" }, "description": "The environment values the server is given." },
+          "off": { "type": "boolean", "description": "True to turn it off: it keeps its secrets and the tools it first listed, and no session is given it until it is on again." }
         },
         "required": ["name", "command"],
         "additionalProperties": false
@@ -831,7 +859,7 @@
         "type": "object",
         "description": "What a new bot is made from. Without access the bot gets edits.",
         "properties": {
-          "name": { "type": "string", "description": "What a person sees: 1 to 60 characters on one line." },
+          "name": { "type": "string", "description": "What a person sees: free text, trimmed, 1 to 60 characters on one line with no control characters, and no other bot's name. The server makes the id from it, or generates one, and the id never changes." },
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "effort": { "type": "string" },
@@ -848,7 +876,7 @@
         "type": "object",
         "description": "The settings to change; what is not named stays.",
         "properties": {
-          "name": { "type": "string" },
+          "name": { "type": "string", "description": "A new name, by the same rule as a new bot's. It changes the name only, not the id or the folder." },
           "agent": { "type": "string" },
           "model": { "type": "string", "nullable": true, "description": "Null clears the model: the agent's own default is used." },
           "effort": { "type": "string", "nullable": true, "description": "Null clears the effort." },
@@ -856,7 +884,8 @@
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "All the skill folders the bot has from now on." },
           "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "All the tool servers the bot has from now on; one left out is removed. A person's client changing one is the consent to it; tools it later offers that differ from the first are asked about again." },
-          "serversText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of servers." }
+          "serversText": { "type": "string", "description": "All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead of servers." },
+          "addServersText": { "type": "string", "description": "Tool servers to add after the ones the bot has, as the mcpServers JSON people paste, instead of servers and serversText. A name the bot has already is refused. Adding is the person's consent, as for servers." }
         },
         "additionalProperties": false
       },
@@ -918,6 +947,47 @@
         "type": "object",
         "properties": { "topics": { "type": "array", "items": { "$ref": "#/components/schemas/Topic" } } },
         "required": ["topics"],
+        "additionalProperties": false
+      },
+      "MemoryBackup": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "The backup's name among its file's: the time it was taken, in UTC." },
+          "at": { "type": "integer", "description": "When it was taken, in epoch milliseconds." },
+          "bytes": { "type": "integer" },
+          "hash": { "type": "string", "description": "The sha256 of its bytes." }
+        },
+        "required": ["id", "at", "bytes", "hash"],
+        "additionalProperties": false
+      },
+      "MemoryBackupList": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "version": { "type": "string" },
+          "backups": { "type": "array", "items": { "$ref": "#/components/schemas/MemoryBackup" } }
+        },
+        "required": ["path", "version", "backups"],
+        "additionalProperties": false
+      },
+      "MemoryRestore": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "backup": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "minLength": 1, "description": "The file's version as listMemoryBackups gave it." }
+        },
+        "required": ["path", "backup", "version"],
+        "additionalProperties": false
+      },
+      "MemoryRestored": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "version": { "type": "string" },
+          "backup": { "type": "string", "description": "The backup kept of the file as it was; absent when it was missing or empty." }
+        },
+        "required": ["path", "version"],
         "additionalProperties": false
       },
       "NewTopic": {

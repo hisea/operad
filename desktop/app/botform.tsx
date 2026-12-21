@@ -5,9 +5,9 @@
 // skill makes no other row again, and the keyboard focus stays where it is.
 import { cleanup, computed, Image, Scroll, signal, Text, token, View } from "nsh";
 import { popupMotion } from "./motion";
-import { Button as BaseButton, Checkbox, Input, Radio, RadioGroup, Select } from "nsh/base";
+import { Button as BaseButton, Checkbox, Input, Radio, RadioGroup, Select, Switch } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
-import type { AgentOption, Bot, BotAccess, BotOptions, SkillOption } from "../src/api/operad-api";
+import type { AgentOption, Bot, BotAccess, BotOptions, McpServer, SkillOption } from "../src/api/operad-api";
 import {
   accessChoices,
   addedSkill,
@@ -30,6 +30,7 @@ import {
   toggledSkill,
   type FormField,
 } from "../src/logic/botform";
+import { canAdd, commandLine, isPasted, secretNames } from "../src/logic/botservers";
 import { listTone } from "../src/logic/agentmarks";
 import { svgColor } from "../src/logic/icons";
 import { WORDS } from "../src/logic/words";
@@ -690,6 +691,154 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
   );
 }
 
+/** The placeholder of the command field: a command, as code, not a word. */
+const COMMAND_EXAMPLE = "npx -y name@1.2.3";
+
+/**
+ * The tool servers of other makers (no board: the rows and the add field are the Skills section's own parts). Each row
+ * says the server's name, its command and the names of its secrets, never a value; its switch turns it off and on, and
+ * Remove takes it out with its secrets. Add a tool server… opens a name and a command line, or takes pasted `mcpServers`
+ * JSON in the command field, which names its servers itself. The rows are made again only when a server comes or goes,
+ * so the keyboard focus stays on a switch that is pressed.
+ */
+function ServersSection(props: { readonly form: BotSettingsForm; readonly servers: () => readonly McpServer[]; readonly problem: () => string | undefined }) {
+  const { form } = props;
+  const alert = signal<ViewRef | undefined>(undefined);
+  const adding = signal(false);
+  const busy = signal(false);
+  const name = signal("");
+  const text = signal("");
+  const names = computed((): readonly string[] => props.servers().map((server) => server.name), {
+    equals: (before, next) => before.length === next.length && before.every((item, at) => item === next[at]),
+  });
+  const close = (): void => {
+    adding.set(false);
+    name.set("");
+    text.set("");
+  };
+  const add = (): void => {
+    if (busy() || !canAdd(name(), text())) return;
+    busy.set(true);
+    void form.addServers(name(), text()).then((taken) => {
+      busy.set(false);
+      if (taken) close();
+    });
+  };
+  return (
+    <View testID="section:servers">
+      <Heading text={WORDS.toolServers} />
+      <Card>
+        {() => {
+          const list = names();
+          if (list.length === 0) return <Text testID="servers-empty" class="py-[calc(var(--u)*16)] text-(length:--fs-ui-13) text-weak">{WORDS.empty}</Text>;
+          return list.map((serverName, at) => {
+            const server = (): McpServer | undefined => props.servers().find((item) => item.name === serverName);
+            const on = (): boolean => server()?.off !== true;
+            return (
+              <View
+                testID={`server:${serverName}`}
+                class={`min-h-[calc(var(--u)*52)] flex-row items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*8)] ${at === 0 ? "" : HAIRLINE}`}
+              >
+                <View class="min-w-0 flex-1">
+                  <Text class={`text-(length:--fs-ui-14) leading-5 font-medium line-clamp-1 ${on() ? "text-ink" : "text-weak"}`}>{serverName}</Text>
+                  <Text testID={`server-command:${serverName}`} style={codeStyle()} class="font-mono text-(length:--fs-code-12) leading-[18px] text-weak line-clamp-1">
+                    {() => {
+                      const now = server();
+                      return now === undefined ? "" : commandLine(now);
+                    }}
+                  </Text>
+                  {() => {
+                    const now = server();
+                    if (now === undefined || now.envNames.length === 0) return null;
+                    return (
+                      <Text testID={`server-secrets:${serverName}`} style={codeStyle()} class="font-mono text-(length:--fs-code-12) leading-[18px] text-weak line-clamp-1">
+                        {secretNames(now)}
+                      </Text>
+                    );
+                  }}
+                </View>
+                <Switch
+                  testID={`server-switch:${serverName}`}
+                  accessibilityLabel={serverName}
+                  accessibilityDescribedBy={alert()}
+                  checked={on()}
+                  onChange={({ checked }) => form.switchServer(serverName, checked)}
+                  class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+                  trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
+                  thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+                  thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+                />
+                <Button
+                  label={WORDS.remove}
+                  accessibilityLabel={`${WORDS.remove} ${serverName}`}
+                  testID={`server-remove:${serverName}`}
+                  sm
+                  kind="fill"
+                  describedBy={() => alert()}
+                  onPress={() => form.removeServer(serverName)}
+                />
+              </View>
+            );
+          });
+        }}
+      </Card>
+      <Refusal field="servers" text={props.problem} onRef={(el) => alert.set(el)} class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)]" />
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)]">
+        {() =>
+          adding() ? (
+            <View testID="server-add" class="gap-[calc(var(--u)*8)]">
+              {() =>
+                isPasted(text()) ? null : (
+                  <Field
+                    testID="server-name"
+                    label={WORDS.tailnetName}
+                    placeholder={WORDS.tailnetName}
+                    width="w-full"
+                    round
+                    value={name}
+                    bad={() => props.problem() !== undefined}
+                    onType={(value) => name.set(value)}
+                    onSubmit={add}
+                    describedBy={() => alert()}
+                    autoFocus
+                  />
+                )
+              }
+              <Field
+                testID="server-command"
+                label={WORDS.command}
+                placeholder={COMMAND_EXAMPLE}
+                width="w-full"
+                mono
+                round
+                value={text}
+                bad={() => props.problem() !== undefined}
+                onType={(value) => text.set(value)}
+                onSubmit={add}
+                describedBy={() => alert()}
+              />
+              <View class="flex-row justify-end gap-[calc(var(--u)*8)]">
+                <Button label={WORDS.cancel} testID="server-cancel" kind="gho" onPress={close} />
+                {() =>
+                  canAdd(name(), text()) && !busy() ? (
+                    <Button label={WORDS.add} testID="server-confirm" kind="pri" describedBy={() => alert()} onPress={add} />
+                  ) : (
+                    <Button label={WORDS.add} testID="server-confirm" kind="well" disabled onPress={add} />
+                  )
+                }
+              </View>
+            </View>
+          ) : (
+            <View class="flex-row">
+              <Button label={WORDS.addToolServer} testID="add-server" kind="fill" describedBy={() => alert()} onPress={() => adding.set(true)} />
+            </View>
+          )
+        }
+      </View>
+    </View>
+  );
+}
+
 /** Remove, the last row: a line that asks "Remove this bot?" in place, with Cancel and Remove. */
 function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: () => boolean; readonly problem: () => string | undefined }) {
   let remove: ViewRef | undefined;
@@ -746,7 +895,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
 
 /**
  * A bot's settings: the same page with no Create. `back` goes to the bot's pages, `removed` leaves them; both are the
- * app's. Between Skills and Remove stands the place of two later groups, with nothing in it.
+ * app's. Between Skills and Remove stand the tool servers.
  */
 export function BotSettingsPage(props: {
   readonly client: SettingsClient;
@@ -765,6 +914,7 @@ export function BotSettingsPage(props: {
   const removing = read(() => form.removing);
   const problems = read(() => form.problems);
   const name = read(() => form.bot?.name ?? props.bot.name);
+  const servers = read(() => form.servers());
   const ops: Ops = {
     mode: "settings",
     draft,
@@ -791,7 +941,7 @@ export function BotSettingsPage(props: {
           if (!ready()) return null;
           return (
             <Fields ops={ops}>
-              <View testID="bot-later" />
+              <ServersSection form={form} servers={servers} problem={() => problems().fields.servers} />
               <RemoveRow form={form} removing={removing} problem={() => problems().form} />
             </Fields>
           );

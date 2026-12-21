@@ -13,11 +13,12 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
+import { homePaths } from "../platform/home-paths.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import { BOT_ACCESS_LEVELS, botFolder, botFolders, botsFolder, DEFAULT_BOT_ACCESS, isBotAccess, isSharedFolder, type Bot, type Bots } from "./bots.ts";
 import { BotFieldError, BotNotFoundError, type BotField } from "./errors.ts";
-import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
+import { checkMcpServers, givenOf, mcpServerOf, McpSettingsError, type BotMcpServer, type McpServerGiven } from "./mcp.ts";
 import { McpSecretsError, readMcpSecrets, writeMcpSecrets, type BotMcpSecrets } from "./mcp-secrets.ts";
 import { expandMemoryPath } from "./memory.ts";
 import { botsSettingsPath, displayNameProblem, validateBotsSettings, type HomeBot } from "./settings.ts";
@@ -45,6 +46,8 @@ export interface BotChange {
   readonly skillPaths?: readonly string[] | undefined;
   /** All the servers the bot has from now on; each secret is a text, or null to keep the stored one. */
   readonly mcpServers?: readonly McpServerGiven[] | undefined;
+  /** Servers added after the ones the bot has, instead of `mcpServers`; one with the name of a server the bot has is refused. */
+  readonly addMcpServers?: readonly McpServerGiven[] | undefined;
 }
 
 /** What the server does besides writing the file; the runner supplies it. */
@@ -141,15 +144,19 @@ async function writeFileState(home: string, state: FileState, entries: Record<st
 /** The entry a bot has in the file, in the file's canonical names. */
 export function entryOf(bot: Bot, home: string): Record<string, unknown> {
   // A bot that works in the shared folder names none: reading it back gives the shared folder and its own subfolder again.
-  const folder = isSharedFolder(home, bot.folder) ? undefined : bot.folder;
+  // A folder under the home is written relative to it: the reader resolves it against the home.
+  const paths = homePaths(home);
+  const underHome = (path: string): string => paths.stored(path).replace(/^\$OPERAD_HOME\//u, "");
+  const folder = isSharedFolder(home, bot.folder) ? undefined : underHome(bot.folder);
   return {
     name: bot.name,
     agent: bot.agent,
     ...(bot.model === undefined ? {} : { model: bot.model }),
     ...(bot.effort === undefined ? {} : { effort: bot.effort }),
     ...(bot.access === undefined ? {} : { access: bot.access }),
+    ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
     ...(folder === undefined ? {} : { folder }),
-    ...(bot.skillPaths.length === 0 ? {} : { skillPaths: [...bot.skillPaths] }),
+    ...(bot.skillPaths.length === 0 ? {} : { skillPaths: bot.skillPaths.map(paths.stored) }),
     ...((bot.mcpServers ?? []).length === 0
       ? {}
       : {
@@ -157,9 +164,10 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
             (bot.mcpServers ?? []).map((server) => [
               server.name,
               {
-                command: server.command,
-                ...(server.args.length === 0 ? {} : { args: [...server.args] }),
+                command: paths.stored(server.command),
+                ...(server.args.length === 0 ? {} : { args: server.args.map(paths.stored) }),
                 ...(server.envNames.length === 0 ? {} : { envNames: [...server.envNames] }),
+                ...(server.off === true ? { off: true } : {}),
               },
             ]),
           ),
@@ -380,6 +388,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         model: bot.model,
         effort: bot.effort,
         access: bot.access,
+        keepRunsDays: bot.keepRunsDays,
         skillPaths: [...bot.skillPaths],
         mcpServers: bot.mcpServers ?? [],
       })),
@@ -467,7 +476,11 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
           ? checkAccess(agent, before.access ?? DEFAULT_BOT_ACCESS)
           : before.access;
     const skillPaths = change.skillPaths === undefined ? before.skillPaths : checkSkillPaths(ctx, change.skillPaths);
-    const mcp = change.mcpServers === undefined ? undefined : checkMcp(ctx, id, change.mcpServers);
+    if (change.mcpServers !== undefined && change.addMcpServers !== undefined) {
+      return refuse("mcpServers", "give all the servers or the ones to add, not both");
+    }
+    const servers = change.addMcpServers === undefined ? change.mcpServers : [...(before.mcpServers ?? []).map(givenOf), ...change.addMcpServers];
+    const mcp = servers === undefined ? undefined : checkMcp(ctx, id, servers);
     let folder = before.folder;
     if (change.folder !== undefined) {
       const places = botFolders(ctx.home, id, folderPath(ctx, change.folder));
@@ -486,6 +499,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
+      ...(before.keepRunsDays === undefined ? {} : { keepRunsDays: before.keepRunsDays }),
       skillPaths,
       ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });
@@ -504,8 +518,8 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
 }
 
 /** The line that says why a bot stays: it has a task that has not ended. */
-export function keptLine(id: string): string {
-  return `bot "${id}" has a task that has not ended`;
+export function keptLine(bot: string): string {
+  return `bot "${bot}" has a task that has not ended`;
 }
 
 /**
@@ -533,7 +547,7 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
     // The check and the removal from the lists follow each other with nothing awaited between,
     // so a task opened meanwhile either was seen or finds no bot. Then the file is written; when
     // that fails the bot comes back, so the file and the lists are never left apart.
-    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(id)}, so it stays`);
+    if (ctx.effects.unended(id) > 0) throw new BotFieldError(undefined, `${keptLine(bot.name)}, so it stays`);
     ctx.bots.remove(id);
     try {
       const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));

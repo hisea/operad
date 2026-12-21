@@ -1393,7 +1393,7 @@ test("640px: a refusal under its field, and one above the buttons, fit the windo
   expect(form.y + form.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
 });
 
-test("keyboard: Settings is reached by Tab in the reading order of its rows, Remove last", async () => {
+test("keyboard: Settings is reached by Tab in the reading order of its rows, the tool servers after Skills, Remove last", async () => {
   const w = world();
   const app = await settingsPage(w);
   const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "remove"];
@@ -1404,7 +1404,22 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, Rem
   }
   const start = seen.indexOf("field:name");
   expect(start).toBeGreaterThanOrEqual(0);
-  expect(seen.slice(start, start + 12)).toEqual(["field:name", "?", "?", "?", "access:edits", "?", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "?", "remove"]);
+  expect(seen.slice(start, start + 13)).toEqual([
+    "field:name",
+    "?",
+    "?",
+    "?",
+    "access:edits",
+    "?",
+    "field:find-skill",
+    "skill:better-colors",
+    "skill:better-layout",
+    "skill:writing",
+    "?",
+    // Add a folder… and Add a tool server…: a button's focus ring is not told apart here.
+    "?",
+    "remove",
+  ]);
 });
 
 // --- the plus of the 72px sidebar, and Create in a narrow window ---------------------------------------------------
@@ -1490,6 +1505,148 @@ test("a long list of models scrolls inside the list at a fixed greatest height, 
   await app.keyboard.press("return");
   await app.waitUntil(() => w.changed.length === 1);
   expect(w.changed[0]).toEqual({ id: "research", body: { model: "provider/model-299" } });
+});
+
+// --- the tool servers -------------------------------------------------------
+
+const SECRET_VALUE = "abc123456";
+const FILES_SERVER = { name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], envNames: ["API_KEY"] };
+
+/** The server's answer to a change of the tool servers: the whole list, or the pasted ones after it; a secret keeps its name only. */
+function serversChange(w: World): (id: string, body: Record<string, unknown>) => StubResponse {
+  return (id, body) => {
+    const found = w.bots.find((bot) => bot["id"] === id) ?? {};
+    const held = (found["mcpServers"] ?? []) as Record<string, unknown>[];
+    let next: Record<string, unknown>[];
+    if (typeof body["addServersText"] === "string") {
+      const parsed = JSON.parse(body["addServersText"]) as { mcpServers: Record<string, { command: string; args?: string[]; env?: Record<string, string> }> };
+      next = [
+        ...held,
+        ...Object.entries(parsed.mcpServers).map(([name, entry]) => ({ name, command: entry.command, args: entry.args ?? [], envNames: Object.keys(entry.env ?? {}) })),
+      ];
+    } else {
+      next = ((body["servers"] ?? []) as { name: string; command: string; args?: string[]; env?: { name: string }[]; off?: boolean }[]).map((server) => ({
+        name: server.name,
+        command: server.command,
+        args: server.args ?? [],
+        envNames: (server.env ?? []).map((item) => item.name),
+        ...(server.off === true ? { off: true } : {}),
+      }));
+    }
+    const bot = { ...found, mcpServers: next };
+    w.bots = w.bots.map((one) => (one["id"] === id ? bot : one));
+    return { body: bot };
+  };
+}
+
+/** Settings of the bot Research, which has the server files. */
+async function serversPage(w: World): Promise<Opened> {
+  w.change = serversChange(w);
+  const app = await launch(w);
+  await app.waitFor("id:nav:bot:research");
+  await app.press("id:nav:bot:research");
+  await app.waitFor("id:settings:research");
+  await app.press("id:settings:research");
+  await app.waitFor("id:section:servers");
+  return app;
+}
+
+function withFiles(): World {
+  const w = world();
+  w.bots = [{ ...THE_BOT, mcpServers: [FILES_SERVER] }];
+  return w;
+}
+
+test("Settings: Tool servers stand between Skills and Remove, each row with its name, its command and the names of its secrets", async () => {
+  const w = withFiles();
+  const app = await serversPage(w);
+  await app.waitFor("id:server:files");
+  expect(app.shows("id:section:servers >> text:Tool servers")).toBe(true);
+  expect(frame(app, "id:section:skills").y).toBeLessThan(frame(app, "id:section:servers").y);
+  expect(frame(app, "id:section:servers").y).toBeLessThan(frame(app, "id:section:remove").y);
+  expect(app.shows("id:server:files >> text:files")).toBe(true);
+  expect(app.shows("id:server:files >> text:npx -y @scope/files@1.2.3")).toBe(true);
+  expect(app.shows("id:server:files >> text:API_KEY")).toBe(true);
+  expect(app.accessibility("id:server-switch:files")).toMatchObject({ role: "switch", label: "files", checked: "true" });
+  expect(app.accessibility("id:server-remove:files")?.label).toBe("Remove files");
+});
+
+test("Settings: a bot with no tool server says so, in Chinese too", async () => {
+  const w = world();
+  const app = await settingsPage(w, { languages: ["zh-Hans"] });
+  await app.waitFor("id:section:servers");
+  expect(app.shows("id:section:servers >> text:工具服务")).toBe(true);
+  expect(app.shows("id:servers-empty")).toBe(true);
+  expect(app.shows("id:add-server >> text:添加工具服务…")).toBe(true);
+});
+
+test("Settings: the switch turns a server off and on, each time with the whole list and its secret by name only", async () => {
+  const w = withFiles();
+  const app = await serversPage(w);
+  await app.waitFor("id:server-switch:files");
+  await app.press("id:server-switch:files");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({
+    id: "research",
+    body: { servers: [{ name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], env: [{ name: "API_KEY" }], off: true }] },
+  });
+  await app.waitUntil(() => app.accessibility("id:server-switch:files")?.checked === "false");
+  await app.press("id:server-switch:files");
+  await app.waitUntil(() => w.changed.length === 2);
+  expect(w.changed[1]?.body).toEqual({ servers: [{ name: "files", command: "npx", args: ["-y", "@scope/files@1.2.3"], env: [{ name: "API_KEY" }] }] });
+  await app.waitUntil(() => app.accessibility("id:server-switch:files")?.checked === "true");
+});
+
+test("Settings: Remove takes a server out of the list", async () => {
+  const w = withFiles();
+  const app = await serversPage(w);
+  await app.waitFor("id:server-remove:files");
+  await app.press("id:server-remove:files");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]?.body).toEqual({ servers: [] });
+  await app.waitFor("id:servers-empty");
+  expect(app.shows("id:server:files")).toBe(false);
+});
+
+test("Add a tool server…: a name and a command line with a secret are added, the field closes, and the secret is never shown", async () => {
+  const w = withFiles();
+  const app = await serversPage(w);
+  await app.press("id:add-server");
+  await app.waitFor("id:server-name");
+  expect(app.accessibility("id:server-confirm")?.disabled).toBe(true);
+  await app.type("id:server-name", "notes");
+  await app.type("id:server-command", `NOTES_KEY=${SECRET_VALUE} uvx notes-server==0.4.1`);
+  await app.press("id:server-confirm");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]?.body).toEqual({
+    addServersText: JSON.stringify({ mcpServers: { notes: { command: "uvx", args: ["notes-server==0.4.1"], env: { NOTES_KEY: SECRET_VALUE } } } }),
+  });
+  await app.waitFor("id:server:notes");
+  expect(app.shows("id:server-add")).toBe(false);
+  expect(app.shows("id:server:notes >> text:NOTES_KEY")).toBe(true);
+  expect(app.texts().some((text) => text.includes(SECRET_VALUE))).toBe(false);
+});
+
+test("Add a tool server…: pasted mcpServers JSON needs no name and is sent as it is; a refusal stands under the servers and the text stays", async () => {
+  const w = withFiles();
+  const app = await serversPage(w);
+  await app.waitFor("id:server:files");
+  const line = 'server "web" is at a web address: that is not supported, give a command that runs on this computer';
+  w.change = () => refused(line, "mcpServers");
+  await app.press("id:add-server");
+  await app.waitFor("id:server-command");
+  const pasted = `{"mcpServers": {"web": {"url": "https://example.com/mcp"}}}`;
+  await app.type("id:server-command", pasted);
+  await app.waitUntil(() => !app.shows("id:server-name"));
+  await app.submit("id:server-command");
+  await app.waitFor("id:problem:servers");
+  expect(w.changed.at(-1)?.body).toEqual({ addServersText: pasted });
+  expect(app.texts()).toContain(line);
+  expect(app.value("id:server-command")).toBe(pasted);
+  expect(app.accessibility("id:server-switch:files")?.description).toBe(line);
+  await app.press("id:server-cancel");
+  expect(app.shows("id:server-add")).toBe(false);
+  expect(app.shows("id:add-server")).toBe(true);
 });
 
 for (const language of ["en-US", "zh-CN"] as const) {

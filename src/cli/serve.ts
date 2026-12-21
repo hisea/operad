@@ -12,6 +12,7 @@ import {
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openDesktopPublisher,
   openBotFileGuard,
   openBotMcp,
   openProposalQuestions,
@@ -345,6 +346,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           ...(bot.effort === undefined ? {} : { effort: bot.effort }),
           ...(bot.access === undefined ? {} : { access: bot.access }),
           skillPaths: bot.skillPaths,
+          ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
           ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
         });
       }
@@ -409,7 +411,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }).recover(),
     );
     await time("bots' proposals", () =>
-      openProposalQuestions({ store, chats: runner.chats, log, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
+      openProposalQuestions({ store, chats: runner.chats, log, home, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
     );
     // The servers of other makers a bot's chat is given; a person's own settings call adds one a bot proposed.
     const botMcp = openBotMcp({
@@ -420,16 +422,10 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       log,
       probe: realProbe(),
       addServer: async (botId, server) => {
-        const current = (bots.get(botId).mcpServers ?? []).map((one) => ({
-          name: one.name,
-          command: one.command,
-          args: one.args,
-          env: Object.fromEntries(one.envNames.map((name) => [name, null])),
-        }));
         await changeBotInHome(
           { home, bots, agentNames: defaultAgentNames(agents.settings), effects: runner.botEffects },
           botId,
-          { mcpServers: [...current, server] },
+          { addMcpServers: [server] },
         );
       },
     });
@@ -471,6 +467,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         port: options.port,
         ownSearch: new OwnSearch(search, store),
         mask,
+        memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
         alsoListenOn: listening.addresses.slice(1),
         ...(options.listen === undefined ? {} : { listen: options.listen }),
         log,
@@ -479,6 +476,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           bots,
           home,
           botEffects: runner.botEffects,
+          memoryWritten: (bot: string, paths: readonly string[]) => fileGuard.acceptFiles(bot, paths),
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),
@@ -499,6 +497,21 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     mcpUrl = mcp.url;
     const botFeeds = openBotFeeds({ store, chats: runner.chats, served: runner.served, tasks: runner.tasks, log });
     undo.push(() => botFeeds.close());
+    // The desktop app's updates: published after merges into the project desktop-updates.json names, served above.
+    const desktopPublisher = openDesktopPublisher({
+      home,
+      store,
+      projects: () =>
+        runner.served.map((served) => ({
+          id: served.id,
+          projectPath: served.projects.projectPath,
+          mainBranch: served.projects.settings().mainBranch,
+        })),
+      log,
+    });
+    undo.push(() => desktopPublisher.close());
+    // A merge while the server was stopped is published at the start.
+    desktopPublisher.request();
     const telegram = await time("Telegram", () =>
       startTelegram({
         home,

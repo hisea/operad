@@ -46,6 +46,8 @@ export interface McpServer {
    * never given back.
    */
   readonly envNames: readonly string[];
+  /** True when the person turned it off: no session is given it. Absent when it is on. */
+  readonly off?: boolean;
 }
 
 /**
@@ -64,6 +66,11 @@ export interface McpServerInput {
   readonly args?: readonly string[];
   /** The environment values the server is given. */
   readonly env?: readonly McpEnvInput[];
+  /**
+   * True to turn it off: it keeps its secrets and the tools it first listed, and no session is
+   * given it until it is on again.
+   */
+  readonly off?: boolean;
 }
 
 /**
@@ -87,7 +94,11 @@ export type BotAccess = "plan" | "edits" | "full";
 
 /** What a new bot is made from. Without access the bot gets edits. */
 export interface NewBot {
-  /** What a person sees: 1 to 60 characters on one line. */
+  /**
+   * What a person sees: free text, trimmed, 1 to 60 characters on one line with no control
+   * characters, and no other bot's name. The server makes the id from it, or generates one,
+   * and the id never changes.
+   */
   readonly name: string;
   readonly agent: string;
   readonly model?: string;
@@ -109,6 +120,10 @@ export interface NewBot {
 
 /** The settings to change; what is not named stays. */
 export interface BotUpdate {
+  /**
+   * A new name, by the same rule as a new bot's. It changes the name only, not the id or the
+   * folder.
+   */
   readonly name?: string;
   readonly agent?: string;
   /** Null clears the model: the agent's own default is used. */
@@ -130,6 +145,12 @@ export interface BotUpdate {
    * of servers.
    */
   readonly serversText?: string;
+  /**
+   * Tool servers to add after the ones the bot has, as the mcpServers JSON people paste,
+   * instead of servers and serversText. A name the bot has already is refused. Adding is the
+   * person's consent, as for servers.
+   */
+  readonly addServersText?: string;
 }
 
 export interface AgentOption {
@@ -201,6 +222,36 @@ export interface Topic {
 
 export interface TopicList {
   readonly topics: readonly Topic[];
+}
+
+export interface MemoryBackup {
+  /** The backup's name among its file's: the time it was taken, in UTC. */
+  readonly id: string;
+  /** When it was taken, in epoch milliseconds. */
+  readonly at: number;
+  readonly bytes: number;
+  /** The sha256 of its bytes. */
+  readonly hash: string;
+}
+
+export interface MemoryBackupList {
+  readonly path: string;
+  readonly version: string;
+  readonly backups: readonly MemoryBackup[];
+}
+
+export interface MemoryRestore {
+  readonly path: string;
+  readonly backup: string;
+  /** The file's version as listMemoryBackups gave it. */
+  readonly version: string;
+}
+
+export interface MemoryRestored {
+  readonly path: string;
+  readonly version: string;
+  /** The backup kept of the file as it was; absent when it was missing or empty. */
+  readonly backup?: string;
 }
 
 export interface NewTopic {
@@ -1362,6 +1413,13 @@ export interface OperadClient {
   listBots(signal?: AbortSignal): Promise<BotList>;
   /** The apps' tokens, with their name, creation time and last use; never their secret. */
   listClientTokens(signal?: AbortSignal): Promise<ClientTokenList>;
+  /**
+   * A file of a bot's memory, its version (the hash of its text, the version of the empty text
+   * when it is missing) and its backups, the newest first. A backup is kept each time a
+   * non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's
+   * memory folder but a hidden one; a path out of it is refused with 409.
+   */
+  listMemoryBackups(bot: string, query?: { readonly path?: string }, signal?: AbortSignal): Promise<MemoryBackupList>;
   /** The projects. */
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
   /**
@@ -1499,6 +1557,12 @@ export interface OperadClient {
    * the request comes straight from the computer the server runs on.
    */
   resizeTerminal(terminal: string, body: TerminalSize, signal?: AbortSignal): Promise<Terminal>;
+  /**
+   * Put a backup of a file of a bot's memory back, as the person. The file must still be at
+   * the version given, else it is refused with 409 and nothing changes. The file as it is now
+   * is kept as a backup first. A backup the file does not have is refused with 409.
+   */
+  restoreMemoryBackup(bot: string, body: MemoryRestore, signal?: AbortSignal): Promise<MemoryRestored>;
   /**
    * Let a paused scheduled task go on. The times that came while it was paused are not made
    * up.
@@ -1663,6 +1727,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<BotList>(send("GET", "/v1/bots", undefined, {}, signal)),
     listClientTokens: (signal) =>
       json<ClientTokenList>(send("GET", "/v1/clients", undefined, {}, signal)),
+    listMemoryBackups: (bot, query, signal) =>
+      json<MemoryBackupList>(send("GET", `/v1/bots/${segment(bot)}/memory/backups` + search(query), undefined, {}, signal)),
     listProjects: (signal) =>
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
     listScheduled: (signal) =>
@@ -1729,6 +1795,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<Topic>(send("POST", `/v1/chats/${segment(chat)}/rename`, body, {}, signal)),
     resizeTerminal: (terminal, body, signal) =>
       json<Terminal>(send("POST", `/v1/terminals/${segment(terminal)}/resize`, body, {}, signal)),
+    restoreMemoryBackup: (bot, body, signal) =>
+      json<MemoryRestored>(send("POST", `/v1/bots/${segment(bot)}/memory/restore`, body, {}, signal)),
     resumeTask: (task, signal) =>
       json<Scheduled>(send("POST", `/v1/tasks/${segment(task)}/resume`, undefined, {}, signal)),
     revokeClientToken: (client, signal) =>

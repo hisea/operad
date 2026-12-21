@@ -153,6 +153,7 @@ function setup(options: {
   let linked: (url: string) => void = () => undefined;
   const firstLink = new Promise<string>((resolve) => (linked = resolve));
   let quits = 0;
+  let restarts = 0;
   let inboxReads = 0;
   let usageReads = 0;
   const clock = manualClock();
@@ -178,10 +179,12 @@ function setup(options: {
       linked(url);
     },
     quit: () => (quits += 1),
+    restartToUpdate: () => (restarts += 1),
     clock,
     log: () => undefined,
   });
   return {
+    restarts: () => restarts,
     bar,
     clock,
     titles,
@@ -392,6 +395,17 @@ describe("what a choice does, and the native menu", () => {
     expect(t.links).toEqual(["https://login.tailscale.com/a/abc"]);
     expect(t.opened).toEqual([{ page: "chat", chat: "chat-mail" }, { page: "inbox" }, { page: "settings" }]);
     expect(t.quits()).toBe(1);
+  });
+
+  test("once an update waits, the native menu offers Restart to update above Quit, and choosing it restarts", () => {
+    const t = setup({});
+    const labels = (): string[] => t.menu().map((entry) => (entry.type === "divider" ? "-" : entry.label));
+    expect(labels()).toEqual(["Open operad", "Settings", "Quit operad"]);
+    t.bar.setUpdateReady(true);
+    expect(labels()).toEqual(["Open operad", "Settings", "Restart to update", "Quit operad"]);
+    t.bar.choose("restart-to-update", undefined);
+    expect(t.restarts()).toBe(1);
+    expect(t.quits()).toBe(0);
   });
 
   test("a read of the inbox that fails leaves what the menu shows", async () => {

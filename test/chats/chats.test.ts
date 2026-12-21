@@ -1448,6 +1448,7 @@ describe("review regressions", () => {
         update: (type, id, change, cause) => store.update(type, id, change, cause),
         get: (type, id) => store.get(type, id),
         list: (type, options) => store.list(type, options),
+        purge: (objects, cause) => store.purge(objects, cause),
         remove: (type, id, cause) => store.remove(type, id, cause),
         putMany: (writes, cause) => store.putMany(writes, cause),
         versions: (type) => store.versions(type),

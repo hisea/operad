@@ -11,6 +11,7 @@
 import { Database } from "bun:sqlite";
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { homePaths, isPathField, type HomePaths } from "../platform/home-paths.ts";
 import {
   enableWal,
   isBusy,
@@ -110,11 +111,11 @@ interface QueueItem {
   readonly target: WatchEntry | undefined;
 }
 
-function factOfRow(row: FactRow): Fact {
+function factOfRow(row: FactRow, paths: HomePaths): Fact {
   const base = {
     seq: row.seq,
     kind: row.kind,
-    payload: JSON.parse(row.payload) as JsonValue,
+    payload: paths.parse(row.payload) as JsonValue,
     cause: JSON.parse(row.cause) as FactCause,
     time: row.time,
   };
@@ -122,17 +123,17 @@ function factOfRow(row: FactRow): Fact {
   return { ...base, object: { type: row.object_type, id: row.object_id } };
 }
 
-function parseObjectData(text: string): JsonObject {
-  const value = JSON.parse(text) as JsonValue;
+function parseObjectData(text: string, paths: HomePaths): JsonObject {
+  const value = paths.parse(text) as JsonValue;
   if (typeof value === "object" && value !== null && !Array.isArray(value)) return value;
   return {};
 }
 
-function objectOfRow(row: ObjectRow): StoredObject {
+function objectOfRow(row: ObjectRow, paths: HomePaths): StoredObject {
   return {
     type: row.type,
     id: row.id,
-    data: parseObjectData(row.data),
+    data: parseObjectData(row.data, paths),
     version: row.version,
     cause: JSON.parse(row.cause) as FactCause,
     time: row.time,
@@ -210,6 +211,8 @@ function assertAlsoFacts(facts: readonly NewFact[]): void {
 class SqliteStore implements Store {
   private readonly database: Database;
   private readonly path: string;
+  /** The store's folder is the home: what lies under it is stored relative to it. */
+  private readonly paths: HomePaths;
   private readonly clock: () => number;
   private readonly subscriptionWatch: SubscriptionWatch;
   private readonly schema: SchemaVersionGuard;
@@ -228,6 +231,7 @@ class SqliteStore implements Store {
   constructor(database: Database, path: string, options: StoreOptions) {
     this.database = database;
     this.path = path;
+    this.paths = homePaths(dirname(path));
     this.clock = options.clock ?? Date.now;
     this.onQuery = options.onQuery;
     this.subscriptionWatch = resolveSubscriptionWatch(options);
@@ -280,7 +284,7 @@ class SqliteStore implements Store {
             )
             .all(existing.first_seq, existing.last_seq);
           return {
-            facts: rows.map(factOfRow),
+            facts: rows.map((row) => factOfRow(row, this.paths)),
             lastSeq: existing.last_seq,
             duplicate: true,
           };
@@ -314,7 +318,7 @@ class SqliteStore implements Store {
   readSync(options: ReadOptions = {}): readonly Fact[] {
     this.assertReadOptions(options);
     this.assertOpen();
-    return this.selectFacts(options.after ?? 0, options.object, options.kinds).map(factOfRow);
+    return this.selectFacts(options.after ?? 0, options.object, options.kinds).map((row) => factOfRow(row, this.paths));
   }
 
   watch(listener: (fact: Fact) => void, options: WatchOptions = {}): () => void {
@@ -341,7 +345,7 @@ class SqliteStore implements Store {
     this.listeners.add(entry);
     const rows = this.selectFacts(start, options.object, options.kinds);
     this.enqueue(
-      rows.map((row) => ({ fact: factOfRow(row), target: entry })),
+      rows.map((row) => ({ fact: factOfRow(row, this.paths), target: entry })),
     );
     return () => {
       this.listeners.delete(entry);
@@ -377,7 +381,7 @@ class SqliteStore implements Store {
         "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (type, id) DO UPDATE SET " +
           "data = excluded.data, version = excluded.version, cause = excluded.cause, time = excluded.time",
-        [type, id, JSON.stringify(data), version, JSON.stringify(cause), time],
+        [type, id, this.text(data), version, JSON.stringify(cause), time],
       );
       const stored = this.insertFactsLocked(
         [
@@ -426,7 +430,7 @@ class SqliteStore implements Store {
       };
       this.database.run(
         "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?)",
-        [type, id, JSON.stringify(data), version, JSON.stringify(cause), time],
+        [type, id, this.text(data), version, JSON.stringify(cause), time],
       );
       const stored = this.insertFactsLocked(
         [
@@ -463,7 +467,7 @@ class SqliteStore implements Store {
     const result = this.write(() => {
       const previous = this.objectRow(type, id);
       if (previous === null) return { changed: false, facts: [] as Fact[] };
-      const current = parseObjectData(previous.data);
+      const current = parseObjectData(previous.data, this.paths);
       const next = change(current);
       if (next === undefined) return { changed: false, facts: [] as Fact[] };
       assertJsonObject(next, "object data");
@@ -475,7 +479,7 @@ class SqliteStore implements Store {
       const version = previous.version + 1;
       this.database.run(
         "UPDATE objects SET data = ?, version = ?, cause = ?, time = ? WHERE type = ? AND id = ?",
-        [serialized, version, JSON.stringify(cause), time, type, id],
+        [this.text(next), version, JSON.stringify(cause), time, type, id],
       );
       const stored = this.insertFactsLocked(
         [
@@ -501,7 +505,7 @@ class SqliteStore implements Store {
     assertName(id, "object id");
     this.assertOpen();
     const row = this.objectRow(type, id);
-    return row === null ? undefined : objectOfRow(row);
+    return row === null ? undefined : objectOfRow(row, this.paths);
   }
 
   remove(type: string, id: string, cause: FactCause): void {
@@ -528,6 +532,34 @@ class SqliteStore implements Store {
       return { facts: stored };
     });
     this.wrote(type);
+    this.notify(result.facts);
+  }
+
+  purge(objects: readonly ObjectRef[], cause: FactCause): void {
+    for (const object of objects) assertObjectRef(object);
+    assertCause(cause);
+    this.assertOpen();
+    const result = this.write(() => {
+      const facts: Fact[] = [];
+      const time = this.clock();
+      for (const { type, id } of objects) {
+        const known = this.database
+          .query("SELECT 1 FROM facts WHERE object_type = ? AND object_id = ? LIMIT 1")
+          .get(type, id);
+        if (known === null && this.objectRow(type, id) === null) continue;
+        this.database.run("DELETE FROM objects WHERE type = ? AND id = ?", [type, id]);
+        // The removal fact goes in first, so the highest sequence number is never used twice.
+        const stored = this.insertFactsLocked([{ kind: OBJECT_REMOVE_FACT, payload: {}, cause, object: { type, id } }], time);
+        this.database.run("DELETE FROM facts WHERE object_type = ? AND object_id = ? AND seq < ?", [
+          type,
+          id,
+          stored[0]?.seq ?? 0,
+        ]);
+        facts.push(...stored);
+      }
+      return { facts };
+    });
+    for (const { type } of objects) this.wrote(type);
     this.notify(result.facts);
   }
 
@@ -564,7 +596,7 @@ class SqliteStore implements Store {
           "INSERT INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, ?, ?, ?) " +
             "ON CONFLICT (type, id) DO UPDATE SET " +
             "data = excluded.data, version = excluded.version, cause = excluded.cause, time = excluded.time",
-          [type, id, JSON.stringify(write.data), version, JSON.stringify(cause), time],
+          [type, id, this.text(write.data), version, JSON.stringify(cause), time],
         );
         objects.push({ type, id, data: write.data, version, cause, time });
         facts.push(
@@ -625,10 +657,11 @@ class SqliteStore implements Store {
       params.push(prefix, prefixEnd(prefix));
     }
     // Every filter on a plain field name is tested in SQL, so the page stops at
-    // its limit there; a field name sqlite's path cannot quote is tested below.
+    // its limit there; a field name sqlite's path cannot quote is tested below,
+    // and so is a path field, whose row holds it in its stored form.
     let allInSql = true;
     for (const [field, value] of Object.entries(where)) {
-      if (!PLAIN_FIELD.test(field)) {
+      if (!PLAIN_FIELD.test(field) || isPathField(field)) {
         allInSql = false;
         continue;
       }
@@ -651,7 +684,7 @@ class SqliteStore implements Store {
     let more = false;
     try {
       for (const row of allInSql ? statement.all(...params) : statement.iterate(...params)) {
-        const object = objectOfRow(row);
+        const object = objectOfRow(row, this.paths);
         if (!matchesWhere(object.data, where)) continue;
         if (objects.length === limit) {
           more = true;
@@ -690,7 +723,7 @@ class SqliteStore implements Store {
   private async *readRows(options: ReadOptions): AsyncGenerator<Fact> {
     this.assertOpen();
     const rows = this.selectFacts(options.after ?? 0, options.object, options.kinds);
-    for (const row of rows) yield factOfRow(row);
+    for (const row of rows) yield factOfRow(row, this.paths);
   }
 
   private assertReadOptions(options: ReadOptions): void {
@@ -751,6 +784,10 @@ class SqliteStore implements Store {
     return row?.count ?? 0;
   }
 
+  private text(value: JsonValue): string {
+    return JSON.stringify(this.paths.storedFields(value));
+  }
+
   private insertFactsLocked(facts: readonly NewFact[], time: number): Fact[] {
     let seq = this.maxSeq();
     const stored: Fact[] = [];
@@ -767,7 +804,7 @@ class SqliteStore implements Store {
           fact.kind,
           object?.type ?? null,
           object?.id ?? null,
-          JSON.stringify(fact.payload),
+          this.text(fact.payload),
           JSON.stringify(fact.cause),
           time,
         );
@@ -856,7 +893,7 @@ class SqliteStore implements Store {
         "WHERE seq > ? ORDER BY seq";
       this.onQuery?.(sql);
       const rows = this.database.query<FactRow, [number]>(sql).all(after);
-      const facts = rows.map(factOfRow);
+      const facts = rows.map((row) => factOfRow(row, this.paths));
       this.dataVersion = version;
       if (facts.length === 0) return;
       const last = facts[facts.length - 1];
@@ -895,7 +932,7 @@ class SqliteStore implements Store {
     const after = this.polledSeq;
     if (last.seq <= after) return;
     const rows = this.selectFactsBetween(after, last.seq);
-    const live = rows.map(factOfRow);
+    const live = rows.map((row) => factOfRow(row, this.paths));
     this.polledSeq = Math.max(after, last.seq);
     this.enqueue(live.map((fact) => ({ fact, target: undefined })));
   }

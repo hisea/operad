@@ -43,7 +43,11 @@ export type ChatMessageRole = "person" | "agent" | "note";
 
 /** Who sent a message beyond its role: a person, a session over MCP, or the server. */
 export type ChatMessageSender =
-  | { readonly type: "person" }
+  | {
+      readonly type: "person";
+      /** A message that came from Telegram: the private chat it came in and who wrote it there, when Telegram said. */
+      readonly telegram?: { readonly chat: number; readonly from?: number | undefined } | undefined;
+    }
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "server" };
 
@@ -469,6 +473,12 @@ export interface ServerQuestions {
 /** The chats module on one store. */
 export interface Chats {
   open(input: OpenChatInput): Chat;
+  /** Deletes the files attached to a chat's messages. */
+  removeFiles(id: string): Promise<void>;
+  /** Whether a reply of the chat runs or is about to, without waiting. */
+  replying(id: string): boolean;
+  /** Drops what is held of a chat that was purged from the store (ADR 0002 D7). */
+  forget(id: string): void;
   get(id: string): Promise<Chat | undefined>;
   /** Every chat, each with all its messages: it reads every chat's whole history. */
   list(): Promise<readonly Chat[]>;
@@ -520,6 +530,11 @@ export interface Chats {
   stop(id: string): Promise<void>;
   /** Whether a reply is running in the chat, or about to start for a message waiting for one. */
   running(id: string): Promise<boolean>;
+  /**
+   * The messages the running round of a chat answers, in their order, with those
+   * delivered to it while it runs; undefined when no round runs.
+   */
+  turn(id: string): Promise<readonly ChatMessage[] | undefined>;
   /**
    * Claims a place for a file about to arrive, before its body is read: `declared` is
    * its length when the sender said it. Refused with a `ChatUploadLimitError` when the

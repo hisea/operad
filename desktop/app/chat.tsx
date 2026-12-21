@@ -1301,7 +1301,7 @@ export function ChatPage(props: ChatPageProps) {
   // event that concerns the reply being written leaves the header, the foot and the finished rows alone.
   const titleNow = computed(() => {
     const now = view();
-    return now === undefined ? "" : chatTitle(now);
+    return now === undefined ? "" : chatTitle(now, now.kind === "bot" ? ownerLabel({ type: "bot", id: now.owner }) : undefined);
   });
   const scrolled = computed(() => loaded() && scrollOffset() >= CHAT_HEADER_TOP + titleHeight());
   const rowContext = computed(
@@ -1313,7 +1313,7 @@ export function ChatPage(props: ChatPageProps) {
         owner: now.owner,
         ...(now.agent === undefined ? {} : { agent: now.agent }),
         // A bot's chat is the bot's: its replies carry the bot's name, which follows a rename.
-        ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}),
+        ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }), ownerName: ownerLabel({ type: "bot", id: now.owner }) } : {}),
         ...(now.task === undefined ? {} : { taskOwner: now.task.owner.id, ownerName: ownerLabel(now.task.owner) }),
       };
     },

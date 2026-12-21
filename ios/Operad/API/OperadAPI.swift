@@ -58,12 +58,15 @@ public struct McpServer: Codable, Sendable, Equatable {
     /// The names of the environment values the server is given. Their values are kept apart and
     /// never given back.
     public var envNames: [String]
+    /// True when the person turned it off: no session is given it. Absent when it is on.
+    public var off: Bool?
 
-    public init(name: String, command: String, args: [String], envNames: [String]) {
+    public init(name: String, command: String, args: [String], envNames: [String], off: Bool? = nil) {
         self.name = name
         self.command = command
         self.args = args
         self.envNames = envNames
+        self.off = off
     }
 }
 
@@ -79,12 +82,16 @@ public struct McpServerInput: Codable, Sendable, Equatable {
     public var args: [String]?
     /// The environment values the server is given.
     public var env: [McpEnvInput]?
+    /// True to turn it off: it keeps its secrets and the tools it first listed, and no session is
+    /// given it until it is on again.
+    public var off: Bool?
 
-    public init(name: String, command: String, args: [String]? = nil, env: [McpEnvInput]? = nil) {
+    public init(name: String, command: String, args: [String]? = nil, env: [McpEnvInput]? = nil, off: Bool? = nil) {
         self.name = name
         self.command = command
         self.args = args
         self.env = env
+        self.off = off
     }
 }
 
@@ -112,7 +119,9 @@ public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
 
 /// What a new bot is made from. Without access the bot gets edits.
 public struct NewBot: Codable, Sendable, Equatable {
-    /// What a person sees: 1 to 60 characters on one line.
+    /// What a person sees: free text, trimmed, 1 to 60 characters on one line with no control
+    /// characters, and no other bot's name. The server makes the id from it, or generates one,
+    /// and the id never changes.
     public var name: String
     public var agent: String
     public var model: String?
@@ -144,6 +153,8 @@ public struct NewBot: Codable, Sendable, Equatable {
 
 /// The settings to change; what is not named stays.
 public struct BotUpdate: Codable, Sendable, Equatable {
+    /// A new name, by the same rule as a new bot's. It changes the name only, not the id or the
+    /// folder.
     public var name: String?
     public var agent: String?
     /// Null clears the model: the agent's own default is used.
@@ -161,8 +172,12 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     /// All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
     /// of servers.
     public var serversText: String?
+    /// Tool servers to add after the ones the bot has, as the mcpServers JSON people paste,
+    /// instead of servers and serversText. A name the bot has already is refused. Adding is the
+    /// person's consent, as for servers.
+    public var addServersText: String?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -172,6 +187,7 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.skillPaths = skillPaths
         self.servers = servers
         self.serversText = serversText
+        self.addServersText = addServersText
     }
 }
 
@@ -270,6 +286,61 @@ public struct TopicList: Codable, Sendable, Equatable {
 
     public init(topics: [Topic]) {
         self.topics = topics
+    }
+}
+
+public struct MemoryBackup: Codable, Sendable, Equatable {
+    /// The backup's name among its file's: the time it was taken, in UTC.
+    public var id: String
+    /// When it was taken, in epoch milliseconds.
+    public var at: Int
+    public var bytes: Int
+    /// The sha256 of its bytes.
+    public var hash: String
+
+    public init(id: String, at: Int, bytes: Int, hash: String) {
+        self.id = id
+        self.at = at
+        self.bytes = bytes
+        self.hash = hash
+    }
+}
+
+public struct MemoryBackupList: Codable, Sendable, Equatable {
+    public var path: String
+    public var version: String
+    public var backups: [MemoryBackup]
+
+    public init(path: String, version: String, backups: [MemoryBackup]) {
+        self.path = path
+        self.version = version
+        self.backups = backups
+    }
+}
+
+public struct MemoryRestore: Codable, Sendable, Equatable {
+    public var path: String
+    public var backup: String
+    /// The file's version as listMemoryBackups gave it.
+    public var version: String
+
+    public init(path: String, backup: String, version: String) {
+        self.path = path
+        self.backup = backup
+        self.version = version
+    }
+}
+
+public struct MemoryRestored: Codable, Sendable, Equatable {
+    public var path: String
+    public var version: String
+    /// The backup kept of the file as it was; absent when it was missing or empty.
+    public var backup: String?
+
+    public init(path: String, version: String, backup: String? = nil) {
+        self.path = path
+        self.version = version
+        self.backup = backup
     }
 }
 
@@ -2228,6 +2299,14 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/clients", query: [], body: Optional<NoBody>.none)
     }
 
+    /// A file of a bot's memory, its version (the hash of its text, the version of the empty text
+    /// when it is missing) and its backups, the newest first. A backup is kept each time a
+    /// non-empty file is replaced or removed, the last 10 of each file. Any file of the bot's
+    /// memory folder but a hidden one; a path out of it is refused with 409.
+    public func listMemoryBackups(bot: String, path: String? = nil) async throws -> MemoryBackupList {
+        try await send("GET", path: "/v1/bots/\(Self.segment(bot))/memory/backups", query: Self.query([("path", path)]), body: Optional<NoBody>.none)
+    }
+
     /// The projects.
     public func listProjects() async throws -> ProjectList {
         try await send("GET", path: "/v1/projects", query: [], body: Optional<NoBody>.none)
@@ -2419,6 +2498,13 @@ public struct OperadAPI: Sendable {
     /// the request comes straight from the computer the server runs on.
     public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/resize", query: [], body: body)
+    }
+
+    /// Put a backup of a file of a bot's memory back, as the person. The file must still be at
+    /// the version given, else it is refused with 409 and nothing changes. The file as it is now
+    /// is kept as a backup first. A backup the file does not have is refused with 409.
+    public func restoreMemoryBackup(bot: String, body: MemoryRestore) async throws -> MemoryRestored {
+        try await send("POST", path: "/v1/bots/\(Self.segment(bot))/memory/restore", query: [], body: body)
     }
 
     /// Let a paused scheduled task go on. The times that came while it was paused are not made

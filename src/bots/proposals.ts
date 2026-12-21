@@ -15,6 +15,7 @@ import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
+import { backUpMemoryFile, withMemoryLock } from "./memory-backups.ts";
 
 /** The store object type of a bot proposal. */
 export const PROPOSAL_OBJECT_TYPE = "bot-proposal";
@@ -75,6 +76,8 @@ export interface ProposeOptions {
   readonly clock?: (() => number) | undefined;
   /** The chat whose agent made the proposal, when there is one. */
   readonly chat?: string | undefined;
+  /** The home, where a memory file is backed up before an accepted proposal replaces or removes it. */
+  readonly home?: string | undefined;
 }
 
 function readIfFile(path: string): string | null {
@@ -371,8 +374,18 @@ export class StaleProposalError extends ProposalError {}
  * A file that already holds the proposal's after text counts as applied, so a
  * half-applied approval can be completed.
  */
-function writeProposalFiles(store: Store, proposal: BotProposal): void {
+function writeProposalFiles(store: Store, proposal: BotProposal, options: ProposeOptions = {}): void {
   const bot = getBot(store, proposal.bot);
+  const home = options.home;
+  if (proposal.kind === "memory" && home !== undefined) {
+    withMemoryLock(home, bot.id, () => writeResolvedFiles(bot, proposal, (path) => backUpMemoryFile(home, bot, path, options)));
+    return;
+  }
+  writeResolvedFiles(bot, proposal, () => undefined);
+}
+
+/** Checks every file of a proposal, then writes them; `backUp` keeps a file as it is before it is written. */
+function writeResolvedFiles(bot: Bot, proposal: BotProposal, backUp: (path: string) => unknown): void {
   const resolved = proposal.changes.map((change) => ({
     full: targetPath(bot, proposal.kind, proposal.skill, change.path),
     path: change.path,
@@ -390,7 +403,10 @@ function writeProposalFiles(store: Store, proposal: BotProposal): void {
     }
     toApply.push(change);
   }
-  for (const { full, after } of toApply) applyChange(full, after);
+  for (const { full, path, after } of toApply) {
+    backUp(path);
+    applyChange(full, after);
+  }
 }
 
 /**
@@ -409,7 +425,7 @@ export function approveProposal(
   if (proposal.state !== "pending") {
     throw new ProposalError(`proposal "${id}" was already ${proposal.state}`);
   }
-  writeProposalFiles(store, proposal);
+  writeProposalFiles(store, proposal, options);
   const applied: BotProposal = {
     ...proposal,
     state: "applied",
@@ -484,7 +500,7 @@ export function finishProposal(store: Store, id: string, options: ProposeOptions
     throw new ProposalError(`proposal "${id}" was not approved, it is ${proposal.state}`);
   }
   try {
-    writeProposalFiles(store, proposal);
+    writeProposalFiles(store, proposal, options);
   } catch (error) {
     if (!(error instanceof BotError)) throw error;
     moveProposal(store, id, "approved", "out-of-date", clock);

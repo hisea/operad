@@ -4,11 +4,12 @@
  * read and change a project's settings. A task's work agent and a review never
  * do. A bot's own session gets a short list of its own: it reads and opens tasks
  * and talks to them, searches its own chats and notes, proposes changes to its
- * memory and skills and adds or removes projects (the person decides each), and never accepts a task, dismisses findings, answers a
+ * memory and skills, writes its own memory when the person clearly says so, and adds or removes projects (the person decides each), and never accepts a task, dismisses findings, answers a
  * question for the person or touches settings. The server checks the list at
  * each call, so a tool left off it is refused by name, not only left unlisted.
  */
 
+import { BOT_MEMORY_TOOL_NAMES, BOT_MEMORY_TOOLS } from "./bot-memory-tools.ts";
 import { BOT_OWN_TOOL_NAMES, BOT_OWN_TOOLS } from "./bot-own-tools.ts";
 import { PROJECT_TOOL_NAMES, PROJECT_TOOLS } from "./project-tools.ts";
 import { SCHEDULE_TOOL_NAMES, SCHEDULE_TOOLS } from "./schedule-tools.ts";
@@ -28,6 +29,7 @@ export const BOT_TOOL_NAMES: readonly string[] = [
   "list_inbox",
   ...SCHEDULE_TOOL_NAMES,
   ...BOT_OWN_TOOL_NAMES,
+  ...BOT_MEMORY_TOOL_NAMES,
   ...PROJECT_TOOL_NAMES,
 ];
 
@@ -39,7 +41,7 @@ function allTools(): readonly ToolDefinition[] {
 /** The tools a session with this grant sees and may call. */
 export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
   if (grant.bot !== undefined) {
-    return [...allTools(), ...BOT_OWN_TOOLS, ...PROJECT_TOOLS].filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
+    return [...allTools(), ...BOT_OWN_TOOLS, ...BOT_MEMORY_TOOLS, ...PROJECT_TOOLS].filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
   }
   return offersSettingsTools(grant) ? [...allTools(), ...SETTINGS_TOOLS] : allTools();
 }
