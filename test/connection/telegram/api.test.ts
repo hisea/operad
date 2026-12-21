@@ -304,4 +304,30 @@ describe("the Bot API", () => {
     expect(calls[0]?.url.endsWith("/sendChatAction")).toBe(true);
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ chat_id: 555, action: "typing" });
   });
+  test("getMe says whether topics are on; createForumTopic and editForumTopic post the chat, thread and name", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const answers: unknown[] = [
+      { ok: true, result: { username: "ada_bot", has_topics_enabled: true } },
+      { ok: true, result: { username: "ada_bot" } },
+      { ok: true, result: { message_thread_id: 77, name: "Notes", icon_color: 1 } },
+      { ok: true, result: true },
+      { ok: true, result: { name: "Notes" } },
+    ];
+    const api: BotApi = createBotApi({
+      token: new Secret("test-token"),
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify(answers.shift()), { status: 200 });
+      },
+    });
+    expect(await api.getMe()).toEqual({ username: "ada_bot", hasTopicsEnabled: true });
+    expect(await api.getMe()).toEqual({ username: "ada_bot" });
+    expect(await api.createForumTopic({ chatId: 555, name: "Notes" })).toBe(77);
+    await api.editForumTopic({ chatId: 555, threadId: 77, name: "Notes 2" });
+    expect(calls.map((call) => call.url.split("/").at(-1))).toEqual(["getMe", "getMe", "createForumTopic", "editForumTopic"]);
+    expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ chat_id: 555, name: "Notes" });
+    expect(JSON.parse(String(calls[3]?.init?.body))).toEqual({ chat_id: 555, message_thread_id: 77, name: "Notes 2" });
+    // A topic made without a thread id is a refusal, not a topic.
+    await expect(api.createForumTopic({ chatId: 555, name: "Notes" })).rejects.toThrow("without a thread id");
+  });
 });

@@ -237,6 +237,59 @@ public struct BotList: Codable, Sendable, Equatable {
     }
 }
 
+/// One topic of a bot: a chat beside the bot's own, with the bot's memory and tools.
+public struct Topic: Codable, Sendable, Equatable {
+    /// The id of the topic's chat: bot-<bot>.topic-<n> for a topic of the app only,
+    /// bot-<bot>.telegram-<chat>-<thread> for one bound to a Telegram topic.
+    public var chat: String
+    public var bot: String
+    /// Absent while the topic has none.
+    public var title: String?
+    /// The first line of the last thing said in it, the person's or the bot's. Absent when
+    /// nothing was.
+    public var lastLine: String?
+    /// When it was last used: its last message, else when it was made.
+    public var lastAt: Int
+    /// True when a Telegram topic opened it; false for one made in an app.
+    public var fromTelegram: Bool
+    public var closed: Bool
+
+    public init(chat: String, bot: String, title: String? = nil, lastLine: String? = nil, lastAt: Int, fromTelegram: Bool, closed: Bool) {
+        self.chat = chat
+        self.bot = bot
+        self.title = title
+        self.lastLine = lastLine
+        self.lastAt = lastAt
+        self.fromTelegram = fromTelegram
+        self.closed = closed
+    }
+}
+
+public struct TopicList: Codable, Sendable, Equatable {
+    public var topics: [Topic]
+
+    public init(topics: [Topic]) {
+        self.topics = topics
+    }
+}
+
+public struct NewTopic: Codable, Sendable, Equatable {
+    /// Absent or blank makes a topic without a title.
+    public var title: String?
+
+    public init(title: String? = nil) {
+        self.title = title
+    }
+}
+
+public struct RenameTopic: Codable, Sendable, Equatable {
+    public var title: String
+
+    public init(title: String) {
+        self.title = title
+    }
+}
+
 /// How a task becomes done: accept waits for a person (or an authorised opener); checks is
 /// done once its checks pass.
 public enum DoneRule: String, Codable, Sendable, Equatable, CaseIterable {
@@ -1129,6 +1182,7 @@ public struct Chat: Codable, Sendable, Equatable {
     public var settings: ChatSettings?
     /// True when the next message starts a new session. Absent otherwise, and from older servers.
     public var newSession: Bool?
+    public var topic: Topic?
     public var messages: [Message]
     public var questions: [Question]
     public var answered: [AnsweredQuestion]
@@ -1142,7 +1196,7 @@ public struct Chat: Codable, Sendable, Equatable {
     /// read.
     public var lastEventId: String
 
-    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, settings: ChatSettings? = nil, newSession: Bool? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], closed: [ClosedQuestion]? = nil, waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
+    public init(id: String, kind: ChatKind, owner: String, agent: String? = nil, model: String? = nil, context: Context? = nil, settings: ChatSettings? = nil, newSession: Bool? = nil, topic: Topic? = nil, messages: [Message], questions: [Question], answered: [AnsweredQuestion], closed: [ClosedQuestion]? = nil, waiting: [Message]? = nil, task: TaskSummary? = nil, lastEventId: String) {
         self.id = id
         self.kind = kind
         self.owner = owner
@@ -1151,6 +1205,7 @@ public struct Chat: Codable, Sendable, Equatable {
         self.context = context
         self.settings = settings
         self.newSession = newSession
+        self.topic = topic
         self.messages = messages
         self.questions = questions
         self.answered = answered
@@ -1219,17 +1274,6 @@ public struct ChatSettingsChange: Codable, Sendable, Equatable {
         self.model = model
         self.effort = effort
         self.access = access
-    }
-}
-
-public struct NewSessionReceipt: Codable, Sendable, Equatable {
-    public var chat: String
-    /// Always true: the next message starts a new session.
-    public var newSession: Bool
-
-    public init(chat: String, newSession: Bool) {
-        self.chat = chat
-        self.newSession = newSession
     }
 }
 
@@ -1650,6 +1694,18 @@ public struct ProjectsChange: Codable, Sendable, Equatable {
     }
 }
 
+/// A bot's topics changed: one was made, renamed, closed or opened again, or a message came
+/// in one. Read the bot's topics again.
+public struct TopicsChange: Codable, Sendable, Equatable {
+    public var type: String
+    public var bot: String
+
+    public init(type: String = "topics", bot: String) {
+        self.type = type
+        self.bot = bot
+    }
+}
+
 /// The tailnet login link appeared or went away, or the node's state, name or address
 /// changed: read the inbox and the tailnet section.
 public struct LoginChange: Codable, Sendable, Equatable {
@@ -1660,14 +1716,15 @@ public struct LoginChange: Codable, Sendable, Equatable {
     }
 }
 
-/// One event of the change stream, by type: task, question, bot, login and projects. It names
-/// what changed and carries no content.
+/// One event of the change stream, by type: task, question, bot, login, projects and topics.
+/// It names what changed and carries no content.
 public enum ChangeEvent: Codable, Sendable, Equatable {
     case task(TaskChange)
     case question(QuestionChange)
     case bot(BotChange)
     case login(LoginChange)
     case projects(ProjectsChange)
+    case topics(TopicsChange)
 
     private enum Tag: String, CodingKey {
         case type = "type"
@@ -1682,6 +1739,7 @@ public enum ChangeEvent: Codable, Sendable, Equatable {
         case "bot": self = .bot(try BotChange(from: decoder))
         case "login": self = .login(try LoginChange(from: decoder))
         case "projects": self = .projects(try ProjectsChange(from: decoder))
+        case "topics": self = .topics(try TopicsChange(from: decoder))
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: container, debugDescription: "unknown type \(tag)")
         }
@@ -1694,6 +1752,7 @@ public enum ChangeEvent: Codable, Sendable, Equatable {
         case .bot(let value): try value.encode(to: encoder)
         case .login(let value): try value.encode(to: encoder)
         case .projects(let value): try value.encode(to: encoder)
+        case .topics(let value): try value.encode(to: encoder)
         }
     }
 }
@@ -2112,6 +2171,13 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/terminals/\(Self.segment(terminal))/close", query: [], body: Optional<NoBody>.none)
     }
 
+    /// Close a bot's topic: it leaves the open topics and keeps what was said. In the app only:
+    /// Telegram cannot close a private chat's topic, and a person's message in it there opens the
+    /// topic again. Closing a closed topic changes nothing.
+    public func closeTopic(chat: String) async throws -> Topic {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/close", query: [], body: Optional<NoBody>.none)
+    }
+
     /// Remove a bot from bots.json and the lists and stop its running reply. Its folder and its
     /// chat stay. Refused while it has a task that has not ended. An app's token only.
     public func deleteBot(bot: String) async throws -> Bot {
@@ -2169,6 +2235,12 @@ public struct OperadAPI: Sendable {
         try await send("GET", path: "/v1/terminals", query: [], body: Optional<NoBody>.none)
     }
 
+    /// A bot's topics, the chats it has beside its own: open and closed, the most recently used
+    /// first. A topic a Telegram topic opened says so.
+    public func listTopics(bot: String) async throws -> TopicList {
+        try await send("GET", path: "/v1/bots/\(Self.segment(bot))/topics", query: [], body: Optional<NoBody>.none)
+    }
+
     /// The worker nodes that joined, by name: whether each is connected now, the version it runs
     /// and when it was last seen; never a key.
     public func listWorkerNodes() async throws -> WorkerNodeList {
@@ -2187,6 +2259,13 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/bots", query: [], body: body)
     }
 
+    /// Make a topic of a bot, with a title or none. When the bot's own chat is bound to a
+    /// Telegram chat and the bot has topics turned on in Telegram, the topic is made there too
+    /// and messages go both ways; otherwise it is the app's only, and nothing says so.
+    public func makeTopic(bot: String, body: NewTopic? = nil) async throws -> Topic {
+        try await send("POST", path: "/v1/bots/\(Self.segment(bot))/topics", query: [], body: body ?? NewTopic())
+    }
+
     /// Move to front: put the task before the other queued tasks of its queue.
     public func moveTaskToFront(task: String) async throws -> TaskSummary {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/move-to-front", query: [], body: Optional<NoBody>.none)
@@ -2195,6 +2274,11 @@ public struct OperadAPI: Sendable {
     /// Open a task in a project. The project's chat is recorded as its opener.
     public func openTask(project: String, body: OpenTask) async throws -> TaskSummary {
         try await send("POST", path: "/v1/projects/\(Self.segment(project))/tasks", query: [], body: body)
+    }
+
+    /// Open a closed topic of a bot again. Opening an open topic changes nothing.
+    public func openTopic(chat: String) async throws -> Topic {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/open", query: [], body: Optional<NoBody>.none)
     }
 
     /// Pause a scheduled task: it opens no run until it goes on. A run that is going is not
@@ -2298,6 +2382,12 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/clients/\(Self.segment(client))/rename", query: [], body: body)
     }
 
+    /// Give a bot's topic a new title, in Telegram too when it is bound to a Telegram topic. A
+    /// bot's own chat refuses it with 409; a chat that is not a bot's with 404.
+    public func renameTopic(chat: String, body: RenameTopic) async throws -> Topic {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/rename", query: [], body: body)
+    }
+
     /// Change a terminal's size, 1 to 1000 columns and rows. Local only: refused with 403 unless
     /// the request comes straight from the computer the server runs on.
     public func resizeTerminal(terminal: String, body: TerminalSize) async throws -> Terminal {
@@ -2347,13 +2437,6 @@ public struct OperadAPI: Sendable {
     /// changeWaiting.
     public func sendWaiting(chat: String, message: String) async throws -> WaitingReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
-    }
-
-    /// Make the next message of a bot's chat start a new session. The messages so far stay to
-    /// read; the new session gets the bot's memory as any new one does. Asking again before that
-    /// message changes nothing. A chat of a project or a task refuses it with 409.
-    public func startNewSession(chat: String) async throws -> NewSessionReceipt {
-        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/new", query: [], body: Optional<NoBody>.none)
     }
 
     /// Start a command, or the person's login shell when the command is empty or absent, on a new

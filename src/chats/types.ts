@@ -187,6 +187,10 @@ export interface Chat {
   readonly fresh?: boolean | undefined;
   /** A name the chat was given, such as the name of the Telegram topic it belongs to. */
   readonly title?: string | undefined;
+  /** Where the chat was opened from: `app` for a topic a person made in an app; absent otherwise. */
+  readonly origin?: string | undefined;
+  /** When a person closed the chat (a bot's topic); absent while it is open. */
+  readonly closedAt?: number | undefined;
   readonly agent: string;
   /** The model the next session uses; unset uses the agent's configured model or its default. */
   readonly model?: string | undefined;
@@ -229,6 +233,8 @@ export interface OpenChatInput {
   readonly access?: AccessProfile | undefined;
   /** A name for the chat. */
   readonly title?: string | undefined;
+  /** Where the chat is opened from: `app` for a topic a person made in an app. */
+  readonly origin?: string | undefined;
 }
 
 /** What a person sends in a message. */
@@ -509,6 +515,8 @@ export interface Chats {
   configure(id: string, input: Omit<OpenChatInput, "id">): void;
   /** Gives a chat a name; the same name again changes nothing. */
   setTitle(id: string, title: string): void;
+  /** Closes a chat (a bot's topic) or opens it again; the same state again changes nothing. What was said stays. */
+  setClosed(id: string, closed: boolean): void;
   /** Uses these adapters for sessions started after this call. */
   setAdapters(adapters: readonly AgentAdapter[]): void;
   /** Uses new home agent settings for sessions started after this call. */

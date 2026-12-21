@@ -294,6 +294,7 @@ class ChatService implements Chats {
       folder,
       access,
       ...(title === undefined ? {} : { title }),
+      ...(input.origin === undefined || input.origin.length === 0 ? {} : { origin: input.origin }),
       createdAt: now,
       updatedAt: now,
     };
@@ -797,6 +798,21 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, title: next, updatedAt: this.clock() }), "chats:title");
   }
 
+  /** Closes a chat or opens it again; the same state again changes nothing. */
+  setClosed(id: string, closed: boolean): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) throw new ChatNotFoundError(id);
+    const { closedAt, ...meta } = decodeChatMeta(stored);
+    if ((closedAt !== undefined) === closed) return;
+    const now = this.clock();
+    this.store.put(
+      CHAT_OBJECT_TYPE,
+      id,
+      encodeChatMeta({ ...meta, ...(closed ? { closedAt: now } : {}), updatedAt: now }),
+      closed ? "chats:close" : "chats:open-again",
+    );
+  }
+
   configure(id: string, input: Omit<OpenChatInput, "id">): void {
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
     if (stored === undefined) throw new ChatNotFoundError(id);
@@ -817,6 +833,8 @@ class ChatService implements Chats {
       ...(chosen === undefined ? {} : { chosen }),
       ...(meta.fresh === true ? { fresh: true } : {}),
       ...(meta.title === undefined ? {} : { title: meta.title }),
+      ...(meta.origin === undefined ? {} : { origin: meta.origin }),
+      ...(meta.closedAt === undefined ? {} : { closedAt: meta.closedAt }),
       createdAt: meta.createdAt,
       updatedAt: this.clock(),
     };

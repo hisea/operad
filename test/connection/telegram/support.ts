@@ -16,6 +16,9 @@ import {
 import type {
   AnswerCallbackRequest,
   BotApi,
+  CreateForumTopicRequest,
+  EditForumTopicRequest,
+  TelegramBotInfo,
   BotCommand,
   DeleteMessageRequest,
   DownloadFileRequest,
@@ -55,8 +58,31 @@ export class FakeApi implements BotApi {
   private fileAttempts = 0;
 
   username = "test_bot";
-  async getMe(): Promise<{ readonly username: string }> {
-    return { username: this.username };
+  /** What `getMe` says of `has_topics_enabled`; undefined leaves it out, as an older Bot API does. */
+  hasTopicsEnabled: boolean | undefined;
+  async getMe(): Promise<TelegramBotInfo> {
+    return { username: this.username, ...(this.hasTopicsEnabled === undefined ? {} : { hasTopicsEnabled: this.hasTopicsEnabled }) };
+  }
+
+  /** The topics made, in order; each gets the thread id `nextThread` had. */
+  readonly createdTopics: CreateForumTopicRequest[] = [];
+  readonly editedTopics: EditForumTopicRequest[] = [];
+  nextThread = 500;
+  /** Makes `createForumTopic` refuse, as Telegram does for a chat without topics. */
+  refuseTopics = false;
+
+  async createForumTopic(request: CreateForumTopicRequest): Promise<number> {
+    if (this.refuseTopics) throw new Error("Bad Request: the chat is not a forum");
+    this.createdTopics.push(request);
+    this.changed();
+    const thread = this.nextThread;
+    this.nextThread += 1;
+    return thread;
+  }
+
+  async editForumTopic(request: EditForumTopicRequest): Promise<void> {
+    this.editedTopics.push(request);
+    this.changed();
   }
   async getFile(request: GetFileRequest): Promise<TelegramFile> {
     this.getFileAttempts += 1;

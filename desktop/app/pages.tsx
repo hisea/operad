@@ -36,6 +36,7 @@ import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
+import { TopicMenu } from "./topics";
 import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
@@ -45,6 +46,7 @@ export type ChatOrigin =
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "project"; readonly project: string; readonly name: string; readonly chat: string }
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
+  | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string }
   | { readonly page: "task"; readonly chat: string; readonly title: string; readonly from?: ChatOrigin };
 
 export type RiskKind = "close" | "failedChecks";
@@ -59,6 +61,10 @@ export type Route =
   | { readonly page: "botnew"; readonly back: Route }
   /** A bot's settings, from the bar of its chat. */
   | { readonly page: "botsettings"; readonly bot: string; readonly name: string; readonly chat: string }
+  // One topic of a bot (a chat beside its own); `rename` opens it with the title in edit.
+  | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string; readonly rename?: boolean }
+  // A bot's All topics page.
+  | { readonly page: "topics"; readonly bot: string; readonly name: string }
   | { readonly page: "tasks"; readonly project?: string; readonly bot?: string }
   | { readonly page: "chat"; readonly chat: string; readonly from?: ChatOrigin; readonly risk?: RiskKind }
   /** One scheduled task: its rule, its next time and all its runs; `project` and `bot` are the Tasks page it came from. */
@@ -2034,7 +2040,7 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
 }
 
 /** A project's or a bot's page: its tasks in the list and its actions on the sheet, both inside one sheet. */
-export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot"; readonly id: string; readonly name: string; readonly chat: string }) {
+export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot"; readonly id: string; readonly name: string; readonly chat: string; readonly onNewTopic?: () => void }) {
   const opened = signal(false);
   const checks = useCheckCache(props.client);
 
@@ -2182,6 +2188,9 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
               onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })}
             />
             <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat, from })} />
+            {props.kind === "bot" && props.onNewTopic !== undefined ? (
+              <TopicMenu testID={`bot-menu:${props.id}`} edge items={[{ id: "new", label: WORDS.newTopic, onSelect: props.onNewTopic }]} />
+            ) : null}
           </View>
         }
       >
