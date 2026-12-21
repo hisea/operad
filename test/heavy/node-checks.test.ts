@@ -106,18 +106,35 @@ async function startServer(where: { readonly home: string; readonly repo: string
  * every request that is open, the connection's stream included, and refuses
  * new ones until `open`.
  */
-function startProxy(target: () => number): { readonly url: string; drop(): void; open(): void; stop(): void } {
+interface Proxy {
+  readonly url: string;
+  /** How many requests it holds unanswered. */
+  readonly held: number;
+  drop(): void;
+  open(): void;
+  /** While on, each output send is taken and never answered, as over a link that died without a word. */
+  holdOutput(on: boolean): void;
+  stop(): void;
+}
+
+function startProxy(target: () => number): Proxy {
   const going = new Set<AbortController>();
   let up = true;
+  let holding = false;
+  let held = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
     async fetch(request) {
       if (!up) return new Response("down", { status: 503 });
+      const url = new URL(request.url);
+      if (holding && url.pathname === NODE_PATHS.output) {
+        held += 1;
+        return await new Promise<Response>(() => undefined);
+      }
       const cut = new AbortController();
       going.add(cut);
-      const url = new URL(request.url);
       try {
         const answer = await fetch(`http://127.0.0.1:${target()}${url.pathname}${url.search}`, {
           method: request.method,
@@ -150,8 +167,14 @@ function startProxy(target: () => number): { readonly url: string; drop(): void;
       }
     },
   });
-  const made = {
+  const made: Proxy = {
     url: `http://127.0.0.1:${server.port}`,
+    get held() {
+      return held;
+    },
+    holdOutput: (on) => {
+      holding = on;
+    },
     drop: () => {
       up = false;
       for (const cut of going) cut.abort();
@@ -275,6 +298,41 @@ describe("a check on a worker node, through its daemon, as real processes", () =
     expect(count(log, "after-the-drop")).toBe(1);
     expect(readFileSync(join(folder, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
     // Once the server has the end, the daemon keeps nothing of the run.
+    await waitUntil(() => readdirSync(join(dir, "runs")).length === 0, 10_000);
+  });
+
+  test("an output send cut off by a dropped connection is sent again on the next one, with the exit, once", async () => {
+    const where = await project();
+    const served = await startServer(where, 0, "linux");
+    const proxy = startProxy(() => served.port);
+    const dir = await joinedFolder(served, proxy.url);
+    const daemon = startDaemon(dir);
+    await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    const folder = await tempRoot("operad-run-");
+
+    // The first output send goes out and is never answered: the link died under it.
+    proxy.holdOutput(true);
+    served.say(`check a echo before-the-drop; echo $$ >> '${folder}/ran'; while [ ! -e '${folder}/go' ]; do sleep 0.05; done; echo after-the-drop`);
+    await waitForPid(join(folder, "ran"));
+    await waitUntil(() => proxy.held > 0, 10_000);
+
+    const dropped = daemon.err.seen.length;
+    const offline = served.out.seen.length;
+    proxy.drop();
+    await daemon.err.next((line) => line.endsWith("the connection to the server dropped"), dropped);
+    await served.out.next((line) => line.startsWith("worker node linux: offline"), offline);
+    // The command ends before the node is back.
+    writeFileSync(join(folder, "go"), "");
+    await waitUntil(() => existsSync(join(dir, "runs")) && readdirSync(join(dir, "runs")).some((id) => existsSync(join(dir, "runs", id, "exit.json"))), 10_000);
+    proxy.holdOutput(false);
+    proxy.open();
+
+    const result = await checked(served, "a");
+    expect(result.lastFailure).toBeNull();
+    const log = checkLog(where.home, "a");
+    expect(count(log, "before-the-drop")).toBe(1);
+    expect(count(log, "after-the-drop")).toBe(1);
+    expect(readFileSync(join(folder, "ran"), "utf8").trim().split("\n")).toHaveLength(1);
     await waitUntil(() => readdirSync(join(dir, "runs")).length === 0, 10_000);
   });
 

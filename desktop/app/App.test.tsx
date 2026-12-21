@@ -7544,7 +7544,7 @@ for (const scale of [100, 125]) {
 
 // --- The settings page: the Worker nodes section (261220-h85e) ---------------
 
-test("Worker nodes lists each node online with when it was last seen, or when an offline one was, and Remove takes it away", async () => {
+test("Worker nodes lists each node online or when it was last seen, and Remove takes it away", async () => {
   const w = themed(undefined);
   w.workerNodes = [
     { name: "linux", fingerprint: "SHA256:a", joinedAt: 1, online: true, ready: true, version: "a".repeat(40), lastSeenAt: Date.now() },
@@ -7557,7 +7557,7 @@ test("Worker nodes lists each node online with when it was last seen, or when an
   expect(app.shows("id:section:nodes:item >> text:Worker nodes")).toBe(true);
   await app.press("id:section:nodes:item");
   await app.waitFor("id:node:linux");
-  expect(app.shows("id:node:linux >> text:Online · Last seen 0m ago")).toBe(true);
+  expect(app.shows("id:node:linux >> text:Online")).toBe(true);
   expect(app.shows("id:node:mini >> text:Last seen 5m ago")).toBe(true);
   expect(app.accessibility("id:node:mini:remove")?.label).toBe("Remove mini");
   await app.press("id:node:mini:remove");

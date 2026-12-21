@@ -15,8 +15,8 @@ const node = (name: string, extra: Partial<WorkerNode> = {}): WorkerNode => ({
 });
 
 describe("a worker node's row", () => {
-  test("says Online with when it was last seen, Last seen … ago, or Offline for one never seen", () => {
-    expect(rowOf(node("linux", { online: true, ready: true, lastSeenAt: NOW - 2 * 60_000 }), NOW)).toEqual({ name: "linux", online: true, line: "Online · Last seen 2m ago" });
+  test("says Online for a connected node, Last seen … ago for one away, or Offline for one never seen", () => {
+    expect(rowOf(node("linux", { online: true, ready: true, lastSeenAt: NOW - 2 * 60_000 }), NOW)).toEqual({ name: "linux", online: true, line: "Online" });
     expect(rowOf(node("linux", { online: true, ready: true }), NOW)).toEqual({ name: "linux", online: true, line: "Online" });
     expect(rowOf(node("linux", { lastSeenAt: NOW - 5 * 60_000 }), NOW)).toEqual({ name: "linux", online: false, line: "Last seen 5m ago" });
     expect(rowOf(node("linux"), NOW)).toEqual({ name: "linux", online: false, line: "Offline" });

@@ -31,13 +31,15 @@ export interface NodesView {
 export type NodesClient = Pick<OperadClient, "listWorkerNodes" | "removeWorkerNode">;
 
 /**
- * A node's row: "Online · Last seen 0m ago" while it is connected (its last
- * heartbeat), "Last seen 5m ago" once it is not, or "Offline" for one never
- * seen.
+ * A node's row: "Online" while it is connected, "Last seen 5m ago" once it is
+ * not, or "Offline" for one never seen.
  */
 export function rowOf(node: WorkerNode, now: number): NodeRow {
-  const seen = node.lastSeenAt === undefined ? undefined : WORDS.lastSeen(ago(now, node.lastSeenAt));
-  const line = node.online ? (seen === undefined ? WORDS.online : `${WORDS.online} · ${seen}`) : (seen ?? WORDS.offline);
+  const line = node.online
+    ? WORDS.online
+    : node.lastSeenAt === undefined
+      ? WORDS.offline
+      : WORDS.lastSeen(ago(now, node.lastSeenAt));
   return { name: cleanName(node.name), online: node.online, line };
 }
 

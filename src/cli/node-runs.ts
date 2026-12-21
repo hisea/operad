@@ -89,6 +89,8 @@ async function git(args: readonly string[], stdin?: ReadableStream<Uint8Array>):
 /** The work the daemon does for the server, across its connections. */
 export class NodeRuns {
   private session: string | undefined;
+  /** Aborted when the connection ends, so no request outlives it. */
+  private connection: AbortController | undefined;
   private readonly runs = new Map<string, LocalRun>();
   private readonly work: string;
   private readonly runsDir: string;
@@ -110,6 +112,8 @@ export class NodeRuns {
 
   /** A connection began: the server named the runs it waits for. */
   attach(session: string, waited: readonly WaitedRun[]): void {
+    this.connection?.abort();
+    this.connection = new AbortController();
     this.session = session;
     const wanted = new Map(waited.map((one) => [one.id, one.from]));
     for (const run of [...this.runs.values()]) {
@@ -129,6 +133,8 @@ export class NodeRuns {
   /** The connection ended: output waits in the files for the next one. */
   detach(): void {
     this.session = undefined;
+    this.connection?.abort();
+    this.connection = undefined;
   }
 
   /** One line of work from the server. */
@@ -155,9 +161,11 @@ export class NodeRuns {
 
   private async post(path: string, body: Record<string, unknown>): Promise<Response> {
     const session = this.session;
-    if (session === undefined) throw new Error("not connected");
+    const connection = this.connection;
+    if (session === undefined || connection === undefined) throw new Error("not connected");
     return await fetch(`${this.options.server}${path}`, {
       method: "POST",
+      signal: connection.signal,
       headers: { "content-type": "application/json", [NODE_SESSION_HEADER]: session },
       body: JSON.stringify(body),
     });
@@ -326,7 +334,6 @@ export class NodeRuns {
       return;
     }
     run.pumping = true;
-    let failed = false;
     try {
       do {
         run.again = false;
@@ -360,11 +367,14 @@ export class NodeRuns {
         }
       } while (run.again);
     } catch {
-      // The connection went: the next one names how much the server got.
-      failed = true;
+      // The connection went, or the server stumbled: the next try, or the
+      // next connection, starts from how much the server got.
     } finally {
       run.pumping = false;
-      if (run.again && !failed) void this.pump(run);
+      // Something asked for another send while this one was going: send
+      // again on whatever connection there is now. Without one, the next
+      // connection's welcome sends.
+      if (run.again && this.session !== undefined) void this.pump(run);
     }
   }
 }
