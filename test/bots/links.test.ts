@@ -49,7 +49,7 @@ function rig(): LinkRig {
   const wiki = join(home, "wiki");
   mkdirSync(wiki, { recursive: true });
   mkdirSync(join(home, "bot", "default", "memory"), { recursive: true });
-  return { root, home, wiki, search: new MemorySearch(home, {}, { file: searchDatabasePath(home) }) };
+  return { root, home, wiki, search: new MemorySearch(home, { file: searchDatabasePath(home) }) };
 }
 
 describe("the links a note writes", () => {
@@ -510,7 +510,7 @@ describe("the link table", () => {
     expect(r.search.backend.allLinks()).toHaveLength(1);
     r.search.close();
 
-    const rebuilt = new MemorySearch(r.home, {}, { tokenizer: "unicode61" });
+    const rebuilt = new MemorySearch(r.home, { tokenizer: "unicode61" });
     try {
       // Before a refresh the rebuilt index has no links: they were part of
       // what the tokenizer change threw away.

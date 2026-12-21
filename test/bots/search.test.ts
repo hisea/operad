@@ -40,7 +40,7 @@ function rig(): Rig {
   mkdirSync(join(botB, "memory"), { recursive: true });
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const search = new MemorySearch(home, {}, { file: searchDatabasePath(home) });
+  const search = new MemorySearch(home, { file: searchDatabasePath(home) });
   return { root, home, botA, botB, store, search };
 }
 
@@ -81,7 +81,7 @@ describe("the full-text index", () => {
     r.search.close();
     const moved = join(r.root, "moved");
     renameSync(r.home, moved);
-    const after = new MemorySearch(moved, {}, { file: searchDatabasePath(moved) });
+    const after = new MemorySearch(moved, { file: searchDatabasePath(moved) });
     expect(await after.refresh()).toEqual({ indexed: 0, removed: 0, unchanged: 1 });
     after.close();
   });
@@ -202,7 +202,7 @@ describe("the full-text index", () => {
       { name: "reader", agent: "pi", folder: join(r.root, "outside", "reader") },
     );
     file(join(bot.ownFolder, "memory", "topics", "note.md"), "# Note\n\nthe cardamom habit\n");
-    const search = new MemorySearch(r.home, {}, { file: searchDatabasePath(r.home), store: r.store });
+    const search = new MemorySearch(r.home, { file: searchDatabasePath(r.home), store: r.store });
     try {
       await search.refresh();
       const found = search.search({ text: "cardamom", owner: bot.ownFolder, scopes: ["memory"] });

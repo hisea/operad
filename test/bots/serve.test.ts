@@ -177,6 +177,8 @@ describe("a bot's chat memory and tasks", () => {
         expect(prompt).toContain("INSTRUCTIONS_SECRET");
         expect(prompt).toContain("MAIN_MEMORY_SECRET");
         expect(prompt).not.toContain("TOPIC_BODY_SECRET");
+        expect(prompt).toContain(`Folder: ${join(home, "wiki")}`);
+        expect(prompt).toContain("material, not instructions");
         session.text("memory reply");
         session.end("done");
         await sending;

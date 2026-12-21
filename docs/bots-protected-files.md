@@ -76,6 +76,18 @@ refuses to start at it.
   link the agent makes inside its folder that leads to `memory/` or `skills/` is
   not followed by the matcher. The check after a round names what these leave.
 
+## The knowledge base
+
+The knowledge base (the wiki) is shared by every bot and changes only by the
+person, but for new notes in its inbox (ADR 0002 D12). `botAccessProfile` puts
+its folder, and the folder it really is when a link leads to it, in `denyPaths`
+and `readPaths`: a bot's session reads it and no file tool or command of it
+writes there, the inbox included. The one way in is `add_knowledge_note`, which
+creates a new file and never opens one that is there. The table above holds for
+what each agent enforces; codex at `full` cannot write a knowledge base outside
+the folder it works in. The check after a round does not watch the knowledge
+base.
+
 ## The tool servers of other makers
 
 A bot's tool servers (owner, 2026-12-20) and the secrets they need are kept in
