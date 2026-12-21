@@ -3933,3 +3933,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-kjxt-M3 | scripts/lint-native.ts | the link's directory is left behind after the lint | test/scripts/lint-native.test.ts: an old x64 CPU under glibc runs the musl build with a libc.so link, then removes it |
 | 261220-52c6-M6 | test/fixtures/waiting.ts | a fixture handed to systemd when its parent ended went on waiting | test/fixtures/waiting.test.ts: a fixture whose parent is the systemd that takes in orphans ends at once |
 | 261220-52c6-M6 | test/fixtures/waiting.ts | reverted: that change and its test are not in the code | superseded by 261221-uuuy-M1 |
+| 261221-uuuy-M1 | test/fixtures/waiting.ts | only parent 1 counts as orphaned at load, the starter's pid ignored (run on Linux) | test/fixtures/waiting.test.ts: a fixture orphaned to a subreaper when its module loads ends at once |
