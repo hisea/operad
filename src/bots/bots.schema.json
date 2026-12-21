@@ -84,7 +84,8 @@
               "properties": {
                 "command": { "type": "string", "minLength": 1, "description": "The program, such as npx." },
                 "args": { "type": "array", "items": { "type": "string" }, "description": "Its arguments, such as [\"-y\", \"some-server@1.2.3\"]." },
-                "envNames": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "The names of the environment values the server is given; their values are kept apart." }
+                "envNames": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "The names of the environment values the server is given; their values are kept apart." },
+                "off": { "type": "boolean", "description": "True when the person turned the server off: no session is given it, and it keeps its secrets and the tools it first listed." }
               }
             }
           }

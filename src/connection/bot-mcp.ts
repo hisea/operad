@@ -341,7 +341,8 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
   async function forChat(chatId: string, agent: string): Promise<ChatMcp | undefined> {
     const botId = botIdOf(chatId);
     const bot = botId === undefined ? undefined : findBot(store, botId);
-    const servers = bot?.mcpServers ?? [];
+    // A server the person turned off is not looked at and not given; the chat says nothing of it.
+    const servers = (bot?.mcpServers ?? []).filter((server) => server.off !== true);
     const lineChat = botOfChat(chatId) !== undefined ? chatId : chatOfStoredTask(store, chatId, bot?.id ?? "");
     if (bot === undefined || servers.length === 0) return undefined;
     if (!MCP_AGENTS.includes(agent)) {

@@ -16,6 +16,8 @@ export interface BotMcpServer {
   readonly args: readonly string[];
   /** The names of the environment values the server is given; the values are stored apart. */
   readonly envNames: readonly string[];
+  /** True when the person turned it off: it keeps its place, its secrets and its tools as they were first listed, and no session is given it. */
+  readonly off?: boolean | undefined;
 }
 
 /** One server as a client gives it. A secret is a text; null keeps the value stored for that name. */
@@ -24,6 +26,8 @@ export interface McpServerGiven {
   readonly command: string;
   readonly args?: readonly string[] | undefined;
   readonly env?: Readonly<Record<string, string | null>> | undefined;
+  /** True when the person turned it off. */
+  readonly off?: boolean | undefined;
 }
 
 /** A server setting that is refused, with the line a person reads. */
@@ -255,7 +259,13 @@ export function checkMcpServers(given: unknown): McpServerGiven[] {
         env[variable] = value === null ? null : String(value);
       }
     }
-    made.push({ name: String(name), command: String(command).trim(), args, ...(Object.keys(env).length === 0 ? {} : { env }) });
+    made.push({
+      name: String(name),
+      command: String(command).trim(),
+      args,
+      ...(Object.keys(env).length === 0 ? {} : { env }),
+      ...(entry["off"] === true ? { off: true } : {}),
+    });
   }
   return made;
 }
@@ -295,7 +305,24 @@ export function parseMcpServersText(text: string): McpServerGiven[] {
 
 /** What a stored list says of one server: no secret. */
 export function mcpServerOf(given: McpServerGiven): BotMcpServer {
-  return { name: given.name, command: given.command, args: [...(given.args ?? [])], envNames: Object.keys(given.env ?? {}) };
+  return {
+    name: given.name,
+    command: given.command,
+    args: [...(given.args ?? [])],
+    envNames: Object.keys(given.env ?? {}),
+    ...(given.off === true ? { off: true } : {}),
+  };
+}
+
+/** A stored server given again as it is: each secret keeps the value stored for its name. */
+export function givenOf(server: BotMcpServer): McpServerGiven {
+  return {
+    name: server.name,
+    command: server.command,
+    args: [...server.args],
+    ...(server.envNames.length === 0 ? {} : { env: Object.fromEntries(server.envNames.map((name) => [name, null])) }),
+    ...(server.off === true ? { off: true } : {}),
+  };
 }
 
 /** One server as a stored object holds it; anything that is not a server is left out. */
@@ -306,7 +333,7 @@ export function decodeMcpServers(value: unknown): readonly BotMcpServer[] {
     if (!isRecord(entry) || typeof entry["name"] !== "string" || typeof entry["command"] !== "string") continue;
     const args = Array.isArray(entry["args"]) ? entry["args"].filter((item): item is string => typeof item === "string") : [];
     const envNames = Array.isArray(entry["envNames"]) ? entry["envNames"].filter((item): item is string => typeof item === "string") : [];
-    found.push({ name: entry["name"], command: entry["command"], args, envNames });
+    found.push({ name: entry["name"], command: entry["command"], args, envNames, ...(entry["off"] === true ? { off: true } : {}) });
   }
   return found;
 }

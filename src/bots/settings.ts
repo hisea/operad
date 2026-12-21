@@ -182,8 +182,10 @@ function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
   for (const [serverName, server] of Object.entries(value)) {
     if (!isRecord(server)) return fail(`${field}.${serverName}`, "must be an object");
     for (const key of Object.keys(server)) {
-      if (key !== "command" && key !== "args" && key !== "envNames") fail(`${field}.${serverName}.${key}`, "is not a server setting");
+      if (key !== "command" && key !== "args" && key !== "envNames" && key !== "off") fail(`${field}.${serverName}.${key}`, "is not a server setting");
     }
+    const off = server["off"];
+    if (off !== undefined && typeof off !== "boolean") fail(`${field}.${serverName}.off`, "must be true or false");
     const names = server["envNames"];
     if (names !== undefined && (!Array.isArray(names) || names.some((item) => typeof item !== "string"))) {
       fail(`${field}.${serverName}.envNames`, "must be a list of names");
@@ -193,6 +195,7 @@ function mcpServersOfEntry(value: unknown, field: string): BotMcpServer[] {
       command: server["command"],
       args: server["args"],
       env: Object.fromEntries((Array.isArray(names) ? names : []).map((item) => [String(item), null])),
+      off,
     });
   }
   try {

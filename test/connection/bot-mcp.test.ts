@@ -1,7 +1,7 @@
 /** The tool servers of other makers a bot's chat is given: looked at before each session, kept off when their tools changed, and proposed by the bot only as a question. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   allMcpSecretValues,
@@ -180,6 +180,34 @@ describe("a server that is on", () => {
     session.end("done", { sessionId: "s1" });
     await sending;
     expect(await w.everythingSaid()).not.toContain(SECRET);
+  });
+});
+
+describe("a server the person turned off", () => {
+  test("is not started and not given, and the chat says nothing of it", async () => {
+    const w = await world({ server: { off: true } });
+    const session = await w.round("hello");
+    expect(servers(session)).toBeUndefined();
+    expect(await w.notes()).toEqual([]);
+    expect(existsSync(w.pidFile)).toBe(false);
+    expect(readPin(w.store, "ada", "files")).toBeUndefined();
+  });
+
+  test("keeps the tools it first listed, so tools that changed while it was off are asked about when it is on again", async () => {
+    const w = await world();
+    await w.round("one");
+    const bot = findBot(w.store, "ada");
+    if (bot === undefined) throw new Error("no bot");
+    const on = bot.mcpServers?.[0];
+    if (on === undefined) throw new Error("no server");
+    saveBot({ store: w.store, home: w.home }, { id: "ada", name: bot.name, agent: bot.agent, mcpServers: [{ ...on, off: true }] });
+    expect(readPin(w.store, "ada", "files")?.tools.map((tool) => tool.name)).toEqual(["read"]);
+    w.setTools([READS, WRITES]);
+    expect(servers(await w.round("two"))).toBeUndefined();
+    expect(await w.notes()).toEqual([]);
+    saveBot({ store: w.store, home: w.home }, { id: "ada", name: bot.name, agent: bot.agent, mcpServers: [on] });
+    expect(servers(await w.round("three"))).toBeUndefined();
+    expect(await w.notes()).toEqual(['Tool server "files" is off: its tools changed; the inbox asks whether to allow them.']);
   });
 });
 

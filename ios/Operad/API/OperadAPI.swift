@@ -58,12 +58,15 @@ public struct McpServer: Codable, Sendable, Equatable {
     /// The names of the environment values the server is given. Their values are kept apart and
     /// never given back.
     public var envNames: [String]
+    /// True when the person turned it off: no session is given it. Absent when it is on.
+    public var off: Bool?
 
-    public init(name: String, command: String, args: [String], envNames: [String]) {
+    public init(name: String, command: String, args: [String], envNames: [String], off: Bool? = nil) {
         self.name = name
         self.command = command
         self.args = args
         self.envNames = envNames
+        self.off = off
     }
 }
 
@@ -79,12 +82,16 @@ public struct McpServerInput: Codable, Sendable, Equatable {
     public var args: [String]?
     /// The environment values the server is given.
     public var env: [McpEnvInput]?
+    /// True to turn it off: it keeps its secrets and the tools it first listed, and no session is
+    /// given it until it is on again.
+    public var off: Bool?
 
-    public init(name: String, command: String, args: [String]? = nil, env: [McpEnvInput]? = nil) {
+    public init(name: String, command: String, args: [String]? = nil, env: [McpEnvInput]? = nil, off: Bool? = nil) {
         self.name = name
         self.command = command
         self.args = args
         self.env = env
+        self.off = off
     }
 }
 
@@ -161,8 +168,12 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     /// All the tool servers the bot has from now on, as the mcpServers JSON people paste, instead
     /// of servers.
     public var serversText: String?
+    /// Tool servers to add after the ones the bot has, as the mcpServers JSON people paste,
+    /// instead of servers and serversText. A name the bot has already is refused. Adding is the
+    /// person's consent, as for servers.
+    public var addServersText: String?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -172,6 +183,7 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.skillPaths = skillPaths
         self.servers = servers
         self.serversText = serversText
+        self.addServersText = addServersText
     }
 }
 
