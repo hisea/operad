@@ -16,7 +16,8 @@
  * with `bun run test:real`. A change under `src/agents/<agent>/` should be
  * followed by `bun run test:real` by the person or the lead, by hand. Each
  * test file gets its own TMPDIR through the preload; a leftover fails with
- * status 70. Each step's whole output is written in one piece and any failed
+ * status 70, and so does a test LaunchAgent still loaded after the serial step.
+ * Each step's whole output is written in one piece and any failed
  * step fails the check.
  *
  * Measured on this 10-core Mac, with load average printed by uptime:
@@ -38,6 +39,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -46,6 +48,7 @@ import { join } from "node:path";
 import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
 import { messageOf } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
+import { agentsLeftBy, loadedTestAgents, runLaunchctl, type TestAgent } from "./launch-agents.ts";
 import {
   REAL_TEST_COMMAND,
   REAL_TEST_SKIP_REASON,
@@ -986,6 +989,11 @@ export interface RunTestsOptions {
   readonly runStep?: TestStepRunner | undefined;
   readonly write?: ((text: string) => void) | undefined;
   readonly writeError?: ((text: string) => void) | undefined;
+  /**
+   * The loaded test LaunchAgents, asked after the serial step. By default
+   * launchd is asked on a Mac when the steps are real ones.
+   */
+  readonly findAgents?: (() => readonly TestAgent[]) | undefined;
 }
 
 export interface RunTestsOutcome {
@@ -1089,13 +1097,25 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       const serialOutcome = await run(serialStep, context);
       show(serialOutcome);
     }
+    const findAgents =
+      options.findAgents ??
+      (options.runStep === undefined && process.platform === "darwin"
+        ? () => loadedTestAgents(runLaunchctl, process.getuid?.() ?? 0)
+        : undefined);
+    // Asked before the scratch folder goes, while this run's agents can be told apart.
+    const agents =
+      alone.length === 0 || findAgents === undefined ? [] : agentsLeftBy(findAgents(), realpathSync(scratch));
     if (folderGone(options.cwd, reportFolder)) return { exitCode: 2, tests, folderGone: true };
     const leftovers = leftoverEntries(scratch, testsRoot);
     if (leftovers.total > 0) {
       for (const line of leftovers.lines) writeError(`${line}\n`);
       exitCode = 70;
     }
-    let clean = leftovers.total === 0;
+    for (const agent of agents) {
+      writeError(`run-tests: LaunchAgent still loaded after the tests: ${agent.label}; a test unloads what it loads.\n`);
+      exitCode = 70;
+    }
+    let clean = leftovers.total === 0 && agents.length === 0;
     if (reportLeftovers(await guard.findLeftovers(), (line) => writeError(`${line}\n`))) {
       exitCode = LEFTOVER_PROCESS_EXIT;
       clean = false;

@@ -244,6 +244,9 @@ export interface Task {
   readonly updatedAt: number;
 }
 
+/** A step of a task with no chain, of those its bars show. */
+export type TaskBarStep = "prepare" | "work" | "check" | "merge";
+
 /** A task and the changes a caller makes to its fields. */
 export interface TaskRuleChanges {
   readonly after?: readonly string[] | undefined;
@@ -467,6 +470,8 @@ export interface Tasks {
   list(filter?: TaskFilter): readonly Task[];
   /** The model a task runs, ran or will run, when one is named or resolved. */
   modelOf(task: Task): string | undefined;
+  /** The steps a task with no chain goes through, in order. */
+  barSteps(task: Task): readonly TaskBarStep[];
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
   taskPlace(id: string): AgentPlace | undefined;

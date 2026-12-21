@@ -134,6 +134,22 @@ mount(() => (
             delete target.reason;
             inbox.set({ items: [] });
           })}
+          {control("ctl:steps-bot", "bot steps", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.state = "working";
+            target.step = "work";
+            target.steps = ["work"];
+            delete target.reviewOf;
+            delete target.reason;
+            inbox.set({ items: [] });
+          })}
+          {control("ctl:steps-unchecked", "unchecked steps", () => {
+            const target = reviewTask();
+            if (target === undefined) return;
+            target.steps = ["work", "merge"];
+            inbox.set({ items: [] });
+          })}
           {control("ctl:review-done", "rdone", () => {
             const target = reviewTask();
             if (target === undefined) return;

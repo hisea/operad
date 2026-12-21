@@ -121,7 +121,7 @@ export function IconButton(props: {
 const BAR: Readonly<Record<Exclude<Bar, "bad">, string>> = { done: "bg-past", now: "bg-step", todo: "bg-faint" };
 
 /**
- * A chain's bar is 100px wide whatever the number of its links; a task with no chain has the four step bars. A failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader.
+ * A chain's bar is 100px wide whatever the number of its links; a task with no chain has one for each of its steps. A failed step is broken in two, the current bar pulses while the task runs, and the state is said beside it for a screen reader.
  * `small` is the chip's (board Chat): bars 7 by 4, 2px apart, in 34px whatever the number of bars.
  */
 export function Steps(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean; readonly small?: boolean }) {

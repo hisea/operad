@@ -257,6 +257,8 @@ export interface TaskSummary {
   readonly chat: string;
   /** The id of the task this task reviews, when this task is a review. */
   readonly reviewOf?: string;
+  /** The steps a task with no chain goes through, in order; absent for a task with a chain. */
+  readonly steps?: readonly TaskBarStep[];
   /**
    * The links of the task's chain in order and how each stands. Absent for a task with no
    * chain.
@@ -390,6 +392,8 @@ export interface TaskFile {
 
 export type LinkProgressState = "passed" | "running" | "waiting" | "failed" | "stopped" | "later";
 
+export type TaskBarStep = "prepare" | "work" | "check" | "merge";
+
 /**
  * How one link of a chain stands. later is a link that has not begun or that waits for a
  * place, waiting one that waits for the person, and stopped one that ran and ended without
@@ -406,6 +410,8 @@ export interface LinkProgress {
   readonly failures: number;
   /** How many times the chain came back to it and it was entered again. */
   readonly sentBack: number;
+  /** True for the project's check when its link has no commands: it has no bar. */
+  readonly runsNothing?: boolean;
   /** When its last run began. */
   readonly startedAt?: number;
   /** When its last run ended. */
@@ -458,6 +464,8 @@ export interface TaskDetail {
   readonly brief?: string;
   /** The chain fixed when a project task was opened. */
   readonly chain?: readonly ChainLink[];
+  /** The steps a task with no chain goes through, in order; absent for a task with a chain. */
+  readonly steps?: readonly TaskBarStep[];
   /**
    * The links of the task's chain in order and how each stands. Absent for a task with no
    * chain.

@@ -55,9 +55,17 @@ const LINK_BAR: Readonly<Record<LinkProgress["state"], Bar>> = {
   later: "todo",
 };
 
-/** The bar of a chain: one segment for each of its links, in order. */
+/**
+ * The bar of a chain: one segment for each of its links that runs something, in
+ * order. While one that runs nothing is passed through, the segment before it is now.
+ */
 export function chainBars(progress: readonly LinkProgress[]): readonly Bar[] {
-  return progress.map((link) => LINK_BAR[link.state]);
+  const bars: Bar[] = [];
+  for (const link of progress) {
+    if (link.runsNothing !== true) bars.push(LINK_BAR[link.state]);
+    else if (link.state === "running" && bars.length > 0) bars[bars.length - 1] = "now";
+  }
+  return bars;
 }
 
 /** Whether a reason is the server's line for a full queue. */

@@ -1,7 +1,7 @@
 /**
- * What the desktop's views draw from a task, apart from how: the four step
- * bars (prepare, work, check, merge), the short time since a change, the
- * model's short name, the Tasks table's columns, and its groups by state.
+ * What the desktop's views draw from a task, apart from how: the step bars
+ * (of prepare, work, check, merge, or a chain's links), the short time since a
+ * change, the model's short name, the Tasks table's columns, and its groups by state.
  */
 import type { CheckResult, TaskDetail, TaskState, TaskSummary } from "../api/operad-api";
 import { chainBars } from "./chain";
@@ -42,11 +42,12 @@ export function visibleCheck(task: Pick<TaskSummary, "state" | "progress">, chec
 }
 
 /**
- * A chain's bar has one segment for each of its links. The four bars of a task
- * with no chain: a working task's steps before its step are done and its own
- * is now; a pending one has done all but the merge, its check broken when its
- * check result says `passed === false`; a done one all four; a queued or
- * closed one none. A review has only its one bar.
+ * A chain's bar has one segment for each of its links. A task with no chain has
+ * one for each of the steps the server says it has (the four, from a server that
+ * does not say): a working task's steps before its step are done and its own is
+ * now; a pending one has done all but the merge, its check broken when its check
+ * result says `passed === false`; a done one all; a queued or closed one none.
+ * A review has only its one bar.
  */
 export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[] {
   if (task.progress !== undefined) return chainBars(task.progress);
@@ -56,11 +57,18 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
     if (checksFailed(task, check)) return ["bad"];
     return ["now"];
   }
-  if (task.state === "done") return ["done", "done", "done", "done"];
-  if (task.state === "pending") return checksFailed(task, check) ? ["done", "done", "bad", "todo"] : ["done", "done", "done", "todo"];
-  if (task.state !== "working") return ["todo", "todo", "todo", "todo"];
-  const at = Math.max(0, ORDER.indexOf(BAR_STEP[task.step ?? "prepare"]));
-  return ORDER.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
+  const steps = task.steps ?? ORDER;
+  if (task.state === "done") return steps.map(() => "done");
+  if (task.state === "pending") {
+    const failed = checksFailed(task, check);
+    return steps.map((step) => (step === "merge" ? "todo" : step === "check" && failed ? "bad" : "done"));
+  }
+  if (task.state !== "working") return steps.map(() => "todo");
+  // A step it has no bar for (a check with no commands) shows at the next one, or at the last.
+  const current = ORDER.indexOf(BAR_STEP[task.step ?? "prepare"]);
+  const next = steps.findIndex((step) => ORDER.indexOf(step) >= current);
+  const at = next < 0 ? steps.length - 1 : next;
+  return steps.map((_, index) => (index < at ? "done" : index === at ? "now" : "todo"));
 }
 
 /**
