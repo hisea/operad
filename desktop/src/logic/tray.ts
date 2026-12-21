@@ -21,7 +21,7 @@ export type TrayEntry =
 /** What the menu bar shows on: the app's tray and its panel, or a fake in a test. */
 export interface TrayPort {
   setTitle(title: string): void;
-  /** The native menu: the waiting items, then Open operad, Settings and Quit operad. */
+  /** The native menu: the waiting items, then Open operad, Settings, Restart to update when an update waits, and Quit operad. */
   setMenu(entries: readonly TrayEntry[]): void;
   /** What the panel shows; it draws it again at once when it is open. */
   setPanel(model: PanelModel): void;
@@ -77,6 +77,8 @@ export interface MenuBarOptions {
   /** Opens a link in the browser; only the https link the server gives for an inbox item reaches it. */
   readonly openLink: (url: string) => void;
   readonly quit: () => void;
+  /** Restarts into the update that waits (`update.ts`); the native menu offers it once one does. */
+  readonly restartToUpdate?: () => void;
   readonly clock?: MenuClock;
   readonly log?: (line: string) => void;
 }
@@ -505,6 +507,7 @@ export class MenuBar {
   private started = false;
   private live = false;
   private usageGeneration = 0;
+  private updateReady = false;
   private readonly clock: MenuClock;
 
   constructor(private readonly options: MenuBarOptions) {
@@ -540,6 +543,13 @@ export class MenuBar {
     this.live = live;
   }
 
+  /** An update was downloaded and checked: the native menu offers "Restart to update" above Quit. */
+  setUpdateReady(ready: boolean): void {
+    if (this.updateReady === ready) return;
+    this.updateReady = ready;
+    this.show();
+  }
+
   /** The inbox was read elsewhere (the inbox page): show it without reading again. */
   inboxRead(inbox: Inbox): void {
     this.inbox = inbox;
@@ -571,7 +581,8 @@ export class MenuBar {
     } else if (action === "open-login") {
       // The link is read from the server again, not taken from the panel.
       void openInboxLink(LOGIN_ITEM, () => this.options.readInbox()?.then((inbox) => inbox ?? { items: [] }), this.options.openLink);
-    } else if (action === "quit") this.options.quit();
+    } else if (action === "restart-to-update") this.options.restartToUpdate?.();
+    else if (action === "quit") this.options.quit();
   }
 
   private every(slot: number, ms: number, read: () => Promise<void>): void {
@@ -635,6 +646,7 @@ export class MenuBar {
       ...(waiting.length === 0 ? [] : [{ type: "divider" as const }]),
       { type: "normal", label: WORDS.openApp, action: "open-inbox" },
       { type: "normal", label: WORDS.settings, action: "open-settings" },
+      ...(this.updateReady ? [{ type: "normal" as const, label: WORDS.restartToUpdate, action: "restart-to-update" }] : []),
       { type: "normal", label: WORDS.quit, action: "quit" },
     ]);
     this.options.port.setPanel(model);

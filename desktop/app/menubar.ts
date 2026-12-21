@@ -35,6 +35,8 @@ export function startMenuBar(options: {
   readonly open: (target: OpenTarget) => void;
   // Reads the inbox for the menu bar; the app's one owner of the held inbox answers.
   readonly readInbox: () => Promise<Inbox | undefined>;
+  /** Restarts into the update that waits. */
+  readonly restartToUpdate: () => void;
 }): MenuBar {
   let title = "";
   let menu: NativeMenuItem[] = [];
@@ -71,6 +73,7 @@ export function startMenuBar(options: {
     },
     openLink: (url) => void openUrl(url),
     quit: () => Application.quit(),
+    restartToUpdate: options.restartToUpdate,
     clock: systemMenuClock,
   });
   const panels = new PanelWindows({

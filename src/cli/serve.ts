@@ -12,6 +12,7 @@ import {
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openDesktopPublisher,
   openBotFileGuard,
   openBotMcp,
   openProposalQuestions,
@@ -496,6 +497,21 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     mcpUrl = mcp.url;
     const botFeeds = openBotFeeds({ store, chats: runner.chats, served: runner.served, tasks: runner.tasks, log });
     undo.push(() => botFeeds.close());
+    // The desktop app's updates: published after merges into the project desktop-updates.json names, served above.
+    const desktopPublisher = openDesktopPublisher({
+      home,
+      store,
+      projects: () =>
+        runner.served.map((served) => ({
+          id: served.id,
+          projectPath: served.projects.projectPath,
+          mainBranch: served.projects.settings().mainBranch,
+        })),
+      log,
+    });
+    undo.push(() => desktopPublisher.close());
+    // A merge while the server was stopped is published at the start.
+    desktopPublisher.request();
     const telegram = await time("Telegram", () =>
       startTelegram({
         home,

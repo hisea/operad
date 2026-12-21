@@ -47,7 +47,8 @@
     },
     "process": {
       "execute": [
-        "operad"
+        "operad",
+        "/usr/bin/env"
       ],
       "env": [
         "OPERAD_HOME"
