@@ -20,6 +20,7 @@ const bot = (access: AccessLevel, servers: readonly BotMcpServer[]): Bot => ({
   id: "reader",
   name: "reader",
   folder: join(HOME, "bot", "reader"),
+  ownFolder: join(HOME, "bot", "reader"),
   agent: "claude",
   access,
   skillPaths: [],

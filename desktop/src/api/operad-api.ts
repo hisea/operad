@@ -16,7 +16,11 @@ export interface Bot {
   readonly agent: string;
   readonly model?: string;
   readonly effort?: string;
-  /** The bot's own folder. */
+  /**
+   * The folder the bot works in: the shared bot folder unless the bot names its own. Its
+   * memory and skills are in <folder>/<id> in the shared folder, or in the folder itself when
+   * it names its own.
+   */
   readonly folder?: string;
   readonly access?: BotAccess;
   /** The skill folders given to the bot. */
@@ -88,7 +92,11 @@ export interface NewBot {
   readonly agent: string;
   readonly model?: string;
   readonly effort?: string;
-  /** The bot's own folder; without it the default folder of the options, as <folder>/<id>. */
+  /**
+   * The folder the bot works in; without it, or naming the shared bot folder of the options,
+   * the bot works in the shared folder and keeps its memory and skills in <folder>/<id>.
+   * Another folder holds its memory and skills itself.
+   */
   readonly folder?: string;
   readonly access?: BotAccess;
   /** Skill folders, each with a SKILL.md. */
@@ -157,7 +165,10 @@ export interface SkillOption {
 
 export interface BotOptions {
   readonly agents: readonly AgentOption[];
-  /** The default folder: a new bot's own folder is made in it, as <folder>/<id>. */
+  /**
+   * The shared bot folder: a new bot that names no folder works in it and keeps its memory and
+   * skills in <folder>/<id>.
+   */
   readonly folder: string;
   readonly skills: readonly SkillOption[];
 }

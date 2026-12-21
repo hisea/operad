@@ -1,8 +1,9 @@
 /**
  * What a bot may search and read: its own past chats and its own notes
  * (`memory/`), never another bot's chat or folder, and not the shared wiki.
- * The owner of a document is the folder it belongs to; a request names the
- * asking bot's folder and nothing a bot gives can change it.
+ * The owner of a document is the bot's own folder (`Bot.ownFolder`), not the
+ * shared folder every bot works in; a request names the asking bot's own
+ * folder and nothing a bot gives can change it.
  */
 
 import type { Store } from "../../store/index.ts";
@@ -71,7 +72,7 @@ export class OwnSearch {
     await this.refreshed();
     const result = this.search.search({
       text: input.text,
-      owner: bot.folder,
+      owner: bot.ownFolder,
       scopes: input.scope === undefined ? OWN_SCOPES : [input.scope],
       ...(input.limit === undefined ? {} : { limit: input.limit }),
     });
@@ -91,7 +92,7 @@ export class OwnSearch {
   read(bot: Bot, input: { readonly id: string; readonly from?: number | undefined; readonly to?: number | undefined }): OwnRead {
     const read = this.search.read({
       id: input.id,
-      owner: bot.folder,
+      owner: bot.ownFolder,
       ...(input.from === undefined ? {} : { from: input.from }),
       ...(input.to === undefined ? {} : { to: input.to }),
     });

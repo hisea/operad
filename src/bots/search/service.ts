@@ -113,23 +113,40 @@ function rootsOf(
   return roots;
 }
 
-/** The bot folders named directly or held as bot objects in a store. */
+/** The own folder of each bot a store holds, by id: where its memory is (a bot stored before it had one: its folder). */
+function ownFoldersOf(store: Store): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  let cursor: string | undefined;
+  do {
+    const page = store.list("bot", {
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: 1000,
+    });
+    for (const object of page.objects) {
+      const own = object.data["ownFolder"] ?? object.data["folder"];
+      if (typeof own === "string" && own.length > 0) found.set(object.id, own);
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return found;
+}
+
+/** The bot a stored chat belongs to: its own chat or one beside it (`bot-<id>[.<rest>]`), or a task the bot owns. */
+function botOfStoredChat(store: Store, id: string): string | undefined {
+  if (id.startsWith("bot-")) {
+    const bot = id.slice("bot-".length).split(".", 1)[0] ?? "";
+    return bot.length === 0 ? undefined : bot;
+  }
+  const task = store.get("task", id)?.data;
+  return task !== undefined && task["ownerType"] === "bot" && typeof task["ownerId"] === "string" ? task["ownerId"] : undefined;
+}
+
+/** The bots' own folders, named directly or held as bot objects in a store. */
 function botFoldersOf(options: OpenSearchOptions, store: Store | undefined): readonly string[] {
   const folders = [...(options.botFolders ?? [])];
   for (const source of [options.store, store]) {
     if (source === undefined) continue;
-    let cursor: string | undefined;
-    do {
-      const page = source.list("bot", {
-        ...(cursor === undefined ? {} : { cursor }),
-        limit: 1000,
-      });
-      for (const object of page.objects) {
-        const folder = object.data["folder"];
-        if (typeof folder === "string" && folder.length > 0) folders.push(folder);
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
+    folders.push(...ownFoldersOf(source).values());
   }
   return folders;
 }
@@ -338,6 +355,7 @@ export class MemorySearch {
     const seen = new Set<string>();
     let indexed = 0;
     let unchanged = 0;
+    const ownFolders = ownFoldersOf(store);
     let cursor: string | undefined;
     do {
       const page = store.list("chat", {
@@ -345,7 +363,7 @@ export class MemorySearch {
         limit: 200,
       });
       for (const object of page.objects) {
-        const owner = chatOwner(object.data);
+        const owner = chatOwner(object.data, botOfStoredChat(store, object.id), ownFolders);
         if (owner === undefined || object.data["run"] === true) continue;
         const id = `chat:${object.id}`;
         seen.add(id);

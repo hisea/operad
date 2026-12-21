@@ -105,7 +105,7 @@ describe("the file, as before and with the new fields", () => {
     const read = await readHomeBots(w.home);
     expect(read).toEqual({
       ok: true,
-      bots: [{ id: "old", name: "old", folder: join(w.home, "f"), agent: "claude", skillPaths: ["s"] }],
+      bots: [{ id: "old", name: "old", folder: join(w.home, "f"), ownFolder: join(w.home, "f"), agent: "claude", skillPaths: ["s"] }],
     });
     w.close();
   });
@@ -185,7 +185,7 @@ describe("making a bot", () => {
         [made.id]: { name: "写作助手", agent: "claude", model: "opus", effort: "high", access: "plan" },
       },
     });
-    expect(made).toMatchObject({ folder: join(w.home, "bots", made.id), access: "plan", effort: "high" });
+    expect(made).toMatchObject({ folder: join(w.home, "bots"), ownFolder: join(w.home, "bots", made.id), access: "plan", effort: "high" });
     expect(existsSync(join(w.home, "bots", made.id, "memory"))).toBe(true);
     expect(readdirSync(w.home).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     // What the watch reads is what the lists hold: the watch changes nothing.
@@ -424,14 +424,16 @@ describe("changing a bot", () => {
     w.close();
   });
 
-  test("an entry leaves the folder out only when reading it back gives the same place", async () => {
+  test("an entry leaves the folder out only when the bot works in the shared folder", async () => {
     const w = await world();
-    const bot: Bot = { id: "mine", name: "mine", agent: "claude", folder: join(w.home, "bots", "mine"), skillPaths: [], createdAt: 0, updatedAt: 0 };
-    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
+    const shared: Bot = { id: "mine", name: "mine", agent: "claude", folder: join(w.home, "bots"), ownFolder: join(w.home, "bots", "mine"), skillPaths: [], createdAt: 0, updatedAt: 0 };
+    expect(entryOf(shared, w.home)["folder"]).toBeUndefined();
+    // An old own folder that exists changes nothing: reading the entry back finds it again.
     mkdirSync(join(w.home, "bot", "mine"), { recursive: true });
-    expect(entryOf(bot, w.home)["folder"]).toBe(join(w.home, "bots", "mine"));
-    mkdirSync(join(w.home, "bots", "mine"), { recursive: true });
-    expect(entryOf(bot, w.home)["folder"]).toBeUndefined();
+    expect(entryOf({ ...shared, ownFolder: join(w.home, "bot", "mine") }, w.home)["folder"]).toBeUndefined();
+    // A bot that names its own folder, even the subfolder a shared bot would have, keeps it named.
+    const named: Bot = { ...shared, folder: join(w.home, "bots", "mine"), ownFolder: join(w.home, "bots", "mine") };
+    expect(entryOf(named, w.home)["folder"]).toBe(join(w.home, "bots", "mine"));
     w.close();
   });
 
@@ -458,13 +460,13 @@ describe("removing a bot", () => {
     const w = await world(JSON.stringify(before));
     const gone = w.ctx.bots.get("gone");
     mkdirSync(gone.folder, { recursive: true });
-    writeFileSync(join(gone.folder, "note.md"), "x");
+    writeFileSync(join(gone.ownFolder, "note.md"), "x");
     const answer = await removeBotFromHome(w.ctx, "gone");
     expect(answer.id).toBe("gone");
     expect(w.file()).toEqual({ bots: { keep: before.bots.keep } });
     expect(w.ctx.bots.find("gone")).toBeUndefined();
     expect(w.removed).toEqual(["gone"]);
-    expect(readFileSync(join(gone.folder, "note.md"), "utf8")).toBe("x");
+    expect(readFileSync(join(gone.ownFolder, "note.md"), "utf8")).toBe("x");
     expect(await refusal(removeBotFromHome(w.ctx, "gone"))).toMatchObject({ message: 'there is no bot "gone"' });
     w.close();
   });
