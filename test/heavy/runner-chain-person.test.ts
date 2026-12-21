@@ -52,10 +52,10 @@ describe("a chain at a person link", () => {
       commits(await w.adapter.session(), "a.txt", "Drawn.");
       await w.asked(task.id);
       const seen: (readonly string[])[] = [];
-      const put = w.store.put.bind(w.store);
-      w.store.put = (type, id, data, cause) => {
-        const result = put(type, id, data, cause);
-        if (type === "task" && id === task.id) seen.push(w.links(id));
+      const putMany = w.store.putMany.bind(w.store);
+      w.store.putMany = (writes, cause) => {
+        const result = putMany(writes, cause);
+        if (writes.some((write) => write.type === "task" && write.id === task.id)) seen.push(w.links(task.id));
         return result;
       };
       w.accept(task.id);

@@ -318,10 +318,10 @@ describe("a started task", () => {
     try {
       const session = await w.adapter.session();
       commitFile(session.request.cwd, "feature.txt");
-      const originalPut = w.store.put.bind(w.store);
-      w.store.put = (type, id, data, cause) => {
-        if (type === "task" && cause === "tasks:merged") throw new Error("disk full");
-        return originalPut(type, id, data, cause);
+      const originalPutMany = w.store.putMany.bind(w.store);
+      w.store.putMany = (writes, cause) => {
+        if (writes.some((write) => write.type === "task") && cause === "tasks:merged") throw new Error("disk full");
+        return originalPutMany(writes, cause);
       };
       session.end("done");
       const failed = await w.reach(

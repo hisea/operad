@@ -1,0 +1,175 @@
+[
+ {
+  "id": "t1",
+  "reviewSeries": 2,
+  "createdOrder": 1,
+  "owner": {
+   "type": "project",
+   "id": "p1"
+  },
+  "opener": {
+   "type": "chat",
+   "id": "c1"
+  },
+  "rules": {
+   "after": [],
+   "queue": "q",
+   "checks": [],
+   "doneBy": "accept",
+   "openerAuthorised": false
+  },
+  "state": "queued",
+  "messages": [
+   {
+    "text": "first task: do the work",
+    "time": 1000
+   },
+   {
+    "text": "a reply with ünïcödé and \"quotes\"",
+    "time": 2000,
+    "sender": {
+     "type": "person"
+    }
+   },
+   {
+    "text": "a third message",
+    "time": 3000
+   }
+  ],
+  "head": 0,
+  "checked": -1,
+  "merged": -1,
+  "fails": 0,
+  "waived": [],
+  "accepted": false,
+  "prepareRun": 0,
+  "createdAt": 1000,
+  "updatedAt": 3000,
+  "reason": "waiting for a place in queue \"q\"",
+  "chain": [
+   {
+    "kind": "code",
+    "doer": "agent",
+    "queue": "q",
+    "brief": "work.md",
+    "changes": true,
+    "reviews": false
+   },
+   {
+    "kind": "check",
+    "doer": "exec",
+    "commands": [],
+    "changes": false,
+    "reviews": false
+   }
+  ],
+  "unworked": true
+ },
+ {
+  "id": "t2",
+  "createdOrder": 2,
+  "owner": {
+   "type": "project",
+   "id": "p1"
+  },
+  "opener": {
+   "type": "chat",
+   "id": "c1"
+  },
+  "rules": {
+   "after": [
+    "t1"
+   ],
+   "queue": "q",
+   "checks": [],
+   "doneBy": "accept",
+   "openerAuthorised": false
+  },
+  "state": "queued",
+  "messages": [
+   {
+    "text": "second task",
+    "time": 3000
+   }
+  ],
+  "head": 0,
+  "checked": -1,
+  "merged": -1,
+  "fails": 0,
+  "waived": [],
+  "accepted": false,
+  "prepareRun": 0,
+  "createdAt": 3000,
+  "updatedAt": 3000,
+  "reason": "waiting for tasks: t1",
+  "chain": [
+   {
+    "kind": "code",
+    "doer": "agent",
+    "queue": "q",
+    "brief": "work.md",
+    "changes": true,
+    "reviews": false
+   },
+   {
+    "kind": "check",
+    "doer": "exec",
+    "commands": [],
+    "changes": false,
+    "reviews": false
+   }
+  ]
+ },
+ {
+  "id": "t3",
+  "createdOrder": 3,
+  "owner": {
+   "type": "project",
+   "id": "p1"
+  },
+  "opener": {
+   "type": "chat",
+   "id": "c2"
+  },
+  "rules": {
+   "after": [],
+   "queue": "q",
+   "checks": [],
+   "doneBy": "accept",
+   "openerAuthorised": false
+  },
+  "state": "closed",
+  "messages": [
+   {
+    "text": "closed task",
+    "time": 3000
+   }
+  ],
+  "head": 0,
+  "checked": -1,
+  "merged": -1,
+  "fails": 0,
+  "waived": [],
+  "accepted": false,
+  "prepareRun": 0,
+  "createdAt": 3000,
+  "updatedAt": 4000,
+  "chain": [
+   {
+    "kind": "code",
+    "doer": "agent",
+    "queue": "q",
+    "brief": "work.md",
+    "changes": true,
+    "reviews": false
+   },
+   {
+    "kind": "check",
+    "doer": "exec",
+    "commands": [],
+    "changes": false,
+    "reviews": false
+   }
+  ]
+ }
+]
