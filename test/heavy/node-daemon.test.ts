@@ -126,22 +126,26 @@ describe("the worker node daemon, as real processes", () => {
     const first = await startServer(home, ownVersion(), 0, "linux");
     const dir = await joinedFolder(first);
     const daemon = startDaemon(dir);
-    await first.out.next((line) => line === `worker node linux: online, version ${ownVersion().commit.slice(0, 12)}`);
-    await daemon.err.next((line) => line.endsWith(`connected to http://127.0.0.1:${first.port} as linux, version ${ownVersion().commit.slice(0, 12)}`));
+    await first.out.next((line) => line === `worker node linux: online, version ${ownVersion().commit.slice(0, 12)}`, 0);
+    await daemon.err.next((line) => line.endsWith(`connected to http://127.0.0.1:${first.port} as linux, version ${ownVersion().commit.slice(0, 12)}`), 0);
 
+    // Taken before the kill: the daemon sees the drop at once, and may print
+    // it before `exited` resolves here, so a mark taken after could pass it.
+    const mark = daemon.err.seen.length;
     first.child.kill("SIGKILL");
     await first.child.exited;
-    const mark = daemon.err.seen.length;
     await daemon.err.next((line) => line.endsWith("the connection to the server dropped"), mark);
 
     // The same home, so the same store and server key; the same port.
     const second = await startServer(home, ownVersion(), first.port);
-    await second.out.next((line) => line.startsWith("worker node linux: online"));
+    await second.out.next((line) => line.startsWith("worker node linux: online"), 0);
     await daemon.err.next((line) => line.includes("connected to"), mark);
 
+    // Taken before the kill, as the drop's mark is: the server may log the offline line first.
+    const offlineMark = second.out.seen.length;
     daemon.child.kill("SIGKILL");
     await daemon.child.exited;
-    const offline = await second.out.next((line) => line.startsWith("worker node linux: offline"));
+    const offline = await second.out.next((line) => line.startsWith("worker node linux: offline"), offlineMark);
     expect(["worker node linux: offline (disconnected)", "worker node linux: offline (no heartbeat)"]).toContain(offline);
     // The daemon never printed its key.
     const pem = readFileSync(join(dir, "node-key.pem"), "utf8");
