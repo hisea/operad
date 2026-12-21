@@ -75,6 +75,7 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
+import type { BotReviews } from "./bot-review.ts";
 import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
 import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
@@ -134,6 +135,8 @@ export interface ResourcesOptions {
   readonly topics?: TopicSync | undefined;
   /** Told when the person restored a file of a bot's memory, so the check after a round takes it as accepted. */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
+  /** The bots' reviews (`bot-review.ts`); without them a review is refused. */
+  readonly reviews?: Pick<BotReviews, "start"> | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -396,6 +399,7 @@ export function botJson(bot: Bot): Json {
             ...(server.off === true ? { off: true } : {}),
           })),
         }),
+    ...(bot.autoReview === true ? { autoReview: true } : {}),
     chat: botChatId(bot.id),
   };
 }
@@ -433,6 +437,7 @@ function botSettingsOf(given: Json): BotChange {
     folder: text("folder"),
     ...(isBotAccess(access) ? { access } : {}),
     skillPaths: paths,
+    ...(typeof given.autoReview === "boolean" ? { autoReview: given.autoReview } : {}),
     ...mcpOf(given),
   };
 }
@@ -1379,6 +1384,14 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     );
     if (restored.written) options.memoryWritten?.(bot.id, [restored.path]);
     return { path: restored.path, version: restored.version, ...optional("backup", restored.backup?.id) };
+  },
+  startReview: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    const reviews = options.reviews;
+    if (reviews === undefined) throw new HttpRefusal(409, "this server does not review bots");
+    const run = reviews.start(bot.id, "person");
+    void run?.catch((error: unknown) => options.log(`bot ${bot.id}: its review failed: ${messageOf(error)}`));
+    return { started: run !== undefined };
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),

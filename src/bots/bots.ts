@@ -60,6 +60,8 @@ export interface Bot {
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
   /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
   readonly keepRunsDays?: number | undefined;
+  /** True when the bot reviews its chats by itself (ADR 0002 D12); off when absent. */
+  readonly autoReview?: boolean | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -99,6 +101,8 @@ export interface CreateBotInput {
   readonly mcpServers?: readonly BotMcpServer[] | undefined;
   /** How many days the ended runs of its repeating tasks are kept (ADR 0002 D7). */
   readonly keepRunsDays?: number | undefined;
+  /** True when the bot reviews its chats by itself. */
+  readonly autoReview?: boolean | undefined;
 }
 
 export interface BotUpdateInput {
@@ -225,6 +229,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     skillPaths,
     ...(mcpServers.length === 0 ? {} : { mcpServers }),
     ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
+    ...(data["autoReview"] === true ? { autoReview: true } : {}),
     createdAt,
     updatedAt,
   };
@@ -241,6 +246,7 @@ function encodeBot(bot: Bot): JsonObject {
     effort: bot.effort ?? null,
     access: bot.access ?? null,
     keepRunsDays: bot.keepRunsDays ?? null,
+    autoReview: bot.autoReview === true,
     skillPaths: [...bot.skillPaths],
     mcpServers: (bot.mcpServers ?? []).map((server) => ({
       name: server.name,
@@ -308,6 +314,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     skillPaths: [...(input.skillPaths ?? [])],
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
+    ...(input.autoReview === true ? { autoReview: true } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -354,6 +361,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     skillPaths: [...(input.skillPaths ?? [])],
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
+    ...(input.autoReview === true ? { autoReview: true } : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -402,6 +410,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     skillPaths: next.skillPaths,
     ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
     ...(next.keepRunsDays === undefined ? {} : { keepRunsDays: next.keepRunsDays }),
+    ...(next.autoReview === true ? { autoReview: true } : {}),
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };

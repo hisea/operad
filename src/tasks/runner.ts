@@ -38,6 +38,7 @@ import {
   removeBot,
   saveBot,
   keepMemorySafe,
+  botOfReviewChat,
   sessionMemoryPrefix,
   memoryAfterCompaction,
   MEMORY_COMPACT_AT,
@@ -702,7 +703,8 @@ class TaskRunner implements Runner {
 
   /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
   private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
-    const botName = botOfChat(chatId);
+    // A review's session has its own short list of tools (`issueBotTools`).
+    const botName = botOfChat(chatId) ?? botOfReviewChat(chatId);
     if (this.botTools === undefined || botName === undefined) return undefined;
     const bot = this.botOf(botName);
     if (bot === undefined) return undefined;
@@ -978,6 +980,7 @@ class TaskRunner implements Runner {
         ...(given.effort === undefined ? {} : { effort: given.effort }),
         ...(given.access === undefined ? {} : { access: given.access }),
         ...(given.keepRunsDays === undefined ? {} : { keepRunsDays: given.keepRunsDays }),
+        ...(given.autoReview === true ? { autoReview: true } : {}),
         skillPaths: given.skillPaths,
         ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
       });

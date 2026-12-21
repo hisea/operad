@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type NewBot } from "../../src/api/operad-api";
+import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type NewBot, type ReviewStarted } from "../../src/api/operad-api";
 import {
   accessChoices,
   addedSkill,
@@ -75,7 +75,7 @@ const draftOfClaude = (): BotDraft => {
 
 describe("what the form holds", () => {
   test("a new bot starts on the first agent, on Default, with Edit its folder and no skill", () => {
-    expect(draftOfClaude()).toEqual({ name: "", agent: "claude", model: undefined, effort: undefined, access: "edits", folder: undefined, skillPaths: [] });
+    expect(draftOfClaude()).toEqual({ name: "", agent: "claude", model: undefined, effort: undefined, access: "edits", folder: undefined, skillPaths: [], autoReview: false });
     expect(startingDraft({ ...OPTIONS, agents: [] })).toBeUndefined();
   });
 
@@ -384,7 +384,8 @@ describe("the New bot form", () => {
 });
 
 describe("a bot's settings", () => {
-  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; bot?: Bot } = {}) {
+  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; bot?: Bot } = {}) {
+    const reviewed: string[] = [];
     const sent: BotUpdate[] = [];
     const gone: string[] = [];
     let held = overrides.bot ?? BOT;
@@ -404,12 +405,16 @@ describe("a bot's settings", () => {
           return Promise.resolve(held);
         },
         deleteBot: overrides.deleteBot ?? (() => Promise.resolve(BOT)),
+        startReview: (id) => {
+          reviewed.push(id);
+          return overrides.startReview?.() ?? Promise.resolve({ started: true });
+        },
       },
       "research",
       () => undefined,
       () => gone.push("research"),
     );
-    return { form, sent, gone };
+    return { form, sent, gone, reviewed };
   }
 
   /** The changes go one after another: wait until each has been answered. */
@@ -423,6 +428,35 @@ describe("a bot's settings", () => {
     await settled(form);
     expect(sent).toEqual([{ access: "full" }, { effort: "high" }]);
     expect(form.bot?.access).toBe("full");
+  });
+
+  test("Review automatically is off unless the bot says so, and the switch sends it at once, alone", async () => {
+    const { form, sent } = settings();
+    await form.load();
+    expect(form.draft?.autoReview).toBe(false);
+    form.choose({ autoReview: true });
+    await settled(form);
+    expect(sent).toEqual([{ autoReview: true }]);
+    expect(form.bot?.autoReview).toBe(true);
+    form.choose({ autoReview: false });
+    await settled(form);
+    expect(sent).toEqual([{ autoReview: true }, { autoReview: false }]);
+    const on = settings({ bot: { ...BOT, autoReview: true } });
+    await on.form.load();
+    expect(on.form.draft?.autoReview).toBe(true);
+  });
+
+  test("Review now starts a review of the bot; a refusal shows under Memory and the next press clears it", async () => {
+    let refuse = true;
+    const { form, reviewed } = settings({ startReview: () => (refuse ? Promise.reject(refusal("this server does not review bots")) : Promise.resolve({ started: true })) });
+    await form.load();
+    await form.reviewNow();
+    expect(reviewed).toEqual(["research"]);
+    expect(form.problems.fields.memory).toBe("this server does not review bots");
+    refuse = false;
+    await form.reviewNow();
+    expect(form.problems.fields.memory).toBeUndefined();
+    expect(reviewed).toEqual(["research", "research"]);
   });
 
   test("a change of agent sends the new agent with what it does not know cleared, in one change", async () => {

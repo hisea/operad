@@ -11,6 +11,7 @@ export * from "./memory-backups.ts";
 export * from "./memory-write.ts";
 export * from "./bots.ts";
 export * from "./proposals.ts";
+export * from "./review.ts";
 export * from "./proposal-question.ts";
 export * from "./settings.ts";
 export * from "./mcp.ts";

@@ -108,6 +108,29 @@ describe("a round that changed the bot's memory or skills", () => {
     guard.close();
   });
 
+  test("a round of the bot's review is guarded as the bot's, and the line is in the bot's own chat", async () => {
+    const { f, ada, guard } = await world();
+    const review = "review:ada";
+    f.chats.open({ id: review, agent: "fake", folder: ada.folder });
+    const sayIn = (role: "person" | "agent", text: string): void => {
+      f.store.append([
+        {
+          kind: "chat.message",
+          payload: { id: `m-${Math.random()}`, role, text, attachments: [] },
+          cause: "test:message",
+          object: { type: "chat", id: review },
+        },
+      ]);
+    };
+    sayIn("person", "You are reviewing");
+    write(ada, "memory/index.md", "# Memory\n\n- written by the review itself\n");
+    sayIn("agent", "proposed");
+    expect(await notes(f)).toEqual(["Changed without a proposal: ada/memory/index.md."]);
+    const inReview = ((await f.chats.get(review))?.messages ?? []).filter((message) => message.role === "note");
+    expect(inReview).toEqual([]);
+    guard.close();
+  });
+
   test("names every file, however many", async () => {
     const { f, ada, guard } = await world();
     say(f, "person", "hello");

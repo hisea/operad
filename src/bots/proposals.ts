@@ -15,7 +15,8 @@ import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
-import { backUpMemoryFile, withMemoryLock } from "./memory-backups.ts";
+import { backUpMemoryFile, localDate, withMemoryLock } from "./memory-backups.ts";
+import { recordRejectedChange, rejectedRecently, REJECTED_KEPT_MS } from "./review.ts";
 
 /** The store object type of a bot proposal. */
 export const PROPOSAL_OBJECT_TYPE = "bot-proposal";
@@ -61,6 +62,8 @@ export interface BotProposal {
   readonly decidedAt?: number | undefined;
   /** The chat whose agent made the proposal, when there is one. */
   readonly chat?: string | undefined;
+  /** True when a review of the bot made it. */
+  readonly review?: boolean | undefined;
 }
 
 /** A memory file to write or remove: `content: null` removes it. */
@@ -78,6 +81,8 @@ export interface ProposeOptions {
   readonly chat?: string | undefined;
   /** The home, where a memory file is backed up before an accepted proposal replaces or removes it. */
   readonly home?: string | undefined;
+  /** A review of the bot makes the proposal. */
+  readonly review?: boolean | undefined;
 }
 
 function readIfFile(path: string): string | null {
@@ -123,6 +128,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
   const createdAt = typeof data["createdAt"] === "number" ? data["createdAt"] : 0;
   const decidedAt = typeof data["decidedAt"] === "number" ? data["decidedAt"] : undefined;
   const chat = typeof data["chat"] === "string" ? data["chat"] : undefined;
+  const review = data["review"] === true;
   return {
     id,
     bot,
@@ -134,6 +140,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
     createdAt,
     ...(decidedAt === undefined ? {} : { decidedAt }),
     ...(chat === undefined ? {} : { chat }),
+    ...(review ? { review } : {}),
   };
 }
 
@@ -153,6 +160,7 @@ function encodeProposal(proposal: BotProposal): JsonObject {
     ...(proposal.decidedAt === undefined ? {} : { decidedAt: proposal.decidedAt }),
     ...(proposal.skill === undefined ? {} : { skill: proposal.skill }),
     ...(proposal.chat === undefined ? {} : { chat: proposal.chat }),
+    ...(proposal.review === true ? { review: true } : {}),
   };
   return data;
 }
@@ -272,6 +280,7 @@ function storeProposal(
     changes,
     createdAt: (options.clock ?? Date.now)(),
     ...(options.chat === undefined ? {} : { chat: options.chat }),
+    ...(options.review === true ? { review: true } : {}),
   };
   store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(proposal), `bot.proposal:${id}`);
   return proposal;
@@ -286,6 +295,12 @@ export function proposeMemoryChange(
 ): BotProposal {
   const bot = getBot(store, botId);
   const normalized = normalizeMemoryChanges(bot, changes);
+  const rejectedAt = rejectedRecently(store, botId, normalized.changes, (options.clock ?? Date.now)());
+  if (rejectedAt !== undefined) {
+    throw new ProposalError(
+      `the person rejected this change on ${localDate(rejectedAt)}: do not propose it again before ${localDate(rejectedAt + REJECTED_KEPT_MS)}`,
+    );
+  }
   const title =
     normalized.changes.length === 1
       ? `Change memory file ${normalized.changes[0]?.path ?? ""}`
@@ -478,7 +493,10 @@ export function answerProposalWith(
   alongside: readonly NewFact[],
   clock: () => number = Date.now,
 ): boolean {
-  return moveProposal(store, proposal.id, "pending", apply ? "approved" : "rejected", clock, alongside);
+  const moved = moveProposal(store, proposal.id, "pending", apply ? "approved" : "rejected", clock, alongside);
+  // A memory change the person rejected is not proposed again for 30 days.
+  if (moved && !apply && proposal.kind === "memory") recordRejectedChange(store, proposal.bot, proposal.changes, clock());
+  return moved;
 }
 
 /** What writing an approved proposal came to; `reason` says why nothing was written. */

@@ -44,6 +44,8 @@ export interface BotChange {
   readonly folder?: string | undefined;
   readonly access?: AccessLevel | undefined;
   readonly skillPaths?: readonly string[] | undefined;
+  /** Whether the bot reviews its chats by itself. */
+  readonly autoReview?: boolean | undefined;
   /** All the servers the bot has from now on; each secret is a text, or null to keep the stored one. */
   readonly mcpServers?: readonly McpServerGiven[] | undefined;
   /** Servers added after the ones the bot has, instead of `mcpServers`; one with the name of a server the bot has is refused. */
@@ -155,6 +157,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.effort === undefined ? {} : { effort: bot.effort }),
     ...(bot.access === undefined ? {} : { access: bot.access }),
     ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
+    ...(bot.autoReview === true ? { autoReview: true } : {}),
     ...(folder === undefined ? {} : { folder }),
     ...(bot.skillPaths.length === 0 ? {} : { skillPaths: bot.skillPaths.map(paths.stored) }),
     ...((bot.mcpServers ?? []).length === 0
@@ -389,6 +392,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         effort: bot.effort,
         access: bot.access,
         keepRunsDays: bot.keepRunsDays,
+        autoReview: bot.autoReview === true,
         skillPaths: [...bot.skillPaths],
         mcpServers: bot.mcpServers ?? [],
       })),
@@ -500,6 +504,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
       ...(before.keepRunsDays === undefined ? {} : { keepRunsDays: before.keepRunsDays }),
+      ...((change.autoReview ?? before.autoReview) === true ? { autoReview: true } : {}),
       skillPaths,
       ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });

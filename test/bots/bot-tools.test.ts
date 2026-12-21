@@ -8,7 +8,9 @@ import {
   botsSettingsPath,
   createBotInHome,
   issueBotTools,
+  openBotReviews,
   openBots,
+  REVIEW_TOOL_NAMES,
   openRunner,
   openStore,
   removeBotFromHome,
@@ -181,6 +183,30 @@ describe("a bot's chat sessions", () => {
     expect(h.adapters["claude"]?.starts[0]?.prompt).toBeDefined();
     other?.end("done");
     await second;
+  });
+
+  test("a review's session gets the review's tools only, under a session of its own, and is not given the memory twice", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "credentials");
+    const h = await openHome(["claude"], (store) => (bot, chat) =>
+      issueBotTools({ store, url: () => "http://127.0.0.1:1/mcp", directory, bridge: { command: "operad-bridge", args: [] } }, bot, chat),
+    );
+    const bot = await createBotInHome(h.ctx, { name: "Ada", agent: "claude" });
+    await syncBotChat(h.runner.chats, bot, `bot-${bot.id}`);
+    await h.runner.chats.post(`bot-${bot.id}`, { text: "remember the tea" });
+    const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.ctx.home, bots: () => [bot], log: (line) => h.logged.push(line) });
+    const run = reviews.start(bot.id, "person");
+    const session = await h.adapters["claude"]?.session();
+    expect(h.adapters["claude"]?.starts[0]?.operad?.tools).toEqual(REVIEW_TOOL_NAMES);
+    const [file] = readdirSync(directory);
+    const token = readFileSync(join(directory, file ?? ""), "utf8");
+    expect(verifySessionToken(h.store, token)).toMatchObject({ session: `review:${bot.id}`, bot: bot.id });
+    const prompt = h.adapters["claude"]?.starts[0]?.prompt ?? "";
+    expect(prompt.startsWith("You are reviewing")).toBe(true);
+    expect(prompt.split("[Your memory]")).toHaveLength(2);
+    session?.end("done");
+    await run;
+    expect(readdirSync(directory)).toEqual([]);
   });
 
   test("every agent we run takes them", () => {

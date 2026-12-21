@@ -749,6 +749,7 @@ function Page(props: { readonly client: OperadClient }) {
                 readBot: (id) => props.client.readBot(id),
                 readBotOptions: () => props.client.readBotOptions(),
                 deleteBot: (id) => props.client.deleteBot(id),
+                startReview: (id) => props.client.startReview(id),
                 changeBot: async (id, body) => {
                   const changed = await props.client.changeBot(id, body);
                   void readBots().catch(() => undefined);
