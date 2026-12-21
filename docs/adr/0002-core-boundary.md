@@ -66,6 +66,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
   - The last reason of a line "Not added: tool server "files": <reason>" besides the settings' lines is "the server is gone" (服务已经没有了).
   - The section of a bot's settings in the desktop app (task 261221-grcw; no board; approved by the owner, 2026-12-21): the heading "Tool servers" (工具服务) and the button "Add a tool server…" (添加工具服务…). Each row is the server's name, its command and the names of its secrets as they are (never a value), a switch named by the server's name that turns it off and on, and the existing "Remove", named with the server's name. The add field is the existing "Name" and "Command" with the existing "Add" and "Cancel"; a command field that starts with "{" is pasted `mcpServers` JSON and hides "Name". A list with no server says the existing "Nothing here". A refusal is the server's own line under the section. Two more lines that refuse, English only: "give all the servers or the ones to add, not both" (a change that names both), and the reader of `bots.json`: "bots.<name>.mcpServers.<server>.off: must be true or false" (必须是 true 或 false).
   - The log lines, for whoever reads the log, English only: "bot <id>: the question about the tools of "files" could not be asked: <why>", "bot <id>: tool server "files": <why>" (what the program itself said when it ended before it listed its tools, masked and cut short; the person is told only "it ended with status N before it listed its tools"), "finishing the tool server questions failed: <why>" and "bot <id>: its chat is gone, so it is not told of its tool server".
+- Reading the wiki, the knowledge base (D12), in the apps (owner, 2026-12-21): **Wiki** (知识库), "Search the wiki" (搜索知识库), "Find a note" (查找笔记), "Open" (打开), "Search the text" (搜索正文), "3 notes" (3 篇笔记), "Linked from" (链接到这里的笔记), "There is no note named X" (没有名为“X”的笔记), "X links to it. Ask a bot to write it." (X 链接到了它。可以让 bot 写这篇笔记。), "Back to X" (回到 X), "The wiki is empty" (知识库是空的) and "Notes are written by your bots. Ask one to write the first note." (笔记由你的 bot 来写。让其中一个写第一篇。). The apps only read the wiki; a change to it goes through a bot. Waiting for the owner: "1 note", the singular of "3 notes" (1 篇笔记 in Chinese, the same form), and "esc", the key named at the foot of Find a note.
 - The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The checks of a task are 测试 in Chinese, never 检查 (owner, 2026-12-19): 测试中, 重新测试, 测试 and 测试失败; 检查 stays only where it means to look over, as for a theme file. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
 | English | 中文 |
@@ -347,6 +348,19 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Last seen 5m ago (5 minutes) | 5 分钟前在线 |
 | Tool servers | 工具服务 |
 | Add a tool server… | 添加工具服务… |
+| Wiki | 知识库 |
+| Search the wiki | 搜索知识库 |
+| Find a note | 查找笔记 |
+| Open | 打开 |
+| Search the text | 搜索正文 |
+| 1 note (1) | 1 篇笔记 |
+| 3 notes (3) | 3 篇笔记 |
+| Linked from | 链接到这里的笔记 |
+| There is no note named X (X) | 没有名为“X”的笔记 |
+| X links to it. Ask a bot to write it. (X) | X 链接到了它。可以让 bot 写这篇笔记。 |
+| Back to X (X) | 回到 X |
+| The wiki is empty | 知识库是空的 |
+| Notes are written by your bots. Ask one to write the first note. | 笔记由你的 bot 来写。让其中一个写第一篇。 |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
