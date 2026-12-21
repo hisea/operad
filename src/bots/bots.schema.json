@@ -44,9 +44,7 @@
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1,
-            "maxLength": 60,
-            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "pattern": "^\\s*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]{0,58}[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029])?\\s*$",
             "description": "What a person sees: free text in any language, 1 to 60 characters on one line with no control characters, read without the spaces around it. No two bots are made or renamed to the same name. Without it the bot's key is its name. The key is the bot's id and does not change with the name."
           },
           "access": {

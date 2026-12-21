@@ -48,11 +48,11 @@ function lastRuns(all: readonly Task[]): ReadonlySet<string> {
 
 /**
  * The runs to remove now, each as the tasks that go together, the ones it ran
- * first and the run last. `keptDays` answers undefined for a run that stays.
+ * first and the run last. `keptDays` answers how long an ended run is kept.
  */
 export function expiredRuns(
   all: readonly Task[],
-  keptDays: (run: Task) => number | undefined,
+  keptDays: (run: Task) => number,
   now: number,
 ): readonly (readonly Task[])[] {
   const byId = new Map(all.map((task) => [task.id, task]));
@@ -61,7 +61,7 @@ export function expiredRuns(
   for (const run of all) {
     if (run.seriesId === undefined || last.has(run.id) || !ended(run)) continue;
     const days = keptDays(run);
-    if (days === undefined || now - run.updatedAt < days * DAY_MS) continue;
+    if (now - run.updatedAt < days * DAY_MS) continue;
     const family = familyOf(run, all, byId);
     if (!family.every(ended)) continue;
     const ids = new Set(family.map((task) => task.id));

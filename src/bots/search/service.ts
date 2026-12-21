@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Store } from "../../store/index.ts";
+import { homePaths, type HomePaths } from "../../platform/home-paths.ts";
 import { isRecord } from "../../platform/support.ts";
 import { lineCountOf, queryTerms, snippetOf } from "./chunks.ts";
 import { splitMarkdown, titleFromName, titleOf } from "./frontmatter.ts";
@@ -191,6 +192,8 @@ function normaliseFields(
 export class MemorySearch {
   readonly backend: SearchBackend;
   private readonly home: string;
+  /** The index keeps a note's file relative to the home, so a moved home keeps its index. */
+  private readonly paths: HomePaths;
   private readonly options: OpenSearchOptions;
   private readonly chatCache = new Map<string, readonly IndexedChatMessage[]>();
   private readonly chatRevisions = new Map<string, number>();
@@ -199,6 +202,7 @@ export class MemorySearch {
 
   constructor(home: string, options: OpenSearchOptions = {}) {
     this.home = home;
+    this.paths = homePaths(home);
     this.options = options;
     this.backend =
       options.backend ??
@@ -240,7 +244,8 @@ export class MemorySearch {
         const before = this.backend.get(id);
         if (
           before !== undefined &&
-          before.file === file &&
+          before.file !== undefined &&
+          this.paths.read(before.file) === file &&
           before.mtimeNs === mtimeNs &&
           before.size === size
         ) {
@@ -260,7 +265,7 @@ export class MemorySearch {
           id,
           scope: root.scope,
           owner: root.owner,
-          file,
+          file: this.paths.stored(file),
           path: documentPath(file, root.directory),
           directory: documentDirectory(file, root.directory),
           name,

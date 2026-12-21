@@ -237,7 +237,7 @@ export function validateBotsSettings(home: string, value: unknown): readonly Hom
       fail(`bots.${name}.keepRunsDays`, `must be a whole number from ${KEEP_RUNS_DAYS.min} to ${KEEP_RUNS_DAYS.max}`);
     }
     // A folder written absolute may name the home as it was before it moved.
-    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(writtenFolder, home));
+    const named = writtenFolder === undefined || writtenFolder === "" ? undefined : paths.read(expandMemoryPath(paths.read(writtenFolder), home));
     const { folder, ownFolder } = botFolders(home, name, named);
     bots.push({
       id: name,
