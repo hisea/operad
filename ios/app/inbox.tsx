@@ -37,6 +37,12 @@ export interface Opened {
   readonly owner?: Owner;
   /** The task is a scheduled one: the page is its own (its rule, Pause or Resume and its runs), not a chat. */
   readonly scheduled?: boolean;
+  /** A bot's page as the Bots list opens it: its chat, or its list of topics when it has some. */
+  readonly botPage?: boolean;
+  /** The bot's own chat opened from that list, as "Main". */
+  readonly main?: boolean;
+  /** The bot's closed topics. */
+  readonly closedTopics?: boolean;
 }
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);

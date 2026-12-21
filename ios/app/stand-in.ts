@@ -17,6 +17,10 @@ export interface StandIn {
   projects: { id: string; name: string; chat: string }[];
   bots: { id: string; name: string; agent: string; chat: string }[];
   working: unknown[];
+  /** The topics of each bot, by bot id, as the list answers them. */
+  topics: Record<string, Record<string, unknown>[]>;
+  /** An answer of its own for a read of a bot's topics. */
+  topicsHook?: () => Answer | undefined;
   /** The tasks of the Tasks page: a read answers those in the states it names (and of the project or bot it names). */
   tasks: Record<string, unknown>[];
   /** The query of each read of the tasks, as the URL has it. */
@@ -75,6 +79,7 @@ export function makeStandIn(): StandIn {
     projects: [{ id: "p1", name: "operad", chat: "chat-p1" }],
     bots: [{ id: "b1", name: "Telegram", agent: "claude", chat: "chat-b1" }],
     working: [],
+    topics: {},
     tasks: [],
     taskQueries: [],
     queued: [],
@@ -121,6 +126,8 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },
     })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
+    [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
+    [`POST ${server}/v1/bots/*`]: guard((request) => called(w, request)),
     [`GET ${server}/v1/inbox`]: guard(() => {
       w.inboxReads += 1;
       return w.inbox();
