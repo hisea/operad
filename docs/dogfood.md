@@ -193,6 +193,28 @@ through the operad tools. The server also opens an event stream on the same
 URL: tasks the session opened report pending, done, closed and reports as
 channel messages.
 
+## Rename the project or move its folder
+
+The home keeps the project's id (its key in `projects.json`) and its folder in
+many places: the tasks, the project's chat and its history, the chats and kept
+work trees in the folder, the tokens, the check records, the log folder
+`logs/<project>/`, the project chat's attached files and `worker-nodes.json`. Changing `projects.json` by hand leaves them behind. Stop
+the server first (`serve uninstall` when it is installed, else `serve stop`);
+the command refuses while one runs. Then, with the folder still where it was:
+
+```sh
+bun bin/operad.ts serve rename-project <old id> <new id> --path <new folder> --home ~/.operad
+```
+
+It copies `store.sqlite` beside it first and prints where, moves everything in
+one go, and prints how many of each kind it moved. Run again, it changes
+nothing. Without `--path` only the id moves; give the same id twice with
+`--path` to move only the folder. It does not move the folder itself, git's
+work trees, the GitHub remote, the lead skill's link or the MCP server in
+Claude's settings: it prints those steps at the end (`mv`, `git worktree
+repair`, `ln -sfn … ~/.claude/skills/lead`, a new token, `claude mcp remove`
+and `claude mcp add`, and `serve install` from the new folder).
+
 ## Ask about and change the project's settings
 
 There is no settings page. Ask the project's own chat, or a bot that works on
