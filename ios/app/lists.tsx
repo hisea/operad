@@ -45,6 +45,8 @@ function OwnerList(props: {
   readonly connection: Connection;
   readonly onOpen: (opened: Opened) => void;
   readonly from: string;
+  /** The rows open a bot's page. */
+  readonly botPage?: boolean;
 }) {
   const empty = computed(() => props.rows()?.length === 0);
   return (
@@ -68,7 +70,7 @@ function OwnerList(props: {
                   row={row}
                   last={at === rows.length - 1}
                   count={() => waitingOn(props.connection.inbox(), row.owner)}
-                  onPress={() => props.onOpen({ chat: row.chat, title: row.name, owner: row.owner, from: props.from })}
+                  onPress={() => props.onOpen({ chat: row.chat, title: row.name, owner: row.owner, from: props.from, ...(props.botPage === true ? { botPage: true } : {}) })}
                 />
               ))}
             </View>
@@ -102,5 +104,5 @@ export function BotsPage(props: { readonly connection: Connection; readonly onOp
       owner: { type: "bot", id: bot.id },
     })),
   );
-  return <OwnerList testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} />;
+  return <OwnerList botPage testID="bots" title={tabTitle("bots")} rows={rows} connection={props.connection} onOpen={props.onOpen} from={tabTitle("bots")} />;
 }
