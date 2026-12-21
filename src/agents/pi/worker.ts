@@ -900,6 +900,30 @@ export async function runWorker(
     };
   };
 
+  // The one silent turn in which a bot saves what it should keep, before any
+  // compaction (ADR 0002 D12): its words do not show, and what the reply said,
+  // how it stopped and its error stay as they were. A failed save turn is
+  // logged and the compaction goes on; it never fails the reply.
+  const saveTurn = async (flush: string): Promise<boolean> => {
+    const before = { error: tally.lastError, stop: tally.lastStop, text: tally.lastText };
+    quiet = true;
+    settled = arm();
+    let saved = false;
+    try {
+      await session.prompt(flush, { expandPromptTemplates: false });
+      if (!cancelled) await settled;
+      saved = tally.lastError === undefined;
+    } catch (error) {
+      io.log(`the memory flush before compaction failed: ${messageOf(error)}`);
+    } finally {
+      quiet = false;
+      tally.lastError = before.error;
+      tally.lastStop = before.stop;
+      tally.lastText = before.text;
+    }
+    return saved;
+  };
+
   // After a turn (ADR 0023 D12): when the context is over the share of the
   // window the input names, or the input asks for it, one silent turn lets the
   // agent write what it should keep, then pi compacts the session. A failed
@@ -912,22 +936,7 @@ export async function runWorker(
     if (!forced && !(window > 0 && before >= options.at * window)) return;
     heldFinal = options.only === true ? null : (tally.lastText ?? null);
     heldUsed = usedNow();
-    let flushed = false;
-    if (options.flush !== undefined) {
-      const errorBefore = tally.lastError;
-      quiet = true;
-      settled = arm();
-      try {
-        await session.prompt(options.flush, { expandPromptTemplates: false });
-        if (!cancelled) await settled;
-        flushed = tally.lastError === undefined;
-      } catch (error) {
-        io.log(`the memory flush before compaction failed: ${messageOf(error)}`);
-      } finally {
-        quiet = false;
-        tally.lastError = errorBefore;
-      }
-    }
+    const flushed = options.flush === undefined ? false : await saveTurn(options.flush);
     if (cancelled) return;
     try {
       const done = await session.compact();
@@ -946,14 +955,19 @@ export async function runWorker(
   // The last message stopped for lack of room (stopReason "length"): the turn
   // is not done. Once, pi compacts the session and the same turn goes on; when
   // that fails, or the turn stops for length again, the caller fails the turn.
+  // A bot's chat gets its save turn first, as before any compaction; with the
+  // context full it may fail, and the compaction goes on without it.
   const recoverFromLength = async (): Promise<void> => {
+    const flush = input.compact?.flush;
+    const flushed = flush === undefined ? false : await saveTurn(flush);
+    if (cancelled) return;
     try {
       const done = await session.compact();
       compaction = {
         reason: "threshold",
         before: done.tokensBefore,
         ...(done.estimatedTokensAfter === undefined ? {} : { after: done.estimatedTokensAfter }),
-        flushed: false,
+        flushed,
       };
       if (done.estimatedTokensAfter !== undefined) heldUsed = done.estimatedTokensAfter;
     } catch (error) {

@@ -25,6 +25,7 @@ import {
   type TestStepRunner,
 } from "../../scripts/check.ts";
 import { isRealAgentTestFile } from "../../scripts/test-real.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 import { alive, checkedPid, cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -398,6 +399,44 @@ describe("the run's leftover processes", () => {
         }
       }
       if (pid !== undefined) await waitForGone(pid);
+    }
+  });
+
+  test("a shell that carries no token but names the run's test folder fails the run", async () => {
+    const root = await makeTree(["test/a.test.ts"]);
+    const ready = join(root, "ready");
+    let child: ReturnType<typeof Bun.spawn> | undefined;
+    const errors: string[] = [];
+    try {
+      const result = await runTests({
+        cwd: root,
+        env: {},
+        runStep: async (_step, context) => {
+          const named = join(context.env.TMPDIR ?? "", "files", "test__a.test.ts", "operad-test-left");
+          child = Bun.spawn(["sh", "-c", `: '${named}/x'; : > '${ready}'; ${holdLine(root)}`], {
+            env: { PATH: process.env.PATH ?? "" },
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          });
+          await waitForFile(ready);
+          return { exitCode: 0, output: "" };
+        },
+        write: () => undefined,
+        writeError: (text) => {
+          errors.push(text);
+        },
+      });
+      expect(result.exitCode).toBe(LEFTOVER_PROCESS_EXIT);
+      const pid = checkedPid(child?.pid, "the leftover shell pid");
+      const text = errors.join("");
+      expect(text).toContain(`process still running after the run: ${pid} sh -c`);
+      expect(text).toContain("operad-test-left");
+      expect(text).toContain(" in test/a.test.ts");
+      expect(alive(pid)).toBe(true);
+    } finally {
+      child?.kill("SIGKILL");
+      await child?.exited;
     }
   });
 });

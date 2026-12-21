@@ -169,6 +169,7 @@ describe("a working task's checks queue reason over the connection", () => {
       expect(rerunRead.reason).toBeUndefined();
 
       const httpList = (await httpGet("/v1/tasks")).tasks as Record<string, unknown>[];
+      expect(httpList.map((task) => task.agent)).toEqual(["fake", "fake"]);
       expect(httpList.find((task) => task.id === "waiting")).toMatchObject({
         state: "working",
         step: "check",

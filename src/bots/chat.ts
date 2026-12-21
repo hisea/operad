@@ -9,7 +9,7 @@ import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts"
 import { botAccess, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
 import { listSkills } from "./manage.ts";
-import { memoryDirectory, skillsDirectory } from "./memory.ts";
+import { memoryDirectory, sharedProfilePath, skillsDirectory } from "./memory.ts";
 
 /** The folders that hold a bot's skills: its own `skills/` folder and each folder it was given. */
 export function botSkillFolders(bot: Bot): readonly string[] {
@@ -82,12 +82,15 @@ export function botAccessProfile(
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
-  const denied = [...folders, ...apart];
+  // The person's profile is shared by every bot and read-only to them (ADR 0002 D12).
+  const profile = home === undefined ? [] : [sharedProfilePath(home)];
+  const denied = [...folders, ...profile, ...apart];
+  const readable = [...folders, ...profile];
   // A list of allowed tools that is empty puts every tool of another maker under the level: below full it asks first.
   const servers = (bot.mcpServers ?? []).length > 0 ? { allowMcp: [] as string[] } : {};
   const base: AccessProfile = background
-    ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: folders, ...servers }
-    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: folders, ...servers };
+    ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: readable, ...servers }
+    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: readable, ...servers };
   return withAccessLevel(base, botAccess(bot));
 }
 

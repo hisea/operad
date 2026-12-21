@@ -34,5 +34,5 @@ export function ProjectPage(props: {
       />
     ),
   };
-  return <TaskPage connection={props.connection} opened={opened} onBack={props.onBack} onOpen={props.onOpen} tabs={tabs} />;
+  return <TaskPage connection={props.connection} opened={opened} onBack={props.onBack} onOpen={props.onOpen} onOpenAbove={props.onOpenAbove} tabs={tabs} />;
 }

@@ -1,6 +1,7 @@
 /** Encoding a task as a store object and reading it back. */
 
-import type { JsonObject, JsonValue, Store, StoredObject } from "../store/index.ts";
+import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../store/index.ts";
+import type { JsonObject, JsonValue, ObjectWrite, Store } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { ChainDoer, ChainLink } from "./chain.ts";
 import type { LinkReturnCause, TaskLink, TaskLinkState } from "./links.ts";
@@ -27,7 +28,7 @@ import type {
 
 export const TASK_OBJECT_TYPE = "task";
 
-const DEFAULT_PAGE_LIMIT = 1000;
+const PAGE_LIMIT = 1000;
 
 function text(value: unknown, label: string): string {
   if (typeof value !== "string") throw new TaskRuleError(`${label} in the stored task is not a string`);
@@ -102,22 +103,33 @@ function encodeSender(sender: TaskMessageSender): JsonObject {
   return sender.type === "session" ? { type: "session", id: sender.id } : { type: sender.type };
 }
 
+function decodeMessage(item: unknown): TaskMessage {
+  if (!isRecord(item)) throw new TaskRuleError("a message in the stored task is not an object");
+  const sender = decodeSender(item.sender);
+  return {
+    text: text(item.text, "message.text"),
+    time: number(item.time, "message.time"),
+    ...(sender === undefined ? {} : { sender }),
+    ...(typeof item.added === "string" && item.added.length > 0 ? { added: item.added } : {}),
+    ...(item.note === true ? { note: true } : {}),
+    ...(item.delivered === true ? { delivered: true } : {}),
+  };
+}
+
 function decodeMessages(value: unknown): TaskMessage[] {
   if (!Array.isArray(value)) throw new TaskRuleError("messages in the stored task are not an array");
-  const messages: TaskMessage[] = [];
-  for (const item of value) {
-    if (!isRecord(item)) throw new TaskRuleError("a message in the stored task is not an object");
-    const sender = decodeSender(item.sender);
-    messages.push({
-      text: text(item.text, "message.text"),
-      time: number(item.time, "message.time"),
-      ...(sender === undefined ? {} : { sender }),
-      ...(typeof item.added === "string" && item.added.length > 0 ? { added: item.added } : {}),
-      ...(item.note === true ? { note: true } : {}),
-      ...(item.delivered === true ? { delivered: true } : {}),
-    });
-  }
-  return messages;
+  return value.map(decodeMessage);
+}
+
+function encodeMessage(message: TaskMessage): JsonObject {
+  return {
+    text: message.text,
+    time: message.time,
+    ...(message.sender === undefined ? {} : { sender: encodeSender(message.sender) }),
+    ...(message.added === undefined ? {} : { added: message.added }),
+    ...(message.note === true ? { note: true } : {}),
+    ...(message.delivered === true ? { delivered: true } : {}),
+  };
 }
 
 function decodeReports(value: unknown): TaskReport[] | undefined {
@@ -261,8 +273,12 @@ function encodeChain(chain: readonly ChainLink[]): JsonValue {
   }));
 }
 
-function decodeTask(stored: StoredObject): Task {
-  const data = stored.data;
+/**
+ * A task from its row and its message rows. A row written before messages had
+ * rows of their own (or left so by the store's migration) still holds them,
+ * and those are read instead.
+ */
+function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValue[]): Task {
   const after = strings(data.after, "after");
   const checks = strings(data.checks, "checks");
   const start = decodeStart(data.start);
@@ -290,6 +306,7 @@ function decodeTask(stored: StoredObject): Task {
   const model = optionalText(data.model);
   const agentModel = optionalText(data.agentModel);
   const agent = optionalText(data.agent);
+  const lastAgent = optionalText(data.lastAgent);
   const paused = data.paused === true ? true : undefined;
   const confirmed = typeof data.confirmed === "boolean" ? data.confirmed : undefined;
   const proposed = data.proposed === true ? true : undefined;
@@ -312,7 +329,7 @@ function decodeTask(stored: StoredObject): Task {
   const createdOrder = optionalNumber(data.createdOrder);
   const reports = decodeReports(data.reports);
   return {
-    id: stored.id,
+    id,
     ...(title === undefined ? {} : { title }),
     ...(brief === undefined ? {} : { brief }),
     ...(openerText === undefined ? {} : { openerText }),
@@ -336,7 +353,7 @@ function decodeTask(stored: StoredObject): Task {
     },
     rules,
     state: text(data.state, "state") as TaskState,
-    messages: decodeMessages(data.messages),
+    messages: data.messages === undefined ? messageRows.map(decodeMessage) : decodeMessages(data.messages),
     head: number(data.head, "head"),
     checked: number(data.checked, "checked"),
     merged: number(data.merged, "merged"),
@@ -358,6 +375,7 @@ function decodeTask(stored: StoredObject): Task {
     ...(model === undefined ? {} : { model }),
     ...(agentModel === undefined ? {} : { agentModel }),
     ...(agent === undefined ? {} : { agent }),
+    ...(lastAgent === undefined ? {} : { lastAgent }),
     ...(confirmed === undefined ? {} : { confirmed }),
     ...(paused === undefined ? {} : { paused }),
     ...(proposed === undefined ? {} : { proposed }),
@@ -499,14 +517,6 @@ function encodeTask(task: Task): JsonObject {
     doneBy: task.rules.doneBy,
     openerAuthorised: task.rules.openerAuthorised,
     state: task.state,
-    messages: task.messages.map((message) => ({
-      text: message.text,
-      time: message.time,
-      ...(message.sender === undefined ? {} : { sender: encodeSender(message.sender) }),
-      ...(message.added === undefined ? {} : { added: message.added }),
-      ...(message.note === true ? { note: true } : {}),
-      ...(message.delivered === true ? { delivered: true } : {}),
-    })),
     head: task.head,
     checked: task.checked,
     merged: task.merged,
@@ -544,6 +554,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.prepareCancelled === true) data.prepareCancelled = true;
   if (task.prepareAgain === true) data.prepareAgain = true;
   if (task.agent !== undefined) data.agent = task.agent;
+  if (task.lastAgent !== undefined) data.lastAgent = task.lastAgent;
   if (task.confirmed !== undefined) data.confirmed = task.confirmed;
   if (task.paused === true) data.paused = true;
   if (task.proposed === true) data.proposed = true;
@@ -566,35 +577,213 @@ function encodeTask(task: Task): JsonObject {
   return data;
 }
 
-/** Saves one task's whole object row with the cause of the change. */
+
+/** The message rows the store holds for one task, by their place. */
+type MessageRows = ReadonlyMap<number, JsonObject>;
+
+const MESSAGE_PLACE = /^\d{8}$/;
+
+/** The task and place a message row's id names, or undefined for another id. */
+function messagePlace(id: string): { readonly task: string; readonly place: number } | undefined {
+  const slash = id.lastIndexOf("/");
+  const place = id.slice(slash + 1);
+  if (slash < 1 || !MESSAGE_PLACE.test(place)) return undefined;
+  return { task: id.slice(0, slash), place: Number(place) };
+}
+
+/** Every message row whose id starts with `prefix`, grouped by task. */
+function readMessageRows(store: Store, prefix: string | undefined): Map<string, Map<number, JsonObject>> {
+  const byTask = new Map<string, Map<number, JsonObject>>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = store.list(TASK_MESSAGE_OBJECT_TYPE, {
+      ...(prefix === undefined ? {} : { prefix }),
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: PAGE_LIMIT,
+    });
+    for (const stored of page.objects) {
+      const place = messagePlace(stored.id);
+      if (place === undefined) continue;
+      const rows = byTask.get(place.task) ?? new Map<number, JsonObject>();
+      rows.set(place.place, stored.data);
+      byTask.set(place.task, rows);
+    }
+    if (page.next === undefined) return byTask;
+    cursor = page.next;
+  }
+}
+
+function inPlaceOrder(rows: MessageRows): JsonObject[] {
+  return [...rows.entries()].sort((left, right) => left[0] - right[0]).map(([, data]) => data);
+}
+
+/** One task as the store holds it: its row's version and data, and what it decodes to. */
+interface Entry {
+  readonly version: number;
+  readonly data: JsonObject;
+  readonly rows: MessageRows;
+  readonly task?: Task | undefined;
+  readonly error?: unknown;
+}
+
+function entryOf(id: string, version: number, data: JsonObject, rows: MessageRows): Entry {
+  try {
+    return { version, data, rows, task: decodeTask(id, data, inPlaceOrder(rows)) };
+  } catch (error) {
+    return { version, data, rows, error };
+  }
+}
+
+/** More changed tasks than this are read all at once instead of one by one. */
+const READ_ALL_FROM = 32;
+
+/**
+ * The one in-memory copy of a store's tasks. Every read asks the store first
+ * whether tasks may have changed (one cheap query); only then it compares the
+ * versions of the rows and decodes again just the tasks whose version moved.
+ * A write through `saveTask` puts the task it wrote straight in.
+ */
+class TaskCopy {
+  private stamp: string | undefined;
+  private readonly entries = new Map<string, Entry>();
+  private ordered: [string, Entry][] | undefined;
+
+  constructor(private readonly store: Store) {}
+
+  entry(id: string): Entry | undefined {
+    this.refresh();
+    return this.entries.get(id);
+  }
+
+  /** Every entry in id order, as the store lists them. */
+  all(): readonly [string, Entry][] {
+    this.refresh();
+    if (this.ordered === undefined) {
+      this.ordered = [...this.entries.entries()].sort(([left], [right]) =>
+        left < right ? -1 : left > right ? 1 : 0,
+      );
+    }
+    return this.ordered;
+  }
+
+  remember(id: string, entry: Entry): void {
+    if (!this.entries.has(id)) this.ordered = undefined;
+    this.entries.set(id, entry);
+    if (this.ordered !== undefined) {
+      const at = this.ordered.findIndex(([key]) => key === id);
+      if (at >= 0) this.ordered[at] = [id, entry];
+    }
+  }
+
+  private refresh(): void {
+    const stamp = this.store.changeStamp(TASK_OBJECT_TYPE);
+    if (stamp === this.stamp) return;
+    this.store.snapshot(() => {
+      const versions = this.store.versions(TASK_OBJECT_TYPE);
+      for (const id of [...this.entries.keys()]) {
+        if (!versions.has(id)) {
+          this.entries.delete(id);
+          this.ordered = undefined;
+        }
+      }
+      const changed = [...versions].filter(([id, version]) => this.entries.get(id)?.version !== version);
+      if (changed.length === 0) return;
+      if (changed.length >= READ_ALL_FROM) {
+        this.readAll(new Set(changed.map(([id]) => id)));
+        return;
+      }
+      for (const [id] of changed) {
+        const stored = this.store.get(TASK_OBJECT_TYPE, id);
+        if (stored === undefined) continue;
+        const rows = readMessageRows(this.store, `${id}/`).get(id) ?? new Map<number, JsonObject>();
+        this.remember(id, entryOf(id, stored.version, stored.data, rows));
+      }
+    });
+    this.stamp = stamp;
+  }
+
+  private readAll(wanted: ReadonlySet<string>): void {
+    const messages = readMessageRows(this.store, undefined);
+    let cursor: string | undefined;
+    for (;;) {
+      const page = this.store.list(TASK_OBJECT_TYPE, {
+        ...(cursor === undefined ? {} : { cursor }),
+        limit: PAGE_LIMIT,
+      });
+      for (const stored of page.objects) {
+        if (!wanted.has(stored.id)) continue;
+        const rows = messages.get(stored.id) ?? new Map<number, JsonObject>();
+        this.remember(stored.id, entryOf(stored.id, stored.version, stored.data, rows));
+      }
+      if (page.next === undefined) return;
+      cursor = page.next;
+    }
+  }
+}
+
+const copies = new WeakMap<Store, TaskCopy>();
+
+function copyOf(store: Store): TaskCopy {
+  let copy = copies.get(store);
+  if (copy === undefined) {
+    copy = new TaskCopy(store);
+    copies.set(store, copy);
+  }
+  return copy;
+}
+
+function taskOf(entry: Entry): Task {
+  if (entry.task === undefined) throw entry.error;
+  return entry.task;
+}
+
+/**
+ * Saves one task with the cause of the change, in one store write: its row,
+ * and only those of its messages that are new or changed, each in a row of
+ * its own; rows past its last message are deleted.
+ */
 export function saveTask(store: Store, task: Task, cause: string): Task {
-  const stored = store.put(TASK_OBJECT_TYPE, task.id, encodeTask(task), cause);
-  return decodeTask(stored);
+  const copy = copyOf(store);
+  const before = copy.entry(task.id)?.rows ?? readMessageRows(store, `${task.id}/`).get(task.id) ?? new Map();
+  const messages = task.messages.map(encodeMessage);
+  const writes: ObjectWrite[] = [];
+  messages.forEach((data, place) => {
+    const old = before.get(place);
+    if (old === undefined || JSON.stringify(old) !== JSON.stringify(data)) {
+      writes.push({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place), data });
+    }
+  });
+  for (const place of before.keys()) {
+    if (place >= messages.length) {
+      writes.push({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place), remove: true });
+    }
+  }
+  writes.push({ type: TASK_OBJECT_TYPE, id: task.id, data: encodeTask(task) });
+  const stored = store.putMany(writes, cause).at(-1);
+  if (stored === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
+  const rows = new Map(messages.map((data, place) => [place, data]));
+  const entry = entryOf(task.id, stored.version, stored.data, rows);
+  copy.remember(task.id, entry);
+  return taskOf(entry);
 }
 
 /** Reads one task, or undefined when it does not exist. */
 export function readTask(store: Store, id: string): Task | undefined {
-  const stored = store.get(TASK_OBJECT_TYPE, id);
-  return stored === undefined ? undefined : decodeTask(stored);
+  const entry = copyOf(store).entry(id);
+  return entry === undefined ? undefined : taskOf(entry);
 }
 
-/** Reads every task matching a top-level filter, following store pages. */
+/** Reads every task matching a top-level filter, in id order. */
 export function readTasks(
   store: Store,
   where: Readonly<Record<string, string>> = {},
 ): readonly Task[] {
+  const filters = Object.entries(where);
   const tasks: Task[] = [];
-  let cursor: string | undefined;
-  for (;;) {
-    const page = store.list(TASK_OBJECT_TYPE, {
-      ...(Object.keys(where).length === 0 ? {} : { where }),
-      ...(cursor === undefined ? {} : { cursor }),
-      limit: DEFAULT_PAGE_LIMIT,
-    });
-    for (const stored of page.objects) tasks.push(decodeTask(stored));
-    if (page.next === undefined) return tasks;
-    cursor = page.next;
+  for (const [, entry] of copyOf(store).all()) {
+    if (filters.every(([field, value]) => entry.data[field] === value)) tasks.push(taskOf(entry));
   }
+  return tasks;
 }
 
 /** Reads all tasks into a map by id. */

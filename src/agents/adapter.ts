@@ -55,7 +55,7 @@ export interface AgentUsage {
 /** Why a session ended. */
 export type AgentEndReason = "done" | "failed" | "cancelled" | "wall" | "stall";
 
-/** What one compaction did, when the session compacted after its turn. */
+/** What one compaction did, when the session compacted in or after its turn. */
 export interface AgentCompaction {
   readonly reason: "threshold" | "manual";
   readonly before: number;
@@ -188,6 +188,18 @@ export interface AgentStartRequest {
   readonly mcpServers?: AgentMcpServers | undefined;
   /** The server's own tools for this session; started beside `mcpServers` under the name `operad`. */
   readonly operad?: AgentOperadServer | undefined;
+  /**
+   * Compact the session after a turn once its context reaches `at` of the
+   * window, after one silent turn with the `flush` prompt. Only an agent whose
+   * compaction operad starts (pi) takes it; the others compact on their own and ignore it.
+   */
+  readonly compact?: AgentCompactRequest | undefined;
+}
+
+/** When a session compacts after a turn, and the turn that runs before it. */
+export interface AgentCompactRequest {
+  readonly at: number;
+  readonly flush?: string | undefined;
 }
 
 /** What resumes an earlier session: the same start fields and the session's id. */

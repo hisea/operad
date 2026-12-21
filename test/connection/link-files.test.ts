@@ -257,7 +257,7 @@ describe("the files of a chain", () => {
       } as const;
       const review = { ...real, id: `${id}-3`, findings: [finding] };
       const get = (task: string) => (task === id ? chain : task === review.id ? review : undefined);
-      const projects = [{ id: "alpha", projects: { ...f.alpha, tasks: { ...tasks, get, list: () => [], modelOf: () => undefined } } }];
+      const projects = [{ id: "alpha", projects: { ...f.alpha, tasks: { ...tasks, get, list: () => [], modelOf: () => undefined, agentOf: () => undefined } } }];
       const input: HandlerInput = {
         params: { task: id },
         query: new URLSearchParams(),

@@ -105,6 +105,7 @@ describe("the chat page", () => {
   test("is titled by the task, else by the bot or project", () => {
     expect(chatTitle(chatView(chat({ task: task({ title: "Fix the login page" }) })))).toBe("Fix the login page");
     expect(chatTitle(chatView(chat({ kind: "bot", owner: "scout" })))).toBe("Bot · scout");
+    expect(chatTitle(chatView(chat({ kind: "bot", owner: "bot-3f9a2c" })), "写作助手")).toBe("Bot · 写作助手");
     expect(chatTitle(chatView(chat({ kind: "project", owner: "alpha" })))).toBe("Project · alpha");
   });
 

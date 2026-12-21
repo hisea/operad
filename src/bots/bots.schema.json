@@ -7,6 +7,19 @@
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
+    "memoryCaps": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "The size caps of every bot's memory, in UTF-8 bytes. A layer over its cap is cut, and the cut text says so in one line.",
+      "properties": {
+        "profile": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 8192, "description": "The person's profile (profile.md in the home), shared by every bot, read at the start of a session." },
+        "botText": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 32768, "description": "The bot's own text (memory/instructions.md), read at the start of a session." },
+        "mainMemory": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 16384, "description": "The bot's main memory (memory/index.md), read at the start of a session." },
+        "topicIndex": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 2048, "description": "The index of the bot's topics, one line each, at most 32, the newest first, given at the start of a session." },
+        "topic": { "type": "integer", "minimum": 256, "maximum": 1048576, "default": 16384, "description": "One topic's whole text, read only when a message names it or the agent asks for it." }
+      }
+    },
     "bots": {
       "type": "object",
       "default": {},
@@ -23,8 +36,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "pattern": "^[^\\r\\n\\u2028\\u2029]*[^\\s][^\\r\\n\\u2028\\u2029]*$",
-            "description": "What a person sees: 1 to 60 characters on one line, any language. Without it the bot's key is its name."
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*[^\\s\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*$",
+            "description": "What a person sees: free text in any language, 1 to 60 characters on one line with no control characters, read without the spaces around it. No two bots are made or renamed to the same name. Without it the bot's key is its name. The key is the bot's id and does not change with the name."
           },
           "access": {
             "enum": ["plan", "edits", "full"],

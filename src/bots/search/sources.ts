@@ -104,13 +104,14 @@ export function botWorkingDirectories(
   return [...found.values()].sort();
 }
 
-/** Every Markdown file under a directory, hidden directories left out. */
-export function markdownFiles(directory: string): readonly string[] {
+/** Every Markdown file under a directory, hidden directories left out but those named in `hiddenKept` at its top. */
+export function markdownFiles(directory: string, hiddenKept: readonly string[] = []): readonly string[] {
   if (!directoryExists(directory)) return [];
   const found: string[] = [];
   const visit = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const kept = current === directory && entry.isDirectory() && hiddenKept.includes(entry.name);
+      if ((entry.name.startsWith(".") && !kept) || entry.name === "node_modules") continue;
       const path = join(current, entry.name);
       if (entry.isDirectory()) {
         visit(path);

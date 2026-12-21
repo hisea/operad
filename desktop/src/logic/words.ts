@@ -367,6 +367,11 @@ const en = {
   mainChat: "Main",
   /** The line of a new topic's empty page, with the bot's name. */
   topicLine: (bot: string): string => `A topic is a chat of its own. ${bot} keeps the same memory and tools in every topic.`,
+  // ADR 0002 D2 (owner, 2026-12-21): the card under a reply of a bot's chat whose context reached 75% or 90%.
+  memoryHintSave: "Save what matters before the chat is compacted.",
+  memoryHintSoon: "The chat will be compacted soon.",
+  saveMemory: "Save memory",
+  saveMemoryRefused: "Only a bot's chat has a memory to save.",
   // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
   workerNodes: "Worker nodes",
   online: "Online",
@@ -654,6 +659,10 @@ const zhHans: Words = {
   openTopics: "进行中",
   mainChat: "主对话",
   topicLine: (bot: string): string => `每个话题是一段独立的对话。${bot} 在所有话题里使用同样的记忆和工具。`,
+  memoryHintSave: "在对话被压缩之前，先把重要的存下来。",
+  memoryHintSoon: "对话很快会被压缩。",
+  saveMemory: "保存记忆",
+  saveMemoryRefused: "只有 Bot 的聊天才有记忆可以保存。",
   workerNodes: "Worker 节点",
   online: "在线",
   offline: "离线",

@@ -5,7 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHECK, commits, findsMajor, makeChainProject, openChainWorld, says } from "../fixtures/chain-world.ts";
 import { git } from "../fixtures/runner-world.ts";
-import { alive, cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
+import { alive, cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid, killGroupsNaming } from "../support.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -18,7 +19,7 @@ async function stopWorld(chain: readonly string[], options: { readonly checkHold
   const root = await tempRoot();
   const at = (name: string): string => join(root, name);
   const holds =
-    `trap '' TERM; echo $$ > '${at("pid")}'; touch '${at("started")}'; while :; do sleep 0.01; done`;
+    `trap '' TERM; echo $$ > '${at("pid")}'; touch '${at("started")}'; ${holdLine(root)}`;
   const there = `kill -0 $(cat '${at("pid")}') 2>/dev/null && echo overlap >> '${at("runs")}'`;
   const check = `${there}; echo check >> '${at("runs")}'; ${CHECK}`;
   makeChainProject(root, {
@@ -30,6 +31,11 @@ async function stopWorld(chain: readonly string[], options: { readonly checkHold
   const w = openChainWorld(root);
   return {
     w,
+    /** Ends the world, and any command a failed test left running. */
+    close: async (): Promise<void> => {
+      await killGroupsNaming(root);
+      await w.close();
+    },
     /** Waits until the link's command runs, and gives its process. */
     running: async (): Promise<number> => {
       await waitForFile(at("started"));
@@ -62,7 +68,7 @@ describe("while a link of commands runs", () => {
       expect(s.checks()).toEqual([]);
       expect(s.onMain()).toEqual([".gitignore"]);
     } finally {
-      await w.close();
+      await s.close();
     }
   });
 
@@ -83,7 +89,7 @@ describe("while a link of commands runs", () => {
       expect(again.request.prompt).toContain("Read b too.");
       expect(s.checks()).toEqual([]);
     } finally {
-      await w.close();
+      await s.close();
     }
   });
 
@@ -106,7 +112,7 @@ describe("while a link of commands runs", () => {
       expect(s.onMain()).toEqual([".gitignore", "a.txt"]);
       expect(w.adapter.sessions).toHaveLength(1);
     } finally {
-      await w.close();
+      await s.close();
     }
   });
 
@@ -126,7 +132,7 @@ describe("while a link of commands runs", () => {
       expect(s.checks()).toEqual(["check"]);
       expect(s.onMain()).toEqual([".gitignore"]);
     } finally {
-      await w.close();
+      await s.close();
     }
   });
 
@@ -142,7 +148,7 @@ describe("while a link of commands runs", () => {
       await waitForGone(pid);
       expect(s.checks()).toEqual([]);
     } finally {
-      await w.close();
+      await s.close();
     }
   });
 
@@ -152,7 +158,7 @@ describe("while a link of commands runs", () => {
     const started = join(root, "started");
     makeChainProject(root, {
       chain: ["code", "package", "review"],
-      exec: { package: [`[ ! -f '${gate}' ] || { touch '${started}'; while :; do sleep 0.01; done; }`] },
+      exec: { package: [`[ ! -f '${gate}' ] || { touch '${started}'; ${holdLine(root)}; }`] },
       settings: { doneBy: "checks" },
     });
     const w = openChainWorld(root);
@@ -170,6 +176,7 @@ describe("while a link of commands runs", () => {
         "1 code passed", "2 package passed", "3 review returned", "4 package stoppedByPerson",
       ]);
     } finally {
+      await killGroupsNaming(root);
       await w.close();
     }
   });

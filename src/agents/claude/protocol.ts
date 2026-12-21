@@ -78,6 +78,14 @@ export interface WorkerModelError {
   readonly reported_at: number | null;
 }
 
+/** A compaction claude did on its own inside the turn; it gives no save turn before it. */
+export interface WorkerCompaction {
+  readonly reason: "threshold" | "manual";
+  readonly before: number;
+  readonly after?: number | undefined;
+  readonly flushed: false;
+}
+
 /** The last line of the run. */
 export interface WorkerResult {
   readonly type: "result";
@@ -88,6 +96,7 @@ export interface WorkerResult {
   readonly finalMessage: string | null;
   readonly model: string | null;
   readonly context?: { readonly used: number; readonly window?: number } | undefined;
+  readonly compaction?: WorkerCompaction | undefined;
   readonly reason?: FailureReason;
   readonly message?: string;
   readonly retryable?: true | undefined;

@@ -487,7 +487,8 @@ test("a row of Tasks and a row under Working have the id whole 4 below their las
   await app.waitFor("id:working:261220-w1ab");
   const under = frameOf(app, "id:idpill:261220-w1ab");
   const underLine = frameOf(app, "id:working:261220-w1ab >> text:sonnet, Working");
-  expect(under.x).toBe(underLine.x);
+  // The line starts with the agent's mark (14, then 8), so the id stands under the mark, where the text column begins.
+  expect(underLine.x - under.x).toBe(14 + 8);
   expect(under.y - bottom(underLine)).toBe(4);
   expect(app.accessibility("id:working:261220-w1ab")?.name).toBe("Phone: pair again 261220-w1ab");
   await app.press("id:go:tasks");
@@ -539,3 +540,25 @@ test("a swatch's name is centred across its swatch, also where it breaks into tw
   expect(name.width).toBe(button.width);
   expect(name.x).toBe(button.x);
 });
+
+for (const language of ["en-US", "zh-Hans"] as const) {
+  test(`${language}: a row of Tasks and a row under Working have the agent's mark 14 and 8 before the model's word; no mark keeps the room`, async () => {
+    const w = makeStandIn();
+    w.tasks = [task(ID, { agent: "codex", state: "working", step: "work", model: "openai/gpt-5.2-codex", updatedAt: NOW - MINUTE })];
+    w.working = [
+      task("261220-w1ab", { agent: "grok", state: "working", step: "work", model: "xai/grok-4", updatedAt: NOW - MINUTE }),
+      task("261220-w2cd", { agent: "newcomer", state: "working", step: "work", model: "opus", updatedAt: NOW - MINUTE }),
+    ];
+    const app = await openApp(w, { languages: [language] });
+    await app.waitFor("id:working:261220-w1ab");
+    const mark = frameOf(app, "id:working:261220-w1ab >> id:agent-mark:grok");
+    const column = frameOf(app, "id:idpill:261220-w1ab");
+    expect([mark.width, mark.height, mark.x]).toEqual([14, 14, column.x]);
+    expect(app.shows("id:working:261220-w2cd >> id:agent-mark:newcomer")).toBe(false);
+    await app.press("id:go:tasks");
+    await app.waitFor(`id:row:${ID}`);
+    const own = frameOf(app, `id:row:${ID} >> id:agent-mark:codex`);
+    expect([own.width, own.height]).toEqual([14, 14]);
+    expect(frameOf(app, `id:row:${ID} >> id:row-line`).x - own.x).toBe(14 + 8);
+  });
+}

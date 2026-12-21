@@ -20,6 +20,7 @@ import { checksFailed, TASKS_FILTERS, type TasksFilter } from "../../desktop/src
 import { stateIcon } from "../../desktop/src/logic/stateicon";
 import { taskIsAsking } from "../../desktop/src/logic/tasks";
 import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
+import { AgentIcon } from "../../desktop/app/agentmark";
 import { Checks } from "./checks";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
@@ -96,9 +97,12 @@ function TaskRow(props: {
                 {task.title ?? task.id}
               </Text>
               {line === "" ? null : (
-                <Text testID="row-line" class="text-sm leading-[18px] tabular-nums text-weak line-clamp-1">
-                  {() => rowLine(task, props.now())}
-                </Text>
+                <View class="flex-row items-center gap-2">
+                  <AgentIcon agent={task.agent} color={token("weak")} />
+                  <Text testID="row-line" class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1">
+                    {() => rowLine(task, props.now())}
+                  </Text>
+                </View>
               )}
               <View class="mt-1">
                 <IdPill id={task.id} />

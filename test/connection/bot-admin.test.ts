@@ -146,7 +146,7 @@ describe("making, changing and removing a bot over HTTP", () => {
     const refused = await refusedWith(f.api.deleteBot(made.id));
     expect([refused.status, refused.message, refused.field]).toEqual([
       409,
-      'bot "busy" has a task that has not ended, so it stays',
+      'bot "Busy" has a task that has not ended, so it stays',
       undefined,
     ]);
     expect((await f.api.readBot(made.id)).id).toBe(made.id);

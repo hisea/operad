@@ -119,7 +119,9 @@ public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
 
 /// What a new bot is made from. Without access the bot gets edits.
 public struct NewBot: Codable, Sendable, Equatable {
-    /// What a person sees: 1 to 60 characters on one line.
+    /// What a person sees: free text, trimmed, 1 to 60 characters on one line with no control
+    /// characters, and no other bot's name. The server makes the id from it, or generates one,
+    /// and the id never changes.
     public var name: String
     public var agent: String
     public var model: String?
@@ -151,6 +153,8 @@ public struct NewBot: Codable, Sendable, Equatable {
 
 /// The settings to change; what is not named stays.
 public struct BotUpdate: Codable, Sendable, Equatable {
+    /// A new name, by the same rule as a new bot's. It changes the name only, not the id or the
+    /// folder.
     public var name: String?
     public var agent: String?
     /// Null clears the model: the agent's own default is used.
@@ -376,18 +380,22 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var reason: String?
     public var step: TaskStep?
     public var queue: String
+    /// The agent that has the task, had it last, or is first in line for it.
+    public var agent: String?
     public var model: String?
     /// The id of the task's chat.
     public var chat: String
     /// The id of the task this task reviews, when this task is a review.
     public var reviewOf: String?
+    /// The steps a task with no chain goes through, in order; absent for a task with a chain.
+    public var steps: [TaskBarStep]?
     /// The links of the task's chain in order and how each stands. Absent for a task with no
     /// chain.
     public var progress: [LinkProgress]?
     public var createdAt: Int
     public var updatedAt: Int
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, reviewOf: String? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -395,9 +403,11 @@ public struct TaskSummary: Codable, Sendable, Equatable {
         self.reason = reason
         self.step = step
         self.queue = queue
+        self.agent = agent
         self.model = model
         self.chat = chat
         self.reviewOf = reviewOf
+        self.steps = steps
         self.progress = progress
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -606,6 +616,13 @@ public enum LinkProgressState: String, Codable, Sendable, Equatable, CaseIterabl
     case later
 }
 
+public enum TaskBarStep: String, Codable, Sendable, Equatable, CaseIterable {
+    case prepare
+    case work
+    case check
+    case merge
+}
+
 /// How one link of a chain stands. later is a link that has not begun or that waits for a
 /// place, waiting one that waits for the person, and stopped one that ran and ended without
 /// passing or failing.
@@ -620,18 +637,21 @@ public struct LinkProgress: Codable, Sendable, Equatable {
     public var failures: Int
     /// How many times the chain came back to it and it was entered again.
     public var sentBack: Int
+    /// True for the project's check when its link has no commands: it has no bar.
+    public var runsNothing: Bool?
     /// When its last run began.
     public var startedAt: Int?
     /// When its last run ended.
     public var endedAt: Int?
 
-    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, sentBack: Int, startedAt: Int? = nil, endedAt: Int? = nil) {
+    public init(kind: String, doer: String, state: LinkProgressState, runs: Int, failures: Int, sentBack: Int, runsNothing: Bool? = nil, startedAt: Int? = nil, endedAt: Int? = nil) {
         self.kind = kind
         self.doer = doer
         self.state = state
         self.runs = runs
         self.failures = failures
         self.sentBack = sentBack
+        self.runsNothing = runsNothing
         self.startedAt = startedAt
         self.endedAt = endedAt
     }
@@ -665,6 +685,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var reason: String?
     public var step: TaskStep?
     public var queue: String
+    /// The agent that has the task, had it last, or is first in line for it.
+    public var agent: String?
     public var model: String?
     public var chat: String
     public var createdAt: Int
@@ -685,6 +707,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var brief: String?
     /// The chain fixed when a project task was opened.
     public var chain: [ChainLink]?
+    /// The steps a task with no chain goes through, in order; absent for a task with a chain.
+    public var steps: [TaskBarStep]?
     /// The links of the task's chain in order and how each stands. Absent for a task with no
     /// chain.
     public var progress: [LinkProgress]?
@@ -698,7 +722,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -706,6 +730,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.reason = reason
         self.step = step
         self.queue = queue
+        self.agent = agent
         self.model = model
         self.chat = chat
         self.createdAt = createdAt
@@ -719,6 +744,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.instructionMessages = instructionMessages
         self.brief = brief
         self.chain = chain
+        self.steps = steps
         self.progress = progress
         self.links = links
         self.mayAccept = mayAccept
@@ -1066,9 +1092,13 @@ public struct Message: Codable, Sendable, Equatable {
     /// True on the person's message that started a new session, as stored; a client draws the
     /// line where a session begins from it. Absent otherwise, and from older servers.
     public var newSession: Bool?
+    /// On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time
+    /// in its session it reached 75% or 90%. A client shows under it that memory can be saved
+    /// now, with Save memory (saveMemory). Absent otherwise.
+    public var memoryHint: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, memoryHint: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
@@ -1082,6 +1112,7 @@ public struct Message: Codable, Sendable, Equatable {
         self.items = items
         self.itemsOmitted = itemsOmitted
         self.newSession = newSession
+        self.memoryHint = memoryHint
         self.time = time
     }
 }
@@ -2432,6 +2463,14 @@ public struct OperadAPI: Sendable {
     /// while the last run is still working.
     public func runNowTask(task: String) async throws -> Scheduled {
         try await send("POST", path: "/v1/tasks/\(Self.segment(task))/run-now", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Save memory: the person's message "Save memory" in a bot's chat, which gives the bot one
+    /// turn to propose to its memory what it should keep from the chat before the chat is
+    /// compacted. It is sent and answered as any message: while a reply runs it waits, as
+    /// `waiting`. A chat that is not a bot's refuses it with 409.
+    public func saveMemory(chat: String) async throws -> MessageReceipt {
+        try await send("POST", path: "/v1/chats/\(Self.segment(chat))/save-memory", query: [], body: Optional<NoBody>.none)
     }
 
     /// Reply in a chat. A reply to a task changes what it does; a reply to a done task opens a

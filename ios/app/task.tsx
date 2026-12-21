@@ -14,6 +14,8 @@ import type { JSX, ListRef } from "nsh/types";
 import type { Message, Owner, TaskDetail, Topic } from "../../desktop/src/api/operad-api";
 import { Icon, Steps, Title } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
+import type { ChipEnv } from "../../desktop/app/taskchip";
+import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
 import { currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
@@ -145,10 +147,17 @@ function TaskBody(props: {
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
   const topicChat = isTopicChat(opened.chat);
   const own = opened.owner !== undefined || topicChat;
-  // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx.
-  const bot = topicChat ? botOfTopic(opened.chat) : opened.owner?.type === "bot" ? opened.owner.id : undefined;
+  // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx. A bot's own chat opened from
+  // a question of the Inbox names no owner: the chat says whose it is once it is read.
+  const topicBot = topicChat ? botOfTopic(opened.chat) : undefined;
+  const bot = computed((): string | undefined => {
+    if (topicChat) return topicBot;
+    if (opened.owner !== undefined) return opened.owner.type === "bot" ? opened.owner.id : undefined;
+    const read = session.view();
+    return read?.kind === "bot" ? read.owner : undefined;
+  });
   // A topic's title, mark and state come from the bot's list, which follows the server.
-  const topics = topicChat && bot !== undefined ? topicsFeed(connection, bot) : undefined;
+  const topics = topicBot === undefined ? undefined : topicsFeed(connection, topicBot);
   queueMicrotask(() => topics?.reload());
   const topic = (): Topic | undefined => topics?.value()?.topics.find((one) => one.chat === opened.chat);
   const topicName = (): string => {
@@ -180,18 +189,21 @@ function TaskBody(props: {
       (error: unknown) => problem.set(messageOf(error)),
     );
   };
-  const add =
-    bot === undefined
+  const maker = computed(() => {
+    const owner = bot();
+    return owner === undefined
       ? undefined
       : topicMaker(
           connection,
-          bot,
+          owner,
           (made) => {
             props.onTopicMade?.();
             (props.onOpenAbove ?? props.onOpen)(made);
           },
           (line) => problem.set(line),
         );
+  });
+  const add = (): void => maker()?.();
   const choices = (): readonly TopicChoice[] => {
     if (!topicChat) {
       return [
@@ -200,7 +212,7 @@ function TaskBody(props: {
           label: WORDS.newTopic,
           onSelect: () => {
             sheet.set(undefined);
-            add?.();
+            add();
           },
         },
       ];
@@ -348,6 +360,23 @@ function TaskBody(props: {
   const keyboard = computed(() => keyboardFrame().height);
   const dockMax = computed(() => Math.max(160, windowSize().height - keyboard() - insets().top - 44 - 96));
 
+  // The tasks the chips of this chat's text show are followed while a chat is open (the connection reads them again).
+  openChats.count += 1;
+  cleanup(() => {
+    openChats.count -= 1;
+  });
+  // A tap on a task's chip opens the task above this page, with the way back to it; a long press copies the id.
+  const chipEnv: ChipEnv = {
+    touch: true,
+    open: (task) => {
+      if (task.chat === opened.chat) return;
+      const from = untracked(() => (topicChat ? topicName() : titleNow()));
+      (props.onOpenAbove ?? props.onOpen)({ chat: task.chat, title: task.title ?? task.id, task: task.id, from });
+    },
+    asking: (task) => taskIsAsking(task, { inbox: connection.inbox() }),
+    unknown: () => readEnded(session.client),
+  };
+
   const send = async (): Promise<void> => {
     const result = await session.send(draft(), composing());
     if (result.kind === "sent") draft.set("");
@@ -436,14 +465,24 @@ function TaskBody(props: {
               continued={current.continued}
               first={current.first}
               folds={folds}
+              env={chipEnv}
               onFold={() => returnToRun(untracked(listIndex))}
               {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
               {...(taskDetail === undefined ? {} : { detail: taskDetail })}
             />
           );
         }
-        // Where a new session of a bot's chat begins is drawn on the desktop only (the phone's step comes later).
-        if (current.kind === "output" || current.kind === "begin") return null;
+        // Where a new session of a bot's chat begins, as on the desktop.
+        if (current.kind === "begin") {
+          return (
+            <View testID="session-begins" class="w-full flex-row items-center gap-3">
+              <View class="h-px flex-1 bg-edge" />
+              <Text class="text-xs text-weak">{WORDS.newChat}</Text>
+              <View class="h-px flex-1 bg-edge" />
+            </View>
+          );
+        }
+        if (current.kind === "output") return null;
         const { ended } = current;
         return <EndedRow id={ended.id} text={ended.text} line={WORDS.questionEnded(ended.reason === "answered", ended.answer)} />;
       }}
@@ -456,7 +495,7 @@ function TaskBody(props: {
       const current = item();
       return current.kind === "output" ? current.pieces : first.pieces;
     };
-    return <OutputRow agent={() => rowContext()?.agent} pieces={pieces} index={first.index} folds={folds} onFold={() => returnToRun(untracked(listIndex))} />;
+    return <OutputRow context={rowContext} pieces={pieces} index={first.index} folds={folds} env={chipEnv} onFold={() => returnToRun(untracked(listIndex))} />;
   };
 
   const isBot = computed(() => view()?.kind === "bot");
@@ -491,10 +530,10 @@ function TaskBody(props: {
             <View class="flex-1" />
           </>
         )}
-        {bot === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />}
+        {() => (bot() === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />)}
       </View>
       <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
-      {bot === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />}
+      {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />)}
       {props.tabs === undefined ? null : (
         <TextTabs
           tabs={[
@@ -550,7 +589,7 @@ function TaskBody(props: {
             return (
               <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
                 <Text class="text-center text-base leading-6 font-semibold text-ink">{topicName()}</Text>
-                <Text class="text-center text-sm leading-5 text-mid">{WORDS.topicLine(connection.ownerName({ type: "bot", id: bot ?? "" }))}</Text>
+                <Text class="text-center text-sm leading-5 text-mid">{WORDS.topicLine(connection.ownerName({ type: "bot", id: bot() ?? "" }))}</Text>
               </View>
             );
           }
@@ -626,7 +665,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} />
+                    <BotMessageField session={session} name={() => rowContext()?.botName} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
