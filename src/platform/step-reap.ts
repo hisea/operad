@@ -340,11 +340,16 @@ function identity(row: { readonly pid: number; readonly startSec: number }): str
   return `${row.pid}@${row.startSec}`;
 }
 
-/** The pids of this process and of everything above it: never swept. */
+/**
+ * The pids of this process and of everything above it: never swept. On Linux
+ * a process whose parent ended moves to the nearest subreaper above it, such
+ * as the user's systemd manager that runs a service, so the parents a sweep
+ * climbs to from a marked process can be this process's own ancestors.
+ */
 function protectedPids(rows: readonly ProcessRow[]): Set<number> {
   const byPid = new Map(rows.map((row) => [row.pid, row]));
-  const kept = new Set<number>([process.pid, process.ppid]);
-  let at = byPid.get(process.pid)?.ppid;
+  const kept = new Set<number>([process.pid]);
+  let at: number | undefined = process.ppid;
   while (at !== undefined && at > 1 && !kept.has(at)) {
     kept.add(at);
     at = byPid.get(at)?.ppid;

@@ -7,7 +7,7 @@ import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
 import { svgColor, type IconName } from "../src/logic/icons";
-import { branchColor, branchSvg, childBranchSvg, headingOn, leadSvg, type GroupKey } from "../src/logic/sidegroups";
+import { branchColor, branchSvg, childBranchSvg, childLeadSvg, headingOn, leadSvg, type GroupKey } from "../src/logic/sidegroups";
 import { TelegramMark, TopicMenu, type TopicMenuItem } from "./topics";
 import { Icon } from "./ui";
 
@@ -128,7 +128,16 @@ function Item(props: { readonly item: GroupItem; readonly last: boolean }) {
         </View>
       </View>
       {children.length === 0 ? null : (
-        <View testID={`children:${item.testID}`} class="pt-[calc(var(--u)*1)]">
+        <View testID={`children:${item.testID}`} class="relative pt-[calc(var(--u)*1)]">
+          <View class="absolute top-0 left-0">
+            {() => (
+              <Image
+                testID={`branch-lead:${item.testID}`}
+                src={`data:image/svg+xml,${encodeURIComponent(childLeadSvg(svgColor(branchColor(token("ink")))))}`}
+                class="h-[calc(var(--u)*1)] w-[calc(var(--u)*50)]"
+              />
+            )}
+          </View>
           {children.map((child, at) => (
             <ChildRow item={child} last={at === children.length - 1} parentLast={props.last} />
           ))}

@@ -68,6 +68,7 @@ export function Field(props: {
   readonly placeholder?: string;
   readonly onSubmit?: () => void;
   readonly keyboard?: PairKeyboard;
+  readonly autoFocus?: boolean;
 }) {
   return (
     <View class="gap-[6px]">
@@ -78,6 +79,7 @@ export function Field(props: {
           accessibilityLabel={props.label}
           placeholder={props.placeholder ?? ""}
           {...props.keyboard}
+          autoFocus={props.autoFocus === true}
           value={props.value()}
           onChange={({ value }) => props.onChange(value)}
           onSubmit={() => props.onSubmit?.()}
