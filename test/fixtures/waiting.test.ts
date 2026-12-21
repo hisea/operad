@@ -28,6 +28,12 @@ test("a fixture waiting for a file ends when its folder or its parent is gone", 
   expect(waitingEnded(release, initialParent)).toBe(true);
 });
 
+test("a fixture whose parent is the systemd that takes in orphans ends at once", async () => {
+  const release = join(await tempRoot(), "release");
+  expect(waitingEnded(release, initialParent, () => "systemd")).toBe(true);
+  expect(waitingEnded(release, initialParent, () => "bun")).toBe(false);
+});
+
 test("a fixture already orphaned when its module loads ends at once", async () => {
   const root = await tempRoot();
   const release = join(root, "release");
