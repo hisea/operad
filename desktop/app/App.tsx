@@ -426,7 +426,8 @@ function sameRoute(a: Route, b: Route): boolean {
 /** Navigate to a top-level page; clicking the current page returns to its start (closing any open task or narrow sheet). */
 function openPage(target: Route): void {
   streamReconnecting.set(false);
-  if (sameRoute(route(), target)) {
+  // Rename from a menu opens the title's field also on the topic that is already open.
+  if (sameRoute(route(), target) && !(target.page === "topic" && target.rename === true)) {
     pageReset.update((count) => count + 1);
     return;
   }
@@ -629,6 +630,8 @@ function Page(props: { readonly client: OperadClient }) {
     if (bot === undefined) return;
     untracked(() => topicsReader.request());
   });
+  // The route whose rename was ended: a later draw of the same page does not open the field again.
+  let renamed: Route | undefined;
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
     route.set(next);
@@ -670,7 +673,11 @@ function Page(props: { readonly client: OperadClient }) {
               {...topicContext(props.client, now.bot, name, botChatOf(now.bot))}
               go={go}
               chat={now.chat}
-              {...(now.rename === true ? { rename: true } : {})}
+              {...(now.rename === true && now !== renamed ? { rename: true } : {})}
+              onRenameEnd={() => {
+                renamed = now;
+              }}
+              onConnectionChange={common.onConnectionChange}
               ownerName={ownerName}
               onQuestionClosed={questionClosed}
             />
