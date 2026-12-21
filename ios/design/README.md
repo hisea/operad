@@ -87,9 +87,7 @@ words (no new word):
 - **Pictures.** The system's photo picker (`Picker.pickImages`) and its document picker (`Picker.pickFiles`, up to
   25 MB each, ten at a time) are both there, so both are drawn. The design has no icon for a photo and no word
   for "Add a picture": the second button uses the paperclip and the word "Add a file" until the owner gives both.
-- **Left out.** The menu on the model's name (model, effort and access) and `/new`, `/model` and `/effort`: the
-  phone's field is one row of 52 with no second row for the name, the board does not draw them, and the plan's step
-  for the phone lists files, Stop and waiting messages only.
+- **The model sheet and the commands** came with the boards of 2026-12-21; see "A bot's chat controls" below.
 
 
 ## Settings, the id in a row and the menu (261220-x8zf, 2026-12-20; where this text and the board differ, this text wins)
@@ -164,3 +162,26 @@ boards draw nothing:
 - **Main's line** is the first line of the last message of the bot's own chat, read by the list.
 - A bot's page is a chat or a list by what the server says when it opens; a topic that arrives from Telegram while
   the chat is read does not replace it.
+
+## A bot's chat controls and the task chips (261221-qa58, 2026-12-21)
+
+`BotChat`, `BotChatControls`, `BotContext75`, `BotContext90`, `BotReview`, `BotSettingsAccess`. Built in
+`ios/app/chatmenu.tsx` and `ios/app/botfield.tsx`. Where the boards draw nothing, or draw what the app has no
+approved word or no server call for:
+
+- **The ring** stands beside the add buttons and opens the sheet. It is `now`, and `warn` when nearly used up. Without
+  numbers the button shows a chevron; without settings from the server the ring is only shown. Its name is "Model,
+  Effort, Access" (the board's "Model, effort and access" is not a word of the app). The phone's field shows no model
+  name, as the board draws none.
+- **The sheet's lists** (no board draws Model or Effort): the radio rows of `BotSettingsAccess` under a back row, with
+  the desktop's groups and its "Search models". "For this chat only" is not drawn: the words are not approved.
+- **The commands** are the card of `BotReview` with the desktop's three (`/model`, `/effort`, `/new`); `/review` is not
+  built. The first is marked, and Return or Send runs it.
+- **The add buttons** stay two (files and photos); the board draws one paperclip.
+- **Not built:** the hints at 75 and 90 percent ("Save memory"), whose words are not approved.
+- **New chat** is the desktop's line where a new session begins (no phone board).
+- **A task's id in a chat's text** is the desktop's chip (`desktop/app/taskchip.tsx`, `touch`; no phone board): a tap
+  anywhere on it opens the task, a long press copies the id, and for a second the check stands in the steps' place and
+  "Copied" in the id's. A text with a chip in it cannot be selected on the phone: a held finger would select the text
+  before the chip hears the hold. A reply keeps its copy button.
+
