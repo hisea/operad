@@ -435,7 +435,7 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
 /** The arguments of a project's task that a bot's own task does not take. */
 const PROJECT_ONLY_ARGUMENTS = ["after", "checks", "queue", "kind", "then", "done"] as const;
 
-/** A task of the bot itself: it works in the bot's folder and ends without a merge. */
+/** A task of the bot itself: it works in the folder the bot works in and ends without a merge. */
 function openOwnTask(args: Record<string, unknown>, context: ToolContext): unknown {
   const bot = context.grant.bot;
   if (bot === undefined) throw new ToolRefused("name the project");

@@ -52,7 +52,8 @@ function folderKey(path: string): string {
 
 /**
  * Every existing bot memory directory: `home/bots/<name>/memory`, the old
- * `home/bot/<name>/memory` layout and each bot folder given by the caller.
+ * `home/bot/<name>/memory` layout and the memory of each bot's own folder
+ * (`Bot.ownFolder`) given by the caller.
  */
 export function botMemoryDirectories(
   home: string,
@@ -76,13 +77,13 @@ export function botMemoryDirectories(
   }
   for (const folder of botFolders) {
     const memory = botMemoryDirectory(folder);
-    // A memory folder that is a link leading out of the bot folder is not the bot's own.
+    // A memory folder that is a link leading out of the bot's own folder is not the bot's own.
     if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
   }
   return [...found.values()].sort();
 }
 
-/** The working directories of the bots a caller knows. */
+/** The bots' own folders under the bot roots and those a caller knows (not the shared folder they work in). */
 export function botWorkingDirectories(
   home: string,
   botFolders: readonly string[] = [],

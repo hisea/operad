@@ -1,5 +1,6 @@
 /**
- * A bot's memory: plain Markdown files in the bot's folder, loaded in layers
+ * A bot's memory: plain Markdown files in the bot's own folder (`Bot.ownFolder`,
+ * not the shared folder it works in), loaded in layers
  * (ADR 0002 D12). A session starts with one snapshot holding the person's
  * profile, the bot's own text and its main memory, each cut at a size cap,
  * plus one line per topic file. A topic's whole text is loaded only when a
@@ -23,7 +24,7 @@ import { isMissingFile } from "../platform/support.ts";
 import { BotError, MemoryError } from "./errors.ts";
 import { splitMarkdown, titleFromName, titleOf } from "./search/frontmatter.ts";
 
-/** The memory directory inside a bot's folder. */
+/** The memory directory inside a bot's own folder. */
 export const MEMORY_DIR = "memory";
 
 /** The person's profile, loaded at the start of every session. */
@@ -86,17 +87,17 @@ export function knowledgeBaseDirectory(
 /** Old name for the shared knowledge base directory. */
 export const wikiDirectory = knowledgeBaseDirectory;
 
-/** The memory directory of a bot folder. */
+/** The memory directory of a bot's own folder. */
 export function memoryDirectory(folder: string): string {
   return join(folder, MEMORY_DIR);
 }
 
-/** The topic directory of a bot folder. */
+/** The topic directory of a bot's own folder. */
 export function topicsDirectory(folder: string): string {
   return join(memoryDirectory(folder), TOPICS_DIR);
 }
 
-/** The skills directory of a bot folder. */
+/** The skills directory of a bot's own folder. */
 export function skillsDirectory(folder: string): string {
   return join(folder, "skills");
 }
@@ -115,7 +116,7 @@ export function ensureMemoryLayout(memoryDir: string): void {
   }
 }
 
-/** The folder a bot folder argument names. */
+/** The bot's own folder a `BotFolder` argument names. */
 export function folderOf(bot: BotFolder): string {
   return resolve(typeof bot === "string" ? bot : bot.ownFolder);
 }
@@ -473,7 +474,7 @@ export function sessionMemoryPrompt(
   return parts.join("\n\n");
 }
 
-/** Why a bot folder's memory cannot be read, or undefined when the three layers are readable. */
+/** Why the memory of a bot's own folder cannot be read, or undefined when the three layers are readable. */
 export function memoryReadProblem(bot: BotFolder): string | undefined {
   const folder = folderOf(bot);
   const memoryDir = memoryDirectory(folder);
@@ -532,8 +533,8 @@ function isSymbolicLink(path: string): boolean {
 /**
  * A safe path inside a directory, refusing traversal, an absolute path and a
  * symbolic link that leads out: the path's real place must stay inside the
- * directory's, and the directory's real place inside `within` (the bot folder
- * when the directory is not the folder itself). The file itself may not be a link.
+ * directory's, and the directory's real place inside `within` (the bot's own
+ * folder when the directory is not the folder itself). The file itself may not be a link.
  */
 export function safeChildPath(root: string, relativePath: string, within: string = root): string {
   if (typeof relativePath !== "string" || relativePath.length === 0) {

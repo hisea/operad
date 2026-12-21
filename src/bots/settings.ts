@@ -1,5 +1,6 @@
 /**
- * The bots of a home, in `$OPERAD_HOME/bots.json`: each bot's folder, agent,
+ * The bots of a home, in `$OPERAD_HOME/bots.json`: each bot's folder (absent:
+ * the shared bot folder), agent,
  * model, effort and skill paths. The file's shape and bounds are in
  * `bots.schema.json` beside this module.
  */
