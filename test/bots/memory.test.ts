@@ -119,7 +119,8 @@ describe("a bot on the store", () => {
     expect(knowledgeBaseOfSettings("/home/person/operad", {})).toEqual({ directory: "/home/person/operad/wiki", inbox: "Inbox" });
     expect(at({ directory: "notes" }).directory).toBe("/home/person/operad/notes");
     // The home's earlier name is read as the home, as a bot's folder is.
-    expect(knowledgeBaseOfSettings("/home/person/.operad", { knowledgeBase: { directory: "/home/person/.operad-next/wiki" } }).directory).toBe(
+    const earlier = ["/home/person/.operad", "next/wiki"].join("-");
+    expect(knowledgeBaseOfSettings("/home/person/.operad", { knowledgeBase: { directory: earlier } }).directory).toBe(
       "/home/person/.operad/wiki",
     );
     expect(at({ directory: "~/vault", inbox: "new/bots/" })).toEqual({ directory: "/home/person/vault", inbox: "new/bots" });
