@@ -126,7 +126,9 @@ export function branchSvg(last: boolean, color: string): string {
 export const CHILD_BRANCH = {
   width: 50,
   lineX: 40,
-  radius: 6,
+  /** The curve: 8 down the vertical and 6 across into the row. */
+  drop: 8,
+  reach: 6,
   endX: 48,
 } as const;
 
@@ -137,12 +139,20 @@ export const CHILD_BRANCH = {
  */
 export function childBranchPath(last: boolean, parentLast: boolean): string {
   const middle = BRANCH.item / 2;
-  const { lineX, radius, endX } = CHILD_BRANCH;
-  const top = middle - radius;
-  const curve = `Q${lineX} ${middle} ${lineX + radius} ${middle}H${endX}`;
+  const { lineX, drop, reach, endX } = CHILD_BRANCH;
+  const top = middle - drop;
+  const curve = `Q${lineX} ${middle} ${lineX + reach} ${middle}H${endX}`;
   const parent = parentLast ? "" : `M${BRANCH.lineX} 0V${branchHeight(false)}`;
   const own = last ? `M${lineX} 0V${top}${curve}` : `M${lineX} 0V${branchHeight(false)}M${lineX} ${top}${curve}`;
   return `${parent}${own}`;
+}
+
+/** The 1px between the item and its first row: the second level's line starts at the item's row, not under the gap. */
+export function childLeadSvg(color: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${CHILD_BRANCH.width}" height="${BRANCH.gap}" viewBox="0 0 ${CHILD_BRANCH.width} ${BRANCH.gap}" fill="none" ` +
+    `stroke="${color}" stroke-width="${BRANCH.stroke}"><path d="M${CHILD_BRANCH.lineX} 0V${BRANCH.gap}"/></svg>`
+  );
 }
 
 /** A second-level piece's SVG in `color`: 50 by 31, and 50 by 30 for the last row when nothing goes on past it. */
