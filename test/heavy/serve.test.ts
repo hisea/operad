@@ -16,7 +16,9 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
+  killGroupsNaming,
 } from "../support.ts";
+import { holdLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -184,7 +186,7 @@ describe("operad serve", () => {
     const script = [
       "trap '' TERM",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childPidFile}'`,
       `touch '${marker}'`,
       "wait",
@@ -217,14 +219,7 @@ describe("operad serve", () => {
       expect(existsSync(join(home, "serve.json"))).toBe(false);
       expect(clock.pending).toBe(0);
     } finally {
-      for (const pid of [commandPid, childPid]) {
-        if (pid === undefined) continue;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       await serve.stop();
     }
   });
@@ -239,7 +234,7 @@ describe("operad serve", () => {
     const script = [
       "trap '' TERM",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childPidFile}'`,
       `touch '${marker}'`,
       "wait",
@@ -277,14 +272,7 @@ describe("operad serve", () => {
       expect(existsSync(join(home, "serve.json"))).toBe(false);
       expect(clock.pending).toBe(0);
     } finally {
-      for (const pid of [commandPid, childPid]) {
-        if (pid === undefined) continue;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       await serve.stop();
     }
   });
@@ -300,7 +288,7 @@ describe("operad serve", () => {
       "trap '' TERM",
       "echo prepare-log-line",
       `echo $$ > '${pidFile}'`,
-      `(trap '' TERM; while true; do sleep 1; done) &`,
+      `(trap '' TERM; ${holdLine(root)}) &`,
       `echo $! > '${childPidFile}'`,
       `touch '${marker}'`,
       "wait",
@@ -332,14 +320,7 @@ describe("operad serve", () => {
         readFileSync(join(home, "logs", "p", `task-${task}-prepare-r1.log`), "utf8"),
       ).toContain("prepare-log-line");
     } finally {
-      for (const pid of [commandPid, childPid]) {
-        if (pid === undefined) continue;
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
+      await killGroupsNaming(root);
       if (first.child.exitCode === null) {
         first.child.kill("SIGKILL");
         await first.child.exited;

@@ -29,6 +29,7 @@ import {
 } from "../support.ts";
 import { fixture, ok, refused } from "../connection/support.ts";
 import { httpFixture } from "../connection/http-support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -666,7 +667,7 @@ describe("a killed server and the links it stored", () => {
     const pidFile = join(root, "check.pid");
     makeProject(join(root, "p"), {
       checks: [
-        `echo $$ > '${pidFile}'; touch '${started}'; while [ ! -f '${release}' ]; do sleep 0.01; done`,
+        `echo $$ > '${pidFile}'; touch '${started}'; ${waitLine(release)}`,
       ],
       doneBy: "accept",
     });
