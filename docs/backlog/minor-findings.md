@@ -17,10 +17,6 @@ Minor and nit findings from reviews of merged tasks, copied from the inbox on 20
 
 - Wording the task wanted and did not ship (a new line a person sees, owner to decide): "the task did not touch it".
 
-## Task kinds, step 2b-1 (review 261219-venk of task 261218-9w9c, 2026-12-19)
-
-- `MUTATIONS.md`: no mutation row names the test of a review's major returning to the same code link.
-
 ## 261219-fucu (nsh-tailnet as a package)
 
 - before it is public: an options object for `start`, error texts that tell "not linked" from "start failed", the header names as exports, and a clearer name for `dropSession`.
