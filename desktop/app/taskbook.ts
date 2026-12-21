@@ -86,10 +86,12 @@ function summaryOf(detail: TaskDetail): TaskSummary {
 export function noteDetail(detail: TaskDetail): void {
   if (detail.check !== undefined) checks.set(detail.id, { updatedAt: detail.updatedAt, check: detail.check });
   const place = tasks.get(detail.id);
-  const now = place === undefined ? undefined : untrackedHeld(place);
   // A task the app holds follows its detail; one it does not is not made held by it.
-  if (now !== undefined) noteTasks([summaryOf(detail)]);
-  if (place === undefined || now === undefined || detail.check === undefined || now.task.updatedAt !== detail.updatedAt || now.check === detail.check) return;
+  if (place === undefined || untrackedHeld(place) === undefined) return;
+  noteTasks([summaryOf(detail)]);
+  // Read again: the detail's summary may be the one held now.
+  const now = untrackedHeld(place);
+  if (now === undefined || detail.check === undefined || now.task.updatedAt !== detail.updatedAt || now.check === detail.check) return;
   place.set(held(now.task));
 }
 
