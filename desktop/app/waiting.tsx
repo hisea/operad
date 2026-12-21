@@ -59,7 +59,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
     if (await act(() => props.actions.edit(props.id, editing.draft().trim()))) editing.id.set(undefined);
   };
   return (
-    <View testID={`waiting:${props.id}`} class="min-h-9 flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*6)] pl-[calc(var(--u)*12)]">
+    <View testID={`waiting:${props.id}`} class="min-h-9 flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*6)] pl-[calc(var(--u)*16)]">
       {() => {
         if (!mine()) {
           return (

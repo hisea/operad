@@ -2890,7 +2890,8 @@ test("the strip, the model's name and the list of commands are the board's sizes
   expect(strip !== null && field !== null && field.width - strip.width).toBe(24);
   const count = boxOf(app, "id:waiting-count");
   expect(count.x - boxOf(app, "id:waiting").x).toBe(2 + 12);
-  expect(boxOf(app, "id:waiting-text:w1").x).toBe(count.x);
+  // A waiting message stands 16 in (the board), 4 further than the line that counts them.
+  expect(boxOf(app, "id:waiting-text:w1").x - boxOf(app, "id:waiting").x).toBe(2 + 16);
   expect(app.layout("id:model-menu")?.height).toBe(28);
   await app.type("id:draft", "/");
   await app.waitFor("id:commands");
