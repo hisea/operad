@@ -16,6 +16,7 @@ import { ReplySender, type RetryPolicy } from "./replies.ts";
 import { readTelegramSettings, readTelegramToken } from "./settings.ts";
 import { TelegramSource } from "./source.ts";
 import { writeBotName, writeLastError } from "./state.ts";
+import { telegramTopics, type TelegramTopics } from "./topics.ts";
 
 /** The prefix of a bot token that names the bot; nothing else of the token is kept. */
 export function botIdOfToken(token: string): string | undefined {
@@ -38,6 +39,8 @@ export interface TelegramStartOptions {
 export interface RunningTelegram {
   /** Whether a token was set and the connection is running. */
   readonly on: boolean;
+  /** Makes and renames a topic in Telegram for one made or renamed in an app; absent while Telegram is off. */
+  readonly topics?: TelegramTopics | undefined;
   stop(): Promise<void>;
 }
 
@@ -128,6 +131,7 @@ export async function startTelegram(options: TelegramStartOptions): Promise<Runn
   let stopping: Promise<void> | undefined;
   return {
     on: true,
+    topics: telegramTopics({ api, home: options.home, clock, log: safeLog }),
     stop: () =>
       (stopping ??= (async () => {
         await sourceHandle.stop();

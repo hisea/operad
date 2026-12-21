@@ -41,7 +41,7 @@ import {
   type ChatRow,
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
-import { applyEvent, chatView, followChat, rememberAnswer, withFresh, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { changeOf, type MenuList } from "../src/logic/botmenu";
 import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns } from "../src/logic/botfield";
@@ -102,6 +102,8 @@ export interface ChatPageProps {
   readonly onQuestionClosed?: (chat: string, question: string) => void;
   /** No toolbar and no large title of its own: a page that draws its header (the Project board) mounts the chat under it. */
   readonly bare?: boolean;
+  /** What stands in place of the messages while the chat has none (a new topic's line). */
+  readonly empty?: () => JSX.Element;
   /** The chat of a chain's link inside the opened chain: drawn under the chain's header, with the chain's message field below. */
   readonly inChain?: {
     readonly header: () => JSX.Element;
@@ -1118,11 +1120,14 @@ export function ChatPage(props: ChatPageProps) {
     );
   };
 
-  /** /new: the next message starts a new session, and the chat shows where. */
+  /** /new: a new topic of the bot, opened on its own page. */
   const newChat = (): void => {
+    const now = untracked(view);
+    if (now === undefined || now.kind !== "bot") return;
     refusal.set(undefined);
-    client.startNewSession(chat, stop.signal).then(() => {
-      if (!stop.signal.aborted) change(withFresh);
+    const bot = now.owner;
+    client.makeTopic(bot, {}, stop.signal).then((topic) => {
+      if (!stop.signal.aborted) props.go({ page: "topic", bot, name: ownerLabel({ type: "bot", id: bot }), chat: topic.chat });
     }, refuse);
   };
 
@@ -1402,6 +1407,8 @@ export function ChatPage(props: ChatPageProps) {
     if (now === undefined) return [];
     return reuseRows(previous ?? [], chatRows({ ...now, messages: visibleMessages(now, detailLoad()) }, { turn: turnStartedAt() !== null }));
   });
+  /** Nothing is said in the chat yet and nothing waits: a page with an `empty` shows it in place of the list. */
+  const nothingSaid = computed((): boolean => rows().length === 0);
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */
   const staticRow = (item: () => ChatRow, listIndex: () => number) => (
@@ -1874,6 +1881,7 @@ export function ChatPage(props: ChatPageProps) {
               />
             );
           }
+          if (props.empty !== undefined && nothingSaid()) return props.empty();
           builds.list += 1;
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (

@@ -49,6 +49,10 @@ export interface ChatMeta {
   readonly fresh?: boolean | undefined;
   /** A name the chat was given, such as the name of the Telegram topic it belongs to. */
   readonly title?: string | undefined;
+  /** Where the chat was opened from: `app` for a topic a person made in an app; absent otherwise. */
+  readonly origin?: string | undefined;
+  /** When a person closed the chat (a bot's topic); absent while it is open. */
+  readonly closedAt?: number | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -107,6 +111,8 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   if (meta.chosen !== undefined && Object.keys(meta.chosen).length > 0) data.chosen = { ...meta.chosen } as JsonObject;
   if (meta.fresh === true) data.fresh = true;
   if (meta.title !== undefined && meta.title.length > 0) data.title = meta.title;
+  if (meta.origin !== undefined && meta.origin.length > 0) data.origin = meta.origin;
+  if (meta.closedAt !== undefined) data.closedAt = meta.closedAt;
   if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
   return data;
 }
@@ -149,6 +155,8 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
     ...(chosen === undefined ? {} : { chosen }),
     ...(data.fresh === true ? { fresh: true } : {}),
     ...(typeof data.title === "string" && data.title.length > 0 ? { title: data.title } : {}),
+    ...(typeof data.origin === "string" && data.origin.length > 0 ? { origin: data.origin } : {}),
+    ...(typeof data.closedAt === "number" ? { closedAt: data.closedAt } : {}),
     createdAt: number(data.createdAt, "createdAt"),
     updatedAt: number(data.updatedAt, "updatedAt"),
   };
@@ -558,6 +566,8 @@ export function chatFromFacts(stored: StoredObject, facts: readonly Fact[]): Cha
     ...(meta.chosen === undefined ? {} : { chosen: meta.chosen }),
     ...(meta.fresh === true ? { fresh: true } : {}),
     ...(meta.title === undefined ? {} : { title: meta.title }),
+    ...(meta.origin === undefined ? {} : { origin: meta.origin }),
+    ...(meta.closedAt === undefined ? {} : { closedAt: meta.closedAt }),
     messages: read.messages,
     pending: read.pending,
     answered: read.answered,

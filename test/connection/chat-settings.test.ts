@@ -100,7 +100,6 @@ describe("the model, effort and access of one bot's chat", () => {
   test("a chat of a project or a task, and one that does not exist, has no such choices", async () => {
     const f = await httpFixture();
     expect((await refusal(f.api.changeChatSettings("project-alpha", { access: "full" }))).status).toBe(409);
-    expect((await refusal(f.api.startNewSession("project-alpha"))).status).toBe(409);
     expect((await refusal(f.api.changeChatSettings("bot-nobody", { access: "full" }))).status).toBe(404);
     expect((await f.api.readChat("project-alpha")).settings).toBeUndefined();
     await f.stop();
@@ -112,7 +111,6 @@ describe("only a person's client raises the access", () => {
     const f = await httpFixture();
     for (const [method, path, body] of [
       ["PATCH", "/v1/chats/bot-helper/settings", JSON.stringify({ access: "full" })],
-      ["POST", "/v1/chats/bot-helper/new", undefined],
     ] as const) {
       expect((await raw(f, method, path, f.session, body)).status, `${method} ${path}`).toBe(401);
       expect((await raw(f, method, path, undefined, body)).status, `${method} ${path}`).toBe(401);
@@ -136,7 +134,7 @@ describe("a new session on the next message", () => {
     const f = await httpFixture();
     const first = await turn(f, "one", 1);
     expect(first.request.prompt).not.toContain("ok");
-    expect(await f.api.startNewSession("bot-helper")).toEqual({ chat: "bot-helper", newSession: true });
+    f.chats.startNewSession("bot-helper");
     expect((await f.api.readChat("bot-helper")).newSession).toBe(true);
     const second = await turn(f, "two", 2);
     // A new session was started, not the earlier one resumed.

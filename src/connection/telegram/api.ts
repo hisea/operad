@@ -212,6 +212,28 @@ export interface SendChatActionRequest {
   readonly signal?: AbortSignal | undefined;
 }
 
+/** A topic to make in a private chat (Bot API 9.4); `name` is 1 to 128 characters. */
+export interface CreateForumTopicRequest {
+  readonly chatId: number;
+  readonly name: string;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** A topic's new name (Bot API 9.3, with its thread in a private chat). */
+export interface EditForumTopicRequest {
+  readonly chatId: number;
+  readonly threadId: number;
+  readonly name: string;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** What `getMe` tells of the token's bot. */
+export interface TelegramBotInfo {
+  readonly username: string;
+  /** True when the bot has topics turned on in private chats (`has_topics_enabled`). */
+  readonly hasTopicsEnabled?: boolean | undefined;
+}
+
 /** Why a Bot API call failed, and whether trying again can help. */
 export class BotApiError extends Error {
   /** False for a refusal that will not change (a bad request, a blocked bot). */
@@ -255,7 +277,7 @@ export function isThreadGone(error: unknown): boolean {
 /** What the plugin needs of Telegram. */
 export interface BotApi {
   /** The bot the token belongs to; a refused token is a `BotApiError` that is not retryable. */
-  getMe(request?: { readonly signal?: AbortSignal | undefined }): Promise<{ readonly username: string }>;
+  getMe(request?: { readonly signal?: AbortSignal | undefined }): Promise<TelegramBotInfo>;
   getUpdates(request: GetUpdatesRequest): Promise<readonly TelegramUpdate[]>;
   /** Finds where Telegram keeps a file; the path goes to `downloadFile`, never to a fact or a line. */
   getFile(request: GetFileRequest): Promise<TelegramFile>;
@@ -279,6 +301,10 @@ export interface BotApi {
   answerCallback(request: AnswerCallbackRequest): Promise<void>;
   /** Shows what the bot is doing in a chat, such as that it is typing. */
   sendChatAction(request: SendChatActionRequest): Promise<void>;
+  /** Makes a topic in a private chat; returns its `message_thread_id`. */
+  createForumTopic(request: CreateForumTopicRequest): Promise<number>;
+  /** Gives a topic of a private chat a new name. */
+  editForumTopic(request: EditForumTopicRequest): Promise<void>;
 }
 
 export interface BotApiOptions {
@@ -465,8 +491,8 @@ export function createBotApi(options: BotApiOptions): BotApi {
   };
   /** The caller's signal joined with a send's own time limit. */
   const limited = (signal: AbortSignal | undefined): AbortSignal => deadline(sendTimeoutMs, signal).signal;
-  /** One Bot API call whose result nobody reads. */
-  const post = async (method: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<void> => {
+  /** One Bot API call; its `result`, which most callers do not read. */
+  const post = async (method: string, payload: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> => {
     let response: Response;
     try {
       response = await request(`${origin}/bot${token}/${method}`, {
@@ -487,7 +513,7 @@ export function createBotApi(options: BotApiOptions): BotApi {
         status: response.status,
       });
     }
-    if (isRecord(body) && body.ok === true) return;
+    if (isRecord(body) && body.ok === true) return body.result;
     const description =
       isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
     throw sendFailure(description, token, {
@@ -559,7 +585,10 @@ export function createBotApi(options: BotApiOptions): BotApi {
         });
       }
       if (isRecord(body) && body.ok === true && isRecord(body.result) && typeof body.result.username === "string") {
-        return { username: body.result.username };
+        return {
+          username: body.result.username,
+          ...(typeof body.result.has_topics_enabled === "boolean" ? { hasTopicsEnabled: body.result.has_topics_enabled } : {}),
+        };
       }
       const description =
         isRecord(body) && typeof body.description === "string" ? body.description : `HTTP ${response.status}`;
@@ -578,6 +607,18 @@ export function createBotApi(options: BotApiOptions): BotApi {
           reply_markup: { inline_keyboard: keyboardMarkup(input.keyboard) },
           link_preview_options: { is_disabled: true },
         },
+        input.signal,
+      );
+    },
+    async createForumTopic(input) {
+      const result = await post("createForumTopic", { chat_id: input.chatId, name: input.name }, input.signal);
+      if (isRecord(result) && typeof result.message_thread_id === "number") return result.message_thread_id;
+      throw new BotApiError("the Telegram Bot API made a topic without a thread id", { retryable: false });
+    },
+    async editForumTopic(input) {
+      await post(
+        "editForumTopic",
+        { chat_id: input.chatId, message_thread_id: input.threadId, name: input.name },
         input.signal,
       );
     },

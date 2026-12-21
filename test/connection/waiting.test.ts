@@ -120,7 +120,7 @@ describe("messages that wait while a reply runs", () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "begin" });
     const session = await f.adapter.session();
-    await f.api.startNewSession("bot-helper");
+    f.chats.startNewSession("bot-helper");
     const fresh = (await f.api.sendMessage("bot-helper", { text: "starts it" })).waiting;
     const plain = (await f.api.sendMessage("bot-helper", { text: "does not" })).waiting;
     if (fresh === undefined || plain === undefined) throw new Error("not waiting");

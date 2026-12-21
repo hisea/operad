@@ -66,6 +66,27 @@
         }
       }
     },
+    "/v1/bots/{bot}/topics": {
+      "get": {
+        "operationId": "listTopics",
+        "summary": "A bot's topics, the chats it has beside its own: open and closed, the most recently used first. A topic a Telegram topic opened says so.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "responses": {
+          "200": { "description": "The topics.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TopicList" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      },
+      "post": {
+        "operationId": "makeTopic",
+        "summary": "Make a topic of a bot, with a title or none. When the bot's own chat is bound to a Telegram chat and the bot has topics turned on in Telegram, the topic is made there too and messages go both ways; otherwise it is the app's only, and nothing says so.",
+        "parameters": [{ "$ref": "#/components/parameters/bot" }],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewTopic" } } } },
+        "responses": {
+          "201": { "description": "The topic made.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Topic" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -364,13 +385,36 @@
         }
       }
     },
-    "/v1/chats/{chat}/new": {
+    "/v1/chats/{chat}/rename": {
       "post": {
-        "operationId": "startNewSession",
-        "summary": "Make the next message of a bot's chat start a new session. The messages so far stay to read; the new session gets the bot's memory as any new one does. Asking again before that message changes nothing. A chat of a project or a task refuses it with 409.",
+        "operationId": "renameTopic",
+        "summary": "Give a bot's topic a new title, in Telegram too when it is bound to a Telegram topic. A bot's own chat refuses it with 409; a chat that is not a bot's with 404.",
+        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RenameTopic" } } } },
+        "responses": {
+          "200": { "description": "The renamed topic.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Topic" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/chats/{chat}/close": {
+      "post": {
+        "operationId": "closeTopic",
+        "summary": "Close a bot's topic: it leaves the open topics and keeps what was said. In the app only: Telegram cannot close a private chat's topic, and a person's message in it there opens the topic again. Closing a closed topic changes nothing.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "responses": {
-          "200": { "description": "The next message starts a new session.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewSessionReceipt" } } } },
+          "200": { "description": "The closed topic.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Topic" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
+    "/v1/chats/{chat}/open": {
+      "post": {
+        "operationId": "openTopic",
+        "summary": "Open a closed topic of a bot again. Opening an open topic changes nothing.",
+        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "responses": {
+          "200": { "description": "The topic, open.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Topic" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
         }
       }
@@ -842,6 +886,38 @@
         "type": "object",
         "properties": { "bots": { "type": "array", "items": { "$ref": "#/components/schemas/Bot" } } },
         "required": ["bots"],
+        "additionalProperties": false
+      },
+      "Topic": {
+        "type": "object",
+        "description": "One topic of a bot: a chat beside the bot's own, with the bot's memory and tools.",
+        "properties": {
+          "chat": { "type": "string", "description": "The id of the topic's chat: bot-<bot>.topic-<n> for a topic of the app only, bot-<bot>.telegram-<chat>-<thread> for one bound to a Telegram topic." },
+          "bot": { "type": "string" },
+          "title": { "type": "string", "description": "Absent while the topic has none." },
+          "lastLine": { "type": "string", "description": "The first line of the last thing said in it, the person's or the bot's. Absent when nothing was." },
+          "lastAt": { "type": "integer", "description": "When it was last used: its last message, else when it was made." },
+          "fromTelegram": { "type": "boolean", "description": "True when a Telegram topic opened it; false for one made in an app." },
+          "closed": { "type": "boolean" }
+        },
+        "required": ["chat", "bot", "lastAt", "fromTelegram", "closed"],
+        "additionalProperties": false
+      },
+      "TopicList": {
+        "type": "object",
+        "properties": { "topics": { "type": "array", "items": { "$ref": "#/components/schemas/Topic" } } },
+        "required": ["topics"],
+        "additionalProperties": false
+      },
+      "NewTopic": {
+        "type": "object",
+        "properties": { "title": { "type": "string", "description": "Absent or blank makes a topic without a title." } },
+        "additionalProperties": false
+      },
+      "RenameTopic": {
+        "type": "object",
+        "properties": { "title": { "type": "string", "minLength": 1 } },
+        "required": ["title"],
         "additionalProperties": false
       },
       "DoneRule": {
@@ -1353,6 +1429,7 @@
           "context": { "$ref": "#/components/schemas/Context" },
           "settings": { "$ref": "#/components/schemas/ChatSettings" },
           "newSession": { "type": "boolean", "description": "True when the next message starts a new session. Absent otherwise, and from older servers." },
+          "topic": { "$ref": "#/components/schemas/Topic" },
           "messages": { "type": "array", "items": { "$ref": "#/components/schemas/Message" } },
           "questions": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } },
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },
@@ -1404,15 +1481,6 @@
           "effort": { "type": "string", "nullable": true },
           "access": { "type": "string", "nullable": true, "description": "One of plan, edits and full." }
         },
-        "additionalProperties": false
-      },
-      "NewSessionReceipt": {
-        "type": "object",
-        "properties": {
-          "chat": { "type": "string" },
-          "newSession": { "type": "boolean", "description": "Always true: the next message starts a new session." }
-        },
-        "required": ["chat", "newSession"],
         "additionalProperties": false
       },
       "NewMessage": {
@@ -1656,6 +1724,13 @@
         "required": ["type"],
         "additionalProperties": false
       },
+      "TopicsChange": {
+        "type": "object",
+        "description": "A bot's topics changed: one was made, renamed, closed or opened again, or a message came in one. Read the bot's topics again.",
+        "properties": { "type": { "type": "string", "enum": ["topics"] }, "bot": { "type": "string" } },
+        "required": ["type", "bot"],
+        "additionalProperties": false
+      },
       "LoginChange": {
         "type": "object",
         "description": "The tailnet login link appeared or went away, or the node's state, name or address changed: read the inbox and the tailnet section.",
@@ -1664,13 +1739,14 @@
         "additionalProperties": false
       },
       "ChangeEvent": {
-        "description": "One event of the change stream, by type: task, question, bot, login and projects. It names what changed and carries no content.",
+        "description": "One event of the change stream, by type: task, question, bot, login, projects and topics. It names what changed and carries no content.",
         "oneOf": [
           { "$ref": "#/components/schemas/TaskChange" },
           { "$ref": "#/components/schemas/QuestionChange" },
           { "$ref": "#/components/schemas/BotChange" },
           { "$ref": "#/components/schemas/LoginChange" },
-          { "$ref": "#/components/schemas/ProjectsChange" }
+          { "$ref": "#/components/schemas/ProjectsChange" },
+          { "$ref": "#/components/schemas/TopicsChange" }
         ],
         "discriminator": { "propertyName": "type" }
       },
