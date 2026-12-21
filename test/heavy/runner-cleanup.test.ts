@@ -241,7 +241,7 @@ test("a finished review does not remove the still-open task's tree", async () =>
 });
 
 
-test("closing waits for a prepare command to end before removing its tree", async () => {
+test("closing a task stops its running prepare command, then removes its tree", async () => {
   const root = await tempRoot();
   const folder = join(root, "p");
   const fifo = join(root, "hold");
@@ -264,12 +264,7 @@ test("closing waits for a prepare command to end before removing its tree", asyn
     const tree = w.project().worktreePath(task.id);
     const result = cleaned(w.store, task.id);
     w.runner.tasks.close(task.id);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(existsSync(tree)).toBe(true);
-    expect(isAlive(pid)).toBe(true);
-    expect(w.store.get("task-tree-cleanup", task.id)).toBeUndefined();
-    const release = Bun.spawn({ cmd: ["sh", "-c", `printf done > '${fifo}'`], stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-    expect(await release.exited).toBe(0);
+    // Nothing releases the command: only the close can end it.
     expect(await result).toBe("removed");
     expect(isAlive(pid)).toBe(false);
     expect(existsSync(tree)).toBe(false);

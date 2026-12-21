@@ -5,12 +5,14 @@
 import { computed, signal, untracked } from "nsh";
 import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
 import { outgoing, replyRuns, type Chip } from "../../desktop/src/logic/botfield";
+import { changeOf, type MenuList } from "../../desktop/src/logic/botmenu";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
-import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
+import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
 import { perFrame, type PerFrame, type Schedule } from "../../desktop/src/logic/frames";
 import { messageOf } from "../../desktop/src/logic/host";
 import { answerFor, waitingForTask } from "../../desktop/src/logic/tasks";
 import { WORDS } from "../../desktop/src/logic/words";
+import { noteTasks } from "../../desktop/app/taskbook";
 import { sentFiles } from "./files";
 
 export type DetailLoad =
@@ -102,6 +104,13 @@ export class ChatSession {
 
   change(next: (now: ChatView) => ChatView): void {
     this.view.update((now) => (now === undefined ? now : next(now)));
+    this.noteOwnTask();
+  }
+
+  /** The chat's own task, as the chat has it now, is one the chips can show. */
+  private noteOwnTask(): void {
+    const task = untracked(this.view)?.task;
+    if (task !== undefined) noteTasks([task]);
   }
 
   /** Reads the chat, then follows its stream from the read's last event id. A read that ends after the page was left writes only into a session nobody shows, and its stream is stopped by the same signal. */
@@ -111,6 +120,7 @@ export class ChatSession {
     void this.client.readChat(this.chat, stop).then(
       (read) => {
         this.view.set(chatView(read));
+        this.noteOwnTask();
         if (read.task !== undefined) this.loadDetail(read.task.id);
         void followChat({
           client: this.client,
@@ -232,6 +242,17 @@ export class ChatSession {
       if (!this.aborted) this.refusal.set(messageOf(error));
     } finally {
       this.stopping.set(false);
+    }
+  }
+
+  /** A choice of the model, effort or access holds for this chat only; the page then shows what the server says it runs with. */
+  async choose(list: MenuList, value: string | null): Promise<void> {
+    this.refusal.set(undefined);
+    try {
+      const settings = await this.client.changeChatSettings(this.chat, changeOf(list, value), this.stop.signal);
+      if (!this.aborted) this.change((now) => withSettings(now, settings));
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
     }
   }
 

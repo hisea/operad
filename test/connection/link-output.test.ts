@@ -8,6 +8,7 @@ import { TOOLS } from "../../src/connection/tools.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, waitForFile } from "../support.ts";
 import { httpFixture, raw } from "./http-support.ts";
+import { waitLine } from "../fixtures/wait-line.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -71,7 +72,7 @@ describe("the output of a link", () => {
   test("is read while its commands run and after they ended", async () => {
     const { f, id, readTask } = await atExecLink((root) => [
       "echo first command",
-      `touch '${join(root, "started")}'; while [ ! -f '${join(root, "release")}' ]; do sleep 0.01; done; echo second command`,
+      `touch '${join(root, "started")}'; ${waitLine(join(root, "release"))}; echo second command`,
     ]);
     try {
       const running = f.alpha.runChecks(id);
