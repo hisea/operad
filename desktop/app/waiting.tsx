@@ -59,7 +59,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
     if (await act(() => props.actions.edit(props.id, editing.draft().trim()))) editing.id.set(undefined);
   };
   return (
-    <View testID={`waiting:${props.id}`} class="min-h-9 flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*6)] pl-[calc(var(--u)*14)]">
+    <View testID={`waiting:${props.id}`} class="min-h-9 flex-row items-center gap-[calc(var(--u)*8)] pr-[calc(var(--u)*6)] pl-[calc(var(--u)*12)]">
       {() => {
         if (!mine()) {
           return (
@@ -125,7 +125,7 @@ export function WaitingList(props: { readonly messages: () => readonly Message[]
         if (all.length === 0) return null;
         return (
           <View testID="waiting" class="mx-[calc(var(--u)*12)] rounded-t-(--radius-14) bg-fill px-[calc(var(--u)*2)] pt-[calc(var(--u)*8)] pb-[calc(var(--u)*4)]">
-            <View class="flex-row gap-[calc(var(--u)*8)] px-[calc(var(--u)*14)] pb-[calc(var(--u)*4)]">
+            <View class="flex-row gap-[calc(var(--u)*8)] px-[calc(var(--u)*12)] pb-[calc(var(--u)*4)]">
               <Text testID="waiting-count" class="text-xs font-medium text-mid">
                 {WORDS.queuedCount(all.length)}
               </Text>

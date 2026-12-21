@@ -181,7 +181,7 @@ export function BotField(props: {
   };
 
   return (
-    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*20)] pt-[calc(var(--u)*8)]">
+    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]">
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
         <View class="relative">
         <CommandList commands={() => (listed() ? commands() : [])} selected={marked} onChoose={(index) => {
@@ -194,7 +194,7 @@ export function BotField(props: {
           testID="message-field"
           onPress={() => inputRef?.focus()}
           style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*14)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*18)] focus-within:ring-2 focus-within:ring-now"
+          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
         >
           {() => {
             const chips = held.chips();
@@ -233,7 +233,7 @@ export function BotField(props: {
               if (paste.files.length + paste.tooLarge.length + paste.uris.length === 0) return;
               void incomingOfPaste(paste).then((found) => addFiles(props.client, props.chat, found));
             }}
-            class="w-full text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
+            class="mt-[calc(var(--u)*-12)] mb-[calc(var(--u)*-8)] w-full pt-[calc(var(--u)*12)] pb-[calc(var(--u)*8)] text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
             <View class="-ml-2">
