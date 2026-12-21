@@ -216,7 +216,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
                 trigger = el;
               }}
               style={{ boxShadow: shadow("lift") }}
-              class="h-(--size-control) shrink-0 items-center justify-center rounded-full bg-lift px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
+              class="h-(--size-control) shrink-0 items-center justify-center rounded-full bg-lift px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
             >
               <Text class="text-(length:--fs-ui-13) font-medium text-ink">{WORDS.newTerminal}</Text>
             </BaseButton>

@@ -110,7 +110,7 @@ export function SidebarGroup(props: {
   };
   return (
     <View testID={`group:${props.group}`}>
-      <View class="mt-[calc(var(--u)*14)] h-[calc(var(--u)*30)] flex-row items-center pr-[calc(var(--u)*4)]">
+      <View class="mt-[calc(var(--u)*16)] h-[calc(var(--u)*30)] flex-row items-center pr-[calc(var(--u)*4)]">
         {() => (
           <BaseButton
             testID={`group-heading:${props.group}`}
