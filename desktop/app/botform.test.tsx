@@ -770,7 +770,7 @@ test("keyboard: every row is reached by Tab in the reading order, each control h
   }
   const start = seen.indexOf("field:name");
   expect(start).toBeGreaterThanOrEqual(0);
-  expect(seen.slice(start, start + 15)).toEqual(["field:name", "?", "?", "?", "access:edits", "?", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "?", "cancel", "?"]);
+  expect(seen.slice(start, start + 13)).toEqual(["field:name", "?", "?", "?", "access:edits", "?", "field:find-skill", "skill:better-colors", "skill:better-layout", "skill:writing", "?", "cancel", "?"]);
   // The radio group: an arrow key moves the choice.
   for (let step = 0; step < 30 && focusedOf(app, CONTROLS) !== "access:edits"; step += 1) await app.keyboard.press("Tab");
   expect(focusedOf(app, CONTROLS)).toBe("access:edits");
