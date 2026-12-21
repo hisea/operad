@@ -26,7 +26,7 @@ export interface LinkProgress {
   readonly failures: number;
   /** How many times the chain came back to it and it was entered again; a run after its own failure is none. */
   readonly sentBack: number;
-  /** True for the project's check of a task with no check commands: it has no bar. */
+  /** True for the project's check when its link has no commands: it has no bar. */
   readonly runsNothing?: true | undefined;
   /** When its last run began and ended. */
   readonly startedAt?: number | undefined;
@@ -76,7 +76,7 @@ export function chainProgress(task: Task): readonly LinkProgress[] | undefined {
     const startedAt = last?.reenteredAt?.at(-1) ?? last?.startedAt;
     const state = stateAt(task, index, position, last);
     // A check that failed is shown even so: a review that changed files fails there.
-    const runsNothing = isProjectCheck(link) && task.rules.checks.length === 0 && state !== "failed";
+    const runsNothing = isProjectCheck(link) && (link.commands?.length ?? 0) === 0 && state !== "failed";
     return {
       kind: link.kind,
       doer: link.doer,

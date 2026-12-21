@@ -410,7 +410,7 @@ export interface LinkProgress {
   readonly failures: number;
   /** How many times the chain came back to it and it was entered again. */
   readonly sentBack: number;
-  /** True for the project's check of a task with no check commands: it has no bar. */
+  /** True for the project's check when its link has no commands: it has no bar. */
   readonly runsNothing?: boolean;
   /** When its last run began. */
   readonly startedAt?: number;

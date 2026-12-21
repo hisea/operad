@@ -618,7 +618,7 @@ public struct LinkProgress: Codable, Sendable, Equatable {
     public var failures: Int
     /// How many times the chain came back to it and it was entered again.
     public var sentBack: Int
-    /// True for the project's check of a task with no check commands: it has no bar.
+    /// True for the project's check when its link has no commands: it has no bar.
     public var runsNothing: Bool?
     /// When its last run began.
     public var startedAt: Int?

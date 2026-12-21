@@ -73,10 +73,10 @@ describe("the steps in a task's summary", () => {
     }
   });
 
-  test("follow a chain task's own checks over its project's", async () => {
+  test("mark a chain's check by its link's commands, whatever checks the task was opened with", async () => {
     for (const [checks, own, kinds] of [
-      [[], ["true"], ["code", "check"]],
-      [["true"], [], ["code"]],
+      [[], ["true"], ["code"]],
+      [["true"], [], ["code", "check"]],
     ] as const) {
       const { f, open, bars } = await served({ checks });
       try {
