@@ -112,7 +112,9 @@ public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
 
 /// What a new bot is made from. Without access the bot gets edits.
 public struct NewBot: Codable, Sendable, Equatable {
-    /// What a person sees: 1 to 60 characters on one line.
+    /// What a person sees: free text, trimmed, 1 to 60 characters on one line with no control
+    /// characters, and no other bot's name. The server makes the id from it, or generates one,
+    /// and the id never changes.
     public var name: String
     public var agent: String
     public var model: String?
@@ -144,6 +146,8 @@ public struct NewBot: Codable, Sendable, Equatable {
 
 /// The settings to change; what is not named stays.
 public struct BotUpdate: Codable, Sendable, Equatable {
+    /// A new name, by the same rule as a new bot's. It changes the name only, not the id or the
+    /// folder.
     public var name: String?
     public var agent: String?
     /// Null clears the model: the agent's own default is used.
