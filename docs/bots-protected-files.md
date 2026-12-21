@@ -8,12 +8,13 @@ folder), so every bot's memory is within reach of every bot. Three things hold
 this, and only the first two can stop a write:
 
 1. **The access profile.** `botAccessProfile` (`src/bots/chat.ts`) puts the
-   bot's own `memory/` and `skills/`, each skill folder the bot was given, and
-   the `memory/` and `skills/` of every bot's own subfolder in the shared folder
-   (`sharedProtectedFolders`) in `denyPaths` (a write there is refused) and in
+   bot's own `memory/` and `skills/` and each skill folder the bot was given,
+   and the same folders of every other bot in the list of bots, wherever its
+   own folder is (`everyBotProtectedFolders`, the folders the check after a
+   round watches), in `denyPaths` (a write there is refused) and in
    `readPaths` (the agent still reads them), in the chat and in the bot's tasks.
-   The memory of a bot that names a folder outside the shared folder is in the
-   profile of that bot only; for the others the check after a round covers it.
+   The list is read when the chat is opened or brought in line with the bot's
+   settings, at each message, and when a task's chat is opened.
 2. **The proposal's own paths.** A bot proposes changes to its own memory and
    skills only. A path a bot gives a proposal stays inside the bot's own
    folder, symbolic links included: a link that leads out, a file that is a

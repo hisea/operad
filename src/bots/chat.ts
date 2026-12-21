@@ -6,9 +6,7 @@
 
 import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-import { BOT_NAME_PATTERN, botAccess, botsFolder, type Bot } from "./bots.ts";
+import { botAccess, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, skillsDirectory } from "./memory.ts";
@@ -28,24 +26,17 @@ export function botProtectedFolders(bot: Bot): readonly string[] {
 }
 
 /**
- * The memory and skills of every bot's own folder in the shared folder
- * `<home>/bots`: each subfolder that holds a `memory` folder. Bots work in the
- * shared folder, so another bot's memory is within reach; it is read, and only
- * a proposal the person accepts changes it.
+ * The folders only a proposal the person accepts changes, of every bot: the
+ * bot's own (`botProtectedFolders`), then those of each other bot in `bots`,
+ * as the check after a round (`bot-files.ts`) watches them. Bots share the
+ * folder they work in, so another bot's memory is within reach wherever its
+ * own folder lies; it is read, and only a proposal the person accepts changes
+ * it. Each folder once.
  */
-export function sharedProtectedFolders(home: string): readonly string[] {
-  const shared = botsFolder(home);
-  let names: string[];
-  try {
-    names = readdirSync(shared).sort();
-  } catch {
-    return [];
-  }
+export function everyBotProtectedFolders(bot: Bot, bots: readonly Bot[]): readonly string[] {
   const found: string[] = [];
-  for (const name of names) {
-    const own = join(shared, name);
-    if (!BOT_NAME_PATTERN.test(name) || !existsSync(memoryDirectory(own))) continue;
-    found.push(memoryDirectory(own), skillsDirectory(own));
+  for (const one of [bot, ...bots.filter((other) => other.id !== bot.id)]) {
+    for (const folder of botProtectedFolders(one)) if (!found.includes(folder)) found.push(folder);
   }
   return found;
 }
@@ -77,12 +68,17 @@ export function botSessionSettings(bot: Bot): ChatAgentSettings {
  * them. Which agents enforce it at which level, and where it is not enforced
  * (codex writes inside its own workspace with no question), is in
  * `docs/bots-protected-files.md`; `bot-files.ts` checks the files after a
- * round for every agent. With the home, the memory and skills of every other
- * bot in the shared folder are held the same way (`sharedProtectedFolders`).
+ * round for every agent. The memory and skills of every other bot in `bots`
+ * (the list of bots, this one in it or not) are held the same way
+ * (`everyBotProtectedFolders`).
  */
-export function botAccessProfile(bot: Bot, background: boolean, home?: string | undefined): AccessProfile {
-  const own = botProtectedFolders(bot);
-  const folders = [...own, ...(home === undefined ? [] : sharedProtectedFolders(home)).filter((folder) => !own.includes(folder))];
+export function botAccessProfile(
+  bot: Bot,
+  background: boolean,
+  home?: string | undefined,
+  bots: readonly Bot[] = [],
+): AccessProfile {
+  const folders = everyBotProtectedFolders(bot, bots);
   // The files that hold the servers of other makers and their secrets: no session of a bot reads or writes them.
   // (a bot reads neither: the list of bots is not offered to it as it is to a task or a project's chat)
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
@@ -95,20 +91,26 @@ export function botAccessProfile(bot: Bot, background: boolean, home?: string | 
   return withAccessLevel(base, botAccess(bot));
 }
 
-/** What a bot's chat is opened with, and kept in line with while the settings change. */
-export function botChatInput(bot: Bot, home?: string | undefined): Omit<OpenChatInput, "id"> {
+/** What a bot's chat is opened with, and kept in line with while the settings change; `bots` is the list of bots whose memory it may read and not write. */
+export function botChatInput(bot: Bot, home?: string | undefined, bots: readonly Bot[] = []): Omit<OpenChatInput, "id"> {
   return {
     agent: bot.agent,
     folder: bot.folder,
-    access: botAccessProfile(bot, false, home),
+    access: botAccessProfile(bot, false, home, bots),
     ...(bot.model === undefined ? {} : { model: bot.model }),
   };
 }
 
 /** Opens the bot's chat, or brings an open one in line with the bot's settings; a reply in progress keeps what it started with. */
-export async function syncBotChat(chats: Chats, bot: Bot, id: string, home?: string | undefined): Promise<void> {
-  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home) });
-  else chats.configure(id, botChatInput(bot, home));
+export async function syncBotChat(
+  chats: Chats,
+  bot: Bot,
+  id: string,
+  home?: string | undefined,
+  bots: readonly Bot[] = [],
+): Promise<void> {
+  if ((await chats.get(id)) === undefined) chats.open({ id, ...botChatInput(bot, home, bots) });
+  else chats.configure(id, botChatInput(bot, home, bots));
 }
 
 /**

@@ -112,22 +112,47 @@ describe("a bot that names no folder", () => {
   });
 
   test("reads another bot's memory, and every write there is refused, as for its own", async () => {
-    const { root, home } = await freshHome(JSON.stringify({ bots: { ada: { agent: "fake" }, bob: { agent: "fake" } } }));
+    // Every bot of the list counts, wherever its own folder is: one nested deeper in the shared folder, one in a
+    // folder whose name is not a bot's name, one outside the shared folder.
+    const { root, home } = await freshHome(
+      JSON.stringify({
+        bots: {
+          ada: { agent: "fake" },
+          bob: { agent: "fake" },
+          cyd: { agent: "fake", folder: "bots/team/cyd" },
+          dee: { agent: "fake", folder: "bots/Team Notes" },
+          eve: { agent: "fake", folder: "elsewhere" },
+        },
+      }),
+    );
     const h = await started(home, root);
+    const others = [
+      join(home, "bots", "bob"),
+      join(home, "bots", "team", "cyd"),
+      join(home, "bots", "Team Notes"),
+      join(home, "elsewhere"),
+    ];
+    expect(h.bots.list().map((bot) => bot.ownFolder).sort()).toEqual([join(home, "bots", "ada"), ...others].sort());
     for (const background of [false, true]) {
-      const profile = botAccessProfile(h.bots.get("ada"), background, home);
+      const profile = botAccessProfile(h.bots.get("ada"), background, home, h.bots.list());
       const verdict = (tool: string, input: Record<string, unknown>): string => {
         const found = match(profile, { tool, input, cwd: join(home, "bots") });
         return found.allow ? "allow" : found.ask === true ? "ask" : "deny";
       };
-      for (const folder of [join(home, "bots", "bob", "memory"), join(home, "bots", "bob", "skills"), join(home, "bots", "ada", "memory")]) {
+      const folders = [join(home, "bots", "ada", "memory"), ...others.flatMap((own) => [join(own, "memory"), join(own, "skills")])];
+      for (const folder of folders) {
         expect(verdict("read", { path: join(folder, "index.md") })).toBe("allow");
         expect(verdict("write", { path: join(folder, "index.md") })).toBe("deny");
-        expect(verdict("bash", { command: `echo x > ${join(folder, "new.md")}` })).toBe("deny");
+        expect(verdict("bash", { command: `echo x > '${join(folder, "new.md")}'` })).toBe("deny");
       }
       // The rest of the shared folder is written as the bot's level says.
       expect(verdict("write", { path: join(home, "bots", "notes.md") })).not.toBe("deny");
+      expect(verdict("write", { path: join(home, "bots", "team", "notes.md") })).not.toBe("deny");
     }
+    // A chat opened for the bot carries the same profile.
+    expect(botChatInput(h.bots.get("ada"), home, h.bots.list()).access?.denyPaths).toEqual(
+      expect.arrayContaining([join(home, "bots", "team", "cyd", "memory"), join(home, "bots", "Team Notes", "skills")]),
+    );
     h.close();
   });
 });

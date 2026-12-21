@@ -5,7 +5,7 @@
  * bot chat's attachment folder and an album becomes one message.
  */
 
-import { findBot, syncBotChat } from "../../bots/index.ts";
+import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
 import type { AttachmentInput, Chats } from "../../chats/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
@@ -365,14 +365,14 @@ export class TelegramSource {
     if (bot === undefined) throw new Error(`there is no bot "${botId}"`);
     if (target.threadId === undefined) {
       const chatId = `bot-${bot.id}`;
-      await syncBotChat(this.chats, bot, chatId, this.home);
+      await syncBotChat(this.chats, bot, chatId, this.home, listBots(this.store));
       bindChat(this.home, target.chatId, bot.id);
       return chatId;
     }
     const chatId = topicChatId(bot.id, target.chatId, target.threadId);
     // A bot always has its own chat: anything that falls back to it finds it.
-    if ((await this.chats.get(`bot-${bot.id}`)) === undefined) await syncBotChat(this.chats, bot, `bot-${bot.id}`, this.home);
-    await syncBotChat(this.chats, bot, chatId, this.home);
+    if ((await this.chats.get(`bot-${bot.id}`)) === undefined) await syncBotChat(this.chats, bot, `bot-${bot.id}`, this.home, listBots(this.store));
+    await syncBotChat(this.chats, bot, chatId, this.home, listBots(this.store));
     bindTopic(this.home, target, bot.id);
     const name = readTopicName(this.home, target.chatId, target.threadId);
     if (name !== undefined) this.chats.setTitle(chatId, name);
