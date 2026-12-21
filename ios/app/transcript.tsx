@@ -18,6 +18,7 @@ import { severityWord, WORDS } from "../../desktop/src/logic/words";
 import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
 import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
+import { chippedDocument, chipRenderer, type ChipEnv } from "../../desktop/app/taskchip";
 import { RoundButton } from "./ui";
 
 /** Which briefs, long messages, runs, call groups and thoughts are open. */
@@ -63,18 +64,24 @@ export function Findings(props: { readonly findings: readonly TaskFinding[] }) {
 }
 
 /** Markdown as the chat shows it: headings, lists, code and links (an https link opens in the browser, nothing else does). */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean }) {
+export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv }) {
   const root = props.quiet === true ? "text-sm leading-5 text-mid" : READ;
+  // The ids of tasks the app holds are chips in the text, as on the desktop.
+  const chipped = chippedDocument(() => props.text, props.streaming === true, props.env);
   return (
     <TextView
-      markdown={props.text}
+      markdown={chipped() === undefined ? props.text : undefined}
+      document={chipped()}
+      renderCustom={chipRenderer(props.env)}
       options={{ streaming: props.streaming === true }}
       links="report"
       onLinkPress={({ url }) => {
         const https = httpsLink(url);
         if (https !== undefined) void openUrl(https);
       }}
-      selectable
+      // A held finger selects text before a chip in it hears the hold (seen on the simulator), so a text with a chip is
+      // not selectable: the long press there is the chip's, which copies the id.
+      selectable={chipped() === undefined}
       classes={{
         root,
         paragraph: root,
@@ -292,7 +299,7 @@ function pieceKey(piece: Piece, index: number): string {
 }
 
 /** A message's or reply's words and runs of steps, in order; a piece that did not change keeps its views. */
-function Pieces(props: { readonly rowIndex: number; readonly pieces: () => readonly Piece[]; readonly streaming?: boolean; readonly folds: Folds; readonly onFold?: () => void }) {
+function Pieces(props: { readonly rowIndex: number; readonly pieces: () => readonly Piece[]; readonly streaming?: boolean; readonly folds: Folds; readonly onFold?: () => void; readonly env?: ChipEnv }) {
   return (
     <View class="w-full gap-[10px]">
       <Each of={props.pieces()} key={pieceKey}>
@@ -303,7 +310,7 @@ function Pieces(props: { readonly rowIndex: number; readonly pieces: () => reado
               const now = piece();
               return now.kind === "words" ? now.text : first.text;
             };
-            return <Markdown text={text()} streaming={props.streaming === true} />;
+            return <Markdown text={text()} streaming={props.streaming === true} {...(props.env === undefined ? {} : { env: props.env })} />;
           }
           const run = (): Run => {
             const now = piece();
@@ -362,7 +369,7 @@ const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
 });
 
 /** The folded Brief line (the brief embedded in the first task message and the text the server added), opened by a press. */
-function BriefFold(props: { readonly id: string; readonly added: string; readonly file?: string; readonly folds: Folds }) {
+function BriefFold(props: { readonly id: string; readonly added: string; readonly file?: string; readonly folds: Folds; readonly env?: ChipEnv }) {
   const key = `brief:${props.id}`;
   return (
     <View class="gap-2">
@@ -378,7 +385,7 @@ function BriefFold(props: { readonly id: string; readonly added: string; readonl
       {() =>
         props.folds.open(key) ? (
           <View testID={`brief-body:${props.id}`} class="pl-2">
-            <Markdown text={props.added} quiet />
+            <Markdown text={props.added} quiet {...(props.env === undefined ? {} : { env: props.env })} />
           </View>
         ) : null
       }
@@ -397,14 +404,16 @@ export function MessageRow(props: {
   readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
   readonly folds: Folds;
   readonly onFold?: () => void;
+  readonly env?: ChipEnv;
 }) {
   const { message } = props;
+  const chips = props.env === undefined ? {} : { env: props.env };
   const kind = speakerKindOf(message);
   if (kind === "note") return <Text class="text-sm text-weak">{message.text}</Text>;
 
   const split = splitMessageBrief(message, { isFirst: props.first, isTask: props.view.isTask, ...(props.detail === undefined ? {} : { detail: props.detail }) });
   const brief =
-    split.brief === undefined ? null : <BriefFold id={message.id} added={split.brief} folds={props.folds} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />;
+    split.brief === undefined ? null : <BriefFold id={message.id} added={split.brief} folds={props.folds} {...chips} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />;
   const attachments = message.attachments.map((attachment) => <Text class="text-xs text-weak">{attachment.name}</Text>);
 
   if (kind === "person") {
@@ -412,7 +421,7 @@ export function MessageRow(props: {
       <View class="w-full gap-3">
         {brief}
         <View testID={`message:${message.id}`} class="max-w-[300px] gap-[6px] self-end rounded-(--radius-16) bg-fill px-4 py-[10px]">
-          <Markdown text={split.text} />
+          <Markdown text={split.text} {...chips} />
           {attachments}
         </View>
       </View>
@@ -432,7 +441,7 @@ export function MessageRow(props: {
             <Text class="text-sm leading-[22px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
           </View>
           <View testID={`bubble:${message.id}`} class="w-full gap-[6px] rounded-(--radius-16) bg-fill px-4 py-3">
-            {() => <Markdown text={fold.foldable && !props.folds.open(foldKey) ? fold.preview : split.text} />}
+            {() => <Markdown text={fold.foldable && !props.folds.open(foldKey) ? fold.preview : split.text} {...chips} />}
             {attachments}
             {fold.foldable ? (
               <BaseButton
@@ -456,7 +465,7 @@ export function MessageRow(props: {
   return (
     <View testID={`message:${message.id}`} class="w-full gap-[10px]">
       {props.continued ? null : <AgentWho id={message.id} name={label} time={message.time} />}
-      <Pieces rowIndex={props.index} pieces={() => pieces} folds={props.folds} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
+      <Pieces rowIndex={props.index} pieces={() => pieces} folds={props.folds} {...chips} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
       {attachments}
       <ReplyLine message={message} />
     </View>
@@ -464,11 +473,11 @@ export function MessageRow(props: {
 }
 
 /** The reply being written: its pieces follow it as it grows. */
-export function OutputRow(props: { readonly agent: () => string | undefined; readonly pieces: () => readonly Piece[]; readonly index: number; readonly folds: Folds; readonly onFold?: () => void }) {
+export function OutputRow(props: { readonly agent: () => string | undefined; readonly pieces: () => readonly Piece[]; readonly index: number; readonly folds: Folds; readonly onFold?: () => void; readonly env?: ChipEnv }) {
   return (
     <View testID="output" class="w-full gap-[10px]">
       {() => <AgentWho name={props.agent() ?? WORDS.agent} />}
-      <Pieces rowIndex={props.index} pieces={props.pieces} streaming folds={props.folds} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
+      <Pieces rowIndex={props.index} pieces={props.pieces} streaming folds={props.folds} {...(props.env === undefined ? {} : { env: props.env })} {...(props.onFold === undefined ? {} : { onFold: props.onFold })} />
     </View>
   );
 }
