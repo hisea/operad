@@ -13,9 +13,11 @@ import {
   type PublishRun,
 } from "../../src/connection/desktop-updates.ts";
 import type { Fact } from "../../src/store/index.ts";
+import { cleanupTempRoots } from "../support.ts";
 import { httpFixture, raw } from "./http-support.ts";
 
 const roots: string[] = [];
+afterAll(cleanupTempRoots);
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
