@@ -1234,8 +1234,8 @@ function TableRow(props: {
 
 function tableAvailableWidth(closed: boolean): number {
   const sidebar = FRAME.sidebarWidthPx(closed);
-  // The sheet's margin (8), the page's padding (80), the well's (8) and the row's (26).
-  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 80 - 8 - 26));
+  // The sheet's margin (8), the page's padding (32 at each side), the well's (8) and the row's (26).
+  return Math.min(1120, Math.max(320, windowSize().width - sidebar - 8 - 64 - 8 - 26));
 }
 
 /**

@@ -319,3 +319,13 @@ test("the scheduled rows' well has 24 above it, as a group heading does", async 
   if (list === null || well === null) throw new Error("no layout");
   expect(well.y - list.y).toBe(24);
 });
+
+test("the line under a running scheduled task starts at its title's edge", async () => {
+  const app = await opened();
+  await app.press("id:filter:scheduled");
+  await app.waitFor("id:run-now-line:s-packages");
+  const line = app.layout("id:scheduled:s-packages >> text:The last run is still working.");
+  const title = app.layout("id:title:s-packages");
+  if (line === null || title === null) throw new Error("no layout");
+  expect(line.x).toBe(title.x);
+});

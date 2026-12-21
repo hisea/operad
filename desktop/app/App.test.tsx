@@ -9423,3 +9423,39 @@ test("the scrolled top bar of a task with the steps strip pages: the chevron's b
     expect(inPane(app, "id:sheet", "id:toolbar >> id:done:261217-xpwm").right).toBe(-TOOLBAR_SIDE);
   }
 });
+
+test("the Tasks table drops its model column exactly when the room beside the 32 padding is under 740: the window is 1042 wide, not 1058", async () => {
+  for (const [width, shown] of [[1042, true], [1041, false]] as const) {
+    const w = running();
+    w.tasks = [task("t1", "pending", { model: "anthropic/claude-sonnet-4" })];
+    const app = await openApp(w, { width });
+    await app.waitFor("id:nav:tasks");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:task:t1");
+    expect(app.shows("id:col-model:t1")).toBe(shown);
+    expect(app.shows("id:col-id:t1")).toBe(true);
+  }
+});
+
+test("the Tasks page and the empty Inbox have 24 above their title and 32 at the sides", async () => {
+  const w = running();
+  w.tasks = [task("t1", "pending")];
+  const app = await openApp(w, { width: 1250 });
+  await app.waitFor("id:inbox-empty");
+  const top = (page: string): number => {
+    const scroll = app.layout(page);
+    const title = app.layout("id:title");
+    if (scroll === null || title === null) throw new Error("no layout");
+    return title.y - scroll.y;
+  };
+  expect(top("id:inbox-empty-scroll")).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  // The title is centred in a row with the filter, which is the taller: the row's top is the higher of the two.
+  const filter = app.layout("id:tasks-filter");
+  const scroll = app.layout("id:tasks-scroll");
+  if (filter === null || scroll === null) throw new Error("no layout");
+  expect(Math.min(filter.y, scroll.y + top("id:tasks-scroll")) - scroll.y).toBe(24);
+  expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
+});

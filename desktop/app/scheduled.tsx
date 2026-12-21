@@ -254,7 +254,12 @@ function ScheduledRow(props: {
         );
       }}
       {hasRunNow(task) && lastRunWorking(task) ? (
-        <Text testID={`run-now-line:${task.id}`} class="pb-[calc(var(--u)*8)] pl-[calc(var(--u)*28)] text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text>
+        // Under the title's edge: the state icon (16) and the gap after it (12), both from the table.
+        <View class="pb-[calc(var(--u)*8)] pl-[calc(var(--u)*16)]">
+          <View testID={`run-now-line:${task.id}`} class="pl-[calc(var(--u)*12)]">
+            <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.lastRunWorking}</Text>
+          </View>
+        </View>
       ) : null}
       <View class="pb-[calc(var(--u)*4)]">{() => run.notice()}</View>
       <View class="pb-[calc(var(--u)*4)]">{() => end.notice()}</View>
