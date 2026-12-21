@@ -356,6 +356,10 @@ export interface CheckWaitHooks {
   readonly onWait?: (reason: string) => void;
   /** The place is taken and the command is about to start. */
   readonly onStart?: () => void;
+  /** The check now waits for a quiet machine, so its task holds no queue place (ADR 0002 D3). */
+  readonly onQuietWait?: () => void;
+  /** The machine is quiet: resolves true once the task has a queue place again, false when the check was cancelled. */
+  readonly placeAgain?: () => Promise<boolean>;
 }
 
 /** Runs a task's checks; the projects module supplies the real one later. */
