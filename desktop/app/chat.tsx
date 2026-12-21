@@ -131,7 +131,7 @@ const nextFrame: Schedule = (run) => {
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
   return (
-    <View testID="code-block" class="rounded-(--radius-12) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*14)]">
+    <View testID="code-block" class="rounded-(--radius-12) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
       <TextView
         document={{ blocks: [{ type: "codeBlock", ...props.block }] }}
         classes={{
@@ -268,7 +268,7 @@ function BriefFold(props: {
 function AgentWho(props: { readonly id?: string; readonly name: string; readonly time?: number }) {
   const letter = agentMark(props.name);
   return (
-    <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-3)] flex-row items-center gap-[calc(var(--u)*8)]">
+    <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-2)] flex-row items-center gap-[calc(var(--u)*8)]">
       <View
         {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })}
         class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
@@ -290,7 +290,7 @@ function CallRow(props: { readonly call: () => CallLine; readonly testID: string
       {() => {
         const call = props.call();
         return (
-          <View testID={props.testID} class="flex-row items-baseline gap-[calc(var(--u)*10)] py-[calc(var(--u)*3)]">
+          <View testID={props.testID} class="flex-row items-baseline gap-[calc(var(--u)*10)] py-[calc(var(--u)*4)]">
             <Text class="w-[calc(var(--u)*92)] shrink-0 text-xs leading-[18px] text-weak line-clamp-1">{call.name}</Text>
             <Text style={codeStyle()} class={`min-w-0 flex-1 font-mono text-(length:--fs-code-12) leading-[18px] line-clamp-1 ${call.failed ? "text-ink" : "text-mid"}`}>{call.summary}</Text>
             {call.failed ? <Text class="shrink-0 text-xs leading-[18px] text-err">{WORDS.failed}</Text> : null}
@@ -335,7 +335,7 @@ function CallsRow(props: {
           openClose(box, groupKey, !isOpen());
           props.toggle(groupKey);
         }}
-        style={FILL} class="w-full flex-row items-baseline gap-[calc(var(--u)*10)] rounded-(--radius-6) py-[calc(var(--u)*3)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
+        style={FILL} class="w-full flex-row items-baseline gap-[calc(var(--u)*10)] rounded-(--radius-6) py-[calc(var(--u)*4)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
         {() => <Text class="w-[calc(var(--u)*92)] shrink-0 text-left text-xs leading-[18px] text-weak line-clamp-1">{props.line().name}</Text>}
         {() => <Text style={codeStyle()} class="min-w-0 flex-1 text-left font-mono text-(length:--fs-code-12) leading-[18px] text-mid line-clamp-1">{props.line().summary}</Text>}
@@ -374,7 +374,7 @@ function ThinkingRow(props: {
         openClose(box, thoughtKey, !isOpen());
         props.toggle(thoughtKey);
       }}
-      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) py-[calc(var(--u)*5)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
+      class="w-full flex-col items-stretch gap-0 rounded-(--radius-8) pt-[calc(var(--u)*4)] pb-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="text-left text-xs leading-[18px] text-weak">{WORDS.thinking}</Text>
       {() => (
@@ -422,7 +422,7 @@ function RefusedBlock(props: {
 }) {
   const key = untracked(props.refusal).key;
   return (
-    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-[calc(var(--u)*10)] rounded-(--radius-16) border border-edge px-[calc(var(--u)*14)] py-[calc(var(--u)*10)]">
+    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-[calc(var(--u)*10)] rounded-(--radius-16) border border-edge px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
       <View class="mt-[calc(var(--u)*6)] size-1.5 shrink-0 rounded-full bg-err" />
       {() => {
         const refusal = props.refusal();
@@ -496,7 +496,7 @@ function RunBlock(props: {
       </Each>
       {() =>
         isOpen() ? (
-          <View testID={`${runKey}:list`} style={revealed(runKey)?.style} class="-ml-px flex-col border-l border-edge py-[calc(var(--u)*4)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*13)]">
+          <View testID={`${runKey}:list`} style={revealed(runKey)?.style} class="-ml-px flex-col border-l border-edge py-[calc(var(--u)*4)] pr-[calc(var(--u)*8)] pl-[calc(var(--u)*12)]">
             <Each of={props.run().lines} key={(line) => `${line.kind}:${line.key}`}>
               {(line) => <RunListRow rowIndex={props.rowIndex} ordinal={props.ordinal} line={line} open={props.open} toggle={props.toggle} />}
             </Each>
@@ -681,7 +681,7 @@ function MessageRow(props: {
     return (
       <View class="w-full gap-[calc(var(--u)*12)]">
         {brief}
-        <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*7)]">
+        <View testID={`message:${message.id}`} class="w-full gap-[calc(var(--u)*8)]">
           <View class="flex-row items-center gap-[calc(var(--u)*8)]">
             {label === "" ? null : <Text class="text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink">{label}</Text>}
             <Text class="text-(length:--fs-ui-13) leading-[18px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
@@ -787,7 +787,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
             accessibilityLabel={line.announce}
             class="h-5 flex-row items-center gap-[calc(var(--u)*8)] text-(length:--fs-ui-13) leading-5 text-weak"
           >
-            <View testID="working-dot" style={{ opacity: pulse }} class="mx-px size-1.5 shrink-0 rounded-[3px] bg-step" />
+            <View testID="working-dot" style={{ opacity: pulse }} class="mx-[calc(var(--u)*2)] size-1.5 shrink-0 rounded-[3px] bg-step" />
             <Text testID="working-word" class="shrink-0 text-mid">
               {line.word}
             </Text>
@@ -829,13 +829,13 @@ function ChatFoot(props: {
   let inputRef: InputRef | undefined;
   const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
   return (
-    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*20)] pt-[calc(var(--u)*8)]">
+    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]">
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
         <View
           testID="message-field"
           onPress={() => inputRef?.focus()}
           style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*14)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*18)] focus-within:ring-2 focus-within:ring-now"
+          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -850,7 +850,7 @@ function ChatFoot(props: {
             onChange={({ value }) => props.onChange(value)}
             onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
             onSubmit={props.onSend}
-            class="w-full text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
+            class="mt-[calc(var(--u)*-12)] mb-[calc(var(--u)*-8)] w-full pt-[calc(var(--u)*12)] pb-[calc(var(--u)*8)] text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
             {shortModel(props.model) === "" ? null : (
@@ -1493,7 +1493,7 @@ export function ChatPage(props: ChatPageProps) {
       return shows === "own" || shows === "agent" ? link.number : undefined;
     });
     return (
-      <View testID="chain" onLayout={({ bounds }) => chainTop.set(bounds.origin.y)} class="mt-[calc(var(--u)*7)] gap-[calc(var(--u)*12)]">
+      <View testID="chain" onLayout={({ bounds }) => chainTop.set(bounds.origin.y)} class="mt-[calc(var(--u)*12)] gap-[calc(var(--u)*12)]">
         <LinkPills
           pills={pillsOf}
           shown={() => linkNow()?.kind}
@@ -1632,7 +1632,7 @@ export function ChatPage(props: ChatPageProps) {
   };
   const header = () => (
     <View testID="chat-header" class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
-      <View class="gap-[calc(var(--u)*11)]">
+      <View class="gap-[calc(var(--u)*12)]">
         <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*8)]">
           <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
             {() => <Title text={titleNow()} />}
@@ -1658,23 +1658,23 @@ export function ChatPage(props: ChatPageProps) {
               {() => {
                 builds.notice += 1;
                 const note = controls.noticeContent();
-                return note === null ? null : <View class="mt-[calc(var(--u)*26)]">{note}</View>;
+                return note === null ? null : <View class="mt-[calc(var(--u)*24)]">{note}</View>;
               }}
               {() => {
                 const line = status();
                 return line === undefined ? null : (
-                  <View class="mt-[calc(var(--u)*26)]">
+                  <View class="mt-[calc(var(--u)*24)]">
                     <Notice text={line} testID="status-notice" />
                   </View>
                 );
               }}
               {loadedDetail.state === "failed" ? (
-                <View class="mt-[calc(var(--u)*26)]">
+                <View class="mt-[calc(var(--u)*24)]">
                   <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
                 </View>
               ) : null}
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(ownReview === undefined ? {} : { review: ownReview }), dependents: deps }) ? (
-                <View class="mt-[calc(var(--u)*26)]">
+                <View class="mt-[calc(var(--u)*24)]">
                   <TaskMetadata
                     taskId={task.id}
                     env={chipEnv}

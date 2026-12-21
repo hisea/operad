@@ -25,6 +25,13 @@ const task = (state: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+/** The box of a view the page drew; a test that asks for one that is not there fails. */
+const boxOf = (app: { layout: (id: string) => { x: number; y: number; width: number; height: number } | null }, id: string) => {
+  const found = app.layout(id);
+  if (found === null) throw new Error(`no layout: ${id}`);
+  return found;
+};
+
 // A person's message and the reply to it: nothing runs, so the field's button is Send.
 const answered = [message("m1", "Fix the login page", { from: "person" }), message("m0", "Done.")];
 
@@ -381,6 +388,10 @@ test("a task's chat shows the task's state and its actions (Close behind More wi
   await app.press("id:close:t9");
   await app.waitFor("id:risk-close:t9");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:risk-close:t9");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:done:t9")).toBe(false);
   await app.press("id:cancel-close:t9");
   await app.waitFor("id:done:t9");
@@ -435,6 +446,12 @@ test("a mermaid block the native module refuses shows as code, with no diagram",
   expect(drawing.sources).toEqual(["flowchart TD\n  A --> B"]);
   expect(app.shows("id:diagram")).toBe(false);
   expect(showsCode(app)).toBe(true);
+  // The block's 12 above and 16 at its side, and the text view's own 1 around its lines.
+  const code = boxOf(app, "id:code-block");
+  const lines = boxOf(app, "id:code-block >> text:flowchart TD\n  A --> B");
+  expect(lines.y - code.y).toBe(12 + 1);
+  expect(lines.x - code.x).toBe(16 + 1);
+  expect(code.height).toBe(lines.height + 2 * (12 + 1));
 });
 
 test("while a reply is written its mermaid block shows as code; once the message comes it is drawn", async () => {
@@ -625,6 +642,11 @@ test("speakers: session and server messages show sender name and fold after 6 li
   );
   const { app } = await openChat(w);
   await app.waitFor("id:fold:m1");
+  const header = boxOf(app, "id:message:m1 >> text:p1");
+  expect(boxOf(app, "id:bubble:m1").y - (header.y + header.height)).toBe(8);
+  const who = boxOf(app, "id:who:m3");
+  // The message's own gap is 10 and the speaker line takes 2 back.
+  expect(boxOf(app, "id:message:m3 >> text:First agent paragraph.").y - (who.y + who.height)).toBe(8);
   expect(app.shows("id:message:m1 >> text:p1")).toBe(true);
   expect(app.texts().some((line) => line.includes("Line 7 hidden"))).toBe(false);
   expect(app.viewStyle("id:bubble:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
@@ -746,6 +768,13 @@ test("a task chat shows Checks and After it metadata rows from readTask and queu
   });
   const { app } = await openChat(w);
   await app.waitFor("id:meta-checks");
+  // The steps line stands 12 under the title, and the facts table 24 under the steps line.
+  const title = app.layout("id:title-wrap");
+  const line = app.layout("id:state-line:t9");
+  const facts = app.layout("id:task-metadata");
+  if (title === null || line === null || facts === null) throw new Error("no layout");
+  expect(line.y - (title.y + title.height)).toBe(12);
+  expect(facts.y - (line.y + line.height)).toBe(24);
   expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
   expect(app.shows("id:check-failure >> text:test failed")).toBe(true);
   expect(app.shows("id:check-failure >> text:assertion failed at line 42")).toBe(true);
@@ -791,6 +820,10 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:detail-error");
   expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:detail-error");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:brief:m1")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
@@ -821,6 +854,10 @@ test("answering a task question shows 'Sent to <agent>. The task goes on.'", asy
   await app.press("text:Yes");
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:status-notice");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
 });
 
 test("sending a reply to a pending task shows 'Sent to <agent>. The task is working again.'", async () => {
@@ -1122,6 +1159,17 @@ test("a refusal right before an agent message with no words shows the run and it
   await app.waitFor("id:run:1:0");
   expect(app.shows("id:message:m2 >> text:3 steps")).toBe(true);
   expect(app.viewStyle("id:refused:1:0:2")?.cornerRadii).toEqual([16, 16, 16, 16]);
+  // A notice card: 12 above its first line and 16 at its side (and its 1px edge; the dot and the 10 after it).
+  const refused = app.layout("id:refused:1:0:2");
+  const word = app.layout("id:refused:1:0:2 >> text:refused");
+  if (refused === null || word === null) throw new Error("no layout");
+  expect(word.y - refused.y).toBe(1 + 12);
+  expect(word.x - refused.x).toBe(1 + 16 + 6 + 10);
+  const summary = app.layout("id:refused:1:0:2 >> text:security find-generic-password -s operad");
+  const why = app.layout(`id:refused:1:0:2 >> text:${reason}`);
+  if (summary === null || why === null) throw new Error("no layout");
+  expect(refused.x + refused.width - (summary.x + summary.width)).toBe(1 + 16);
+  expect(refused.y + refused.height - (why.y + why.height)).toBe(1 + 12);
   expect(app.viewStyle("id:message:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
   expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);
@@ -1154,6 +1202,13 @@ test("an opened run shows failed calls with their error line, folds calls of one
   expect(app.shows("id:run:1:0 >> text:1 failed")).toBe(true);
   await app.press("id:run:1:0");
   await app.waitFor("id:run:1:0:list");
+  const steps = boxOf(app, "id:run:1:0:list");
+  const thinking = boxOf(app, "id:thought:1:0:0");
+  // The line at the list's left takes 1, then 12.
+  expect(thinking.x - steps.x).toBe(1 + 12);
+  expect(boxOf(app, "id:thought:1:0:0 >> text:Thinking").y - thinking.y).toBe(4);
+  const folded = boxOf(app, "id:calls:1:0:1 >> text:read_file");
+  expect(folded.y - boxOf(app, "id:calls:1:0:1").y).toBe(4);
   // Thinking shows three lines until clicked.
   const closed = app.layout("id:thought:1:0:0");
   expect(closed !== null && closed.height > 0).toBe(true);
@@ -1172,6 +1227,8 @@ test("an opened run shows failed calls with their error line, folds calls of one
   await app.waitFor("id:calls:1:0:1:open");
   expect(app.shows("text:b.ts")).toBe(true);
   expect(app.shows("text:c.ts")).toBe(true);
+  const failed = boxOf(app, "id:call:1:0:4");
+  expect(boxOf(app, "id:call:1:0:4 >> text:run_command").y - failed.y).toBe(4);
   // A failed call shows its summary, "failed" and the error line under it.
   expect(app.shows("id:call:1:0:4 >> text:nsh test")).toBe(true);
   expect(app.shows("id:call:1:0:4 >> text:failed")).toBe(true);
@@ -1566,6 +1623,9 @@ test("an opened running task ends with a working line: action, object and time, 
     expect(line.height).toBe(20);
     expect(dot.width).toBe(6);
     expect(dot.height).toBe(6);
+    // 2 beside the dot and 8 after it: the word starts 18 in, as "N steps" does on a run's line.
+    expect(dot.x - line.x).toBe(2);
+    expect(boxOf(app, "id:working-word").x - line.x).toBe(18);
   }
   expect(app.viewStyle("id:working-dot")?.backgroundColor).toBe("#35569eff");
   expect(app.spanStyle("id:working-word >> text:Thinking").color).toBe("#4d4d56ff");
@@ -1864,6 +1924,12 @@ test("the chip's menu has Copy, which copies the id and opens nothing", async ()
   await app.rightClick(chipOf(A));
   expect(app.count("id:chip-copy:" + A)).toBe(1);
   expect(app.texts()).toContain("Copy");
+  // A menu item: 8 above its word and 10 at its side.
+  const item = app.layout("id:chip-copy:" + A);
+  const word = app.layout("id:chip-copy:" + A + " >> text:Copy");
+  if (item === null || word === null) throw new Error("no layout");
+  expect(word.y - item.y).toBe(8);
+  expect(word.x - item.x).toBe(10);
   await app.press("id:chip-copy:" + A);
   expect(app.clipboard()).toBe(A);
   expect(w.routes).toHaveLength(0);
@@ -2328,6 +2394,15 @@ test("the field is the board's: the add button 32px, a chip 40px high with a 28p
   expect(app.layout("id:chip:file-1")?.height).toBe(40);
   expect(app.layout("id:remove:file-1")).toMatchObject({ width: 24, height: 24 });
   expect(app.viewStyle("id:chip:file-1")?.cornerRadii).toEqual([12, 12, 12, 12]);
+  // 6 before the picture and 4 after Remove; the edge is a ring inside, which adds nothing to them.
+  const held = boxOf(app, "id:chip:file-1");
+  const fileName = boxOf(app, "id:chip-name:file-1");
+  const remove = boxOf(app, "id:remove:file-1");
+  // 6, the picture of 28 and 8, then the name.
+  expect(fileName.x - held.x).toBe(6 + 28 + 8);
+  expect(held.x + held.width - (remove.x + remove.width)).toBe(4);
+  expect(String(JSON.stringify(app.viewStyle("id:chip:file-1")?.boxShadow))).toContain("inset");
+  expect(app.viewStyle("id:chip:file-1")?.borderWidths).toBeUndefined();
   const chip = app.layout("id:chip:file-1");
   const input = app.layout("id:draft");
   expect(chip !== null && input !== null && chip.y + chip.height <= input.y).toBe(true);
@@ -2561,6 +2636,9 @@ test("the model's name opens a menu with the model, effort and access in force a
     expect(value.width).toBeLessThan(row.width / 4);
     // The value ends where the row's padding (10px) does.
     expect(Math.abs(row.x + row.width - 10 - (value.x + value.width))).toBeLessThan(2);
+    // 8 above the words (under the row's 1px line) and 4 below them.
+    expect(column.y - row.y).toBe(1 + 8);
+    expect(row.y + row.height - (column.y + column.height)).toBe(4);
   }
   expect(app.shows("id:menu:effort")).toBe(true);
   expect(app.shows("id:menu:access")).toBe(true);
@@ -2659,6 +2737,11 @@ test("the slash at the start of the line lists /model, /effort and /new only, wi
   expect(app.texts()).toContain("New topic");
   expect(app.texts()).not.toContain("Start a new chat");
   expect(app.texts()).toContain("↑↓ Select");
+  // The keys under the list stand 12 apart.
+  const first = app.layout("id:commands >> text:↑↓ Select");
+  const second = app.layout("id:commands >> text:↵ Confirm");
+  if (first === null || second === null) throw new Error("no layout");
+  expect(second.x - (first.x + first.width)).toBe(12);
   expect(app.texts()).toContain("↵ Confirm");
   expect(app.texts()).toContain("Esc Close");
   expect(app.accessibility("id:command:/model")?.selected).toBe(true);
@@ -2796,6 +2879,10 @@ test("the strip, the model's name and the list of commands are the board's sizes
   const field = app.layout("id:message-field");
   expect(strip !== null && field !== null && strip.x - field.x).toBe(12);
   expect(strip !== null && field !== null && field.width - strip.width).toBe(24);
+  const count = boxOf(app, "id:waiting-count");
+  expect(count.x - boxOf(app, "id:waiting").x).toBe(2 + 12);
+  // A waiting message stands 16 in (the board), 4 further than the line that counts them.
+  expect(boxOf(app, "id:waiting-text:w1").x - boxOf(app, "id:waiting").x).toBe(2 + 16);
   expect(app.layout("id:model-menu")?.height).toBe(28);
   await app.type("id:draft", "/");
   await app.waitFor("id:commands");
@@ -2848,6 +2935,11 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
   // The chain says it all in the strip: not the four bars, nor the state word, in the toolbar.
   expect(app.shows("id:toolbar-state")).toBe(false);
   expect(app.shows("id:toolbar >> id:steps:t9")).toBe(false);
+  // The chain's steps are a block of the header: 24 under the state line, as the facts of a task are.
+  await app.scroll("id:messages", -100_000);
+  await app.waitUntil(() => app.layout("id:chain")?.clipped === false);
+  const stateLine = boxOf(app, "id:state-line:t9");
+  expect(boxOf(app, "id:chain").y - (stateLine.y + stateLine.height)).toBe(24);
 });
 
 test("a bot's chat and a project's own chat have no strip of steps, at the end of a long chat or anywhere in it", async () => {
@@ -3085,5 +3177,27 @@ for (const reducedMotion of [false, true]) {
     expect(await moves(app, w)).toEqual(reducedMotion ? [] : ["open", "content", "close"]);
     // The bubble is as it was when it closes.
     expect(app.layout("id:bubble:m1")?.height).toBe(before?.height);
+  });
+}
+
+for (const [name, read] of [
+  ["a bot's chat", chat({ messages: answered })],
+  ["a task's chat", chat({ kind: "task", owner: "t9", task: task("done"), messages: answered })],
+] as const) {
+  test(`${name}: the message field has 12, 10, 10 and 16 inside, its input 12 and 8 of its own, and 24 under it`, async () => {
+    const { app } = await openChat(world(read), undefined, { width: 900, height: 700 });
+    await app.waitFor("id:message-field");
+    const field = boxOf(app, "id:message-field");
+    const input = boxOf(app, "id:draft");
+    const send = boxOf(app, "id:send");
+    // The input's own 12 above and 8 below are taken back outside it, so its box starts at the field's top.
+    expect(input.y - field.y).toBe(12 - 12);
+    expect(input.height).toBe(12 + 20 + 8);
+    expect(input.x - field.x).toBe(16);
+    expect(field.x + field.width - (send.x + send.width)).toBe(10);
+    expect(field.y + field.height - (send.y + send.height)).toBe(10);
+    // 12 of the field, the line of 20, then 12 to the row.
+    expect(send.y - field.y).toBe(12 + 20 + 12);
+    expect(700 - (field.y + field.height)).toBe(24);
   });
 }

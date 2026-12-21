@@ -45,7 +45,7 @@ import { Button, Icon, Sheet, Toolbar } from "./ui";
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
   return (
-    <Scroll testID="settings-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*32)]">
+    <Scroll testID="settings-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*32)]">
       <View testID="settings-column" class="w-full max-w-[680px] self-center">
         {props.children}
       </View>
@@ -53,9 +53,10 @@ function SectionColumn(props: { readonly children?: JSX.Element }) {
   );
 }
 
-function Heading(props: { readonly text: string }) {
+/** A group's heading: 24 above it, except the first of the page, which stands 4 under the column's 24. */
+function Heading(props: { readonly text: string; readonly later?: boolean }) {
   return (
-    <Text role="header" class="px-[calc(var(--u)*4)] pt-[calc(var(--u)*4)] pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink">
+    <Text role="header" class={`px-[calc(var(--u)*4)] ${props.later === true ? "pt-[calc(var(--u)*24)]" : "pt-[calc(var(--u)*4)]"} pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink`}>
       {props.text}
     </Text>
   );
@@ -93,8 +94,8 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
 /** A row of swatches for one appearance of the system, and why the chosen theme is not used when it is not. */
 function ThemeRow(props: { readonly scheme: "light" | "dark"; readonly label: string; readonly first: boolean }) {
   return (
-    <View role="radiogroup" accessibilityLabel={props.label} testID={`theme-row:${props.scheme}`} class={`py-[calc(var(--u)*14)] ${props.first ? "" : "border-t border-ink/9"}`}>
-      <Text class="mb-[calc(var(--u)*12)] text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+    <View role="radiogroup" accessibilityLabel={props.label} testID={`theme-row:${props.scheme}`} class={`py-[calc(var(--u)*12)] ${props.first ? "" : "border-t border-ink/9"}`}>
+      <Text class="mb-[calc(var(--u)*12)] text-(length:--fs-ui-14) leading-5 text-ink">{props.label}</Text>
       {() => {
         const row = themeRow(props.scheme);
         return (
@@ -126,7 +127,7 @@ function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean })
     >
       <View class="min-w-0 flex-1 py-[calc(var(--u)*4)]">
         <View class="flex-row flex-wrap items-baseline gap-x-[calc(var(--u)*10)]">
-          <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+          <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-14) leading-5 text-ink">{row.name}</Text>
           <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{row.shown}</Text>
           {row.vsCode ? <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.vsCodeTheme}</Text> : null}
         </View>
@@ -151,8 +152,8 @@ function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean })
 /** The Theme files list, the Import button and its hint, and the line of a file that was refused. */
 function ThemeFilesSection() {
   return (
-    <View testID="section:theme-files" class="pt-[calc(var(--u)*22)]">
-      <Heading text={WORDS.themeFiles} />
+    <View testID="section:theme-files">
+      <Heading text={WORDS.themeFiles} later />
       {() => {
         const rows = themeFiles();
         return rows.length === 0 ? null : (
@@ -163,7 +164,7 @@ function ThemeFilesSection() {
           </View>
         );
       }}
-      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*14)] flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row flex-wrap items-center gap-[calc(var(--u)*12)]">
         <Button label={WORDS.importTheme} kind="fill" testID="import-theme" onPress={() => void importTheme()} />
         <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak">{WORDS.themeFileHint}</Text>
       </View>
@@ -185,7 +186,7 @@ function TransparencyRow() {
   return (
     <View testID="transparency-row" class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] border-t border-ink/9 py-[calc(var(--u)*6)]">
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.transparency}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.transparency}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.transparencyLine}</Text>
       </View>
       <View
@@ -265,7 +266,7 @@ function LanguageSection() {
             onPress={() => void chooseLanguage(choice)}
             class={`min-h-11 w-full flex-row items-center gap-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
           >
-            <Text class="flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{languageName(choice)}</Text>
+            <Text class="flex-1 text-(length:--fs-ui-14) leading-5 text-ink">{languageName(choice)}</Text>
             {on ? <Icon name="check" color={token("now")} /> : null}
           </BaseButton>
             );
@@ -294,7 +295,7 @@ function PickerPill(props: { readonly testID: string; readonly value: string; re
     <BaseButton
       testID={props.testID}
       style={{ boxShadow: shadow("lift") }}
-      class={`${props.width} h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now`}
+      class={`${props.width} h-(--size-control) shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now`}
     >
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
       <Icon name="down" color={token("weak")} size={14} />
@@ -327,7 +328,7 @@ function Picker(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={popupMotion().popupStyle}
       popupStartingStyle={popupMotion().popupStartingStyle}
       popupEndingStyle={popupMotion().popupEndingStyle}
@@ -378,7 +379,7 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
   return (
     <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)] ${props.first ? "" : "border-t border-ink/9"}`}>
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{words.name()}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{words.name()}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.hint()}</Text>
       </View>
       <View class="max-w-full -m-[calc(var(--u)*6)] flex-row flex-wrap items-center">
@@ -437,7 +438,7 @@ function ScaleRow() {
   return (
     <View class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)]">
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.interfaceScale}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.interfaceScale}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.textAndSpacing}</Text>
       </View>
       <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="max-w-full flex-row flex-wrap rounded-(--radius-14) bg-well p-[calc(var(--u)*2)]">
@@ -459,18 +460,18 @@ function FontsSection() {
           <FontRow part={part} first={at === 0} />
         ))}
       </View>
-      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*14)] flex-row">
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row">
         <Button label={WORDS.useThemeFonts} kind="gho" testID="use-theme-fonts" onPress={useThemeFonts} />
       </View>
-      <View class="pt-[calc(var(--u)*26)]">
-        <Heading text={WORDS.interfaceScale} />
+      <View>
+        <Heading text={WORDS.interfaceScale} later />
         <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
           <ScaleRow />
         </View>
       </View>
-      <View class="pt-[calc(var(--u)*26)]">
-        <Heading text={WORDS.sample} />
-        <View testID="sample" class="rounded-(--radius-16) bg-well px-[calc(var(--u)*18)] py-[calc(var(--u)*16)]">
+      <View>
+        <Heading text={WORDS.sample} later />
+        <View testID="sample" class="rounded-(--radius-16) bg-well px-[calc(var(--u)*16)] py-[calc(var(--u)*16)]">
           <Text
             testID="sample-reading"
             style={{ ...readStyle(), fontFamily: appliedFonts().read }}
@@ -496,7 +497,7 @@ function StateRow(props: { readonly testID: string; readonly dot: string; readon
     <View testID={props.testID} class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
       <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${props.dot}`} />
       <View class="min-w-0 flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.title}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{props.title}</Text>
         {props.line === undefined ? null : <Text testID={`${props.testID}:line`} class={`text-(length:--fs-ui-13) leading-[18px] ${props.lineClass ?? "text-weak"}`}>{props.line}</Text>}
       </View>
       {props.children}
@@ -508,7 +509,7 @@ function StateRow(props: { readonly testID: string; readonly dot: string; readon
 function CopyRow(props: { readonly testID: string; readonly label: string; readonly value: Shown }) {
   return (
     <View testID={props.testID} class="min-h-11 flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
-      <Text class="w-24 shrink-0 text-(length:--fs-ui-145) text-mid">{props.label}</Text>
+      <Text class="w-24 shrink-0 text-(length:--fs-ui-14) text-mid">{props.label}</Text>
       <TaskId id={props.value.value} shown={props.value.shown} testID={`${props.testID}:pill`} />
     </View>
   );
@@ -530,7 +531,7 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
       <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         <View class="min-h-16 flex-row items-center gap-[calc(var(--u)*12)]">
           <View class="min-w-0 flex-1">
-            <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.tailnetNode}</Text>
+            <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.tailnetNode}</Text>
             <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.tailnetCaption(props.computer())}</Text>
           </View>
           <Switch
@@ -602,7 +603,7 @@ function NodesSection(props: { readonly nodes: WorkerNodes; readonly view: Signa
             >
               <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${row.online ? DOT.running : "bg-faint"}`} />
               <View class="min-w-0 flex-1">
-                <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+                <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{row.name}</Text>
                 <Text testID={`node:${row.name}:line`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{row.line}</Text>
               </View>
               <Button
@@ -647,14 +648,17 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
   );
 }
 
-/** The list of sections: the chosen one is a raised pill. */
+/**
+ * The list of sections: the chosen one is a raised pill. Its words stand under the header's "Settings" on the 32 edge:
+ * 20 at the list's left and 12 inside a row.
+ */
 function SectionList(props: { readonly sections: () => readonly Section[]; readonly chosen: () => Section | undefined; readonly onChoose: (section: Section) => void }) {
   return (
     <View
       testID="settings-list"
       role="navigation"
       accessibilityLabel={WORDS.settings}
-      class={`gap-[calc(var(--u)*2)] pt-[calc(var(--u)*18)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] ${isNarrow() ? "flex-1" : "w-[200px] shrink-0 border-r border-edge"}`}
+      class={`gap-[calc(var(--u)*2)] pt-[calc(var(--u)*16)] pr-[calc(var(--u)*10)] pl-[calc(var(--u)*20)] ${isNarrow() ? "flex-1" : "w-[200px] shrink-0 border-r border-edge"}`}
     >
       {props.sections().map((section) => {
         const on = props.chosen() === section;
@@ -723,7 +727,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
         if (!isNarrow()) {
           return (
             <View class="min-h-0 flex-1">
-              <Toolbar line testID="settings-bar">
+              <Toolbar line edge="always" testID="settings-bar">
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <View class="min-h-0 flex-1 flex-row">
@@ -736,7 +740,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
         if (!opened()) {
           return (
             <View class="min-h-0 flex-1">
-              <Toolbar line testID="settings-bar">
+              <Toolbar line edge="always" testID="settings-bar">
                 <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
               </Toolbar>
               <SectionList
@@ -752,8 +756,8 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
         }
         return (
           <View class="min-h-0 flex-1">
-            <Toolbar line testID="settings-bar">
-              <BackButton label={WORDS.settings} onPress={() => opened.set(false)} />
+            <Toolbar line edge="always" testID="settings-bar">
+              <BackButton edge="always" label={WORDS.settings} onPress={() => opened.set(false)} />
               <View class="w-2.5" />
               <Text role="header" class="text-sm font-semibold text-ink">{SECTION_WORDS[chosen()]}</Text>
             </Toolbar>

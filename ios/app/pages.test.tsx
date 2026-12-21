@@ -623,3 +623,21 @@ test("Tasks, Projects and Bots of a phone whose server gives no answer say Recon
     expect(lines()).toBe(1);
   }
 });
+
+// 261220-pefe: the filter's track and the steps line, as on the desktop (boards dff17e21).
+test("the Tasks filter's track is 2 around its pills, radius 24, and an inbox row's step bars are 4 apart", async () => {
+  const w = makeStandIn();
+  withActive(w);
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: row("t1", "working", "Desktop on nsh: the native module", { step: "check" }) }] } });
+  const app = await openApp(w);
+  await app.waitFor("id:steps:t1");
+  const bar = app.layout("id:steps:t1 >> id:bar:done >> nth=0");
+  const next = app.layout("id:steps:t1 >> id:bar:done >> nth=1");
+  expect((next?.x ?? 0) - ((bar?.x ?? 0) + (bar?.width ?? 0))).toBe(4);
+  await goTo(app, "tasks");
+  await app.waitFor("id:filter:active");
+  const track = app.layout("id:tasks-filter");
+  const pill = app.layout("id:filter:active");
+  expect([(pill?.x ?? 0) - (track?.x ?? 0), (pill?.y ?? 0) - (track?.y ?? 0), track?.height]).toEqual([2, 2, 48]);
+  expect(app.viewStyle("id:tasks-filter")?.cornerRadii).toEqual([24, 24, 24, 24]);
+});

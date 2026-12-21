@@ -36,7 +36,7 @@ import { BackButton } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
-import { Button, Icon, LoadFailed, Sheet, Toolbar } from "./ui";
+import { Button, Icon, LoadFailed, Sheet, Toolbar, isNarrow } from "./ui";
 
 /** What the rows ask of the form under them: the New bot form and a bot's settings differ in when a typed value is sent. */
 interface Ops {
@@ -62,7 +62,7 @@ const DEFAULT_CHOICE = "\u0001default";
 
 function Heading(props: { readonly text: string }) {
   return (
-    <Text role="header" class="px-[calc(var(--u)*4)] pt-[calc(var(--u)*26)] pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink">
+    <Text role="header" class="px-[calc(var(--u)*4)] pt-[calc(var(--u)*24)] pb-[calc(var(--u)*8)] text-sm leading-[18px] font-semibold text-ink">
       {props.text}
     </Text>
   );
@@ -110,7 +110,7 @@ function Line(props: {
       class={`min-h-[calc(var(--u)*52)] flex-row items-center gap-[calc(var(--u)*12)] ${tall() ? "py-[calc(var(--u)*8)]" : ""} ${props.first === true ? "" : HAIRLINE}`}
     >
       <View class="min-w-0 flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{props.label}</Text>
         {props.hint === undefined ? null : <Text testID={`hint:${props.field}`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{props.hint}</Text>}
         <Refusal field={props.field} text={props.problem} onRef={(el) => alert.set(el)} />
       </View>
@@ -125,7 +125,7 @@ function Pill(props: { readonly testID: string; readonly value: string }) {
     <BaseButton
       testID={props.testID}
       style={{ boxShadow: shadow("lift") }}
-      class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
+      class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
       <Icon name="down" color={token("weak")} size={14} />
@@ -156,7 +156,7 @@ function Choice(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={popupMotion().popupStyle}
       popupStartingStyle={popupMotion().popupStartingStyle}
       popupEndingStyle={popupMotion().popupEndingStyle}
@@ -257,7 +257,7 @@ function AccessSection(props: { readonly ops: Ops }) {
                   class={`min-h-[calc(var(--u)*58)] w-full flex-row items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : HAIRLINE} ${choice.carried ? "" : "opacity-45"}`}
                 >
                   <View class="min-w-0 flex-1">
-                    <Text class={`text-(length:--fs-ui-145) leading-5 text-ink ${on() ? "font-medium" : ""}`}>{words.title()}</Text>
+                    <Text class={`text-(length:--fs-ui-14) leading-5 text-ink ${on() ? "font-medium" : ""}`}>{words.title()}</Text>
                     <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.line()}</Text>
                   </View>
                   {() => (on() ? <Icon name="check" color={token("now")} /> : null)}
@@ -385,7 +385,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
   return (
     <View testID="section:skills">
       <Heading text={WORDS.skills} />
-      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*14)] pb-[calc(var(--u)*2)]">
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*12)] pb-[calc(var(--u)*2)]">
         <View testID="field:find-skill" class="mb-[calc(var(--u)*10)] h-[calc(var(--u)*32)] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now">
           <Image src={searchSource(token("weak"))} class="size-[15px] shrink-0" />
           <Input
@@ -591,10 +591,10 @@ function Fields(props: { readonly ops: Ops; readonly children?: JSX.Element }) {
   );
 }
 
-/** The 680px column in the scrolling part of the sheet. */
+/** The 680px column in the scrolling part of the sheet, 16 under the header and 20 in at the sides in a narrow window. */
 function Column(props: { readonly children?: JSX.Element }) {
   return (
-    <Scroll testID="bot-scroll" class="min-h-0 flex-1" contentClass="w-full px-[calc(var(--u)*40)] pt-[calc(var(--u)*22)] pb-[calc(var(--u)*32)]">
+    <Scroll testID="bot-scroll" class="min-h-0 flex-1" contentClass={`w-full pb-[calc(var(--u)*32)] ${isNarrow() ? "px-[calc(var(--u)*20)] pt-[calc(var(--u)*16)]" : "px-[calc(var(--u)*32)] pt-[calc(var(--u)*24)]"}`}>
       <View testID="bot-column" class="w-full max-w-[680px] self-center">
         {props.children}
       </View>
@@ -605,7 +605,7 @@ function Column(props: { readonly children?: JSX.Element }) {
 /** A refusal with no field of its own, above the buttons. */
 function FormLine(props: { readonly text: () => string | undefined }) {
   return (
-    <View testID="form-problem" class={`px-[calc(var(--u)*26)] pb-[calc(var(--u)*8)] ${props.text() === undefined ? "hidden" : ""}`}>
+    <View testID="form-problem" class={`px-[calc(var(--u)*32)] pb-[calc(var(--u)*8)] ${props.text() === undefined ? "hidden" : ""}`}>
       <Text role="alert" class="text-(length:--fs-ui-13) leading-[18px] text-err">{() => props.text() ?? ""}</Text>
     </View>
   );
@@ -649,7 +649,7 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
   const busy = read(() => form.busy);
   return (
     <Sheet testID="bot-new">
-      <Toolbar line>
+      <Toolbar line edge="always">
         <Text role="header" class="text-sm font-semibold text-ink">{WORDS.newBot}</Text>
       </Toolbar>
       <Column>
@@ -660,7 +660,7 @@ export function NewBotPage(props: { readonly client: NewBotClient; readonly back
         }}
       </Column>
       <FormLine text={() => ops.problems().form} />
-      <View testID="bot-foot" class="h-[calc(var(--u)*60)] shrink-0 flex-row items-center justify-end gap-[calc(var(--u)*8)] border-t border-edge px-[calc(var(--u)*26)]">
+      <View testID="bot-foot" class="h-[calc(var(--u)*60)] shrink-0 flex-row items-center justify-end gap-[calc(var(--u)*8)] border-t border-edge px-[calc(var(--u)*32)]">
         <Button label={WORDS.cancel} testID="cancel" kind="gho" onPress={props.back} />
         {() =>
           can() && !busy() ? (
@@ -689,7 +689,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
             testID="remove-ask"
             class="min-h-14 flex-row flex-wrap items-center gap-[calc(var(--u)*8)] py-[calc(var(--u)*8)]"
           >
-            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.removeBotLine}</Text>
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.removeBotLine}</Text>
             <Button
               label={WORDS.cancel}
               testID="remove-cancel"
@@ -720,7 +720,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
             onPress={() => props.form.askRemove()}
             class="min-h-14 w-full flex-row items-center focus-visible:ring-2 focus-visible:ring-now"
           >
-            <Text class="text-(length:--fs-ui-145) leading-5 text-err">{WORDS.remove}</Text>
+            <Text class="text-(length:--fs-ui-14) leading-5 text-err">{WORDS.remove}</Text>
           </BaseButton>
         )
       }
@@ -763,8 +763,8 @@ export function BotSettingsPage(props: {
   };
   return (
     <Sheet testID="bot-settings">
-      <Toolbar line>
-        <BackButton label={name()} onPress={props.back} />
+      <Toolbar line edge="always">
+        <BackButton edge="always" label={name()} onPress={props.back} />
         <View class="w-[calc(var(--u)*10)]" />
         <Text role="header" class="text-sm font-semibold text-ink">{WORDS.settings}</Text>
       </Toolbar>

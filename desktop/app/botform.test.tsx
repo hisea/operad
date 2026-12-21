@@ -321,6 +321,12 @@ test("what can be chosen is what the options route says, read when the page open
   expect(w.optionsReads).toBe(1);
   await app.press("id:agent");
   expect(app.texts().slice(-3)).toEqual(["claude", "codex", "pi"]);
+  expect(app.spanStyle("text:Agent").fontSize).toBe(14);
+  // A menu item: 8 above and below its word and 10 at its sides, in a popup with 6 inside.
+  const item = frame(app, "role:option >> nth=0");
+  expect(item.height).toBe(34);
+  expect(frame(app, "role:option >> nth=0 >> text:claude").x - item.x).toBe(10);
+  expect(frame(app, "role:listbox").x - frame(app, "id:agent").x).toBe(6);
   await app.press("text:claude >> nth=1");
   await app.press("id:model");
   expect(app.texts().slice(-3)).toEqual(["Default", "opus", "sonnet"]);
@@ -571,6 +577,8 @@ test("a refusal with no field of its own stands above the buttons; the draft is 
   expect(app.accessibility("text:the server cannot write there")?.role).toBe("alert");
   const line = frame(app, "id:form-problem");
   expect(line.y + line.height).toBeLessThanOrEqual(frame(app, "id:bot-foot").y);
+  // Its words stand 32 in, on the edge of the header and the foot.
+  expect(frame(app, "text:the server cannot write there").x - frame(app, "id:bot-foot").x).toBe(32);
   expect(app.value("id:name")).toBe("Scout");
   expect(app.shows("id:bot-new")).toBe(true);
 });

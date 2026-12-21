@@ -116,6 +116,8 @@ interface World {
   // The topics the server lists for any bot (`GET /v1/bots/<bot>/topics`), and each call that makes, renames, closes or opens one.
   topics: Record<string, unknown>[];
   readonly topicCalls: string[];
+  // What `bots/options` answers; unset, there are none.
+  botOptions?: unknown;
 }
 
 function world(): World {
@@ -214,6 +216,12 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
   return {
     [`GET ${origin}/v1/projects`]: guard(() => (w.projectsResponse !== undefined ? w.projectsResponse(origin) : { body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
     [`GET ${origin}/v1/bots`]: guard(() => (w.botsResponse !== undefined ? w.botsResponse(origin) : { body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
+    // Before the bot itself: its topics.
+    [`GET ${origin}/v1/bots/*/topics`]: guard(() => ({ body: { topics: w.topics } })),
+    [`GET ${origin}/v1/bots/*`]: guard((request) => {
+      if (request.url.split("/").at(-1) !== "options") return { body: { id: "b1", name: "Scout", agent: "claude", chat: "chat-b1", folder: `${HOME}/.operad/bots/scout`, access: "full", skillPaths: [] } };
+      return w.botOptions === undefined ? { status: 404, body: { message: "there are no options" } } : { body: w.botOptions };
+    }),
     [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
     ...Object.fromEntries(
       ["links/*/output", "links/*/files", "file?*"].map((path) => [
@@ -366,7 +374,6 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (w.refuseAnswer) return { status: 409, body: { message: "The question is closed." } };
       return { body: { chat: parts.at(-4) ?? "", question: parts.at(-2) ?? "" } };
     }),
-    [`GET ${origin}/v1/bots/*/topics`]: guard(() => ({ body: { topics: w.topics } })),
     [`POST ${origin}/v1/bots/*/topics`]: guard((request) => {
       const bot = request.url.split("/").at(-2) ?? "";
       w.topicCalls.push(`make ${bot} ${request.body ?? ""}`);
@@ -1007,9 +1014,9 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
   { id: "light", wash: "#f4f4f68f", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
-  { id: "dark", wash: "#09090bbf", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
+  { id: "dark", wash: "#09090b8c", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
   { id: "paper", wash: "#f4f1eb8f", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
-  { id: "paper-dark", wash: "#0d0b09bf", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
+  { id: "paper-dark", wash: "#0d0b098c", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
 ] as const;
 
 function themed(choice: unknown): World {
@@ -1862,6 +1869,8 @@ test("Inbox sheet keeps Close and failed-checks Done risk notices visible until 
   await app.press("id:close:t1");
   await app.waitFor("id:risk-close:t1");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  // The notice stands 24 under the state line.
+  expect(box(app, "id:risk-close:t1").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   expect(app.shows("id:done:t1")).toBe(false);
   await app.press("id:confirm-close:t1");
   await app.waitUntil(() => w.sentClose.length === 1);
@@ -2656,9 +2665,9 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     expect(app.shows("id:task:t-d")).toBe(false);
     expect(app.shows("id:task:t-c")).toBe(false);
 
-    // The filter sits in a well (radius 18, no outline); the chosen pill is raised.
+    // The filter sits in a well (radius 17, no outline); the chosen pill is raised.
     const trackStyle = app.viewStyle("id:tasks-filter");
-    expect(trackStyle?.cornerRadii).toEqual([18, 18, 18, 18]);
+    expect(trackStyle?.cornerRadii).toEqual([17, 17, 17, 17]);
     expect(trackStyle?.borderWidths).toBeUndefined();
     expect(trackStyle?.backgroundColor).toBe(theme.well);
     expect(trackStyle?.boxShadow).toBeUndefined();
@@ -3919,7 +3928,7 @@ test("a long reason on the state line is cut on one line with the steps and the 
   expect(text.height).toBe(18);
   expect(model.x + model.width).toBe(card.x + card.width);
   expect(text.x + text.width).toBeLessThanOrEqual(model.x);
-  expect(steps.width).toBe(22 * 4 + 3 * 3);
+  expect(steps.width).toBe(22 * 4 + 4 * 3);
   // A short reason gives the model the same size, at the same right edge.
   const short = running();
   const quick = task("t1", "pending", { title: "Short", reason: "Waiting for acceptance", model: "anthropic/claude-sonnet-4" });
@@ -3942,12 +3951,12 @@ test("a long reason on the state line is cut on one line with the steps and the 
   expect(openedModel.x + openedModel.width).toBe(openedLine.x + openedLine.width);
 });
 
-test("there is one 26px between the state line and the card, and none for a notice or a status line that is not there", async () => {
+test("there is one 24px between the state line and the card, and none for a notice or a status line that is not there", async () => {
   const app = await openApp(inboxDetail(), { width: 1500 });
   await app.waitFor("id:task-card");
   const line = app.layout("id:state-line:t1");
   const card = app.layout("id:task-card");
-  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(26);
+  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(24);
   // The same on an opened task.
   await app.press("id:nav:tasks");
   await app.waitFor("id:open:t1");
@@ -3955,7 +3964,7 @@ test("there is one 26px between the state line and the card, and none for a noti
   await app.waitFor("id:task-card");
   const openedLine = app.layout("id:state-line:t1");
   const openedCard = app.layout("id:task-card");
-  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(26);
+  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(24);
 });
 
 test("in the card the label Review and the first finding's severity start on the same line, as the other rows' labels do", async () => {
@@ -5192,7 +5201,7 @@ test("the scrolled top bar: only the title is cut, with an ellipsis; the id keep
   expect(title !== null && title.width < 200).toBe(true);
   expect(app.spanStyle(`id:toolbar-title >> text:${LONG_TITLE}`).fontSize).toBe(14);
   expect(id?.width).toBe(85);
-  expect(steps?.width).toBe(96);
+  expect(steps?.width).toBe(99);
   expect(at("toolbar-state")?.width).toBe(51);
   const wide = await openScrolled(1280);
   expect((wide.at("toolbar-title")?.width ?? 0) > (title?.width ?? 0)).toBe(true);
@@ -5207,8 +5216,8 @@ test("the scrolled top bar in a narrow window: the title gives way to nothing; t
   const done = at("done:261217-xpwm");
   expect(id).toMatchObject({ width: 85, clipped: false });
   expect(state).toMatchObject({ width: 51, clipped: false });
-  expect(run).toMatchObject({ width: 143, clipped: false });
-  expect(done).toMatchObject({ width: 57, clipped: false });
+  expect(run).toMatchObject({ width: 139, clipped: false });
+  expect(done).toMatchObject({ width: 53, clipped: false });
   const edge = (box: { x: number; width: number } | null): number => (box === null ? NaN : box.x + box.width);
   expect(edge(id)).toBeLessThanOrEqual(state?.x ?? 0);
   expect(edge(state)).toBeLessThanOrEqual(run?.x ?? 0);
@@ -5459,6 +5468,8 @@ test("a link that waits for the person shows what it asks: the result, the files
   const app = await openApp(w, { time: 100_000 });
   // In the Inbox too.
   await app.waitFor("id:approval");
+  // What the link asks stands 24 under what is above it.
+  expect(box(app, "id:approval").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   await app.waitFor("id:picture:art/icon.png");
   expect(app.count("id:runChecksAgain:t1")).toBe(0);
   await app.press("id:nav:tasks");
@@ -5728,7 +5739,7 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     expect(app.accessibility("id:link:2")?.selected).toBe(true);
     expect(app.accessibility("id:link:1")?.selected).toBe(false);
     expect(app.viewStyle("id:link:2")?.boxShadow).toBeUndefined();
-    expect(app.layout("id:links")?.height).toBe(34);
+    expect(app.layout("id:links")?.height).toBe(32);
     // The log opens at its end.
     const box = app.layout("id:link-log-scroll");
     expect((app.layout("id:link-log-end")?.y ?? 0) <= (box?.y ?? 0) + (box?.height ?? 0)).toBe(true);
@@ -7183,8 +7194,11 @@ test("scale: a chain's row, its links and its opened page hold what they draw, a
     await app.press("id:nav:tasks");
     await app.waitFor("id:fold:t1");
     // Folded, a chain's row is as high as any other, to the pixel it is drawn on; its bar stays in its column, before the id.
-    const rows = ["t1", "t2", "t3"].map((id) => whole(`task:${id}`));
+    // A group's last row ends exactly on its list's edge, where a sum of fractions (at 90%) can read as cut by less than a
+    // thousandth of a point: the row is checked by what is in it, not by its own `clipped`.
+    const rows = ["t1", "t2", "t3"].map((id) => app.layout(`id:task:${id}`));
     for (const row of rows) expect(near(row?.height ?? 0, rows[2]?.height ?? 0)).toBe(true);
+    for (const part of ["title:t3", "steps:t3"]) whole(part);
     for (const id of ["t1", "t2"]) {
       for (const part of [`title:${id}`, `subline:${id}`, `steps:${id}`]) expect(inside(whole(part), whole(`open:${id}`))).toBe(true);
       expect(inside(whole(`fold:${id}`), whole(`open:${id}`))).toBe(true);
@@ -7884,7 +7898,7 @@ function oneLine(app: Awaited<ReturnType<typeof openApp>>, scale: number, ids: r
     expect([at, inside(box, well)]).toEqual([at, true]);
     expect([at, Math.round(box.y * 2) / 2]).toEqual([at, Math.round((boxes[0]?.box?.y ?? 0) * 2) / 2]);
   }
-  expect(near(well.height, (34 * scale) / 100)).toBe(true);
+  expect(near(well.height, (32 * scale) / 100)).toBe(true);
   // The line of the run stands 12 under the pills, and the line of the link 12 under it.
   const run = app.layout("id:runs");
   const line = app.layout("id:link-line");
@@ -7893,6 +7907,18 @@ function oneLine(app: Awaited<ReturnType<typeof openApp>>, scale: number, ids: r
   expect(near(run.y - (well.y + well.height), (12 * scale) / 100)).toBe(true);
   expect(near(line.y - (run.y + run.height), (12 * scale) / 100)).toBe(true);
 }
+
+test("a chain's link well has a radius of 17 and its raised pill stands 2 under its top", async () => {
+  const progress = [link("code", "agent", "running", { startedAt: 0 }), link("check", "exec", "later")];
+  const { w } = chainWorld("working", progress, [{ number: 1, kind: "code", state: "open", startedAt: 0 }], { step: "work" });
+  const app = await openApp(w, { time: 100_000 });
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:link:1");
+  expect(app.viewStyle("id:links")?.cornerRadii).toEqual([17, 17, 17, 17]);
+  await app.waitUntil(() => indicatorOf(app, "links") !== undefined);
+  expect((indicatorOf(app, "links")?.y ?? 0) - box(app, "id:links").y).toBe(2);
+});
 
 test("a chain's link pills stay on one line inside the well with room, at 90, 100, 110 and 125 percent, and when a link starts", async () => {
   for (const scale of [90, 100, 110, 125]) {
@@ -7965,7 +7991,7 @@ test("a chain's twelve steps stay in one line in the narrowest sheet: the pills 
   }
   const rows = new Set(boxes.map((box) => Math.round(box?.y ?? -1)));
   expect(rows.size).toBe(1);
-  expect(near(well.height, 34)).toBe(true);
+  expect(near(well.height, 32)).toBe(true);
   // The well is wider than the column, which holds it in one scrolling line.
   expect(well.width).toBeGreaterThan(app.layout("id:link-line")?.width ?? 0);
   const run = app.layout("id:runs");
@@ -8112,7 +8138,7 @@ test("a click on a heading closes and opens its group; the arrow turns, the item
   expect(app.shows("id:group-heading:bots >> id:icon:down")).toBe(false);
   // The other group does not move its state, and the Projects heading moved up under the closed Bots heading.
   expect(itemsShown(app, "projects")).toBe(true);
-  expect(frame(app, "id:group-heading:projects").y).toBe(frame(app, "id:group-heading:bots").y + 30 + 14 + 1);
+  expect(frame(app, "id:group-heading:projects").y).toBe(frame(app, "id:group-heading:bots").y + 30 + 16 + 1);
   await app.waitUntil(() => settingsOf(w).sidebarGroups !== undefined);
   expect(settingsOf(w)).toEqual({ askedService: true, theme: { light: "paper" }, listWidth: 300, sidebarGroups: { bots: false } });
   await app.press("id:group-heading:projects");
@@ -8320,7 +8346,7 @@ test("the strip of the steps: absent at the top, present at the end of a long ch
   if (bar === null || strip === null || list === null || column === null) return;
   expect(near(strip.y, bar.y + bar.height)).toBe(true);
   expect(near(list.y, strip.y)).toBe(true);
-  expect(near(strip.height, 6 + 34 + 6 + 1)).toBe(true);
+  expect(near(strip.height, 6 + 32 + 6 + 1)).toBe(true);
   expect(near(column.x, app.layout("id:message:m40")?.x ?? -1)).toBe(true);
   expect(app.viewStyle("id:link-strip")?.borderWidths).toEqual([0, 0, 1, 0]);
   expect(app.viewStyle("id:toolbar")?.borderWidths).toBeUndefined();
@@ -8359,11 +8385,12 @@ test("the strip does not move the text: the list's offset is the same when it co
   };
   const list = app.layout("id:messages");
   const sizeBefore = list === null ? "" : `${list.y}:${list.height}`;
-  // Scrolling by equal steps moves every message by the same step whether or not the strip stands.
+  // Scrolling by equal steps moves every message by the same step whether or not the strip stands. The strip goes
+  // near the top of the page, so the step is small enough not to reach the list's end as it does.
   const places = [seen()];
   const strips = [app.shows("id:link-strip")];
-  for (let step = 0; step < 60 && strips.at(-1) === true; step += 1) {
-    await app.scroll("id:messages", -150);
+  for (let step = 0; step < 200 && strips.at(-1) === true; step += 1) {
+    await app.scroll("id:messages", -50);
     places.push(seen());
     strips.push(app.shows("id:link-strip"));
   }
@@ -8379,7 +8406,7 @@ test("the strip does not move the text: the list's offset is the same when it co
     }
   });
   expect(moved.length).toBeGreaterThan(5);
-  expect(moved.every((step) => step === 150)).toBe(true);
+  expect(moved.every((step) => step === 50)).toBe(true);
   expect(strips.slice(-3)).toEqual([true, true, false]);
   const nowList = app.layout("id:messages");
   expect(nowList === null ? "" : `${nowList.y}:${nowList.height}`).toBe(sizeBefore);
@@ -8433,7 +8460,7 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     // One line: every pill on the same row, the strip as high as with one pill.
     const rows = new Set(kinds.map((_, index) => Math.round(app.layout(`id:link-strip >> id:link:${index + 1}`)?.y ?? -1)));
     expect([scale, rows.size]).toEqual([scale, 1]);
-    expect(near(strip.height, (6 + 34 + 6) * (scale / 100) + 1)).toBe(true);
+    expect(near(strip.height, (6 + 32 + 6) * (scale / 100) + 1)).toBe(true);
     // The shown link (the last one, the chain being done) is in view in the strip, and the first is beyond its left edge or in view.
     expect(app.accessibility("id:link-strip >> id:link:8")?.selected).toBe(true);
     const shown = app.layout("id:link-strip >> id:link:8");
@@ -8658,7 +8685,7 @@ test("the strip's spacing and its state: nothing above the pills, 12 below, then
   expect(near(well.x, column.x)).toBe(true);
   expect(app.spanStyle("id:strip-state-word >> text:Pending").color).toBe("#4d4d56ff");
   expect(app.spanStyle("id:strip-state-word >> text:Pending").fontSize).toBe(13);
-  // The header: 18 above the pills and 12 below, before the line of the shown link.
+  // The header: 24 above the pills, as above every block under the state line, and 12 below, before the line of the shown link.
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => !app.shows("id:link-strip"));
   const top = app.layout("id:chat-header >> id:links");
@@ -8666,7 +8693,7 @@ test("the strip's spacing and its state: nothing above the pills, 12 below, then
   const line = app.layout("id:link-line");
   expect(top !== null && task !== null && line !== null).toBe(true);
   if (top === null || task === null || line === null) return;
-  expect(near(top.y - (task.y + task.height), 18)).toBe(true);
+  expect(top.y - (task.y + task.height)).toBe(24);
   const runs = app.layout("id:runs");
   expect(runs !== null && near(runs.y - (top.y + top.height), 12) && near(line.y - (runs.y + runs.height), 12)).toBe(true);
   // A narrow window with many steps: the word goes, the icon stays and the state is its name.
@@ -9809,4 +9836,257 @@ test("the topics in Chinese", async () => {
   expect(app.shows("id:topics-closed >> text:已关闭")).toBe(true);
   expect(app.shows("id:open-again:bot-b1.topic-5 >> text:重新打开")).toBe(true);
   expect(app.shows("id:row-from-telegram:bot-b1.telegram-555-7 >> text:来自 Telegram")).toBe(true);
+});
+
+const box = (app: TestApp, id: string) => {
+  const found = app.layout(id);
+  if (found === null) throw new Error(`no layout for ${id}`);
+  return found;
+};
+
+test("the facts table is set in 14, its title stands 12 over the steps line, and it stands 24 under them", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:task-card");
+  expect(app.spanStyle("id:meta-review >> text:Review").fontSize).toBe(14);
+  const title = box(app, "id:sheet-scroll >> id:title");
+  const state = box(app, "id:state-line:t1");
+  expect(state.y - (title.y + title.height)).toBe(12);
+  expect(box(app, "id:task-metadata").y - (state.y + state.height)).toBe(24);
+});
+
+test("the failed check's card has 12 above its reason and 16 at its side, and the More menu's item 8 above its word and 10 at its side", async () => {
+  const w = running();
+  const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: pending }];
+  w.taskDetails.set("t1", { ...pending, after: [], checks: ["bun test"], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" } });
+  const app = await openApp(w);
+  await app.waitFor("id:check-failure");
+  expect(app.spanStyle("id:meta-checks >> text:Checks").fontSize).toBe(14);
+  expect(app.spanStyle("id:meta-checks >> text:failed").fontSize).toBe(14);
+  const card = box(app, "id:check-failure");
+  const reason = box(app, "id:check-reason");
+  expect(reason.y - card.y).toBe(12);
+  expect(reason.x - card.x).toBe(16);
+  const log = box(app, "id:check-log-scroll");
+  expect(card.x + card.width - (log.x + log.width)).toBe(16);
+  expect(card.y + card.height - (log.y + log.height)).toBe(12);
+  await app.press("id:more:t1");
+  await app.waitFor("id:close:t1");
+  const item = box(app, "id:close:t1");
+  const word = box(app, "id:close:t1 >> text:Close");
+  expect(word.y - item.y).toBe(8);
+  expect(word.x - item.x).toBe(10);
+  expect(item.height).toBe(34);
+});
+
+test("the question card has 16 above its question, an option 8 and 12 inside, and its rows 12 and its answer field 16 at their left", async () => {
+  const w = running();
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: ADD_QUESTION }];
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  const card = box(app, "id:question-card:q1");
+  expect(box(app, "id:question-card:q1 >> text:Add this project?").y - card.y).toBe(16);
+  expect(box(app, "id:question-row:q1:0 >> text:Folder").x - box(app, "id:question-rows:q1").x).toBe(12);
+  const option = box(app, "id:choice:q1:0");
+  const number = box(app, "id:choice:q1:0 >> text:1");
+  const label = box(app, "id:choice:q1:0 >> text:Add");
+  expect(label.y - option.y).toBe(8);
+  expect(option.height).toBe(36);
+  expect(number.x - option.x).toBe(12);
+  expect(label.x - (number.x + number.width)).toBe(12);
+  expect(box(app, "id:answer:q1").x - box(app, "id:answer-box:q1").x).toBe(16);
+});
+
+test("the rows of the fonts section are set in 14, and the list of a font's choices has menu items of 8 and 10", async () => {
+  const app = await openFonts(fontsFile());
+  expect(app.spanStyle("id:font-row:interface >> text:Interface").fontSize).toBe(14);
+  expect(app.spanStyle("id:section:fonts >> text:Interface scale >> nth=1").fontSize).toBe(14);
+  await app.press("id:weight:reading");
+  const list = box(app, "role:listbox");
+  const item = box(app, "role:option >> nth=0");
+  expect(item.height).toBe(34);
+  // The popup starts where its trigger does, so the list stands the popup's padding in from it.
+  expect(list.x - box(app, "id:weight:reading").x).toBe(6);
+  expect(box(app, "role:option >> nth=0 >> text:Regular").x - item.x).toBe(10);
+});
+
+test("the status line on a task's sheet stands 24 under the state line", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" })];
+  // The task comes back still waiting, so its sheet stays and carries the line.
+  w.done = () => ({ body: task("t1", "pending", { step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t1");
+  await app.waitFor("id:status-notice");
+  const line = box(app, "id:state-line:t1");
+  expect(box(app, "id:status-notice").y - (line.y + line.height)).toBe(24);
+});
+
+// 261220-pefe: forms, settings, buttons and the sidebar on the spacing table (boards Settings, SettingsFonts, BotNew,
+// BotSettings, Tasks, SidebarTree, Pair). Lengths are from the sheet's edge, inside its 1px border.
+
+// The distance from the bottom of `above` to the top of `below`.
+const under = (app: TestApp, above: string, below: string): number => box(app, below).y - (box(app, above).y + box(app, above).height);
+// The room at each side of the words in a pill.
+const sides = (app: TestApp, pill: string, word: string): number => (box(app, pill).width - box(app, `${pill} >> text:${word}`).width) / 2;
+
+function spacedSettings(): World {
+  const w = themed(undefined);
+  w.files.set(`${THEMES}/dawn.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { sheet: { $value: "#FFFDF8" } } }));
+  return w;
+}
+
+async function settingsPage(width: number): Promise<TestApp> {
+  const app = await openApp(spacedSettings(), { width });
+  await app.waitFor("id:nav:settings");
+  await app.press("id:nav:settings");
+  await app.waitFor("id:settings-bar");
+  return app;
+}
+
+test("the settings page: the header's title and the words of the list of sections stand on one 32 edge, the list 16 under the header", async () => {
+  const app = await settingsPage(1280);
+  await app.waitFor("id:section:theme");
+  expect(inPane(app, "id:sheet", "id:settings-bar >> text:Settings").x).toBe(32);
+  expect(inPane(app, "id:sheet", "id:section:theme:item >> text:Theme").x).toBe(32);
+  expect(inPane(app, "id:sheet", "id:section:fonts:item >> text:Fonts").x).toBe(32);
+  expect(under(app, "id:settings-bar", "id:section:language:item")).toBe(16);
+});
+
+test("the settings column has 32 at its sides and 24 above it; a card's row 12, a note 12 under its card, a select 12 at its left, the small button 10 and the pill 12 at their sides", async () => {
+  const app = await settingsPage(760);
+  await app.press("id:section:theme:item");
+  await app.waitFor("id:section:theme-files");
+  const column = inPane(app, "id:sheet", "id:settings-column");
+  expect(column.x).toBe(32);
+  expect(column.right).toBe(-32);
+  expect(under(app, "id:settings-bar", "id:settings-column")).toBe(24);
+  // The row of swatches has 12 above its label and 12 under its swatches.
+  const row = box(app, "id:theme-row:light");
+  expect(box(app, "id:theme-row:light >> text:When the system is light").y - row.y).toBe(12);
+  const swatch = box(app, "id:swatch:light:light");
+  expect(row.y + row.height - (swatch.y + swatch.height)).toBe(12);
+  // The heading of Theme files is 24 under the card above it (the box of the words holds the 24).
+  const above = box(app, "id:transparency-row");
+  expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").y - (above.y + above.height)).toBe(0);
+  expect(box(app, "id:section:theme-files >> text:Theme files >> nth=0").height).toBe(24 + 18 + 8);
+  // The hint beside the button takes two lines here, so it is the taller of the row and starts where the row does.
+  expect(under(app, "id:theme-files", "id:section:theme-files >> text:A .tokens file or a VS Code theme. It is checked before it is used.")).toBe(12);
+  expect(sides(app, "id:import-theme", "Import a theme…")).toBe(12);
+  expect(sides(app, "id:remove:dawn.tokens", "Remove")).toBe(10);
+});
+
+test("the fonts section: 16 inside the sample, 12 above the note under the card, 24 above each later group, 12 at a select's left", async () => {
+  const app = await settingsPage(760);
+  await app.press("id:section:fonts:item");
+  await app.waitFor("id:section:fonts");
+  const note = box(app, "id:use-theme-fonts");
+  const last = box(app, "id:font-row:code");
+  // The card ends 2 under its last row.
+  expect(note.y - (last.y + last.height + 2)).toBe(12);
+  const scaleHeading = box(app, "id:section:fonts >> text:Interface scale >> nth=0");
+  expect(scaleHeading.y - (note.y + note.height)).toBe(0);
+  expect(scaleHeading.height).toBe(24 + 18 + 8);
+  expect(box(app, "id:section:fonts >> text:Sample >> nth=0").height).toBe(24 + 18 + 8);
+  expect(box(app, "id:sample-reading").x - box(app, "id:sample").x).toBe(16);
+  expect(box(app, "id:family:code >> text:JetBrains Mono").x - box(app, "id:family:code").x).toBe(12);
+  expect(sides(app, "id:use-theme-fonts", "Use the theme's fonts")).toBe(12);
+});
+
+test("in a narrow window the settings header and its back button keep the 32 edge", async () => {
+  const app = await settingsPage(760);
+  expect(inPane(app, "id:sheet", "id:settings-bar >> text:Settings").x).toBe(32);
+  expect(inPane(app, "id:sheet", "id:section:theme:item >> text:Theme").x).toBe(32);
+  await app.press("id:section:theme:item");
+  await app.waitFor("id:section:theme");
+  expect(inPane(app, "id:sheet", "id:settings-bar >> id:back >> id:icon:left").x).toBe(32);
+});
+
+const BOT_OPTIONS = {
+  agents: [{ name: "claude", access: ["plan", "edits", "full"], efforts: ["low"], skills: true, models: ["opus"], typed: false }],
+  folder: `${HOME}/.operad/bots`,
+  skills: [{ name: "writing", description: "Writes copy", path: `${HOME}/.agents/skills/writing` }],
+};
+
+for (const width of [1280, 760]) {
+  // BotNewNarrow draws 18 above and 20 at the sides; 18 is off the spacing table, so a narrow window has 16.
+  const [top, side] = width === 760 ? [16, 20] : [24, 32];
+  test(`the New bot page at ${width}: the header and the footer are 32 in, the column ${top} under the header, a group's heading has 24 above it, a row's top 12 and a select 12 at its left`, async () => {
+    const w = running();
+    w.botOptions = BOT_OPTIONS;
+    const app = await openApp(w, { width });
+    await app.waitFor("id:new-bot");
+    await app.press("id:new-bot");
+    await app.waitFor("id:bot-fields");
+    expect(inPane(app, "id:bot-new", "id:bot-new >> text:New bot >> nth=0").x).toBe(33);
+    expect(inPane(app, "id:bot-new", "id:create").right).toBe(-33);
+    // The header is 56 and the column begins under it (inside the sheet's 1px border).
+    expect(box(app, "id:bot-column").y - box(app, "id:bot-new").y).toBe(1 + 56 + top);
+    if (width === 760) {
+      expect(inPane(app, "id:bot-new", "id:bot-column").x).toBe(1 + side);
+      expect(inPane(app, "id:bot-new", "id:bot-column").right).toBe(-(1 + side));
+    }
+    // The box of a heading's words holds the 24 above them and the 8 under them.
+    expect(box(app, "id:section:access >> text:Access >> nth=0").height).toBe(24 + 18 + 8);
+    // The Skills card starts under its heading; its first row is 12 under the card's top.
+    expect(box(app, "id:field:find-skill").y - box(app, "id:section:skills").y).toBe(24 + 18 + 8 + 12);
+    expect(box(app, "id:agent >> text:claude").x - box(app, "id:agent").x).toBe(12);
+    expect(sides(app, "id:cancel", "Cancel")).toBe(12);
+    expect(sides(app, "id:change-folder", "Change…")).toBe(10);
+  });
+}
+
+test("a bot's settings: the header is 32 in and its back button's chevron is on that edge", async () => {
+  const w = running();
+  w.botOptions = BOT_OPTIONS;
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:settings:b1");
+  await app.press("id:settings:b1");
+  await app.waitFor("id:bot-fields");
+  expect(inPane(app, "id:bot-settings", "id:bot-settings >> id:back >> id:icon:left").x).toBe(33);
+  expect(inPane(app, "id:bot-settings", "id:bot-settings >> id:back").x).toBe(27);
+});
+
+test("the filter's track is 2 around its pills, which have 12 at their sides, and a task's step bars are 4 apart", async () => {
+  const w = running();
+  w.tasks = [task("t1", "working", { title: "One", step: "check" })];
+  const app = await openApp(w);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:task:t1");
+  const track = box(app, "id:tasks-filter");
+  const pill = box(app, "id:filter:active");
+  expect([pill.x - track.x, pill.y - track.y, track.height]).toEqual([2, 2, 34]);
+  expect(sides(app, "id:filter:active", "Active")).toBe(12);
+  const first = box(app, "id:task:t1 >> id:bar:done >> nth=0");
+  const next = box(app, "id:task:t1 >> id:bar:done >> nth=1");
+  expect(next.x - (first.x + first.width)).toBe(4);
+});
+
+test("the Terminal page's New terminal pill has 12 at its sides", async () => {
+  const app = await openApp(running());
+  await app.press("id:nav:terminal");
+  await app.waitFor("id:new-terminal");
+  expect(sides(app, "id:new-terminal", "New terminal")).toBe(12);
+});
+
+test("the sidebar's group headings have 16 above them", async () => {
+  const app = await openApp(running());
+  await app.waitFor("id:nav:bot:b1");
+  // Each group, and the list of groups, stands 1 under what is before it.
+  expect(under(app, "id:nav:terminal", "id:group-heading:bots")).toBe(1 + 16);
+  expect(under(app, "id:nav:bot:b1", "id:group-heading:projects")).toBe(1 + 16);
+});
+
+test("the Pair page's title is 16 under the mark and the line 6 under the title", async () => {
+  const w = world();
+  w.answer = "no";
+  const app = await openApp(w);
+  await app.waitFor("id:pair-button");
+  expect(under(app, "id:mark", "id:title")).toBe(16);
+  expect(under(app, "id:title", "id:pair-line")).toBe(6);
 });

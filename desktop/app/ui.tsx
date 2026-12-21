@@ -23,7 +23,6 @@ export type ButtonKind = "pri" | "fill" | "gho" | "dng" | "quiet" | "well";
 
 /** Frame and list surface classes in one place: one glass surface on macOS (solid ground elsewhere), one sheet, tinted rows. */
 export const FRAME = {
-  glass: "bg-ground/68",
   solid: "bg-ground",
   sidebarWidthPx: (closed: boolean): number => (closed ? 72 : 196),
   sidebarWidth: (closed: boolean): string => (closed ? "w-(--size-sidebar-icon)" : "w-(--size-sidebar)"),
@@ -70,7 +69,7 @@ export function Button(props: {
   readonly onRef?: (el: ViewRef) => void;
 }) {
   const kind = BUTTON[props.kind ?? "fill"];
-  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*11)]" : "h-(--size-control) px-[calc(var(--u)*14)]";
+  const size = props.sm === true ? "h-(--size-control-sm) px-[calc(var(--u)*10)]" : "h-(--size-control) px-[calc(var(--u)*12)]";
   return (
     <BaseButton
       testID={props.testID}
@@ -131,7 +130,7 @@ export function Steps(props: { readonly task: TaskSummary; readonly check?: Chec
   const chain = props.task.progress !== undefined;
   const small = props.small === true;
   const segment = chain ? "min-w-0 flex-1" : small ? "w-[calc(var(--u)*7)]" : "w-(--size-step-w)";
-  const gap = small ? "gap-[calc(var(--u)*2)]" : "gap-[calc(var(--u)*3)]";
+  const gap = small ? "gap-[calc(var(--u)*2)]" : "gap-[calc(var(--u)*4)]";
   const width = small ? "w-[calc(var(--u)*34)]" : chain ? "w-[calc(var(--u)*100)] max-w-full" : "";
   const half = small ? "w-[calc(var(--u)*3)]" : "w-[9px]";
   const apart = small ? "gap-[calc(var(--u)*1)]" : "gap-[calc(var(--u)*4)]";
@@ -305,7 +304,7 @@ export const pillClass = (radius: string, across: string): string => `bg-lift ${
 /** The indicator's shadow: the theme's `lift`, read where the prop is, so a change of theme draws it again. */
 export const pillStyle = (): { readonly boxShadow: string } => ({ boxShadow: shadow("lift") });
 
-/** Filters as pill tabs in a well (radius 18, 3px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type) that slides to the one pressed. */
+/** Filters as pill tabs in a well (radius 17, 2px padding); the chosen one is a raised pill (30px tall, radius 15, 14px type) that slides to the one pressed. */
 export function Tabs<T extends string>(props: {
   readonly options: readonly T[];
   readonly chosen: () => T;
@@ -318,16 +317,16 @@ export function Tabs<T extends string>(props: {
     <BaseTabs
       testID={props.trackTestID}
       orientation="horizontal"
-      indicatorClass={pillClass("rounded-[15px]", "top-[calc(var(--u)*3)] h-[30px]")}
+      indicatorClass={pillClass("rounded-[15px]", "top-[calc(var(--u)*2)] h-[30px]")}
       indicatorStyle={pillStyle()}
-      class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[18px] bg-well p-[calc(var(--u)*3)]"
+      class="flex-row items-center gap-[calc(var(--u)*2)] rounded-[17px] bg-well p-[calc(var(--u)*2)]"
     >
       {props.options.map((option) => (
         <Tab
           testID={props.testID(option)}
           selected={props.chosen() === option}
           onPress={() => props.onChoose(option)}
-          class="h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*14)] focus-visible:ring-2 focus-visible:ring-now"
+          class="h-[30px] justify-center rounded-[15px] px-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
         >
           <Text class={`text-sm font-medium ${props.chosen() === option ? "text-ink" : "text-weak"}`}>{props.label(option)}</Text>
         </Tab>
@@ -469,11 +468,15 @@ export function Sheet(props: { readonly children?: JSX.Element; readonly testID?
 export const NARROW_WIDTH = 900;
 export const isNarrow = (): boolean => windowSize().width < NARROW_WIDTH;
 
-/** The chat-style pages' edge applies in the wide layout only: the narrow layout keeps its own toolbar. */
-export const edgeOn = (edge: boolean | undefined): boolean => edge === true && !isNarrow();
+/**
+ * Whether a toolbar stands on the 32 edge: the chat-style pages (`true`) in the wide layout only, their narrow layout
+ * keeps its own toolbar; a form page (the bot form, the settings: `"always"`) at every width, as their boards draw.
+ */
+export type ToolbarEdge = boolean | "always";
+export const edgeOn = (edge: ToolbarEdge | undefined): boolean => edge === "always" || (edge === true && !isNarrow());
 
-/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. `edge`: the chat-style pages' 32 on both sides. */
-export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string; readonly edge?: boolean }) {
+/** The sheet's header: what it belongs to on the left, the actions on the right; optionally parted from scrolling content by an edge line. `edge`: 32 on both sides (see `ToolbarEdge`). */
+export function Toolbar(props: { readonly children?: JSX.Element; readonly actions?: JSX.Element; readonly line?: boolean; readonly testID?: string; readonly edge?: ToolbarEdge }) {
   const side = edgeOn(props.edge) ? scaled(TOOLBAR_SIDE, interfaceScale()) : undefined;
   return (
     <View

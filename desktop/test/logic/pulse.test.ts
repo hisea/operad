@@ -36,5 +36,5 @@ test("only the current bar and the working dot take the pulse; finished bars are
   expect(ui).toContain('style={bar === "now" ? { opacity: pulse } : undefined}');
   const chat = text("app/chat.tsx");
   expect(chat).toContain("const pulse = pulseOpacity(");
-  expect(chat).toContain('style={{ opacity: pulse }} class="mx-px size-1.5 shrink-0 rounded-[3px] bg-step"');
+  expect(chat).toContain('style={{ opacity: pulse }} class="mx-[calc(var(--u)*2)] size-1.5 shrink-0 rounded-[3px] bg-step"');
 });

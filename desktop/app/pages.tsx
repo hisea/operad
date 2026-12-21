@@ -38,7 +38,8 @@ import { questionHeading, questionRows, serverWord } from "../src/logic/serverqu
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { TopicMenu } from "./topics";
 import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
-import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak } from "./ui";
+import { MENU_ITEM_CLASS } from "./choiceitem";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -258,7 +259,7 @@ function useCheckCache(client: OperadClient) {
 }
 
 /** Back button in a sheet toolbar: `<left chevron> <label>`, matching TaskPending / Narrow boards. */
-export function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly edge?: boolean }) {
+export function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly edge?: ToolbarEdge }) {
   return (
     <BaseButton
       testID="back"
@@ -479,7 +480,7 @@ export function MoreMenu(props: {
         <MenuItem
           testID={`${item.action}:${props.taskId}`}
           onSelect={item.onSelect}
-          style={FILL} class="w-full rounded-(--radius-8) px-[calc(var(--u)*10)] py-[calc(var(--u)*7)] hover:bg-fill focus:bg-fill"
+          style={FILL} class={`w-full ${MENU_ITEM_CLASS} hover:bg-fill focus:bg-fill`}
         >
           <Text class="text-(length:--fs-ui-13) leading-[18px] text-ink">{item.label}</Text>
         </MenuItem>
@@ -774,7 +775,7 @@ export function LogTail(props: {
 
 // The raised card's rows: 44px tall, a 64px label, a hairline (9% ink) between rows.
 const CARD_ROW = "min-h-11 flex-row gap-[calc(var(--u)*20)]";
-const CARD_LABEL = "w-16 shrink-0 text-(length:--fs-ui-145) leading-5 text-weak";
+const CARD_LABEL = "w-16 shrink-0 text-(length:--fs-ui-14) leading-5 text-weak";
 const CARD_HAIRLINE = "border-t border-ink/9";
 
 /**
@@ -813,7 +814,7 @@ export function TaskMetadata(props: {
         {hasChecks ? (
           <View testID="meta-checks" class={`${CARD_ROW} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.checks}</Text>
-            <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1">
+            <Text class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-5 font-medium text-ink line-clamp-1">
               {check.passed ? WORDS.passed : WORDS.failed}
             </Text>
             {props.checkTook === undefined ? null : (
@@ -832,7 +833,7 @@ export function TaskMetadata(props: {
           >
             <Text class={`${CARD_LABEL} ${reviewIsOpen(review) ? "" : "pt-[calc(var(--u)*12)]"}`}>{WORDS.review}</Text>
             {reviewIsOpen(review) ? (
-              <Text class="min-w-0 flex-1 text-(length:--fs-ui-145) leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
+              <Text class="min-w-0 flex-1 text-(length:--fs-ui-14) leading-5 font-medium text-ink">{STEP_WORDS.review}</Text>
             ) : (
               <View class="min-w-0 flex-1 pt-[calc(var(--u)*8)]">
                 <FindingsList findings={orderFindings(review.findings ?? [])} {...(props.env === undefined ? {} : { env: props.env })} />
@@ -844,13 +845,13 @@ export function TaskMetadata(props: {
           <View testID="meta-after" class={`${CARD_ROW} ${hasChecks || hasReview ? CARD_HAIRLINE : ""} items-center`}>
             <Text class={CARD_LABEL}>{WORDS.afterIt}</Text>
             <View class="min-w-0 flex-1">
-              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-145) leading-5 font-medium text-ink line-clamp-1" tall slot={`after:${props.taskId}`} />
+              <IdLine line={WORDS.joined(dependents.map((task) => task.title ?? task.id))} class="text-(length:--fs-ui-14) leading-5 font-medium text-ink line-clamp-1" tall slot={`after:${props.taskId}`} />
             </View>
           </View>
         ) : null}
       </View>
       {hasFailureCard ? (
-        <View testID="check-failure" class="gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*14)]">
+        <View testID="check-failure" class="gap-[calc(var(--u)*8)] rounded-(--radius-16) bg-fill px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
           {check.reason === undefined ? null : (
             <View testID="check-reason" class="flex-row items-center gap-[calc(var(--u)*8)]">
               <Icon name="x" color={token("err")} size={14} />
@@ -935,13 +936,13 @@ export function QuestionCard(props: {
     <View
       testID={`question-card:${question.id}`}
       style={{ boxShadow: shadow("soft") }}
-      class="gap-[calc(var(--u)*8)] rounded-(--radius-20) bg-lift px-[calc(var(--u)*10)] pt-[calc(var(--u)*18)] pb-[calc(var(--u)*10)]"
+      class="gap-[calc(var(--u)*8)] rounded-(--radius-20) bg-lift px-[calc(var(--u)*10)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*10)]"
     >
       <View class="px-[calc(var(--u)*10)] pb-[calc(var(--u)*2)]">
         <QuestionText text={questionHeading(question)} />
       </View>
       {questionRows(question).length === 0 ? null : (
-        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*14)] py-[calc(var(--u)*2)]">
+        <View testID={`question-rows:${question.id}`} class="mx-[calc(var(--u)*10)] mb-[calc(var(--u)*4)] rounded-(--radius-12) bg-well px-[calc(var(--u)*12)] py-[calc(var(--u)*2)]">
           {questionRows(question).map((row, at) => (
             <View testID={`question-row:${question.id}:${at}`} class={`min-h-[calc(var(--u)*38)] flex-row items-center gap-[calc(var(--u)*16)] py-[calc(var(--u)*6)] ${at === 0 ? "" : CARD_HAIRLINE}`}>
               <Text class="w-[calc(var(--u)*112)] shrink-0 text-sm text-weak">{row.label}</Text>
@@ -972,7 +973,7 @@ export function QuestionCard(props: {
                     props.onPicked(on() ? now.filter((label) => label !== choice.label) : [...now, choice.label]);
                   } else void send({ choice: choice.label, text: props.text() });
                 }}
-                style={FILL} class={`w-full flex-row items-center gap-[calc(var(--u)*14)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*9)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
+                style={FILL} class={`w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-12) px-[calc(var(--u)*12)] py-[calc(var(--u)*8)] focus-visible:ring-2 focus-visible:ring-now ${on() ? "bg-fill" : "hover:bg-ink/3"}`}
               >
                 <Text class={`w-3.5 text-(length:--fs-ui-13) font-semibold tabular-nums ${on() ? "text-now" : "text-weak"}`}>{String(index + 1)}</Text>
                 <View class="flex-1">
@@ -989,7 +990,7 @@ export function QuestionCard(props: {
         <View
           testID={`answer-box:${question.id}`}
           onPress={() => inputRef?.focus()}
-          class="mt-[calc(var(--u)*8)] flex-row items-center rounded-[18px] bg-well py-[calc(var(--u)*4)] pr-[calc(var(--u)*4)] pl-[calc(var(--u)*14)] focus-within:ring-2 focus-within:ring-now"
+          class="mt-[calc(var(--u)*8)] flex-row items-center rounded-[18px] bg-well py-[calc(var(--u)*4)] pr-[calc(var(--u)*4)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
         >
           <Input
             ref={(el) => {
@@ -1319,7 +1320,7 @@ function InboxTaskSheet(props: {
       <Scroll testID="sheet-scroll" class="flex-1 min-h-0" contentClass="w-full pt-[calc(var(--u)*18)]">
         <Column>
           <View>
-            <View class="gap-[calc(var(--u)*11)]">
+            <View class="gap-[calc(var(--u)*12)]">
               <BaseButton
                 role="link"
                 onPress={() =>
@@ -1345,12 +1346,12 @@ function InboxTaskSheet(props: {
             </View>
             {() => {
               const note = controls?.noticeContent();
-              return note === undefined || note === null ? null : <View class="mt-[calc(var(--u)*26)]">{note}</View>;
+              return note === undefined || note === null ? null : <View class="mt-[calc(var(--u)*24)]">{note}</View>;
             }}
             {() => {
               const line = props.statusBanner();
               return line === undefined ? null : (
-                <View class="mt-[calc(var(--u)*26)]">
+                <View class="mt-[calc(var(--u)*24)]">
                   <Notice text={line} testID="status-notice" />
                 </View>
               );
@@ -1365,7 +1366,7 @@ function InboxTaskSheet(props: {
                   const deps = props.dependentsOf(task.id);
                   if (!hasTaskMetadata({ ...(check === undefined ? {} : { check }), ...(review === undefined ? {} : { review }), dependents: deps })) return null;
                   return (
-                    <View class="mt-[calc(var(--u)*26)]">
+                    <View class="mt-[calc(var(--u)*24)]">
                     <TaskMetadata
                       taskId={task.id}
                       {...(check === undefined ? {} : { check })}
@@ -1394,7 +1395,7 @@ function InboxTaskSheet(props: {
                 {() => {
                   const asked = asks();
                   return asked === undefined ? null : (
-                    <View class="mt-[calc(var(--u)*26)]">
+                    <View class="mt-[calc(var(--u)*24)]">
                       <Approval client={props.client} task={initialTask.id} asks={asked} />
                     </View>
                   );
