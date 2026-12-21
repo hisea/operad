@@ -639,7 +639,7 @@ class TaskRunner implements Runner {
     if (chat === undefined) return;
     try {
       // A reply in progress keeps what it started with; the next message gets the new settings.
-      this.chats.configure(chat.id, botChatInput(bot, this.home));
+      this.chats.configure(chat.id, botChatInput(bot, this.home, this.botsList()));
     } catch (error) {
       this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
     }
@@ -1684,7 +1684,7 @@ class TaskRunner implements Runner {
       folder: this.folderOf(task, site),
       access:
         site.kind === "bot"
-          ? botAccessProfile(site.bot, true, this.home)
+          ? botAccessProfile(site.bot, true, this.home, this.botsList())
           : withHomeFilesProtected(taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)), this.home),
       ...(model === undefined ? {} : { model }),
     };

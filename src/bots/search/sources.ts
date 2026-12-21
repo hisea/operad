@@ -52,7 +52,8 @@ function folderKey(path: string): string {
 
 /**
  * Every existing bot memory directory: `home/bots/<name>/memory`, the old
- * `home/bot/<name>/memory` layout and each bot folder given by the caller.
+ * `home/bot/<name>/memory` layout and the memory of each bot's own folder
+ * (`Bot.ownFolder`) given by the caller.
  */
 export function botMemoryDirectories(
   home: string,
@@ -76,13 +77,13 @@ export function botMemoryDirectories(
   }
   for (const folder of botFolders) {
     const memory = botMemoryDirectory(folder);
-    // A memory folder that is a link leading out of the bot folder is not the bot's own.
+    // A memory folder that is a link leading out of the bot's own folder is not the bot's own.
     if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
   }
   return [...found.values()].sort();
 }
 
-/** The working directories of the bots a caller knows. */
+/** The bots' own folders under the bot roots and those a caller knows (not the shared folder they work in). */
 export function botWorkingDirectories(
   home: string,
   botFolders: readonly string[] = [],
@@ -243,8 +244,20 @@ export function chatTitle(id: string, data: Readonly<Record<string, unknown>>): 
   return typeof title === "string" && title.length > 0 ? title : id;
 }
 
-/** A chat's folder (`cwd` in an older record), path-resolved to the owner a bot search compares. */
-export function chatOwner(data: Readonly<Record<string, unknown>>): string | undefined {
+/**
+ * The owner a bot search compares for a chat. A chat of a bot (`bot-<id>`, a
+ * chat beside it, or a task the bot owns: `bot` names it) belongs to that bot's
+ * own folder, since every bot works in the one shared folder; `ownFolders` maps
+ * a bot's id to it. Any other chat belongs to its folder (`cwd` in an older
+ * record), path-resolved.
+ */
+export function chatOwner(
+  data: Readonly<Record<string, unknown>>,
+  bot?: string | undefined,
+  ownFolders: ReadonlyMap<string, string> = new Map(),
+): string | undefined {
+  const own = bot === undefined ? undefined : ownFolders.get(bot);
+  if (own !== undefined) return resolve(own);
   const folder = data["folder"] ?? data["cwd"];
   return typeof folder === "string" && folder.length > 0 ? resolve(folder) : undefined;
 }

@@ -1837,6 +1837,8 @@ test("Inbox sheet keeps Close and failed-checks Done risk notices visible until 
   await app.press("id:close:t1");
   await app.waitFor("id:risk-close:t1");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  // The notice stands 24 under the state line.
+  expect(box(app, "id:risk-close:t1").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   expect(app.shows("id:done:t1")).toBe(false);
   await app.press("id:confirm-close:t1");
   await app.waitUntil(() => w.sentClose.length === 1);
@@ -3917,12 +3919,12 @@ test("a long reason on the state line is cut on one line with the steps and the 
   expect(openedModel.x + openedModel.width).toBe(openedLine.x + openedLine.width);
 });
 
-test("there is one 26px between the state line and the card, and none for a notice or a status line that is not there", async () => {
+test("there is one 24px between the state line and the card, and none for a notice or a status line that is not there", async () => {
   const app = await openApp(inboxDetail(), { width: 1500 });
   await app.waitFor("id:task-card");
   const line = app.layout("id:state-line:t1");
   const card = app.layout("id:task-card");
-  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(26);
+  expect(line !== null && card !== null && card.y - (line.y + line.height)).toBe(24);
   // The same on an opened task.
   await app.press("id:nav:tasks");
   await app.waitFor("id:open:t1");
@@ -3930,7 +3932,7 @@ test("there is one 26px between the state line and the card, and none for a noti
   await app.waitFor("id:task-card");
   const openedLine = app.layout("id:state-line:t1");
   const openedCard = app.layout("id:task-card");
-  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(26);
+  expect(openedLine !== null && openedCard !== null && openedCard.y - (openedLine.y + openedLine.height)).toBe(24);
 });
 
 test("in the card the label Review and the first finding's severity start on the same line, as the other rows' labels do", async () => {
@@ -5434,6 +5436,8 @@ test("a link that waits for the person shows what it asks: the result, the files
   const app = await openApp(w, { time: 100_000 });
   // In the Inbox too.
   await app.waitFor("id:approval");
+  // What the link asks stands 24 under what is above it.
+  expect(box(app, "id:approval").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   await app.waitFor("id:picture:art/icon.png");
   expect(app.count("id:runChecksAgain:t1")).toBe(0);
   await app.press("id:nav:tasks");
@@ -9564,4 +9568,91 @@ test("the Transparency slider is for macOS: on another system the Theme page has
   expect(app.shows(SLIDER)).toBe(false);
   expect(app.shows("id:transparency-row")).toBe(false);
   expect(app.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].ground);
+});
+
+const box = (app: TestApp, id: string) => {
+  const found = app.layout(id);
+  if (found === null) throw new Error(`no layout for ${id}`);
+  return found;
+};
+
+test("the facts table is set in 14, its title stands 12 over the steps line, and it stands 24 under them", async () => {
+  const app = await openApp(inboxDetail(), { width: 1500 });
+  await app.waitFor("id:task-card");
+  expect(app.spanStyle("id:meta-review >> text:Review").fontSize).toBe(14);
+  const title = box(app, "id:sheet-scroll >> id:title");
+  const state = box(app, "id:state-line:t1");
+  expect(state.y - (title.y + title.height)).toBe(12);
+  expect(box(app, "id:task-metadata").y - (state.y + state.height)).toBe(24);
+});
+
+test("the failed check's card has 12 above its reason and 16 at its side, and the More menu's item 8 above its word and 10 at its side", async () => {
+  const w = running();
+  const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: pending }];
+  w.taskDetails.set("t1", { ...pending, after: [], checks: ["bun test"], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" } });
+  const app = await openApp(w);
+  await app.waitFor("id:check-failure");
+  expect(app.spanStyle("id:meta-checks >> text:Checks").fontSize).toBe(14);
+  expect(app.spanStyle("id:meta-checks >> text:failed").fontSize).toBe(14);
+  const card = box(app, "id:check-failure");
+  const reason = box(app, "id:check-reason");
+  expect(reason.y - card.y).toBe(12);
+  expect(reason.x - card.x).toBe(16);
+  const log = box(app, "id:check-log-scroll");
+  expect(card.x + card.width - (log.x + log.width)).toBe(16);
+  expect(card.y + card.height - (log.y + log.height)).toBe(12);
+  await app.press("id:more:t1");
+  await app.waitFor("id:close:t1");
+  const item = box(app, "id:close:t1");
+  const word = box(app, "id:close:t1 >> text:Close");
+  expect(word.y - item.y).toBe(8);
+  expect(word.x - item.x).toBe(10);
+  expect(item.height).toBe(34);
+});
+
+test("the question card has 16 above its question, an option 8 and 12 inside, and its rows and answer field 16 at their left", async () => {
+  const w = running();
+  w.inbox = [{ kind: "question", chat: "bot-ada", question: ADD_QUESTION }];
+  const app = await openApp(w);
+  await app.waitFor("id:question-card:q1");
+  const card = box(app, "id:question-card:q1");
+  expect(box(app, "id:question-card:q1 >> text:Add this project?").y - card.y).toBe(16);
+  expect(box(app, "id:question-row:q1:0 >> text:Folder").x - box(app, "id:question-rows:q1").x).toBe(16);
+  const option = box(app, "id:choice:q1:0");
+  const number = box(app, "id:choice:q1:0 >> text:1");
+  const label = box(app, "id:choice:q1:0 >> text:Add");
+  expect(label.y - option.y).toBe(8);
+  expect(option.height).toBe(36);
+  expect(number.x - option.x).toBe(12);
+  expect(label.x - (number.x + number.width)).toBe(12);
+  expect(box(app, "id:answer:q1").x - box(app, "id:answer-box:q1").x).toBe(16);
+});
+
+test("the rows of the fonts section are set in 14, and the list of a font's choices has menu items of 8 and 10", async () => {
+  const app = await openFonts(fontsFile());
+  expect(app.spanStyle("id:font-row:interface >> text:Interface").fontSize).toBe(14);
+  expect(app.spanStyle("id:section:fonts >> text:Interface scale >> nth=1").fontSize).toBe(14);
+  await app.press("id:weight:reading");
+  const list = box(app, "role:listbox");
+  const item = box(app, "role:option >> nth=0");
+  expect(item.height).toBe(34);
+  // The popup starts where its trigger does, so the list stands the popup's padding in from it.
+  expect(list.x - box(app, "id:weight:reading").x).toBe(6);
+  expect(box(app, "role:option >> nth=0 >> text:Regular").x - item.x).toBe(10);
+});
+
+test("the status line on a task's sheet stands 24 under the state line", async () => {
+  const w = running();
+  const t1 = task("t1", "pending", { title: "Native module", reason: "Waiting for acceptance" });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.tasks = [t1, task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" })];
+  // The task comes back still waiting, so its sheet stays and carries the line.
+  w.done = () => ({ body: task("t1", "pending", { step: "merge" }) });
+  const app = await openApp(w);
+  await app.waitFor("id:meta-after");
+  await app.press("id:done:t1");
+  await app.waitFor("id:status-notice");
+  const line = box(app, "id:state-line:t1");
+  expect(box(app, "id:status-notice").y - (line.y + line.height)).toBe(24);
 });

@@ -90,7 +90,7 @@ describe("bots and projects", () => {
           name: "helper",
           agent: "fake",
           model: "small",
-          folder: join(f.root, "bots", "helper"),
+          folder: join(f.root, "bots"),
           access: "edits",
           skillPaths: [],
           chat: "bot-helper",

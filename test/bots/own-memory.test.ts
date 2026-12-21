@@ -52,8 +52,8 @@ function openSearch(store: Store, home: string, root: string): OwnSearch {
 }
 
 function note(bot: Bot, name: string, text: string): void {
-  mkdirSync(join(bot.folder, "memory", "topics"), { recursive: true });
-  writeFileSync(join(bot.folder, "memory", "topics", name), text);
+  mkdirSync(join(bot.ownFolder, "memory", "topics"), { recursive: true });
+  writeFileSync(join(bot.ownFolder, "memory", "topics", name), text);
 }
 
 describe("a bot's search", () => {
@@ -120,6 +120,8 @@ describe("a bot's search", () => {
 
   test("finds its own past chats, opened and written through the chats module, and not another bot's", async () => {
     const { store, home, root, ada, bob } = rig();
+    // Both work in the shared folder: a chat belongs to its bot, not to the folder it ran in.
+    expect(ada.folder).toBe(bob.folder);
     const search = openSearch(store, home, root);
     const chats = openChats({ store, adapters: [new FakeAdapter("fake")] });
     chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
@@ -137,8 +139,8 @@ describe("a bot's search", () => {
   test("does not index a memory folder that is a link leading out of the bot's folder", async () => {
     const { store, home, root, ada, bob } = rig();
     note(bob, "secret.md", "# Secret\n\nBob keeps pomegranate here.\n");
-    rmSync(join(ada.folder, "memory"), { recursive: true, force: true });
-    symlinkSync(join(bob.folder, "memory"), join(ada.folder, "memory"));
+    rmSync(join(ada.ownFolder, "memory"), { recursive: true, force: true });
+    symlinkSync(join(bob.ownFolder, "memory"), join(ada.ownFolder, "memory"));
     const own = openSearch(store, home, root);
     expect(await own.find(ada, { text: "pomegranate" })).toEqual([]);
   });
@@ -147,8 +149,8 @@ describe("a bot's search", () => {
     const { store, home, root, ada } = rig();
     const outside = join(root, "outside.md");
     writeFileSync(outside, "# Outside\n\nquince outside the folder\n");
-    mkdirSync(join(ada.folder, "memory", "topics"), { recursive: true });
-    symlinkSync(outside, join(ada.folder, "memory", "topics", "link.md"));
+    mkdirSync(join(ada.ownFolder, "memory", "topics"), { recursive: true });
+    symlinkSync(outside, join(ada.ownFolder, "memory", "topics", "link.md"));
     const own = openSearch(store, home, root);
     expect(await own.find(ada, { text: "quince" })).toEqual([]);
   });
@@ -159,7 +161,7 @@ describe("the paths of a proposal stay inside the bot's folder", () => {
     const { root, store, ada } = rig();
     const outside = join(root, "outside");
     mkdirSync(outside);
-    symlinkSync(outside, join(ada.folder, "memory", "out"));
+    symlinkSync(outside, join(ada.ownFolder, "memory", "out"));
     expect(() => proposeMemoryChange(store, ada.id, [{ path: "out/x.md", content: "x" }])).toThrow("symbolic link");
     expect(existsSync(join(outside, "x.md"))).toBe(false);
   });
@@ -168,23 +170,23 @@ describe("the paths of a proposal stay inside the bot's folder", () => {
     const { root, store, ada } = rig();
     const outside = join(root, "outside.md");
     writeFileSync(outside, "outside");
-    symlinkSync(outside, join(ada.folder, "memory", "topics", "l.md"));
+    symlinkSync(outside, join(ada.ownFolder, "memory", "topics", "l.md"));
     expect(() => proposeMemoryChange(store, ada.id, [{ path: "topics/l.md", content: "x" }])).toThrow("symbolic link");
     // A link to a file inside the folder is a link too: the proposal would replace it, not write what it names.
-    writeFileSync(join(ada.folder, "memory", "topics", "real.md"), "real");
-    symlinkSync(join(ada.folder, "memory", "topics", "real.md"), join(ada.folder, "memory", "topics", "inside.md"));
+    writeFileSync(join(ada.ownFolder, "memory", "topics", "real.md"), "real");
+    symlinkSync(join(ada.ownFolder, "memory", "topics", "real.md"), join(ada.ownFolder, "memory", "topics", "inside.md"));
     expect(() => proposeMemoryChange(store, ada.id, [{ path: "topics/inside.md", content: "x" }])).toThrow("symbolic link");
     const elsewhere = join(root, "elsewhere");
     mkdirSync(elsewhere);
-    symlinkSync(elsewhere, join(ada.folder, "skills", "pdf"));
+    symlinkSync(elsewhere, join(ada.ownFolder, "skills", "pdf"));
     expect(() => proposeSkillChange(store, ada.id, "pdf", { "SKILL.md": "# pdf" })).toThrow("symbolic link");
     expect(readFileSync(outside, "utf8")).toBe("outside");
   });
 
   test("a memory folder that is a link to another bot's is refused", () => {
     const { store, ada, bob } = rig();
-    rmSync(join(ada.folder, "memory"), { recursive: true, force: true });
-    symlinkSync(join(bob.folder, "memory"), join(ada.folder, "memory"));
+    rmSync(join(ada.ownFolder, "memory"), { recursive: true, force: true });
+    symlinkSync(join(bob.ownFolder, "memory"), join(ada.ownFolder, "memory"));
     expect(() => proposeMemoryChange(store, ada.id, [{ path: "topics/x.md", content: "x" }])).toThrow("leaves the bot folder");
   });
 
@@ -193,8 +195,8 @@ describe("the paths of a proposal stay inside the bot's folder", () => {
     const proposal = proposeMemoryChange(store, ada.id, [{ path: "out/x.md", content: "x" }], { chat: "bot-ada" });
     const outside = join(root, "outside");
     mkdirSync(outside);
-    rmSync(join(ada.folder, "memory", "out"), { recursive: true, force: true });
-    symlinkSync(outside, join(ada.folder, "memory", "out"));
+    rmSync(join(ada.ownFolder, "memory", "out"), { recursive: true, force: true });
+    symlinkSync(outside, join(ada.ownFolder, "memory", "out"));
     expect(answerProposalWith(store, proposal, true, [])).toBe(true);
     const finished = finishProposal(store, proposal.id);
     expect(finished.outcome).toBe("out-of-date");
@@ -206,7 +208,7 @@ describe("the answer to a proposal", () => {
   test("approving stores the answer first and writes on finishing; nothing is written before", () => {
     const { store, ada } = rig();
     const proposal = proposeMemoryChange(store, ada.id, [{ path: "topics/tea.md", content: "oolong" }], { chat: "bot-ada" });
-    const file = join(ada.folder, "memory", "topics", "tea.md");
+    const file = join(ada.ownFolder, "memory", "topics", "tea.md");
     expect(pendingProposalOf(store, "bot-ada", proposal.id)?.id).toBe(proposal.id);
     expect(pendingProposalOf(store, "bot-other", proposal.id)).toBeUndefined();
     expect(answerProposalWith(store, proposal, true, [])).toBe(true);
@@ -224,7 +226,7 @@ describe("the answer to a proposal", () => {
     expect(answerProposalWith(store, proposal, false, [])).toBe(true);
     expect(answerProposalWith(store, proposal, true, [])).toBe(false);
     expect(getProposal(store, proposal.id).state).toBe("rejected");
-    expect(existsSync(join(ada.folder, "memory", "topics", "tea.md"))).toBe(false);
+    expect(existsSync(join(ada.ownFolder, "memory", "topics", "tea.md"))).toBe(false);
   });
 
   test("a file changed since the proposal is said to be out of date and is not overwritten", () => {
@@ -234,7 +236,7 @@ describe("the answer to a proposal", () => {
     note(ada, "tea.md", "edited in the meantime\n");
     answerProposalWith(store, proposal, true, []);
     expect(finishProposal(store, proposal.id).outcome).toBe("out-of-date");
-    expect(readFileSync(join(ada.folder, "memory", "topics", "tea.md"), "utf8")).toBe("edited in the meantime\n");
+    expect(readFileSync(join(ada.ownFolder, "memory", "topics", "tea.md"), "utf8")).toBe("edited in the meantime\n");
     expect(getProposal(store, proposal.id).state).toBe("out-of-date");
   });
 
@@ -244,9 +246,9 @@ describe("the answer to a proposal", () => {
     const waiting = proposeMemoryChange(store, ada.id, [{ path: "topics/b.md", content: "b" }], { chat: "bot-ada" });
     answerProposalWith(store, approved, true, []);
     expect(recoverProposals(store).map((item) => item.proposal.id)).toEqual([approved.id]);
-    expect(readFileSync(join(ada.folder, "memory", "topics", "a.md"), "utf8")).toBe("a");
+    expect(readFileSync(join(ada.ownFolder, "memory", "topics", "a.md"), "utf8")).toBe("a");
     expect(getProposal(store, waiting.id).state).toBe("pending");
-    expect(existsSync(join(ada.folder, "memory", "topics", "b.md"))).toBe(false);
+    expect(existsSync(join(ada.ownFolder, "memory", "topics", "b.md"))).toBe(false);
   });
 });
 
@@ -261,7 +263,7 @@ describe("a start ends what waited", () => {
     expect(getProposal(store, inChat.id).state).toBe("expired");
     expect(getProposal(store, noChat.id).state).toBe("expired");
     expect(getProposal(store, answered.id).state).toBe("rejected");
-    expect(existsSync(join(ada.folder, "memory", "topics", "b.md"))).toBe(false);
+    expect(existsSync(join(ada.ownFolder, "memory", "topics", "b.md"))).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 /**
- * The bots module: a bot is a chat that does not end, with its own folder,
- * memory and knowledge base (ADR 0002 D1, D12), on the store.
+ * The bots module: a bot is a chat that does not end, working in the shared
+ * bot folder (or one it names), with its own folder for its memory and skills
+ * and the shared knowledge base (ADR 0002 D1, D12), on the store.
  */
 
 export * from "./errors.ts";

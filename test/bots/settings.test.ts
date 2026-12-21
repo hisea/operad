@@ -59,7 +59,8 @@ describe("reading the home's bots settings", () => {
       {
         id: "helper",
         name: "helper",
-        folder: join(home, "bots", "helper"),
+        folder: join(home, "bots"),
+        ownFolder: join(home, "bots", "helper"),
         agent: "fake",
         model: "small",
         effort: "high",
@@ -69,6 +70,7 @@ describe("reading the home's bots settings", () => {
         id: "other",
         name: "other",
         folder: join(home, "folder"),
+        ownFolder: join(home, "folder"),
         agent: "fake",
         skillPaths: [],
       },

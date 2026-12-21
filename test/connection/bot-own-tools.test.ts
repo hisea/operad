@@ -61,11 +61,11 @@ async function world(): Promise<World> {
 }
 
 function memoryFile(bot: Bot, path: string): string {
-  return join(bot.folder, "memory", path);
+  return join(bot.ownFolder, "memory", path);
 }
 
 function writeNote(bot: Bot, path: string, text: string): void {
-  mkdirSync(join(bot.folder, "memory", "topics"), { recursive: true });
+  mkdirSync(join(bot.ownFolder, "memory", "topics"), { recursive: true });
   writeFileSync(memoryFile(bot, path), text);
 }
 
@@ -270,7 +270,7 @@ describe("a proposal in the inbox", () => {
       expect(item.question.choices?.map((choice) => choice.label)).toEqual([APPLY_CHOICE, DECLINE_CHOICE]);
       await f.api.answerQuestion("bot-helper", item.question.id, { choice: APPLY_CHOICE });
       expect((await f.api.readInbox()).items.filter((entry) => entry.kind === "question")).toEqual([]);
-      expect(readFileSync(join(bot.folder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
+      expect(readFileSync(join(bot.ownFolder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
     } finally {
       await f.stop();
     }
@@ -286,7 +286,7 @@ describe("a proposal to change a skill", () => {
       { skill: "pdf", files: [{ path: "SKILL.md", content: "---\nname: pdf\ndescription: reads pdf\n---\nRead it.\n" }] },
       f.token,
     );
-    const file = join(f.ada.folder, "skills", "pdf", "SKILL.md");
+    const file = join(f.ada.ownFolder, "skills", "pdf", "SKILL.md");
     expect(existsSync(file)).toBe(false);
     const question = await asked(f);
     expect(question.prompt).toContain("Change skill pdf of ada?");

@@ -33,7 +33,7 @@
           "folder": {
             "type": "string",
             "minLength": 1,
-            "description": "The bot's folder; absolute, relative to the home, or starting with ~. Without it: <home>/bots/<name>."
+            "description": "The folder the bot works in and keeps its memory and skills in; absolute, relative to the home, or starting with ~. Without it, or naming the shared folder <home>/bots: the bot works in <home>/bots, which every such bot shares, and keeps its memory and skills in <home>/bots/<name>."
           },
           "path": {
             "type": "string",

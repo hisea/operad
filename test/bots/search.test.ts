@@ -188,13 +188,13 @@ describe("the full-text index", () => {
       { store: r.store, home: r.home },
       { name: "reader", agent: "pi", folder: join(r.root, "outside", "reader") },
     );
-    file(join(bot.folder, "memory", "topics", "note.md"), "# Note\n\nthe cardamom habit\n");
+    file(join(bot.ownFolder, "memory", "topics", "note.md"), "# Note\n\nthe cardamom habit\n");
     const search = new MemorySearch(r.home, {}, { file: searchDatabasePath(r.home), store: r.store });
     try {
       await search.refresh();
-      const found = search.search({ text: "cardamom", owner: bot.folder, scopes: ["memory"] });
+      const found = search.search({ text: "cardamom", owner: bot.ownFolder, scopes: ["memory"] });
       expect(found.hits.map((hit) => hit.id)).toEqual([
-        `memory:${bot.folder}:topics/note.md`,
+        `memory:${bot.ownFolder}:topics/note.md`,
       ]);
     } finally {
       search.close();

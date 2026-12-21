@@ -94,7 +94,7 @@ function SwatchButton(props: { readonly swatch: Swatch; readonly scheme: "light"
 function ThemeRow(props: { readonly scheme: "light" | "dark"; readonly label: string; readonly first: boolean }) {
   return (
     <View role="radiogroup" accessibilityLabel={props.label} testID={`theme-row:${props.scheme}`} class={`py-[calc(var(--u)*14)] ${props.first ? "" : "border-t border-ink/9"}`}>
-      <Text class="mb-[calc(var(--u)*12)] text-(length:--fs-ui-145) leading-5 text-ink">{props.label}</Text>
+      <Text class="mb-[calc(var(--u)*12)] text-(length:--fs-ui-14) leading-5 text-ink">{props.label}</Text>
       {() => {
         const row = themeRow(props.scheme);
         return (
@@ -126,7 +126,7 @@ function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean })
     >
       <View class="min-w-0 flex-1 py-[calc(var(--u)*4)]">
         <View class="flex-row flex-wrap items-baseline gap-x-[calc(var(--u)*10)]">
-          <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+          <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-14) leading-5 text-ink">{row.name}</Text>
           <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{row.shown}</Text>
           {row.vsCode ? <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.vsCodeTheme}</Text> : null}
         </View>
@@ -185,7 +185,7 @@ function TransparencyRow() {
   return (
     <View testID="transparency-row" class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] border-t border-ink/9 py-[calc(var(--u)*6)]">
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.transparency}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.transparency}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.transparencyLine}</Text>
       </View>
       <View
@@ -265,7 +265,7 @@ function LanguageSection() {
             onPress={() => void chooseLanguage(choice)}
             class={`min-h-11 w-full flex-row items-center gap-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "" : "border-t border-ink/9"}`}
           >
-            <Text class="flex-1 text-(length:--fs-ui-145) leading-5 text-ink">{languageName(choice)}</Text>
+            <Text class="flex-1 text-(length:--fs-ui-14) leading-5 text-ink">{languageName(choice)}</Text>
             {on ? <Icon name="check" color={token("now")} /> : null}
           </BaseButton>
             );
@@ -327,7 +327,7 @@ function Picker(props: {
       onChange={({ value }) => {
         if (value !== null) props.onChoose(value);
       }}
-      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*4)]"
+      popupClass="rounded-(--radius-14) bg-menu p-[calc(var(--u)*6)]"
       popupStyle={popupMotion().popupStyle}
       popupStartingStyle={popupMotion().popupStartingStyle}
       popupEndingStyle={popupMotion().popupEndingStyle}
@@ -378,7 +378,7 @@ function FontRow(props: { readonly part: FontPart; readonly first: boolean }) {
   return (
     <View role="group" accessibilityLabel={words.name()} testID={`font-row:${part}`} class={`min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)] ${props.first ? "" : "border-t border-ink/9"}`}>
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{words.name()}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{words.name()}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{words.hint()}</Text>
       </View>
       <View class="max-w-full -m-[calc(var(--u)*6)] flex-row flex-wrap items-center">
@@ -437,7 +437,7 @@ function ScaleRow() {
   return (
     <View class="min-h-[60px] flex-row flex-wrap items-center gap-[calc(var(--u)*12)] py-[calc(var(--u)*6)]">
       <View class="min-w-[180px] flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.interfaceScale}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.interfaceScale}</Text>
         <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.textAndSpacing}</Text>
       </View>
       <View role="radiogroup" accessibilityLabel={WORDS.interfaceScale} testID="scale-rows" class="max-w-full flex-row flex-wrap rounded-(--radius-14) bg-well p-[calc(var(--u)*2)]">
@@ -496,7 +496,7 @@ function StateRow(props: { readonly testID: string; readonly dot: string; readon
     <View testID={props.testID} class="min-h-[60px] flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
       <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${props.dot}`} />
       <View class="min-w-0 flex-1">
-        <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{props.title}</Text>
+        <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{props.title}</Text>
         {props.line === undefined ? null : <Text testID={`${props.testID}:line`} class={`text-(length:--fs-ui-13) leading-[18px] ${props.lineClass ?? "text-weak"}`}>{props.line}</Text>}
       </View>
       {props.children}
@@ -508,7 +508,7 @@ function StateRow(props: { readonly testID: string; readonly dot: string; readon
 function CopyRow(props: { readonly testID: string; readonly label: string; readonly value: Shown }) {
   return (
     <View testID={props.testID} class="min-h-11 flex-row items-center gap-[calc(var(--u)*12)] border-t border-ink/9">
-      <Text class="w-24 shrink-0 text-(length:--fs-ui-145) text-mid">{props.label}</Text>
+      <Text class="w-24 shrink-0 text-(length:--fs-ui-14) text-mid">{props.label}</Text>
       <TaskId id={props.value.value} shown={props.value.shown} testID={`${props.testID}:pill`} />
     </View>
   );
@@ -530,7 +530,7 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
       <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
         <View class="min-h-16 flex-row items-center gap-[calc(var(--u)*12)]">
           <View class="min-w-0 flex-1">
-            <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{WORDS.tailnetNode}</Text>
+            <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.tailnetNode}</Text>
             <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.tailnetCaption(props.computer())}</Text>
           </View>
           <Switch
@@ -602,7 +602,7 @@ function NodesSection(props: { readonly nodes: WorkerNodes; readonly view: Signa
             >
               <View importantForAccessibility="no" class={`mx-[calc(var(--u)*2)] size-2 shrink-0 rounded-full ${row.online ? DOT.running : "bg-faint"}`} />
               <View class="min-w-0 flex-1">
-                <Text class="text-(length:--fs-ui-145) leading-5 text-ink">{row.name}</Text>
+                <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{row.name}</Text>
                 <Text testID={`node:${row.name}:line`} class="text-(length:--fs-ui-13) leading-[18px] text-weak">{row.line}</Text>
               </View>
               <Button

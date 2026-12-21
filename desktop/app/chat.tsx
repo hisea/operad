@@ -420,7 +420,7 @@ function RefusedBlock(props: {
 }) {
   const key = untracked(props.refusal).key;
   return (
-    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-[calc(var(--u)*10)] rounded-(--radius-16) border border-edge px-[calc(var(--u)*14)] py-[calc(var(--u)*10)]">
+    <View role="status" testID={`refused:${props.rowIndex}:${props.ordinal}:${key}`} class="flex-row gap-[calc(var(--u)*10)] rounded-(--radius-16) border border-edge px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
       <View class="mt-[calc(var(--u)*6)] size-1.5 shrink-0 rounded-full bg-err" />
       {() => {
         const refusal = props.refusal();
@@ -1625,7 +1625,7 @@ export function ChatPage(props: ChatPageProps) {
   };
   const header = () => (
     <View testID="chat-header" class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
-      <View class="gap-[calc(var(--u)*11)]">
+      <View class="gap-[calc(var(--u)*12)]">
         <View class="min-w-0 flex-row items-center gap-[calc(var(--u)*8)]">
           <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
             {() => <Title text={titleNow()} />}
@@ -1651,23 +1651,23 @@ export function ChatPage(props: ChatPageProps) {
               {() => {
                 builds.notice += 1;
                 const note = controls.noticeContent();
-                return note === null ? null : <View class="mt-[calc(var(--u)*26)]">{note}</View>;
+                return note === null ? null : <View class="mt-[calc(var(--u)*24)]">{note}</View>;
               }}
               {() => {
                 const line = status();
                 return line === undefined ? null : (
-                  <View class="mt-[calc(var(--u)*26)]">
+                  <View class="mt-[calc(var(--u)*24)]">
                     <Notice text={line} testID="status-notice" />
                   </View>
                 );
               }}
               {loadedDetail.state === "failed" ? (
-                <View class="mt-[calc(var(--u)*26)]">
+                <View class="mt-[calc(var(--u)*24)]">
                   <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
                 </View>
               ) : null}
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(ownReview === undefined ? {} : { review: ownReview }), dependents: deps }) ? (
-                <View class="mt-[calc(var(--u)*26)]">
+                <View class="mt-[calc(var(--u)*24)]">
                   <TaskMetadata
                     taskId={task.id}
                     env={chipEnv}

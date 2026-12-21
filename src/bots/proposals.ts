@@ -159,16 +159,16 @@ function relativeToRoot(root: string, full: string): string {
 }
 
 function memoryInputTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
-  const root = memoryDirectory(bot.folder);
-  const normalized = relativeToRoot(root, safeChildPath(root, path, bot.folder));
+  const root = memoryDirectory(bot.ownFolder);
+  const normalized = relativeToRoot(root, safeChildPath(root, path, bot.ownFolder));
   const withoutPrefix = normalized.startsWith("memory/") ? normalized.slice("memory/".length) : normalized;
-  const full = safeChildPath(root, withoutPrefix, bot.folder);
+  const full = safeChildPath(root, withoutPrefix, bot.ownFolder);
   return { full, relative: relativeToRoot(root, full) };
 }
 
 function memoryStoredTarget(bot: Bot, path: string): { readonly full: string; readonly relative: string } {
-  const root = memoryDirectory(bot.folder);
-  const full = safeChildPath(root, path, bot.folder);
+  const root = memoryDirectory(bot.ownFolder);
+  const full = safeChildPath(root, path, bot.ownFolder);
   return { full, relative: relativeToRoot(root, full) };
 }
 
@@ -177,8 +177,8 @@ function skillTarget(bot: Bot, skill: string, path: string): { readonly full: st
   if (typeof path !== "string" || path.length === 0) {
     throw new ProposalError("a skill file needs a path");
   }
-  const root = join(skillsDirectory(bot.folder), skill);
-  const full = safeChildPath(root, path, bot.folder);
+  const root = join(skillsDirectory(bot.ownFolder), skill);
+  const full = safeChildPath(root, path, bot.ownFolder);
   return { full, relative: relativeToRoot(root, full) };
 }
 

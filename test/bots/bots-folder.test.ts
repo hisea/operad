@@ -19,6 +19,10 @@ function home(): string {
 }
 
 function folderOf(h: string, entry: Record<string, unknown>): string | undefined {
+  return validateBotsSettings(h, { bots: { ada: { agent: "fake", ...entry } } })[0]?.ownFolder;
+}
+
+function workFolderOf(h: string, entry: Record<string, unknown>): string | undefined {
   return validateBotsSettings(h, { bots: { ada: { agent: "fake", ...entry } } })[0]?.folder;
 }
 
@@ -31,6 +35,7 @@ describe("the folder that holds the bots", () => {
 
   test("a bots.json entry with no folder gets the new place when no old folder exists", () => {
     const h = home();
+    expect(workFolderOf(h, {})).toBe(join(h, "bots"));
     expect(folderOf(h, {})).toBe(join(h, "bots", "ada"));
     expect(listedBotFolder(h, "ada")).toBe(join(h, "bots", "ada"));
   });
@@ -57,6 +62,7 @@ describe("the folder that holds the bots", () => {
     expect(folderOf(h, { folder: join(h, "bots", "ada") })).toBe(join(h, "bots", "ada"));
     expect(folderOf(h, { folder: join(h, "bot", "ada") })).toBe(join(h, "bot", "ada"));
     expect(folderOf(h, { folder: "elsewhere" })).toBe(join(h, "elsewhere"));
+    expect(workFolderOf(h, { folder: "elsewhere" })).toBe(join(h, "elsewhere"));
   });
 });
 

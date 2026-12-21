@@ -47,8 +47,8 @@ async function notes(f: Fixture): Promise<string[]> {
 }
 
 function write(bot: Bot, path: string, text: string): void {
-  mkdirSync(join(bot.folder, path, ".."), { recursive: true });
-  writeFileSync(join(bot.folder, path), text);
+  mkdirSync(join(bot.ownFolder, path, ".."), { recursive: true });
+  writeFileSync(join(bot.ownFolder, path), text);
 }
 
 describe("a round that changed the bot's memory or skills", () => {
@@ -58,8 +58,8 @@ describe("a round that changed the bot's memory or skills", () => {
     write(ada, "memory/topics/tea.md", "oolong\n");
     write(ada, "skills/pdf/SKILL.md", "# pdf\n");
     say(f, "agent", "done");
-    expect(await notes(f)).toEqual(["Changed without a proposal: memory/topics/tea.md, skills/pdf/SKILL.md."]);
-    expect(readFileSync(join(ada.folder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
+    expect(await notes(f)).toEqual(["Changed without a proposal: ada/memory/topics/tea.md, ada/skills/pdf/SKILL.md."]);
+    expect(readFileSync(join(ada.ownFolder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
     // The next round that changed nothing says nothing more.
     say(f, "person", "again");
     say(f, "agent", "done again");
@@ -85,7 +85,7 @@ describe("a round that changed the bot's memory or skills", () => {
     write(ada, "memory/topics/tea.md", "oolong\n");
     sayIn("agent", "done");
     const noted = ((await f.chats.get(topic))?.messages ?? []).filter((message) => message.role === "note").map((message) => message.text);
-    expect(noted).toEqual(["Changed without a proposal: memory/topics/tea.md."]);
+    expect(noted).toEqual(["Changed without a proposal: ada/memory/topics/tea.md."]);
     expect(await notes(f)).toEqual([]);
     guard.close();
   });
@@ -96,7 +96,7 @@ describe("a round that changed the bot's memory or skills", () => {
     const paths = Array.from({ length: 12 }, (_, index) => `memory/topics/t${String(index).padStart(2, "0")}.md`);
     for (const path of paths) write(ada, path, "x\n");
     say(f, "agent", "done");
-    expect(await notes(f)).toEqual([`Changed without a proposal: ${paths.join(", ")}.`]);
+    expect(await notes(f)).toEqual([`Changed without a proposal: ${paths.map((path) => `ada/${path}`).join(", ")}.`]);
     guard.close();
   });
 
@@ -129,7 +129,7 @@ describe("a round that changed the bot's memory or skills", () => {
     sayIn(f, task, "person", "start");
     write(ada, "memory/topics/tea.md", "oolong\n");
     sayIn(f, task, "agent", "done");
-    expect(await notes(f)).toEqual([`Changed without a proposal: memory/topics/tea.md (task ${task}).`]);
+    expect(await notes(f)).toEqual([`Changed without a proposal: ada/memory/topics/tea.md (task ${task}).`]);
     expect(((await f.chats.get(task))?.messages ?? []).filter((message) => message.role === "note")).toEqual([]);
     guard.close();
   });
@@ -189,7 +189,7 @@ describe("a round that changed the bot's memory or skills", () => {
     if (question === undefined) throw new Error("no question");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
     say(f, "agent", "done");
-    expect(readFileSync(join(ada.folder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
+    expect(readFileSync(join(ada.ownFolder, "memory", "topics", "tea.md"), "utf8")).toBe("oolong\n");
     expect(await notes(f)).toEqual([]);
     guard.close();
   });
@@ -203,7 +203,68 @@ describe("a round that changed the bot's memory or skills", () => {
     if (question === undefined) throw new Error("no question");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
     say(f, "agent", "done");
-    expect(await notes(f)).toEqual(["Changed without a proposal: memory/topics/coffee.md."]);
+    expect(await notes(f)).toEqual(["Changed without a proposal: ada/memory/topics/coffee.md."]);
+    guard.close();
+  });
+});
+
+describe("a round that changed another bot's memory or skills", () => {
+  /** Two bots in one home, working in the shared folder; bob has a chat too. */
+  async function two() {
+    const { f, ada, guard } = await world();
+    const bob = createBot({ store: f.store, home: join(f.root, "home") }, { name: "bob", agent: "fake" });
+    f.chats.open({ id: "bot-bob", agent: "fake", folder: bob.folder });
+    return { f, ada, bob, guard };
+  }
+
+  function sayIn(f: Fixture, chat: string, role: "person" | "agent", text: string): void {
+    f.store.append([
+      {
+        kind: "chat.message",
+        payload: { id: `m-${Math.random()}`, role, text, attachments: [] },
+        cause: "test:message",
+        object: { type: "chat", id: chat },
+      },
+    ]);
+  }
+
+  async function notesOf(f: Fixture, chat: string): Promise<string[]> {
+    return ((await f.chats.get(chat))?.messages ?? []).filter((message) => message.role === "note").map((message) => message.text);
+  }
+
+  test("a write by one bot into another bot's memory outside a proposal is told in the chat of the round, once", async () => {
+    const { f, ada, bob, guard } = await two();
+    expect(ada.folder).toBe(bob.folder);
+    say(f, "person", "hello");
+    sayIn(f, "bot-bob", "person", "hello");
+    write(bob, "memory/topics/tea.md", "written by ada\n");
+    write(bob, "skills/pdf/SKILL.md", "# pdf\n");
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual(["Changed without a proposal: bob/memory/topics/tea.md, bob/skills/pdf/SKILL.md."]);
+    expect(readFileSync(join(bob.ownFolder, "memory", "topics", "tea.md"), "utf8")).toBe("written by ada\n");
+    // Told once: bob's next round does not tell it again.
+    sayIn(f, "bot-bob", "agent", "done");
+    expect(await notesOf(f, "bot-bob")).toEqual([]);
+    guard.close();
+  });
+
+  test("a bot made after the round started is taken as it is, not told as a change", async () => {
+    const { f, guard } = await world();
+    say(f, "person", "hello");
+    createBot({ store: f.store, home: join(f.root, "home") }, { name: "cyd", agent: "fake" });
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual([]);
+    guard.close();
+  });
+
+  test("a bot with a folder of its own outside the shared folder is watched too, named by its whole path", async () => {
+    const { f, guard } = await world();
+    const outside = join(f.root, "elsewhere");
+    const dee = createBot({ store: f.store, home: join(f.root, "home") }, { name: "dee", agent: "fake", folder: outside });
+    say(f, "person", "hello");
+    write(dee, "memory/index.md", "changed\n");
+    say(f, "agent", "done");
+    expect(await notes(f)).toEqual([`Changed without a proposal: ${join(outside, "memory", "index.md")}.`]);
     guard.close();
   });
 });

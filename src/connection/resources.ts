@@ -665,7 +665,7 @@ function projectChatAgent(options: ResourcesOptions, project: ServedProject): { 
 /** Opens a project's or a bot's chat on its first message; a bot's chat is brought in line with its settings at each one. */
 async function ensureOwnChat(options: ResourcesOptions, id: string, target: ChatTarget): Promise<void> {
   if (target.kind === "bot") {
-    await syncBotChat(options.chats, target.bot, id, options.home);
+    await syncBotChat(options.chats, target.bot, id, options.home, options.bots?.list() ?? []);
     return;
   }
   const chat = await options.chats.get(id);
