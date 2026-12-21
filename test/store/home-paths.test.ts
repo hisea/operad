@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openStore } from "../../src/index.ts";
 import { homePaths } from "../../src/platform/home-paths.ts";
@@ -30,6 +30,16 @@ describe("paths under the home", () => {
     // A project's own `.operad` is not a home.
     expect(now.read("/code/repo/.operad/project.json")).toBe("/code/repo/.operad/project.json");
     expect(now.read("/code/repo/.operad/brief/code.md")).toBe("/code/repo/.operad/brief/code.md");
+  });
+
+  test("an old path under a project's own .operad stays, its logs too", async () => {
+    const root = await tempRoot();
+    const own = join(root, "repo", ".operad");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "project.json"), "{}");
+    const now = homePaths("/two/.operad");
+    expect(now.read(join(own, "logs", "a.log"))).toBe(join(own, "logs", "a.log"));
+    expect(now.read(join(root, "gone", ".operad", "logs", "a.log"))).toBe("/two/.operad/logs/a.log");
   });
 
   test("a home with a name of its own takes an old path only when it is gone and the new one is there", async () => {

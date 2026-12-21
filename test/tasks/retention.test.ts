@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
-import { createBot } from "../../src/bots/bots.ts";
+import { createBot, removeBot } from "../../src/bots/bots.ts";
 import { validateBotsSettings } from "../../src/bots/settings.ts";
 import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
 import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
@@ -192,6 +192,23 @@ async function fixture(): Promise<Fixture> {
   return { runner, store, repo, home, now, series };
 }
 
+/** The same store served again with no project, as after the project was taken out of the list. */
+async function unserved(f: Fixture): Promise<Fixture> {
+  await f.runner.stop();
+  const runner = openRunner({
+    store: f.store,
+    adapters: [new FakeAdapter("fake")],
+    agents: { agents: { fake: { sessions: 5, wallTimeSecs: 600, stallSecs: 600 } } },
+    projects: [],
+    home: f.home,
+    attachmentsDir: join(f.home, "attachments"),
+    clock: () => f.now.value,
+    watchOptions: { follow: false },
+    log: () => undefined,
+  });
+  return { ...f, runner };
+}
+
 async function close({ runner, store }: Fixture): Promise<void> {
   await runner.stop();
   store.close();
@@ -295,6 +312,86 @@ function logFiles(f: Fixture, names: readonly string[]): readonly string[] {
     return join(logs, name);
   });
 }
+
+describe("runs whose project or bot is gone", () => {
+  test("a run of a project no longer served goes after the default 14 days", async () => {
+    let f = await fixture();
+    try {
+      const { closedRun } = f.series({ type: "project", id: "p1" });
+      const old = closedRun();
+      closedRun();
+      f = await unserved(f);
+      f.now.value = START + 13 * DAY;
+      await f.runner.expireRuns();
+      expect(f.runner.tasks.get(old)).toBeDefined();
+      f.now.value = START + 15 * DAY;
+      await f.runner.expireRuns();
+      expect(f.runner.tasks.get(old)).toBeUndefined();
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("the check and exec records of a run go with it though its project is no longer served", async () => {
+    let f = await fixture();
+    try {
+      const { closedRun } = f.series({ type: "project", id: "p1" });
+      const old = closedRun();
+      const last = closedRun();
+      const types = [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE];
+      // Written under the path the project had, which nothing says any more.
+      for (const id of [old, last]) for (const type of types) f.store.put(type, `/was/here/${id}`, {}, "test");
+      f = await unserved(f);
+      f.now.value = START + 15 * DAY;
+      await f.runner.expireRuns();
+      const kept = (id: string) => types.map((type) => f.store.get(type, `/was/here/${id}`) !== undefined);
+      expect(kept(old)).toEqual([false, false, false]);
+      expect(kept(last)).toEqual([true, true, true]);
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("a run of a project no longer served stays while a tree the store names is there", async () => {
+    let f = await fixture();
+    try {
+      const { closedRun } = f.series({ type: "project", id: "p1" });
+      const recorded = closedRun();
+      const chatted = closedRun();
+      const elsewhere = closedRun();
+      closedRun();
+      const trees = [recorded, chatted].map((id) => f.runner.served[0]?.projects.worktreePath(id) ?? "");
+      for (const tree of trees) mkdirSync(tree, { recursive: true });
+      f.store.put("kept-task-tree", recorded, { project: "p1", path: trees[0] ?? "" }, "test");
+      f.runner.chats.open({ id: chatted, agent: "fake", folder: trees[1] ?? "" });
+      f.runner.chats.open({ id: elsewhere, agent: "fake", folder: f.repo });
+      f = await unserved(f);
+      f.now.value = START + 15 * DAY;
+      await f.runner.expireRuns();
+      expect([recorded, chatted, elsewhere].map((id) => f.runner.tasks.get(id) !== undefined)).toEqual([true, true, false]);
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("a run of a removed bot goes after the default 14 days", async () => {
+    const f = await fixture();
+    try {
+      const { closedRun } = f.series({ type: "bot", id: "ada" });
+      const old = closedRun();
+      closedRun();
+      removeBot(f.store, "ada");
+      f.now.value = START + 13 * DAY;
+      await f.runner.expireRuns();
+      expect(f.runner.tasks.get(old)).toBeDefined();
+      f.now.value = START + 15 * DAY;
+      await f.runner.expireRuns();
+      expect(f.runner.tasks.get(old)).toBeUndefined();
+    } finally {
+      await close(f);
+    }
+  });
+});
 
 describe("everything of a removed run", () => {
   test("its review and link tasks and the records of its checks and exec links go with it", async () => {
