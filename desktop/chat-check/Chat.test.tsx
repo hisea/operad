@@ -381,6 +381,10 @@ test("a task's chat shows the task's state and its actions (Close behind More wi
   await app.press("id:close:t9");
   await app.waitFor("id:risk-close:t9");
   expect(app.shows("text:A closed task cannot be opened again.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:risk-close:t9");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:done:t9")).toBe(false);
   await app.press("id:cancel-close:t9");
   await app.waitFor("id:done:t9");
@@ -746,6 +750,13 @@ test("a task chat shows Checks and After it metadata rows from readTask and queu
   });
   const { app } = await openChat(w);
   await app.waitFor("id:meta-checks");
+  // The steps line stands 12 under the title, and the facts table 24 under the steps line.
+  const title = app.layout("id:title-wrap");
+  const line = app.layout("id:state-line:t9");
+  const facts = app.layout("id:task-metadata");
+  if (title === null || line === null || facts === null) throw new Error("no layout");
+  expect(line.y - (title.y + title.height)).toBe(12);
+  expect(facts.y - (line.y + line.height)).toBe(24);
   expect(app.shows("id:meta-checks >> text:failed")).toBe(true);
   expect(app.shows("id:check-failure >> text:test failed")).toBe(true);
   expect(app.shows("id:check-failure >> text:assertion failed at line 42")).toBe(true);
@@ -791,6 +802,10 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:detail-error");
   expect(app.shows("id:detail-error >> text:task store unavailable")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:detail-error");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
   expect(app.shows("id:brief:m1")).toBe(true);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
@@ -821,6 +836,10 @@ test("answering a task question shows 'Sent to <agent>. The task goes on.'", asy
   await app.press("text:Yes");
   await app.waitFor("id:status-notice");
   expect(app.shows("id:status-notice >> text:Sent to claude. The task goes on.")).toBe(true);
+  const above = app.layout("id:state-line:t9");
+  const below = app.layout("id:status-notice");
+  if (above === null || below === null) throw new Error("no layout");
+  expect(below.y - (above.y + above.height)).toBe(24);
 });
 
 test("sending a reply to a pending task shows 'Sent to <agent>. The task is working again.'", async () => {
@@ -1122,6 +1141,17 @@ test("a refusal right before an agent message with no words shows the run and it
   await app.waitFor("id:run:1:0");
   expect(app.shows("id:message:m2 >> text:3 steps")).toBe(true);
   expect(app.viewStyle("id:refused:1:0:2")?.cornerRadii).toEqual([16, 16, 16, 16]);
+  // A notice card: 12 above its first line and 16 at its side (and its 1px edge; the dot and the 10 after it).
+  const refused = app.layout("id:refused:1:0:2");
+  const word = app.layout("id:refused:1:0:2 >> text:refused");
+  if (refused === null || word === null) throw new Error("no layout");
+  expect(word.y - refused.y).toBe(1 + 12);
+  expect(word.x - refused.x).toBe(1 + 16 + 6 + 10);
+  const summary = app.layout("id:refused:1:0:2 >> text:security find-generic-password -s operad");
+  const why = app.layout(`id:refused:1:0:2 >> text:${reason}`);
+  if (summary === null || why === null) throw new Error("no layout");
+  expect(refused.x + refused.width - (summary.x + summary.width)).toBe(1 + 16);
+  expect(refused.y + refused.height - (why.y + why.height)).toBe(1 + 12);
   expect(app.viewStyle("id:message:m1")?.cornerRadii).toEqual([16, 16, 16, 16]);
   expect(app.shows("id:refused:1:0:2 >> text:refused")).toBe(true);
   expect(app.shows("id:refused:1:0:2 >> text:security find-generic-password -s operad")).toBe(true);
@@ -1864,6 +1894,12 @@ test("the chip's menu has Copy, which copies the id and opens nothing", async ()
   await app.rightClick(chipOf(A));
   expect(app.count("id:chip-copy:" + A)).toBe(1);
   expect(app.texts()).toContain("Copy");
+  // A menu item: 8 above its word and 10 at its side.
+  const item = app.layout("id:chip-copy:" + A);
+  const word = app.layout("id:chip-copy:" + A + " >> text:Copy");
+  if (item === null || word === null) throw new Error("no layout");
+  expect(word.y - item.y).toBe(8);
+  expect(word.x - item.x).toBe(10);
   await app.press("id:chip-copy:" + A);
   expect(app.clipboard()).toBe(A);
   expect(w.routes).toHaveLength(0);
@@ -2561,6 +2597,9 @@ test("the model's name opens a menu with the model, effort and access in force a
     expect(value.width).toBeLessThan(row.width / 4);
     // The value ends where the row's padding (10px) does.
     expect(Math.abs(row.x + row.width - 10 - (value.x + value.width))).toBeLessThan(2);
+    // 8 above the words (under the row's 1px line) and 4 below them.
+    expect(column.y - row.y).toBe(1 + 8);
+    expect(row.y + row.height - (column.y + column.height)).toBe(4);
   }
   expect(app.shows("id:menu:effort")).toBe(true);
   expect(app.shows("id:menu:access")).toBe(true);
@@ -2658,6 +2697,11 @@ test("the slash at the start of the line lists /model, /effort and /new only, wi
   expect(app.texts()).toContain("Choose the effort");
   expect(app.texts()).toContain("Start a new chat");
   expect(app.texts()).toContain("↑↓ Select");
+  // The keys under the list stand 12 apart.
+  const first = app.layout("id:commands >> text:↑↓ Select");
+  const second = app.layout("id:commands >> text:↵ Confirm");
+  if (first === null || second === null) throw new Error("no layout");
+  expect(second.x - (first.x + first.width)).toBe(12);
   expect(app.texts()).toContain("↵ Confirm");
   expect(app.texts()).toContain("Esc Close");
   expect(app.accessibility("id:command:/model")?.selected).toBe(true);

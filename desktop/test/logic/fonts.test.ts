@@ -248,7 +248,7 @@ describe("the families offered", () => {
 describe("tokens", () => {
   test("every text size the views name follows its part's size, at 13 of 13 it is the design's own", () => {
     const own = fontTokens(applyFonts(THEME, {}));
-    expect(own).toMatchObject({ "fs-ui-13": "13px", "fs-ui-14": "14px", "fs-ui-145": "14.5px", "fs-ui-15": "15px", "text-xs": "12px", "text-sm": "14px", "text-base": "16px" });
+    expect(own).toMatchObject({ "fs-ui-13": "13px", "fs-ui-14": "14px", "fs-ui-15": "15px", "text-xs": "12px", "text-sm": "14px", "text-base": "16px" });
     expect(own).toMatchObject({ "fs-code-12": "12px", "fs-code-13": "13px", "fs-read-13": "13px", "size-reading": "15px", "size-title": "26px" });
     const grown = fontTokens(applyFonts(THEME, { interface: { size: 16 }, code: { size: 16 }, reading: { size: 18 } }));
     expect(grown["fs-ui-13"]).toBe("16px");

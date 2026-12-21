@@ -274,7 +274,6 @@ const px = (value: number): string => `${round(value)}px`;
 const UI_SIZES: readonly (readonly [string, number])[] = [
   ["fs-ui-13", 13],
   ["fs-ui-14", 14],
-  ["fs-ui-145", 14.5],
   ["fs-ui-15", 15],
   ["text-xs", 12],
   ["text-sm", 14],
