@@ -724,7 +724,7 @@
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "effort": { "type": "string" },
-          "folder": { "type": "string", "description": "The bot's own folder." },
+          "folder": { "type": "string", "description": "The folder the bot works in: the shared bot folder unless the bot names its own. Its memory and skills are in <folder>/<id> in the shared folder, or in the folder itself when it names its own." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "The skill folders given to the bot." },
           "mcpServers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServer" }, "description": "The tool servers of other makers given to the bot. Absent when it has none. No secret value is ever given back: only the names." },
@@ -780,7 +780,7 @@
           "agent": { "type": "string" },
           "model": { "type": "string" },
           "effort": { "type": "string" },
-          "folder": { "type": "string", "description": "The bot's own folder; without it the default folder of the options, as <folder>/<id>." },
+          "folder": { "type": "string", "description": "The folder the bot works in; without it, or naming the shared bot folder of the options, the bot works in the shared folder and keeps its memory and skills in <folder>/<id>. Another folder holds its memory and skills itself." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
           "skillPaths": { "type": "array", "items": { "type": "string" }, "description": "Skill folders, each with a SKILL.md." },
           "servers": { "type": "array", "items": { "$ref": "#/components/schemas/McpServerInput" }, "description": "The tool servers the bot has." },
@@ -832,7 +832,7 @@
         "type": "object",
         "properties": {
           "agents": { "type": "array", "items": { "$ref": "#/components/schemas/AgentOption" } },
-          "folder": { "type": "string", "description": "The default folder: a new bot's own folder is made in it, as <folder>/<id>." },
+          "folder": { "type": "string", "description": "The shared bot folder: a new bot that names no folder works in it and keeps its memory and skills in <folder>/<id>." },
           "skills": { "type": "array", "items": { "$ref": "#/components/schemas/SkillOption" } }
         },
         "required": ["agents", "folder", "skills"],
