@@ -28,7 +28,7 @@ The server is a fixed set of modules that call each other directly (ADR 0002). T
 ### D4: The product is operad: TypeScript on Bun
 
 - The command `operad` only starts and looks after the server (ADR 0002 D11); a person works through the apps, and an agent through MCP tools and skills. The npm package `@operad-io/cli` installs the command; the npm org and the GitHub org are `operad-io`, the repository is `operad-io/operad`, public, licensed MIT. The domain is `operad.io`.
-- The runtime is Bun and the language is TypeScript for the server. The desktop app is TypeScript (TSX) on Native Shell (nsh), with one small Rust module of its own in `desktop/` for what nsh lacks (the keychain and mermaid) (owner, 2026-12-17, replacing Electrobun). The iPhone app moves to Native Shell too: TypeScript (TSX) in `ios/`, sharing the desktop's logic in `desktop/src/logic`, with Rust modules of its own for what nsh lacks on iOS (the tailnet node, the QR scanner; the keychain is shared with the desktop). The tailnet module comes first, and the owner checks it on a real iPhone; the Swift app stays the phone app until the nsh app replaces it, and is then removed (owner, 2026-12-18; research in `docs/research/2026-12-17-nsh-ios.md`).
+- The runtime is Bun and the language is TypeScript for the server. The desktop app is TypeScript (TSX) on Native Shell (nsh), with one small Rust module of its own in `desktop/` for what nsh lacks (the keychain and mermaid) (owner, 2026-12-17, replacing Electrobun). The desktop app is installed as a packaged, signed macOS app (`nsh package`, a Developer ID with the Hardened Runtime) that updates itself with nsh's own updater from the person's own server (ADR 0002 D10); it is no longer run from source for daily use (owner, 2026-12-21). The iPhone app moves to Native Shell too: TypeScript (TSX) in `ios/`, sharing the desktop's logic in `desktop/src/logic`, with Rust modules of its own for what nsh lacks on iOS (the tailnet node, the QR scanner; the keychain is shared with the desktop). The tailnet module comes first, and the owner checks it on a real iPhone; the Swift app stays the phone app until the nsh app replaces it, and is then removed (owner, 2026-12-18; research in `docs/research/2026-12-17-nsh-ios.md`).
 
 ### D5: An agent is the person's own
 
@@ -39,4 +39,4 @@ operad ships no agent. It uses the agent binaries and the logins the person alre
 - Merge without the check passing, whatever an agent reports about its own work.
 - Merge without a person: an agent merges a task only when the person authorised it beforehand (ADR 0002 D4).
 - Let an agent change its own prompts and policies directly; a bot changes itself only through a proposal a person accepts.
-- Require a cloud service between the phone and the person's machine.
+- Require a cloud service between the phone and the person's machine, or for the desktop app's updates: the person's own server builds and serves them.
