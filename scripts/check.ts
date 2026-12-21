@@ -1203,7 +1203,9 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
   const runId = randomUUID();
-  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId };
+  // IBToolNeverDeque: Xcode compiles an asset catalog in its own process, not in
+  // an `ibtoold` daemon that would outlive the run and count as left behind.
+  const runEnv: Readonly<Record<string, string | undefined>> = { ...env, [CHECK_RUN_ENV]: runId, IBToolNeverDeque: "1" };
   const plan = decideCheck(options);
   for (const line of formatPlan(plan)) log(line);
   const run = options.run;

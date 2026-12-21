@@ -29,6 +29,10 @@ cd "$(dirname "$0")/.."
 require_tools=0
 if [ "${1:-}" = "--require-tools" ]; then require_tools=1; fi
 
+# The apps' icon files; a change to the phone alone does not run the desktop's tests.
+echo "verify-ios-nsh: checking the app icons"
+(cd desktop && bun test test/logic/appicons.test.ts)
+
 if ! command -v cargo >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: cargo is not installed on this machine"
   if [ "$require_tools" = 1 ]; then exit 1; fi
