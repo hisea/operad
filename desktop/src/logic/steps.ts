@@ -92,8 +92,8 @@ export function shortModel(model: string | undefined): string {
  * 240px, steps (104), actions (84) and 16px gaps. Drops model first, then id.
  */
 export function tasksTableColumns(availableWidth: number): { readonly showModel: boolean; readonly showId: boolean } {
-  // 240 (title min) + 104 (steps) + 108 (id) + 140 (model) + 84 (actions) + 4 * 16 (gaps) = 740
-  const showModel = availableWidth >= 740;
+  // 240 (title min) + 104 (steps) + 108 (id) + 156 (agent and model) + 84 (actions) + 4 * 16 (gaps) = 756
+  const showModel = availableWidth >= 756;
   // 240 (title min) + 104 (steps) + 108 (id) + 84 (actions) + 3 * 16 (gaps) = 584
   const showId = availableWidth >= 584;
   return { showModel, showId };

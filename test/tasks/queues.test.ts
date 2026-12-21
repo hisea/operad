@@ -18,6 +18,7 @@ import {
   type Tasks,
   type TasksOptions,
 } from "../../src/index.ts";
+import { taskSummary, type ResourcesOptions } from "../../src/connection/resources.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -555,5 +556,59 @@ describe("queue places, order and agents", () => {
     } finally {
       one.store.close();
     }
+  });
+});
+
+describe("the agent of a task", () => {
+  const settings = (): ProjectSettings =>
+    projectSettings({
+      queues: {
+        default: {
+          agents: [
+            { agent: "claude", models: ["opus"] },
+            { agent: "pi", models: ["flash"] },
+          ],
+          places: 2,
+        },
+      },
+    });
+
+  test("is the first in line before a run, then the one that takes it, and stays after the place is given up", async () => {
+    const path = join(await tempRoot(), "agent-of.sqlite");
+    const options = { clock: () => 1_000, projectSettings: settings(), agentsSettings: agentSettings() };
+    let next = 1;
+    const tasks = openTasks({ store: openStore({ path }), newId: () => `t${next++}`, ...options });
+    openTask(tasks, "first");
+    const second = openTask(tasks, "second");
+    expect(tasks.agentOf(second)).toBe("claude");
+
+    tasks.start("first");
+    tasks.start("second");
+    expect(tasks.get("second")?.agent).toBe("pi");
+    const left = tasks.agentLinkFinished("second", "failed", undefined, "stopped");
+    expect(left.agent).toBeUndefined();
+    expect([tasks.agentOf(left), tasks.modelOf(left)]).toEqual(["pi", "flash"]);
+
+    const again = openTasks({ store: openStore({ path }), newId: () => "unused", ...options });
+    const read = again.get("second");
+    if (read === undefined) throw new Error("the task is gone");
+    expect([again.agentOf(read), again.modelOf(read)]).toEqual(["pi", "flash"]);
+  });
+
+  test("goes out in the task's summary; a bot's task with no queue has the bot's agent", async () => {
+    const { tasks } = await setup({ projectSettings: settings(), agentsSettings: agentSettings() });
+    expect(taskSummary(tasks, openTask(tasks, "a"), undefined)).toMatchObject({ agent: "claude", model: "opus" });
+
+    const bare = await setup();
+    const botTask = bare.tasks.open({
+      id: "b",
+      owner: { type: "bot", id: "research" },
+      opener: OPENER,
+      message: "do b",
+      rules: { queue: "default", checks: [], doneBy: "accept" },
+    });
+    const bots = { list: () => [], find: (id: string) => (id === "research" ? { agent: "grok" } : undefined) };
+    expect(taskSummary(bare.tasks, botTask, bots as unknown as ResourcesOptions["bots"])).toMatchObject({ agent: "grok" });
+    expect("agent" in (taskSummary(bare.tasks, botTask, undefined) as object)).toBe(false);
   });
 });
