@@ -227,6 +227,30 @@ test('"/new" makes a topic of the bot and opens it', async () => {
   expect(w.posts.filter((post) => post.path === "/v1/bots/b1/topics")).toHaveLength(1);
 });
 
+test('a bot\'s own chat opened from a question of the Inbox has the topic sheet, and "/new" makes a topic of that bot', async () => {
+  const question = { id: "q1", text: "Which one?", choices: [{ label: "The first" }], freeText: false, multiple: false, time: NOW };
+  const w = world({ questions: [question] });
+  w.inbox = () => ({ body: { items: [{ kind: "question", chat: CHAT, question }] } });
+  w.answers[`/v1/chats/${CHAT}/questions/q1/answer`] = () => ({ body: {} });
+  const topic = { chat: "bot-b1.x1", bot: "b1", title: undefined, lastAt: NOW, fromTelegram: false, closed: false };
+  w.answers["/v1/bots/b1/topics"] = () => ({ body: topic });
+  w.chats["bot-b1.x1"] = { id: "bot-b1.x1", kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" };
+  const app = await openApp(w);
+  await app.waitFor("id:row:question:chat-b1:q1");
+  await app.press("id:row:question:chat-b1:q1");
+  await app.waitFor("id:question-card:q1");
+  await app.press("id:choice:q1:0");
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/new");
+  await app.press("id:command:/new");
+  await app.waitFor("id:topic-empty");
+  expect(w.posts.filter((post) => post.path === "/v1/bots/b1/topics")).toHaveLength(1);
+  await app.press("id:back");
+  await app.waitFor("id:message:m2");
+  await app.press("id:more");
+  await app.waitFor("id:choice:new");
+});
+
 test("a line says New chat where a new session of the chat begins", async () => {
   const app = await openBot(world({ messages: [person("m1", "Anything tomorrow?"), { ...agent("m2", "A review at ten."), newSession: true }] }));
   await app.waitFor("id:session-begins");

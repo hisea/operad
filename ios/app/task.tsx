@@ -147,10 +147,17 @@ function TaskBody(props: {
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
   const topicChat = isTopicChat(opened.chat);
   const own = opened.owner !== undefined || topicChat;
-  // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx.
-  const bot = topicChat ? botOfTopic(opened.chat) : opened.owner?.type === "bot" ? opened.owner.id : undefined;
+  // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx. A bot's own chat opened from
+  // a question of the Inbox names no owner: the chat says whose it is once it is read.
+  const topicBot = topicChat ? botOfTopic(opened.chat) : undefined;
+  const bot = computed((): string | undefined => {
+    if (topicChat) return topicBot;
+    if (opened.owner !== undefined) return opened.owner.type === "bot" ? opened.owner.id : undefined;
+    const read = session.view();
+    return read?.kind === "bot" ? read.owner : undefined;
+  });
   // A topic's title, mark and state come from the bot's list, which follows the server.
-  const topics = topicChat && bot !== undefined ? topicsFeed(connection, bot) : undefined;
+  const topics = topicBot === undefined ? undefined : topicsFeed(connection, topicBot);
   queueMicrotask(() => topics?.reload());
   const topic = (): Topic | undefined => topics?.value()?.topics.find((one) => one.chat === opened.chat);
   const topicName = (): string => {
@@ -182,18 +189,21 @@ function TaskBody(props: {
       (error: unknown) => problem.set(messageOf(error)),
     );
   };
-  const add =
-    bot === undefined
+  const maker = computed(() => {
+    const owner = bot();
+    return owner === undefined
       ? undefined
       : topicMaker(
           connection,
-          bot,
+          owner,
           (made) => {
             props.onTopicMade?.();
             (props.onOpenAbove ?? props.onOpen)(made);
           },
           (line) => problem.set(line),
         );
+  });
+  const add = (): void => maker()?.();
   const choices = (): readonly TopicChoice[] => {
     if (!topicChat) {
       return [
@@ -202,7 +212,7 @@ function TaskBody(props: {
           label: WORDS.newTopic,
           onSelect: () => {
             sheet.set(undefined);
-            add?.();
+            add();
           },
         },
       ];
@@ -520,10 +530,10 @@ function TaskBody(props: {
             <View class="flex-1" />
           </>
         )}
-        {bot === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />}
+        {() => (bot() === undefined ? <MoreMenu controls={controls} /> : <RoundButton icon="more" label="…" testID="more" color={token("mid")} onPress={() => sheet.set("menu")} />)}
       </View>
       <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
-      {bot === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />}
+      {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />)}
       {props.tabs === undefined ? null : (
         <TextTabs
           tabs={[
@@ -579,7 +589,7 @@ function TaskBody(props: {
             return (
               <View testID="topic-empty" class="min-h-0 flex-1 items-center justify-center gap-[6px] px-8">
                 <Text class="text-center text-base leading-6 font-semibold text-ink">{topicName()}</Text>
-                <Text class="text-center text-sm leading-5 text-mid">{WORDS.topicLine(connection.ownerName({ type: "bot", id: bot ?? "" }))}</Text>
+                <Text class="text-center text-sm leading-5 text-mid">{WORDS.topicLine(connection.ownerName({ type: "bot", id: bot() ?? "" }))}</Text>
               </View>
             );
           }
@@ -655,7 +665,7 @@ function TaskBody(props: {
                 isBot() ? (
                   <>
                     <WaitingStrip session={session} />
-                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={() => add?.()} />
+                    <BotMessageField session={session} name={() => rowContext()?.agent} composing={composing} onComposition={(state) => composing.set(state)} onNewTopic={add} />
                   </>
                 ) : (
                   <View class={fieldShown(content()) ? "" : "hidden"}>
