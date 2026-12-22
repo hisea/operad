@@ -55,12 +55,11 @@ import {
   readHomeProjects,
   type HomeProject,
 } from "../projects/home-projects.ts";
-import { openProjects, type Projects } from "../projects/projects.ts";
+import type { Projects } from "../projects/projects.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
 import { agentQueueNode, keepOnNodes, keptWorkRef, NODE_AGENT, nodeRunsOnlyPi, openTaskOnNode, type QueueNode } from "../projects/node-agent.ts";
 import { nodeTaskKey, nodeTasksKey } from "../projects/node-session.ts";
 import { workerNodeRefusal } from "../projects/worker-nodes.ts";
-import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
 import { taskRecordRefs } from "../projects/state.ts";
@@ -125,6 +124,7 @@ import {
 } from "./run-record.ts";
 import type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 import { BotSessions, isBotArray } from "./bot-sessions.ts";
+import { ServedProjects, type Served, type Site } from "./served-projects.ts";
 
 export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 
@@ -224,24 +224,16 @@ function timeOf(clock: (() => number) | Clock | undefined): (() => number) | und
   return typeof now === "function" ? () => Number(now.call(clock)) : () => Date.now();
 }
 
-interface Served {
-  readonly id: string;
-  readonly projects: Projects;
-}
-
 interface ReloadState {
   running: boolean;
   again: boolean;
 }
 
-type Site =
-  | { readonly kind: "project"; readonly projects: Projects }
-  | { readonly kind: "bot"; readonly bot: Bot };
-
 class TaskRunner implements Runner {
   readonly tasks: Tasks;
   readonly chats: Chats;
-  readonly served: Served[] = [];
+  readonly served: Served[];
+  private readonly projects: ServedProjects;
   private readonly store: Store;
   private mcpSource: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
   private readonly bots: BotSessions;
@@ -260,9 +252,6 @@ class TaskRunner implements Runner {
   private adapters: AgentAdapter[];
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
-  private readonly byId = new Map<string, Served>();
-  /** Removed projects kept only for tasks that were already working. */
-  private readonly retiredTasks = new Map<string, Served>();
   private readonly projectUnwatches = new Map<string, () => void>();
   private readonly homeUnwatches: (() => void)[] = [];
   private readonly reloads = new Map<string, ReloadState>();
@@ -293,7 +282,6 @@ class TaskRunner implements Runner {
   private expiry: Promise<void> | undefined;
   private nextExpiry = 0;
   private readonly stopController = new AbortController();
-  private readonly mergeAttempts: MergeAttempts = createMergeAttempts();
 
   constructor(options: RunnerOptions) {
     this.store = options.store;
@@ -319,7 +307,7 @@ class TaskRunner implements Runner {
     this.agentsSettings = agents;
     const limiter = new AgentLimiter({ settings: agents });
     const projectOf = (task: Task): Projects => {
-      const found = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+      const found = this.projects.of(task);
       if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
       return found.projects;
     };
@@ -382,10 +370,12 @@ class TaskRunner implements Runner {
         : { maxCheckFailures: options.maxCheckFailures }),
     }));
     this.bots = new BotSessions(options, this.store, this.tasks, this.clock, this.log);
+    this.projects = new ServedProjects(options, this.store, this.tasks, this.bots, this.clock, this.timerClock, this.log);
+    this.served = this.projects.served;
     time("project checks and merges", () => {
       for (const { project, settings: projectSettings } of initial) {
-        const served = this.openServedProject(project, projectSettings);
-        this.byId.set(project.id, served);
+        const served = this.projects.openServedProject(project, projectSettings);
+        this.projects.byId.set(project.id, served);
         this.served.push(served);
       }
     });
@@ -507,24 +497,6 @@ class TaskRunner implements Runner {
     } catch (error) {
       this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
     }
-  }
-
-  private openServedProject(project: RunnerProject, settings: ResolvedProjectSettings): Served {
-    const projects = openProjects({
-      store: this.store,
-      projectPath: project.path,
-      projectId: project.id,
-      settings,
-      tasks: this.tasks,
-      home: this.home,
-      log: this.log,
-      mergeAttempts: this.mergeAttempts,
-      ...(this.env === undefined ? {} : { env: this.env }),
-      ...(this.clock === undefined ? {} : { clock: this.clock }),
-      ...(this.timerClock === undefined ? {} : { timerClock: this.timerClock }),
-      ...(this.nodes === undefined ? {} : { nodes: this.nodes }),
-    });
-    return { id: project.id, projects };
   }
 
   private watchHome(): void {
@@ -670,7 +642,7 @@ class TaskRunner implements Runner {
     const path = projectSettingsPath(served.projects.projectPath);
     const read = await readProjectSettings(served.projects.projectPath);
     if (this.closed) return;
-    if (this.byId.get(served.id) !== served || !this.served.includes(served)) return;
+    if (this.projects.byId.get(served.id) !== served || !this.served.includes(served)) return;
     if (!read.ok) {
       this.reportInvalid(path, read.message);
       return;
@@ -769,8 +741,8 @@ class TaskRunner implements Runner {
       } catch (error) {
         this.log(`writing the brief in ${project.path} failed: ${messageOf(error)}`);
       }
-      const served = this.openServedProject(project, settingsRead.settings);
-      this.byId.set(project.id, served);
+      const served = this.projects.openServedProject(project, settingsRead.settings);
+      this.projects.byId.set(project.id, served);
       this.tasks.setProjectSettings(project.id, settingsRead.settings);
       this.served.push(served);
       this.watchProject(served);
@@ -794,9 +766,9 @@ class TaskRunner implements Runner {
       owner: { type: "project", id: served.id },
       state: "working",
     })) {
-      this.retiredTasks.set(task.id, served);
+      this.projects.retiredTasks.set(task.id, served);
     }
-    this.byId.delete(served.id);
+    this.projects.byId.delete(served.id);
     this.tasks.unserveProject(served.id);
   }
 
@@ -818,7 +790,7 @@ class TaskRunner implements Runner {
 
   done(taskId: string, options: RunnerDoneOptions): Task {
     const task = this.tasks.get(taskId);
-    const project = task?.owner.type === "project" ? this.byId.get(task.owner.id) : undefined;
+    const project = task?.owner.type === "project" ? this.projects.byId.get(task.owner.id) : undefined;
     if (project === undefined) return this.tasks.accept(taskId, options.by, options);
     return acceptProjectTask(
       this.tasks,
@@ -854,7 +826,7 @@ class TaskRunner implements Runner {
     const said =
       run.owner.type === "bot"
         ? this.bots.botOf(run.owner.id)?.keepRunsDays
-        : this.byId.get(run.owner.id)?.projects.settings().keepRunsDays;
+        : this.projects.byId.get(run.owner.id)?.projects.settings().keepRunsDays;
     return said ?? KEEP_RUNS_DAYS.default;
   }
 
@@ -890,7 +862,7 @@ class TaskRunner implements Runner {
       if (this.drivers.has(task.id) || this.chats.replying(task.id)) return true;
       if (task.owner.type !== "project" || task.treeOf !== undefined || task.review !== undefined) continue;
       this.cleanupTask(task.id);
-      const served = this.byId.get(task.owner.id);
+      const served = this.projects.byId.get(task.owner.id);
       if (served === undefined ? this.treeStored(task.id) : existsSync(served.projects.worktreePath(task.id))) return true;
     }
     return false;
@@ -967,7 +939,7 @@ class TaskRunner implements Runner {
       this.tasks.list(),
       async (task) => {
         if (this.closed || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
-        const project = this.byId.get(task.owner.id);
+        const project = this.projects.byId.get(task.owner.id);
         if (project !== undefined) projects.add(project.projects.projectPath);
         return this.cleanupTask(task.id, false);
       },
@@ -996,10 +968,10 @@ class TaskRunner implements Runner {
         clearStopMarker(this.store, id);
       }
     }
-    await this.mergeAttempts.wait();
+    await this.projects.mergeAttempts.wait();
     await this.cleanupSweep;
     await this.expiry;
-    this.retiredTasks.clear();
+    this.projects.retiredTasks.clear();
   }
 
   private nowMs(): number {
@@ -1035,7 +1007,7 @@ class TaskRunner implements Runner {
     if (task !== undefined) this.advanceReview(task);
     if (task?.treeOf !== undefined) this.agentLinkChanged(task);
     if (task?.state !== "working") {
-      this.retiredTasks.delete(id);
+      this.projects.retiredTasks.delete(id);
       clearStopMarker(this.store, id);
     }
     const wakeRetry = this.retryWaits.get(id);
@@ -1080,7 +1052,7 @@ class TaskRunner implements Runner {
     if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
     if (task.treeOf !== undefined) return "nothing";
     if (this.tasks.list({ owner: task.owner }).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drivers.has(child.id)))) return "wait";
-    const served = this.retiredTasks.get(id) ?? this.byId.get(task.owner.id);
+    const served = this.projects.of(task);
     if (served === undefined) return "nothing";
     try {
       const result = cleanupEndedTask({
@@ -1122,7 +1094,7 @@ class TaskRunner implements Runner {
     const open = taskLinks(task).find((link) => link.state === "open" && link.taskId === child.id);
     if (open === undefined) return;
     if (child.state !== "done" && child.state !== "pending" && child.state !== "closed") return;
-    const site = this.siteFor(task);
+    const site = this.projects.siteFor(task);
     if (site?.kind !== "project") return;
     const path = site.projects.worktreePath(task.id);
     if (child.state === "done") {
@@ -1280,7 +1252,7 @@ class TaskRunner implements Runner {
 
   /** Opens the review of a chain's review link; one that cannot be opened waits for the person. */
   private openReview(task: Task): void {
-    const projects = (this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id))?.projects;
+    const projects = this.projects.of(task)?.projects;
     if (projects === undefined) return;
     try {
       this.reviewChanged(openReviewLink(projects, task));
@@ -1298,7 +1270,7 @@ class TaskRunner implements Runner {
     }
     if (task.state !== "pending" || !isWaitingReason(task.reason)) return;
     if (task.owner.type !== "project") return;
-    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    const served = this.projects.of(task);
     if (served === undefined) return;
     if (task.chainRun !== undefined && task.proposed !== true && atChainEnd(task)) {
       this.endChain(task, served.projects);
@@ -1360,7 +1332,7 @@ class TaskRunner implements Runner {
 
   private finishReview(task: Task): void {
     if (task.review === undefined || task.state !== "done") return;
-    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
+    const served = this.projects.of(task);
     if (served === undefined) return;
     const settings = served.projects.settings();
     const review = settings.review;
@@ -1505,15 +1477,6 @@ class TaskRunner implements Runner {
     });
   }
 
-  private siteFor(task: Task): Site | undefined {
-    if (task.owner.type === "bot") {
-      const bot = this.bots.botOf(task.owner.id);
-      return bot === undefined ? undefined : { kind: "bot", bot };
-    }
-    const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
-    return served === undefined ? undefined : { kind: "project", projects: served.projects };
-  }
-
   private drive(id: string): void {
     if (this.closed || this.drivers.has(id)) return;
     const task = this.tasks.get(id);
@@ -1525,7 +1488,7 @@ class TaskRunner implements Runner {
       else this.agentLinkChanged(child);
       return;
     }
-    const site = this.siteFor(task);
+    const site = this.projects.siteFor(task);
     if (site === undefined) return;
     const run = this.steps(id, site)
       .catch((error: unknown) => {
@@ -1544,7 +1507,7 @@ class TaskRunner implements Runner {
           this.cleanupTask(id);
           if (ended?.review !== undefined) this.cleanupTask(ended.review.of);
           if (ended?.treeOf !== undefined) this.cleanupTask(ended.treeOf);
-          this.retiredTasks.delete(id);
+          this.projects.retiredTasks.delete(id);
         }
       });
     this.drivers.set(id, run);
@@ -2033,7 +1996,7 @@ class TaskRunner implements Runner {
   }
 
   private dropNodeFolders(task: Task): void {
-    const site = this.siteFor(task);
+    const site = this.projects.siteFor(task);
     if (site?.kind !== "project") return;
     keepOnNodes(this.nodes, site.projects.settings(), site.projects.projectPath, () => this.keptOnNodes(task.owner, site.projects.projectPath));
   }
