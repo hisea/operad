@@ -62,7 +62,7 @@ describe("a project added or removed through a bot's chat", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
-    const folder = join(root, "tkrs");
+    const folder = join(root, "harbor");
     mkdirSync(folder);
     git(folder, ["init", "-q", "-b", "main"]);
     git(folder, ["config", "user.name", "test"]);
@@ -96,9 +96,9 @@ describe("a project added or removed through a bot's chat", () => {
       if (question === undefined) throw new Error("no question");
       await runner.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
       watch.fire(homeProjectsPath(home));
-      await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.some((item) => item.id === "tkrs"));
-      expect(runner.served.find((item) => item.id === "tkrs")?.projects.projectPath).toBe(realpathSync(folder));
-      expect(runner.served.find((item) => item.id === "tkrs")?.projects.settings().checks).toEqual(["true"]);
+      await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.some((item) => item.id === "harbor"));
+      expect(runner.served.find((item) => item.id === "harbor")?.projects.projectPath).toBe(realpathSync(folder));
+      expect(runner.served.find((item) => item.id === "harbor")?.projects.settings().checks).toEqual(["true"]);
       // The apps are told once.
       expect(told()).toBe(1);
       // A change by hand is told as well.
@@ -110,12 +110,12 @@ describe("a project added or removed through a bot's chat", () => {
       await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.some((item) => item.id === "hand"));
       expect(told()).toBe(2);
 
-      await toolNamed("remove_project").run({ project: "tkrs" }, context);
+      await toolNamed("remove_project").run({ project: "harbor" }, context);
       const asked = ((await runner.chats.get("bot-ada"))?.pending ?? [])[0];
       if (asked === undefined) throw new Error("no question");
       await runner.chats.answerQuestion("bot-ada", asked.id, { choices: [REMOVE_CHOICE] });
       watch.fire(homeProjectsPath(home));
-      await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.every((item) => item.id !== "tkrs"));
+      await collector.next((line) => line.includes(homeProjectsPath(home)) && runner.served.every((item) => item.id !== "harbor"));
       expect(told()).toBe(3);
     } finally {
       await runner.stop();
