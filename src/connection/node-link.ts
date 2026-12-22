@@ -79,6 +79,8 @@ export interface NodeLink {
   nodes(): readonly NodeState[];
   /** The nodes as the checks reach them: their work goes over their connections. */
   readonly host: WorkerNodeHost;
+  /** Calls `listener` when a node connects, goes away or is seen. */
+  watch(listener: () => void): () => void;
   /** Ends every connection. */
   stop(): void;
 }
@@ -138,6 +140,16 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     const session = byNode.get(node);
     return session !== undefined && options.version !== undefined && session.commit === options.version.commit;
   };
+  const watchers = new Set<() => void>();
+  const notify = (): void => {
+    for (const listener of [...watchers]) {
+      try {
+        listener();
+      } catch {
+        // A watcher that fails does not stop the connection.
+      }
+    }
+  };
   const work = createNodeWork(
     {
       send: (node, message) => {
@@ -165,6 +177,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     if (nodeKey(store, session.node) !== undefined) markNodeSeen(store, session.node, session.lastSeenAt, true);
     log(`worker node ${session.node}: offline (${why})`);
     session.close();
+    notify();
   };
 
   const armWatch = (session: Session): void => {
@@ -274,6 +287,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
         const current = commit === serverCommit;
         send({ type: "welcome", session: made.id, commit: serverCommit, heartbeatMs, runs: current ? work.runsOf(node) : [] });
         if (current) work.connected(node);
+        notify();
       },
       cancel() {
         if (session !== undefined) end(session, "disconnected");
@@ -296,6 +310,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
     session.lastSeenAt = now();
     markNodeSeen(store, session.node, session.lastSeenAt);
     armWatch(session);
+    notify();
     return new Response(null, { status: 204 });
   };
 
@@ -363,6 +378,10 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
       });
     },
     host: work.host,
+    watch(listener) {
+      watchers.add(listener);
+      return () => void watchers.delete(listener);
+    },
     stop() {
       stopWatch();
       clock.clearTimeout(sweepTimer);

@@ -1360,10 +1360,18 @@ export interface LoginChange {
 }
 
 /**
- * One event of the change stream, by type: task, question, bot, login, projects and topics.
- * It names what changed and carries no content.
+ * Something the queues answer shows changed: a check or command took or gave back a place,
+ * or a worker node connected, went away or was seen. Read the queues again.
  */
-export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange;
+export interface QueuesChange {
+  readonly type: "queues";
+}
+
+/**
+ * One event of the change stream, by type: task, question, bot, login, projects, topics and
+ * queues. It names what changed and carries no content.
+ */
+export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange | ProjectsChange | TopicsChange | QueuesChange;
 
 export interface AgentSetting {
   readonly name: string;
@@ -1495,6 +1503,63 @@ export interface SessionToken {
   readonly projects: readonly string[];
   readonly createdAt: number;
   readonly lastUsedAt?: number;
+}
+
+/**
+ * One open task as a queue shows it: its state and step, when it entered the step, its
+ * waiting reason and the ids of the tasks it waits for, and the checks that run or wait in
+ * this queue.
+ */
+export interface QueueTask {
+  readonly id: string;
+  readonly title?: string;
+  readonly state: TaskState;
+  readonly step?: TaskStep;
+  readonly model?: string;
+  /** The task's own queue. */
+  readonly queue: string;
+  /** When the task entered this state and step. */
+  readonly since: number;
+  readonly reason?: string;
+  readonly reasonLine?: ServerLine;
+  /** The ids of the tasks it waits for. */
+  readonly waitsFor: readonly string[];
+  /** The checks that run or wait in this queue. */
+  readonly checks?: readonly string[];
+}
+
+/**
+ * One queue of a project, with its places, how many are taken now, the worker node it names
+ * when one, and its open tasks.
+ */
+export interface Queue {
+  readonly name: string;
+  readonly places: number;
+  /** How many of its places are taken now. */
+  readonly used: number;
+  /**
+   * The worker node the queue runs its checks, command steps and agents on; absent for the
+   * server's computer.
+   */
+  readonly workerNode?: string;
+  readonly tasks: readonly QueueTask[];
+}
+
+export interface QueueProject {
+  readonly project: string;
+  readonly queues: readonly Queue[];
+}
+
+/** How many sessions of tasks of one agent run now, on every machine. */
+export interface QueueAgent {
+  readonly name: string;
+  readonly used: number;
+}
+
+export interface QueuesAnswer {
+  readonly projects: readonly QueueProject[];
+  readonly agents: readonly QueueAgent[];
+  readonly nodes: readonly WorkerNode[];
 }
 
 export interface WorkerNode {
@@ -1717,6 +1782,17 @@ export interface OperadClient {
   listMemoryBackups(bot: string, query?: { readonly path?: string }, signal?: AbortSignal): Promise<MemoryBackupList>;
   /** The projects. */
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
+  /**
+   * The projects' queues in the order of their settings, including empty ones: each queue's
+   * name, places, how many are taken, the worker node it names and its open tasks in queue
+   * order, those holding a place first. Each task has its id, title, state, step, model, own
+   * queue, when it entered the step, its waiting reason and reason line with the task ids it
+   * waits for, and for checks the commands that run or wait there. A task whose check or
+   * review runs is listed where it takes a place now. Also each agent's task sessions running
+   * now on every machine, without a limit, and each worker node's state. An optional project
+   * names one project.
+   */
+  listQueues(query?: { readonly project?: string }, signal?: AbortSignal): Promise<QueuesAnswer>;
   /**
    * The scheduled tasks that go on, oldest first: each one's rule, next time and latest runs
    * with how they ended.
@@ -2073,6 +2149,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MemoryBackupList>(send("GET", `/v1/bots/${segment(bot)}/memory/backups` + search(query), undefined, {}, signal)),
     listProjects: (signal) =>
       json<ProjectList>(send("GET", "/v1/projects", undefined, {}, signal)),
+    listQueues: (query, signal) =>
+      json<QueuesAnswer>(send("GET", "/v1/queues" + search(query), undefined, {}, signal)),
     listScheduled: (signal) =>
       json<ScheduledList>(send("GET", "/v1/scheduled", undefined, {}, signal)),
     listScheduledRuns: (task, query, signal) =>

@@ -116,7 +116,7 @@ export async function httpFixture(
     readUsage: () => Promise.resolve(USAGE),
     ...withoutSearch,
     ...(extra.search === undefined ? {} : { ownSearch: extra.search(store) }),
-    ...(nodeLink === undefined ? {} : { workerNodes: () => nodeLink.nodes() }),
+    ...(nodeLink === undefined ? {} : { workerNodes: () => nodeLink.nodes(), watchQueues: (listener: () => void) => nodeLink.watch(listener) }),
     clock: beats,
     now,
   };

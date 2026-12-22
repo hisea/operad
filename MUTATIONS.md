@@ -5240,3 +5240,15 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-dmqf-M9 | src/cli/main.ts | serve install wrote the caller's PATH without the resolved login shell PATH | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M10 | src/cli/main.ts | serve install treated an app as a terminal, putting the short system PATH first | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M11 | src/cli/service.ts | the login shell was asked twice for one install | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
+| 261222-8gbg-M1 | src/connection/queues.ts | empty queues were left out of the queues answer | `the queues answer on made states > free` |
+| 261222-8gbg-M2 | src/connection/queues.ts | a queue's used places ignored the check and command places the scheduler holds | `the queues answer on made states > checks, and one task in two queues at once` |
+| 261222-8gbg-M3 | src/connection/queues.ts | a task whose checks run in two queues was listed in only the first | `the queues answer on made states > checks, and one task in two queues at once` |
+| 261222-8gbg-M4 | src/connection/queues.ts | the ids of the tasks a task waits for were always empty | `the queues answer on made states > waiting for a task` |
+| 261222-8gbg-M5 | src/connection/queues.ts | the waiting reason line lost the code GET /v1/tasks gives | `the queues answer on made states > full` |
+| 261222-8gbg-M6 | src/tasks/queue-places.ts | the running task sessions of each agent were counted as zero | `the queues answer on made states > waiting for an agent` |
+| 261222-8gbg-M7 | src/connection/queues.ts | a queue did not name its worker node | `the queues answer on made states > a queue on a connected worker node` |
+| 261222-8gbg-M8 | src/connection/tools.ts | list_tasks did not name the task's queue | `the queues answer over HTTP, through the tool, and its rights > queue_status sees only the session's projects, and list_tasks names each queue` |
+| 261222-8gbg-M9 | src/connection/tools.ts | queue_status listed projects the session's token may not see | `the queues answer over HTTP, through the tool, and its rights > queue_status sees only the session's projects, and list_tasks names each queue` |
+| 261222-8gbg-M10 | src/connection/queues.ts | since named when the task opened instead of when it entered its step | `the queues answer on made states > since is when the task entered its state and step, and stays across a rename and a restart` |
+| 261222-8gbg-M11 | src/connection/stream.ts | a check place taken and given back sent no queues event | `the queues event > a check place taken and given back tells the change stream to read again` |
+| 261222-8gbg-M12 | src/connection/queues.ts | the worker nodes beside the queues were left out | `the queues answer on made states > a queue on a connected worker node` |

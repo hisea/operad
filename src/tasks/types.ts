@@ -250,6 +250,8 @@ export interface Task {
   readonly queueFront?: number | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** When the task entered its present state and step, for the queues answer. */
+  readonly stepAt?: number | undefined;
 }
 
 /** A step of a task with no chain, of those its bars show. */
@@ -541,6 +543,12 @@ export interface Tasks {
   ): Task | undefined;
   /** How many places of a queue are held now (working and checking, not merging). */
   queuePlacesUsed(queue: string): number;
+  /** How many places of one queue the tasks of one owner hold now. */
+  queuePlacesUsedFor(owner: TaskOwner, queue: string): number;
+  /** Whether this task holds a place of its queue now. */
+  taskHoldsPlace(id: string): boolean;
+  /** How many sessions of each agent the tasks run now, on every machine. */
+  agentSessionCounts(): Readonly<Record<string, number>>;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;
   /** Alias of tick. */

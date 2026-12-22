@@ -502,6 +502,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           terminals,
           tailnet: tailnetControl,
           workerNodes: () => nodeLink.nodes(),
+          watchQueues: (listener) => nodeLink.watch(listener),
           topics: topicSync,
         },
       }),

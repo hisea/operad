@@ -248,6 +248,22 @@ export class QueuePlaces {
     return listTasks(this.store, { queue }).filter((task) => this.takesPlace(task)).length;
   }
 
+  /** How many places of one queue the tasks of one owner hold now. */
+  queuePlacesUsedFor(owner: TaskOwner, queue: string): number {
+    assertName(queue, "queue");
+    return listTasks(this.store, { owner, queue }).filter((task) => this.takesPlace(task)).length;
+  }
+
+  /** How many sessions of each agent the tasks run now, on every machine. */
+  runningAgentCounts(): Readonly<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const place of this.agentPlaces.values()) {
+      if (!place.held) continue;
+      counts[place.agent] = (counts[place.agent] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   setAgentsSettings(settings: AgentsSettings): void {
     this.homeAgents = settings;
     this.limiter.setSettings(settings);
