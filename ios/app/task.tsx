@@ -242,15 +242,18 @@ function TaskBody(props: {
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const folds: Folds = {
     open: (key) => openBlocks().has(key),
-    toggle: (key) =>
+    toggle: (key) => {
+      if (!untracked(openBlocks).has(key)) jump.opened();
       openBlocks.update((now) => {
         const next = new Set(now);
         if (next.has(key)) next.delete(key);
         else next.add(key);
         return next;
-      }),
+      });
+    },
   };
   let listRef: ListRef | undefined;
+  const jump = jumping();
   const foldTick = signal(0);
   const foldIndex = signal(0);
   effect(() => {
@@ -264,7 +267,6 @@ function TaskBody(props: {
 
   const { view, detail } = session;
   // The button that jumps to the end of the chat (./jump.tsx).
-  const jump = jumping();
   effect(() => {
     const now = view();
     if (now !== undefined) jump.arrived(newestOfChat(now));

@@ -168,10 +168,14 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
 }
 
 /**
- * The presence of the button: it is made while `shown` and while it goes, comes in by a fade and a rise (with reduced
- * motion by the fade alone), goes out by a fade, and takes no press as it goes.
+ * The presence of the button: it is made while `shown` and while it goes. It comes in by a fade and a rise and goes out
+ * by a fade, taking no press as it goes, when the person's own scroll or press brings that about (`byPerson`); else,
+ * and with reduced motion, it comes and goes at once.
  */
-export function jumpPresence(shown: () => boolean): {
+export function jumpPresence(
+  shown: () => boolean,
+  byPerson: () => boolean,
+): {
   readonly present: () => boolean;
   readonly style: () => { readonly opacity: AnimatedValue; readonly transform: [{ readonly translateY: AnimatedValue }]; readonly pointerEvents?: "none" };
 } {
@@ -184,16 +188,29 @@ export function jumpPresence(shown: () => boolean): {
     untracked(() => {
       const rule = rules().jump;
       if (on) {
+        const coming = !present() || going();
+        going.set(false);
+        if (!coming) return;
+        if (rule === undefined || !byPerson()) {
+          opacity.set(1);
+          rise.set(0);
+          present.set(true);
+          return;
+        }
         if (!present()) {
           opacity.set(0);
           rise.set(rule.rise);
           started.push("jump-in");
         }
-        going.set(false);
         present.set(true);
         void opacity.timing(1, { duration: rule.inMs, easing: rules().fadeEasing });
         void rise.timing(0, { duration: rule.inMs, easing: rules().fadeEasing });
       } else if (present()) {
+        if (rule === undefined || !byPerson()) {
+          present.set(false);
+          going.set(false);
+          return;
+        }
         going.set(true);
         started.push("jump-out");
         void opacity.timing(0, { duration: rule.outMs, easing: rules().fadeEasing }).then((end) => {

@@ -341,9 +341,9 @@ describe("open and close", () => {
 });
 
 describe("the button that jumps to the end of a list", () => {
-  test("in 150 ms with a rise of 4, out in 100 ms; with reduced motion the fades alone", () => {
+  test("in 150 ms with a rise of 4, out in 100 ms; with reduced motion no movement", () => {
     expect(motionRules(false).jump).toEqual({ inMs: 150, outMs: 100, rise: 4 });
-    expect(motionRules(true).jump).toEqual({ inMs: 150, outMs: 100, rise: 0 });
+    expect(motionRules(true).jump).toBeUndefined();
   });
 
   test("it comes by the fade and the rise and goes by the fade alone (the harness shows only the end of each)", () => {

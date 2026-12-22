@@ -132,8 +132,8 @@ export interface MotionRules {
   readonly fadeEasing: "easeOut";
   /** The strip under the toolbar fades in; 0: at once. */
   readonly strip: { readonly fadeMs: number };
-  /** The button that jumps to the end: a fade, and a rise of this many points; with reduced motion the fade alone. */
-  readonly jump: { readonly inMs: number; readonly outMs: number; readonly rise: number };
+  /** The button that jumps to the end: a fade and a rise of this many points in, a fade out; `undefined`: it comes and goes at once. */
+  readonly jump: { readonly inMs: number; readonly outMs: number; readonly rise: number } | undefined;
   /** The check after a copy: the same with reduced motion. */
   readonly copy: { readonly inMs: number; readonly staysMs: number; readonly outMs: number };
   /** The running pulse; `undefined`: still. */
@@ -157,7 +157,7 @@ export function motionRules(reduced: boolean): MotionRules {
     dialog: reduced ? { ...AT_ONCE, scrimMs: 0 } : { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
     fadeEasing: "easeOut",
     strip: { fadeMs: reduced ? 0 : MOTION_MS.strip },
-    jump: { inMs: MOTION_MS.jumpIn, outMs: MOTION_MS.jumpOut, rise: reduced ? 0 : JUMP_RISE },
+    jump: reduced ? undefined : { inMs: MOTION_MS.jumpIn, outMs: MOTION_MS.jumpOut, rise: JUMP_RISE },
     copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays, outMs: MOTION_MS.copyOut },
     pulse: reduced ? undefined : { ms: MOTION_MS.pulse, keyframes: [1, PULSE_LOW, 1], easing: "easeInOut" },
     page: "none",

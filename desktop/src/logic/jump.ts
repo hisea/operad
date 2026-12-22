@@ -31,9 +31,15 @@ export interface JumpState {
   readonly newest: Newest | undefined;
   /** Something new came below since the person left the end. */
   readonly fresh: boolean;
+  /** A press opened something while the button was away: it stays away until the person scrolls. */
+  readonly held: boolean;
+  /** A list that was made again is being put back to a place: that scroll is not the person's. */
+  readonly restoring: boolean;
+  /** The last change was the person's own scroll or press: only then does the button move as it comes or goes. */
+  readonly byPerson: boolean;
 }
 
-export const JUMP_START: JumpState = { offset: undefined, viewport: 0, content: 0, newest: undefined, fresh: false };
+export const JUMP_START: JumpState = { offset: undefined, viewport: 0, content: 0, newest: undefined, fresh: false, held: false, restoring: false, byPerson: false };
 
 /** How far the end of the content is below the view. */
 export function distanceToEnd(state: JumpState): number {
@@ -42,8 +48,12 @@ export function distanceToEnd(state: JumpState): number {
 
 /** The list scrolled, was laid out, or its content changed. A height of 0 is a list that is not on screen: what was known stays. */
 export function jumpPlaced(state: JumpState, place: Place): JumpState {
+  const scroll = place.offset !== undefined && place.offset !== state.offset;
   const next: JumpState = {
     ...state,
+    held: state.held && !scroll,
+    restoring: state.restoring && !scroll,
+    byPerson: scroll && !state.restoring,
     offset: place.offset ?? state.offset,
     viewport: place.viewport === undefined || place.viewport <= 0 ? state.viewport : place.viewport,
     content: place.content === undefined || place.content <= 0 ? state.content : place.content,
@@ -57,22 +67,30 @@ export function jumpPlaced(state: JumpState, place: Place): JumpState {
 export function jumpArrived(state: JumpState, newest: Newest): JumpState {
   const before = state.newest;
   const came = before !== undefined && ((newest.key !== before.key && newest.count >= before.count) || newest.size > before.size);
-  return { ...state, newest, fresh: state.fresh || (came && distanceToEnd(state) > AT_END) };
+  return { ...state, newest, byPerson: false, fresh: state.fresh || (came && distanceToEnd(state) > AT_END) };
 }
 
 /** The list was made again. One that goes back to a place keeps what was new below it; one that opens at its end has nothing new. */
 export function jumpRemade(state: JumpState, restored: boolean): JumpState {
-  return { ...state, offset: undefined, viewport: 0, content: 0, fresh: restored && state.fresh };
+  return { ...state, offset: undefined, viewport: 0, content: 0, fresh: restored && state.fresh, held: false, restoring: restored, byPerson: false };
+}
+
+/**
+ * The person opened something in the list. A button that was away does not come up under the pointer that pressed, so
+ * that a second press there folds it again: it waits for the person's next scroll. One that is there stays.
+ */
+export function jumpOpened(state: JumpState): JumpState {
+  return jumpShown(state) ? state : { ...state, held: true, byPerson: false };
 }
 
 /** The person pressed: the list is at its end. */
 export function jumpPressed(state: JumpState): JumpState {
-  return { ...state, offset: Math.max(0, state.content - state.viewport), fresh: false };
+  return { ...state, offset: Math.max(0, state.content - state.viewport), fresh: false, held: false, restoring: false, byPerson: true };
 }
 
 /** More than one screen of the list is below the view. */
 export function jumpShown(state: JumpState): boolean {
-  return state.viewport > 0 && distanceToEnd(state) > state.viewport;
+  return !state.held && state.viewport > 0 && distanceToEnd(state) > state.viewport;
 }
 
 export function jumpDot(state: JumpState): boolean {

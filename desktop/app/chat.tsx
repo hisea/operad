@@ -429,6 +429,9 @@ function RefusedBlock(props: {
   );
 }
 
+/** Folds a run whose view is `box`: `fold` closes it. */
+type Fold = (box: ViewRef, fold: () => void) => void;
+
 /** A run of steps between two pieces of the agent's words: one folded line that sticks while its opened list is on screen, and the list in the page's scroll. */
 function RunBlock(props: {
   readonly rowIndex: number;
@@ -436,7 +439,7 @@ function RunBlock(props: {
   readonly run: () => Run;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
-  readonly onFold?: () => void;
+  readonly onFold?: Fold;
 }) {
   const runKey = `run:${props.rowIndex}:${props.ordinal}`;
   const isOpen = opened(props.open, runKey);
@@ -453,10 +456,16 @@ function RunBlock(props: {
         style={[FILL, { position: "sticky", top: 0, zIndex: 1 }]}
         onPress={() => {
           const wasOpen = isOpen();
-          // Closing keeps the place by scrolling to the run (`onFold`), so it moves nothing; opening moves the height.
+          // Closing keeps the line where it is (`onFold`, which measures it before it folds), so it moves nothing.
+          if (wasOpen && props.onFold !== undefined && box !== undefined) {
+            props.onFold(box, () => {
+              if (untracked(isOpen)) props.toggle(runKey);
+            });
+            return;
+          }
+          // Opening moves the height.
           if (!(wasOpen && props.onFold !== undefined)) openClose(box, runKey, !wasOpen);
           props.toggle(runKey);
-          if (wasOpen) props.onFold?.();
         }}
         class="ml-[calc(var(--u)*-8)] h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-(--radius-6) bg-sheet pr-[calc(var(--u)*10)] pl-[calc(var(--u)*6)] hover:bg-ink/3 focus-visible:ring-2 focus-visible:ring-now"
       >
@@ -509,7 +518,7 @@ function Pieces(props: {
   readonly streaming?: boolean;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
-  readonly onFold?: () => void;
+  readonly onFold?: Fold;
   readonly env?: ChipEnv;
 }) {
   return (
@@ -643,7 +652,7 @@ function MessageRow(props: {
   readonly detail?: Pick<TaskDetail, "brief" | "instructions">;
   readonly open: (key: string) => boolean;
   readonly toggle: (key: string) => void;
-  readonly onFold?: () => void;
+  readonly onFold?: Fold;
   readonly env?: ChipEnv;
   /** Save memory, pressed on the card under a reply that carries a memory hint. */
   readonly onSaveMemory: () => void;
@@ -932,8 +941,6 @@ export function ChatPage(props: ChatPageProps) {
   // The place in the chat's own list a person left to see another link, put back when they return.
   let savedPlace: { readonly index: number; readonly offset: number } | undefined;
   let choosing = 0;
-  const foldTick = signal(0);
-  const foldIndex = signal(0);
   let listRef: ListRef | undefined;
   // The button that jumps to the end of the chat's own list (./jump.tsx).
   const jump = jumping();
@@ -1301,23 +1308,31 @@ export function ChatPage(props: ChatPageProps) {
   // Which briefs, long messages, runs, call groups and thoughts are open.
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const isOpen = (key: string): boolean => openBlocks().has(key);
-  const toggleBlock = (key: string): void =>
+  const toggleBlock = (key: string): void => {
+    if (!untracked(openBlocks).has(key)) jump.opened();
     openBlocks.update((now) => {
       const next = new Set(now);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-
-  const returnToRun = (listIndex: number): void => {
-    foldIndex.set(listIndex);
-    foldTick.update((count) => count + 1);
   };
 
-  effect(() => {
-    if (foldTick() === 0) return;
-    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 0, animated: false });
-  });
+  // Folds a run so that its line stays where it was pressed. A line in its place in the page stays by itself. One that
+  // sticks at the top has its run's start above the view, so the list is scrolled to where the line then is.
+  const foldRun = (box: ViewRef, listIndex: number, fold: () => void): void => {
+    const list = listRef;
+    if (list === undefined) {
+      fold();
+      return;
+    }
+    void Promise.all([box.measure(), list.measure(), list.measureScrollPosition()]).then(([line, view, place]) => {
+      fold();
+      if (line === null || view === null || place === null || place.index !== listIndex) return;
+      const above = view.pagePosition.y - line.pagePosition.y;
+      if (above > 0) list.scrollToIndex({ index: listIndex, viewOffset: above - place.offset, animated: false });
+    }, fold);
+  };
 
   // What each part of the page reads of the chat, as a value that changes only when that part does: a stream
   // event that concerns the reply being written leaves the header, the foot and the finished rows alone.
@@ -1494,7 +1509,7 @@ export function ChatPage(props: ChatPageProps) {
                 first={current.first}
                 open={isOpen}
                 toggle={toggleBlock}
-                onFold={() => returnToRun(untracked(listIndex))}
+                onFold={(box, fold) => foldRun(box, untracked(listIndex), fold)}
                 onSaveMemory={() => void saveMemory()}
                 env={chipEnv}
                 {...(context.ownerName === undefined ? {} : { ownerName: context.ownerName })}
@@ -1528,7 +1543,7 @@ export function ChatPage(props: ChatPageProps) {
           const context = rowContext();
           return <AgentWho agent={context?.agent ?? WORDS.agent} {...(context?.botName === undefined ? {} : { botName: context.botName })} />;
         }}
-        <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={() => returnToRun(untracked(listIndex))} env={chipEnv} />
+        <Pieces rowIndex={first.index} pieces={pieces} streaming open={isOpen} toggle={toggleBlock} onFold={(box, fold) => foldRun(box, untracked(listIndex), fold)} env={chipEnv} />
       </View>
     );
   };

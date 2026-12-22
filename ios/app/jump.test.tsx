@@ -139,6 +139,24 @@ test("with a question docked the button stands above the dock", async () => {
   expect(face !== null && dock !== null && near(dock.y - (face.y + face.height), 12)).toBe(true);
 });
 
+test("a run opened just above the end of the chat does not bring the button under the finger; it comes with the next scroll", async () => {
+  const w = makeStandIn();
+  longChat(w);
+  const chat = w.chats["chat-t1"] as { readonly messages: readonly unknown[] };
+  const items = Array.from({ length: 60 }, (_, i) => ({ kind: "tool", name: i % 2 === 0 ? "read_file" : "run_command", summary: `call ${i}`, result: "ok" }));
+  w.chats["chat-t1"] = { ...chat, messages: [...chat.messages, { id: "run", from: "agent", text: "Done.", attachments: [], time: NOW, items }] };
+  const app = await openTask(w);
+  await app.waitFor("id:message:run");
+  // Away from the end, where the list does not follow it, and within a screen of it.
+  await app.scroll("id:messages", -200);
+  expect(app.shows("id:jump")).toBe(false);
+  await app.press("text:60 steps");
+  await app.waitFor("text:call 59");
+  expect(app.shows("id:jump")).toBe(false);
+  await app.scroll("id:messages", -30);
+  await app.waitFor("id:jump");
+});
+
 test("after another step and back the reading place and the button are as they were, with the dot for what came meanwhile", async () => {
   const app = await openChat(world({ delay: 2_000, body: later("m60") }));
   await app.scroll("id:messages", -1_500);

@@ -26,7 +26,7 @@ export function JumpButton(props: {
     for (const target of props.targets()) target.jump.press(target.toEnd);
   };
   keymap.bind("mod+down", press, { when: "notEditing" });
-  const presence = jumpPresence(shown);
+  const presence = jumpPresence(shown, () => props.targets().some((target) => target.jump.byPerson()));
   return (
     <>
       {() =>

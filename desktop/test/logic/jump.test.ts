@@ -5,6 +5,7 @@ import {
   JUMP_START,
   jumpArrived,
   jumpDot,
+  jumpOpened,
   jumpPlaced,
   jumpPressed,
   jumpRemade,
@@ -86,5 +87,30 @@ describe("the dot", () => {
     const away = at(900, jumpArrived(JUMP_START, newestOfText("one")));
     expect(jumpDot(jumpArrived(away, newestOfText("one")))).toBe(false);
     expect(jumpDot(jumpArrived(away, newestOfText("two")))).toBe(true);
+  });
+});
+
+describe("after a press that opens something", () => {
+  test("a button that was away waits for the person's next scroll, whatever grows meanwhile", () => {
+    const grown = jumpPlaced(jumpOpened(at(0)), { content: 6000 });
+    expect(jumpShown(grown)).toBe(false);
+    expect(jumpShown(jumpPlaced(grown, { offset: 2500, content: 6000 }))).toBe(false);
+    expect(jumpShown(jumpPlaced(grown, { offset: 2470, content: 6000 }))).toBe(true);
+  });
+
+  test("a button that is there stays", () => {
+    expect(jumpShown(jumpOpened(at(900)))).toBe(true);
+  });
+});
+
+describe("who brought it about", () => {
+  test("the person's scroll and press, not content, a message or a list put back to its place", () => {
+    expect(at(900).byPerson).toBe(true);
+    expect(jumpPressed(at(900)).byPerson).toBe(true);
+    expect(jumpPlaced(at(400), { content: 3200 }).byPerson).toBe(false);
+    expect(jumpArrived(at(900), chat(4)).byPerson).toBe(false);
+    const back = jumpPlaced(jumpRemade(at(900), true), { offset: 1000, viewport: 500, content: 3000 });
+    expect(back.byPerson).toBe(false);
+    expect(jumpPlaced(back, { offset: 900 }).byPerson).toBe(true);
   });
 });

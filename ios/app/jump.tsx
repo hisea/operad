@@ -14,7 +14,7 @@ export function JumpButton(props: {
   /** Whether a message field, or a docked question, stands under the list: the face is then 12 above it, else 16 above the bottom. */
   readonly field: () => boolean;
 }) {
-  const presence = jumpPresence(props.jump.shown);
+  const presence = jumpPresence(props.jump.shown, props.jump.byPerson);
   return (
     <>
       {() =>

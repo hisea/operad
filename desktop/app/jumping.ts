@@ -3,11 +3,15 @@
 // ../../ios/app/jump.tsx.
 import { computed, signal, untracked } from "nsh";
 import type { ScrollEvent } from "nsh/types";
-import { distanceToEnd, JUMP_START, jumpArrived, jumpDot, jumpPlaced, jumpPressed, jumpRemade, jumpShown, type JumpState, type Newest, type Place } from "../src/logic/jump";
+import { distanceToEnd, JUMP_START, jumpArrived, jumpDot, jumpOpened, jumpPlaced, jumpPressed, jumpRemade, jumpShown, type JumpState, type Newest, type Place } from "../src/logic/jump";
 
 export interface Jumping {
   readonly shown: () => boolean;
   readonly dot: () => boolean;
+  /** Whether the person's own scroll or press brought about what is so now (read once, as the button comes or goes). */
+  readonly byPerson: () => boolean;
+  /** The person opened something in the list. */
+  readonly opened: () => void;
   /** How far the end is below the view, as last told: read once, where the person leaves a place. */
   readonly distance: () => number;
   readonly scrolled: (event: ScrollEvent) => void;
@@ -25,6 +29,8 @@ export function jumping(): Jumping {
   return {
     shown: computed(() => jumpShown(state())),
     dot: computed(() => jumpDot(state())),
+    byPerson: () => untracked(() => state().byPerson),
+    opened: () => change(jumpOpened),
     distance: () => untracked(() => distanceToEnd(state())),
     scrolled: ({ offset, size, contentSize }) => change((now) => jumpPlaced(now, { offset: offset.y, viewport: size.height, content: contentSize.height })),
     placed: (place) => change((now) => jumpPlaced(now, place)),
