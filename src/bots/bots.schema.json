@@ -24,10 +24,16 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "The knowledge base (the wiki), shared by every bot. Bots read and search it and add new notes to its inbox; the rest only the person changes. operad never initialises or commits it.",
+      "description": "The knowledge base (the wiki), shared by every bot. Bots read and search it and add new notes to its inbox, and write in the folders listed in writable; the rest only the person changes. operad never initialises or commits it.",
       "properties": {
         "directory": { "type": "string", "minLength": 1, "default": "wiki", "description": "The folder of the notes: absolute, relative to the home, or starting with ~. Without it: <home>/wiki." },
-        "inbox": { "type": "string", "minLength": 1, "default": "Inbox", "description": "The folder inside the knowledge base that bots add new notes to, made when missing. No part of it may start with a dot." }
+        "inbox": { "type": "string", "minLength": 1, "default": "Inbox", "description": "The folder inside the knowledge base that bots add new notes to, made when missing. No part of it may start with a dot." },
+        "writable": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "default": [],
+          "description": "Folders inside the knowledge base, with / between their parts, in which bots may create, change and delete files with their own file tools. A bot with the access plan still asks first. A folder that does not exist yet is allowed. No part may start with a dot, and no part may be a symbolic link."
+        }
       }
     },
     "bots": {

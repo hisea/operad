@@ -823,6 +823,48 @@ test("readPaths lets a read through a deny of its ancestor and nothing else", ()
   expect(readProfile({ readPaths: "/x" }).ok).toBe(false);
 });
 
+test("writePaths lets a change through the deny and the readPaths ask that hold it, and nothing else", () => {
+  const profile: AccessProfile = {
+    level: "edits",
+    denyPaths: ["/w", "/w/notes/kept"],
+    readPaths: ["/w"],
+    writePaths: ["/w/notes"],
+  };
+  const write = (path: string, given: AccessProfile = profile) =>
+    match(given, { tool: "write", input: { path }, cwd: CWD }, { home: HOME, caseInsensitive: false });
+  expect(write("/w/notes/a/b.md")).toEqual({ allow: true });
+  for (const path of ["/w/a.md", "/w/notes2/a.md", "/w/notes/../a.md", "/w/notes/kept/a.md"]) {
+    expect(write(path).allow).toBe(false);
+    expect(write(path).ask).toBeUndefined();
+  }
+  // The profile's own asks, the level ask, a read-only profile and claude's own configuration still ask.
+  for (const given of [
+    { ...profile, askPaths: ["/w/notes/a"] },
+    { ...profile, askPaths: ["/w"] },
+    { ...profile, level: "ask" },
+    { ...profile, level: "plan" },
+    { ...profile, level: "full", readOnly: true },
+    // Whether or not the folder is one the agent may read through a deny.
+    { ...profile, level: "plan", readPaths: [] },
+    { ...profile, level: "plan", readPaths: ["/w/notes"] },
+  ] as const) {
+    expect(write("/w/notes/a/b.md", given)).toMatchObject({ allow: false, ask: true });
+  }
+  expect(write("/w/notes/.claude/settings.json")).toMatchObject({ allow: false, ask: true });
+  expect(write("/w/notes/.git/x")).toMatchObject({ allow: false, rule: ".git" });
+  const full = { ...profile, level: "full" as const };
+  expect(bash(full, "rm /w/notes/a*")).toEqual({ allow: true });
+  expect(bash(full, "rm /w/notes/k*").allow).toBe(false);
+  // A pattern that may match beside the folder or climb out of it is refused.
+  const plain = { ...full, denyPaths: ["/w"] };
+  expect(bash(plain, "rm /w/notes/k*")).toEqual({ allow: true });
+  for (const command of ["rm -r /w/notes*", "rm /w/*", "rm /w/notes/{a,../a.md}"]) {
+    expect([command, bash(plain, command).allow]).toEqual([command, false]);
+  }
+  expect(readProfile({ writePaths: ["/x"] })).toEqual({ ok: true, profile: { writePaths: ["/x"] } });
+  expect(readProfile({ writePaths: "/x" }).ok).toBe(false);
+});
+
 test("a write under readPaths asks, where no deny covers it; a write elsewhere is as before", () => {
   const profile: AccessProfile = { readPaths: ["/home/u/.operad/attachments/chat/C-0001"] };
   const write = (path: string): ReturnType<typeof match> =>
