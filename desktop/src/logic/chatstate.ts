@@ -126,7 +126,8 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       const { context: _older, ...withoutContext } = next;
       const base = reply ? withoutContext : next;
       return {
-        ...(known ? base : withMessage(base, data.message)),
+        // A message the page holds is added no second time; told again, it may say a new session began with it.
+        ...withMessage(base, data.message),
         ...(reply && data.message.context !== undefined ? { context: data.message.context } : {}),
         // The agent's message replaces its reply so far, and the steps it brings replace those sent.
         output: data.message.from === "agent" ? "" : next.output,
@@ -180,7 +181,8 @@ export function withoutWaiting(view: ChatView, id: string): ChatView {
  * where the page records it began: after the message before.
  */
 export function withMessage(view: ChatView, message: Message): ChatView {
-  if (view.messages.some((one) => one.id === message.id)) return view;
+  const held = view.messages.findIndex((one) => one.id === message.id);
+  if (held >= 0) return message.newSession === true ? withBegin(view, held) : view;
   // The message says it began a session when the server stored that; from an older server, the first person's message after the request does.
   const began = message.newSession === true || (view.fresh === true && message.from === "person");
   const { fresh: _taken, ...rest } = view;
@@ -191,6 +193,21 @@ export function withMessage(view: ChatView, message: Message): ChatView {
   };
 }
 
+/**
+ * A message the page holds, told again as the one a new session began with: the server knows that only when an agent
+ * takes it. A page that already has the line there keeps it once.
+ */
+function withBegin(view: ChatView, at: number): ChatView {
+  const message = view.messages[at];
+  if (message === undefined || message.newSession === true) return view;
+  const after = view.messages[at - 1]?.id ?? "";
+  return {
+    ...view,
+    messages: view.messages.map((one, index) => (index === at ? { ...one, newSession: true } : one)),
+    ...(view.begins.includes(after) ? {} : { begins: [...view.begins, after] }),
+  };
+}
+
 /** The next message starts a new session: the chat shows where. */
 export function withFresh(view: ChatView): ChatView {
   return view.fresh === true ? view : { ...view, fresh: true };
@@ -198,7 +215,11 @@ export function withFresh(view: ChatView): ChatView {
 
 /** What the chat runs with now, as the server said. */
 export function withSettings(view: ChatView, settings: ChatSettings): ChatView {
-  return { ...view, settings };
+  const agent = settings.agent?.value;
+  if (agent === undefined || agent === view.agent) return { ...view, settings };
+  // The model the chat named is the earlier agent's.
+  const { model: _earlier, ...rest } = view;
+  return { ...rest, agent, settings };
 }
 
 /** Records the answer this window gave, so the question shows it once it ends. */

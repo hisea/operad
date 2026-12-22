@@ -6,7 +6,7 @@ import { computed, signal, untracked } from "nsh";
 import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
 import { outgoing, replyRuns, turnStartIn } from "../../desktop/src/logic/botfield";
 import { takeForSend, type FieldValue } from "../../desktop/src/logic/sendfield";
-import { changeOf, type MenuList } from "../../desktop/src/logic/botmenu";
+import { changeOf, chatRefusalLine, type MenuList } from "../../desktop/src/logic/botmenu";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
 import { perFrame, type PerFrame, type Schedule } from "../../desktop/src/logic/frames";
@@ -202,7 +202,7 @@ export class ChatSession {
     } catch (error) {
       putBack();
       if (this.aborted) return { kind: "dropped" };
-      this.refusal.set(messageOf(error));
+      this.refusal.set(chatRefusalLine(error));
       return { kind: "refused" };
     } finally {
       this.sending.set(false);
@@ -233,7 +233,7 @@ export class ChatSession {
     } catch (error) {
       putBack();
       if (this.aborted) return { kind: "dropped" };
-      this.refusal.set(messageOf(error));
+      this.refusal.set(chatRefusalLine(error));
       return { kind: "refused" };
     } finally {
       this.sending.set(false);
@@ -268,14 +268,14 @@ export class ChatSession {
     }
   }
 
-  /** A choice of the model, effort or access holds for this chat only; the page then shows what the server says it runs with. */
+  /** A choice of the agent, model, effort or access holds for this chat only; the page then shows what the server says it runs with. */
   async choose(list: MenuList, value: string | null): Promise<void> {
     this.refusal.set(undefined);
     try {
       const settings = await this.client.changeChatSettings(this.chat, changeOf(list, value), this.stop.signal);
       if (!this.aborted) this.change((now) => withSettings(now, settings));
     } catch (error) {
-      if (!this.aborted) this.refusal.set(messageOf(error));
+      if (!this.aborted) this.refusal.set(chatRefusalLine(error));
     }
   }
 
@@ -287,7 +287,7 @@ export class ChatSession {
       if (!this.aborted) this.change((now) => (now.waiting === undefined ? now : { ...now, waiting: now.waiting.map((one) => (one.id === id ? changed : one)) }));
       return true;
     } catch (error) {
-      if (!this.aborted) this.refusal.set(messageOf(error));
+      if (!this.aborted) this.refusal.set(chatRefusalLine(error));
       return false;
     }
   }
@@ -312,7 +312,7 @@ export class ChatSession {
       if (receipt.sent && !this.aborted) this.change((now) => withSent(now, receipt.message));
       return receipt.sent;
     } catch (error) {
-      if (!this.aborted) this.refusal.set(messageOf(error));
+      if (!this.aborted) this.refusal.set(chatRefusalLine(error));
       return false;
     }
   }

@@ -5,7 +5,7 @@ import { askCodexModels, parseCodexModels } from "../../src/agents/codex/models.
 import { parseGrokModels } from "../../src/agents/grok/models.ts";
 import { AskFailed, type AskEnv } from "../../src/agents/model-ask.ts";
 import type { PiInstall } from "../../src/agents/pi/pi-install.ts";
-import { createModelCatalog } from "../../src/agents/models.ts";
+import { agentProgramFound, createModelCatalog } from "../../src/agents/models.ts";
 import { parsePiModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
 import { manualClock } from "../manual-clock.ts";
@@ -439,4 +439,9 @@ describe("the catalog of the agents' models", () => {
     await settle();
     expect(logged).toEqual(["the models of pi could not be read: its list could not be read"]);
   });
+});
+
+test("an agent whose program is not on this computer is not found; the scripted agent of the tests has no program", () => {
+  expect(agentProgramFound("operad-no-such-agent", undefined)).toBe(false);
+  expect(agentProgramFound("fake", undefined)).toBe(true);
 });

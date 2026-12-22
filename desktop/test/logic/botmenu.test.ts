@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { ChatSettings } from "../../src/api/operad-api";
-import { choicesOf, commandsFor, skillCommandText, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
-import { applyEvent, chatView, followChat, withFresh, withMessage, withWaiting } from "../../src/logic/chatstate";
+import { OperadApiError, type ChatSettings } from "../../src/api/operad-api";
+import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { applyEvent, chatView, followChat, withFresh, withMessage, withSettings, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
 
@@ -281,5 +281,93 @@ describe("the model list", () => {
     expect(markedRuns("abc", [])).toEqual([{ text: "abc", marked: false }]);
     expect(markedRuns("abc", [0, 1])).toEqual([{ text: "ab", marked: true }, { text: "c", marked: false }]);
     expect(markedRuns("", [])).toEqual([]);
+  });
+});
+
+describe("the agent of the chat", () => {
+  const agents = settings({
+    agent: { value: "claude", isDefault: true },
+    options: {
+      agents: [
+        { name: "claude", access: ["plan", "edits", "full"], choosable: true },
+        { name: "codex", access: ["full"], choosable: false },
+        { name: "agy", access: ["plan", "full"], choosable: false },
+      ],
+      models: [],
+      typed: true,
+      efforts: [],
+      access: ["plan", "edits", "full"],
+    },
+  });
+
+  test("Default comes first, then the installed agents; one that cannot carry the bot's access is dimmed, and says why when it carries only full", () => {
+    const choices = choicesOf(agents, "agent");
+    expect(choices.map((choice) => [choice.value, choice.label, choice.chosen, choice.dimmed])).toEqual([
+      [null, "Default", true, false],
+      ["claude", "claude", false, false],
+      ["codex", "codex", false, true],
+      ["agy", "agy", false, true],
+    ]);
+    expect(choices.map((choice) => reasonFor(agents, "claude", choice))).toEqual([undefined, undefined, "codex works only with full access.", undefined]);
+    const chosen = choicesOf({ ...agents, agent: { value: "codex", isDefault: false } }, "agent");
+    expect(chosen.filter((choice) => choice.chosen).map((choice) => choice.value)).toEqual(["codex"]);
+  });
+
+  test("the row says the agent in force, and a server that names no agents has no such list", () => {
+    expect(valueText(agents, "agent", undefined)).toBe("claude");
+    expect(hasList(agents, "agent")).toBe(true);
+    expect(hasList(settings(), "agent")).toBe(false);
+  });
+
+  test("another agent is what the chat shows at once, without the earlier agent's model", () => {
+    const view = chatView(chat({ agent: "claude", model: "anthropic/opus" }));
+    const same = withSettings(view, agents);
+    expect([same.agent, same.model]).toEqual(["claude", "anthropic/opus"]);
+    const other = withSettings(view, { ...agents, agent: { value: "codex", isDefault: false } });
+    expect([other.agent, other.model]).toEqual(["codex", undefined]);
+  });
+
+  test("a refusal for an agent this computer does not have is said in the app's words; another keeps the server's", () => {
+    const missing = new OperadApiError(409, 'this server does not run an agent named "codex"', "agent");
+    expect(chatRefusalLine(missing)).toBe("codex is not installed on this computer.");
+    expect(chatRefusalLine(new OperadApiError(409, 'codex cannot carry the access "edits": it carries full', "agent"))).toContain("cannot carry");
+    expect(chatRefusalLine(new Error("no network"))).toBe("no network");
+  });
+});
+
+describe("why a dimmed agent or level cannot be chosen", () => {
+  const all = ["plan", "edits", "full"] as const;
+  const of = (access: readonly ("plan" | "edits" | "full")[], botAccess: "plan" | "edits" | "full"): ChatSettings =>
+    settings({
+      options: {
+        models: [],
+        typed: true,
+        efforts: [],
+        access: [...access],
+        botAccess,
+        agents: [
+          { name: "claude", access: [...all], choosable: true },
+          { name: "codex", access: ["full"], choosable: false },
+          { name: "agy", access: ["plan", "full"], choosable: false },
+        ],
+      },
+    });
+  const reasons = (given: ChatSettings, list: "agent" | "access", agent: string): readonly (string | undefined)[] =>
+    choicesOf(given, list).map((choice) => reasonFor(given, agent, choice));
+
+  test("an agent that carries only full access says so", () => {
+    expect(reasons(of(all, "edits"), "agent", "claude")[2]).toBe("codex works only with full access.");
+  });
+
+  test("any other dimmed agent names the bot's level", () => {
+    expect(reasons(of(all, "edits"), "agent", "claude")[3]).toBe('agy does not support this bot\'s access, "Edit its folder".');
+  });
+
+  test("a dimmed level of an agent that carries only full access says so", () => {
+    expect(reasons(of(["full"], "full"), "access", "codex")).toEqual([undefined, "codex works only with full access.", "codex works only with full access.", undefined]);
+  });
+
+  test("a dimmed level of an agent that carries more than one names that level", () => {
+    expect(reasons(of(["plan", "full"], "full"), "access", "agy")).toEqual([undefined, undefined, 'agy does not support "Edit its folder".', undefined]);
   });
 });

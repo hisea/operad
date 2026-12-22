@@ -12,6 +12,8 @@ import {
   createBotInHome,
   match,
   openBots,
+  openBotDreaming,
+  openBotReviews,
   openRunner,
   openStore,
   syncBotChat,
@@ -112,6 +114,66 @@ async function say(h: Home, bot: Bot, agent: string, text: string): Promise<void
   session.end("done");
   await reply;
 }
+
+describe("an agent chosen for a bot's chat", () => {
+  test("starts with its own effort, and the bot's tasks keep the bot's agent", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude", effort: "high", access: "full" });
+    await syncBotChat(h.runner.chats, made, `bot-${made.id}`);
+    h.runner.chats.choose(`bot-${made.id}`, { agent: "codex" });
+    await say(h, made, "codex", "one");
+    expect(h.adapters["codex"]?.starts[0]?.effort).toBeUndefined();
+    const task = h.runner.tasks.open({ owner: { type: "bot", id: made.id }, opener: { type: "chat", id: `bot-${made.id}` }, message: "do it", rules: {} });
+    const session = await h.adapters["claude"]?.session();
+    expect(session?.request.effort).toBe("high");
+    expect(h.adapters["codex"]?.starts).toHaveLength(1);
+    session?.end("done");
+    await until(h.store, () => h.runner.tasks.get(task.id), (now) => now.state !== "working");
+  });
+});
+
+describe("the bot's own work beside a chat that chose another agent", () => {
+  test("a review, Dreaming and a scheduled run use the bot's agent", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude", model: "opus", access: "full" });
+    const chat = `bot-${made.id}`;
+    await syncBotChat(h.runner.chats, made, chat);
+    h.runner.chats.choose(chat, { agent: "codex" });
+    h.runner.chats.choose(chat, { model: "gpt" });
+    await say(h, made, "codex", "one");
+
+    const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), canPropose: () => true });
+    const review = reviews.start(made.id, "person");
+    const reviewing = await h.adapters["claude"]?.session();
+    reviewing?.text("ok");
+    reviewing?.end("done");
+    await review;
+
+    const dreaming = openBotDreaming({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), reviewing: () => false });
+    expect(dreaming.request(made.id)).toBe(true);
+    const tidied = dreaming.running(made.id);
+    const tidying = await h.adapters["claude"]?.session();
+    expect(tidying?.request.prompt).toStartWith("This is Dreaming");
+    expect(tidying?.request.model).toBe("opus");
+    tidying?.end("done");
+    await tidied;
+
+    const series = h.runner.tasks.open({
+      owner: { type: "bot", id: made.id },
+      opener: { type: "chat", id: chat },
+      message: "the daily look",
+      rules: { start: { kind: "repeat", everyMs: 86_400_000, from: 86_400_000 } },
+    });
+    h.runner.tasks.confirm(series.id);
+    const run = h.runner.tasks.runNow(series.id);
+    const running = await h.adapters["claude"]?.session();
+    expect(running?.request.prompt).toContain("the daily look");
+    expect(h.adapters["claude"]?.starts).toHaveLength(3);
+    expect(h.adapters["codex"]?.starts).toHaveLength(1);
+    running?.end("done");
+    await until(h.store, () => h.runner.tasks.get(run.id), (now) => now.state !== "working");
+  });
+});
 
 describe("a bot's effort and skills go with each session it starts or resumes", () => {
   test("its chat's first session and a resumed one both start with its effort, its own skills and its given skills", async () => {

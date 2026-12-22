@@ -262,6 +262,7 @@ class TaskRunner implements Runner {
     this.chats = time("reading chats", () => openChats({
       store: options.store,
       adapters,
+      ...(options.installed === undefined ? {} : { installed: options.installed }),
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),

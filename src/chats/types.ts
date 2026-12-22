@@ -39,6 +39,9 @@ export const WAITING_EDIT_FACT = "chat.waiting-edit";
 /** The fact kind that ends a waiting message: withdrawn, or sent as a message. */
 export const WAITING_END_FACT = "chat.waiting-end";
 
+/** A stored message again, marked as the first a newly chosen agent reads; written by the round that takes it. */
+export const NEW_AGENT_FACT = "chat.new-agent";
+
 /** Who wrote a message; a note is a line the server adds, which no agent answers. */
 export type ChatMessageRole = "person" | "agent" | "note";
 
@@ -127,6 +130,11 @@ export interface ChatMessage {
   readonly retryable?: boolean | undefined;
   /** The round answering this message starts a new agent session. */
   readonly newSession?: boolean | undefined;
+  /**
+   * The message is the first for an agent chosen for the chat: a client shows that a new session begins before it.
+   * Unlike `newSession`, nobody asked to leave the earlier messages behind, so the new session is still told them.
+   */
+  readonly newAgent?: boolean | undefined;
   /**
    * How long an agent reply took, in milliseconds, from the start of the turn to
    * the last piece of its text; absent on other messages and on old replies.
@@ -232,8 +240,10 @@ export interface Chat {
   readonly updatedAt: number;
 }
 
-/** The model, effort and access a person chose for one chat, over the defaults of its owner. */
+/** The agent, model, effort and access a person chose for one chat, over the defaults of its owner. */
 export interface ChatChoice {
+  /** The agent of the chat's later rounds; the model, effort and access beside it are chosen for this agent. */
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly access?: AccessLevel | undefined;
@@ -241,6 +251,7 @@ export interface ChatChoice {
 
 /** A change to a chat's choice: a value sets it, null puts the default back, absent leaves it. */
 export interface ChatChoiceChange {
+  readonly agent?: string | null | undefined;
   readonly model?: string | null | undefined;
   readonly effort?: string | null | undefined;
   readonly access?: AccessLevel | null | undefined;
@@ -415,6 +426,8 @@ export interface ChatsOptions {
   readonly adapters: readonly AgentAdapter[];
   /** Where stored attachments live; required only when a message carries one. */
   readonly attachmentsDir?: string | undefined;
+  /** Whether this computer has an agent's program; a chat's chosen agent that it lacks takes no message of the person. Unset: all are here. */
+  readonly installed?: ((agent: string) => boolean) | undefined;
   /** The limits and places sessions run under; defaults to a new AgentSessions. */
   readonly sessions?: AgentSessions | undefined;
   /** The agent place a chat's owner already holds for it, if any. */
@@ -566,9 +579,11 @@ export interface Chats {
   /** What a person chose for the chat over its defaults. */
   chosen(id: string): Promise<ChatChoice>;
   /**
-   * Sets or puts back the model, effort and access of the chat's later rounds,
-   * kept over a restart and over changes to the owner's defaults. A reply that
-   * runs keeps what it started with. Returns the choice now.
+   * Sets or puts back the agent, model, effort and access of the chat's later
+   * rounds, kept over a restart and over changes to the owner's defaults. A reply
+   * that runs keeps what it started with. When the chat's agent changes by it,
+   * the model, effort and access chosen for the earlier one are dropped. Returns
+   * the choice now.
    */
   choose(id: string, change: ChatChoiceChange): ChatChoice;
   /** The next message of a person starts a new session; the messages so far stay. */

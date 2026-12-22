@@ -496,7 +496,7 @@
     "/v1/chats/{chat}/settings": {
       "patch": {
         "operationId": "changeChatSettings",
-        "summary": "Set the model, the effort or the access of one chat of a bot, over the bot's own, which do not change. It holds from the next turn, a reply that runs keeps what it started with, and it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot carry is refused with 409 and the reason, and nothing changes. An app's token only: a session of a bot or a task can neither raise nor lower the access.",
+        "summary": "Set the agent, the model, the effort or the access of one chat of a bot, over the bot's own, which do not change. It holds from the next turn, a reply that runs keeps what it started with, and it is kept over a restart. A null puts the bot's own back. Another agent starts a new session, with its own default model and effort and the bot's access. An agent that is not installed or cannot carry the bot's access, and a value the chat's agent cannot carry, are refused with 409 and the reason, and nothing changes. An app's token only: a session of a bot or a task can neither raise nor lower the access.",
         "parameters": [{ "$ref": "#/components/parameters/chat" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatSettingsChange" } } } },
         "responses": {
@@ -1679,7 +1679,7 @@
           "context": { "$ref": "#/components/schemas/Context" },
           "items": { "type": "array", "items": { "$ref": "#/components/schemas/MessageItem" }, "description": "The agent reply's steps in order, between its pieces of text. Absent on old messages and messages without steps." },
           "itemsOmitted": { "type": "integer", "minimum": 0, "description": "How many items were left out past the per-message limit. Absent when none were." },
-          "newSession": { "type": "boolean", "description": "True on the person's message that started a new session, as stored; a client draws the line where a session begins from it. Absent otherwise, and from older servers." },
+          "newSession": { "type": "boolean", "description": "True on the person's message that started a new session, on request or as the first for an agent chosen for the chat; a client draws the line where a session begins from it. Absent otherwise, and from older servers." },
           "memoryHint": { "type": "integer", "minimum": 75, "maximum": 90, "description": "On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time in its session it reached 75% or 90%. A client shows under it that memory can be saved now, with Save memory (saveMemory). Absent otherwise." },
           "time": { "type": "integer" }
         },
@@ -1775,18 +1775,34 @@
         "type": "object",
         "properties": {
           "value": { "type": "string", "description": "The value in force; absent when the agent's own is used." },
-          "isDefault": { "type": "boolean", "description": "True when it is the bot's own, not one chosen for this chat." }
+          "isDefault": { "type": "boolean", "description": "True when none is chosen for this chat: it is the bot's own, or on another agent than the bot's that agent's own." }
         },
         "required": ["isDefault"],
+        "additionalProperties": false
+      },
+      "ChatAgentChoice": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
+          "choosable": { "type": "boolean", "description": "False when the agent cannot carry the bot's access level: it is shown and refused." }
+        },
+        "required": ["name", "access", "choosable"],
         "additionalProperties": false
       },
       "ChatChoices": {
         "type": "object",
         "properties": {
-          "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the bot's agent: what it says it has, then the settings' model and the bot's own when they are not among them." },
+          "agents": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ChatAgentChoice" },
+            "description": "The agents of the server that are installed on this computer."
+          },
+          "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the chat's agent: what it says it has, then the settings' model, and on the bot's agent the bot's own, when they are not among them." },
           "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: any model's name is accepted." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent takes; none when it takes none." },
-          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." }
+          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
+          "botAccess": { "$ref": "#/components/schemas/BotAccess", "description": "The bot's access level: an agent that cannot carry it is not choosable." }
         },
         "required": ["models", "typed", "efforts", "access"],
         "additionalProperties": false
@@ -1795,6 +1811,7 @@
         "type": "object",
         "description": "What a bot's chat runs with and what can be chosen. Only a bot's chat has it.",
         "properties": {
+          "agent": { "$ref": "#/components/schemas/ChatSettingValue" },
           "model": { "$ref": "#/components/schemas/ChatSettingValue" },
           "effort": { "$ref": "#/components/schemas/ChatSettingValue" },
           "access": { "$ref": "#/components/schemas/ChatSettingValue" },
@@ -1839,8 +1856,9 @@
       },
       "ChatSettingsChange": {
         "type": "object",
-        "description": "What to set for the chat; what is not named stays, and null puts the bot's own back.",
+        "description": "What to set for the chat; what is not named stays, and null puts the bot's own back. When the agent changes, the model, effort and access chosen for the earlier one are dropped.",
         "properties": {
+          "agent": { "type": "string", "nullable": true, "description": "An agent of the options' `agents` whose `choosable` is true." },
           "model": { "type": "string", "nullable": true },
           "effort": { "type": "string", "nullable": true },
           "access": { "type": "string", "nullable": true, "description": "One of plan, edits and full." }

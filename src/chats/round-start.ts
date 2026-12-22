@@ -44,6 +44,11 @@ export function promptFor(
   return parts.filter((part) => part.length > 0).join("\n\n---\n\n");
 }
 
+/** The agent a chat's next round runs: the one chosen for the chat, else its owner's. */
+export function agentOfChat(meta: ChatMeta): string {
+  return meta.chosen?.agent ?? meta.agent;
+}
+
 /** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
 export function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
   if (level === undefined) return profile;
@@ -59,7 +64,7 @@ export function accessChosen(profile: AccessProfile, level: AccessLevel | undefi
  */
 export function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
-  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };
+  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: agentOfChat(meta), skills: [] };
 }
 
 /**
@@ -155,8 +160,9 @@ export function roundStart(given: RoundGiven): RoundStart {
     words: promptFor(given.pending, keeping?.save),
     textFor: textForOf(given.settings?.typedSkills === true, skills, agent),
     memory: memoryOf(sessionId, messages, keeping !== undefined),
-    model: meta.chosen?.model ?? meta.model,
-    effort: meta.chosen?.effort ?? given.settings?.effort,
+    // The owner's model and effort are those of its agent: another agent starts with its own.
+    model: meta.chosen?.model ?? (agent === meta.agent ? meta.model : undefined),
+    effort: meta.chosen?.effort ?? (agent === meta.agent ? given.settings?.effort : undefined),
   };
 }
 

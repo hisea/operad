@@ -2,6 +2,7 @@
 import { computed, effect, keymap, linkedSignal, Scroll, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem, Submenu } from "nsh/base";
 import type { ViewRef } from "nsh/types";
+import { AgentIcon } from "./agentmark";
 import { FILL, popupMotion, popupPresence } from "./motion";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
@@ -12,16 +13,16 @@ import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { Icon } from "./ui";
 
-/** The lists that still open to the side of the menu; Model turns the menu itself into its list. */
+/** The lists under Model; they and Agent, above it, open to the side of the menu. Model turns the menu itself into its list. */
 const OTHER_LISTS: readonly MenuList[] = ["effort", "access"];
 
 function listName(list: MenuList): string {
-  return list === "model" ? WORDS.model : list === "effort" ? WORDS.effort : WORDS.access;
+  return list === "agent" ? WORDS.agent : list === "model" ? WORDS.model : list === "effort" ? WORDS.effort : WORDS.access;
 }
 
 /**
- * The model's name with a chevron, and the menu it opens: model, effort and access, and the context used under them.
- * Effort and access open their lists to the side; Model turns the menu itself into the list of models with a search,
+ * The model's name with a chevron, and the menu it opens: agent, model, effort and access, and the context used under
+ * them. Agent, effort and access open their lists to the side; Model turns the menu itself into the list of models with a search,
  * so the pointer cannot lose it on its way across. What is chosen holds for this chat only; Default is the bot's own.
  */
 export function ModelMenu(props: {
@@ -88,8 +89,56 @@ export function ModelMenu(props: {
     if (now !== undefined) lastListing = now === "model";
     return lastListing;
   });
+  // A list's row, which opens the list to the side of the menu.
+  const sideList = (list: MenuList) => (
+    <Submenu
+      open={open() === list}
+      offset={4}
+      onOpenChange={({ open: now }) => {
+        if (now) open.set(list);
+        else if (open() === list) open.set("menu");
+      }}
+      trigger={
+        <MenuItem
+          testID={`menu:${list}`}
+          closeOnSelect={false}
+          style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
+        >
+          <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{listName(list)}</Text>
+          {list === "agent" ? <AgentIcon agent={settings.agent?.value} color={token("ink")} /> : null}
+          <Text testID={`menu-value:${list}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
+            {valueText(settings, list, props.model)}
+          </Text>
+          <Icon name="right" color={token("weak")} size={14} />
+        </MenuItem>
+      }
+    >
+      {choicesOf(settings, list).map((choice) => {
+        const why = reasonFor(settings, props.agent, choice);
+        return (
+          <MenuItem
+            testID={`choice:${list}:${choice.value ?? "default"}`}
+            checked={choice.chosen}
+            role="menuitemradio"
+            disabled={choice.dimmed}
+            accessibilityDescription={why ?? null}
+            onSelect={() => props.onChoose(list, choice.value)}
+            style={FILL} class="min-h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
+          >
+            {list === "agent" ? <AgentIcon agent={choice.agent} color={token("ink")} /> : null}
+            <View class="min-w-0 flex-1">
+              <Text class="text-(length:--fs-ui-13) text-ink line-clamp-1">{choice.label}</Text>
+              {list === "agent" && why !== undefined ? <Text testID={`why:${choice.value ?? "default"}`} class="text-xs text-weak">{why}</Text> : null}
+            </View>
+            {choice.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
+          </MenuItem>
+        );
+      })}
+    </Submenu>
+  );
   const threeRows = () => (
     <>
+      {hasList(settings, "agent") ? sideList("agent") : null}
       {!hasList(settings, "model") ? null : (
       <MenuItem
         testID="menu:model"
@@ -111,44 +160,7 @@ export function ModelMenu(props: {
         <Icon name="right" color={token("weak")} size={14} />
       </MenuItem>
       )}
-      {OTHER_LISTS.filter((list) => hasList(settings, list)).map((list) => (
-        <Submenu
-          open={open() === list}
-          offset={4}
-          onOpenChange={({ open: now }) => {
-            if (now) open.set(list);
-            else if (open() === list) open.set("menu");
-          }}
-          trigger={
-            <MenuItem
-              testID={`menu:${list}`}
-              closeOnSelect={false}
-              style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) pr-[calc(var(--u)*6)] pl-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill"
-            >
-              <Text class="w-16 shrink-0 text-(length:--fs-ui-13) text-weak">{listName(list)}</Text>
-              <Text testID={`menu-value:${list}`} class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">
-                {valueText(settings, list, props.model)}
-              </Text>
-              <Icon name="right" color={token("weak")} size={14} />
-            </MenuItem>
-          }
-        >
-          {choicesOf(settings, list).map((choice) => (
-            <MenuItem
-              testID={`choice:${list}:${choice.value ?? "default"}`}
-              checked={choice.chosen}
-              role="menuitemradio"
-              disabled={choice.dimmed}
-              accessibilityDescription={reasonFor(settings, props.agent, choice) ?? null}
-              onSelect={() => props.onChoose(list, choice.value)}
-              style={FILL} class="h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
-            >
-              <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">{choice.label}</Text>
-              {choice.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
-            </MenuItem>
-          ))}
-        </Submenu>
-      ))}
+      {OTHER_LISTS.filter((list) => hasList(settings, list)).map(sideList)}
       {(() => {
         const ring = contextRing(props.context);
         if (ring === undefined) return null;

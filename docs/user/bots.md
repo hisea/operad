@@ -7,7 +7,7 @@ Answers: how a bot is made, changed and removed, what it can and cannot do, how 
 Only in the desktop app, but for **Memory**, which the iPhone has too. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
 
 - **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
-- **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent starts a new chat; the bot keeps its memory.
+- **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent keeps the chat going: the bot keeps its memory and is given the recent messages.
 - **Access**: how far it may act without asking. See [What an agent may do](access.md).
 - **Folder**: where it works. Without one, it works in the folder that all such bots share.
 - **Skills**: folders of instructions. Only bots on claude and pi take them. In the bot's chat, or in a reply to one of its tasks, the person can use one by starting a message with `/name`, the skill's name, then what they ask; the list that `/` opens in the bot chat's message field shows the bot's skills after the field's own commands. In the desktop app, the Skills button beside the plus lists the skills with a search, and the tool servers with how each stands. `/model`, `/effort`, `/new` and `/reflect` stay the field's commands, so a skill with one of those names cannot be typed this way.
@@ -15,7 +15,9 @@ Only in the desktop app, but for **Memory**, which the iPhone has too. The plus 
 - **Memory**, only after it was made: **Reflect automatically**, **Reflect now**, **Dreaming** and **Dream now**. See [Memory and reflecting](memory.md).
 - **Remove**, the last row, takes the bot out of the list. Its folder stays.
 
-For one chat only, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.
+For one chat only, the agent, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.
+
+The agents offered are those installed on this computer, and one that cannot work with the bot's access is dimmed. A chat on another agent starts on that agent's own model and effort, at the bot's access, and is given the recent messages; the change holds from the next message. It keeps its agent when the bot's agent is changed later, until **Default** is chosen.
 
 The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
 

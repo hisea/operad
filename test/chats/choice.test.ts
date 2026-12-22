@@ -77,6 +77,38 @@ describe("what a person chose for one chat", () => {
     }
   });
 
+  test("a chosen agent is kept over a restart and over a change of the chat's own settings, with what was chosen for it", async () => {
+    const f = await setup();
+    const other = new AwaitedAdapter("claude");
+    f.chats.setAdapters([f.adapter, other]);
+    f.chats.choose("c1", { model: "large", effort: "high", access: "full" });
+    // Another agent: what was chosen for the earlier one is dropped.
+    expect(f.chats.choose("c1", { agent: "claude" })).toEqual({ agent: "claude" });
+    expect(f.chats.choose("c1", { model: "haiku" })).toEqual({ agent: "claude", model: "haiku" });
+    f.store.close();
+    const again = f.open();
+    try {
+      again.chats.setAdapters([f.adapter, other]);
+      again.chats.configure("c1", { agent: "fake", model: "newer", folder: "/work", access: EDITS });
+      expect(await again.chats.chosen("c1")).toEqual({ agent: "claude", model: "haiku" });
+      const session = await turn(again.chats, other, "one");
+      expect(session.request).toMatchObject({ model: "haiku", access: { level: "edits" } });
+      expect(session.request.effort).toBeUndefined();
+    } finally {
+      again.store.close();
+    }
+  });
+
+  test("an agent the server does not run is not chosen", async () => {
+    const f = await setup();
+    try {
+      expect(() => f.chats.choose("c1", { agent: "nobody" })).toThrow('there is no agent "nobody"');
+      expect(await f.chats.chosen("c1")).toEqual({});
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("the choice is kept over a restart and over a change to the chat's own settings", async () => {
     const f = await setup();
     f.chats.choose("c1", { model: "large", access: "full" });
@@ -184,6 +216,50 @@ describe("a new session on the next message", () => {
       expect((await again.chats.messages("c1")).at(-1)?.role).toBe("agent");
     } finally {
       again.store.close();
+    }
+  });
+});
+
+describe("another agent chosen in a chat stored before sessions' starts were recorded", () => {
+  /** The chat as an older server stored it: no record of its session's start, and the id where `keptIn` says. */
+  function asOlder(store: Awaited<ReturnType<typeof setup>>["store"], keptIn: "meta" | "messages"): void {
+    const held = store.get("chat", "c1");
+    if (held === undefined) throw new Error("no chat");
+    const { session: _session, sessionId, ...data } = held.data;
+    store.put("chat", "c1", keptIn === "meta" && sessionId !== undefined ? { ...data, sessionId } : data, "test:older");
+  }
+
+  for (const keptIn of ["meta", "messages"] as const) {
+    test(`with the session's id in the ${keptIn}: the old session is not resumed, the line stands there and the newest messages are given`, async () => {
+      const f = await setup();
+      const other = new AwaitedAdapter("claude");
+      f.chats.setAdapters([f.adapter, other]);
+      try {
+        await turn(f.chats, f.adapter, "my cat is Momo");
+        asOlder(f.store, keptIn);
+        f.chats.choose("c1", { agent: "claude" });
+        const session = await turn(f.chats, other, "what is my cat called?");
+        expect(other.resumes).toHaveLength(0);
+        expect(session.request.prompt).toContain("my cat is Momo");
+        const marked = (await f.chats.messages("c1")).filter((message) => message.newAgent === true);
+        expect(marked.map((message) => message.text)).toEqual(["what is my cat called?"]);
+      } finally {
+        f.store.close();
+      }
+    });
+  }
+
+  test("a chat that never had a session gets no record and no line", async () => {
+    const f = await setup();
+    const other = new AwaitedAdapter("claude");
+    f.chats.setAdapters([f.adapter, other]);
+    try {
+      f.chats.choose("c1", { agent: "claude" });
+      expect(f.store.get("chat", "c1")?.data["session"]).toBeUndefined();
+      await turn(f.chats, other, "one");
+      expect((await f.chats.messages("c1")).filter((message) => message.newAgent === true)).toEqual([]);
+    } finally {
+      f.store.close();
     }
   });
 });

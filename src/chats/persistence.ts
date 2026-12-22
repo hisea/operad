@@ -16,6 +16,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  NEW_AGENT_FACT,
   WAITING_EDIT_FACT,
   WAITING_END_FACT,
   WAITING_FACT,
@@ -48,6 +49,8 @@ export interface ChatMeta {
   readonly chosen?: ChatChoice | undefined;
   /** The next message starts a new session. */
   readonly fresh?: boolean | undefined;
+  /** An agent was chosen for the chat and has no session of it yet. */
+  readonly switched?: boolean | undefined;
   /** A name the chat was given, such as the name of the Telegram topic it belongs to. */
   readonly title?: string | undefined;
   /** Where the chat was opened from: `app` for a topic a person made in an app; absent otherwise. */
@@ -113,6 +116,7 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   if (meta.sessionId !== undefined) data.sessionId = meta.sessionId;
   if (meta.chosen !== undefined && Object.keys(meta.chosen).length > 0) data.chosen = { ...meta.chosen } as JsonObject;
   if (meta.fresh === true) data.fresh = true;
+  if (meta.switched === true) data.switched = true;
   if (meta.title !== undefined && meta.title.length > 0) data.title = meta.title;
   if (meta.origin !== undefined && meta.origin.length > 0) data.origin = meta.origin;
   if (meta.closedAt !== undefined) data.closedAt = meta.closedAt;
@@ -136,8 +140,9 @@ function decodeSessionStart(value: unknown): SessionStart | undefined {
 
 function decodeChosen(value: unknown): ChatChoice | undefined {
   if (!isRecord(value)) return undefined;
-  const { model, effort, access } = value;
+  const { agent, model, effort, access } = value;
   const chosen: ChatChoice = {
+    ...(typeof agent === "string" && agent.length > 0 ? { agent } : {}),
     ...(typeof model === "string" && model.length > 0 ? { model } : {}),
     ...(typeof effort === "string" && effort.length > 0 ? { effort } : {}),
     ...(isAccessLevel(access) ? { access } : {}),
@@ -164,6 +169,7 @@ export function decodeChatMeta(stored: StoredObject): ChatMeta {
     ...(session === undefined ? {} : { session }),
     ...(chosen === undefined ? {} : { chosen }),
     ...(data.fresh === true ? { fresh: true } : {}),
+    ...(data.switched === true ? { switched: true } : {}),
     ...(typeof data.title === "string" && data.title.length > 0 ? { title: data.title } : {}),
     ...(typeof data.origin === "string" && data.origin.length > 0 ? { origin: data.origin } : {}),
     ...(typeof data.closedAt === "number" ? { closedAt: data.closedAt } : {}),
@@ -214,6 +220,7 @@ function encodeMessagePayload(message: {
   readonly failureMessage?: string | undefined;
   readonly retryable?: boolean | undefined;
   readonly newSession?: boolean | undefined;
+  readonly newAgent?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
   readonly context?: ChatContext | undefined;
@@ -244,6 +251,7 @@ function encodeMessagePayload(message: {
   if (message.failureMessage !== undefined) data.failureMessage = message.failureMessage;
   if (message.retryable === true) data.retryable = true;
   if (message.newSession === true) data.newSession = true;
+  if (message.newAgent === true) data.newAgent = true;
   if (message.tookMs !== undefined) data.tookMs = message.tookMs;
   if (message.tokens !== undefined) data.tokens = message.tokens;
   if (message.context !== undefined) data.context = { used: message.context.used, window: message.context.window };
@@ -270,6 +278,7 @@ export function messageFactPayload(message: {
   readonly failureMessage?: string | undefined;
   readonly retryable?: boolean | undefined;
   readonly newSession?: boolean | undefined;
+  readonly newAgent?: boolean | undefined;
   readonly tookMs?: number | undefined;
   readonly tokens?: number | undefined;
   readonly context?: ChatContext | undefined;
@@ -383,6 +392,7 @@ function decodeMessage(fact: Fact, kind: string = MESSAGE_FACT): ChatMessage | u
     ...(failureMessage === undefined ? {} : { failureMessage }),
     ...(data.retryable === true ? { retryable: true } : {}),
     ...(data.newSession === true ? { newSession: true } : {}),
+    ...(data.newAgent === true ? { newAgent: true } : {}),
     ...(tookMs === undefined ? {} : { tookMs }),
     ...(tokens === undefined ? {} : { tokens }),
     ...(context === undefined ? {} : { context }),
@@ -540,6 +550,13 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       if (message !== undefined) messages.push(message);
       continue;
     }
+    if (fact.kind === NEW_AGENT_FACT && isRecord(fact.payload)) {
+      const id = fact.payload.id;
+      const at = messages.findIndex((message) => message.id === id);
+      const held = messages[at];
+      if (held !== undefined) messages[at] = { ...held, newAgent: true };
+      continue;
+    }
     if (fact.kind === QUESTION_FACT) {
       const decoded = decodeQuestion(fact);
       if (decoded === undefined) continue;
@@ -632,8 +649,9 @@ export function chatEventOfFact(fact: Fact): ChatEvent | undefined {
       ? { type: "waiting-end", seq: fact.seq, messageId: id, reason: reason === "sent" ? "sent" : "withdrawn" }
       : undefined;
   }
-  if (fact.kind === MESSAGE_FACT) {
-    const message = decodeMessage(fact);
+  if (fact.kind === MESSAGE_FACT || fact.kind === NEW_AGENT_FACT) {
+    // A message marked later is told again: a client that has it takes the mark.
+    const message = decodeMessage(fact, fact.kind);
     return message === undefined ? undefined : { type: "message", seq: fact.seq, message };
   }
   if (fact.kind === QUESTION_FACT) {
