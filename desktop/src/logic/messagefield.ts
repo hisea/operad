@@ -1,5 +1,5 @@
-// The message field's corner line and sizes (boards ComposerExpand*): which colour and width the line has in each
-// state, the line's picture, how tall the expanded card is and how much room the "/" list has over it.
+// The message field's corner arc and sizes (boards ComposerExpand*): which colour and width the arc has in each
+// state, the arc's picture, how tall the expanded card is and how much room the "/" list has over it.
 import { svgColor } from "./icons";
 
 export interface CornerState {
@@ -14,23 +14,23 @@ export interface CornerState {
 }
 
 export interface CornerLook {
-  readonly color: "weak" | "ink" | "now";
-  readonly width: 2 | 3;
+  readonly color: "ink" | "now";
+  readonly width: 3 | 3.5 | 4;
 }
 
 export function cornerLook(state: CornerState): CornerLook {
-  if (state.pressed) return { color: "ink", width: 3 };
-  if (state.keyboard) return { color: "now", width: 3 };
-  if (state.hover) return { color: "ink", width: 2 };
-  return { color: state.fieldFocused ? "now" : "weak", width: 2 };
+  if (state.pressed) return { color: "ink", width: 4 };
+  if (state.keyboard) return { color: "now", width: 3.5 };
+  if (state.hover) return { color: "ink", width: 3.5 };
+  return { color: state.fieldFocused ? "now" : "ink", width: 3 };
 }
 
 /**
- * The line as an image's source: the card's top right corner, inside its edge (radius 20), with round ends and 4
- * points straight at both ends of the arc. The wider line keeps the same outer edge.
+ * The arc as an image's source: the card's top right corner, inside its edge (radius 20), on the same centre, 7
+ * points from the edge, with round ends. Every width shares the path.
  */
 export function cornerSource(color: string, width: CornerLook["width"]): string {
-  const path = width === 2 ? "M8 1h4a19 19 0 0 1 19 19v4" : "M8 1.5h4a18.5 18.5 0 0 1 18.5 18.5v4";
+  const path = "M13.8 7.1A13 13 0 0 1 24.9 18.2";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="${svgColor(color)}" stroke-width="${width}" stroke-linecap="round"><path d="${path}"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
