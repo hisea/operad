@@ -83,8 +83,8 @@ describe("the grok adapter", () => {
     { title: "the read-only network tool x_keyword_search is allowed at full without a person", mode: "x-read", vars: { FAKE_GROK_X_TOOL: "x_keyword_search" }, access: { level: "full" }, decision: "allow-once" },
     { title: "the read-only network tool web_search is allowed at full without a person", mode: "x-read", vars: { FAKE_GROK_X_TOOL: "web_search" }, access: { level: "full" }, decision: "allow-once" },
     { title: "the read-only network tool web_fetch is allowed at full without a person", mode: "x-read", vars: { FAKE_GROK_X_TOOL: "web_fetch" }, access: { level: "full" }, decision: "allow-once" },
-    { title: "a bot's server named X is judged as an MCP server", mode: "mcp-permission", vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" }, access: { allowMcp: [] }, answer: "reject_once", asked: ["mcp X.search_posts_all"], decision: "reject-once" },
-    { title: "an MCP permission the profile asks about is approved once by a person", mode: "mcp-permission", access: { allowMcp: [] }, asked: ["mcp notes.echo"], decision: "allow-once" },
+    { title: "a bot's server named X is judged as an MCP server", mode: "mcp-permission", vars: { FAKE_GROK_MCP_SERVER: "X", FAKE_GROK_MCP_TOOL: "search_posts_all" }, access: { allowMcp: [] }, answer: "reject_once", asked: ["Run this command? mcp X.search_posts_all"], decision: "reject-once" },
+    { title: "an MCP permission the profile asks about is approved once by a person", mode: "mcp-permission", access: { allowMcp: [] }, asked: ["Run this command? mcp notes.echo"], decision: "allow-once" },
     { title: "a background permission the profile asks about is refused without a question", mode: "mcp-permission", access: { allowMcp: [], background: true }, decision: "reject-once" },
     { title: "operad's own MCP tools run without a question", mode: "mcp-permission", vars: { FAKE_GROK_MCP_SERVER: "operad" }, access: { allowMcp: [] }, answer: "reject_once", decision: "allow-once" },
     { title: "an unknown tool is refused, not allowed", mode: "unknown-tool", access: { level: "full" }, decision: "reject-once" },
@@ -97,8 +97,7 @@ describe("the grok adapter", () => {
       questions.push(event.question);
       expect(await session.answerQuestion(event.question.id, { choices: [answer] })).toBe(true);
     });
-    expect(questions).toHaveLength(asked.length);
-    for (const [at, prompt] of asked.entries()) expect(questions[at]?.prompt).toContain(prompt);
+    expect(questions.map((question) => question.prompt)).toEqual([...asked]);
     expect(env.decisions()).toEqual([decision]);
     if (ends === undefined) return;
     expect(end.reason).toBe(ends === "done" ? "done" : "failed");

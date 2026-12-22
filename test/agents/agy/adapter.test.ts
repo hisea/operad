@@ -283,7 +283,7 @@ describe("the agy adapter", () => {
     { title: "a path deny of another path lets read_url_content run", mode: "path-permission", vars: { FAKE_AGY_TOOL: "read_url_content", FAKE_AGY_COMMAND: "/w/notes.txt" }, access: { denyPaths: ["/w/secret"] }, decision: "allow" },
     { title: "a path deny of another path lets search_web run", mode: "path-permission", vars: { FAKE_AGY_TOOL: "search_web", FAKE_AGY_COMMAND: "/w/notes.txt" }, access: { denyPaths: ["/w/secret"] }, decision: "allow" },
     { title: "an edit permission is judged by its path", mode: "edit-permission", vars: { FAKE_AGY_COMMAND: "/w/notes.txt" }, access: { denyPaths: ["/w/notes.txt"] }, decision: "deny" },
-    { title: "an MCP permission is judged by server and tool", mode: "mcp-permission", access: { allowMcp: [] }, asked: ["mcp notes.echo"], decision: "allow" },
+    { title: "an MCP permission is judged by server and tool", mode: "mcp-permission", access: { allowMcp: [] }, asked: ["Run this command? mcp notes.echo"], decision: "allow" },
     { title: "operad's own MCP server is allowed", mode: "mcp-permission", vars: { FAKE_AGY_MCP_SERVER: "operad" }, access: { allowMcp: [] }, answer: "reject_once", decision: "allow" },
     { title: "a background permission the profile asks about is refused without a question", mode: "mcp-permission", access: { allowMcp: [], background: true }, decision: "deny" },
     { title: "an unknown tool is refused, not allowed", mode: "unknown-tool", access: { level: "full" }, decision: "deny" },
@@ -296,8 +296,7 @@ describe("the agy adapter", () => {
       questions.push(event.question);
       expect(await session.answerQuestion(event.question.id, { choices: [answer] })).toBe(true);
     });
-    expect(questions).toHaveLength(asked.length);
-    for (const [at, prompt] of asked.entries()) expect(questions[at]?.prompt).toContain(prompt);
+    expect(questions.map((question) => question.prompt)).toEqual([...asked]);
     expect(env.decisions()).toEqual([decision]);
     if (ends === undefined) return;
     expect(end.reason).toBe(ends === "done" ? "done" : "failed");

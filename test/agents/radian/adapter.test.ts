@@ -250,16 +250,22 @@ describe("the radian adapter", () => {
     { title: "a command the profile denies is refused", mode: "permission", access: { denyCommands: ["make test"] }, answer: "allow_once", asked: [], decision: "reject_once" },
     { title: "a command the profile allows runs without asking a person", mode: "permission", access: { askCommands: [] }, answer: "reject_once", asked: [], decision: "allow_once" },
     { title: "a command the profile asks about is approved once by a person", mode: "permission", access: { askCommands: ["make test"] }, answer: "allow_once", asked: ["Run this command? make test"], decision: "allow_once" },
-    { title: "an MCP tool is judged by its server and tool", mode: "mcp", access: { allowMcp: [] }, answer: "allow_once", asked: ["mcp notes.echo"], decision: "allow_once" },
+    { title: "an MCP tool is judged by its server and tool", mode: "mcp", access: { allowMcp: [] }, answer: "allow_once", asked: ["Run this command? mcp notes.echo"], decision: "allow_once" },
     { title: "a background MCP call the profile asks about is refused", mode: "mcp", access: { allowMcp: [], background: true }, answer: "reject_once", asked: [], decision: "reject_once" },
     { title: "a background ask_user question is refused without asking a person", mode: "ask_user", access: { background: true }, answer: "B", asked: [], decision: "tier:__decline" },
     { title: "an unknown tool is refused and not judged as a read", mode: "unknown-tool", access: {}, answer: "allow_once", asked: [], decision: "reject_once" },
     { title: "an unknown tool with a path is refused and not judged as a read", mode: "unknown-tool-path", access: {}, answer: "allow_once", asked: [], decision: "reject_once" },
   ])("$title", async ({ mode, access, answer, asked, decision }) => {
     const env = await setup(mode);
-    const questions = await answerQuestions(await env.adapter.start(request(env, access)), [{ choices: [answer] }]);
-    expect(questions).toHaveLength(asked.length);
-    for (const [at, prompt] of asked.entries()) expect(questions[at]?.prompt).toContain(prompt);
+    const session = await env.adapter.start(request(env, access));
+    const questions: AgentQuestion[] = [];
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      questions.push(event.question);
+      expect(await session.answerQuestion(event.question.id, { choices: [answer] })).toBe(true);
+    });
+    expect(end.reason).toBe("done");
+    expect(questions.map((question) => question.prompt)).toEqual([...asked]);
     expect(env.decisions()).toEqual([decision]);
   });
 

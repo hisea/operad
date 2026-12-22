@@ -282,8 +282,7 @@ describe("the claude adapter session", () => {
     expect(end.retryable).toBeUndefined();
   });
 
-  test("a passing service failure is retryable", async () => {
-    const message = "API Error: 529 overloaded";
+  test.each(["ECONNRESET: The socket connection was closed unexpectedly", "API Error: 529 overloaded"])("a passing failure is retryable and said as it came: %s", async (message) => {
     const h = setup({ steps: [{ say: systemInit() }, { say: result({ is_error: true, result: message }) }] });
     const { end } = await runSession(await h.adapter.start(request(h.work)));
     expect(end).toMatchObject({ reason: "failed", message, retryable: true });

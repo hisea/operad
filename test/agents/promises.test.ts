@@ -108,7 +108,9 @@ function openAcp(
     resumed: () => textOf(paramsOf(root, "session/load")?.["sessionId"]),
     askedToStop: () => told(root, "session/cancel"),
     models: () =>
-      paramsIn(root, "session/set_config_option").flatMap((params) => (params["configId"] === "model" ? [params["value"]] : [])),
+      paramsIn(root, "session/set_config_option").flatMap((params) =>
+        params["configId"] === "model" && params["sessionId"] === `fake-${agent.toLowerCase()}-session` ? [params["value"]] : [],
+      ),
     asked: () => methodsIn(root),
     heard: () => recordedIn(root).length,
   };
@@ -148,7 +150,7 @@ async function openRadian(play: Play, root: string): Promise<Opened> {
     askedToStop: () => recordedIn(root)[0]?.["cancelled"] === true,
     models: () => {
       const argv = (recordedIn(root)[0]?.["argv"] ?? []) as string[];
-      return argv.flatMap((word, at) => (argv[at - 1] === "--model" ? [word] : []));
+      return argv.flatMap((word, at) => (argv[at - 1] === "--model" ? [word] : word.startsWith("--model=") ? [word] : []));
     },
     asked: () => (recordedIn(root)[0]?.["methods"] ?? []) as string[],
     heard: () => recordedIn(root).length,
