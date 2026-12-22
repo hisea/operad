@@ -1,0 +1,105 @@
+// The session of an opened chat, both apps' (../../src/logic/chatsession.ts): what a refusal of each thing asked says,
+// and what the two apps ask of it differently. Signals here are plain values.
+import { describe, expect, test } from "bun:test";
+import { OperadApiError, type Chat, type OperadClient, type TaskDetail } from "../../src/api/operad-api";
+import { ChatSession, type Cells, type ChatSessionOptions } from "../../src/logic/chatsession";
+import { fakeClient } from "../fake";
+
+const cells: Cells = {
+  signal: <T>(first: T) => {
+    let value = first;
+    return Object.assign((): T => value, {
+      set: (next: T) => {
+        value = next;
+      },
+      update: (change: (now: T) => T) => {
+        value = change(value);
+      },
+    });
+  },
+  computed: <T>(read: (previous: T | undefined) => T) => () => read(undefined),
+  untracked: <T>(read: () => T) => read(),
+};
+
+const CHAT: Chat = { id: "chat-b", owner: "research", kind: "bot", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" };
+/** An agent this computer does not have, as the server refuses it. */
+const AGENT = new OperadApiError(409, 'this server does not run an agent named "gemini"', "agent");
+const AGENT_SAID = "gemini is not installed on this computer.";
+const PLAIN = new OperadApiError(409, "no");
+
+function open(answers: Partial<OperadClient>, options: ChatSessionOptions = {}) {
+  const fake = fakeClient({ readChat: () => Promise.resolve(CHAT), chatEvents: () => new Promise(() => undefined), ...answers });
+  const told: string[] = [];
+  const session = new ChatSession(cells, fake.client, "chat-b", { schedule: () => () => undefined, onRefusal: (line) => told.push(line), ...options });
+  return { fake, session, told };
+}
+
+const field = (text: string) => ({ text: cells.signal(text), chips: cells.signal([]) });
+const opened = async (made: ReturnType<typeof open>): Promise<ReturnType<typeof open>> => {
+  await made.fake.next("readChat");
+  await Promise.resolve();
+  return made;
+};
+
+/** What each thing a person asks calls, and what the session does with its refusal. */
+const ASKED: readonly { readonly name: string; readonly call: keyof OperadClient; readonly ask: (session: ChatSession) => Promise<unknown>; readonly gives: unknown; readonly agent: string }[] = [
+  { name: "a reply", call: "sendMessage", ask: (s) => s.send(cells.signal("hello"), false), gives: { kind: "refused" }, agent: AGENT_SAID },
+  { name: "a bot's message", call: "sendMessage", ask: (s) => s.sendBot(false), gives: { kind: "refused" }, agent: AGENT_SAID },
+  { name: "a choice of the menu", call: "changeChatSettings", ask: (s) => s.choose("agent", "gemini"), gives: undefined, agent: AGENT_SAID },
+  { name: "an edit of a waiting message", call: "changeWaiting", ask: (s) => s.editWaiting("w1", "x"), gives: false, agent: AGENT_SAID },
+  { name: "a withdrawn message", call: "withdrawWaiting", ask: (s) => s.withdrawWaiting("w1"), gives: false, agent: AGENT_SAID },
+  { name: "a waiting message sent now", call: "sendWaiting", ask: (s) => s.sendWaiting("w1"), gives: false, agent: AGENT_SAID },
+  { name: "reflecting", call: "startReview", ask: (s) => s.reflect(), gives: undefined, agent: AGENT_SAID },
+  // A stop says the server's line as it is.
+  { name: "a stop", call: "stopChat", ask: (s) => s.stopReply(), gives: undefined, agent: AGENT.message },
+];
+
+describe("what a refusal says", () => {
+  for (const one of ASKED) {
+    test(one.name, async () => {
+      for (const [error, line] of [[PLAIN, "no"], [AGENT, one.agent]] as const) {
+        const { session, told } = await opened(open({ [one.call]: () => Promise.reject(error) }, { held: () => field("hello") }));
+        expect(await one.ask(session)).toEqual(one.gives);
+        expect(session.refusal()).toBe(line);
+        expect(told).toEqual([line]);
+      }
+    });
+
+    test(`${one.name}, after the page was left`, async () => {
+      let refuse = (_: unknown): void => undefined;
+      const { session, told } = await opened(open({ [one.call]: () => new Promise((_, reject) => (refuse = reject)) }, { held: () => field("hello") }));
+      const asked = one.ask(session);
+      session.dispose();
+      refuse(PLAIN);
+      await asked;
+      expect(session.refusal()).toBeUndefined();
+      expect(told).toEqual([]);
+    });
+  }
+});
+
+describe("what the two apps ask differently", () => {
+  for (const [name, abortSend, aborted] of [["the desktop lets a reply that is being sent go on when the page is left", false, undefined], ["the phone ends its request", true, true]] as const) {
+    test(name, async () => {
+      const { fake, session } = await opened(open({ sendMessage: () => new Promise(() => undefined) }, { abortSend }));
+      void session.send(cells.signal("hello"), false);
+      session.dispose();
+      expect((fake.of("sendMessage")[0]?.args[2] as AbortSignal | undefined)?.aborted).toBe(aborted);
+    });
+  }
+
+  const detail = { id: "t1", createdAt: 0 } as TaskDetail;
+  for (const [name, reports, shown] of [["a detail that differs in its result alone changes nothing where no reports are shown", false, undefined], ["and is shown where they are", true, "made"]] as const) {
+    test(name, async () => {
+      let result: string | undefined;
+      const { session } = await opened(open({ readTask: () => Promise.resolve({ ...detail, ...(result === undefined ? {} : { result }) }), listTasks: () => Promise.resolve({ tasks: [] }) }, { reports }));
+      session.loadDetail("t1");
+      await Promise.resolve();
+      result = "made";
+      session.loadDetail("t1");
+      await Promise.resolve();
+      const now = session.detail();
+      expect(now.state === "loaded" ? now.value.result : "not loaded").toBe(shown as string);
+    });
+  }
+});
