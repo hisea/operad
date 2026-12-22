@@ -22,6 +22,8 @@ The server is small because it does only the four things of ADR 0001, not becaus
 
 The platform layer (process groups, file locks, directory watches, pseudo terminals, sqlite open settings) is under all of them. A module calls another module's functions directly. Nothing is registered or loaded at run time.
 
+The session that runs is the one asked for. When an agent asked to go on in an earlier session answers with another one, the run fails before anything is sent to it; a failed round leaves the chat its session, and no new one is opened in its place.
+
 ### D2: The words a person sees
 
 - Six nouns: **bot**, **project**, **chat**, **task**, **queue** and **inbox** (收件箱: the list of what waits for a person; named pending until 2026-12-17, owner).
