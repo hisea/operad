@@ -244,6 +244,13 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
 
 /**
+ * Who holds Bun's own code. Bun publishes a licence file that says it is MIT
+ * and holds no copyright line and no text of that licence, so both are said
+ * here: they must be under Bun's heading whatever the packages bring.
+ */
+const BUN_HOLDER = "Copyright (c) the authors of Bun, https://github.com/oven-sh/bun. Bun states no copyright line of its own; it is under the MIT licence:";
+
+/**
  * The notices of everything a release ships that others made: Bun, the
  * tailscale library and every package. A package with no licence file of its
  * own gets the standard text of its licence; one whose licence has no text
@@ -255,7 +262,7 @@ export function noticesText(server: string, bunNotices: string, libraryNotices: 
   const standard: Record<string, string | undefined> = { MIT, "Apache-2.0": apache };
   const parts = [
     "# Third-party notices\n\nThe server this app carries holds the work below, each under its own licence.",
-    `# Bun ${BUN_VERSION}\n\n${bunNotices.trim()}`,
+    `# Bun ${BUN_VERSION}\n\n${BUN_HOLDER}\n\n${MIT}\n\n${bunNotices.trim()}`,
     `# The tailscale library\n\n${libraryNotices.map((text) => text.trim()).join("\n\n")}`,
     "# Packages",
   ];

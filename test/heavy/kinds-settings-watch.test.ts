@@ -16,7 +16,7 @@ import { cleanupTempRoots, tempRoot } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 const FAKE_AGENTS: AgentsSettings = {
-  agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
+  agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
 };
 
 function collector() {

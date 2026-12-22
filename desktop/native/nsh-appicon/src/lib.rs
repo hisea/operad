@@ -1,13 +1,16 @@
-//! The running app itself, for Native Shell apps on macOS: its icon, which nsh
-//! sets once from `nsh.json` and has no call to change, and where its bundle's
-//! Resources are, which nsh does not tell. TSX imports the module as
-//! `nsh-appicon`; its TypeScript declarations are generated from these
-//! signatures into `.nsh/types/nsh-appicon.d.ts`.
+//! The app's icon and the running app itself, for Native Shell apps. nsh sets
+//! the icon once, from `nsh.json`, and has no call that changes it: on macOS the
+//! running app is given a picture, on iOS the system is asked for one of the
+//! app's alternate icons. nsh does not tell where the bundle's Resources are
+//! either. TSX imports the module as `nsh-appicon`; its TypeScript declarations
+//! are generated from these signatures into `.nsh/types/nsh-appicon.d.ts`.
 
+pub mod alternate;
 pub mod bundle;
 pub mod icon;
 
 use nsh_core::prelude::*;
+use tokio::sync::oneshot;
 
 /// What the module exports to TSX.
 #[native_module("nsh-appicon")]
@@ -33,7 +36,7 @@ impl AppBundle {
     }
 }
 
-/// The icon the Dock and the app switcher show while the app runs.
+/// The app's icon: the Dock's and the app switcher's on macOS, the home screen's on iOS.
 #[module]
 pub struct AppIcon;
 
@@ -46,6 +49,35 @@ impl AppIcon {
         run_on_main_thread(move || icon::set(&image))
             .await
             .unwrap_or(Err(icon::UNAVAILABLE))
+            .map_err(String::from)
+    }
+
+    /// iOS: the name of the alternate icon the system shows, `null` for the
+    /// app's own. Rejects with a fixed text elsewhere.
+    pub async fn chosen() -> Result<Option<String>, String> {
+        run_on_main_thread(alternate::chosen)
+            .await
+            .unwrap_or(Err(alternate::UNAVAILABLE))
+            .map_err(String::from)
+    }
+
+    /// iOS: makes the alternate icon `name` the app's, `null` its own. Resolves
+    /// when the system has changed it; rejects with a fixed text when the system
+    /// refuses, and the icon shown stays then. iOS tells the person itself.
+    pub async fn choose(name: Option<String>) -> Result<(), String> {
+        let (answer, told) = oneshot::channel();
+        run_on_main_thread(move || {
+            alternate::choose(
+                name.as_deref(),
+                Box::new(move |result| {
+                    let _ = answer.send(result);
+                }),
+            );
+        })
+        .await
+        .map_err(|_| String::from(alternate::UNAVAILABLE))?;
+        told.await
+            .unwrap_or(Err(alternate::UNAVAILABLE))
             .map_err(String::from)
     }
 }

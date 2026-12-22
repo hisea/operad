@@ -94,7 +94,7 @@ function openRepo(
     projectPath: repo,
     home: join(root, "home"),
     agents: {
-      agents: { fake: { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 } },
+      agents: { fake: { wallTimeSecs: 6000, stallSecs: 6000 } },
     },
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
   });
@@ -817,7 +817,7 @@ test("a check entering the quiet wait lets the scheduler start a queued task, an
   notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
   const clock = manualClock();
   // Agent sessions to spare, so only the queue place can keep a task waiting.
-  const w = openWorld({ root, clock, agents: { agents: { fake: { sessions: 8, wallTimeSecs: 600, stallSecs: 600 } } } });
+  const w = openWorld({ root, clock, agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } } });
   try {
     const a = w.open("a", {
       doneBy: "accept",

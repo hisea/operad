@@ -669,7 +669,7 @@ describe("what a form needs", () => {
     const options = botOptions({
       home: w.home,
       agentNames: AGENTS,
-      settings: { agents: { claude: { sessions: 1, wallTimeSecs: 1, stallSecs: 1, model: "opus" } } },
+      settings: { agents: { claude: { wallTimeSecs: 1, stallSecs: 1, model: "opus" } } },
       userHome: w.userHome,
     });
     expect(options.folder).toBe(join(w.home, "bots"));

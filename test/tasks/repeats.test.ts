@@ -34,7 +34,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
       queues: { default: { agents: ["fake"], places: 100 } },
     },
     agents: {
-      agents: { fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 } },
+      agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } },
     },
     ...options,
   });

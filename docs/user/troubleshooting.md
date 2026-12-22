@@ -23,7 +23,7 @@ First run `operad doctor`: it prints `FAIL` beside what is wrong. The server's o
 
 The reason is beside the task's state.
 
-- `queue "…" is full`: it waits for a place. Raise `places` of that queue in `.operad/project.json`, or `sessions` of the agent in `agents.json`. See [Agents and queues](queues.md).
+- `queue "…" is full`: it waits for a place. Raise `places` of that queue in `.operad/project.json`. See [Agents and queues](queues.md).
 - `queue "…" has no agents`: the queue is only for commands. Name another for the task.
 - `waiting for tasks: …`: it comes after those. When one of them was closed, a message to the task means: go on without it.
 - Paused: a scheduled task. Open it on the **Tasks** page, under **Scheduled**, and press **Resume**.

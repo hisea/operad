@@ -17,7 +17,7 @@ async function crashed(mode: "asked" | "approved") {
   const folder = join(root, "helper");
   mkdirSync(home, { recursive: true });
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+  writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
   writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { folder, agent: "fake" } } }));
   const child = Bun.spawn({ cmd: ["bun", CHILD, home, folder, mode], stdout: "pipe", stderr: "pipe" });
   await child.exited;

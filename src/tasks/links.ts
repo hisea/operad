@@ -149,22 +149,6 @@ export function linkFailed(link: TaskLink): boolean {
   return link.state === "failed" || (link.state === "returned" && link.returnedBy === "failure");
 }
 
-/** Moves the start of the open link's present run on by the time its round waited for a place: no agent ran then. */
-export function withoutWait(task: Task, waited: number, at: number): Task {
-  if (waited <= 0 || !hasTaskLinks(task)) return task;
-  const later = (start: number): number => Math.max(start, Math.min(start + waited, at));
-  return {
-    ...task,
-    links: taskLinks(task).map((link) => {
-      if (link.state !== "open") return link;
-      const entered = link.reenteredAt?.at(-1);
-      return entered === undefined
-        ? { ...link, startedAt: later(link.startedAt) }
-        : { ...link, reenteredAt: [...(link.reenteredAt ?? []).slice(0, -1), later(entered)] };
-    }),
-  };
-}
-
 /** Opens an ended link once more: the same number, with the time it was entered again. */
 function reenterLink(task: Task, existing: TaskLink, at: number): Task {
   const {

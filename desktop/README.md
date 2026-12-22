@@ -31,11 +31,14 @@ asked).
   on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad`), it
   asks once and registers the server as the person's service with
   `operad serve install`, then waits for it to answer, and makes its token
-  with `operad serve token --client "operad desktop"`. The app does not carry
-  `operad`: a packaged app (`scripts/desktop-package.ts`) runs it through
-  `/usr/bin/env` with the PATH stored when it was packaged
-  (`app/launchpath.ts`), and a run from source runs `operad` from the host's
-  PATH, both in the home folder (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
+  with `operad serve token --client "operad desktop"`. A release build
+  (`scripts/desktop-package.ts --release`) carries the server and Bun: it
+  copies them to `~/Library/Application Support/io.operad.desktop/server/` and
+  runs `operad` from that copy (`src/logic/bundled.ts`). Any other build does
+  not carry `operad`: a packaged app runs it through `/usr/bin/env` with the
+  PATH stored when it was packaged (`app/launchpath.ts`), and a run from source
+  runs `operad` from the host's PATH. All of them run it in the home folder
+  (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
   order, passing over empty and relative entries; `operad-path-check/` checks
   that for real. When none of them has `operad` the app says so. nsh 0.10
   gives a child no environment of its own, so `operad` itself runs from source

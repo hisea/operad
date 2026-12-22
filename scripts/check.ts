@@ -19,6 +19,9 @@
  * status 70, and so does a test LaunchAgent still loaded after the serial step.
  * A process the run left alive, found by its token or by a command that names
  * the run's test folder, fails with its own status.
+ * The heavy steps (the desktop and phone checks and the packaging test) take
+ * one file lock for all checkouts and worktrees of this user on this machine,
+ * say while they wait, and keep it until the last heavy step ends.
  * Each step's whole output is written in one piece and any failed
  * step fails the check.
  *
@@ -46,10 +49,10 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
-import { messageOf, definedEnv } from "../src/platform/support.ts";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { listEnvCarriers, readProcessTable, waitForChange, withLockFile } from "../src/platform/index.ts";
+import { messageOf, definedEnv, CHECK_MACHINE_WAIT_PREFIX } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import { agentsLeftBy, loadedTestAgents, runLaunchctl, type TestAgent } from "./launch-agents.ts";
 import {
@@ -157,6 +160,149 @@ export const SERIAL_TEST_FILES: readonly string[] = [
   // Packages a real app: minutes of compiling nsh's release runner, which slows every test beside it.
   DESKTOP_PACKAGE_TEST_FILE,
 ];
+
+/** The environment variable that lets the packaging test run before a release. */
+export const PACKAGE_TEST_ENV = "OPERAD_PACKAGE_TEST";
+/** Whether the packaging test's cases are on (off unless OPERAD_PACKAGE_TEST=1). */
+export function packageTestEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env[PACKAGE_TEST_ENV] === "1";
+}
+
+/** The environment variable that names the heavy check lock, for a test or a child run. */
+export const CHECK_LOCK_ENV = "OPERAD_CHECK_LOCK";
+/** How often a check waiting for a machine lock says again that it waits. */
+export const LOCK_WAIT_LINE_MS = 60_000;
+/** The line a check prints while it waits for the machine lock of the heavy steps. */
+export const HEAVY_LOCK_WAIT_LINE = `${CHECK_MACHINE_WAIT_PREFIX} held by another check`;
+/** The line a check prints while it waits for the LaunchAgent test of another check. */
+export const SHORT_LOCK_WAIT_LINE = "check: waiting for the LaunchAgent test of another check";
+/** The tests whose run loads the Mac enough to need the one machine lock. */
+export const HEAVY_TEST_FILES: readonly string[] = [DESKTOP_PACKAGE_TEST_FILE];
+
+export interface MachineLockOptions {
+  readonly lockPath?: string | undefined;
+  readonly log?: ((line: string) => void) | undefined;
+  readonly clock?: (() => number) | undefined;
+  readonly wait?: ((ms: number) => Promise<void>) | undefined;
+}
+
+/** One lock path for every checkout and worktree of this user on this machine. */
+export function machineLockPath(
+  name: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  if (name === "check-heavy") {
+    const given = env[CHECK_LOCK_ENV];
+    if (given !== undefined && given !== "") return given;
+  }
+  const home = homedir();
+  const cache = process.platform === "darwin"
+    ? join(home, "Library", "Caches", "operad")
+    : join(home, ".cache", "operad");
+  return join(cache, "locks", `${name}.lock`);
+}
+
+export function heavyCheckLockPath(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return machineLockPath("check-heavy", env);
+}
+
+export function serveLaunchdTestLockPath(): string {
+  return machineLockPath("serve-launchd-test");
+}
+
+async function withMachineLock<T>(
+  lockPath: string,
+  waitLine: string,
+  work: () => Promise<T> | T,
+  options: MachineLockOptions,
+): Promise<T> {
+  const log = options.log ?? ((line: string) => console.log(line));
+  const clock = options.clock ?? (() => Date.now());
+  const wait = options.wait ?? ((ms: number) =>
+    waitForChange(dirname(lockPath), basename(lockPath), ms));
+  let told = false;
+  let lastLineAt = 0;
+  return await withLockFile(lockPath, work, {
+    timeoutMs: Number.POSITIVE_INFINITY,
+    clock,
+    label: "check",
+    onLog: (message) => log(message),
+    wait: async (ms) => {
+      const now = clock();
+      if (!told || now - lastLineAt >= LOCK_WAIT_LINE_MS) {
+        told = true;
+        lastLineAt = now;
+        log(waitLine);
+      }
+      await wait(ms);
+    },
+  });
+}
+
+/** Runs `work` under the one machine lock of the heavy steps, saying when it waits. */
+export async function withHeavyLock<T>(
+  work: () => Promise<T> | T,
+  options: MachineLockOptions = {},
+): Promise<T> {
+  return await withMachineLock(
+    options.lockPath ?? heavyCheckLockPath(),
+    HEAVY_LOCK_WAIT_LINE,
+    work,
+    options,
+  );
+}
+
+/** Runs `work` under the short lock of the LaunchAgent test, saying when it waits. */
+export async function withServeLaunchdLock<T>(
+  work: () => Promise<T> | T,
+  options: MachineLockOptions = {},
+): Promise<T> {
+  return await withMachineLock(
+    options.lockPath ?? serveLaunchdTestLockPath(),
+    SHORT_LOCK_WAIT_LINE,
+    work,
+    options,
+  );
+}
+
+function testTitlesIn(source: string): string[] {
+  const titles: string[] = [];
+  const call = /\btest(?:\.[A-Za-z0-9_]+(?:\([^)]*\))?)?\s*\(\s*(["'`])((?:\\.|(?!\1)[\s\S])*?)\1/g;
+  for (const found of source.matchAll(call)) {
+    const raw = found[2] ?? "";
+    titles.push(raw.replace(/\\(["'`\\])/g, "$1"));
+  }
+  return titles;
+}
+
+/** Whether `pattern` names a test in a heavy Mac test file. */
+export function patternMatchesHeavyTest(
+  cwd: string,
+  pattern: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (!packageTestEnabled(env)) return false;
+  let wanted: RegExp;
+  try {
+    wanted = new RegExp(pattern);
+  } catch {
+    return false;
+  }
+  for (const file of HEAVY_TEST_FILES) {
+    let source: string;
+    try {
+      source = readFileSync(join(cwd, file), "utf8");
+    } catch {
+      continue;
+    }
+    if (testTitlesIn(source).some((title) => wanted.test(title))) return true;
+  }
+  return false;
+}
 /**
  * The two parts of one check (ADR 0002 D8): `server` is install, type check,
  * lint and the server suite and may run on a worker node; `apps` is install,
@@ -360,6 +506,8 @@ export function readChangedFiles(cwd: string, gitRunner: GitRunner = realGit): C
 export interface PlannedCommand {
   readonly command: string;
   readonly reason: string;
+  /** True when running this command loads the machine enough to need the one machine lock. */
+  readonly heavy: boolean;
 }
 
 export interface SkippedCommand {
@@ -397,6 +545,7 @@ export interface PlanOptions {
   readonly all?: boolean | undefined;
   readonly allReason?: string | undefined;
   readonly base?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 export function planForClassification(
@@ -418,6 +567,7 @@ export function planForClassification(
   }
   const packagingChanged = classification.files.filter(isDesktopPackageInput);
   const packagingTestRuns = all || packagingChanged.length > 0;
+  const packageTest = packageTestEnabled(options.env);
   const packagingTestReason = all
     ? forcedReason
     : `packaging inputs changed: ${packagingChanged.join(", ")}`;
@@ -428,7 +578,7 @@ export function planForClassification(
   for (const command of ALWAYS_COMMANDS) {
     if (command === LINT_COMMAND && server) {
       // The server part lints what needs no nsh, and says what it leaves.
-      commands.push({ command: LINT_SERVER_COMMAND, reason: "always" });
+      commands.push({ command: LINT_SERVER_COMMAND, reason: "always", heavy: false });
       left.push({
         command: LINT_APPS_COMMAND,
         reason: "left to the apps part: the Native Shell folders need nsh",
@@ -436,17 +586,18 @@ export function planForClassification(
     } else if (command === LINT_COMMAND && apps) {
       // The whole check always lints, so the apps part always lints the Native Shell
       // folders: with the server part's lint, every path of the whole lint is covered.
-      commands.push({ command: LINT_APPS_COMMAND, reason: "always" });
+      commands.push({ command: LINT_APPS_COMMAND, reason: "always", heavy: false });
       left.push({ command: LINT_SERVER_COMMAND, reason: "left to the server part" });
     } else if (apps && command !== ALWAYS_COMMANDS[0]) {
       left.push({ command, reason: "left to the server part" });
-    } else commands.push({ command, reason: "always" });
+    } else commands.push({ command, reason: "always", heavy: false });
   }
   const addOrSkip = (
     part: Part,
     command: string,
     reason: string,
     skipReason: string,
+    heavy: boolean,
   ): void => {
     const toApps = part === "desktop" || part === "phone";
     if (server && toApps) {
@@ -455,6 +606,7 @@ export function planForClassification(
       commands.push({
         command: apps && toApps ? `${command} ${REQUIRE_TOOLS_FLAG}` : command,
         reason,
+        heavy,
       });
     } else skipped.push({ command, reason: skipReason });
   };
@@ -467,6 +619,7 @@ export function planForClassification(
     SERVER_COMMAND,
     all ? forcedReason : `server files changed${sharedNote}`,
     "no server files changed",
+    side !== "server" && packagingTestRuns && packageTest,
   );
   if (apps && selected.has("server")) {
     left.push({
@@ -488,7 +641,7 @@ export function planForClassification(
     });
   }
   if (side !== "server" && packagingTestRuns && !selected.has("server")) {
-    commands.push({ command: DESKTOP_PACKAGE_COMMAND, reason: packagingTestReason });
+    commands.push({ command: DESKTOP_PACKAGE_COMMAND, reason: packagingTestReason, heavy: packageTest });
   }
   if (!packagingTestRuns) {
     skipped.push({ command: DESKTOP_PACKAGE_TEST_FILE, reason: packagingTestSkipReason });
@@ -498,13 +651,13 @@ export function planForClassification(
     : classification.counts.desktop > 0
       ? "desktop files changed"
       : "shared or generated files changed";
-  addOrSkip("desktop", DESKTOP_COMMAND, desktopReason, "no desktop files changed");
+  addOrSkip("desktop", DESKTOP_COMMAND, desktopReason, "no desktop files changed", true);
   const phoneReason = all
     ? forcedReason
     : classification.counts.phone > 0
       ? "phone files changed"
       : "shared or generated files changed";
-  addOrSkip("phone", PHONE_COMMAND, phoneReason, "no phone files changed");
+  addOrSkip("phone", PHONE_COMMAND, phoneReason, "no phone files changed", true);
   skipped.push({
     command: REAL_TEST_COMMAND,
     reason: REAL_TEST_SKIP_REASON,
@@ -551,6 +704,7 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: override ? `${CHECK_ALL_ENV} is set` : changed.reason,
       side: options.side,
+      env,
     });
   }
   const classification = classifyChanges(changed.files);
@@ -560,11 +714,13 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: `${CHECK_ALL_ENV} is set`,
       side: options.side,
+      env,
     });
   }
   return planForClassification(classification, {
     base: changed.base,
     side: options.side,
+    env,
   });
 }
 
@@ -1271,6 +1427,11 @@ export interface RunOptions {
   /** Replaces the search for processes this run left alive. */
   readonly findLeftovers?: (() => Promise<readonly LeftoverProcess[]>) | undefined;
   readonly log?: ((line: string) => void) | undefined;
+  /** The machine lock path, for a test; defaults to the one lock of this user. */
+  readonly lockPath?: string | undefined;
+  /** Injects the clock and wait of the machine lock, for a test. */
+  readonly lockClock?: (() => number) | undefined;
+  readonly lockWait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 export interface RunResult {
@@ -1325,13 +1486,13 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
   let exitCode = 0;
   let folderReported = false;
   const reportFolder = (problem: string): void => { if (!folderReported) log(`check: ${problem}`); };
-  for (const planned of plan.commands) {
+  const executeCommand = async (planned: PlannedCommand): Promise<boolean> => {
     const stop = (): void => {
       if (exitCode === 0) exitCode = 2;
       failedCommand = failedCommand ?? planned.command;
       folderLost = true;
     };
-    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); return false; }
     log(`check: $ ${planned.command}`);
     commandsRun.push(planned.command);
     let code: number;
@@ -1353,25 +1514,67 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
         code = await (run ?? runShell)(planned.command, options.cwd, runEnv);
       }
     } catch (error) {
-      if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
+      if (workingFolderProblem(options.cwd) !== undefined) { stop(); return false; }
       // A command that throws is a failure that names no test; its text stays in the log.
       log(`check: ${planned.command} threw: ${messageOf(error)}`);
       if (exitCode === 0) exitCode = 1;
       failedCommand = failedCommand ?? planned.command;
       otherFailure = otherFailure ?? planned.command;
-      break;
+      return false;
     }
-    if (workingFolderProblem(options.cwd) !== undefined) { stop(); break; }
+    if (workingFolderProblem(options.cwd) !== undefined) { stop(); return false; }
     if (code !== 0) {
       if (exitCode === 0) exitCode = code;
       failedCommand = failedCommand ?? planned.command;
       log(`check: failed: ${planned.command} (exit ${code})`);
       // A suite that failed by named tests does not stop the check: the
       // desktop and phone checks still run, and the server reruns each test.
-      if ((planned.command === SERVER_COMMAND || planned.command === DESKTOP_PACKAGE_COMMAND) && testsOnly) continue;
+      if ((planned.command === SERVER_COMMAND || planned.command === DESKTOP_PACKAGE_COMMAND) && testsOnly) return true;
       otherFailure = otherFailure ?? planned.command;
+      return false;
+    }
+    return true;
+  };
+  const lastHeavy = plan.commands.reduce(
+    (last, entry, index) => (entry.heavy ? index : last),
+    -1,
+  );
+  let position = 0;
+  while (position < plan.commands.length) {
+    const planned = plan.commands[position];
+    if (planned === undefined) break;
+    if (!planned.heavy || lastHeavy < position) {
+      if (!(await executeCommand(planned))) break;
+      position += 1;
+      continue;
+    }
+    let stoppedInLock = false;
+    try {
+      await withHeavyLock(async () => {
+        while (position <= lastHeavy) {
+          const current = plan.commands[position];
+          if (current === undefined) break;
+          const goOn = await executeCommand(current);
+          position += 1;
+          if (!goOn) {
+            stoppedInLock = true;
+            break;
+          }
+        }
+      }, {
+        lockPath: options.lockPath ?? heavyCheckLockPath(env),
+        ...(options.lockClock === undefined ? {} : { clock: options.lockClock }),
+        ...(options.lockWait === undefined ? {} : { wait: options.lockWait }),
+        log,
+      });
+    } catch (error) {
+      log(`check: the machine lock threw: ${messageOf(error)}`);
+      if (exitCode === 0) exitCode = 1;
+      failedCommand = failedCommand ?? "the machine lock";
+      otherFailure = otherFailure ?? "the machine lock";
       break;
     }
+    if (stoppedInLock) break;
   }
   // A folder that is gone prints no marker: its one line stays the last, and
   // the server's rerun runs in that folder too, so it cannot pass.

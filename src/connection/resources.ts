@@ -665,7 +665,6 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("modelDisplayName", catalogModelName(options.models, agent ?? unopenedAgent(options, target), model)),
     messages: (chat?.messages ?? []).map((message) => messageJson(message, lineZone(message))),
     waiting: (chat?.waiting ?? []).map((message) => messageJson(message, lineZone(message))),
-    waitsForPlace: options.chats.waitsForPlace(id),
     ...optional("context", chatContext(chat?.messages ?? [])),
     ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
     ...(chat?.fresh === true ? { newSession: true } : {}),
@@ -1349,6 +1348,10 @@ async function readChat(input: HandlerInput, options: ResourcesOptions): Promise
   return chatJson(options, id, target, await options.chats.get(id), last);
 }
 
+// `sessions` limits nothing. The answer keeps the old default so that a client built when it was required still
+// reads it; it can go once no such client is in use.
+const UNUSED_AGENT_SESSIONS = 1;
+
 function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Json {
   const queues = options.projects.flatMap((project) =>
     Object.values(project.projects.settings().queues),
@@ -1358,7 +1361,7 @@ function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Jso
       const settings = agentSettingsFor(options.agents, name);
       return {
         name,
-        sessions: settings.sessions,
+        sessions: UNUSED_AGENT_SESSIONS,
         wallTimeSecs: settings.wallTimeSecs,
         stallSecs: settings.stallSecs,
         ...optional("model", settings.model),

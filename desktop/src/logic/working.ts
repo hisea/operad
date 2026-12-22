@@ -244,11 +244,6 @@ export function turnLine(input: { readonly steps: readonly LiveStep[]; readonly 
   return stepLine(input.steps, undefined, { time: formatDuration(Math.max(0, input.now - input.startedAt)) });
 }
 
-/** The line of a round that waits for a place: the words a waiting link has, and no time, since its agent has not started. */
-export function placeLine(): WorkingLine {
-  return { word: WORDS.waitingForPlace, announce: WORDS.waitingForPlace };
-}
-
 /** How long until the turn's time changes. */
 export function turnElapsedChangeIn(startedAt: number, now: number): number {
   return now < startedAt ? startedAt - now : durationChangeDelay(now - startedAt);

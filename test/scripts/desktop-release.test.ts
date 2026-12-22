@@ -71,6 +71,16 @@ describe("the packages of a release", () => {
     }
   });
 
+  test("Bun's copyright line and the MIT text stand under Bun's heading, though no package brings them", async () => {
+    const server = await tempRoot();
+    mkdirSync(join(server, "node_modules"));
+    const notices = noticesText(server, "bun's notices", []);
+    const bun = notices.slice(notices.indexOf(`# Bun ${BUN_VERSION}`), notices.indexOf("# The tailscale library"));
+    for (const part of ["Copyright (c) the authors of Bun", "Permission is hereby granted, free of charge", 'THE SOFTWARE IS PROVIDED "AS IS"', "bun's notices"]) {
+      expect(bun).toContain(part);
+    }
+  });
+
   test("one with no licence file and no standard text stops the build", async () => {
     const server = await tempRoot();
     writePackage(join(server, "node_modules", "closed"), { name: "closed", version: "1.0.0", license: "SEE LICENSE IN README" });

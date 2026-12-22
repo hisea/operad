@@ -142,7 +142,7 @@ async function setup(startAt: string): Promise<Fixture> {
       defaultQueue: "default",
       queues: { default: { agents: ["fake"], places: 100 } },
     },
-    agents: { agents: { fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 } } },
+    agents: { agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } } },
   };
   return { tasks: openTasks(options), store, now, path, reopen: () => openTasks(options) };
 }
