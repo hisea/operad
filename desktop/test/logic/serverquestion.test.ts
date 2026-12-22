@@ -7,10 +7,10 @@ afterEach(() => setWordsLanguage("en"));
 
 const ADD: Question = {
   id: "q1",
-  text: "Add this project?\n\nFolder: /work/tkrs\n\nTest command: bun test",
+  text: "Add this project?\n\nFolder: /work/harbor\n\nTest command: bun test",
   askedAt: 1,
   details: [
-    { label: "Folder", value: "/work/tkrs" },
+    { label: "Folder", value: "/work/harbor" },
     { label: "Test command", value: "bun test" },
     { label: "Agent", value: "claude · opus" },
   ],
@@ -20,7 +20,7 @@ describe("a question of the server with rows", () => {
   test("its title is the first line, and its rows keep their values", () => {
     expect(questionHeading(ADD)).toBe("Add this project?");
     expect(questionRows(ADD)).toEqual([
-      { label: "Folder", value: "/work/tkrs" },
+      { label: "Folder", value: "/work/harbor" },
       { label: "Test command", value: "bun test" },
       { label: "Agent", value: "claude · opus" },
     ]);
@@ -39,7 +39,7 @@ describe("a question of the server with rows", () => {
 
   test("a question with no rows, and a word with no translation, are shown as they came", () => {
     setWordsLanguage("zh-Hans");
-    const plain: Question = { id: "q2", text: "Change .operad/project.json of tkrs?\n\n- a\n+ b", askedAt: 1 };
+    const plain: Question = { id: "q2", text: "Change .operad/project.json of harbor?\n\n- a\n+ b", askedAt: 1 };
     expect(questionHeading(plain)).toBe(plain.text);
     expect(questionRows(plain)).toEqual([]);
     expect(serverWord("Apply")).toBe("Apply");

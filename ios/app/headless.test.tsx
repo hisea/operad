@@ -386,7 +386,7 @@ test("Pair in Chinese", async () => {
 });
 
 for (const [id, ground] of [
-  ["light", "#ffffff"],
+  ["light", "#f9f9fb"],
   ["dark", "#1c1c21"],
   ["paper", "#fbf8f2"],
   ["paper-dark", "#231e19"],
@@ -423,7 +423,7 @@ test("a 401 while a task page is open goes back to Pair, and the next pairing op
 });
 
 for (const [id, ground] of [
-  ["light", "#ffffff"],
+  ["light", "#f9f9fb"],
   ["dark", "#1c1c21"],
   ["paper", "#fbf8f2"],
   ["paper-dark", "#231e19"],

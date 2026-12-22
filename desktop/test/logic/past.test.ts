@@ -42,12 +42,12 @@ describe("the past token", () => {
     }
   });
 
-  test("light's ratios are the owner's: sheet and lift 4.02, fill 3.66, ground 3.26", () => {
+  test("light's ratios are the owner's: sheet 3.82, lift 4.02, fill 3.50, ground 3.26", () => {
     const light = set.themes.get("light");
     if (light === undefined) throw new Error("no light");
-    expect(pairRatio(light, { text: "past", on: "sheet", min: 3 })).toBeCloseTo(4.02, 2);
+    expect(pairRatio(light, { text: "past", on: "sheet", min: 3 })).toBeCloseTo(3.82, 2);
     expect(pairRatio(light, { text: "past", on: "lift", min: 3 })).toBeCloseTo(4.02, 2);
-    expect(pairRatio(light, { text: "past", on: "fill", min: 3 })).toBeCloseTo(3.66, 2);
+    expect(pairRatio(light, { text: "past", on: "fill", min: 3 })).toBeCloseTo(3.50, 2);
     expect(pairRatio(light, { text: "past", on: "ground", min: 3 })).toBeCloseTo(3.26, 2);
   });
 
