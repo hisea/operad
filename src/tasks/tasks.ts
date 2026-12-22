@@ -17,7 +17,6 @@ import type { Store } from "../store/index.ts";
 import {
   MergeCancelledError,
   TaskAuthorisationError,
-  TaskClosedError,
   TaskRuleError,
   TaskStartRefusedError,
   TaskStateError,
@@ -34,7 +33,6 @@ import {
   latestAutomaticReviewOf,
   linkFailedCheck,
   newerTask,
-  replyLinks,
   reviewWaitEnd,
   startsWithoutPlace,
   waitingForReview,
@@ -43,12 +41,10 @@ import {
   agentLinkPassed,
   atCheckAgain,
   chainFailed,
-  chainMayBeAccepted,
   checksFailedOn,
   linkPassed,
   mergeCheckDecides,
   replyChanges,
-  replyReturn,
   returnLimit,
   withoutCheck,
 } from "./chain-run.ts";
@@ -124,41 +120,24 @@ import {
   uncheckedAgain,
   workingAgain,
 } from "./task-moves.ts";
-
-/**
- * What stands for a task's result when its agent said nothing. A review has
- * none: its messages are the brief and the server's, never the reviewer's
- * reply, and findings are read from a result only.
- */
-function lastMessage(task: Task): string {
-  if (task.review !== undefined) return "";
-  const last = task.messages[task.messages.length - 1];
-  return last?.text ?? "";
-}
-
-/** A project task of the fixed steps, done by acceptance, that changed nothing: it is done with its last message and runs no check. */
-function doneUnchanged(task: Task): boolean {
-  return (
-    task.owner.type === "project" &&
-    task.chainRun === undefined &&
-    task.review === undefined &&
-    task.treeOf === undefined &&
-    task.rules.doneBy === "accept" &&
-    task.changed === false
-  );
-}
+import {
+  accumulatedChanged,
+  afterCheckFailed,
+  afterCheckPassed,
+  assertAfterDone,
+  assertMayAccept,
+  assertMayMerge,
+  checkedAgainLater,
+  doneOrMerging,
+  doneUnchanged,
+  followUp,
+  lastMessage,
+  prepareOutcomeApplies,
+  replyMove,
+} from "./outcomes.ts";
 
 function sameChecks(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((check, index) => check === right[index]);
-}
-
-/** Code changes accumulate across work rounds until they are merged. */
-function accumulatedChanged(
-  previous: boolean | undefined,
-  round: boolean | undefined,
-): boolean {
-  if (round === false) return previous === true;
-  return true;
 }
 
 class TaskService implements Tasks {
@@ -481,53 +460,12 @@ class TaskService implements Tasks {
     return this.checkAgain(before, ended, map, now, note);
   }
 
-  /** Sends a pending task with its checks cleared back to where it can be checked. */
-  private checkAgain(
-    task: Task,
-    invalidated: Task,
-    map: ReadonlyMap<string, Task>,
-    now: number,
-    note: string,
-  ): Task {
-    // Checking the older work would pass over the reply: it stays with a person.
-    if (task.unworked === true && task.head > 0) return invalidated;
-    const closed = unwaivedClosedAfter(task, map);
-    if (closed.length > 0) {
-      return changeTask(invalidated, now, {
-        state: "pending",
-        step: undefined,
-        reason: closedReason(task, closed),
-      });
-    }
-    const waiting = unfinishedAfter(task, map);
-    if (waiting.length > 0) {
-      return changeTask(invalidated, now, {
-        state: "queued",
-        step: task.head > 0 ? "check" : undefined,
-        reason: `waiting for tasks: ${waiting.join(", ")}`,
-        agent: undefined,
-      });
-    }
-    if (task.head === 0) {
-      return changeTask(invalidated, now, {
-        state: "queued",
-        step: undefined,
-        reason: this.places.queuedReasonFor(task, map, now),
-        agent: undefined,
-      });
-    }
-    const queued = changeTask(invalidated, now, { state: "queued", step: "check", reason: note });
-    const decision = this.starting.startDecision(queued, map, now);
-    if (decision.ok) return this.starting.startTransition(queued, now, {}, note);
-    if (decision.blockedBy === "closed") {
-      return changeTask(invalidated, now, {
-        state: "pending",
-        step: undefined,
-        reason: decision.reason,
-      });
-    }
-    if (decision.blockedBy === "queue") return queued;
-    return changeTask(queued, now, { reason: decision.reason });
+  private checkAgain(task: Task, invalidated: Task, map: ReadonlyMap<string, Task>, now: number, note: string): Task {
+    return checkedAgainLater(task, invalidated, map, now, note, {
+      queuedReason: (queued) => this.places.queuedReasonFor(queued, map, now),
+      decide: (queued) => this.starting.startDecision(queued, map, now),
+      start: (queued) => this.starting.startTransition(queued, now, {}, note),
+    });
   }
 
   settleOffer(id: string, at: number, taken: boolean): void {
@@ -570,103 +508,24 @@ class TaskService implements Tasks {
         : {}),
       ...replyChanges(task, fromPersonOrOpener),
     });
-    const returned = replyReturn(task, withMessage, now);
-    if (returned !== undefined) {
-      clearCheckWait(this.store, id);
-      this.running.abortActive(id);
-      const waived = [...task.waived, ...unwaivedClosedAfter(task, taskMap(this.store))];
-      return this.moveChain(id, "tasks:reply", () => ({ ...returned, waived }));
-    }
-    if (task.state === "working" && task.step === "work" && options.delivered !== true &&
-      task.links?.some((link) => link.state === "open" && link.taskId !== undefined) === true) {
-      return saveTask(this.store, withMessage, "tasks:reply");
-    }
-    if (task.state === "queued") {
-      // A reply changes what it will do; it still waits for what it waited for,
-      // and it will work on the reply before any check from an older round.
-      const queued = changeTask(withMessage, now, { step: undefined });
-      const map = taskMap(this.store);
-      const next = this.places.refreshDependencyState(queued, map, now);
-      return saveTask(this.store, next, "tasks:reply");
-    }
-    if (task.state === "closed") {
-      throw new TaskClosedError(`task "${id}" is closed; a reply cannot reopen it`);
-    }
-    if (task.state === "done") {
+    const move = replyMove(task, posted, withMessage, () => taskMap(this.store), now, options);
+    if (move.kind === "follow") {
       // Main was already written; a later reply opens a new task that follows it.
-      return this.open({
-        owner: task.owner,
-        opener: task.opener,
-        message,
-        ...(sender === undefined ? {} : { sender }),
-        ...(task.model === undefined ? {} : { model: task.model }),
-        rules: {
-          after: [task.id],
-          queue: task.rules.queue,
-          checks: task.rules.checks,
-          doneBy: task.rules.doneBy,
-          openerAuthorised: task.rules.openerAuthorised,
-        },
-      });
+      return this.open(followUp(task, message, sender));
     }
-    const held = options.delivered === true ? { delivered: true } : options.offered === true ? { offered: true } : undefined;
-    if (held !== undefined && task.state === "working" && task.step === "work") {
-      const taken = [...task.messages, { ...posted, ...held }];
-      return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
+    if (move.kind === "keep") return saveTask(this.store, move.task, "tasks:reply");
+    if (move.kind === "wait") {
+      const next = this.places.refreshDependencyState(move.task, taskMap(this.store), now);
+      return saveTask(this.store, next, "tasks:reply");
     }
     clearCheckWait(this.store, id);
     this.running.abortActive(id);
-    const unplacedCheck = task.step === "check" && task.checkUnplaced === true;
-    if (task.state === "working" && (task.step === "review" || unplacedCheck)) {
-      // A review holds no place and no agent, nor does such a check: a reply returns the task to its queue.
-      const map = taskMap(this.store);
-      const queued = replyLinks(
-        task,
-        queuedAgain(withMessage, now, unplacedCheck && task.prepareAgain === true ? "prepare" : undefined),
-        now,
-        fromPersonOrOpener,
-      );
-      const next = this.places.refreshDependencyState(queued, map, now);
-      const saved = saveTask(this.store, next, "tasks:reply");
-      this.places.leaveWorking(id);
-      return saved;
-    }
-    if (task.state === "working" && task.step === "merge") {
-      // A merge holds no place: a reply stops it and returns the task to its queue.
-      const preparing = task.prepareAgain === true;
-      const map = taskMap(this.store);
-      const queued = changeTask(queuedAgain(withMessage, now, preparing ? "prepare" : undefined), now, {
-        prepareCancelled: undefined,
-      });
-      const next = this.places.refreshDependencyState(queued, map, now);
-      const saved = saveTask(this.store, next, "tasks:reply");
-      this.places.leaveWorking(id);
-      return saved;
-    }
-    if (task.state === "working") {
+    if (move.kind === "chain") return this.moveChain(id, "tasks:reply", () => move.task);
+    if (move.kind === "resume") {
       this.places.stopTaskSession(id);
-      const preparing = task.step === "prepare" || task.prepareAgain === true;
-      const moved = changeTask(workingAgain(withMessage, now, preparing), now, {
-        prepareCancelled: task.step === "prepare" ? true : undefined,
-      });
-      return saveTask(this.store, replyLinks(task, moved, now, true), "tasks:reply");
+      return saveTask(this.store, move.task, "tasks:reply");
     }
-    // Pending with an earlier task closed: go on without those closed tasks.
-    const map = taskMap(this.store);
-    const blockedClosed = unwaivedClosedAfter(task, map);
-    if (blockedClosed.length > 0) {
-      const waivedTask = changeTask(queuedAgain(withMessage, now), now, {
-        waived: [...task.waived, ...blockedClosed],
-      });
-      const next = this.places.refreshDependencyState(waivedTask, map, now);
-      const saved = saveTask(this.store, next, "tasks:reply");
-      this.places.leaveWorking(id);
-      return saved;
-    }
-    // A pending task holds no place (D8): it goes back to its queue and waits
-    // for a place before it works on the new message.
-    const queued = queuedAgain(withMessage, now);
-    const next = this.places.refreshDependencyState(queued, map, now);
+    const next = this.places.refreshDependencyState(move.task, taskMap(this.store), now);
     const saved = saveTask(this.store, next, "tasks:reply");
     this.places.leaveWorking(id);
     return saved;
@@ -755,7 +614,7 @@ class TaskService implements Tasks {
 
   finishPrepare(id: string, run?: number): Task {
     const task = this.requireWorkingStep(id, "prepare");
-    if (!this.prepareOutcomeApplies(task, run)) return task;
+    if (!prepareOutcomeApplies(task, run)) return task;
     const now = this.clock();
     const next = changeTask(task, now, {
       step: "work",
@@ -767,7 +626,7 @@ class TaskService implements Tasks {
 
   prepareNothingToDo(id: string, answer: string, run?: number): Task {
     const task = this.requireWorkingStep(id, "prepare");
-    if (!this.prepareOutcomeApplies(task, run)) return task;
+    if (!prepareOutcomeApplies(task, run)) return task;
     if (task.head > 0) {
       throw new TaskStateError(
         `task "${id}" has work from an earlier round and cannot end in prepare`,
@@ -786,7 +645,7 @@ class TaskService implements Tasks {
 
   prepareFailed(id: string, reason: string, run?: number): Task {
     const task = this.requireWorkingStep(id, "prepare");
-    if (!this.prepareOutcomeApplies(task, run)) return task;
+    if (!prepareOutcomeApplies(task, run)) return task;
     const failure = requireText(reason, "prepare failure reason");
     const now = this.clock();
     const next = changeTask(task, now, {
@@ -956,7 +815,7 @@ class TaskService implements Tasks {
       return this.moveChain(id, "tasks:approved", (at, time) => personApproved(at, time, options.commit));
     }
     const approves = openPersonLink(task) !== undefined;
-    const passed = this.assertMayAccept(task, by, options, stopsExec || approves);
+    const passed = assertMayAccept(task, by, options, stopsExec || approves);
     this.assertDependenciesDone(task);
     if (inReview) this.closeLinkTasks(id);
     if (stopsExec) {
@@ -975,19 +834,18 @@ class TaskService implements Tasks {
       ...(stopsExec ? { changed: task.changed === true } : {}),
     });
     if (!needsMerge(accepted)) {
-      const next = doneWith(accepted, now, accepted.result ?? lastMessage(accepted));
-      const saved = saveTask(this.store, next, "tasks:accepted");
+      const saved = saveTask(this.store, doneOrMerging(accepted, now, () => taskMap(this.store)), "tasks:accepted");
       this.places.leaveWorking(id);
       return saved;
     }
-    if (mergeInProgress(accepted, taskMap(this.store))) {
-      const saved = saveTask(this.store, mergingOrWaiting(accepted, now, true), "tasks:accepted-waiting");
+    const merging = doneOrMerging(accepted, now, () => taskMap(this.store));
+    if (merging.state === "queued") {
+      const saved = saveTask(this.store, merging, "tasks:accepted-waiting");
       this.places.leaveWorking(id);
       return saved;
     }
     this.places.leaveWorking(id);
-    const next = { ...mergingOrWaiting(accepted, now, false), agentModel: undefined };
-    return saveTask(this.store, next, "tasks:accepted");
+    return saveTask(this.store, { ...merging, agentModel: undefined }, "tasks:accepted");
   }
 
   /** The yes to a proposed task: it goes to its queue, and a repeating one may run. */
@@ -1015,71 +873,9 @@ class TaskService implements Tasks {
     return saveTask(this.store, opened, "tasks:proposed-opened");
   }
 
-  /**
-   * Refuses an acceptance that the checks or the task's rules do not allow, and
-   * answers whether the checks passed; the person may confirm to go on without.
-   * `stopsHere`: the person ends the chain at the link it stands at, so a chain
-   * that changed nothing needs no check.
-   */
-  private assertMayAccept(
-    task: Task,
-    by: TaskAcceptActor,
-    options: AcceptOptions,
-    stopsHere: boolean,
-  ): boolean {
-    const { id } = task;
-    if (task.unworked === true) {
-      throw new TaskStateError(
-        `no work has answered the latest reply to task "${id}"; reply again to have it done`,
-      );
-    }
-    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
-    const passed =
-      noChecks ||
-      (stopsHere && task.changed !== true) ||
-      (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
-    const failed = !noChecks && !passed && checksFailedOn(task);
-    if (failed && by !== "person") {
-      throw new TaskAuthorisationError(
-        `the checks of task "${id}" failed; only a person can accept it without them`,
-      );
-    }
-    if (!passed && !(failed && options.pastFailedChecks === true)) {
-      throw new TaskStateError(
-        `task "${id}" has not passed its checks on the latest work${
-          failed ? "; a person can confirm to merge it without them" : ""
-        }`,
-      );
-    }
-    if (by === "opener" && !task.rules.openerAuthorised) {
-      throw new TaskAuthorisationError(
-        `the opener is not authorised to accept task "${id}" as done`,
-      );
-    }
-    return passed;
-  }
-
   completeMerge(id: string, revision?: number): Task {
     const task = this.requireWorkingStep(id, "merge");
-    const expected = task.mergingRevision;
-    if (expected === undefined || expected !== task.head) {
-      throw new MergeCancelledError(`the merge of task "${id}" was cancelled`);
-    }
-    if (revision !== undefined && revision !== expected) {
-      throw new MergeCancelledError(
-        `the merge of revision ${revision} of task "${id}" was cancelled`,
-      );
-    }
-    if (task.checked !== task.head && task.unchecked !== task.head && !mergeCheckDecides(task)) {
-      throw new TaskStateError(
-        `task "${id}" cannot merge until its checks pass on revision ${task.head}`,
-      );
-    }
-    if (!task.accepted && task.rules.doneBy !== "checks") {
-      throw new TaskAuthorisationError(
-        `task "${id}" has not been accepted as done`,
-      );
-    }
+    assertMayMerge(task, revision);
     this.assertDependenciesDone(task);
     const now = this.clock();
     const next = changeTask(doneWith(task, now), now, {
@@ -1371,26 +1167,7 @@ class TaskService implements Tasks {
       ...(changedByCheck === false ? { changed: false } : {}),
     });
     if (task.chainRun !== undefined) return this.moveChain(task.id, "tasks:check-passed", () => linkPassed(passed, now));
-    if (passed.rules.doneBy === "checks") {
-      if (!needsMerge(passed)) {
-        const next = doneWith(passed, now, passed.result ?? lastMessage(passed));
-        const saved = saveTask(this.store, next, "tasks:check-passed");
-        this.places.leaveWorking(task.id);
-        return saved;
-      }
-      const accepted = changeTask(passed, now, {
-        accepted: true,
-        acceptedBy: "itself",
-      });
-      const next = mergingOrWaiting(accepted, now, mergeInProgress(accepted, taskMap(this.store)));
-      const saved = saveTask(this.store, next, "tasks:check-passed");
-      this.places.leaveWorking(task.id);
-      return saved;
-    }
-    const next = doneUnchanged(passed)
-      ? doneWith(passed, now, passed.result ?? lastMessage(passed))
-      : pendingWith(passed, now, WAITING_FOR_ACCEPTANCE);
-    const saved = saveTask(this.store, next, "tasks:check-passed");
+    const saved = saveTask(this.store, afterCheckPassed(passed, now, () => taskMap(this.store)), "tasks:check-passed");
     this.places.leaveWorking(task.id);
     return saved;
   }
@@ -1424,44 +1201,22 @@ class TaskService implements Tasks {
     if (task.chainRun !== undefined) {
       return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) => chainFailed(base, { reason: waits, commit }, time, limit));
     }
-    if (fails >= this.maxCheckFailures) {
-      const next = pendingWith(base, now, waits);
-      const saved = saveTask(
-        this.store,
-        linkFailedCheck(task, next, now, commit),
-        "tasks:check-failed",
-      );
-      this.places.leaveWorking(task.id);
-      return saved;
-    }
-    const again = task.prepareAgain === true;
-    if (task.checkUnplaced === true) {
-      // It held no place at its check, so it waits for one, as after a review.
-      const queued = changeTask(queuedAgain(base, now, again ? "prepare" : undefined), now, {
-        prepareCancelled: undefined,
-      });
+    const move = afterCheckFailed(task, base, now, this.maxCheckFailures);
+    if (move.kind === "requeue") {
       const map = taskMap(this.store);
-      map.set(task.id, queued);
-      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, queued, now, commit), map, now);
+      map.set(task.id, move.task);
+      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, move.task, now, commit), map, now);
       const saved = saveTask(this.store, waiting, "tasks:check-failed");
       this.places.leaveWorking(task.id);
       return saved;
     }
-    const next = workingAgain(base, now, again);
-    return saveTask(
-      this.store,
-      linkFailedCheck(task, next, now, commit),
-      "tasks:check-failed",
-    );
+    const saved = saveTask(this.store, linkFailedCheck(task, move.task, now, commit), "tasks:check-failed");
+    if (move.kind === "wait") this.places.leaveWorking(task.id);
+    return saved;
   }
 
   private requireTask(id: string): Task {
     return requireTask(this.store, id);
-  }
-
-  private prepareOutcomeApplies(task: Task, run: number | undefined): boolean {
-    if (run !== undefined) return run === task.prepareRun;
-    return task.prepareCancelled !== true;
   }
 
   workWaits(id: string, reason: string | undefined): void {
@@ -1471,17 +1226,7 @@ class TaskService implements Tasks {
   }
 
   private assertDependenciesDone(task: Task): void {
-    const map = taskMap(this.store);
-    const closed = unwaivedClosedAfter(task, map);
-    if (closed.length > 0) {
-      throw new TaskStateError(`task "${task.id}" cannot finish: ${closedReason(task, closed)}`);
-    }
-    const waiting = unfinishedAfter(task, map);
-    if (waiting.length > 0) {
-      throw new TaskStateError(
-        `task "${task.id}" cannot finish: waiting for tasks: ${waiting.join(", ")}`,
-      );
-    }
+    assertAfterDone(task, taskMap(this.store));
   }
 
   private requireWorkingStep(id: string, step: Task["step"]): Task {
