@@ -328,12 +328,13 @@ describe("the rows of the Theme files list", () => {
     const read = { names: stems.map((stem) => `${stem}.tokens`), fromVsCode: new Set<string>() };
     const set = loadThemes(builtIns, new Map(stems.map((stem) => [`${stem}.tokens`, "{nope"])));
     for (const row of fileRows(read, set)) {
-      expect(row.name).toBe("");
+      // Named by what is shown of the file, so the row and its Remove button are not nameless.
+      expect(row.name).toBe(".tokens");
       expect(row.shown).toBe(".tokens");
       expect(/[\u202E\u0007\u200B]/.test(`${row.name}${row.shown}${row.problem ?? ""}`)).toBe(false);
     }
     // A file the loader did not list as refused (not in the set at all) is the same.
-    for (const row of fileRows(read, { themes: new Map(), refused: [] })) expect(row.name).toBe("");
+    for (const row of fileRows(read, { themes: new Map(), refused: [] })) expect(row.name).toBe(".tokens");
   });
 
   test("a refusal line that repeats the file's text is cleaned and capped before it is shown", () => {

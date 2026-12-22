@@ -3234,7 +3234,7 @@ for (const reducedMotion of [false, true]) {
 }
 
 for (const reducedMotion of [false, true]) {
-  test(`motion, the fold of a long message (reduced motion ${reducedMotion ? "on" : "off"}): a person's press is one movement with its content fading in; closing moves the height only; an event adds nothing`, async () => {
+  test(`motion, the fold of a long message (reduced motion ${reducedMotion ? "on" : "off"}): a person's press is one movement with its content fading in; closing moves the height only`, async () => {
     const longLines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7 hidden"].join("\n");
     const w = world(
       chat({

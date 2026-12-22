@@ -289,6 +289,10 @@ test('a bot\'s own chat opened from a question of the Inbox has the topic sheet,
   await app.waitFor("id:question-card:q1");
   await app.press("id:choice:q1:0");
   await app.waitFor("id:draft");
+  // It is the bot's own chat: its bot's name at the top, and no title of a chat.
+  expect(app.shows("id:owner-name")).toBe(true);
+  expect(app.texts().slice(0, 3)).toEqual(["Inbox", "Telegram", "Anything tomorrow?"]);
+  expect(app.shows("id:chat-header")).toBe(false);
   await app.type("id:draft", "/new");
   await app.press("id:command:/new");
   await app.waitFor("id:topic-empty");

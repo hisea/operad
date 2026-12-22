@@ -28,6 +28,11 @@ describe("the rows of a search", () => {
     expect(rows[0]).toEqual({ path: "n0.md", name: "n0", marks: [0], snippet: "in n0.md" });
     expect(rows.find((row) => row.path === "n1.md")?.snippet).toBeUndefined();
   });
+
+  test("keep the marks of a name past the first names that matched in its text too", () => {
+    const path = `n${NAMES_FIRST + 1}.md`;
+    expect(searchRows(found, [hit(path)]).find((row) => row.path === path)?.marks).toEqual([0]);
+  });
 });
 
 describe("a note's images", () => {

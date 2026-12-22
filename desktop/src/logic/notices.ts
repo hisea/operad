@@ -97,6 +97,8 @@ export interface NoticeState {
   readonly shown: ReadonlyMap<string, string>;
   /** The items the one line for the rest stands for. */
   readonly rest: ReadonlySet<string>;
+  /** Whether that line is shown; taken away, it leaves its items in `rest` for the next one to count. */
+  readonly restShown: boolean;
 }
 
 export interface NoticeChange {
@@ -120,17 +122,19 @@ export function compareInboxes(
   nameOf: (chat: string) => string | undefined,
 ): NoticeChange {
   const waiting = new Set(items.map(noticeKey));
-  if (before === undefined) return { state: { waiting, shown: new Map(), rest: new Set() }, close: [], show: [] };
+  if (before === undefined) return { state: { waiting, shown: new Map(), rest: new Set(), restShown: false }, close: [], show: [] };
   const fresh = items.filter((item) => !before.waiting.has(noticeKey(item)) && !quiet(item));
   const single = fresh.slice(0, NOTICES_AT_ONCE);
   const over = fresh.slice(NOTICES_AT_ONCE);
   const close = [...before.shown].filter(([key]) => !waiting.has(key)).map(([, id]) => id);
   const stayed = [...before.rest].filter((key) => waiting.has(key));
   const rest = new Set([...stayed, ...over.map(noticeKey)]);
-  if (stayed.length < before.rest.size && over.length === 0) close.push(MORE_ID);
+  const stale = before.restShown && stayed.length < before.rest.size && over.length === 0;
+  if (stale) close.push(MORE_ID);
+  const restShown = over.length > 0 || (before.restShown && !stale);
   const shown = new Map([...before.shown].filter(([key]) => waiting.has(key)));
   for (const item of single) shown.set(noticeKey(item), noticeId(item));
   const show = single.map((item) => noticeOf(item, nameOf));
   if (over.length > 0) show.push({ id: MORE_ID, title: WORDS.moreWaiting(rest.size) });
-  return { state: { waiting, shown, rest }, close, show };
+  return { state: { waiting, shown, rest, restShown }, close, show };
 }

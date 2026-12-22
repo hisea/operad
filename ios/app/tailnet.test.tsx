@@ -388,3 +388,41 @@ test("the way back from the background ends a request that hangs and the app ask
   await app.clock?.runFor(500);
   await app.waitFor("text:Back again");
 });
+
+test("Unpair stops the node and keeps the person's choice; pairing again starts it", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Over the tailnet");
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await goToSettings(app);
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.waitUntil(() => node.backend === "Stopped");
+  expect(app.storage()["tailnet.enabled"]).toBe("1");
+  await app.type("id:address", TAILNET_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("text:Over the tailnet");
+  expect(node.starts).toBe(2);
+});
+
+for (const when of ["opens", "runs"] as const) {
+  test(`a refused token stops the node, when the app ${when}`, async () => {
+    const w = makeStandIn();
+    w.inbox = inboxOf("Over the tailnet");
+    w.refuse = when === "opens";
+    const node = makeNode();
+    const { storage, keychain } = onTailnet();
+    const app = await openApp(w, node, { storage, keychain, running: true });
+    if (when === "runs") {
+      await app.waitFor("text:Over the tailnet");
+      w.refuse = true;
+      await app.setNetworkState({ kind: "cellular" });
+      await app.clock?.runFor(500);
+    }
+    await app.waitFor("id:pair");
+    await app.waitUntil(() => node.backend === "Stopped");
+    expect(app.storage()["tailnet.enabled"]).toBe("1");
+  });
+}

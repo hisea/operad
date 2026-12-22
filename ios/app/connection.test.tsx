@@ -101,6 +101,7 @@ test("a late 401 of a request from before a new pairing does not unpair the new 
   await old;
   expect(connection.state()?.state).toBe("running");
   expect(keychain.get(SERVER)).toBe(TOKEN);
+  expect(storage).toBe(SERVER);
 });
 
 // The app opened away from home: the saved address gives no answer at all. A clock moved by hand stands in for time.
