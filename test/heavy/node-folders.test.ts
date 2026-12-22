@@ -43,6 +43,16 @@ async function offline({ served, daemon }: Running): Promise<void> {
   await served.out.next((line) => line.startsWith("worker node linux: offline"), from);
 }
 
+/**
+ * Ends the daemon as its service does, and waits until it has: a kept folder
+ * is looked at again whenever the server sends its list, and killing the daemon
+ * at that would leave the look's temporary folder.
+ */
+async function end(daemon: Daemon): Promise<void> {
+  daemon.child.kill("SIGTERM");
+  await daemon.child.exited;
+}
+
 /** A commit the agent makes of a new file. */
 function commits(file: string): { readonly command: string } {
   return { command: `echo '${file}' > '${file}' && git add '${file}' && git commit -qm 'add ${file}' && echo committed-${file}` };
@@ -70,7 +80,8 @@ async function saidKept(served: Served, from: number): Promise<string> {
 describe("the folders of a worker node", () => {
   test("a review's folder goes once the review is done, while the task it reviewed is still open", async () => {
     const go = join(await tempRoot("operad-run-"), "go");
-    const where = await world({ mergedCheck: [waitLine(go)] });
+    // What the prepare commands make on the node is no work of the review's.
+    const where = await world({ mergedCheck: [waitLine(go)], prepare: ['case "$PWD" in */tasks/*) echo built > built.txt;; esac'] });
     const { served, dir } = await running(where);
     const { review, asked } = await reviewing(where, served);
     expect(folders(dir, where)).toEqual([nodeTaskKey(review.id)]);
@@ -79,6 +90,42 @@ describe("the folders of a worker node", () => {
     await waitUntil(() => folders(dir, where).length === 0, 10_000);
     writeFileSync(go, "");
     await reach(served, (task) => task.id === "a" && task.state === "done");
+  });
+
+  test("a review's folder stays when its agent left commits or files there, and the log says so", async () => {
+    const where = await world();
+    const { served, dir, daemon } = await running(where);
+    const { review, asked } = await reviewing(where, served);
+    asked.call("bash", { command: `${commits("mine.txt").command}; echo left > left.txt` });
+    const from = served.out.seen.length;
+    (await where.model.next()).say(findings([MINOR]));
+    const said = await saidKept(served, from);
+    expect(said).toContain("only to be read");
+    expect(said).toContain(nodeTaskKey(review.id));
+    const tree = join(tasksFolder(dir, where), nodeTaskKey(review.id), "tree");
+    expect(readFileSync(join(tree, "left.txt"), "utf8")).toBe("left\n");
+    expect(git(tree, ["log", "-1", "--format=%s"])).toBe("add mine.txt");
+    await reach(served, (task) => task.id === "a" && task.state === "done");
+    await end(daemon);
+  });
+
+  test("a review that goes on in a tree already prepared still keeps what its agent leaves there", async () => {
+    const where = await world();
+    const { served, dir, daemon } = await running(where);
+    const { asked } = await reviewing(where, served);
+    asked.call("bash", { command: "echo a-turn" });
+    await where.model.next();
+    served.say("stop");
+    await served.child.exited;
+
+    const next = await startServer(SERVER, where, served.port);
+    const again = await where.model.next();
+    again.call("bash", { command: "echo left > left.txt" });
+    const from = next.out.seen.length;
+    (await where.model.next()).say(findings([MINOR]));
+    expect(await saidKept(next, from)).toContain("only to be read");
+    await reach(next, (task) => task.id === "a" && task.state === "done");
+    await end(daemon);
   });
 
   test("a link that only reads loses its folder once it is done; the chain's own folder stays for the links that write", async () => {
@@ -160,11 +207,12 @@ describe("the folders of a worker node", () => {
     await reach(served, (task) => task.id === "a" && task.state === "done");
 
     const from = served.out.seen.length;
-    startDaemon(dir, where.env);
+    const daemon = startDaemon(dir, where.env);
     const said = await saidKept(served, from);
     expect(said).toContain(nodeTaskKey("a"));
     expect(said).toContain("no record");
     expect(folders(dir, where)).toEqual([nodeTaskKey("a")]);
+    await end(daemon);
   });
 
   test("a folder with work the server did not get stays, and the server's log says so", async () => {
@@ -179,18 +227,19 @@ describe("the folders of a worker node", () => {
     await reach(served, (task) => task.id === "a" && task.state === "closed");
 
     const from = served.out.seen.length;
-    startDaemon(dir, where.env);
+    const daemon = startDaemon(dir, where.env);
     const said = await saidKept(served, from);
     expect(said).toContain('branch "work/a"');
     expect(said).toContain(nodeTaskKey("a"));
     const tree = join(tasksFolder(dir, where), nodeTaskKey("a"), "tree");
     expect(readFileSync(join(tree, "left.txt"), "utf8")).toBe("left\n");
     expect(git(tree, ["log", "-1", "--format=%s", "work/a"])).toBe("add made.txt");
+    await end(daemon);
   });
 
   test("a folder whose branch has commits the tree left stays", async () => {
     const where = await world(NO_REVIEW);
-    const { served, dir } = await running(where);
+    const { served, dir, daemon } = await running(where);
     served.say("open a node");
     (await where.model.next()).call("bash", { command: `${commits("made.txt").command} && git checkout -q --detach HEAD~1` });
     (await where.model.next()).say("done");
@@ -200,6 +249,7 @@ describe("the folders of a worker node", () => {
     await saidKept(served, from);
     const tree = join(tasksFolder(dir, where), nodeTaskKey("a"), "tree");
     expect(git(tree, ["log", "-1", "--format=%s", "work/a"])).toBe("add made.txt");
+    await end(daemon);
   });
 
   test("a folder whose work is kept under a git ref on the server's machine stays until the ref is gone", async () => {

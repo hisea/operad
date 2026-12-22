@@ -442,11 +442,11 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
 
   const held = async (node: string, request: Request): Promise<Response> => {
     const body = await bodyOf(request);
-    const { folder, branch } = body ?? {};
+    const { folder, branch, unrecorded } = body ?? {};
     if (typeof folder !== "string") return json(400, { message: "a kept folder needs its path" });
-    const why = typeof branch === "string"
-      ? `of branch ${JSON.stringify(branch)}: it holds work the server did not get`
-      : "which has no record of what the server holds of it; a person may remove it";
+    const why = unrecorded === true
+      ? "which has no record of what the server holds of it; a person may remove it"
+      : `${typeof branch === "string" ? `of branch ${JSON.stringify(branch)}` : "which was only to be read"}: it holds work the server did not get`;
     log(`worker node ${node}: kept ${JSON.stringify(folder)} ${why}`);
     return new Response(null, { status: 204 });
   };
