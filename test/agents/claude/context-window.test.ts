@@ -17,11 +17,19 @@ async function endOf(session: AgentSession): Promise<Extract<AgentEvent, { type:
   throw new Error("the session ended without an end event");
 }
 
-async function runWith(modelUsage: Record<string, unknown>, model?: string, before: FakeStep[] = []) {
+async function start(steps: FakeStep[], model?: string): Promise<AgentSession> {
   const root = mkdtempSync(join(tmpdir(), "operad-claude-window-"));
   roots.push(root);
   const work = join(root, "work");
   mkdirSync(work, { recursive: true });
+  const adapter = new ClaudeAdapter({
+    env: { ...process.env },
+    spawnClaudeCodeProcess: fakeSpawn({ steps }, join(root, "record.jsonl"), () => undefined),
+  });
+  return adapter.start({ cwd: work, prompt: "go", access: { level: "edits" }, ...(model === undefined ? {} : { model }) });
+}
+
+async function runWith(modelUsage: Record<string, unknown>, model?: string, before: FakeStep[] = []) {
   const steps: FakeStep[] = [
     { say: systemInit() },
     ...before,
@@ -29,17 +37,7 @@ async function runWith(modelUsage: Record<string, unknown>, model?: string, befo
     { say: assistant("m1", "the answer") },
     { say: result({ modelUsage }) },
   ];
-  const adapter = new ClaudeAdapter({
-    env: { ...process.env },
-    spawnClaudeCodeProcess: fakeSpawn({ steps }, join(root, "record.jsonl"), () => undefined),
-  });
-  const session = await adapter.start({
-    cwd: work,
-    prompt: "go",
-    access: { level: "edits" },
-    ...(model === undefined ? {} : { model }),
-  });
-  return endOf(session);
+  return endOf(await start(steps, model));
 }
 
 describe("the context window of a claude session", () => {
@@ -96,18 +94,6 @@ describe("a compaction claude does on its own", () => {
 });
 
 describe("a turn that reported a compaction and then did not finish", () => {
-  async function start(steps: FakeStep[]): Promise<AgentSession> {
-    const root = mkdtempSync(join(tmpdir(), "operad-claude-window-"));
-    roots.push(root);
-    const work = join(root, "work");
-    mkdirSync(work, { recursive: true });
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      spawnClaudeCodeProcess: fakeSpawn({ steps }, join(root, "record.jsonl"), () => undefined),
-    });
-    return adapter.start({ cwd: work, prompt: "go", access: { level: "edits" } });
-  }
-
   test("a claude that ends without a result still carries the compaction in its failure", async () => {
     const session = await start([{ say: systemInit() }, boundary("auto", 180_000, 20_000), { exit: 1 }]);
     const end = await endOf(session);
