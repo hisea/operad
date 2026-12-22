@@ -226,6 +226,8 @@ export function SidebarItem(props: {
   readonly count?: number;
   readonly rail?: boolean;
   readonly initial?: string;
+  /** In the 72px sidebar, its name shows as a tooltip under the pointer. */
+  readonly hint?: boolean;
   /** The icon is ink under the pointer and with the keyboard focus (the plus of a group), weak otherwise. */
   readonly lit?: boolean;
 }) {
@@ -240,6 +242,7 @@ export function SidebarItem(props: {
             <BaseButton
               testID={props.testID}
               accessibilityLabel={railItemLabel(props.label, props.count)}
+              {...(props.hint === true ? { tooltip: <Text class="text-xs text-ink">{props.label}</Text> } : {})}
               selected={props.on}
               onPress={props.onPress}
               {...(props.lit === true

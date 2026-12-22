@@ -2,7 +2,8 @@
 // the manifest's signature against `updater.publicKey` of nsh.json and a code
 // package's against `updater.packages.roots`; a development run (`nsh run`,
 // `nsh test`) never finds an update.
-import { checkForPackage, checkForUpdate, downloadPackage, downloadUpdate, installAndRestart, restartToPackage } from "nsh/updater";
+import { Application } from "nsh/desktop";
+import { checkForPackage, checkForUpdate, downloadPackage, downloadUpdate, installAndRestart, installOnQuit, restartToPackage } from "nsh/updater";
 import { UpdateChecker, type ReadyUpdate } from "../src/logic/update";
 import { systemMenuClock } from "../src/logic/tray";
 
@@ -14,7 +15,9 @@ export function startUpdates(options: { readonly server: () => string | undefine
       restartToPackage: async () => await restartToPackage(),
       checkForUpdate: async (url) => await checkForUpdate({ url }),
       downloadUpdate: async () => await downloadUpdate(),
+      installOnQuit: async () => await installOnQuit(),
       installAndRestart: async () => await installAndRestart(),
+      restartApp: () => Application.restart(),
     },
     server: options.server,
     clock: systemMenuClock,
