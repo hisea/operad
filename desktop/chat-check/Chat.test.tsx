@@ -502,7 +502,8 @@ test("a page left mid-stream asks for nothing more", async () => {
   await end(1);
   await app.wait(60_000);
   expect(named("chatEvents").length).toBe(1);
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents"]);
+  // readChatTools: a bot's message field asks as it is made, for its skills button.
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents"]);
 });
 
 test("a page left while a reply is sent does nothing with the answer: no new chat is opened", async () => {
@@ -524,7 +525,7 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   await app.wait(60_000);
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents", "sendMessage"]);
 });
 
 test("a page left before the server refuses the reply shows no refusal", async () => {

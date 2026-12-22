@@ -2038,6 +2038,13 @@ export function ChatPage(props: ChatPageProps) {
               onReview={review}
               waiting={() => view()?.waiting}
               waitingActions={waitingActions}
+              onManage={(part) => {
+                const open = view();
+                if (open === undefined) return;
+                const bot = open.owner;
+                // The app puts the bot's own chat in the route, which its Back goes to.
+                props.go({ page: "botsettings", bot, name: ownerLabel({ type: "bot", id: bot }), chat, section: part });
+              }}
             />
           );
         }

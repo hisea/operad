@@ -1,5 +1,5 @@
 // The message field of a bot's chat (board Composer, states 1 and 2, and the Stop button of state 3): the text,
-// the files as chips with their size, progress and reason, a button that adds files, the model's name, the ring
+// the files as chips with their size, progress and reason, a button that adds files, the skills menu, the model's name, the ring
 // for the context used, and one round button that sends, or stops a running reply while the field is empty.
 // What the field holds is kept by chat (./botfiles.ts), so it is there when the page is left and opened again.
 import { computed, effect, Image, keymap, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
@@ -12,7 +12,8 @@ import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, typ
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { WORDS } from "../src/logic/words";
-import { skillsFor } from "./skills";
+import { skillsFor, toolsFor } from "./skills";
+import { SkillsMenu, type SettingsPart } from "./skillsmenu";
 import { addFiles, heldOf, incomingOfPaste, incomingOfPicked, removeFile } from "./botfiles";
 import { shadow } from "./raised";
 import { CommandList, ModelMenu } from "./botmenu";
@@ -109,6 +110,8 @@ export function BotField(props: {
   /** The messages that wait, none from an older server. */
   readonly waiting?: () => readonly Message[] | undefined;
   readonly waitingActions?: WaitingActions;
+  /** Opens the bot's settings at a part of them; without it the field has no skills menu. */
+  readonly onManage?: (part: SettingsPart) => void;
 }) {
   const held = heldOf(props.chat);
   let inputRef: InputRef | undefined;
@@ -124,7 +127,13 @@ export function BotField(props: {
     return 0;
   });
   const away = signal<string | undefined>(undefined);
-  const listed = computed((): boolean => commands().length > 0 && away() !== held.text());
+  // The skills menu beside the plus; the list "/" is away while it is open, so the arrows are the menu's.
+  const tools = toolsFor(props.client, props.chat, props.agent);
+  // Only whether there is a menu: a list read again does not make the button anew.
+  const offered = computed(() => tools.tools() !== undefined);
+  const picking = signal(false);
+  const fieldAnchor = signal<ViewRef | undefined>(undefined);
+  const listed = computed((): boolean => !picking() && commands().length > 0 && away() !== held.text());
   const run = (command: Command): void => {
     // A skill is only put in the field, where the person writes what it is asked for; nothing is sent.
     if (command.skill !== undefined) {
@@ -208,6 +217,7 @@ export function BotField(props: {
           style={{ boxShadow: shadow("soft") }}
           class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
         >
+          <View ref={(el: ViewRef) => fieldAnchor.set(el)} class="absolute top-0 left-[22px] h-0 w-px" />
           {() => {
             const chips = held.chips();
             if (chips.length === 0) return null;
@@ -248,8 +258,26 @@ export function BotField(props: {
             class="mt-[calc(var(--u)*-12)] mb-[calc(var(--u)*-8)] w-full pt-[calc(var(--u)*12)] pb-[calc(var(--u)*8)] text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
           />
           <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
-            <View class="-ml-2">
+            <View class="-ml-2 flex-row gap-[calc(var(--u)*2)]">
               <IconButton icon="plus" label={WORDS.addFile} testID="add-file" big color={token("mid")} onPress={() => void pick()} />
+              {() => {
+                const manage = props.onManage;
+                if (manage === undefined || !offered()) return null;
+                return (
+                  <SkillsMenu
+                    data={tools}
+                    anchor={fieldAnchor}
+                    open={picking}
+                    onOpenChange={(open) => picking.set(open)}
+                    onChoose={(name) => held.text.set(skillCommandText(untracked(held.text), name))}
+                    onChosen={() => {
+                      inputRef?.focus();
+                      inputRef?.setSelection(untracked(held.text).length);
+                    }}
+                    onManage={manage}
+                  />
+                );
+              }}
             </View>
             {() => {
               const settings = props.settings?.();
