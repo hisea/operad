@@ -380,6 +380,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const fileGuard = openBotFileGuard({ store, home, chats: runner.chats, log });
     guard = fileGuard;
     undo.push(() => fileGuard.close());
+    const modelCatalog = options.models ?? createModelCatalog({ log, clock: systemClock, home });
     await time("questions about the list", () =>
       openProjectQuestions({
         store,
@@ -387,6 +388,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         served: () => runner.served,
         home,
         agentNames: defaultAgentNames(agents.settings),
+        models: modelCatalog,
         log,
       }).recover(),
     );
@@ -492,7 +494,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           installed: (agent: string) => agentProgramFound(agent, home),
-          models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),
+          models: modelCatalog,
           readUsage: () =>
             readAgentUsage({
               settings: runner.currentAgentsSettings(),
