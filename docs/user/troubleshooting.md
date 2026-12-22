@@ -24,7 +24,7 @@ The reason is beside the task's state.
 - **`queue "…" is full`**: it waits for a place. Raise `places` of that queue, or `sessions` of the agent. See [Agents and queues](queues.md).
 - **`queue "…" has no agents`**: the queue is only for commands. Name another for the task.
 - **`waiting for tasks: …`**: it comes after those. When one of them was closed, send a message to go on without it.
-- **`paused`**: a scheduled task. Press **Resume**.
+- **Paused**: a scheduled task. Open it on the **Tasks** page, under **Scheduled**, and press **Resume**.
 - **`prepare failed: …`**: a `prepare` command failed. Try it in a fresh clone of the repository.
 - **`waiting for acceptance`**: read it and press **Done**. See [Acceptance](acceptance.md).
 - **`waiting to merge`**: another task is being merged.
@@ -52,7 +52,7 @@ The reason is beside the task's state.
 
 ## Tailscale
 
-- **The switch stays Stopped** with a line about a library: build it with `bash scripts/build-libtailscale.sh`.
+- **Stopped**, though the switch is on, with a line about a library: build it with `bash scripts/build-libtailscale.sh`.
 - **Needs login**: press **Log in**.
 - **`the tailnet node is not running`** on the phone: open the app's settings and switch it on.
 

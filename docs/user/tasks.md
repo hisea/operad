@@ -31,10 +31,12 @@ A task that changed nothing, such as a question or a report, is done with its la
 ## What you can do
 
 - **Send a message**, at any point before it is done. It changes what the task does. A task that is being checked, reviewed or merged goes back to work.
-- **Done**: accept it. If something stands against it, such as failed checks, you are asked to confirm.
+- **Done**: accept it. If something stands against it, such as failed checks, you are asked to confirm with **Done anyway**.
 - **Close**: stop it for good.
 - **Move to front**: let it go next in its queue.
-- **Run checks again**.
+- **Run checks again**: on the same change.
+
+An action is shown only when the task can take it. **Move to front** and **Close** are in the `⋯` menu.
 
 A message to a task that is done opens a new task that follows it.
 

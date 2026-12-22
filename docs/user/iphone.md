@@ -13,17 +13,19 @@ Run `operad pair` on the computer with the server and scan the code with the app
 ## Its pages
 
 - **Inbox**: what waits for you. Open an item to read it, answer it or press **Done**.
-- **Bots**: each bot's chat, its topics and its tasks. The **Wiki** is here too.
-- **Projects**: each project's chat and its tasks.
-- **Tasks**: every task, with its state and its step, and the **Scheduled** ones. A task's page has **Done**, **Close**, **Move to front** and **Run checks again**.
+- **Bots**: each bot's chat and its topics. The book button opens the **Wiki**.
+- **Projects**: each project's **Chat** and **Tasks**.
+- **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
 
-This manual is not in the iPhone app yet. Ask a bot from the phone instead: it can read these pages.
+A bot's chat has the files, the commands and the menu of the model that [the desktop app](desktop.md) has. An https link in a message opens in the browser.
+
+You make a bot, change its settings and close a scheduled task in the desktop app; the iPhone app cannot do these yet. This manual is not in it yet either. Ask a bot from the phone instead: it can read these pages.
 
 ## Settings on the phone
 
 - **Theme**: Light, Dark, Paper or Paper dark.
-- **Size**: smaller or larger text. Until you choose one, the text follows the size set in iOS.
+- **Size**, under **Fonts**: smaller or larger text. Until you choose one, the text follows the size set in iOS; **Follow the system** goes back to that.
 - **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It runs inside this app, stops when the app goes to the background and starts again when you return. Switch it on and press **Log in** once.
 - **Unpair**: leave this server. The app deletes the token.
 

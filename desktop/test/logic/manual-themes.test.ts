@@ -26,6 +26,7 @@ function standalone(without: readonly string[]): Groups {
 
 describe("the tokens a theme must give", () => {
   test("with extends, or named after a built-in theme, only what it changes: the page's example is taken", () => {
+    expect(PAGE).toContain("- **With `extends`**, only the ones it changes.");
     const example: unknown = JSON.parse(/```json\n([\s\S]*?)```/u.exec(PAGE)?.[1] ?? "");
     expect(load("mine", example).refused).toEqual([]);
     const change = { color: { now: { $value: "#0a6b5e" } } };

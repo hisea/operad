@@ -21,7 +21,7 @@ In the home. The apps write it; you can edit it too, and the server takes the ch
 }
 ```
 
-In the app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Folder**, **Skills**, **Tool servers** and **Review automatically** change the settings of one bot. `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only here.
+In the desktop app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Folder**, **Skills**, **Tool servers** and **Review automatically** change the settings of one bot. `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only here.
 
 <!-- settings: src/bots/bots.schema.json -->
 

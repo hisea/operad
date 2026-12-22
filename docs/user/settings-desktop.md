@@ -18,10 +18,10 @@ What changes each setting in the app:
 - **Notifications**: `notifications`. See [Notifications](notifications.md).
 - Dragging the edge of a list: `listWidth`
 - Hiding the sidebar, or closing its groups: `sidebarClosed` and `sidebarGroups`
-- **Pair** and **This computer**: `address`
+- **Pair** and **This computer**, on the page of the server at the foot of the sidebar: `address`
 - The question at the first start: `askedService`
 
-The Tailnet node and the worker nodes are on the same page, but belong to the server: see [Server settings](settings-server.md).
+The Tailnet node and the worker nodes are on the **Settings** page too, but belong to the server: see [Server settings](settings-server.md).
 
 The token is not in this file. It is in the system's keychain.
 

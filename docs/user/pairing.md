@@ -12,7 +12,7 @@ operad pair --url <address>
 
 It shows a code to scan with the iPhone app. For the desktop app on another computer, or when there is no camera, `operad pair --show-token` prints the address, the token and a link to paste. Anyone with the token can use your operad, so treat it as a password.
 
-Each device has a token of its own, called `operad app` unless you give `--name`. **Unpair** on the device deletes its copy.
+Each device has a token of its own, called `operad app` unless you give `--name`. On the iPhone, **Unpair** in the app's settings deletes its copy. The desktop app has no such button: press the server at the foot of its sidebar to choose another one.
 
 ## On the home network
 
@@ -31,7 +31,7 @@ On this path the traffic is plain http, so use it only on a network you trust. T
 [Tailscale](https://tailscale.com) joins your own devices into one private network. The server can be a member of it by itself, without the Tailscale app. This works on macOS and Linux.
 
 1. Build the library once, on the server's computer: `bash scripts/build-libtailscale.sh`. It needs Go.
-2. Turn on **Tailnet node** in the desktop app under Settings, on the server's own computer or network, or write `tailnet.json`:
+2. Turn on **Tailnet node** in the desktop app, in **Settings** under **Tailnet**, on the server's own computer or network, or write `tailnet.json`:
 
    ```json tailnet.json
    { "enabled": true }

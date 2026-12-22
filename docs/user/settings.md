@@ -6,7 +6,7 @@ Settings are JSON files. The apps change the ones you need daily; the rest you e
 
 These are in [the home](server.md), usually `~/.operad`. A file that is not there means every default.
 
-- `bots.json`: your bots, the sizes of their memory, and the wiki's folder. The app's **New bot** and each bot's settings change it. See [Bots settings](settings-bots.md).
+- `bots.json`: your bots, the sizes of their memory, and the wiki's folder. The desktop app's **New bot** and each bot's settings change it. See [Bots settings](settings-bots.md).
 - `mcp-secrets.json`: the secrets of tool servers. The app writes it when you add a tool server. See [Bots settings](settings-bots.md).
 - `agents.json`: the agents and their limits. See [Agents settings](settings-agents.md).
 - `projects.json`: your projects and their folders. A bot adds and removes them when you agree. See [Server settings](settings-server.md).

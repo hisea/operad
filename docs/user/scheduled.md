@@ -15,13 +15,13 @@ A repeating task that was asked for outside your own chats waits in the inbox un
 
 A bot's task works in the bot's folder and merges nothing. A project's task goes through the project's [checks](checks.md) and the rest, as any task does.
 
-## The Scheduled page
+## See them in the apps
 
-**Scheduled** lists each one with its rule, its next time and its latest runs.
+They are on the **Tasks** page, under the filter **Scheduled**: each with its rule, its next time and how its last run went. In the desktop app the arrow on a row shows the latest runs. A press on the row opens the task's own page, with all its runs.
 
-- **Run now** starts a run at once. The next time does not move. It is off while the last run is still working.
-- **Pause** stops new runs until **Resume**. Times that passed meanwhile are not made up.
-- **Close**, in the menu, ends it.
+- **Run now**, on the task's page and in the desktop app on its row too, starts a run at once. The next time does not move. It is off while the last run is still working.
+- **Pause**, on the task's page, stops new runs until you press **Resume** there. Times that passed meanwhile are not made up.
+- **Close**, in the `⋯` menu of the desktop app, ends it.
 
 To change the time, ask in the chat it came from.
 

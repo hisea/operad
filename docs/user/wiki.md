@@ -4,7 +4,7 @@ The wiki is one folder of Markdown notes that all your bots share. Memory is wha
 
 ## Read it
 
-**Wiki** in the desktop app shows the notes, read only: the folders, a field that searches the text, and the open note with its tags, its links and the notes that link to it. ⌘P opens **Find a note**. On the iPhone it is under **Bots**.
+**Wiki** in the desktop app shows the notes, read only: the folders, a field that searches the text, and the open note with its tags, its links and the notes that link to it. ⌘P opens **Find a note**. On the iPhone the book button on the **Bots** page opens it.
 
 A link such as `[[Tea]]` opens the note of that name. When nobody has written it, the page says which note links to it.
 

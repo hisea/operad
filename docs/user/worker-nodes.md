@@ -52,4 +52,4 @@ You write `workerNode` in the file yourself. An agent cannot propose it, nor whi
 
 Checks that need the node wait, and the task says `worker node "linux" does not answer`. They never run on the server's computer instead. They start when the node is back. A command that was running when the connection dropped goes on, and its output follows.
 
-**Settings** in the desktop app lists the worker nodes under **Worker nodes**, online or not, and when each was last seen. **Remove** deletes a node's key and ends its connection. A removed node needs a new code to join again.
+Once a node has joined, **Settings** in the desktop app lists it under **Worker nodes**, online or not, and when each was last seen. **Remove** deletes a node's key and ends its connection. A removed node needs a new code to join again.

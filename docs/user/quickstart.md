@@ -29,7 +29,7 @@ bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)
 ## First steps
 
 1. **Open the desktop app.** When no server runs on this computer, it asks once whether to keep operad running here.
-2. **Make a bot.** Press **New bot**, give it a name and choose its agent. See [Bots](bots.md).
+2. **Make a bot.** Press the plus beside **Bots** in the sidebar, give the bot a name, choose its agent and press **Create**. See [Bots](bots.md).
 3. **Add a project.** Ask the bot to add your repository. It proposes the folder, the test command and the agent. Nothing changes until you choose **Add**. See [Projects](projects.md).
 4. **Say what you want done.** Tell the bot which project and what should change. It opens the tasks. See [Tasks](tasks.md).
 5. **Accept the result.** A task that waits for you is in the **Inbox**. Read it, reply with changes, or press **Done**. See [Acceptance](acceptance.md).

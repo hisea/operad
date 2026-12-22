@@ -235,9 +235,7 @@ describe("what the manual says", () => {
     const wrong: string[] = [];
     for (const [page, text] of PAGES) {
       if ([...prose(text).matchAll(/^# /gmu)].length !== 1 || !text.startsWith("# ")) wrong.push(`${page}: the title`);
-      for (const found of text.matchAll(/\p{Script=Han}|\/Users\/|\b(?:modules?|adapters?|worktree pipeline)\b/giu)) wrong.push(`${page}: ${found[0]}`);
-      // The theme's schema says "a card of facts" of facts in the word's own sense.
-      for (const found of prose(text).matchAll(/\bfacts?\b/giu)) wrong.push(`${page}: ${found[0]}`);
+      for (const found of text.matchAll(/\p{Script=Han}|\/Users\/|\b(?:modules?|facts?|adapters?|worktree pipeline)\b/giu)) wrong.push(`${page}: ${found[0]}`);
     }
     expect(wrong).toEqual([]);
   });

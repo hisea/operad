@@ -90,7 +90,7 @@
     },
     "lift": {
       "$value": "#FFFDF9",
-      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
+      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
     },
     "well": {
       "$value": "#F3ECE0",
@@ -401,7 +401,7 @@
         "value": 26,
         "unit": "px"
       },
-      "$description": "Between the blocks of a chat: message, question, facts."
+      "$description": "Between the blocks of a chat: message, question, details."
     },
     "32": {
       "$value": {
@@ -415,7 +415,7 @@
     "$type": "color",
     "lift": {
       "$value": "#FFFDF9",
-      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
+      "$description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
     },
     "well": {
       "$value": "#F3ECE0",

@@ -60,7 +60,7 @@ A theme is checked before it is used. It is not used, and the app says why, when
 - `color.errbg` (`<color>`; no default): An invalid field and the confirmation of a risky action. Hosts ink text.
 - `color.warn` (`<color>`; no default): Usage that is nearly spent. Reads as text on ground and sheet.
 - `color.ok` (`<color>`; no default): Connected, a passed check mark, strings in code. Reads as text on sheet and fill.
-- `color.lift` (`<color>`; no default): A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text.
+- `color.lift` (`<color>`; no default): A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text.
 - `color.well` (`<color>`; no default): A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text.
 - `color.menu` (`<color>`; no default): The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text.
 - `color.scrim` (`<color>`; no default): Behind a dialog.
@@ -111,10 +111,10 @@ A theme is checked before it is used. It is not used, and the app says why, when
 - `space.10` (`<size>`; no default): Between paragraphs of one message; icon to label in the sidebar.
 - `space.14` (`<size>`; no default): Inside a list row, left and right.
 - `space.16` (`<size>`; no default): Inside fields, options and code blocks, left and right.
-- `space.26` (`<size>`; no default): Between the blocks of a chat: message, question, facts.
+- `space.26` (`<size>`; no default): Between the blocks of a chat: message, question, details.
 - `space.32` (`<size>`; no default): From the sheet's edge to its text column, at least.
 - `surface` (group; no default): The raised look's surfaces.
-- `surface.lift` (`<color>`; no default): A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text.
+- `surface.lift` (`<color>`; no default): A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text.
 - `surface.well` (`<color>`; no default): A well that holds raised things: a group of task rows, the filter, a chain's link pills, the answer field, the send button while the field is empty. Hosts ink, mid and weak text.
 - `surface.menu` (`<color>`; no default): The ground of menus, popovers and dialogs, always with pop. Hosts ink, mid, weak, err and ok text. A standalone theme may leave it out: it is then the lift surface.
 - `shadow` (group; no default): The raised look's shadows.

@@ -28,13 +28,13 @@ A line of memory that ends in `· until 2026-03-01` is removed by the first revi
 
 ## When the chat grows long
 
-An agent has room for only so much text. When a bot's chat has used most of it, the agent shortens the older part. The app tells you before that happens, at 75% and at 90%, with **Save memory**: the bot then proposes what to keep. A bot on pi also gets one turn to save by itself just before. After the chat was shortened, the bot is given its memory again.
+An agent has room for only so much text. When a bot's chat has used most of it, the agent shortens the older part. The desktop app tells you before that happens, at 75% and at 90%, with **Save memory**: the bot then proposes what to keep. A bot on pi also gets one turn to save by itself just before. After the chat was shortened, the bot is given its memory again.
 
 ## Review
 
 A review reads the bot's recent chats and proposes what to remember. It runs beside the chat and can change nothing by itself.
 
-- **Review now** in the bot's settings, or `/review` in its chat, starts one.
-- **Review automatically** lets the server start them. It is off until you turn it on. A review then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them yours, or when a message of yours has waited 3 days. It never starts while the bot is replying.
+- **Review now** in the bot's settings in the desktop app, or `/review` in its chat, starts one.
+- **Review automatically**, there too, lets the server start them. It is off until you turn it on. A review then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them yours, or when a message of yours has waited 3 days. It never starts while the bot is replying.
 
 The bot's chat says when a review starts and when it ends.
