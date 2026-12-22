@@ -9,6 +9,7 @@ import {
   startMcpServer,
   type SendMessageInput,
 } from "../../src/index.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
 import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { fixture, ok, open, type Fixture } from "./support.ts";
@@ -96,11 +97,11 @@ describe("who sent a task's chat messages", () => {
       const task = String(
         (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
       );
-      const session = await w.adapter.session();
-      expect(await ok(client, "reply_to_task", { task, text: "from the opener" })).toMatchObject({
-        delivery: "running session",
-      });
-      expect(session.messages).toEqual(["from the opener"]);
+      const agent = holdMessages(await w.adapter.session());
+      await ok(client, "reply_to_task", { task, text: "from the opener" });
+      await agent.offered(1);
+      agent.answer(0, true);
+      await w.reach(task, (now) => now.messages.at(-1)?.delivered === true);
       const read = await ok(client, "read_task", { task });
       const chat = read.chat as ChatEntry[];
       expect(chat).toContainEqual({ from: "opener", text: "from the opener" });
@@ -117,12 +118,12 @@ describe("who sent a task's chat messages", () => {
       const task = String(
         (await ok(client, "open_task", { project: "p", title: "one", text: "do one" })).task,
       );
-      const session = await w.adapter.session();
+      const agent = holdMessages(await w.adapter.session());
       const { token: other } = createSessionToken(w.store, { session: "other", projects: ["p"] });
-      expect(
-        await ok(client, "reply_to_task", { task, text: "from another session" }, other),
-      ).toMatchObject({ delivery: "running session" });
-      expect(session.messages).toEqual(["from another session"]);
+      await ok(client, "reply_to_task", { task, text: "from another session" }, other);
+      await agent.offered(1);
+      agent.answer(0, true);
+      await w.reach(task, (now) => now.messages.at(-1)?.delivered === true);
       const read = await ok(client, "read_task", { task });
       const chat = read.chat as ChatEntry[];
       expect(chat).toContainEqual({

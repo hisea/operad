@@ -81,7 +81,7 @@ describe("schema 4 moves a task's messages out of the task", () => {
     expect(JSON.parse(JSON.stringify(tasks.list()))).toEqual(expected);
 
     const raw = new Database(path, { readonly: true });
-    expect(raw.query<{ version: number }, []>("SELECT version FROM schema_version").get()?.version).toBe(4);
+    expect(raw.query<{ version: number }, []>("SELECT version FROM schema_version").get()?.version).toBe(SCHEMA_VERSION);
     const taskRows = raw.query<{ id: string; data: string; version: number }, []>(
       "SELECT id, data, version FROM objects WHERE type = 'task' ORDER BY id",
     ).all();

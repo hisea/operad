@@ -1228,6 +1228,25 @@ test("a report is read when a message arrives, and the result when the task chan
   await app.waitFor("text:All merged.");
 });
 
+test("a message the running agent has not taken yet is shown at once, and once when it is taken", async () => {
+  const w = makeStandIn();
+  const sent = person("t1/00000001", "Also the docs", NOW);
+  withTask(w, "t1", { summary: { offered: [sent] } });
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [{ delay: 1_000, body: event(6, { type: "message", message: sent }) + event(7, { type: "message", message: agent("m3", "Done.", { time: NOW }) }) }],
+  };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:t1/00000001");
+  expect(app.shows("id:message:m1")).toBe(true);
+  // Not from the stream, which brings the reply with it.
+  expect(app.shows("id:message:m3")).toBe(false);
+  // The agent took it: the chat's own message has the same id.
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:message:m3");
+  expect(app.count("id:message:t1/00000001")).toBe(1);
+});
+
 test("the reports stay when a reply is sent", async () => {
   const w = makeStandIn();
   reporting(w, { reports: [report("halfway")] }, { state: "pending" });

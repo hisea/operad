@@ -5,6 +5,8 @@ import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { runProjectChecks } from "../../src/projects/projects.ts";
 import { saveTask } from "../../src/tasks/persistence.ts";
+import { replyToTask } from "../../src/tasks/reply.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -214,8 +216,11 @@ test("a reply while planning reaches that agent", async () => {
   try {
     const task = w.open("reply");
     const plan = await w.adapter.session();
-    await w.runner.reply(task.id, "also consider tests");
-    expect(plan.messages).toEqual(["also consider tests"]);
+    const agent = holdMessages(plan);
+    // The agent of the link's own task is offered it, so the next round is not said to get it.
+    expect((await replyToTask(w.runner.tasks, w.runner.chats, task.id, "also consider tests")).offered).toBe(true);
+    await agent.offered(1);
+    expect(agent.texts).toEqual(["also consider tests"]);
     expect(plan.stopCalls).toBe(0);
   } finally { await w.runner.stop(); w.store.close(); }
 });
@@ -230,7 +235,7 @@ test("a task-service reply is forwarded to the running link", async () => {
         if (fact.cause === "chats:deliver") { stop(); resolve(); }
       });
     });
-    w.runner.tasks.reply(task.id, "include constraints");
+    await w.runner.reply(task.id, "include constraints");
     await delivered;
     expect(plan.messages).toEqual(["include constraints"]);
     expect(plan.stopCalls).toBe(0);
@@ -249,7 +254,7 @@ for (const taken of [true, false]) {
           asked.resolve(resolve);
         });
       const link = () => w.runner.tasks.list().find((item) => item.treeOf === task.id);
-      w.runner.tasks.reply(task.id, "include constraints");
+      await w.runner.reply(task.id, "include constraints");
       const answer = await asked.promise;
       // The first message of a link is its brief.
       expect(link()?.messages.slice(1).map((message) => [message.text, message.offered])).toEqual([["include constraints", true]]);
@@ -284,7 +289,7 @@ test("a forwarded reply with space around it, once taken, is not given again", a
         if (fact.cause === "tasks:offer") { stop(); resolve(); }
       });
     });
-    w.runner.tasks.reply(task.id, "  include constraints\n");
+    await w.runner.reply(task.id, "  include constraints\n");
     await settled;
     const link = w.runner.tasks.list().find((item) => item.treeOf === task.id);
     expect(link?.messages.slice(1).map((message) => [message.delivered, message.offered])).toEqual([[true, undefined]]);
@@ -305,8 +310,8 @@ test("of two forwarded replies with the same text, the one the agent took is the
         asked.push(resolve);
         if (asked.length === 2) both.resolve();
       });
-    w.runner.tasks.reply(task.id, "again");
-    w.runner.tasks.reply(task.id, "again");
+    await w.runner.reply(task.id, "again");
+    await w.runner.reply(task.id, "again");
     await both.promise;
     const settle = async (at: number, taken: boolean): Promise<void> => {
       const settled = new Promise<void>((resolve) => {

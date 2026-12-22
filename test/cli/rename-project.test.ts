@@ -126,8 +126,8 @@ async function makeHome(): Promise<Home> {
     tokens["project-alpha"] = createSessionToken(store, { session: "project-alpha", projects: ["alpha"] }, () => 1).token;
     tokens["beta-lead"] = createSessionToken(store, { session: "beta-lead", projects: ["beta"] }, () => 1).token;
     tokens["other"] = createSessionToken(store, { session: "other", projects: ["alpha"] }, () => 1).token;
-    store.put("mcp-told", "alpha-lead", { tasks: { t1: { state: "working" } } }, "test");
-    store.put("mcp-told", "beta-lead", { tasks: { t3: { state: "working" } } }, "test");
+    store.put("mcp-told", "alpha-lead/t1", { key: "done||1|1", reports: 1, questions: [] }, "test");
+    store.put("mcp-told", "beta-lead/t3", { key: "done||1|1", reports: 1, questions: [] }, "test");
 
     store.put("settings-change", "q1", { project: "alpha", chat: "project-alpha", state: "pending", beforeHash: "", after: "{}", createdAt: 1 }, "test");
     store.put("settings-change", "q2", { project: "beta", chat: "project-beta", state: "pending", beforeHash: "", after: "{}", createdAt: 1 }, "test");
@@ -336,9 +336,8 @@ describe("serve rename-project moves a project's id and folder in the home", () 
   });
 
   test("what the server noted for the sessions", () => {
-    expect(store.get("mcp-told", "alpha-lead")).toBeUndefined();
-    expect(data(store, "mcp-told", "gamma-lead")).toEqual({ tasks: { t1: { state: "working" } } });
-    expect(data(store, "mcp-told", "beta-lead")).toEqual({ tasks: { t3: { state: "working" } } });
+    expect([...store.versions("mcp-told").keys()].sort()).toEqual(["beta-lead/t3", "gamma-lead/t1"]);
+    expect(data(store, "mcp-told", "gamma-lead/t1")).toEqual({ key: "done||1|1", reports: 1, questions: [] });
   });
 
   test("settings changes waiting for an answer", () => {
@@ -401,7 +400,7 @@ describe("serve rename-project moves a project's id and folder in the home", () 
       ["chat project-alpha", "chat project-gamma"],
       ["mcp-token alpha-lead", "mcp-token gamma-lead"],
       ["mcp-token project-alpha", "mcp-token project-gamma"],
-      ["mcp-told alpha-lead", "mcp-told gamma-lead"],
+      ["mcp-told alpha-lead/t1", "mcp-told gamma-lead/t1"],
       [`project-check ${home.old}/t1`, `project-check ${home.fresh}/t1`],
       [`project-check-run ${home.old}/t1`, `project-check-run ${home.fresh}/t1`],
       [`project-exec-run ${home.old}/t1`, `project-exec-run ${home.fresh}/t1`],

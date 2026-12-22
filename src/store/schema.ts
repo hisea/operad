@@ -9,9 +9,11 @@ import { SchemaVersionError } from "./errors.ts";
  * The store schema version. Version 1 held facts and objects; version 2 adds
  * idempotent appends and the by-object fact index; version 3 adds the by-kind
  * fact index; version 4 keeps a task's messages as objects of their own, not
- * inside the task. A newer store is refused rather than guessed at.
+ * inside the task; version 5 does the same with a task's long texts, and with
+ * what a session was told of each task. A newer store is refused rather than
+ * guessed at.
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** The object type of one message of a task (schema version 4). */
 export const TASK_MESSAGE_OBJECT_TYPE = "task-message";
@@ -19,6 +21,38 @@ export const TASK_MESSAGE_OBJECT_TYPE = "task-message";
 /** The id of a task's message: the task's id, "/", and its place from 0 in eight digits. */
 export function taskMessageId(task: string, index: number): string {
   return `${task}/${String(index).padStart(8, "0")}`;
+}
+
+/** The object type of one long text of a task, `{ value }` (schema version 5). */
+export const TASK_TEXT_OBJECT_TYPE = "task-text";
+
+/** The task fields with rows of their own: the ones that are long and seldom change. */
+export const TASK_TEXT_FIELDS = ["openerText", "result", "findings"] as const;
+
+/** The id of one long text of a task: the task's id, "/", and the field. */
+export function taskTextId(task: string, field: (typeof TASK_TEXT_FIELDS)[number]): string {
+  return `${task}/${field}`;
+}
+
+/** The object type of what a session was told of one task (schema version 5). */
+export const TOLD_OBJECT_TYPE = "mcp-told";
+
+/** The id of what a session was told of a task: the session, "/", and the task's id. */
+export function toldId(session: string, task: string): string {
+  return `${session}/${task}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parsedObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return isObject(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -39,16 +73,10 @@ function moveTaskMessages(database: Database): void {
   const update = database.prepare("UPDATE objects SET data = ? WHERE type = 'task' AND id = ?");
   try {
     for (const row of rows) {
-      let data: unknown;
-      try {
-        data = JSON.parse(row.data);
-      } catch {
-        continue;
-      }
-      if (typeof data !== "object" || data === null || Array.isArray(data)) continue;
-      const { messages, ...rest } = data as Record<string, unknown>;
-      if (!Array.isArray(messages)) continue;
-      if (!messages.every((item) => typeof item === "object" && item !== null && !Array.isArray(item))) continue;
+      const data = parsedObject(row.data);
+      if (data === undefined) continue;
+      const { messages, ...rest } = data;
+      if (!Array.isArray(messages) || !messages.every(isObject)) continue;
       messages.forEach((message, index) => {
         insert.run(TASK_MESSAGE_OBJECT_TYPE, taskMessageId(row.id, index), JSON.stringify(message), row.cause, row.time);
       });
@@ -57,6 +85,53 @@ function moveTaskMessages(database: Database): void {
   } finally {
     insert.finalize();
     update.finalize();
+  }
+}
+
+/**
+ * Version 5: every task row's long texts, and every task a session was told
+ * of, become one object each, with the cause and time of the row they were in.
+ * The task row keeps its version; the session's one row goes. A value that is
+ * not what its field holds stays where it is, for the reader. One row is in
+ * memory at a time, and the fact log is not touched.
+ */
+function moveTextsAndTold(database: Database): void {
+  const ids = (type: string): readonly string[] =>
+    database.query<{ readonly id: string }, [string]>("SELECT id FROM objects WHERE type = ?").all(type).map((row) => row.id);
+  const read = database.prepare<{ readonly data: string; readonly cause: string; readonly time: number }, [string, string]>(
+    "SELECT data, cause, time FROM objects WHERE type = ? AND id = ?",
+  );
+  const insert = database.prepare(
+    "INSERT OR REPLACE INTO objects (type, id, data, version, cause, time) VALUES (?, ?, ?, 1, ?, ?)",
+  );
+  const update = database.prepare("UPDATE objects SET data = ? WHERE type = 'task' AND id = ?");
+  const remove = database.prepare("DELETE FROM objects WHERE type = ? AND id = ?");
+  try {
+    for (const id of ids("task")) {
+      const row = read.get("task", id);
+      const data = row === null ? undefined : parsedObject(row.data);
+      if (row === null || data === undefined) continue;
+      let moved = false;
+      for (const field of TASK_TEXT_FIELDS) {
+        const value = data[field];
+        if (field === "findings" ? !Array.isArray(value) : typeof value !== "string") continue;
+        insert.run(TASK_TEXT_OBJECT_TYPE, taskTextId(id, field), JSON.stringify({ value }), row.cause, row.time);
+        delete data[field];
+        moved = true;
+      }
+      if (moved) update.run(JSON.stringify(data), id);
+    }
+    for (const session of ids(TOLD_OBJECT_TYPE)) {
+      const row = read.get(TOLD_OBJECT_TYPE, session);
+      const tasks = row === null ? undefined : parsedObject(row.data)?.["tasks"];
+      if (row === null || !isObject(tasks)) continue;
+      remove.run(TOLD_OBJECT_TYPE, session);
+      for (const [task, told] of Object.entries(tasks)) {
+        if (isObject(told)) insert.run(TOLD_OBJECT_TYPE, toldId(session, task), JSON.stringify(told), row.cause, row.time);
+      }
+    }
+  } finally {
+    for (const statement of [read, insert, update, remove]) statement.finalize();
   }
 }
 
@@ -151,6 +226,14 @@ export function migrateSchema(
         database.run("UPDATE schema_version SET version = ? WHERE id = 1", [4]);
       });
       version = 4;
+      continue;
+    }
+    if (version === 4) {
+      writeImmediate(database, () => {
+        moveTextsAndTold(database);
+        database.run("UPDATE schema_version SET version = ? WHERE id = 1", [5]);
+      });
+      version = 5;
       continue;
     }
     throw new SchemaVersionError(
