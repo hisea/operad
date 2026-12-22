@@ -93,7 +93,7 @@ describe("the raised look's tokens", () => {
   // The values the owner chose on 2026-12-20 ("a border, almost no shadow", the fourth way of the board DarkShadows).
   const BOARD = {
     light: {
-      lift: "#FFFFFF", menu: "#FFFFFF", well: "#F4F4F6", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
+      lift: "#FFFFFF", menu: "#FFFFFF", well: "#EFEFF3", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
       liftsh: "0 0 0 1px rgba(20,20,30,.13),0 1px 2px rgba(20,20,30,.04)",
       card: "0 0 0 1px rgba(20,20,30,.10),0 1px 2px rgba(20,20,30,.05)",
       soft: "0 0 0 1px rgba(20,20,30,.10),0 1px 3px rgba(20,20,30,.05)",
@@ -314,7 +314,7 @@ describe("a person's theme", () => {
     });
     expect(set.refused).toEqual([]);
     expect(set.themes.get("mine")?.color.lift).toBe("#FFFFFF");
-    expect(set.themes.get("mine")?.color.well).toBe("#F4F4F6");
+    expect(set.themes.get("mine")?.color.well).toBe("#EFEFF3");
     expect(set.themes.get("raised")?.color.lift).toBe("#FAFAFA");
     expect(set.themes.get("raised")?.surface.lift).toBe("#FAFAFA");
   });
@@ -322,7 +322,7 @@ describe("a person's theme", () => {
   test("with a built-in theme's name overrides that theme", () => {
     const set = only({ "light.tokens": file({ color: { ink: { $value: "#000000" } } }) });
     expect(set.themes.get("light")?.color.ink).toBe("#000000");
-    expect(set.themes.get("light")?.color.sheet).toBe("#FFFFFF");
+    expect(set.themes.get("light")?.color.sheet).toBe("#F9F9FB");
   });
 
   test("files not named <id>.tokens are not read: the old app's themes stay apart", () => {
@@ -414,7 +414,7 @@ describe("nsh's tokens", () => {
     expect(tokens["radius-14"]).toBe("14px");
     expect(terminalPalette(light)).toEqual({
       foreground: "#1a1a1eff",
-      background: "#ffffffff",
+      background: "#f9f9fbff",
       ansi: TERMINAL_ANSI.light.map((c) => hexOf(c)),
     });
   });

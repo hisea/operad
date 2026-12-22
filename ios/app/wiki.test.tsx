@@ -306,7 +306,7 @@ test("a note the server refuses to read again says so above what is shown", asyn
 
 // The sheet and ink of each theme (desktop/themes).
 const LOOK = {
-  light: ["#ffffffff", "#1a1a1eff"],
+  light: ["#f9f9fbff", "#1a1a1eff"],
   dark: ["#1c1c21ff", "#ededf0ff"],
   paper: ["#fbf8f2ff", "#2b2722ff"],
   "paper-dark": ["#231e19ff", "#e8e0d4ff"],

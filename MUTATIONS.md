@@ -5142,3 +5142,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-jxhd-M14 | src/projects/server-commit.ts | a commit made right before the server was killed was never told | `after the server is killed > between the commit of its unfinished work and the line that says so: its work is committed once, told once and merged` |
 | 261222-jxhd-M15 | src/tasks/tasks.ts | a merge asked for while the task is queued did not start it | `project merge > a batch check passing once merges the tasks together` |
 | 261222-jxhd-M16 | src/connection/lines.ts | the line on the committed work had no code | `the codes and data of the server's lines in chats > every chat-line template the server writes in its source has a code other than text` |
+| 261222-rjhj-M1 | desktop/themes/light.tokens.json | the light theme's fill put back to #F4F4F6 | `built-in themes > hold the design system's colors and usages, in the DTCG format` |
