@@ -70,7 +70,8 @@ import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { offeredMessages, replyToTask } from "../tasks/reply.ts";
-import { noteLine, taskReasonLine } from "./lines.ts";
+import { noteLine, scheduleZone, taskReasonLineFor } from "./lines.ts";
+import { queueStatus } from "./queues.ts";
 import { localZone, readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
@@ -92,8 +93,9 @@ import {
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
 import { DreamingRefused, type BotDreaming } from "./bot-dreaming.ts";
 import type { BotReviews } from "./bot-review.ts";
-import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
+import { removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
+import { workerNodeJson, workerNodesOf } from "./worker-nodes.ts";
 import {
   answerFor,
   list,
@@ -164,6 +166,8 @@ export interface ResourcesOptions {
   readonly terminals?: Terminals | undefined;
   /** The worker nodes with whether each is connected (`node-link.ts`); without it every node is listed as offline. */
   readonly workerNodes?: (() => readonly NodeState[]) | undefined;
+  /** Calls `listener` when a worker node connects, goes away or is seen, so the change stream tells a client to read again. */
+  readonly watchQueues?: ((listener: () => void) => () => void) | undefined;
   /** The running tailnet node and its switch. */
   readonly tailnet?: TailnetControl | undefined;
   /** Telegram's side of a topic made or renamed in an app (`topics.ts`); without it a topic is the app's only. */
@@ -369,11 +373,7 @@ function ownChatIds(options: ResourcesOptions): string[] {
 // --- shapes --------------------------------------------------------------
 
 /** The zone of a task's calendar rule when it is not this computer's. */
-export function scheduleZone(task: Pick<Task, "rules">): string | undefined {
-  const start = task.rules.start;
-  if (start?.kind !== "calendar" || start.zone === undefined || start.zone === localZone()) return undefined;
-  return start.zone;
-}
+export { scheduleZone };
 
 /** What a task's bars are drawn from: its chain's links, or the steps of a task with no chain. */
 function stepsJson(tasks: Tasks, task: Task): Json {
@@ -390,7 +390,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...optional("title", task.title),
     owner: { type: task.owner.type, id: task.owner.id },
     state: task.state,
-    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLine(task.reason, scheduleZone(task)) } : {}),
+    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLineFor(task) } : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
     ...optional("agent", agent),
@@ -1467,6 +1467,16 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot")), options.models),
   listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
   readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
+  listQueues: (input, options) => {
+    const only = input.query.get("project");
+    const served = only === null ? options.projects : [projectNamed(options, only)];
+    return queueStatus({
+      served,
+      store: options.store,
+      agentNames: options.agentNames,
+      ...(options.workerNodes === undefined ? {} : { workerNodes: options.workerNodes }),
+    });
+  },
   openTask,
   listTasks,
   readTask,
@@ -1642,40 +1652,16 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     revokeSessionToken(options.store, session);
     return sessionTokenJson(grant);
   },
-  listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options).map(workerNodeJson) }),
+  listWorkerNodes: (_input, options) => ({ nodes: workerNodesOf(options.store, options.workerNodes).map(workerNodeJson) }),
   removeWorkerNode: (input, options) => {
     const node = param(input, "node");
-    const found = workerNodesOf(options).find((item) => item.node === node);
+    const found = workerNodesOf(options.store, options.workerNodes).find((item) => item.node === node);
     if (found === undefined || removeNodeKey(options.store, node) === undefined) {
       throw new HttpRefusal(404, `there is no worker node named "${node}"`);
     }
     return workerNodeJson({ ...found, online: false, ready: false });
   },
 };
-
-function workerNodesOf(options: ResourcesOptions): readonly NodeState[] {
-  if (options.workerNodes !== undefined) return options.workerNodes();
-  return listNodeKeys(options.store).map((key) => ({
-    node: key.node,
-    fingerprint: key.fingerprint,
-    joinedAt: key.joinedAt,
-    online: false,
-    ready: false,
-    ...(key.lastSeenAt === undefined ? {} : { lastSeenAt: key.lastSeenAt }),
-  }));
-}
-
-function workerNodeJson(state: NodeState): Json {
-  return {
-    name: state.node,
-    fingerprint: state.fingerprint,
-    joinedAt: state.joinedAt,
-    online: state.online,
-    ready: state.ready,
-    ...(state.online ? optional("version", state.version) : {}),
-    ...optional("lastSeenAt", state.lastSeenAt),
-  };
-}
 
 /** Resolves a chat id to what it belongs to, for the stream; throws a 404 refusal for no chat. */
 export function chatOwner(options: ResourcesOptions, id: string): { readonly task?: FoundTask } {

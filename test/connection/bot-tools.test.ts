@@ -32,6 +32,7 @@ const BOT_TOOLS = [
   "propose_mcp_server",
   "propose_memory_change",
   "propose_skill_change",
+  "queue_status",
   "read_manual",
   "read_memory_file",
   "read_memory_result",

@@ -14,6 +14,8 @@ export * from "./bridge.ts";
 export { CHANNEL_CAPABILITY, CHANNEL_METHOD, type ChannelNotification } from "./events.ts";
 export { TOOLS, type ServedProject } from "./tools.ts";
 export { API, API_PATH, type ApiDescription } from "./api.ts";
+export { queueStatus, type QueueStatusOptions } from "./queues.ts";
+export { workerNodeJson, workerNodesOf } from "./worker-nodes.ts";
 export { BOT_CHAT_PREFIX, PROJECT_CHAT_PREFIX, botChatId, projectChatId, type ResourcesOptions } from "./resources.ts";
 export * from "./tailnet/index.ts";
 export * from "./telegram/index.ts";

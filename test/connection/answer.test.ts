@@ -84,6 +84,7 @@ describe("waiting questions", () => {
         task,
         project: "alpha",
         title: "one",
+        queue: "default",
         state: "working",
         step: "work",
         question: "Which branch?",

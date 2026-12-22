@@ -40,7 +40,10 @@ import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
 import type { Fact, WatchOptions } from "../store/index.ts";
 import { OBJECT_PUT_FACT, OBJECT_REMOVE_FACT } from "../store/sqlite.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
+import { checkQueueEntries, watchCheckQueue } from "../projects/check-queue.ts";
+import { NODE_KEY_OBJECT_TYPE } from "./node-keys.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
+import { workerNodeJson, workerNodesOf } from "./worker-nodes.ts";
 import { tailnetLoginItem } from "./tailnet/inbox.ts";
 import { BOT_OBJECT_TYPE } from "../bots/bots.ts";
 import { SERVED_PROJECTS_OBJECT_TYPE } from "../projects/home-projects.ts";
@@ -313,7 +316,13 @@ function endsToken(fact: Fact, authorised: () => boolean): boolean {
 
 /** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
 function seenOf(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"], models?: ResourcesOptions["models"]): string {
-  return JSON.stringify({ ...taskSummary(tasks, task, bots, models), updatedAt: 0, front: task.queueFront ?? 0 });
+  return JSON.stringify({
+    ...taskSummary(tasks, task, bots, models),
+    updatedAt: 0,
+    front: task.queueFront ?? 0,
+    reason: task.reason ?? null,
+    stepAt: task.stepAt ?? null,
+  });
 }
 
 export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
@@ -457,7 +466,32 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
       { type: BOT_OBJECT_TYPE },
       { type: SERVED_PROJECTS_OBJECT_TYPE },
       { type: NODE_TYPE, id: NODE_ID },
+      { type: NODE_KEY_OBJECT_TYPE },
     ];
+    const nodesKey = (): string =>
+      JSON.stringify(workerNodesOf(options.store, options.workerNodes).map(workerNodeJson));
+    const checksKey = (): string =>
+      JSON.stringify(
+        options.projects.flatMap((project) =>
+          checkQueueEntries(project.projects.projectPath).map((entry) => ({ project: project.id, ...entry })),
+        ),
+      );
+    let lastNodes = resumed ? "" : nodesKey();
+    let lastChecks = checksKey();
+    const sendQueuesIfChanged = (): void => {
+      const nodes = nodesKey();
+      const checks = checksKey();
+      if (nodes === lastNodes && checks === lastChecks) return;
+      lastNodes = nodes;
+      lastChecks = checks;
+      stream.send({ type: "queues" });
+    };
+    const stopChecksWatch = watchCheckQueue(sendQueuesIfChanged);
+    const stopNodesWatch = options.watchQueues?.(sendQueuesIfChanged);
+    stream.own(() => {
+      stopChecksWatch();
+      stopNodesWatch?.();
+    });
     stream.watchFacts("changes", after, followed, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
@@ -478,7 +512,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
           return;
         }
         owners.set(object.id, task.owner);
-        const key = seenOf(found.tasks, task, options.bots);
+        const key = seenOf(found.tasks, task, options.bots, options.models);
         if (seen.get(object.id) === key) return;
         seen.set(object.id, key);
         stream.send({ type: "task", task: task.id, owner: { type: task.owner.type, id: task.owner.id } }, fact.seq);
@@ -509,6 +543,10 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
         if (now === login) return;
         login = now;
         stream.send({ type: "login" }, fact.seq);
+        return;
+      }
+      if (object.type === NODE_KEY_OBJECT_TYPE) {
+        sendQueuesIfChanged();
       }
     });
   });

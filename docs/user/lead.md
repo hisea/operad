@@ -30,7 +30,7 @@ The repository's `skills/lead` folder is a skill that says how to lead. Link it 
 
 ## Its tools
 
-- `list_projects`, `list_tasks`, `read_task` and `list_inbox` read.
+- `list_projects`, `list_tasks`, `read_task`, `queue_status` and `list_inbox` read. `list_tasks` names each task's queue.
 - `open_task` opens a task: what to do, what it comes after, when it starts, its queue, model and checks. `open_review` opens a review of one.
 - `reply_to_task`, `rename_task`, `move_task_to_front`, `run_checks_again` and `close_task` steer it.
 - `accept_task` accepts one, when `openerMayAccept` of the project allows it, or passes on the person's own words.

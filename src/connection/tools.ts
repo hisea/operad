@@ -36,7 +36,9 @@ import { isScheduled } from "../tasks/scheduled.ts";
 import { TASK_STATES, type Task, type Tasks } from "../tasks/types.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { InputSchema, PropertySchema } from "./arguments.ts";
+import { queueStatus } from "./queues.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
+import type { NodeState } from "./node-link.ts";
 
 /** One project this server serves, under the id its tasks and tokens name. */
 export interface ServedProject {
@@ -73,6 +75,8 @@ export interface ToolContext {
   readonly clock?: (() => number) | undefined;
   /** Told when a bot wrote these files of its own memory directly, so the check after a round takes them as accepted. */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
+  /** The worker nodes with whether each is connected, for queue_status. */
+  readonly workerNodes?: (() => readonly NodeState[]) | undefined;
 }
 
 /** A call the server refuses, with the reason the agent reads. */
@@ -249,6 +253,7 @@ function summaryOf(project: ServedProject, task: Task): Record<string, string> {
     project: task.owner.id,
     ...(task.title === undefined ? {} : { title: task.title }),
     ...(model === undefined ? {} : { model }),
+    queue: task.rules.queue,
     ...whereIs(task),
   };
 }
@@ -379,8 +384,20 @@ function ownSummary(task: Task): Record<string, string> {
     task: task.id,
     bot: task.owner.id,
     ...(task.title === undefined ? {} : { title: task.title }),
+    queue: task.rules.queue,
     ...whereIs(task),
   };
+}
+
+function listQueues(args: Record<string, unknown>, context: ToolContext): unknown {
+  const only = optionalText(args.project);
+  const served = only === undefined ? visible(context) : [projectNamed(context, only)];
+  return queueStatus({
+    served,
+    store: context.store,
+    agentNames: context.agentNames ?? [],
+    ...(context.workerNodes === undefined ? {} : { workerNodes: context.workerNodes }),
+  });
 }
 
 function listTasks(args: Record<string, unknown>, context: ToolContext): unknown {
@@ -934,6 +951,15 @@ export const TOOLS: readonly ToolDefinition[] = [
       state: string("Only this state.", TASK_STATES),
     }),
     run: listTasks,
+  },
+  {
+    name: "queue_status",
+    description:
+      "The projects' queues: each queue in its settings order with its places, how many are taken, the worker node it names and its queued and working tasks, with the agents' running task sessions and the worker nodes' states. A task is listed where it takes or waits for a place.",
+    inputSchema: schema({
+      project: string("Only this project."),
+    }),
+    run: listQueues,
   },
   {
     name: "read_task",
