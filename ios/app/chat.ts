@@ -229,6 +229,18 @@ export class ChatSession {
     }
   }
 
+  /** /reflect: asks the server to start reflecting on the bot's recent chats; a refusal is shown under the field. */
+  async reflect(): Promise<void> {
+    const now = this.view();
+    if (now === undefined || now.kind !== "bot") return;
+    this.refusal.set(undefined);
+    try {
+      await this.client.startReview(now.owner, this.stop.signal);
+    } catch (error) {
+      if (!this.aborted) this.refusal.set(messageOf(error));
+    }
+  }
+
   /** Stops the reply that runs: one ask at a time, and once it is answered the reply is over. */
   async stopReply(): Promise<void> {
     if (this.stopping()) return;

@@ -374,12 +374,12 @@ const en = {
   memoryHintSoon: "The chat will be compacted soon.",
   saveMemory: "Save memory",
   saveMemoryRefused: "Only a bot's chat has a memory to save.",
-  // ADR 0002 D2 (owner, 2026-12-21, phone boards BotMemory and BotReview): a bot's review. "Review now" is the lead's, for the owner to confirm.
+  // ADR 0002 D2 (owner, 2026-12-21; English words for reflecting approved by the owner 2026-12-22, phone boards BotMemory and BotReview).
   memory: "Memory",
-  reviewAutomatically: "Review automatically",
-  reviewAutomaticallyLine: "A review reads the recent chats and proposes what to remember. At most 4 times a day.",
+  reviewAutomatically: "Reflect automatically",
+  reviewAutomaticallyLine: "Reflecting reads the recent chats and proposes what to remember. At most 4 times a day.",
   reviewCommandLine: "Read the recent chats and propose what to remember.",
-  reviewNow: "Review now",
+  reviewNow: "Reflect now",
   // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
   workerNodes: "Worker nodes",
   online: "Online",
