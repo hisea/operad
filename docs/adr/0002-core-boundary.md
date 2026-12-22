@@ -360,6 +360,9 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Reflecting reads the recent chats and proposes what to remember. At most 4 times a day. | 回顾会读最近的对话，提议该记住什么。每天最多 4 次。 |
 | Read the recent chats and propose what to remember. | 读最近的对话，提议该记住什么。 |
 | Reflect now | 立即回顾 |
+| Dreaming | 梦境整理 |
+| Once a night at 03:30, Dreaming looks at the bot's memory and proposes how to tidy it. | 每天凌晨 3:30 看一遍 Bot 的记忆，提议怎么整理。 |
+| Dream now | 立即整理 |
 | Worker nodes | Worker 节点 |
 | Online | 在线 |
 | Offline | 离线 |
