@@ -584,7 +584,7 @@ export function messageJson(message: ChatMessage): Json {
     ...optional("context", message.context),
     ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
     ...optional("itemsOmitted", message.itemsOmitted),
-    ...(message.newSession === true ? { newSession: true } : {}),
+    ...(message.newSession === true || message.newAgent === true ? { newSession: true } : {}),
     ...optional("memoryHint", message.memoryHint),
     time: message.time,
   };

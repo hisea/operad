@@ -41,6 +41,11 @@ async function turn(f: HttpFixture, adapter: AwaitedAdapter, chat: string, text:
   return session;
 }
 
+/** The messages a client draws the line of a new session before. */
+async function lines(f: HttpFixture, chat: string): Promise<string[]> {
+  return (await f.api.readChat(chat)).messages.filter((message) => message.newSession === true).map((message) => message.text);
+}
+
 async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
   try {
     await call;
@@ -101,6 +106,8 @@ describe("the agent of one bot's chat", () => {
     expect(codex.starts).toHaveLength(1);
     expect(codex.resumes).toHaveLength(0);
     expect(session.request.prompt).toContain("my cat is Momo");
+    // The message that began the new agent's session says so, and a client draws the line before it.
+    expect(await lines(f, chat)).toEqual(["what is my cat called?"]);
 
     // The bot and its other chat are as they were.
     expect((await f.api.readBot("thinker")).agent).toBe("claude");
@@ -139,6 +146,36 @@ describe("the agent of one bot's chat", () => {
     await turn(f, codex, chat, "two", 2);
     expect(codex.starts).toHaveLength(1);
     expect(codex.resumes).toHaveLength(0);
+    await turn(f, codex, chat, "three", 3);
+    expect(await lines(f, chat)).toEqual(["two"]);
+    await f.stop();
+  });
+
+  test("of the messages that wait while a reply runs, the first one the new agent reads begins its session", async () => {
+    const { f, claude, codex, chat } = await world({ access: "full" });
+    await f.api.sendMessage(chat, { text: "one" });
+    const running = await claude.session();
+    await f.api.changeChatSettings(chat, { agent: "codex" });
+    await f.api.sendMessage(chat, { text: "two" });
+    await f.api.sendMessage(chat, { text: "three" });
+    running.text("done with one");
+    running.end("done", { sessionId: "s-1" });
+    const next = await codex.session();
+    expect(next.request.prompt).toContain("two");
+    expect(await lines(f, chat)).toEqual(["two"]);
+    next.end("done", { sessionId: "s-2" });
+    await f.stop();
+  });
+
+  test("no line is drawn for a choice taken back before a message, nor for a change in the bot's settings", async () => {
+    const { f, claude, agy, chat } = await world({ access: "full" });
+    await turn(f, claude, chat, "one", 1);
+    await f.api.changeChatSettings(chat, { agent: "codex" });
+    await f.api.changeChatSettings(chat, { agent: null });
+    await turn(f, claude, chat, "two", 2);
+    f.bots.update("thinker", { agent: "agy" });
+    await turn(f, agy, chat, "three", 3);
+    expect(await lines(f, chat)).toEqual([]);
     await f.stop();
   });
 

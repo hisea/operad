@@ -416,6 +416,7 @@ class ChatService implements Chats {
     const appended = options.appended;
     // The person's request for a new session waits for a message of the person; the server's own is for its own message.
     const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
+    const newAgent = options.toRunning !== true && this.firstForNewAgent(id);
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -424,6 +425,7 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
+      ...(newAgent ? { newAgent: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
     });
     // The person's next message takes the waiting ones before it, in the same write.
@@ -447,6 +449,7 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
+      ...(newAgent ? { newAgent: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
       time: fact.time,
       seq: fact.seq,
@@ -700,7 +703,9 @@ class ChatService implements Chats {
 
   /** The writes that turn waiting messages into messages of the chat: each message, then the end of its waiting. */
   private releasedFacts(id: string, messages: readonly ChatMessage[]): NewFact[] {
-    return messages.flatMap((message) => [
+    // A waiting message takes the agent of the time it is sent, and only the first of them begins its session.
+    const newAgent = this.firstForNewAgent(id);
+    return messages.flatMap((message, index) => [
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload({
@@ -710,6 +715,7 @@ class ChatService implements Chats {
           attachments: message.attachments,
           ...(message.sender === undefined ? {} : { sender: message.sender }),
           ...(message.newSession === true ? { newSession: true } : {}),
+          ...(newAgent && index === 0 ? { newAgent: true } : {}),
           ...(message.saveMemory === true ? { saveMemory: true } : {}),
         }),
         cause: "chats:waiting-sent",
@@ -918,6 +924,7 @@ class ChatService implements Chats {
       ...(sessionStartOf(meta, moved) === undefined ? {} : { session: sessionStartOf(meta, moved) }),
       ...(chosen === undefined ? {} : { chosen }),
       ...(meta.fresh === true ? { fresh: true } : {}),
+      ...(meta.switched === true && !moved ? { switched: true } : {}),
       ...(meta.title === undefined ? {} : { title: meta.title }),
       ...(meta.origin === undefined ? {} : { origin: meta.origin }),
       ...(meta.closedAt === undefined ? {} : { closedAt: meta.closedAt }),
@@ -963,6 +970,7 @@ class ChatService implements Chats {
     const { chosen: _dropped, ...rest } = meta;
     const next: ChatMeta = {
       ...rest,
+      ...(moved ? { switched: true } : {}),
       ...(Object.keys(chosen).length === 0 ? {} : { chosen }),
       updatedAt: this.clock(),
     };
@@ -976,6 +984,14 @@ class ChatService implements Chats {
     const meta = decodeChatMeta(stored);
     if (meta.fresh === true) return;
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
+  }
+
+  /** Whether the next message is the first for an agent chosen for the chat, in place of one that had a session. */
+  private firstForNewAgent(id: string): boolean {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined) return false;
+    const meta = decodeChatMeta(stored);
+    return meta.switched === true && meta.session !== undefined && meta.session.agent !== agentOfChat(meta);
   }
 
   /** Whether the next message of a person starts a new session. The request stays until a round has started one. */
@@ -1736,8 +1752,11 @@ class ChatService implements Chats {
     if (stored === undefined) return;
     const meta = decodeChatMeta(stored);
     if (meta.sessionId === sessionId && JSON.stringify(meta.session) === JSON.stringify(start)) return;
+    const { switched, ...rest } = meta;
     const next: ChatMeta = {
-      ...meta,
+      ...rest,
+      // A reply of the earlier agent that ends after the choice leaves it standing.
+      ...(switched === true && start.agent !== agentOfChat(meta) ? { switched } : {}),
       sessionId,
       session: start,
       updatedAt: this.clock(),

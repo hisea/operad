@@ -128,6 +128,11 @@ export interface ChatMessage {
   /** The round answering this message starts a new agent session. */
   readonly newSession?: boolean | undefined;
   /**
+   * The message is the first for an agent chosen for the chat: a client shows that a new session begins before it.
+   * Unlike `newSession`, nobody asked to leave the earlier messages behind, so the new session is still told them.
+   */
+  readonly newAgent?: boolean | undefined;
+  /**
    * How long an agent reply took, in milliseconds, from the start of the turn to
    * the last piece of its text; absent on other messages and on old replies.
    */

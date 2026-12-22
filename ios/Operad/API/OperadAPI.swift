@@ -1376,8 +1376,9 @@ public struct Message: Codable, Sendable, Equatable {
     public var items: [MessageItem]?
     /// How many items were left out past the per-message limit. Absent when none were.
     public var itemsOmitted: Int?
-    /// True on the person's message that started a new session, as stored; a client draws the
-    /// line where a session begins from it. Absent otherwise, and from older servers.
+    /// True on the person's message that started a new session, on request or as the first for an
+    /// agent chosen for the chat; a client draws the line where a session begins from it. Absent
+    /// otherwise, and from older servers.
     public var newSession: Bool?
     /// On a reply in a bot's chat, 75 or 90: the share of the context it reached, the first time
     /// in its session it reached 75% or 90%. A client shows under it that memory can be saved
