@@ -56,6 +56,18 @@ const USAGE: Usage[] = [
   { id: "pi", title: "pi", windows: [], stale: true, error: "pi is not logged in" },
 ];
 
+const ACCEPTS_INBOX: Inbox = {
+  items: [
+    {
+      kind: "task",
+      task: task("t4", "Keep the core fixed", {
+        state: "pending",
+        reason: "changes files only the person accepts: docs/adr/0002-core-boundary.md, src/agents/access/index.ts",
+      }),
+    },
+  ],
+};
+
 const LONG_TITLE = "手机令牌被撤销后重新配对，并确认已经打开的聊天、任务和设置都还能继续使用";
 const LONG_REASON = "等待验收，测试已经通过，但合并前还需要检查主分支上的测试和 lint，并确认没有其他任务在同一队列里等待";
 const LONG_NOTE = "the server did not answer in time, so the last reading was kept; these numbers may be old and the row says why it could not be read again just now";
@@ -121,6 +133,7 @@ function App() {
   const model = (): ReturnType<typeof panelModel> => {
     // Read the language, so the words follow a change of it.
     shownLanguage();
+    if (scenario === "accepts") return panelModel({ inbox: ACCEPTS_INBOX, usage: [], now: NOW });
     return scenario === "empty"
       ? panelModel({ inbox: { items: [] }, usage: [], now: NOW })
       : scenario === "failed"
