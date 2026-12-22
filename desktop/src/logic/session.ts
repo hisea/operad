@@ -8,8 +8,10 @@
  * The newest of `start`, `useLocal` and `pair` wins, whichever answers first:
  * each takes a number, and one that is no longer the newest answers undefined,
  * which is not shown, and saves nothing it has not begun to save. One that has
- * begun is taken back only when a newer action chose another server; else it
- * saves all of it. `useLocal` chooses this computer and `pair` the address it
+ * begun is taken back only when a newer action chose another server or a part of
+ * it could not be saved; else it saves all of it. The token of the server chosen
+ * before is forgotten last, so a stop after any part leaves a choice with its
+ * token, and at most one token too many. `useLocal` chooses this computer and `pair` the address it
  * could read; `start` chooses nothing.
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
@@ -30,6 +32,8 @@ export interface SessionPorts {
   readonly fetch: Fetch;
   /** What this app takes in plain HTTP beyond the shared rule; nothing when left out. */
   readonly plainHttp?: PlainHttpRule;
+  /** Where a token that had to be left is told; the app's output when left out. */
+  readonly log?: (line: string) => void;
 }
 
 interface Target {
@@ -131,8 +135,8 @@ export class Session {
     return this.settle(action, local, async () => {
       if (local.state.state !== "running") return [];
       const previous = await this.ports.readChoice();
-      const forget = previous.kind === "remote" ? [this.token(previous.address, null)] : [];
-      return [...forget, this.choice({ kind: "local" })];
+      const forget = previous.kind === "remote" ? [this.forget(previous.address)] : [];
+      return [this.choice({ kind: "local" }), ...forget];
     });
   }
 
@@ -156,7 +160,7 @@ export class Session {
     try {
       return await this.write(async () => {
         const previous = await this.ports.readChoice();
-        const forget = previous.kind === "remote" && previous.address !== pairing.url ? [this.token(previous.address, null)] : [];
+        const forget = previous.kind === "remote" && previous.address !== pairing.url ? [this.forget(previous.address)] : [];
         const changes = [this.token(pairing.url, pairing.token), this.choice({ kind: "remote", address: pairing.url }), ...forget];
         await this.change(action, changes);
         if (!action.newest()) return undefined;
@@ -195,7 +199,11 @@ export class Session {
     return done;
   }
 
-  /** Makes the changes in order, all of them unless the action is overruled: those made are then taken back, the last first. */
+  /**
+   * Makes the changes in order, all of them unless one fails or the action is overruled: those made are then taken
+   * back, the last first, up to one that cannot be, so the choice never goes back to a server whose token did not.
+   * The failure of a change is the one thrown.
+   */
   private async change(action: Action, changes: readonly Change[]): Promise<void> {
     const made: (() => Promise<void>)[] = [];
     try {
@@ -203,19 +211,47 @@ export class Session {
         if (action.overruled()) break;
         made.push(await next());
       }
-    } finally {
-      if (action.overruled()) for (const back of made.reverse()) await back().catch(() => undefined);
+    } catch (error) {
+      await this.takeBack(made);
+      throw error;
+    }
+    if (action.overruled()) await this.takeBack(made);
+  }
+
+  private async takeBack(made: readonly (() => Promise<void>)[]): Promise<void> {
+    try {
+      for (const back of [...made].reverse()) await back();
+    } catch {
+      // What is saved is whole as it stands: a choice with its token.
     }
   }
 
-  /** Stores a server's token, or removes it (null; a failure to remove is left). */
-  private token(server: string, token: string | null): Change {
-    const put = (value: string | null): Promise<void> => (value === null ? this.ports.keychain.delete(server) : this.ports.keychain.set(server, value));
+  /** Stores a server's token. */
+  private token(server: string, token: string): Change {
     return async () => {
-      const before = await this.ports.keychain.get(server).catch(() => null);
-      if (token === null) await put(null).catch(() => undefined);
-      else await put(token);
-      return () => put(before);
+      const before = await this.ports.keychain.get(server).catch(() => undefined);
+      await this.ports.keychain.set(server, token);
+      return async () => {
+        // One that could not be read may have been there: taking back does not remove it.
+        if (before === null) await this.ports.keychain.delete(server);
+        else if (before !== undefined) await this.ports.keychain.set(server, before);
+      };
+    };
+  }
+
+  /** Removes the token of the server chosen before. One that cannot be read could not be put back, so it stays; that, or a failure to remove, is only logged. */
+  private forget(server: string): Change {
+    return async () => {
+      let before: string | null = null;
+      try {
+        before = await this.ports.keychain.get(server);
+        if (before !== null) await this.ports.keychain.delete(server);
+      } catch (error) {
+        (this.ports.log ?? console.log)(`session: the token of ${server} is left in the keychain: ${messageOf(error)}`);
+      }
+      return async () => {
+        if (before !== null) await this.ports.keychain.set(server, before);
+      };
     };
   }
 

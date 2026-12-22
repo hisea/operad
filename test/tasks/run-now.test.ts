@@ -1,6 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openStore, openTasks, type Tasks } from "../../src/index.ts";
+import { lastRunOf, runWorking } from "../../src/tasks/run-now.ts";
+import { scheduledRuns } from "../../src/tasks/scheduled.ts";
+import type { Task } from "../../src/tasks/types.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -133,4 +136,26 @@ describe("run now", () => {
       store.close();
     }
   });
+});
+
+describe("which run is the last one, and whether one works", () => {
+  const template = { id: "s", lastRunId: "b" } as unknown as Task;
+  // Only the fields the rule reads.
+  const run = (id: string, createdAt: number, createdOrder: number | undefined, state: Task["state"]): Task =>
+    ({ id, seriesId: "s", createdAt, createdOrder, state, updatedAt: createdAt, rules: { after: [] }, messages: [] }) as unknown as Task;
+  for (const [name, runs, last, working] of [
+    ["the clock was set back before the second run", [run("a", 1000, 1, "done"), run("b", 900, 2, "working")], "b", true],
+    ["an older run works again though the last has ended", [run("a", 800, 1, "working"), run("b", 900, 2, "done")], "b", true],
+    ["a run without the order is older than one with it", [run("a", 1000, undefined, "done"), run("b", 900, 5, "done")], "b", false],
+    ["two runs without the order go by time", [run("b", 900, undefined, "done"), run("a", 1000, undefined, "done")], "a", false],
+    ["two of one time without the order go by id", [run("b", 900, undefined, "done"), run("a", 900, undefined, "done")], "b", false],
+  ] as const) {
+    test(name, () => {
+      const map = new Map(runs.map((item) => [item.id, item]));
+      expect(lastRunOf(template, map)?.id).toBe(last);
+      expect(runWorking(template, map)).toBe(working);
+      // The list of scheduled tasks agrees.
+      expect(scheduledRuns(template, runs).runs[0]?.id).toBe(last);
+    });
+  }
 });

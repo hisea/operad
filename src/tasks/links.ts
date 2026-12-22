@@ -508,15 +508,22 @@ export function beginStepLink(
   if (step === "review") return beginReviewLink(task, at, reviewTaskId, reviewCommit);
   return task;
 }
-/** The newer of two tasks by creation order, used to pick the latest review. */
+/**
+ * Which of two tasks was opened first, for a sort: by creation order, which the
+ * computer's clock does not change. A record without one is older than every
+ * record with one; two without go by time, then id.
+ */
+export function compareOpened(left: Task, right: Task): number {
+  return (
+    (left.createdOrder ?? 0) - (right.createdOrder ?? 0) ||
+    left.createdAt - right.createdAt ||
+    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+  );
+}
+
+/** Whether a task was opened after another, used to pick the latest review. */
 export function newerTask(candidate: Task, latest: Task): boolean {
-  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
-    return candidate.createdOrder > latest.createdOrder;
-  }
-  if (candidate.createdAt !== latest.createdAt) {
-    return candidate.createdAt > latest.createdAt;
-  }
-  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
+  return compareOpened(candidate, latest) > 0;
 }
 
 /** The latest automatic review task of a task. */
