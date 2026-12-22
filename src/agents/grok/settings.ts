@@ -97,12 +97,14 @@ function pathIsMissing(error: unknown): boolean {
 }
 
 /**
- * The read and grep denies of one denied path. A read path below it lifts the
- * read deny for its own subtree and nothing else: the entries beside it are
- * denied one at a time as they exist when the run starts, and anything below a
- * denied entry is denied whole.
+ * The denies of one denied path for some of Grok's tools. `readable` holds the
+ * paths they may still reach: `readPaths` for Read and Grep, `writePaths` for
+ * Edit. Such a path below it lifts the deny for its own subtree and nothing
+ * else: the entries beside it are denied one at a time as they exist when the
+ * run starts, and anything below a denied entry is denied whole.
  */
-async function readDeniesFor(
+async function deniesFor(
+  tools: readonly ("Read" | "Edit" | "Grep")[],
   denied: string,
   readable: readonly string[],
   signal: AbortSignal | undefined,
@@ -111,14 +113,15 @@ async function readDeniesFor(
   const path = rulePath(denied);
   if (path === undefined) return [];
   if (readable.includes(denied)) return [];
-  const whole = [`Read(${path})`, `Read(${path}/**)`, `Grep(${path})`, `Grep(${path}/**)`];
+  const rulesOf = (at: string): string[] => tools.flatMap((tool) => [`${tool}(${at})`, `${tool}(${at}/**)`]);
+  const whole = rulesOf(path);
   const siblings = await siblingsOnTheWay(denied, readable, signal, maxDirs);
   if (siblings === undefined) return whole;
   const rules: string[] = [];
   for (const sibling of siblings) {
     const kept = rulePath(sibling);
     if (kept === undefined) return whole;
-    rules.push(`Read(${kept})`, `Read(${kept}/**)`, `Grep(${kept})`, `Grep(${kept}/**)`);
+    rules.push(...rulesOf(kept));
   }
   return rules;
 }
@@ -138,7 +141,8 @@ function gitDeniedPart(written: string): boolean {
  * D17):
  *
  * - a denied path denies a write and a read of it and its subtree, the read
- *   lifted only where a `readPath` names it, and a git part at any depth;
+ *   lifted only where a `readPath` names it, the write only where a
+ *   `writePath` does, and a git part at any depth;
  * - every denied command is a `Bash` deny, not only one Grok would run without
  *   asking, so a person's allow rule cannot run it;
  * - a given MCP server whose tools an `allowMcp` list does not name is denied
@@ -167,16 +171,16 @@ export async function grokDenyRules(
   const readable = (profile.readPaths ?? [])
     .map((path) => absolutePath(path, cwd))
     .filter((path): path is string => path !== undefined);
+  const writable = (profile.writePaths ?? [])
+    .map((path) => absolutePath(path, cwd))
+    .filter((path): path is string => path !== undefined);
   const rules = new Set<string>();
   for (const written of profile.denyPaths ?? []) {
     const path = absolutePath(written, cwd);
     if (path === undefined) continue;
     const kept = rulePath(path);
-    if (kept !== undefined) {
-      rules.add(`Edit(${kept})`);
-      rules.add(`Edit(${kept}/**)`);
-    }
-    for (const rule of await readDeniesFor(path, readable, options.signal, maxDirs)) rules.add(rule);
+    for (const rule of await deniesFor(["Edit"], path, writable, options.signal, maxDirs)) rules.add(rule);
+    for (const rule of await deniesFor(["Read", "Grep"], path, readable, options.signal, maxDirs)) rules.add(rule);
     if (gitDeniedPart(written) && kept !== undefined) {
       // Grok folds a rule from the working directory; the any-depth one covers
       // every repository below it, node_modules included.
