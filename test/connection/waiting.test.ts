@@ -103,7 +103,7 @@ describe("messages that wait while a reply runs", () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "begin" });
     await f.adapter.session();
-    const watcher = await follow(f, "bot-helper", undefined, true);
+    const watcher = await follow(f, "bot-helper", undefined, ["waiting"]);
     const held = (await f.api.sendMessage("bot-helper", { text: "hello" })).waiting;
     if (held === undefined) throw new Error("not waiting");
     const added = await watcher.until((event) => event.type === "waiting");
@@ -166,6 +166,64 @@ describe("messages that wait while a reply runs", () => {
     older.close();
     expect(seen.filter((line) => line.startsWith("person"))).toEqual(["person: begin", "person: later"]);
     expect(seen.some((line) => line.startsWith("waiting"))).toBe(false);
+    await f.stop();
+  });
+});
+
+describe("a round that waits for a place", () => {
+  test("the chat's read says so, and its stream tells a client that asks, at the connect and at each change", async () => {
+    const f = await httpFixture();
+    const server = { sender: { type: "server" } } as const;
+    // The agent has one place: the project's chat holds it with a round of the server's.
+    await f.api.sendMessage("project-alpha", { text: "begin" });
+    (await f.adapter.session()).end();
+    await f.chats.run("project-alpha");
+    await f.api.sendMessage("bot-helper", { text: "begin" });
+    (await f.adapter.session()).end();
+    await f.chats.run("bot-helper");
+    expect((await f.api.readChat("bot-helper")).waitsForPlace).toBe(false);
+    await f.chats.post("project-alpha", { text: "a task is done" }, server);
+    const holding = f.chats.run("project-alpha");
+    const held = await f.adapter.session();
+
+    const asks = await follow(f, "bot-helper", undefined, ["waiting", "place"]);
+    expect((await asks.until((event) => event.type === "place")).data).toEqual({ type: "place", waits: false, runs: false });
+    await f.chats.post("bot-helper", { text: "another is done" }, server);
+    const round = f.chats.run("bot-helper");
+    const told = await asks.until((event) => event.type === "place");
+    expect(told.data).toEqual({ type: "place", waits: true, runs: false });
+    expect(told.id).toBeUndefined();
+    expect((await f.api.readChat("bot-helper")).waitsForPlace).toBe(true);
+    // Who connects now is told at once; a client from before the state, which would not know the event, never is.
+    const late = await follow(f, "bot-helper", undefined, ["place"]);
+    expect((await late.until((event) => event.type === "place")).data).toMatchObject({ waits: true });
+    const older = await follow(f, "bot-helper", undefined, ["waiting"]);
+
+    held.end();
+    await holding;
+    const session = await f.adapter.session();
+    expect((await asks.until((event) => event.type === "place")).data).toEqual({ type: "place", waits: false, runs: true });
+    session.text("noted");
+    session.end();
+    await round;
+    const seen: string[] = [];
+    await older.until((event) => {
+      seen.push(event.type);
+      return event.type === "message" && event.message.text === "noted";
+    });
+    expect(seen).not.toContain("place");
+    for (const stream of [asks, late, older]) stream.close();
+    await f.stop();
+  });
+
+  test("a person's message in the chat of a project or a bot never waits, whatever runs", async () => {
+    const f = await httpFixture();
+    await f.api.sendMessage("project-alpha", { text: "begin" });
+    await f.adapter.session();
+    await f.api.sendMessage("bot-helper", { text: "hello" });
+    const session = await f.adapter.session();
+    expect(session.request.prompt).toContain("hello");
+    expect((await f.api.readChat("bot-helper")).waitsForPlace).toBe(false);
     await f.stop();
   });
 });

@@ -265,6 +265,7 @@ class TaskRunner implements Runner {
       ...(options.installed === undefined ? {} : { installed: options.installed }),
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
+      taskChat: (id) => this.tasks.get(id) !== undefined,
       nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),
       memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),

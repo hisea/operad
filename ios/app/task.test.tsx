@@ -1252,3 +1252,15 @@ test("the reports stay when a reply is sent", async () => {
   await app.waitFor("id:message:m3");
   expect(app.texts()).toContain("halfway");
 });
+
+test("a task whose round waits for a place says so with no time, until its agent starts", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { messages: [person("m1", "Look")] });
+  w.chats["chat-t1"] = { ...(w.chats["chat-t1"] as Record<string, unknown>), waiting: [], waitsForPlace: true };
+  w.chatStreams["chat-t1"] = { body: "", parts: [{ body: `data: ${JSON.stringify({ type: "place", waits: false, runs: true })}\n\n`, delay: 5_000 }] };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:working-line >> text:waiting for a place");
+  expect(app.count("id:working-time")).toBe(0);
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:working-line >> text:Thinking");
+});

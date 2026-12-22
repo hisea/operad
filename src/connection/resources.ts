@@ -637,6 +637,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("model", chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined),
     messages: (chat?.messages ?? []).map(messageJson),
     waiting: (chat?.waiting ?? []).map(messageJson),
+    waitsForPlace: options.chats.waitsForPlace(id),
     ...optional("context", chatContext(chat?.messages ?? [])),
     ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
     ...(chat?.fresh === true ? { newSession: true } : {}),

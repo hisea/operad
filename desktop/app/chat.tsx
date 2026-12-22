@@ -41,7 +41,7 @@ import {
   type ChatRow,
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
-import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { applyEvent, chatView, followChat, includesOf, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { changeOf, chatRefusalLine, type MenuList } from "../src/logic/botmenu";
 import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns, turnStartIn } from "../src/logic/botfield";
@@ -50,7 +50,7 @@ import { messageOf } from "../src/logic/host";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck, workingDotPulses } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
-import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
+import { placeLine, workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine, toggled, cellKey } from "../src/logic/transcript";
 import { messageLineText, serverLineText } from "../src/logic/serverlines";
@@ -757,6 +757,8 @@ type WorkingSource = {
   /** A running task, or none: then a turn that began at `turnStartedAt` on the app's clock. */
   readonly task?: TaskSummary;
   readonly turnStartedAt?: number;
+  /** The round waits for a place: the line says so, without a time. */
+  readonly waits?: true;
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
@@ -776,6 +778,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
   const current = () => {
     const now = props.source();
     if (now === undefined || now.output !== "") return undefined;
+    if (now.waits === true && (now.task === undefined || now.task.state === "working")) return placeLine();
     if (now.task === undefined) {
       return now.turnStartedAt === undefined ? undefined : turnLine({ steps: now.steps, output: now.output, startedAt: now.turnStartedAt, now: props.now() });
     }
@@ -1005,8 +1008,7 @@ export function ChatPage(props: ChatPageProps) {
           client,
           chat,
           from: read.lastEventId,
-          // A server that tells of waiting messages sends their events to a client that asks.
-          ...(read.waiting === undefined ? {} : { include: "waiting" as const }),
+          ...includesOf(read),
           signal: stop.signal,
           onEvent: (event) => {
             events.push(event);
@@ -1391,6 +1393,7 @@ export function ChatPage(props: ChatPageProps) {
     const now = view();
     if (now === undefined) return undefined;
     if (now.task === undefined) {
+      if (now.waitsForPlace === true) return now.questions.length !== 0 ? undefined : { waits: true, steps: now.steps, output: now.output, asking: false };
       const startedAt = turnStartedAt();
       return typeof startedAt !== "number" || now.questions.length !== 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
     }
@@ -1404,6 +1407,7 @@ export function ChatPage(props: ChatPageProps) {
       output: now.output,
       ...(loaded === undefined ? {} : { detail: loaded }),
       ...(command === undefined ? {} : { command }),
+      ...(now.waitsForPlace === true ? { waits: true as const } : {}),
       asking: askingNow(),
     };
   };
@@ -1417,7 +1421,7 @@ export function ChatPage(props: ChatPageProps) {
     if (detailNow !== undefined && link !== undefined) take(linkRunTimeChangeIn(detailNow, link, at));
     const source = workingSource();
     if (source?.turnStartedAt !== undefined && source.output === "") take(turnElapsedChangeIn(source.turnStartedAt, at));
-    else if (source?.task?.state === "working" && source.output === "" && source.detail !== undefined) {
+    else if (source?.task?.state === "working" && source.waits !== true && source.output === "" && source.detail !== undefined) {
       take(stepElapsedChangeIn(source.detail, at));
     }
     return best;

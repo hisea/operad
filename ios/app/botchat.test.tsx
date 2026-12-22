@@ -664,6 +664,26 @@ for (const [language, thinking, reading, five] of [
   });
 }
 
+for (const [language, waits, thinking, three] of [
+  ["en-US", "waiting for a place", "Thinking", "3s"],
+  ["zh-Hans", "等待空位", "思考中", "3 秒"],
+] as const) {
+  test(`${language}: a round that waits for a place says so with no time, and the time starts when its agent does`, async () => {
+    const w = botWorld({ waitsForPlace: true });
+    w.chatStreams[CHAT] = { body: "", parts: [{ body: `data: ${JSON.stringify({ type: "place", waits: false, runs: true })}\n\n`, delay: 60_000 }] };
+    const app = await openBot(w, { languages: [language] });
+    await app.waitFor(`id:working-line >> text:${waits}`);
+    expect(w.chatQueries).toEqual(["?include=waiting&include=place"]);
+    await clockOf(app).runFor(59_000);
+    expect(app.shows(`id:working-line >> text:${waits}`)).toBe(true);
+    expect(app.count("id:working-time")).toBe(0);
+    await clockOf(app).runFor(1_000);
+    await app.waitFor(`id:working-line >> text:${thinking}`);
+    await clockOf(app).runFor(3_000);
+    await app.waitFor(`id:working-line >> text:${three}`);
+  });
+}
+
 test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
   const app = await openBot(botWorld());
   await app.waitFor("id:working-line");

@@ -8,7 +8,7 @@ import { outgoing, replyRuns, turnStartIn } from "../../desktop/src/logic/botfie
 import { takeForSend, type FieldValue } from "../../desktop/src/logic/sendfield";
 import { changeOf, chatRefusalLine, type MenuList } from "../../desktop/src/logic/botmenu";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
-import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
+import { applyEvent, chatView, followChat, includesOf, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
 import { perFrame, type PerFrame, type Schedule } from "../../desktop/src/logic/frames";
 import { messageOf } from "../../desktop/src/logic/host";
 import { answerFor, waitingForTask } from "../../desktop/src/logic/tasks";
@@ -133,8 +133,7 @@ export class ChatSession {
           client: this.client,
           chat: this.chat,
           from: read.lastEventId,
-          // A server that tells of waiting messages sends their events to a client that asks.
-          ...(read.waiting === undefined ? {} : { include: "waiting" as const }),
+          ...includesOf(read),
           signal: stop,
           onEvent: (event) => {
             this.events.push(event);

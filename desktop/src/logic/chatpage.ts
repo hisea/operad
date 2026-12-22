@@ -326,8 +326,8 @@ export function chatRows(view: ChatView, options: { readonly turn?: boolean } = 
   for (const ended of view.ended) if (ended.after === undefined || !known.has(ended.after)) rows.push(endedRow(ended));
   // A running task whose words are not arriving ends with the working line (the caret stands for it otherwise).
   if (view.task?.state === "working" && view.output === "") rows.push({ kind: "working", key: "working" });
-  // The same for a turn that runs in a chat with no task, until it asks a question (it waits for the person then).
-  if (view.task === undefined && options.turn === true && view.output === "" && view.questions.length === 0) rows.push({ kind: "working", key: "working" });
+  // The same for a turn that runs, or waits for a place, in a chat with no task, until it asks a question (it waits for the person then).
+  if (view.task === undefined && (options.turn === true || view.waitsForPlace === true) && view.output === "" && view.questions.length === 0) rows.push({ kind: "working", key: "working" });
   return rows.reverse();
 }
 
