@@ -3,208 +3,49 @@
  *
  * Reads one JSON object from stdin, runs one prompt in pi and writes one JSON
  * object per line to stdout, the last a Result. `README.md` holds the tables.
+ *
+ * This file opens the session and runs its turns in order. What decides is
+ * beside it: `judge.ts` a call, `extension.ts` what pi asks before one,
+ * `resources.ts` what pi loads, `turns.ts` the compaction, `messages.ts` a
+ * message sent mid-run, `events.ts` the lines and `result.ts` the Result.
  */
 
-import { messageOf } from "../../platform/support.ts";
-import { isPassingFailureMessage } from "../failures.ts";
 import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  findGrant,
-  firstErrorLine,
-  REFUSED_IN_LOG,
-  liveAccess,
-  judgeMcpTool,
-  match,
-  messageSummary,
-  readProfile,
-  summarizeCall,
-  type AccessProfile,
-  type ToolCall,
-  type Verdict,
-} from "../access/index.ts";
-import type {
-  AgentSessionEvent,
-  DefaultResourceLoader as PiResourceLoader,
-  ExtensionFactory,
-  ModelRuntime,
-} from "@earendil-works/pi-coding-agent";
-import {
-  ASK_TOOL_DESCRIPTION,
-  ASK_TOOL_NAME,
-  ASK_TOOL_SCHEMA,
-  askToolForm,
-  askToolResult,
-  holdsSecretValue,
-} from "../worker/ask-tool.ts";
-import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT, type CallAnswer, type WorkerIo as SharedWorkerIo } from "../worker/io.ts";
-import { Increments, maskSecrets, toolOutputLines } from "../worker/lines.ts";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { messageOf } from "../../platform/support.ts";
+import { liveAccess, readProfile, type AccessProfile } from "../access/index.ts";
+import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT } from "../worker/io.ts";
+import { Increments } from "../worker/lines.ts";
 import { readGivenSkills } from "../worker/skills.ts";
-import { readImage } from "../worker/images.ts";
-import { authFileProviders } from "./auth-file.ts";
-import { findPi, loadPi, loadPiDefaultModels, signInCommandFor, type PiLibrary } from "./pi-install.ts";
-import {
-  DEFAULT_CACHE_TTL_MS,
-  DEFAULT_KEEP_TURNS,
-  DEFAULT_MIN_PRUNE_CHARS,
-  lastAssistantAt,
-  pruneToolResults,
-  type PruneSettings,
-} from "./prune.ts";
-import {
-  DEFAULT_BASH_TIMEOUT_SECS,
-  type FailureReason,
-  type WorkerCompact,
-  type WorkerCompaction,
-  type WorkerInput,
-  type WorkerLine,
-  type WorkerResult,
-  type WorkerUsage,
-} from "./protocol.ts";
-
-/**
- * The timeout, in seconds, a bash call runs under. pi's bash tool has no default
- * timeout and takes the model's own `timeout`; a call without one, or with a
- * longer one, gets the limit. Anything else (a bad value) is left for pi to refuse.
- */
-export function boundedTimeout(requested: unknown, limitSecs: number): number | undefined {
-  if (requested === undefined || requested === null) return limitSecs;
-  if (typeof requested === "number" && Number.isFinite(requested) && requested > limitSecs) return limitSecs;
-  return undefined;
-}
+import { askToolsOf } from "./ask.ts";
+import { PiEvents } from "./events.ts";
+import { mcpExtensionOf, operadExtensionOf } from "./extension.ts";
+import { MidRunMessages } from "./messages.ts";
+import { signedInModel } from "./model-choice.ts";
+import { findPi, loadPi, loadPiDefaultModels, type PiInstall, type PiLibrary } from "./pi-install.ts";
+import type { WorkerInput, WorkerResult } from "./protocol.ts";
+import { loadResources } from "./resources.ts";
+import { endedResult, failedResult, failure, type PiFailure, type PiOutcome } from "./result.ts";
+import { isCancelled, note, type PiModel, type PiRun, type PiSession, type WorkerHooks, type WorkerIo } from "./run.ts";
+import { Tally } from "./tally.ts";
+import { PiTurns } from "./turns.ts";
 
 export { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT };
+export type { SeenResources, WorkerHooks, WorkerIo } from "./run.ts";
 
-/** Where the program writes. Lines are written whole, in order. */
-export type WorkerIo = SharedWorkerIo<WorkerLine>;
+const EXIT_CODES: Readonly<Record<WorkerResult["result"], number>> = {
+  done: 0,
+  failed: EXIT_FAILED,
+  cancelled: EXIT_CANCELLED,
+};
 
-/** What a run gives pi's settings and resource loader; the tests inspect it. */
-export interface SeenResources {
-  readonly settings: {
-    readonly compaction: boolean;
-    readonly retry: boolean;
-  };
-  readonly loader: {
-    readonly cwd: string;
-    readonly agentDir: string;
-    readonly noExtensions: boolean | undefined;
-    readonly noSkills: boolean | undefined;
-    readonly noPromptTemplates: boolean | undefined;
-    readonly noThemes: boolean | undefined;
-    readonly noContextFiles: boolean | undefined;
-    readonly additionalSkillPaths: readonly string[] | undefined;
-    readonly hasSkillsOverride: boolean;
-    readonly extensions: readonly string[];
-  };
-}
-
-export interface WorkerHooks {
-  /** Replaces the loaded pi library; the tests use it for a fake runtime. */
-  pi?: PiLibrary | undefined;
-  /** Registers extra model providers; the tests use it for the fake model. */
-  registerProviders?(runtime: ModelRuntime): void | Promise<void>;
-  /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
-  now?: () => number;
-  /** The clock for the prune decision, apart from `now` so a reading here does not move the tool call times. */
-  pruneNow?: () => number;
-  /** Sees the settings and loader options of one run; the tests use it. */
-  observeResources?(seen: SeenResources): void;
-}
-
-/** A message sent while the run goes on, and where its answer goes. */
-interface MidRunMessage {
-  readonly text: string;
-  readonly answer: (taken: boolean) => void;
-}
-
-/** The text of an assistant message, thinking and tool calls left out. */
-function textOf(content: unknown, join = " "): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((block: unknown) =>
-      typeof block === "object" && block !== null && Reflect.get(block, "type") === "text"
-        ? String(Reflect.get(block, "text") ?? "")
-        : "",
-    )
-    .join(join);
-}
-
-function finite(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/** The price of one message in USD, or null when pi gave none. */
-function priceOf(usage: unknown): number | null {
-  if (typeof usage !== "object" || usage === null) return null;
-  const cost: unknown = Reflect.get(usage, "cost");
-  if (typeof cost !== "object" || cost === null) return null;
-  return finite(Reflect.get(cost, "total"));
-}
-
-class Tally {
-  readonly usage: WorkerUsage = {};
-  #total = 0;
-  #priced = 0;
-  #unpriced = 0;
-  lastStop: string | undefined;
-  lastError: string | undefined;
-  /** The text of the last assistant message of this run that said anything; never an earlier run's. */
-  lastText: string | undefined;
-  lastUsage: Required<WorkerUsage> | undefined;
-
-  add(message: Extract<AgentSessionEvent, { type: "message_end" }>["message"]): WorkerLine | undefined {
-    if (message.role !== "assistant") return undefined;
-    const usage = message.usage;
-    const counts = {
-      input: finite(usage.input) ?? 0,
-      output: finite(usage.output) ?? 0,
-      cache_read: finite(usage.cacheRead) ?? 0,
-      cache_write: finite(usage.cacheWrite) ?? 0,
-    };
-    for (const key of ["input", "output", "cache_read", "cache_write"] as const) {
-      this.usage[key] = (this.usage[key] ?? 0) + counts[key];
-    }
-    this.lastUsage = counts;
-    const price = priceOf(usage);
-    if (price === null) this.#unpriced += 1;
-    else {
-      this.#priced += 1;
-      this.#total += price;
-    }
-    this.lastStop = message.stopReason;
-    // A later success clears the earlier failed attempt: only the last message decides the run.
-    this.lastError = message.stopReason === "error" ? (message.errorMessage ?? "the model failed") : undefined;
-    const spoken = textOf(message.content, "");
-    if (spoken.trim().length > 0) this.lastText = spoken;
-    const said = messageSummary(textOf(message.content));
-    return {
-      type: "message_end",
-      role: "assistant",
-      ...(said === undefined ? {} : { text: said }),
-      stopReason: message.stopReason,
-      usage: counts,
-      cost: price === null ? null : { total: price },
-    };
-  }
-
-  /**
-   * The price of the messages that had one; `incomplete` when some did not.
-   * Null when no message had a price.
-   */
-  get cost(): { micros: number; incomplete?: true } | null {
-    if (this.#priced === 0) return null;
-    const micros = Math.round(this.#total * 1e6);
-    return this.#unpriced > 0 ? { micros, incomplete: true } : { micros };
+/** A run that cannot open a session, with the Result it ends with. */
+class CannotRun extends Error {
+  constructor(readonly result: WorkerResult) {
+    super(result.message);
   }
 }
-
-/**
- * How pi words a model it has no key for: nobody signed in to its provider. The
- * group is the provider; pi says "the selected model" when it knows none.
- */
-const NO_API_KEY = /^No API key found for (?:the selected model|(\S+?))\.(?:\s|$)/;
 
 /** Waits for pi's pending credential writes, such as an OAuth refresh. */
 export async function settleRuntimeCredentials(runtime: object): Promise<void> {
@@ -220,98 +61,257 @@ export async function settleRuntimeCredentials(runtime: object): Promise<void> {
   await settled.call(credentials);
 }
 
-/** The command that signs pi in, when `message` says nobody is. */
-function signInOf(message: string, input: WorkerInput): string | undefined {
-  const found = NO_API_KEY.exec(message);
-  if (found === null) return undefined;
-  const slash = input.model?.indexOf("/") ?? -1;
-  const provider = found[1] ?? (slash > 0 ? input.model?.slice(0, slash) : undefined);
-  return signInCommandFor(provider, input.piCommand, {
-    cwd: input.cwd,
-    ...(input.piHome === undefined ? {} : { home: input.piHome }),
-  });
-}
-
-/**
- * The model of a run that was told none, when pi would find none by itself: the
- * catalogue's default model of the first signed-in provider that has models,
- * else that provider's first. The preferred provider goes first, then the one
- * pi's auth file got last. A usable model the `models` setting offers goes
- * before any it leaves out. Undefined leaves the choice to pi: nobody is signed
- * in, or the session or pi's own settings name a model pi can use. Asking pi
- * what is available is also what lets pi restore either of those, because the
- * runtime is made without a refresh.
- */
-async function signedInModel(
-  input: WorkerInput,
-  runtime: ModelRuntime,
-  known: {
-    readonly saved: { readonly provider: string; readonly modelId: string } | null;
-    readonly own: { readonly provider: string | undefined; readonly modelId: string | undefined };
-    readonly defaults: () => Promise<Readonly<Record<string, unknown>>>;
-    readonly log: (message: string) => void;
-  },
-): Promise<ReturnType<ModelRuntime["getModel"]>> {
-  const listed = input.authFileClosed === true ? undefined : await authFileProviders(input.authPath);
-  if (listed?.length === 0) return undefined;
-  let available: Awaited<ReturnType<ModelRuntime["getAvailable"]>>;
-  try {
-    available = await runtime.getAvailable();
-  } catch (error) {
-    known.log(`pi could not list the models it can use: ${messageOf(error)}`);
-    return undefined;
+/** The profile of a run whose session file, when it names one, is there. */
+function profileOf(input: WorkerInput): AccessProfile {
+  const access = readProfile(input.access ?? {});
+  if (!access.ok) throw new CannotRun(failure("invalid_input", `access.${access.message}`, input));
+  if (input.resumeSession !== undefined && !existsSync(input.resumeSession)) {
+    throw new CannotRun(failure("session_missing", `resumeSession does not exist: ${input.resumeSession}`));
   }
-  // With the file closed to operad, pi says which providers it can use: those of its available models, in its order.
-  const signedIn = listed ?? [...new Set(available.map((model) => model.provider))].toReversed();
-  const usable = (provider: string | undefined, id: string | undefined): boolean =>
-    available.some((model) => model.provider === provider && model.id === id);
-  if (known.saved !== null && usable(known.saved.provider, known.saved.modelId)) return undefined;
-  if (usable(known.own.provider, known.own.modelId)) return undefined;
-  const defaults = await known.defaults();
-  const preferred = input.preferProvider === undefined ? [] : [input.preferProvider];
-  const order = [...preferred, ...signedIn.toReversed()].filter((provider) => signedIn.includes(provider));
-  const firstOf = (candidates: typeof available) => {
-    for (const provider of order) {
-      const models = candidates.filter((model) => model.provider === provider);
-      const found = models.find((model) => model.id === defaults[provider]) ?? models[0];
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  };
-  const offered = new Set(input.offeredModels);
-  const found = firstOf(available.filter((model) => offered.has(`${model.provider}/${model.id}`))) ?? firstOf(available);
-  if (found !== undefined) known.log(`no model was named; using ${found.provider}/${found.id}`);
-  return found;
+  return access.profile;
 }
 
 /**
- * How a message from pi's model ends (pi-ai StopReason). `stop` is the model
- * finishing its answer and `toolUse` is a round that goes on with the tool's
- * result: these end a turn well (the last one of a turn is `stop`). `length` means the model ran out of room
- * (context or output); `error` is a failure the provider reported; `aborted`
- * is a cancel. `pending` and `deferred` are not ends. Only `stop` is a done
- * turn; `length` is handled by compacting once and going on, else it fails.
+ * pi is the user's own install, or the one operad put in the home: found at
+ * start, never imported into the hub.
  */
-/** The prefix pi gives the tools of the server named `operad`: the server's own, which no other server may take. */
-const CONTEXT_FULL = "the context is full";
-const CONTINUE_AFTER_COMPACTION =
-  "Your last answer was cut off because there was no room left. The session is smaller now. Go on from where you stopped.";
+async function foundPi(
+  input: WorkerInput,
+  io: WorkerIo,
+  hooks: WorkerHooks,
+): Promise<{ readonly pi: PiLibrary; readonly install: PiInstall }> {
+  try {
+    const install = findPi(input.piCommand, input.piHome === undefined ? {} : { home: input.piHome });
+    io.log(`pi ${install.version} loaded from ${install.dir}`);
+    return { install, pi: hooks.pi ?? (await loadPi(install)) };
+  } catch (error) {
+    throw new CannotRun(failure("model_error", messageOf(error)));
+  }
+}
 
-/** A failed Result; `input` is given where the failure may be a missing sign-in. */
-function failure(reason: FailureReason, message: string, input?: WorkerInput): WorkerResult {
-  const signInCommand = input === undefined ? undefined : signInOf(message, input);
-  return {
-    type: "result",
-    result: "failed",
-    sessionId: null,
-    usage: {},
-    cost: null,
-    finalMessage: null,
-    reason,
-    message,
-    ...(reason === "model_error" && isPassingFailureMessage(message) ? { retryable: true as const } : {}),
-    ...(signInCommand === undefined ? {} : { signInCommand }),
+/** The model the input names; undefined when it names none. */
+function namedModel(input: WorkerInput, runtime: ModelRuntime): PiModel | undefined {
+  if (input.model === undefined) return undefined;
+  const slash = input.model.indexOf("/");
+  const model = runtime.getModel(input.model.slice(0, slash), input.model.slice(slash + 1));
+  if (model === undefined) {
+    throw new CannotRun(failure("model_missing", `model is not known to pi: ${input.model}`));
+  }
+  return model;
+}
+
+/** Ends, once, the children pi's shell tool left detached. */
+function detachedKiller(install: PiInstall): () => Promise<void> {
+  let killing: Promise<void> | undefined;
+  return () => {
+    killing ??= (async () => {
+      try {
+        const url = new URL("./utils/shell.js", pathToFileURL(install.entry));
+        const found: unknown = await import(url.href);
+        if (typeof found !== "object" || found === null) return;
+        const kill = Reflect.get(found, "killTrackedDetachedChildren");
+        if (typeof kill === "function") kill.call(found);
+      } catch {
+        // The library has no detached-child registry in this version.
+      }
+    })();
+    return killing;
   };
+}
+
+/** A session that is ready for its prompt. */
+interface OpenedRun {
+  readonly run: PiRun;
+  readonly session: PiSession;
+  readonly runtime: ModelRuntime;
+  /** The model the run was given or that was chosen for it; undefined left the choice to pi. */
+  readonly model: PiModel | undefined;
+  /** The same, only when it was chosen here. */
+  readonly chosen: PiModel | undefined;
+  readonly killDetached: () => Promise<void>;
+}
+
+async function openRun(
+  input: WorkerInput,
+  io: WorkerIo,
+  cancel: AbortSignal,
+  hooks: WorkerHooks,
+): Promise<OpenedRun> {
+  const startProfile = profileOf(input);
+  // A skill that cannot be used is skipped, never a failed run.
+  const given = readGivenSkills(input.skills ?? []);
+  for (const skip of given.skipped) note(io, `skill ${skip.path}: ${skip.reason}`);
+  const { pi, install } = await foundPi(input, io, hooks);
+
+  mkdirSync(input.agentDir, { recursive: true });
+  mkdirSync(input.sessionDir, { recursive: true });
+  const runtime = await pi.ModelRuntime.create({
+    authPath: input.authPath,
+    modelsPath: input.modelsPath,
+    refreshOnCreate: false,
+  });
+  await hooks.registerProviders?.(runtime);
+  const named = namedModel(input, runtime);
+
+  // The session file's header names the folder as it was when the session
+  // began; a home that moved since has it elsewhere, so the folder of this run
+  // is given over it.
+  const sessionManager =
+    input.resumeSession !== undefined
+      ? pi.SessionManager.open(input.resumeSession, input.sessionDir, input.cwd)
+      : pi.SessionManager.create(input.cwd, input.sessionDir);
+
+  const run: PiRun = {
+    input,
+    io,
+    cancel,
+    hooks,
+    secrets: input.secretValues ?? [],
+    profile: () => liveAccess(startProfile),
+    blocked: new Set(),
+    sessionFile: null,
+    quiet: false,
+  };
+  const customTools = askToolsOf(run);
+  const mcp = mcpExtensionOf(pi, run);
+  const operad = operadExtensionOf(run, new Set(customTools.map((tool) => tool.name)), mcp !== undefined);
+  const { settingsManager, resourceLoader } = await loadResources(pi, run, given.skills, [
+    { name: "operad", factory: operad, hidden: true },
+    ...(mcp === undefined ? [] : [{ name: "operad-mcp", factory: mcp, hidden: true }]),
+  ]);
+
+  const chosen =
+    named !== undefined
+      ? undefined
+      : await signedInModel(input, runtime, {
+          saved: sessionManager.buildSessionContext().model,
+          own: {
+            provider: settingsManager.getDefaultProvider(),
+            modelId: settingsManager.getDefaultModel(),
+          },
+          defaults: () => loadPiDefaultModels(install),
+          log: (message) => io.log(message),
+        });
+  const model = named ?? chosen;
+
+  const { session } = await pi.createAgentSession({
+    ...(customTools.length === 0 ? {} : { customTools }),
+    cwd: input.cwd,
+    agentDir: input.agentDir,
+    modelRuntime: runtime,
+    resourceLoader,
+    sessionManager,
+    settingsManager,
+    ...(model !== undefined ? { model } : {}),
+    ...(input.thinkingLevel !== undefined ? { thinkingLevel: input.thinkingLevel } : {}),
+  });
+  // The MCP extension connects its servers when the session starts.
+  if (mcp !== undefined) await session.bindExtensions({ mode: "json" });
+  run.sessionFile = session.sessionFile ?? null;
+  return { run, session, runtime, model, chosen, killDetached: detachedKiller(install) };
+}
+
+/** Why the run failed, or undefined when it did not: the reply, then the compaction it may need. */
+async function runTurns(
+  run: PiRun,
+  turns: PiTurns,
+  tally: Tally,
+  messages: MidRunMessages,
+): Promise<PiFailure | undefined> {
+  const { compact } = run.input;
+  if (!isCancelled(run) && compact?.only !== true) {
+    const problem = await turns.reply(() => messages.promptStarted());
+    if (problem !== undefined) return { kind: "prompt", message: problem };
+    if (!isCancelled(run) && tally.lastError === undefined && tally.lastStop === "length") {
+      await turns.recoverFromLength();
+      if (!isCancelled(run) && tally.lastStop === "length") return { kind: "full" };
+    }
+  }
+  if (!isCancelled(run) && compact !== undefined && tally.lastError === undefined) await turns.compactIfDue(compact);
+  return isCancelled(run) || tally.lastError === undefined
+    ? undefined
+    : { kind: "model", message: tally.lastError };
+}
+
+/** Runs the turns of an open session and writes its Result. */
+async function converse(opened: OpenedRun): Promise<number> {
+  const { run, session, model, chosen, killDetached } = opened;
+  const { input, io, cancel, hooks } = run;
+  // A run told no model says which one it runs with: the one chosen here, or the
+  // one pi took from the session or from its own settings.
+  const answering =
+    input.model === undefined && session.model !== undefined
+      ? `${session.model.provider}/${session.model.id}`
+      : undefined;
+  const tally = new Tally();
+  const increments = new Increments(io, hooks.now ?? Date.now, run.secrets);
+  const messages = new MidRunMessages(run, session);
+  const turns = new PiTurns(run, session, tally, model?.contextWindow);
+  const events = new PiEvents({
+    run,
+    tally,
+    increments,
+    messages,
+    settled: () => {
+      if (!run.quiet) {
+        messages.refuseUnread();
+        session.clearQueue();
+      }
+      turns.settle();
+    },
+  });
+  session.subscribe((event) => events.take(event));
+  io.onMessage?.((text) => messages.send(text));
+
+  const onCancel = (): void => {
+    messages.refuseAll();
+    session.abortCompaction();
+    void session.abort();
+    void killDetached();
+  };
+  cancel.addEventListener("abort", onCancel, { once: true });
+
+  // The session is ready and the prompt is about to go to the model.
+  const running = input.model ?? answering;
+  io.line({
+    type: "session",
+    sessionId: session.sessionFile ?? null,
+    ...(running === undefined ? {} : { model: running }),
+  });
+
+  try {
+    const failed = await runTurns(run, turns, tally, messages);
+    const stopped = failed === undefined && isCancelled(run);
+    if (stopped) {
+      await session.abort();
+      await killDetached();
+    }
+    const outcome: PiOutcome = {
+      sessionId: session.sessionFile ?? null,
+      usage: tally.usage,
+      cost: tally.cost,
+      said: turns.said,
+      compaction: turns.compaction,
+      contextUsed: turns.contextUsed,
+      contextWindow: model?.contextWindow,
+      answering,
+      chosen: chosen === undefined ? undefined : `${chosen.provider}/${chosen.id}`,
+    };
+    const result =
+      failed === undefined
+        ? endedResult(stopped ? "cancelled" : "done", outcome)
+        : failedResult(failed, input, outcome);
+    // Text still held back as a possible secret prefix is released before the Result.
+    messages.refuseAll();
+    increments.release();
+    io.line(result);
+    return EXIT_CODES[result.result];
+  } finally {
+    cancel.removeEventListener("abort", onCancel);
+    messages.refuseAll();
+    session.dispose();
+    await settleRuntimeCredentials(opened.runtime);
+  }
 }
 
 /**
@@ -324,867 +324,13 @@ export async function runWorker(
   cancel: AbortSignal,
   hooks: WorkerHooks = {},
 ): Promise<number> {
-  const access = readProfile(input.access ?? {});
-  if (!access.ok) {
-    io.line(failure("invalid_input", `access.${access.message}`, input));
-    return EXIT_FAILED;
-  }
-  if (input.resumeSession !== undefined && !existsSync(input.resumeSession)) {
-    io.line(failure("session_missing", `resumeSession does not exist: ${input.resumeSession}`));
-    return EXIT_FAILED;
-  }
-
-  // A line for the step log and for the free-text stderr: a skill that cannot
-  // be used is skipped, never a failed run.
-  const note = (text: string): void => {
-    io.log(text);
-    io.line({ type: "log", text });
-  };
-  const given = readGivenSkills(input.skills ?? []);
-  for (const skip of given.skipped) note(`skill ${skip.path}: ${skip.reason}`);
-
-  // pi is the user's own install, or the one operad put in the home: found at
-  // start, never imported into the hub.
-  let pi: Awaited<ReturnType<typeof loadPi>>;
-  let install: ReturnType<typeof findPi>;
+  let opened: OpenedRun;
   try {
-    install = findPi(input.piCommand, {
-      ...(input.piHome === undefined ? {} : { home: input.piHome }),
-    });
-    io.log(`pi ${install.version} loaded from ${install.dir}`);
-    pi = hooks.pi ?? (await loadPi(install));
+    opened = await openRun(input, io, cancel, hooks);
   } catch (error) {
-    const message = messageOf(error);
-    io.line(failure("model_error", message));
+    if (!(error instanceof CannotRun)) throw error;
+    io.line(error.result);
     return EXIT_FAILED;
   }
-  const {
-    createAgentSession,
-    DefaultResourceLoader,
-    ModelRuntime,
-    SessionManager,
-    SettingsManager,
-    getAgentDir,
-    loadSkills,
-  } = pi;
-  let killDetachedPromise: Promise<void> | undefined;
-  const killDetached = (): Promise<void> => {
-    killDetachedPromise ??= (async () => {
-      try {
-        const url = new URL("./utils/shell.js", pathToFileURL(install.entry));
-        const found: unknown = await import(url.href);
-        if (typeof found !== "object" || found === null) return;
-        const kill = Reflect.get(found, "killTrackedDetachedChildren");
-        if (typeof kill === "function") kill.call(found);
-      } catch {
-        // The library has no detached-child registry in this version.
-      }
-    })();
-    return killDetachedPromise;
-  };
-
-  mkdirSync(input.agentDir, { recursive: true });
-  mkdirSync(input.sessionDir, { recursive: true });
-
-  const runtime = await ModelRuntime.create({
-    authPath: input.authPath,
-    modelsPath: input.modelsPath,
-    refreshOnCreate: false,
-  });
-  await hooks.registerProviders?.(runtime);
-
-  let model: ReturnType<ModelRuntime["getModel"]>;
-  if (input.model !== undefined) {
-    const slash = input.model.indexOf("/");
-    model = runtime.getModel(input.model.slice(0, slash), input.model.slice(slash + 1));
-    if (model === undefined) {
-      io.line(failure("model_missing", `model is not known to pi: ${input.model}`));
-      return EXIT_FAILED;
-    }
-  }
-
-  // The session file's header names the folder as it was when the session
-  // began; a home that moved since has it elsewhere, so the folder of this run
-  // is given over it.
-  const sessionManager =
-    input.resumeSession !== undefined
-      ? SessionManager.open(input.resumeSession, input.sessionDir, input.cwd)
-      : SessionManager.create(input.cwd, input.sessionDir);
-
-  // The one extension operad loads. Its tool_call handler asks the access
-  // matcher; a refusal blocks the call and the agent goes on.
-  const bashTimeoutSecs = input.bashTimeoutSecs ?? DEFAULT_BASH_TIMEOUT_SECS;
-  const startProfile: AccessProfile = access.profile;
-  // A chat writes its live level beside the profile; reading it per call lets a
-  // change reach a reply that is already running, including a lowering.
-  const currentProfile = (): AccessProfile => liveAccess(startProfile);
-  const blockedCalls = new Set<string>();
-  const ownSettings = input.useOwnSettings === true;
-  // Operad's own tools, by the names they take in pi; they are not the owner's
-  // to override and the profile leaves them to the MCP allow lists.
-  const operadToolNames = new Set<string>();
-  // The fields the access matcher reads for pi's own tools. A tool it cannot
-  // place is refused while a rule is set: an extension's tool would otherwise
-  // run a command or touch a path the profile never saw.
-  const TOOL_FIELDS: Readonly<Record<string, { readonly field: "command" | "path"; readonly required: boolean }>> = {
-    bash: { field: "command", required: true },
-    read: { field: "path", required: true },
-    write: { field: "path", required: true },
-    edit: { field: "path", required: true },
-    grep: { field: "path", required: false },
-    find: { field: "path", required: false },
-    ls: { field: "path", required: false },
-  };
-  const hasProfileRules = (candidate: AccessProfile): boolean =>
-    (candidate.denyPaths ?? []).length > 0 ||
-    (candidate.denyCommands ?? []).length > 0 ||
-    (candidate.askCommands ?? []).length > 0 ||
-    (candidate.askPaths ?? []).length > 0 ||
-    candidate.readOnly === true ||
-    (candidate.level !== undefined && candidate.level !== "full");
-  const ownMcpTools = (): readonly string[] =>
-    (input.mcpServers ?? []).find((server) => server.name === "operad")?.tools ?? [];
-  // The verdict on one call and the call it was given on: a grant is looked up for that call, not for the raw name.
-  interface Judged {
-    readonly verdict: Verdict;
-    readonly call: ToolCall;
-  }
-  const judge = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Judged => {
-    const raw: ToolCall = { tool: name, input: toolInput, cwd: input.cwd };
-    if (operadToolNames.has(name)) return { verdict: { allow: true }, call: raw };
-    // An MCP tool is read and judged by the function claude uses too.
-    const mcp = judgeMcpTool(profile, name, ownMcpTools(), input.cwd);
-    if (mcp.kind === "allow") return { verdict: { allow: true }, call: raw };
-    if (mcp.kind === "refuse") return { verdict: { allow: false, reason: mcp.reason }, call: raw };
-    if (mcp.kind === "judged") return { verdict: mcp.verdict, call: mcp.call };
-    return { verdict: judgeOwn(profile, name, toolInput), call: raw };
-  };
-  const judgeOwn = (profile: AccessProfile, name: string, toolInput: Readonly<Record<string, unknown>>): Verdict => {
-    const row = TOOL_FIELDS[name];
-    if (row === undefined) {
-      // A tool of an extension cannot be placed with the person's settings on.
-      return hasProfileRules(profile) && ownSettings
-        ? {
-            allow: false,
-            reason: `tool "${name}" is not one the access profile can check; it is refused while the profile has rules`,
-          }
-        : { allow: true };
-    }
-    const value = row.field === "command" ? toolInput["command"] : toolInput["path"] ?? toolInput["file_path"];
-    if (ownSettings && row.required && (typeof value !== "string" || value.length === 0) && hasProfileRules(profile)) {
-      return {
-        allow: false,
-        reason: `tool "${name}" has no ${row.field}; it is refused while the profile has rules`,
-      };
-    }
-    return match(profile, { tool: name, input: toolInput, cwd: input.cwd });
-  };
-  // What a late answer continues; known once the session exists.
-  let sessionFile: string | null = null;
-  // Old tool results leave what the model is sent once the prompt cache has
-  // expired (T-0767). pi's `context` hook gets a copy of the transcript and the
-  // session file is not touched. The time is `hooks.pruneNow` against the
-  // last model call this process made, else the last assistant message the
-  // session holds (a resumed session).
-  let lastModelCallAt: number | undefined;
-  const clock = hooks.pruneNow ?? Date.now;
-  // The servers this run gives pi, and the one extension that connects them. Its
-  // configuration is empty, so pi's own `mcp.json` is never read: the servers
-  // below are all there are. A pi without MCP runs on without them.
-  const givenServers = input.mcpServers ?? [];
-  const mcpFactory =
-    givenServers.length === 0 || typeof pi.createMcpExtension !== "function"
-      ? undefined
-      : pi.createMcpExtension({
-          loadConfig: () => ({ servers: [], errors: [] }),
-          logPath: join(input.agentDir, "mcp.log"),
-        });
-  if (givenServers.length > 0 && mcpFactory === undefined) {
-    note("this pi has no MCP support, so the tools of the servers given are not offered");
-  }
-  const operadExtension: ExtensionFactory = (pi) => {
-    if (mcpFactory !== undefined) {
-      for (const server of givenServers) {
-        pi.registerMcpServer(server.name, {
-          command: server.command,
-          args: [...server.args],
-          ...(server.env === undefined ? {} : { env: { ...server.env } }),
-          // Declared to the model like its own tools, so a bot sees them without a search.
-          exposure: "direct",
-        });
-      }
-    }
-    pi.on("context", (event, ctx) => {
-      const promptCache = ctx.model?.promptCache;
-      const declared = process.env["PI_CACHE_RETENTION"] === "long" ? promptCache?.long : promptCache?.short;
-      const settings: PruneSettings = {
-        ttlMs: (input.prune?.cacheSecs ?? declared ?? DEFAULT_CACHE_TTL_MS / 1000) * 1000,
-        keepTurns: input.prune?.keepTurns ?? DEFAULT_KEEP_TURNS,
-        minChars: input.prune?.minChars ?? DEFAULT_MIN_PRUNE_CHARS,
-      };
-      const now = clock();
-      const outcome = pruneToolResults(event.messages, settings, now, lastModelCallAt ?? lastAssistantAt(event.messages));
-      lastModelCallAt = now;
-      if (outcome.pruned === 0) return undefined;
-      io.log(`pruned ${outcome.pruned} old tool results, ${outcome.freed} characters`);
-      return { messages: [...outcome.messages] };
-    });
-    pi.on("tool_call", async (event) => {
-      io.log(`tool_call ${event.toolName}`);
-      if (event.toolName === "bash") {
-        // The timeout kills the command; pi gives the model a tool error and the run goes on.
-        const bounded = boundedTimeout(Reflect.get(event.input, "timeout"), bashTimeoutSecs);
-        if (bounded !== undefined) Reflect.set(event.input, "timeout", bounded);
-      }
-      const profile = currentProfile();
-      const { verdict, call } = judge(profile, event.toolName, event.input);
-      if (verdict.allow) return undefined;
-      // A one-time permission covers one exact call that would be refused. The
-      // host writes the fact before it answers, so a crash after it cannot
-      // give the permission twice.
-      const grant = findGrant(profile, call);
-      if (grant !== undefined && io.useGrant !== undefined) {
-        let used = false;
-        try {
-          used = await io.useGrant(grant.waitId);
-        } catch {
-          used = false;
-        }
-        if (used) return undefined;
-      }
-      // A call the profile says must ask goes to a person. A deny wins over an
-      // ask, so a call that was denied never gets here with `ask`. In a
-      // background run nobody is there to answer, so it is refused instead.
-      let reason = verdict.reason;
-      if (verdict.ask === true && profile.background !== true && io.ask !== undefined) {
-        let answer: CallAnswer;
-        if ((input.secretValues ?? []).some((secret) => secret.length > 0 && verdict.value.includes(secret))) {
-          // A value that holds a secret is never asked about: no fact may hold it.
-          answer = { decision: "deny", reason: "the call holds a secret value, so nobody is asked about it" };
-        } else {
-          const shown = summarizeCall(profile, event.toolName, event.input, input.cwd, {
-            secrets: input.secretValues,
-            forQuestion: true,
-          });
-          try {
-            answer = await io.ask({ kind: verdict.kind, value: verdict.value, ...(verdict.tool === undefined ? {} : { tool: verdict.tool }), ...(verdict.outward === undefined ? {} : { outward: verdict.outward }), shown: shown ?? verdict.value, session: sessionFile });
-          } catch {
-            answer = { decision: "deny", reason: "the question could not be asked" };
-          }
-        }
-        if (answer.decision === "allow") return undefined;
-        if (answer.decision === "stop") {
-          // The wait ended: the host ends this program next. Hold the call until it does.
-          await new Promise<void>((resolve) => {
-            if (cancel.aborted) resolve();
-            cancel.addEventListener("abort", () => resolve(), { once: true });
-          });
-          reason = "waiting for an answer";
-        } else {
-          reason = `${verdict.reason}; ${answer.reason ?? "a person refused it"}`;
-        }
-      }
-      blockedCalls.add(event.toolCallId);
-      io.line({ type: "blocked", toolName: event.toolName, reason: REFUSED_IN_LOG });
-      return { block: true, reason };
-    });
-  };
-
-  // With the switch off the child is exactly the one it always was. With it
-  // on, pi's own settings and resources load from the owner's pi directory;
-  // the project is not trusted here, so only the owner's user layer and the
-  // context files pi finds from the working directory load.
-  const ownerAgentDir = ownSettings ? getAgentDir() : undefined;
-  const retry = input.retry === true;
-  const settingsManager =
-    ownerAgentDir === undefined
-      ? SettingsManager.inMemory({
-          compaction: { enabled: false },
-          retry: { enabled: retry },
-        })
-      : SettingsManager.create(input.cwd, ownerAgentDir, { projectTrusted: false });
-  const givenSkills =
-    ownerAgentDir === undefined || given.skills.length === 0
-      ? undefined
-      : loadSkills({
-          cwd: input.cwd,
-          agentDir: ownerAgentDir,
-          skillPaths: given.skills.map((skill) => skill.path),
-          includeDefaults: false,
-        });
-  const extensionFactories = [
-    { name: "operad", factory: operadExtension, hidden: true },
-    ...(mcpFactory === undefined ? [] : [{ name: "operad-mcp", factory: mcpFactory, hidden: true }]),
-  ];
-  type LoaderOptions = ConstructorParameters<typeof PiResourceLoader>[0];
-  const loaderOptions: LoaderOptions =
-    ownerAgentDir === undefined
-      ? {
-          cwd: input.cwd,
-          agentDir: input.agentDir,
-          settingsManager,
-          noExtensions: true,
-          // No discovery: the only skills are the directories this step gave.
-          noSkills: true,
-          ...(given.skills.length === 0 ? {} : { additionalSkillPaths: given.skills.map((skill) => skill.path) }),
-          noPromptTemplates: true,
-          noThemes: true,
-          noContextFiles: true,
-          extensionFactories,
-        }
-      : {
-          cwd: input.cwd,
-          agentDir: ownerAgentDir,
-          settingsManager,
-          extensionFactories,
-          // A skill the bot lists wins a name clash with the owner's.
-          ...(givenSkills === undefined
-            ? {}
-            : {
-                skillsOverride: (base) => {
-                  const names = new Set(givenSkills.skills.map((skill) => skill.name));
-                  return {
-                    skills: [...givenSkills.skills, ...base.skills.filter((skill) => !names.has(skill.name))],
-                    diagnostics: [...givenSkills.diagnostics, ...base.diagnostics],
-                  };
-                },
-              }),
-        };
-  const resourceLoader = new DefaultResourceLoader(loaderOptions);
-  await resourceLoader.reload();
-  // A chat's compaction and retry are operad's, not the owner's settings'. A
-  // chat turns retry on; a task keeps it off, and the owner's other retry
-  // values (attempts and delays) still apply when the switch is on.
-  settingsManager.applyOverrides({ compaction: { enabled: false }, retry: { enabled: retry } });
-  const isolation = ownerAgentDir === undefined;
-  hooks.observeResources?.({
-    settings: {
-      compaction: settingsManager.getCompactionEnabled(),
-      retry: settingsManager.getRetryEnabled(),
-    },
-    loader: {
-      cwd: loaderOptions.cwd,
-      agentDir: loaderOptions.agentDir,
-      noExtensions: isolation ? true : undefined,
-      noSkills: isolation ? true : undefined,
-      noPromptTemplates: isolation ? true : undefined,
-      noThemes: isolation ? true : undefined,
-      noContextFiles: isolation ? true : undefined,
-      additionalSkillPaths:
-        isolation && given.skills.length > 0 ? given.skills.map((skill) => skill.path) : undefined,
-      hasSkillsOverride: !isolation && givenSkills !== undefined,
-      extensions: extensionFactories.map((entry) => entry.name),
-    },
-  });
-  if ((input.skills ?? []).length > 0) {
-    const names = resourceLoader.getSkills().skills.map((skill) => skill.name);
-    note(`skills: ${names.length === 0 ? "none" : names.join(", ")}`);
-  }
-
-  // True while the silent flush turn runs: its words are not the reply's.
-  let quiet = false;
-  // The agent's own question (ADR 0026 D6): pi has no tool a model asks a
-  // person with, so operad gives it one when the host can ask a form.
-  const askForm = io.askForm?.bind(io);
-  const askName = `operad_${ASK_TOOL_NAME}`;
-  const askTools =
-    askForm === undefined
-      ? []
-      : [
-          {
-            name: askName,
-            label: `operad ${ASK_TOOL_NAME}`,
-            description: ASK_TOOL_DESCRIPTION,
-            parameters: { ...ASK_TOOL_SCHEMA },
-            async execute(id: string, params: Record<string, unknown>) {
-              if (quiet) throw new Error("nobody can be asked during this turn");
-              if (currentProfile().background === true) {
-                throw new Error("a task does not ask a person; continue without an answer");
-              }
-              const questions = askToolForm(params);
-              if (questions.length === 0) throw new Error("the call named no question a person can answer");
-              // The raw input, before a text is cut or JSON-escaped.
-              if (holdsSecretValue(params, input.secretValues ?? [])) {
-                throw new Error("the question holds a secret value, so nobody is asked about it");
-              }
-              const got = await askForm({ questions, session: sessionFile });
-              if (got.decision === "stop") {
-                // The grace passed: the host ends this program, and the answer
-                // comes back to the resumed session as text.
-                await new Promise<void>((resolve) => {
-                  if (cancel.aborted) resolve();
-                  cancel.addEventListener("abort", () => resolve(), { once: true });
-                });
-                blockedCalls.add(id);
-                throw new Error("waiting for an answer");
-              }
-              if (got.decision === "rejected") throw new Error("nobody answered the questions");
-              return {
-                content: [{ type: "text" as const, text: askToolResult(questions, got.answers, got.note) }],
-                details: {},
-              };
-            },
-          },
-        ];
-  for (const tool of askTools) operadToolNames.add(tool.name);
-  const customTools = askTools;
-
-  const chosen =
-    model === undefined
-      ? await signedInModel(input, runtime, {
-          saved: sessionManager.buildSessionContext().model,
-          own: {
-            provider: settingsManager.getDefaultProvider(),
-            modelId: settingsManager.getDefaultModel(),
-          },
-          defaults: () => loadPiDefaultModels(install),
-          log: (message) => io.log(message),
-        })
-      : undefined;
-  model ??= chosen;
-
-  const { session } = await createAgentSession({
-    ...(customTools.length === 0 ? {} : { customTools }),
-    cwd: input.cwd,
-    agentDir: input.agentDir,
-    modelRuntime: runtime,
-    resourceLoader,
-    sessionManager,
-    settingsManager,
-    ...(model !== undefined ? { model } : {}),
-    ...(input.thinkingLevel !== undefined ? { thinkingLevel: input.thinkingLevel } : {}),
-  });
-
-  // The MCP extension connects its servers when the session starts.
-  if (mcpFactory !== undefined) await session.bindExtensions({ mode: "json" });
-  sessionFile = session.sessionFile ?? null;
-  // A run told no model says which one it runs with: the one chosen here, or the
-  // one pi took from the session or from its own settings.
-  const answering =
-    input.model === undefined && session.model !== undefined
-      ? `${session.model.provider}/${session.model.id}`
-      : undefined;
-  const tally = new Tally();
-  const now = hooks.now ?? Date.now;
-  const increments = new Increments(io, now, input.secretValues ?? []);
-  const started = new Map<string, number>();
-  // Armed again for each prompt: the flush turn settles after the reply did.
-  let settle: () => void = () => {};
-  const arm = (): Promise<void> =>
-    new Promise<void>((resolve) => {
-      settle = resolve;
-    });
-  let settled = arm();
-  // Messages sent mid-run: `early` came before the initial prompt started,
-  // `unread` are queued in pi and the run has not read them yet.
-  const early: MidRunMessage[] = [];
-  const unread: MidRunMessage[] = [];
-  const refuse = (messages: MidRunMessage[]): void => {
-    for (const message of messages.splice(0)) message.answer(false);
-  };
-  let cancelled = cancel.aborted;
-  session.subscribe((event) => {
-    switch (event.type) {
-      case "message_update": {
-        const update = event.assistantMessageEvent;
-        switch (update.type) {
-          case "text_delta":
-            if (!quiet) increments.text(update.delta);
-            break;
-          case "thinking_delta":
-            if (!quiet) increments.thinking(update.delta);
-            break;
-          case "thinking_end":
-            if (!quiet) increments.endThinking(update.content);
-            break;
-          default:
-            break;
-        }
-        break;
-      }
-      case "message_end": {
-        if (event.message.role === "assistant" && !quiet) increments.endMessage(textOf(event.message.content, ""));
-        const line = tally.add(event.message);
-        if (line !== undefined) {
-          // The flush turn's usage and price count; its text does not show.
-          if (quiet && line.type === "message_end") {
-            const { text: _text, ...rest } = line;
-            io.line(rest);
-          } else {
-            io.line(line);
-          }
-        }
-        break;
-      }
-      case "auto_retry_start": {
-        io.line({
-          type: "retry_start",
-          attempt: event.attempt,
-          maxAttempts: event.maxAttempts,
-          delayMs: event.delayMs,
-          reason: maskSecrets(event.errorMessage || "the model request failed", input.secretValues ?? []),
-        });
-        break;
-      }
-      case "auto_retry_end":
-        io.line({ type: "retry_end", success: event.success });
-        break;
-      case "tool_execution_start": {
-        const startedAt = now();
-        started.set(event.toolCallId, startedAt);
-        const summary = summarizeCall(currentProfile(), event.toolName, event.args, input.cwd, { secrets: input.secretValues, keepLines: true });
-        io.line({
-          type: "tool_execution_start",
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          at: startedAt,
-          ...(summary === undefined ? {} : { input: summary }),
-        });
-        break;
-      }
-      case "tool_execution_end": {
-        const begun = started.get(event.toolCallId);
-        started.delete(event.toolCallId);
-        const blocked = blockedCalls.has(event.toolCallId);
-        const content =
-          typeof event.result === "object" && event.result !== null
-            ? Reflect.get(event.result, "content")
-            : event.result;
-        // A refused call printed nothing; its result is the refusal the model
-        // already gets, and only the end line names it.
-        if (!blocked) {
-          const output = textOf(content, "");
-          if (output.length > 0) {
-            for (const part of toolOutputLines(output, input.secretValues ?? [])) {
-              io.line({ type: "tool_output", toolCallId: event.toolCallId, text: part.text });
-            }
-          }
-        }
-        const firstLine = blocked
-          ? REFUSED_IN_LOG
-          : event.isError
-            ? firstErrorLine(textOf(content), { secrets: input.secretValues })
-            : undefined;
-        io.line({
-          type: "tool_execution_end",
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          isError: event.isError,
-          durationMs: begun === undefined ? (event.durationMs ?? 0) : Math.max(0, now() - begun),
-          ...(firstLine === undefined ? {} : { error: firstLine }),
-        });
-        break;
-      }
-      case "message_start": {
-        // pi starts a user message when the turn reads it, not when it is queued.
-        if (event.message.role !== "user") break;
-        const said = textOf(event.message.content, "");
-        const at = unread.findIndex((message) => message.text === said);
-        if (at !== -1) unread.splice(at, 1)[0]?.answer(true);
-        break;
-      }
-      case "agent_settled":
-        io.line({ type: "agent_settled", aborted: event.aborted });
-        // What the run did not read would stay queued for a later prompt: it was not taken.
-        if (!quiet) {
-          refuse(unread);
-          session.clearQueue();
-        }
-        settle();
-        break;
-      default:
-        break;
-    }
-  });
-
-  // What the reply said and the context it ended with, held back from the
-  // flush turn and the compaction that may follow it.
-  let heldFinal: string | null | undefined;
-  let heldUsed: number | undefined;
-  let compaction: WorkerCompaction | undefined;
-  const usedNow = (): number | undefined =>
-    tally.lastUsage === undefined
-      ? undefined
-      : tally.lastUsage.input + tally.lastUsage.cache_read + tally.lastUsage.cache_write;
-
-  // The context the reply ended with, and the compaction it had: every ending carries them.
-  const endState = (): { readonly compaction?: WorkerCompaction; readonly context?: { readonly used: number; readonly window?: number } } => {
-    const used = heldUsed ?? usedNow();
-    return {
-      ...(compaction === undefined ? {} : { compaction }),
-      ...(used === undefined
-        ? {}
-        : {
-            context: {
-              used,
-              ...(model?.contextWindow !== undefined && model.contextWindow > 0 ? { window: model.contextWindow } : {}),
-            },
-          }),
-    };
-  };
-
-  const result = (name: "done" | "cancelled"): WorkerResult => {
-    const used = heldUsed ?? usedNow();
-    return {
-      type: "result",
-      result: name,
-      sessionId: session.sessionFile ?? null,
-      usage: tally.usage,
-      cost: tally.cost,
-      finalMessage: heldFinal !== undefined ? heldFinal : (tally.lastText ?? null),
-      ...(compaction === undefined ? {} : { compaction }),
-      ...(answering === undefined ? {} : { model: answering }),
-      ...(chosen === undefined || name !== "done" ? {} : { chosenModel: `${chosen.provider}/${chosen.id}` }),
-      ...(used === undefined
-        ? {}
-        : {
-            context: {
-              used,
-              ...(model?.contextWindow !== undefined && model.contextWindow > 0
-                ? { window: model.contextWindow }
-                : {}),
-            },
-          }),
-    };
-  };
-
-  // The one silent turn in which a bot saves what it should keep, before any
-  // compaction (ADR 0002 D12): its words do not show, and what the reply said,
-  // how it stopped and its error stay as they were. A failed save turn is
-  // logged and the compaction goes on; it never fails the reply.
-  const saveTurn = async (flush: string): Promise<boolean> => {
-    const before = { error: tally.lastError, stop: tally.lastStop, text: tally.lastText };
-    quiet = true;
-    settled = arm();
-    let saved = false;
-    try {
-      await session.prompt(flush, { expandPromptTemplates: false });
-      if (!cancelled) await settled;
-      saved = tally.lastError === undefined;
-    } catch (error) {
-      io.log(`the memory flush before compaction failed: ${messageOf(error)}`);
-    } finally {
-      quiet = false;
-      tally.lastError = before.error;
-      tally.lastStop = before.stop;
-      tally.lastText = before.text;
-    }
-    return saved;
-  };
-
-  // After a turn (ADR 0023 D12): when the context is over the share of the
-  // window the input names, or the input asks for it, one silent turn lets the
-  // agent write what it should keep, then pi compacts the session. A failed
-  // flush or compaction never fails the reply.
-  const compactIfDue = async (options: WorkerCompact): Promise<void> => {
-    const usage = session.getContextUsage();
-    const window = usage?.contextWindow ?? model?.contextWindow ?? 0;
-    const before = usage?.tokens ?? usedNow() ?? 0;
-    const forced = options.only === true || options.now === true;
-    if (!forced && !(window > 0 && before >= options.at * window)) return;
-    heldFinal = options.only === true ? null : (tally.lastText ?? null);
-    heldUsed = usedNow();
-    const flushed = options.flush === undefined ? false : await saveTurn(options.flush);
-    if (cancelled) return;
-    try {
-      const done = await session.compact();
-      compaction = {
-        reason: forced ? "manual" : "threshold",
-        before: done.tokensBefore,
-        ...(done.estimatedTokensAfter === undefined ? {} : { after: done.estimatedTokensAfter }),
-        flushed,
-      };
-      if (done.estimatedTokensAfter !== undefined) heldUsed = done.estimatedTokensAfter;
-    } catch (error) {
-      io.log(`the compaction failed: ${messageOf(error)}`);
-    }
-  };
-
-  // The last message stopped for lack of room (stopReason "length"): the turn
-  // is not done. Once, pi compacts the session and the same turn goes on; when
-  // that fails, or the turn stops for length again, the caller fails the turn.
-  // A bot's chat gets its save turn first, as before any compaction; with the
-  // context full it may fail, and the compaction goes on without it.
-  const recoverFromLength = async (): Promise<void> => {
-    const flush = input.compact?.flush;
-    const flushed = flush === undefined ? false : await saveTurn(flush);
-    if (cancelled) return;
-    try {
-      const done = await session.compact();
-      compaction = {
-        reason: "threshold",
-        before: done.tokensBefore,
-        ...(done.estimatedTokensAfter === undefined ? {} : { after: done.estimatedTokensAfter }),
-        flushed,
-      };
-      if (done.estimatedTokensAfter !== undefined) heldUsed = done.estimatedTokensAfter;
-    } catch (error) {
-      io.log(`the compaction failed: ${messageOf(error)}`);
-      return;
-    }
-    if (cancelled) return;
-    settled = arm();
-    const usageBefore = tally.lastUsage;
-    try {
-      await session.prompt(CONTINUE_AFTER_COMPACTION, { expandPromptTemplates: false });
-      if (!cancelled) await settled;
-    } catch (error) {
-      io.log(`the turn could not go on after the compaction: ${messageOf(error)}`);
-      tally.lastStop = "length";
-    }
-    // The estimate stands only until the continuation has a message of its own.
-    if (tally.lastUsage !== usageBefore) heldUsed = undefined;
-  };
-
-  // Every way this run ends writes its Result here: text still held back as a
-  // possible secret prefix is released first.
-  const finish = (line: WorkerResult, code: number): number => {
-    refuse(early);
-    refuse(unread);
-    increments.release();
-    io.line(line);
-    return code;
-  };
-
-  // A message the host sends mid-run steers the agent: pi delivers it after
-  // the tool call that is running. Messages that arrive before the initial
-  // prompt has started wait here instead of racing it.
-  let initialPromptStarted = false;
-  const steer = (message: MidRunMessage): void => {
-    if (!initialPromptStarted) {
-      early.push(message);
-      return;
-    }
-    // With no run streaming, `prompt` would start a run of its own; the memory
-    // save turn shows nothing, so a message must not go into it either.
-    if (quiet || cancelled || !session.isStreaming) {
-      message.answer(false);
-      return;
-    }
-    io.log("a message from the host is given to pi");
-    unread.push(message);
-    const drop = (): void => {
-      const at = unread.indexOf(message);
-      if (at === -1) return;
-      unread.splice(at, 1);
-      message.answer(false);
-    };
-    // This resolves as soon as pi has queued the message, so it is no answer.
-    session
-      .prompt(message.text, {
-        streamingBehavior: "steer",
-        expandPromptTemplates: false,
-        preflightResult: (disposition) => {
-          if (disposition === "queued") return;
-          drop();
-          // The run ended while pi prepared the message: no run is started for it.
-          if (disposition === "started") void session.abort();
-        },
-      })
-      .catch((error: unknown) => {
-        io.log(`a message to pi was not delivered: ${messageOf(error)}`);
-        drop();
-      });
-  };
-  io.onMessage?.((text) => new Promise<boolean>((answer) => steer({ text, answer })));
-  const startInitialPrompt = (): void => {
-    initialPromptStarted = true;
-    for (const message of early.splice(0)) steer(message);
-  };
-
-  const onCancel = (): void => {
-    cancelled = true;
-    refuse(early);
-    refuse(unread);
-    session.abortCompaction();
-    void session.abort();
-    void killDetached();
-  };
-  cancel.addEventListener("abort", onCancel, { once: true });
-
-  // The session is ready and the prompt is about to go to the model.
-  io.line({
-    type: "session",
-    sessionId: session.sessionFile ?? null,
-    ...(input.model !== undefined ? { model: input.model } : answering === undefined ? {} : { model: answering }),
-  });
-
-  try {
-    if (!cancelled && input.compact?.only !== true) {
-      try {
-        const images = await Promise.all((input.images ?? []).map((image) => readImage(image)));
-        // The prompt is operad's text, not a line at pi's terminal: a leading
-        // `/` is never one of pi's commands or a prompt template.
-        const initial = session.prompt(input.prompt, {
-          expandPromptTemplates: false,
-          preflightResult: (disposition) => {
-            if (disposition === "started") startInitialPrompt();
-          },
-          ...(images.length === 0
-            ? {}
-            : { images: images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mediaType })) }),
-        });
-        await initial;
-      } catch (error) {
-        if (!cancelled) {
-          return finish(
-            {
-              ...failure("model_error", messageOf(error), input),
-              sessionId: session.sessionFile ?? null,
-              usage: tally.usage,
-              cost: tally.cost,
-            },
-            EXIT_FAILED,
-          );
-        }
-      }
-      if (!cancelled) await settled;
-    }
-    if (!cancelled && input.compact?.only !== true && tally.lastError === undefined && tally.lastStop === "length") {
-      await recoverFromLength();
-      if (!cancelled && tally.lastStop === "length") {
-        return finish(
-          {
-            ...failure("model_error", CONTEXT_FULL, input),
-            sessionId: session.sessionFile ?? null,
-            usage: tally.usage,
-            cost: tally.cost,
-            finalMessage: tally.lastText ?? null,
-            ...(compaction === undefined ? {} : { compaction }),
-          },
-          EXIT_FAILED,
-        );
-      }
-    }
-    if (!cancelled && input.compact !== undefined && tally.lastError === undefined) {
-      await compactIfDue(input.compact);
-    }
-    if (cancelled) {
-      await session.abort();
-      await killDetached();
-      return finish(result("cancelled"), EXIT_CANCELLED);
-    }
-    if (tally.lastError !== undefined) {
-      return finish(
-        {
-          ...failure("model_error", tally.lastError, input),
-          sessionId: session.sessionFile ?? null,
-          usage: tally.usage,
-          cost: tally.cost,
-          finalMessage: tally.lastText ?? null,
-          ...endState(),
-        },
-        EXIT_FAILED,
-      );
-    }
-    return finish(result("done"), 0);
-  } finally {
-    cancel.removeEventListener("abort", onCancel);
-    refuse(early);
-    refuse(unread);
-    session.dispose();
-    await settleRuntimeCredentials(runtime);
-  }
+  return await converse(opened);
 }
-
-

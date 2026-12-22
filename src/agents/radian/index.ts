@@ -10,46 +10,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
   AgentAdapter,
-  AgentEvent,
-  AgentModelError,
+  AgentAnswer,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
   AgentUsage,
 } from "../adapter.ts";
-import {
-  readProfile,
-  withDefaultAccess,
-} from "../access/index.ts";
+import type { AccessProfile } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
-import { systemClock, type Clock } from "../../platform/process-group.ts";
-import {
-  GrantTracker,
-  maskSecrets,
-  SessionRuntime,
-} from "../runtime/session.ts";
-import { directoryProblem } from "../runtime/process.ts";
+import { GrantTracker, maskSecrets, SessionRuntime } from "../runtime/session.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
+import { answerFor, askQuestions } from "../runtime/question-form.ts";
+import type { AcpClient, AcpPermissionAnswer, AcpPermissionOption, AcpPermissionRequest } from "../acp/acp.ts";
 import {
-  answerFor,
-  askQuestions,
-} from "../runtime/question-form.ts";
+  acpEndOf,
+  acpUsageOf,
+  type AcpContext,
+  type AcpEndRules,
+  type AcpStopped,
+  type AcpTurnFailure,
+} from "../acp/end.ts";
 import {
   acpChosenOption,
-  acpCountsOf,
   acpQuestionOf,
-  acpStageFailure,
   modelErrorFromText,
-  runAcpSession,
-  type AcpEndMapping,
+  type AcpRunOptions,
+  type AcpUpdateTracker,
 } from "../acp/session.ts";
-import type {
-  AcpEnd,
-  AcpPermissionAnswer,
-  AcpPermissionOption,
-  AcpPermissionRequest,
-} from "../acp/acp.ts";
+import { acpProfileOf, acpRunOf, startAcp, type AcpAdapterOptions } from "../acp/start.ts";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
 export * from "./refusal.ts";
@@ -138,7 +127,7 @@ type RadianAnswerRead =
  */
 function readRadianAnswer(
   request: AcpPermissionRequest,
-  answer: { readonly choices?: readonly string[] | undefined; readonly text?: string | undefined; readonly skipped?: boolean | undefined } | undefined,
+  answer: AgentAnswer | undefined,
 ): RadianAnswerRead {
   if (answer === undefined || answer.skipped === true) return { ok: true };
   const selected: AcpPermissionOption[] = [];
@@ -164,68 +153,160 @@ function readRadianAnswer(
   return { ok: true, ...(sole === undefined ? {} : { optionId: sole.optionId }) };
 }
 
-function metaOf(end: AcpEnd | undefined): Readonly<Record<string, unknown>> | undefined {
-  if (end?.kind !== "stopped" || end.meta === null) return undefined;
-  const radian = end.meta["radian"];
-  return isRecord(radian) ? radian : undefined;
+/** radian's own part of an answer's `_meta`. */
+function metaOf(end: AcpStopped): Readonly<Record<string, unknown>> {
+  const radian = end.meta?.["radian"];
+  return isRecord(radian) ? radian : {};
 }
 
 function numberOrUndefined(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-function usageFor(
-  end: AcpEnd | undefined,
-  context: { readonly used: number; readonly window?: number } | undefined,
-): AgentUsage | undefined {
-  if (end?.kind !== "stopped") return undefined;
+/** radian's own metrics where it gives them, else the counts every ACP agent gives. */
+function usageOf(end: AcpStopped, context: AcpContext | undefined): AgentUsage {
   const meta = metaOf(end);
-  const metrics = meta !== undefined && isRecord(meta["metrics"]) ? meta["metrics"] : {};
-  const rawCost = meta !== undefined && isRecord(meta["cost"]) ? meta["cost"] : undefined;
-  const costMicros = rawCost === undefined ? undefined : numberOrUndefined(rawCost["micros"]);
-  const counts = acpCountsOf(end.usage);
-  const input = numberOrUndefined(metrics["input_uncached"]) ?? counts.input;
-  const output = numberOrUndefined(metrics["output"]) ?? counts.output;
-  const cacheRead = numberOrUndefined(metrics["cache_read"]) ?? counts.cache_read;
-  const cacheWrite = numberOrUndefined(metrics["cache_write"]) ?? counts.cache_write;
+  const metrics = isRecord(meta["metrics"]) ? meta["metrics"] : {};
+  const cost = isRecord(meta["cost"]) ? numberOrUndefined(meta["cost"]["micros"]) : undefined;
+  return acpUsageOf(
+    {
+      inputTokens: numberOrUndefined(metrics["input_uncached"]) ?? end.usage?.inputTokens,
+      outputTokens: numberOrUndefined(metrics["output"]) ?? end.usage?.outputTokens,
+      cachedReadTokens: numberOrUndefined(metrics["cache_read"]) ?? end.usage?.cachedReadTokens,
+      cachedWriteTokens: numberOrUndefined(metrics["cache_write"]) ?? end.usage?.cachedWriteTokens,
+    },
+    context,
+    cost ?? null,
+  );
+}
+
+/** The model error radian names for a turn that neither finished nor was cancelled. */
+function failedTurn(end: AcpStopped, now: () => number): AcpTurnFailure | undefined {
+  if (end.stopReason === "end_turn" || end.stopReason === "cancelled") return undefined;
+  const message = metaOf(end)["error"];
+  if (typeof message !== "string" || message.trim().length === 0) return undefined;
+  const modelError = modelErrorFromText(message);
+  const passing = modelError.kind !== "usage_limit" && isPassingFailureMessage(message);
   return {
-    ...(input === undefined ? {} : { inputTokens: input }),
-    ...(output === undefined ? {} : { outputTokens: output }),
-    ...(cacheRead === undefined ? {} : { cacheReadTokens: cacheRead }),
-    ...(cacheWrite === undefined ? {} : { cacheWriteTokens: cacheWrite }),
-    ...(costMicros === undefined ? { costMicros: null } : { costMicros }),
-    ...(context === undefined ? {} : { contextUsed: context.used }),
-    ...(context?.window === undefined ? {} : { contextWindow: context.window }),
+    message,
+    ...(passing ? { retryable: true } : {}),
+    modelError: {
+      ...modelError,
+      ...(typeof modelError.retry_after_secs === "number" ? { reported_at: now() } : {}),
+    },
   };
 }
 
-function finalTextOf(end: AcpEnd | undefined): string | null {
-  const meta = metaOf(end);
-  const value = meta?.["text"];
-  return typeof value === "string" ? value : null;
-}
-
-function sessionIdOf(end: AcpEnd | undefined, resume: string | undefined): string | null {
-  if (end?.kind === "stopped") return end.sessionId.length > 0 ? end.sessionId : (resume ?? null);
-  if (end?.kind === "error") return end.sessionId ?? resume ?? null;
-  return resume ?? null;
-}
-
 /** What an adapter may configure for every radian session it starts. */
-export interface RadianAdapterOptions {
+export interface RadianAdapterOptions extends AcpAdapterOptions {
   /** The radian executable; unset is `radian`. */
   readonly command?: string | undefined;
   /** Extra radian arguments, such as `--thinking off` or `--max-model-calls`. */
   readonly args?: readonly string[] | undefined;
   readonly model?: string | undefined;
   readonly provider?: string | undefined;
-  readonly now?: (() => number) | undefined;
-  readonly clock?: Clock | undefined;
-  readonly env?: Readonly<Record<string, string>> | undefined;
-  readonly secretValues?: readonly string[] | undefined;
-  readonly cancelGraceMs?: number | undefined;
-  /** Tells the caller that a one-time permission was used; a false answer refuses it. */
-  readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
+}
+
+/** Puts a request's model into radian's extra arguments, over the one they name. */
+function withModel(args: readonly string[], model: string): readonly string[] {
+  const at = args.findIndex((entry) => entry === "--model" || entry.startsWith("--model="));
+  if (at < 0) return [...args, "--model", model];
+  if (args[at] !== "--model") return args.with(at, `--model=${model}`);
+  const next = args[at + 1];
+  // A `--model` with no value of its own gets one; the flag after it stays.
+  return next !== undefined && !next.startsWith("-") ? args.with(at + 1, model) : args.toSpliced(at + 1, 0, model);
+}
+
+/** The person's extra arguments with the provider and the model in force. */
+function extraArgs(options: RadianAdapterOptions, requested: string | undefined): readonly string[] {
+  const { args = [], provider, model } = options;
+  const extra = [
+    ...args,
+    ...(provider !== undefined && flagValue(args, "--provider") === undefined ? ["--provider", provider] : []),
+  ];
+  if (requested !== undefined) return withModel(extra, requested);
+  return model !== undefined && flagValue(extra, "--model") === undefined ? [...extra, "--model", model] : extra;
+}
+
+/** The arguments of one `radian acp`, without its MCP servers. */
+function radianArgs(options: RadianAdapterOptions, request: AgentStartRequest): readonly string[] {
+  const extra = extraArgs(options, request.model);
+  const fused = extra.some((arg) => arg === "--max-model-calls" || arg.startsWith("--max-model-calls="));
+  return [
+    "acp",
+    "--workspace",
+    request.cwd,
+    "--tools",
+    "core",
+    "--approval",
+    "always",
+    "--profile",
+    "full",
+    ...(fused ? [] : ["--max-model-calls", String(RADIAN_MAX_MODEL_CALLS)]),
+    ...extra,
+  ];
+}
+
+/** The file radian reads its MCP servers from, for as long as one run lasts. */
+class McpConfig {
+  private directory: string | undefined;
+
+  /** Writes the servers of a request and returns the arguments that name the file; none for no server. */
+  write(request: AgentStartRequest): readonly string[] {
+    const servers = mcpServersOf(request);
+    if (servers.length === 0) return [];
+    this.directory = mkdtempSync(join(tmpdir(), "operad-radian-"));
+    const path = join(this.directory, "mcp.json");
+    const mcpServers = Object.fromEntries(
+      servers.map((server) => [
+        server.name,
+        {
+          command: server.command,
+          args: [...server.args],
+          ...(server.env === undefined ? {} : { env: { ...server.env } }),
+        },
+      ]),
+    );
+    writeFileSync(path, JSON.stringify({ mcpServers }));
+    return ["--mcp-config", path];
+  }
+
+  async remove(): Promise<void> {
+    if (this.directory === undefined) return;
+    await rm(this.directory, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** Asks a person radian's own question; false, or its refusal option, when nobody answers it. */
+async function askPerson(
+  request: AcpPermissionRequest,
+  client: AcpClient,
+  tracker: AcpUpdateTracker,
+  run: { readonly runtime: SessionRuntime; readonly profile: AccessProfile; readonly secrets: readonly string[] },
+): Promise<AcpPermissionAnswer> {
+  const raw = acpQuestionOf(request);
+  const [question] = raw === undefined ? [] : formOf(raw);
+  if (raw === undefined || question === undefined) return false;
+  const refusal = acpChosenOption(request, raw, undefined)?.optionId ?? false;
+  const refused = (): AcpPermissionAnswer => {
+    tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
+    return refusal;
+  };
+  const held = JSON.stringify(raw);
+  if (run.profile.background === true || run.secrets.some((secret) => secret.length > 0 && held.includes(secret))) {
+    return refused();
+  }
+  const got = await run.runtime.askForm({
+    questions: [question],
+    session: client.sessionId,
+    validate: (_questionId, answer) => {
+      const parsed = readRadianAnswer(request, answer);
+      return parsed.ok ? undefined : parsed.reason;
+    },
+  });
+  if (got.decision !== "answered") return refusal;
+  const parsed = readRadianAnswer(request, answerFor(got.answers, question.id));
+  return parsed.ok ? (parsed.optionId ?? refusal) : refused();
 }
 
 /** The radian adapter. */
@@ -253,255 +334,51 @@ export class RadianAdapter implements AgentAdapter {
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
     const runtime = new SessionRuntime({ supportsMessages: true });
-    void this.run(runtime, request, resumeSession);
+    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
     return runtime;
   }
 
-  private async run(
+  private prepare(
     runtime: SessionRuntime,
     request: AgentStartRequest,
     resumeSession: string | undefined,
-  ): Promise<void> {
-    const now = this.options.now ?? Date.now;
-    const clock = this.options.clock ?? systemClock;
-    const secrets = this.options.secretValues ?? [];
-    const read = readProfile(withDefaultAccess(request.access));
-    if (!read.ok) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: `access.${read.message}`,
-      });
-      return;
-    }
-    const profile = read.profile;
-    const cwdProblem = directoryProblem(request.cwd);
-    if (cwdProblem !== undefined) {
-      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
-      return;
-    }
-    const program = this.options.command ?? "radian";
-    const extra = [...(this.options.args ?? [])];
-    if (this.options.provider !== undefined && flagValue(extra, "--provider") === undefined) {
-      extra.push("--provider", this.options.provider);
-    }
-    if (request.model !== undefined) {
-      const at = extra.findIndex((entry) => entry === "--model" || entry.startsWith("--model="));
-      if (at < 0) {
-        extra.push("--model", request.model);
-      } else if (extra[at] === "--model") {
-        const next = extra[at + 1];
-        if (next !== undefined && !next.startsWith("-")) extra[at + 1] = request.model;
-        else extra.splice(at + 1, 0, request.model);
-      } else {
-        extra[at] = `--model=${request.model}`;
-      }
-    } else if (this.options.model !== undefined && flagValue(extra, "--model") === undefined) {
-      extra.push("--model", this.options.model);
-    }
-    const argv = [
-      "acp",
-      "--workspace",
-      request.cwd,
-      "--tools",
-      "core",
-      "--approval",
-      "always",
-      "--profile",
-      "full",
-    ];
-    if (
-      !extra.some(
-        (arg) => arg === "--max-model-calls" || arg.startsWith("--max-model-calls="),
-      )
-    ) {
-      argv.push("--max-model-calls", String(RADIAN_MAX_MODEL_CALLS));
-    }
-    argv.push(...extra);
-    let mcpConfigDir: string | undefined;
-    try {
-      const mcpServers = mcpServersOf(request);
-      if (mcpServers.length > 0) {
-        mcpConfigDir = mkdtempSync(join(tmpdir(), "operad-radian-"));
-        const configPath = join(mcpConfigDir, "mcp.json");
-        writeFileSync(
-          configPath,
-          JSON.stringify({
-            mcpServers: Object.fromEntries(
-              mcpServers.map((server) => [
-                server.name,
-                {
-                  command: server.command,
-                  args: [...server.args],
-                  ...(server.env === undefined ? {} : { env: { ...server.env } }),
-                },
-              ]),
-            ),
-          }),
-        );
-        argv.push("--mcp-config", configPath);
-      }
-
-      await runAcpSession({
-        runtime,
-        cwd: request.cwd,
-        prompt: request.prompt,
-        profile,
-        program,
-        args: argv,
-        ...(this.options.env === undefined ? {} : { env: this.options.env }),
-        ...(resumeSession === undefined ? {} : { resumeSession }),
-        secrets,
-        now,
-        clock,
-        ...(this.options.cancelGraceMs === undefined
-          ? {}
-          : { cancelGraceMs: this.options.cancelGraceMs }),
-        mapCall: mapRadianCall,
-        verdictOf: radianVerdict,
-        useGrant: (waitId) => this.grants.use(waitId),
-        usedGrants: new Set<string>(),
-        onCleanup: async () => {
-          if (mcpConfigDir !== undefined) {
-            const directory = mcpConfigDir;
-            mcpConfigDir = undefined;
-            await rm(directory, { recursive: true, force: true }).catch(() => undefined);
-          }
-        },
-        onReady: (_sessionId, client) => {
-          if (client.steerSupported) {
-            runtime.setMessageHandler((text) => client.steer(text));
-          } else {
-            runtime.setMessageHandler(() => false);
-          }
-        },
-        onQuestion: async (request: AcpPermissionRequest, client, tracker) => {
-          const raw = acpQuestionOf(request);
-          const form = raw === undefined ? [] : formOf(raw);
-          if (raw === undefined || form.length === 0) return false;
-          const held = JSON.stringify(raw);
-          if (
-            profile.background === true ||
-            secrets.some((secret) => secret.length > 0 && held.includes(secret))
-          ) {
-            tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
-            const option = acpChosenOption(request, raw, undefined);
-            return option?.optionId ?? false;
-          }
-          const got = await runtime.askForm({
-            questions: form,
-            session: client.sessionId,
-            validate: (_questionId, answer) => {
-              const parsed = readRadianAnswer(request, answer);
-              return parsed.ok ? undefined : parsed.reason;
-            },
-          });
-          if (got.decision !== "answered") {
-            const option = acpChosenOption(request, raw, undefined);
-            return option?.optionId ?? false;
-          }
-          const question = form[0];
-          if (question === undefined) return false;
-          const answer = answerFor(got.answers, question.id);
-          const parsed = readRadianAnswer(request, answer);
-          if (!parsed.ok) {
-            tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
-            return acpChosenOption(request, raw, undefined)?.optionId ?? false;
-          }
-          if (parsed.optionId === undefined) {
-            const option = acpChosenOption(request, raw, undefined);
-            return option?.optionId ?? false;
-          }
-          return parsed.optionId;
-        },
+  ): AcpRunOptions {
+    const { options } = this;
+    const secrets = options.secretValues ?? [];
+    const profile = acpProfileOf(request);
+    const config = new McpConfig();
+    const shared = acpRunOf(runtime, request, resumeSession, options, this.grants);
+    const rules: AcpEndRules = {
+      agent: "radian",
+      resumeSession,
+      usage: usageOf,
+      failed: (end, text) => {
+        // A radian that streamed no text gives the whole of it with the answer.
+        const whole = metaOf(end)["text"];
+        if (text.length === 0 && typeof whole === "string" && whole.length > 0) {
+          runtime.emit({ type: "text", text: maskSecrets(whole, secrets) });
+        }
+        return failedTurn(end, shared.now);
+      },
+    };
+    return {
+      ...shared,
+      profile,
+      program: options.command ?? "radian",
+      args: () => [...radianArgs(options, request), ...config.write(request)],
+      mapCall: mapRadianCall,
+      verdictOf: radianVerdict,
+      onCleanup: () => config.remove(),
+      onReady: (_sessionId, client) => {
+        runtime.setMessageHandler((text) => (client.steerSupported ? client.steer(text) : false));
+      },
+      onQuestion: (question, client, tracker) => askPerson(question, client, tracker, { runtime, profile, secrets }),
       onTooOld: (stderr) =>
         tooOld(stderr)
           ? `radian does not take \`acp --tools core\`; this adapter needs radian ${RADIAN_FLOOR} or newer (the version that offers ACP and the core tool set); upgrade radian`
           : undefined,
-      mapEnd: ({ end, exit, text, context, stopRequested }): AcpEndMapping => {
-        const sessionId = sessionIdOf(end, resumeSession);
-        if (stopRequested) return { reason: "cancelled", sessionId };
-        if (end === undefined) {
-          const tail = exit.stderrTail.trim();
-          const message =
-            `radian ended without a result (exit code ${exit.code ?? 0})` +
-            (tail.length > 0 ? `: ${tail}` : "");
-          return {
-            reason: "failed",
-            sessionId,
-            message,
-            ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-          };
-        }
-        if (end.kind === "error") {
-          const failed = acpStageFailure(end, resumeSession, "radian");
-          return {
-            reason: "failed",
-            sessionId,
-            message: failed.message,
-            ...(isPassingFailureMessage(end.error.message) ? { retryable: true } : {}),
-          };
-        }
-        const usage = usageFor(end, context);
-        const meta = metaOf(end);
-        const metaText = finalTextOf(end);
-        if (text.length === 0 && metaText !== null && metaText.length > 0) {
-          runtime.emit({ type: "text", text: maskSecrets(metaText, secrets) });
-        }
-        if (end.stopReason === "end_turn") {
-          return {
-            reason: "done",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-          };
-        }
-        if (end.stopReason === "cancelled") {
-          return {
-            reason: "cancelled",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-          };
-        }
-        const errorText = meta?.["error"];
-        if (typeof errorText === "string" && errorText.trim().length > 0) {
-          const classified = modelErrorFromText(errorText);
-          const retry = classified.retry_after_secs;
-          const modelError: AgentModelError = {
-            ...classified,
-            ...(typeof retry === "number" ? { reported_at: now() } : {}),
-          };
-          const retryable =
-            classified.kind !== "usage_limit" && isPassingFailureMessage(errorText);
-          return {
-            reason: "failed",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-            message: errorText,
-            ...(retryable ? { retryable: true } : {}),
-            modelError,
-          };
-        }
-        return {
-          reason: "failed",
-          sessionId,
-          ...(usage === undefined ? {} : { usage }),
-          message: `radian stopped with ${end.stopReason}`,
-        };
-      },
-      });
-    } catch (error) {
-      if (!runtime.finished) {
-        const message = error instanceof Error ? error.message : String(error);
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message,
-          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-        });
-      }
-    } finally {
-      if (mcpConfigDir !== undefined) {
-        await rm(mcpConfigDir, { recursive: true, force: true }).catch(() => undefined);
-      }
-    }
+      mapEnd: (run) => acpEndOf(rules, run),
+    };
   }
 }
 
