@@ -315,7 +315,7 @@ function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValu
   const localOnly = data.localOnly === true ? true : undefined;
   const repeatAfter = optionalNumber(data.repeatAfter);
   const seriesId = optionalText(data.seriesId);
-  const repeatTime = optionalNumber(data.repeatTime);
+  const repeatTime = data.repeatTime === null ? null : optionalNumber(data.repeatTime);
   const lastRunId = optionalText(data.lastRunId);
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);

@@ -240,8 +240,8 @@ export interface Task {
   readonly repeatAfter?: number | undefined;
   /** The repeating task that opened this run, when it is a repeat run. */
   readonly seriesId?: string | undefined;
-  /** Internal: the due time this run was opened for; none for a run now. */
-  readonly repeatTime?: number | undefined;
+  /** Internal: the due time this run was opened for; null for a run now, absent in a record older than this field. */
+  readonly repeatTime?: number | null | undefined;
   /** Internal: the latest run opened by a repeating task. */
   readonly lastRunId?: string | undefined;
   /** The latest time skipped because the previous run had not ended, in one line. */

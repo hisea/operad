@@ -291,6 +291,35 @@ describe("the computer's clock was set back", () => {
     });
   }
 
+  test("a run stored before runs kept their due time does not open again, on time or late", async () => {
+    const made = await world();
+    repeat(made, "report", EVERY_TEN);
+    expect(tickAt(made, 10_000)).toBe(1);
+    expect(tickAt(made, 34_000)).toBe(1);
+    for (const run of runs(made)) saveTask(made.store, { ...run, repeatTime: undefined }, "test:old");
+    made.restart();
+    expect(tickAt(made, 5_000)).toBe(0);
+    expect([10_000, 20_000, 30_000, 40_000].map((at) => tickAt(made, at))).toEqual([0, 1, 0, 1]);
+    made.store.close();
+  });
+
+  test("a run now does not take the due time before it", async () => {
+    const made = await world();
+    repeat(made, "report", EVERY_TEN);
+    expect(tickAt(made, 10_000)).toBe(1);
+    // The time 20000 is passed over while the run works.
+    made.now.value = 12_000;
+    const working = made.tasks.runNow("report");
+    expect(tickAt(made, 20_000)).toBe(0);
+    made.tasks.close(working.id);
+    made.now.value = 24_000;
+    made.tasks.close(made.tasks.runNow("report").id);
+    made.restart();
+    expect(tickAt(made, 5_000)).toBe(0);
+    expect([10_000, 20_000].map((at) => tickAt(made, at))).toEqual([0, 1]);
+    made.store.close();
+  });
+
   test("no second run opens, by its time or by run now, while one works", async () => {
     const made = await world();
     repeat(made, "report", EVERY_TEN);

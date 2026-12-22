@@ -7,7 +7,7 @@
 import { chainInput } from "./chain-run.ts";
 import { TaskStateError } from "./errors.ts";
 import { compareOpened } from "./links.ts";
-import { latestStartTime } from "./rules.ts";
+import { latestStartTime, nextRepeatTime } from "./rules.ts";
 import type { OpenTaskInput, Task, TaskMessage } from "./types.ts";
 
 /** What a person reads when run now is refused because the last run has not ended. */
@@ -36,30 +36,31 @@ export function lastRunOf(template: Task, map: ReadonlyMap<string, Task>): Task 
  * run was made are that run's. A time that came due later is not.
  *
  * When the clock was set back after the run was made, the template records only
- * the times up to `at`, so the schedule goes on from now, and the run records
- * the time it was opened for, which is then not run again (`ranFor`).
+ * the times up to `at`, so the schedule goes on from now; the time the run was
+ * opened for is not run again when it comes (`ranFor`).
  */
 export function unrecordedRun(
   template: Task,
   map: ReadonlyMap<string, Task>,
   at: number,
-):
-  | { readonly run: Task; readonly recorded: { readonly repeatAfter?: number; readonly lastRunId: string } }
-  | undefined {
+): { readonly repeatAfter?: number; readonly lastRunId: string } | undefined {
   const last = lastRunOf(template, map);
   if (last === undefined || last.id === template.lastRunId) return undefined;
-  const own = latestStartTime(template, last.createdAt);
-  if (own === undefined) return undefined;
+  if (latestStartTime(template, last.createdAt) === undefined) return undefined;
   const due = latestStartTime(template, Math.min(last.createdAt, at));
-  return {
-    run: { ...last, repeatTime: last.repeatTime ?? own.time },
-    recorded: { ...(due === undefined ? {} : { repeatAfter: due.time }), lastRunId: last.id },
-  };
+  return { ...(due === undefined ? {} : { repeatAfter: due.time }), lastRunId: last.id };
 }
 
-/** Whether a run was already opened for this due time, which comes again once the clock was set back. */
+/**
+ * Whether a run was already opened for this due time, which comes again once
+ * the clock was set back. An older record does not say what it was opened for:
+ * it counts for the last due time before it was made.
+ */
 export function ranFor(template: Task, map: ReadonlyMap<string, Task>, due: number): boolean {
-  return runsOf(template, map).some((run) => run.repeatTime === due);
+  const next = nextRepeatTime(template, due) ?? Infinity;
+  return runsOf(template, map).some((run) =>
+    run.repeatTime === undefined ? run.createdAt >= due && run.createdAt < next : run.repeatTime === due,
+  );
 }
 
 /** Whether any run, the last or an older one, has not ended, so a new run is not opened. */

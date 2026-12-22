@@ -65,7 +65,7 @@ export class RepeatSchedule {
     const { input, seeded } = runOpening(template, now);
     const opening: Task = {
       ...this.opening.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived }),
-      ...(recorded.repeatAfter === undefined ? {} : { repeatTime: recorded.repeatAfter }),
+      repeatTime: recorded.repeatAfter ?? null,
     };
     const changed = changeTask(template, now, { ...recorded, lastRunId: opening.id });
     const [run, saved] = saveTasks(this.store, [opening, changed], cause);
@@ -77,10 +77,10 @@ export class RepeatSchedule {
   private withLastRun(template: Task, map: ReadonlyMap<string, Task>, now: number): Task {
     const lost = unrecordedRun(template, map, now);
     if (lost === undefined) return template;
-    const changed = changeTask(template, now, lost.recorded);
+    const changed = changeTask(template, now, lost);
     // The record moves here, so the line that names the next time is said again.
     const said = changeTask(changed, now, { reason: repeatTemplateReason(changed, map) });
-    return saveTasks(this.store, [lost.run, said], "tasks:repeat-open")[1] ?? said;
+    return saveTask(this.store, said, "tasks:repeat-open");
   }
 
   confirm(id: string): Task {
