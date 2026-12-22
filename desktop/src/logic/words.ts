@@ -275,6 +275,7 @@ const en = {
   scanNotPairing: "this link does not point at pairing",
   scanNoAddress: "the address is missing",
   scanBadAddress: "the address must be http or https with a host",
+  streamTooLarge: "an event of the stream is larger than 16 MiB",
   plainHttp: "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.",
   scanNoToken: "the token is missing",
 
@@ -617,6 +618,7 @@ const zhHans: Words = {
   scanNotPairing: "这个链接不是用于配对的",
   scanNoAddress: "缺少地址",
   scanBadAddress: "地址必须是带主机名的 http 或 https 地址",
+  streamTooLarge: "收到的一条数据超过 16 MiB，已停止读取",
   plainHttp: "HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。",
   scanNoToken: "缺少 token",
 

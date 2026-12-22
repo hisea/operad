@@ -1082,6 +1082,16 @@ test("the Terminal page: a tab is 30px tall with radius 8 and a round close butt
   expect(sheet.x + sheet.width - 1 - (add.x + add.width)).toBe(12);
 });
 
+test("language: a terminal stream stopped at an event over 16 MiB says so in Chinese", async () => {
+  const w = running();
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: `data: ${"a".repeat(16 * 1024 * 1024)}` });
+  const app = await openApp(w, { languages: ["zh-CN"] });
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:收到的一条数据超过 16 MiB，已停止读取");
+  expect(app.texts()).not.toContain("an event of the stream is larger than 16 MiB");
+});
+
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
   const w = running();
   w.terminals = [terminal("x1")];

@@ -4696,3 +4696,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-dwzw-M15 | desktop/app/appicon.ts | App icon is listed on every system | desktop/app/App.test.tsx: App icon is for macOS: on another system Settings has no such section and no icon is set |
 | 261221-tcea-M22 | ios/app/files.ts | what the server kept of an upload taken back is not deleted | ios/app/botchat.test.tsx: the server's answer to an upload that was taken back deletes what it kept |
 | 261221-tcea-M23 | desktop/src/logic/chain.ts | a project's own step spelled like merge takes the built-in name | desktop/app/App.test.tsx: in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling |
+| 261222-rwfz-M23 | desktop/src/logic/terminals.ts | the too large stream's line is shown as the client's English | desktop/app/App.test.tsx: language: a terminal stream stopped at an event over 16 MiB says so in Chinese |

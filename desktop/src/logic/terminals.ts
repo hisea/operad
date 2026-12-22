@@ -7,7 +7,7 @@
  * output until the person closes it. The app holds one `Terminals` per
  * server, so switching tabs or pages neither loses output nor reconnects.
  */
-import { readEvents, type OperadClient, type StartTerminal, type Terminal, type TerminalEvent } from "../api/operad-api";
+import { OperadStreamTooLargeError, readEvents, type OperadClient, type StartTerminal, type Terminal, type TerminalEvent } from "../api/operad-api";
 import { messageOf } from "./host";
 import { WORDS } from "./words";
 
@@ -58,7 +58,7 @@ interface Session {
   readonly stop: AbortController;
   sending: Promise<void>;
   size: TerminalSize;
-  failure: string | undefined;
+  failure: unknown;
 }
 
 export class Terminals {
@@ -102,7 +102,10 @@ export class Terminals {
 
   /** Why a terminal's stream or input failed, if it did. */
   failureOf(id: string): string | undefined {
-    return this.sessions.get(id)?.failure;
+    const failure = this.sessions.get(id)?.failure;
+    if (failure === undefined) return undefined;
+    // The client's own error is said in the language in use; any other line is shown as it came.
+    return failure instanceof OperadStreamTooLargeError ? WORDS.streamTooLarge : messageOf(failure);
   }
 
   /** Starts a terminal in a project's folder, or the home folder, running a command or the login shell. */
@@ -251,7 +254,7 @@ export class Terminals {
   }
 
   private fail(session: Session, error: unknown): void {
-    session.failure = messageOf(error);
+    session.failure = error;
     this.changed();
   }
 }
