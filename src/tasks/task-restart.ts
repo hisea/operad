@@ -3,7 +3,7 @@
  * once when the tasks module opens and before anything starts: a task whose
  * project is not served waits in its queue, the link that ran is ended and its
  * next attempt opened, a task and its review agree again, and a working task has
- * its agent's place back. The runner starts their work again.
+ * its session's claim back. The runner starts their work again.
  */
 
 import type { Store } from "../store/index.ts";

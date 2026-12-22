@@ -15,6 +15,8 @@ const make = (id: string, state: TaskState, updatedAt: number): TaskSummary => (
   owner: { type: "project", id: "p1" },
   state,
   queue: "default",
+  model: "anthropic/opus",
+  modelDisplayName: "Opus 5.6",
   chat: `chat-${id}`,
   createdAt: 1,
   updatedAt,

@@ -15,6 +15,7 @@ import {
   listMemoryBackups,
   listProposals,
   listSessionTokens,
+  openBotDreaming,
   openBotReviews,
   openProposalQuestions,
   readReviewState,
@@ -326,10 +327,38 @@ describe("what nobody asked for runs one at a time", () => {
     await f.reviews.check();
     await waitUntil(() => reviewStarts(f) === 1);
     expect([await started(f, "ada"), await started(f, "bea")]).toEqual([true, false]);
-    expect(f.reviews.running("bea")).toBe(true);
+    expect(f.reviews.running("bea")).toBe(false);
     await end(f, "ada");
     await waitUntil(() => reviewStarts(f) === 2);
     await end(f, "bea");
+  });
+
+  test("a person's Dream now does not wait for a reflection that still waits for its turn", async () => {
+    const f = await two();
+    await f.reviews.check();
+    await waitUntil(() => reviewStarts(f) === 1);
+    const first = f.adapter.lastSession;
+    const dreaming = openBotDreaming({
+      store: f.store,
+      chats: f.chats,
+      home: f.homeDir,
+      bots: () => f.bots,
+      log: (line) => f.logged.push(line),
+      clock: () => f.time.now,
+      reviewing: (bot) => f.reviews.running(bot),
+      canPropose: () => true,
+    });
+    const starts = f.adapter.sessions.length;
+    expect(f.reviews.running("bea")).toBe(false);
+    expect(dreaming.request("bea")).toBe(true);
+    await waitUntil(() => f.adapter.sessions.length > starts);
+    expect(f.adapter.lastSession?.request.prompt).toContain("This is Dreaming");
+    f.adapter.lastSession?.end("done");
+    await dreaming.running("bea");
+    // The first still runs: Dream now started beside it, not after it.
+    expect(first?.running).toBe(true);
+    await f.reviews.stop();
+    await waitUntil(() => !f.reviews.running("ada"));
   });
 
   test("the person's start does not wait, and the automatic one it stands for is not run", async () => {

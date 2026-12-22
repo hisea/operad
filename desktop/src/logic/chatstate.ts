@@ -13,6 +13,7 @@ import {
   type StreamEvent,
   type TaskSummary,
 } from "../api/operad-api";
+import { modelNameIn } from "./modelnames";
 import { withStep, type LiveStep } from "./transcript";
 import { WORDS } from "./words";
 
@@ -34,6 +35,8 @@ export interface ChatView {
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
+  /** The name to show of the model, when its agent gives one. */
+  readonly modelDisplayName?: string;
   /** How much of the model's context is used, when the agent said both numbers: the latest agent reply's. */
   readonly context?: Context;
   readonly messages: readonly Message[];
@@ -72,12 +75,14 @@ export function beginsOf(messages: readonly Message[]): readonly string[] {
 }
 
 export function chatView(chat: Chat): ChatView {
+  const modelDisplayName = modelNameIn(chat);
   return {
     id: chat.id,
     kind: chat.kind,
     owner: chat.owner,
     ...(chat.agent === undefined ? {} : { agent: chat.agent }),
     ...(chat.model === undefined ? {} : { model: chat.model }),
+    ...(modelDisplayName === undefined ? {} : { modelDisplayName }),
     ...(chat.context === undefined ? {} : { context: chat.context }),
     messages: chat.messages,
     ...(chat.waiting === undefined ? {} : { waiting: chat.waiting }),

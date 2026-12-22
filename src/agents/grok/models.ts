@@ -5,9 +5,9 @@
  * are kept; `default` itself is the person's "Default" and is left out.
  */
 
-import { printedList, unique, type AskEnv } from "../model-ask.ts";
+import { printedList, unique, type AskEnv, type ModelOption } from "../model-ask.ts";
 
-export function parseGrokModels(text: string): readonly string[] {
+export function parseGrokModels(text: string): readonly ModelOption[] {
   const names: string[] = [];
   let listed = false;
   for (const line of text.split("\n")) {
@@ -19,9 +19,9 @@ export function parseGrokModels(text: string): readonly string[] {
     const found = /^\s*[-*]\s+(\S+)/.exec(line);
     if (found?.[1] !== undefined && found[1] !== "default") names.push(found[1]);
   }
-  return unique(names);
+  return unique(names).map((value) => ({ value }));
 }
 
-export async function askGrokModels(env: AskEnv, command = "grok"): Promise<readonly string[]> {
+export async function askGrokModels(env: AskEnv, command = "grok"): Promise<readonly ModelOption[]> {
   return parseGrokModels(await printedList(env, [command, "models"]));
 }

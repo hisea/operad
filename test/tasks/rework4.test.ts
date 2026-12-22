@@ -25,12 +25,12 @@ function queueSettings(queues: Record<string, { agents: string[]; places: number
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agentSettings(sessions: Record<string, number>): AgentsSettings {
+function agentSettings(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
+      names.map((name) => [
         name,
-        { sessions: count, wallTimeSecs: 10000, stallSecs: 1000 },
+        { wallTimeSecs: 10000, stallSecs: 1000 },
       ]),
     ),
   };
@@ -52,7 +52,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: queueSettings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agentSettings({ fake: 100 }),
+    agents: agentSettings(["fake"]),
     ...options,
   });
   return { tasks, store, now };
@@ -120,7 +120,7 @@ function delayedStopAdapter(name: string): {
 
 describe("rework 4 findings", () => {
   test("a stop asked while the session is still being created stops it once it starts", async () => {
-    const settings = agentSettings({ claude: 1 });
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({ projectSettings: queue });
     try {
@@ -175,7 +175,7 @@ describe("rework 4 findings", () => {
   });
 
   test("a rule change that leaves the work unaffected keeps the working session", async () => {
-    const settings = agentSettings({ claude: 1 });
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({ projectSettings: queue });
     try {
@@ -224,7 +224,7 @@ describe("rework 4 findings", () => {
   test("an instruction starting with skipped is kept while repeat notes are left out", async () => {
     const { tasks, store, now } = await setup({
       projectSettings: queueSettings({ q: { agents: ["fake"], places: 100 } }),
-      agents: agentSettings({ fake: 100 }),
+      agents: agentSettings(["fake"]),
     });
     try {
       tasks.open({

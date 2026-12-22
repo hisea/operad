@@ -19,6 +19,7 @@ import {
   type AccessProfile,
   type AgentNode,
   type AgentsSettings,
+  isNodeAgent,
 } from "../agents/index.ts";
 import {
   botAccessProfile,
@@ -34,7 +35,7 @@ import { messageOf } from "../platform/support.ts";
 import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
 import { resolveRemote } from "../projects/worktree.ts";
 import type { Projects } from "../projects/projects.ts";
-import { NODE_AGENT, nodeRunsOnlyPi } from "../projects/node-agent.ts";
+import { nodeRunsOnlyThose } from "../projects/node-agent.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory } from "../projects/log.ts";
 import { acceptProjectTask, taskCommit } from "../projects/review.ts";
@@ -693,7 +694,7 @@ class TaskRunner implements Runner {
     let session = kept;
     let node: AgentNode | undefined;
     if (at !== undefined && site.kind === "project") {
-      if (agent !== NODE_AGENT) throw new Error(nodeRunsOnlyPi(at));
+      if (!isNodeAgent(agent)) throw new Error(nodeRunsOnlyThose(at));
       const opened = await this.nodeFolders.openOnNode(task, site.projects, at, commit, session);
       if (opened === undefined) return;
       node = opened.node;

@@ -382,12 +382,14 @@ export class QueuePlaces {
   }
 
   // The first agent of the queue whose program is here; when none is, the first, whose round then says why it cannot run.
+  // What a worker node's queue can run is the node's to say, so this computer's programs pass over nothing there.
   acquireAgent(
     task: Task,
   ): { readonly agent: string; readonly model?: string | undefined } | undefined {
     const entries = this.agentEntriesFor(task);
     if (entries === undefined) return undefined;
-    const entry = entries.find((item) => this.installed(item.agent)) ?? entries[0];
+    const onNode = this.queueConfigFor(task)?.workerNode !== undefined;
+    const entry = (onNode ? undefined : entries.find((item) => this.installed(item.agent))) ?? entries[0];
     if (entry === undefined) throw new TaskStartRefusedError(this.noModelAgentReason(task), "agent");
     this.claim(task.id, entry.agent);
     const model = this.modelForAgent(task, entry.agent, this.queueAgentsOf(task));

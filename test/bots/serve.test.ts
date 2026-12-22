@@ -134,7 +134,7 @@ describe("the models the agents say they have", () => {
     const models = {
       read: (agent: string) => {
         asked.push(agent);
-        return { kind: "listed", models: ["huge", "large"] } as const;
+        return { kind: "listed", models: [{ value: "huge" }, { value: "large" }] } as const;
       },
     };
     const serve = await startServe({ home, port: 0, models, ...quiet });

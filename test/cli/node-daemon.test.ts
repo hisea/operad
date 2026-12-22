@@ -38,6 +38,7 @@ describe("the daemon's own heartbeat and watch", () => {
       clock,
       log: (line) => void lines.push(line),
       signal: stop.signal,
+      agentVersions: () => Promise.resolve({}),
     });
     const live = (ms: number): number => clock.timers.filter((timer) => timer.live && timer.ms === ms).length;
     const online = (): boolean => link.nodes()[0]?.online === true;

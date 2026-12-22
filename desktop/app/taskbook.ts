@@ -4,6 +4,7 @@
 // and a text asks only whether an id is known, which changes once.
 import { signal, untracked, type Signal } from "nsh";
 import type { CheckResult, Inbox, OperadClient, TaskDetail, TaskSummary } from "../src/api/operad-api";
+import { modelNameIn } from "../src/logic/modelnames";
 
 /** A task as the app last read it, and the result of its latest check when that was read for this very state of it. */
 export interface Held {
@@ -64,6 +65,7 @@ export function noteTasks(list: readonly TaskSummary[]): void {
 
 /** The task a detail is, as a list has it. */
 function summaryOf(detail: TaskDetail): TaskSummary {
+  const modelDisplayName = modelNameIn(detail);
   return {
     id: detail.id,
     ...(detail.title === undefined ? {} : { title: detail.title }),
@@ -74,6 +76,7 @@ function summaryOf(detail: TaskDetail): TaskSummary {
     ...(detail.step === undefined ? {} : { step: detail.step }),
     queue: detail.queue,
     ...(detail.model === undefined ? {} : { model: detail.model }),
+    ...(modelDisplayName === undefined ? {} : { modelDisplayName }),
     chat: detail.chat,
     ...(detail.reviewOf === undefined ? {} : { reviewOf: detail.reviewOf }),
     ...(detail.progress === undefined ? {} : { progress: detail.progress }),

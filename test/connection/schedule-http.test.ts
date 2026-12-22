@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { createSessionToken } from "../../src/index.ts";
+import { createSessionToken, type ModelAnswer, type ModelCatalog } from "../../src/index.ts";
+import { localZone } from "../../src/tasks/schedule.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { httpFixture, type HttpFixture } from "./http-support.ts";
 import { post } from "./support.ts";
@@ -9,6 +10,20 @@ afterAll(cleanupTempRoots);
 const RULE = { days: [1, 2, 3, 4, 5], time: "18:30", zone: "UTC" };
 
 describe("the scheduled tasks over HTTP", () => {
+  test("a task's next time carries the schedule's zone when it is not this computer's", async () => {
+    const f = await httpFixture();
+    const zone = localZone() === "Europe/Paris" ? "Asia/Shanghai" : "Europe/Paris";
+    const opened = await f.api.openTask("alpha", {
+      title: "Zoned",
+      text: "look",
+      start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone },
+    });
+    const detail = await f.api.readTask(opened.id);
+    expect(detail.reasonLine).toMatchObject({ code: "next-at", zone });
+    expect(typeof detail.reasonLine?.at).toBe("number");
+    await f.stop();
+  });
+
   test("a person opens one with a start, and it is listed with its rule and next time", async () => {
     const f = await httpFixture();
     const opened = await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE });
@@ -278,11 +293,16 @@ describe("the runs that went wrong", () => {
     await f.stop();
   });
 
-  test("a scheduled task says the model its runs use, the queue's when it names none", async () => {
-    const f = await httpFixture();
+  test("a scheduled task says the model its runs use, and the name its agent gives it, the queue's when it names none", async () => {
+    const models: ModelCatalog = {
+      read: (agent): ModelAnswer =>
+        agent === "fake" ? { kind: "listed", models: [{ value: "small", displayName: "Small" }] } : { kind: "waiting" },
+    };
+    const f = await httpFixture({ models });
     const named = (await f.api.openTask("alpha", { title: "Logs", text: "look", start: { days: [1], time: "09:00", zone: "UTC" } })).id;
     const listed = (await f.api.listScheduled()).scheduled.find((item) => item.id === named);
     expect(listed?.model).toBe("small");
+    expect(listed?.modelDisplayName).toBe("Small");
     await f.stop();
   });
 

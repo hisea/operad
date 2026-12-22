@@ -33,12 +33,12 @@ function queueSettings(queues: Record<string, { agents: string[]; places: number
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agentSettings(sessions: Record<string, number>): AgentsSettings {
+function agentSettings(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
+      names.map((name) => [
         name,
-        { sessions: count, wallTimeSecs: 10000, stallSecs: 1000 },
+        { wallTimeSecs: 10000, stallSecs: 1000 },
       ]),
     ),
   };
@@ -60,7 +60,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: queueSettings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agentSettings({ fake: 100 }),
+    agents: agentSettings(["fake"]),
     ...options,
   });
   return { tasks, store, now };
@@ -135,7 +135,7 @@ function delayedStopAdapter(name: string): {
 
 describe("rework 3: owned claims, template reasons and defaults", () => {
   test("a task's claim handed to a session cannot be used by a second start", async () => {
-    const settings = agentSettings({ claude: 1 });
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({
       projectSettings: queue,
@@ -178,7 +178,7 @@ describe("rework 3: owned claims, template reasons and defaults", () => {
   });
 
   test("closing a working task stops its session, whose claim is held until it ends", async () => {
-    const settings = agentSettings({ claude: 1 });
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 2 } });
     const { tasks, store } = await setup({
       projectSettings: queue,
@@ -221,7 +221,7 @@ describe("rework 3: owned claims, template reasons and defaults", () => {
 
   test("reply and rule change on a working task ask its session to stop and keep the place until end", async () => {
     for (const change of ["reply", "rules"] as const) {
-      const settings = agentSettings({ claude: 1 });
+      const settings = agentSettings(["claude"]);
       const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
       const { tasks, store, now } = await setup({
         projectSettings: queue,
@@ -265,7 +265,7 @@ describe("rework 3: owned claims, template reasons and defaults", () => {
   test("a repeating template's reason is recomputed on tick and confirm, and skip notes are counted per tick", async () => {
     const { tasks, store, now } = await setup({
       projectSettings: queueSettings({ q: { agents: ["fake"], places: 100 } }),
-      agents: agentSettings({ fake: 100 }),
+      agents: agentSettings(["fake"]),
     });
     try {
       now.value = 100;
@@ -382,7 +382,7 @@ describe("rework 3: owned claims, template reasons and defaults", () => {
         store,
         clock: () => 1_000,
         newId: () => `n${next++}`,
-        agents: agentSettings({ claude: 1 }),
+        agents: agentSettings(["claude"]),
       });
       const task = tasks.open({
         id: "a",
@@ -407,7 +407,7 @@ describe("rework 3: owned claims, template reasons and defaults", () => {
         clock: () => 1_000,
         newId: () => `c${next++}`,
         projectSettings: read.settings,
-        agents: agentSettings({ fake: 1 }),
+        agents: agentSettings(["fake"]),
       });
       custom.open({
         id: "a",

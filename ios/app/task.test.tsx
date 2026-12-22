@@ -86,6 +86,14 @@ const clockOf = (app: App) => {
   return app.clock;
 };
 
+test("a task page shows the model's display name beside its value", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", { summary: { model: "anthropic/sonnet", modelDisplayName: "Sonnet 5.6" } });
+  const app = await openTask(w, "t1");
+  expect(app.texts()).toContain("Sonnet 5.6");
+  expect(app.shows("id:state-model:t1")).toBe(true);
+});
+
 test("an opened task shows the person's message, the agent's Markdown with its code and link, and the reply's time and tokens", async () => {
   const w = makeStandIn();
   withTask(w, "t1", {

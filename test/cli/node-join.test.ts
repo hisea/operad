@@ -96,6 +96,9 @@ function collector(): { readonly io: { write(text: string): void; error(text: st
   };
 }
 
+/** No program of this machine is asked what it has. */
+const agentVersions = () => Promise.resolve({ claude: "2.1.355" });
+
 describe("operad node join", () => {
   test("registers the node's key, takes the server's version and installs a user service with systemd", async () => {
     const s = await server();
@@ -109,6 +112,7 @@ describe("operad node join", () => {
       io: said.io,
       platform: "linux",
       host: realServiceHost("linux", env),
+      agentVersions,
     });
     expect(said.out()).not.toContain("operad:");
     expect(status).toBe(0);
@@ -119,6 +123,8 @@ describe("operad node join", () => {
     expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(said.out()).not.toContain(pem.split("\n")[1] ?? "-");
     expect(JSON.stringify(s.store.readSync())).not.toContain("PRIVATE KEY");
+    // Its connection says what it has, as the daemon's does.
+    expect(s.logged.filter((line) => line.startsWith("worker node linux: online"))).toEqual([`worker node linux: online, version unknown (the server runs ${s.commit.slice(0, 12)}), with claude 2.1.355`]);
     expect(listNodeKeys(s.store).map((key) => key.node)).toEqual(["linux"]);
     expect(JSON.parse(readFileSync(join(dir, "node.json"), "utf8"))).toEqual({
       $schema: "https://operad.io/schemas/node.schema.json",
@@ -148,7 +154,7 @@ describe("operad node join", () => {
     const tools = await fakeTools();
     const dir = join(await tempRoot("operad-node-"), "node");
     const env = { PATH: tools.path, OPERAD_SERVICE_DIR: await tempRoot("operad-units-"), USER: "tester" };
-    const options = { io: collector().io, platform: "linux" as const, host: realServiceHost("linux", env) };
+    const options = { agentVersions, io: collector().io, platform: "linux" as const, host: realServiceHost("linux", env) };
     const first = createJoinCode(s.store, "linux", s.now).code;
     expect(await nodeMain(["join", s.url, "--code", first, "--fingerprint", s.key.fingerprint, "--dir", dir], env, options)).toBe(0);
     const oldPem = readFileSync(join(dir, "node-key.pem"), "utf8");
@@ -180,6 +186,7 @@ describe("operad node join", () => {
       io: said.io,
       platform: "darwin",
       host: realServiceHost("darwin", env),
+      agentVersions,
     });
     expect(said.out()).not.toContain("operad:");
     expect(status).toBe(0);
@@ -285,6 +292,7 @@ describe("the daemon's backoff", () => {
       clock,
       log: (line) => void lines.push(line),
       signal: stop.signal,
+      agentVersions: () => Promise.resolve({}),
     });
     const waits: number[] = [];
     for (let attempt = 0; attempt < 8; attempt += 1) {

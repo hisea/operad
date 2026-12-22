@@ -27,7 +27,7 @@ export interface RunnerOptions {
   readonly adaptersFor?:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
-  /** The home's agent settings: one limit for each agent across all projects. */
+  /** The home's agent settings: each agent's model and time limits, for all projects. */
   readonly agents?: AgentsSettings | undefined;
   /** The home's bots, or a bot service; without it the bots in the store are used. */
   readonly bots?: Bots | readonly Bot[] | undefined;

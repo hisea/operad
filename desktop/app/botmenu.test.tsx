@@ -14,13 +14,25 @@ const MODELS = [
 
 type Language = "en-US" | "zh-CN";
 
-async function openMenu(options: { models?: string[]; chosen?: string; language?: Language; height?: number } = {}) {
+async function openMenu(options: {
+  models?: string[];
+  modelOptions?: { readonly value: string; readonly displayName?: string }[];
+  chosen?: string;
+  language?: Language;
+  height?: number;
+} = {}) {
   const app = await open("./botmenu-check.tsx", {
     platform: "macos",
     width: 600,
     height: options.height ?? 700,
     clock: {},
-    host: { params: { models: options.models ?? MODELS, chosen: options.chosen } },
+    host: {
+      params: {
+        models: options.models ?? MODELS,
+        ...(options.modelOptions === undefined ? {} : { modelOptions: options.modelOptions }),
+        chosen: options.chosen,
+      },
+    },
     localeSettings: { languages: [options.language ?? "en-US"] },
   });
   await app.press("id:model-menu");
@@ -45,6 +57,41 @@ function shown(app: MenuApp, models: readonly string[] = MODELS): string[] {
 const typeText = async (app: MenuApp, text: string): Promise<void> => {
   for (const char of text) await app.keyboard.press(char);
 };
+
+test("the model button and the list show the display name, search its name and its value, and show both values when names repeat", async () => {
+  const models = ["anthropic/opus", "anthropic/sonnet", "openai/gpt-5"];
+  const modelOptions = [
+    { value: "anthropic/opus", displayName: "Opus 5.6" },
+    { value: "anthropic/sonnet", displayName: "Sonnet 5.6" },
+    { value: "openai/gpt-5" },
+  ];
+  const app = await openMenu({ models, modelOptions, chosen: "anthropic/opus" });
+  expect(app.accessibility("id:model-menu")?.label).toBe("Model, Opus 5.6");
+  await app.press("id:menu:model");
+  expect(app.texts()).toContain("Opus 5.6");
+  await app.type("id:model-search", "5.6");
+  await app.waitFor("id:choice:model:openai/gpt-5", { state: "gone" });
+  expect(app.texts()).toContain("Opus 5.6");
+  expect(app.texts()).toContain("Sonnet 5.6");
+  await app.clear("id:model-search");
+  await app.type("id:model-search", "anthropic/gpt");
+  expect(app.shows("id:choice:model:openai/gpt-5")).toBe(false);
+  await app.clear("id:model-search");
+  await app.type("id:model-search", "anthropic");
+  expect(app.shows("id:choice:model:anthropic/opus")).toBe(true);
+  const repeated = await openMenu({
+    models: ["a/one", "b/two"],
+    modelOptions: [
+      { value: "a/one", displayName: "Opus" },
+      { value: "b/two", displayName: "Opus" },
+    ],
+    chosen: "a/one",
+  });
+  await repeated.press("id:menu:model");
+  expect(repeated.texts().filter((line) => line === "Opus").length).toBeGreaterThanOrEqual(2);
+  expect(repeated.texts()).toContain("a/one");
+  expect(repeated.texts()).toContain("b/two");
+});
 
 test("the menu opens on three rows; Model is a row, not a list opening to its side", async () => {
   const app = await openMenu();

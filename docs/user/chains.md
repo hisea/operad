@@ -32,7 +32,7 @@ Here an agent writes a plan and changes nothing, the person approves it, an agen
 - Commands: `run`, and a `queue` without agents. Such a step may run again after a restart, so it must not publish or send anything.
 - The person: `person` true. The task waits in the inbox, here with `waiting for you to approve the approve link`, and **Done** approves the step and starts the next.
 
-Agent steps and command steps run on the server's computer, or on the [worker node](worker-nodes.md) their queue names, where the agent must be `pi`. Steps of one task may run on different machines: each finds the work of the one before.
+Agent steps and command steps run on the server's computer, or on the [worker node](worker-nodes.md) their queue names, where the agent must be `claude` or `pi`. Steps of one task may run on different machines: each finds the work of the one before.
 
 ## When a step fails
 

@@ -27,12 +27,12 @@ function settings(queues: Record<string, { agents: string[]; places: number }>):
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agents(sessions: Record<string, number>): AgentsSettings {
+function agents(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
+      names.map((name) => [
         name,
-        { sessions: count, wallTimeSecs: 100, stallSecs: 10 },
+        { wallTimeSecs: 100, stallSecs: 10 },
       ]),
     ),
   };
@@ -54,7 +54,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: settings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agents({ fake: 100 }),
+    agents: agents(["fake"]),
     ...options,
   });
   return { tasks, store, now };
@@ -123,7 +123,7 @@ describe("rework findings for queues and starting", () => {
         q: { agents: ["fake"], places: 1 },
         other: { agents: ["fake"], places: 1 },
       }),
-      agents: agents({ fake: 100 }),
+      agents: agents(["fake"]),
     });
     try {
       openTask(tasks, "working", { queue: "q" });
@@ -286,7 +286,7 @@ describe("rework findings for queues and starting", () => {
   });
 
   test("a started task's claim is handed to its AgentSessions session", async () => {
-    const agentSettings = agents({ claude: 1 });
+    const agentSettings = agents(["claude"]);
     const queueSettings = settings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({
       projectSettings: queueSettings,

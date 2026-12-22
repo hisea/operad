@@ -9,7 +9,7 @@ import { Icon } from "../../desktop/app/ui";
 import { touchesTasks } from "../../desktop/src/logic/changes";
 import { messageOf } from "../../desktop/src/logic/host";
 import { hasRunNow, lastRunWorking, recentLine, ruleLine, runFailed, runIcon, runLength, runMark, runsByMonth, runTime, runWord, whenLine, withPage } from "../../desktop/src/logic/scheduled";
-import { shortModel } from "../../desktop/src/logic/steps";
+import { modelTextFrom } from "../../desktop/src/logic/modelnames";
 import { stateIcon } from "../../desktop/src/logic/stateicon";
 import { WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
@@ -226,7 +226,7 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
             );
           }
           const when = whenLine(now, Date.now());
-          const model = shortModel(now.model);
+          const model = modelTextFrom(now);
           return (
             <View class="gap-1">
               <Text testID="scheduled-title" role="header" class="text-(length:--size-title) leading-[34px] font-semibold tracking-[-0.018em] text-ink">
@@ -241,7 +241,11 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
                 </Text>
               )}
               {model === "" ? null : (
-                <Text testID="model" class="text-sm leading-[18px] text-weak">
+                <Text
+                  testID="model"
+                  {...(now.model === undefined || now.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{now.model}</Text> })}
+                  class="text-sm leading-[18px] text-weak"
+                >
                   {model}
                 </Text>
               )}

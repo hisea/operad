@@ -40,6 +40,7 @@ const packages: Scheduled = {
   paused: false,
   confirmed: true,
   model: "anthropic/sonnet",
+  modelDisplayName: "Sonnet 5.6",
   next: tomorrowAtNine(),
   runCount: RUNS.length,
   // Two of the latest five went wrong, and one run long before them: three in all.

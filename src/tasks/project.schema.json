@@ -326,7 +326,7 @@
           "workerNode": {
             "type": "string",
             "minLength": 1,
-            "description": "The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine."
+            "description": "The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be claude and pi, installed and signed in on that machine. Absent means the server's machine."
           }
         }
       },

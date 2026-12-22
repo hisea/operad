@@ -432,9 +432,9 @@ export interface ChatsOptions {
   readonly attachmentsDir?: string | undefined;
   /** Whether this computer has an agent's program; a chat's chosen agent that it lacks takes no message of the person. Unset: all are here. */
   readonly installed?: ((agent: string) => boolean) | undefined;
-  /** The limits and places sessions run under; defaults to a new AgentSessions. */
+  /** The time limits sessions run under; defaults to a new AgentSessions. */
   readonly sessions?: AgentSessions | undefined;
-  /** The agent place a chat's owner already holds for it, if any. */
+  /** The claim a chat's owner already holds for its session, if any. */
   readonly claimFor?: ((chatId: string) => SessionClaim | undefined) | undefined;
   /** The worker node the chat's next session runs on, with the work ready there; undefined runs it on this machine. */
   readonly nodeFor?: ((chatId: string) => AgentNode | undefined) | undefined;

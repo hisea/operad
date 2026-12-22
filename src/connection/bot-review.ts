@@ -164,7 +164,7 @@ export function openBotReviews(options: BotReviewsOptions): BotReviews {
 
   return {
     start,
-    running: (bot) => runs.has(bot) || waiting.has(bot),
+    running: (bot) => runs.has(bot),
     async stop() {
       stopped = true;
       await Promise.all([...runs.keys()].map((id) => chats.stop(reviewChatId(id))));

@@ -475,6 +475,15 @@ describe("queue places, order and agents", () => {
   });
 });
 
+test("a queue of a worker node passes over no agent for a program this computer lacks: that is the node's to say", async () => {
+  const agents = [{ agent: "claude" }, { agent: "pi" }];
+  const projectSettingsWithNode = projectSettings({ queues: { default: { agents, places: 1, workerNode: "linux" } } });
+  const { tasks } = await setup({ projectSettings: projectSettingsWithNode, agents: agentSettings(), installed: (agent: string) => agent === "pi" });
+  openTask(tasks, "a");
+  tasks.start("a");
+  expect(tasks.get("a")?.agent).toBe("claude");
+});
+
 describe("the agent of a task", () => {
   const settings = (): ProjectSettings =>
     projectSettings({

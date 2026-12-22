@@ -4,7 +4,7 @@ Answers: which agents operad uses, how many tasks run at once, which agent a tas
 
 ## Agents
 
-The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). pi can also run on [a worker node](worker-nodes.md).
+The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). claude and pi can also run on [a worker node](worker-nodes.md).
 
 `agents.json` in the home (`~/.operad`) names the ones to use, with the model and the time limits of each:
 
@@ -17,13 +17,13 @@ The agents are programs on the server's computer, with the person's own logins: 
 }
 ```
 
-An agent has no limit of its own on how many sessions of it run at once: the places of the queues limit the tasks, and a message in a chat is answered at once. What runs without anyone asking, the automatic reflection and the nightly Dreaming of the bots, runs one at a time.
+An agent has no limit of its own on how many sessions of it run at once: the places of the queues limit the tasks, and a message in a chat is answered at once. The automatic reflections and the nightly Dreaming of the bots run one at a time.
 
 Only the agents named there are used. With no file, those are claude, pi and codex. Every field and name is in [Agents settings](settings-agents.md).
 
 ## Queues
 
-Every task of a project is in one queue, set in `.operad/project.json`. a task takes the first of its `agents` whose program is on the server's computer; `places` is how many of its tasks run at once, default 1.
+Every task of a project is in one queue, set in `.operad/project.json`. A task takes the first of its `agents` whose program is on the server's computer, and on a worker node the first of them; `places` is how many of its tasks run at once, default 1.
 
 ```json .operad/project.json
 {
@@ -37,10 +37,10 @@ Every task of a project is in one queue, set in `.operad/project.json`. a task t
 }
 ```
 
-- `hard` allows two models. A task that names none runs the first; it may ask for the other when it is opened.
+- `hard` allows two models. A task that names none runs the first; it may ask for the other when it is opened. A model is named by its value, the name its agent's program takes: for claude opus is the newest Opus, and sonnet, fable and haiku are the other aliases. The apps show the name the agent gives the model, beside its value when the name repeats.
 - `checks` has no agents: it is for commands. `checksQueue` puts the project's [checks](checks.md) there, so only one runs at a time.
 - A task that names no queue goes to `defaultQueue`.
-- `workerNode` in a queue runs its checks, command steps and agents on that [worker node](worker-nodes.md). Its agents may only be `pi`. Only the person sets it.
+- `workerNode` in a queue runs its checks, command steps and agents on that [worker node](worker-nodes.md). Its agents may only be `claude` and `pi`. Only the person sets it.
 
 A change to either file counts at once. Every field is in [Project settings](settings-project.md).
 

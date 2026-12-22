@@ -7,6 +7,7 @@
 
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { installScriptedClaude } from "./scripted-claude-install.ts";
 
 const DEV_PI = resolve(import.meta.dir, "../../node_modules/.bin/pi");
 
@@ -80,10 +81,11 @@ export function startFakeModel(): FakeModel {
 }
 
 /**
- * Makes a home folder whose pi uses the fake model, and the environment a
- * node's daemon runs with there: its own HOME, and this repository's pi.
+ * Makes a home folder whose pi and claude use the fake model, and the
+ * environment a node's daemon runs with there: its own HOME, this repository's
+ * pi and the scripted claude, signed in.
  */
-export function piHome(folder: string, model: FakeModel): Readonly<Record<string, string>> {
+export function agentHome(folder: string, model: FakeModel): Readonly<Record<string, string>> {
   const home = join(folder, "home");
   const bin = join(folder, "bin");
   mkdirSync(join(home, ".pi", "agent"), { recursive: true });
@@ -95,5 +97,9 @@ export function piHome(folder: string, model: FakeModel): Readonly<Record<string
     }),
   );
   symlinkSync(DEV_PI, join(bin, "pi"));
+  installScriptedClaude(bin);
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(join(home, ".claude", ".credentials.json"), '{"token":"signed-in-on-the-node"}');
+  writeFileSync(join(home, ".claude", "model-url"), model.url);
   return { HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` };
 }

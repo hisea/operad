@@ -171,7 +171,7 @@ export function openBotApart(options: BotApartOptions): BotApart {
     cannotPropose: (bot) => (canPropose(bot.agent) ? undefined : `${bot.agent} cannot take operad's tools, so it cannot propose`),
     async run(bot, chat, prompt, startedAt, mine) {
       await prepared(bot, chat);
-      // The server's own message, not the person's: its round takes a place under the limit of sessions.
+      // The server's own message, not the person's.
       await chats.sendMessage(chat, { text: prompt, newSession: true }, { sender: { type: "server" } });
       const reply = (await chats.messages(chat)).at(-1);
       const proposed = listProposals(store, { bot: bot.id, kind: "memory" }).filter((proposal) => mine(proposal) && proposal.createdAt >= startedAt).length;

@@ -887,6 +887,7 @@
           "name": { "type": "string" },
           "agent": { "type": "string" },
           "model": { "type": "string" },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "effort": { "type": "string" },
           "folder": { "type": "string", "description": "The folder the bot works in: the shared bot folder unless the bot names its own. Its memory and skills are in <folder>/<id> in the shared folder, or in the folder itself when it names its own." },
           "access": { "$ref": "#/components/schemas/BotAccess" },
@@ -976,6 +977,16 @@
         },
         "additionalProperties": false
       },
+      "ModelOption": {
+        "type": "object",
+        "description": "One model an agent lists: its value and, when the agent gives one, the name to show.",
+        "properties": {
+          "value": { "type": "string", "description": "What is stored, sent and passed to the agent." },
+          "displayName": { "type": "string", "description": "The name to show, when the agent gives one; absent when it gave none." }
+        },
+        "required": ["value"],
+        "additionalProperties": false
+      },
       "AgentOption": {
         "type": "object",
         "properties": {
@@ -984,6 +995,7 @@
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent knows; none when it has none." },
           "skills": { "type": "boolean", "description": "False when the agent cannot take skills: the skills of a bot on it do nothing, and a form says so." },
           "models": { "type": "array", "items": { "type": "string" }, "description": "The models the agent itself says it has, in its order, then the one the settings name when it is not among them; none when there are none. Until the agent has answered, only what the settings name." },
+          "modelOptions": { "type": "array", "items": { "$ref": "#/components/schemas/ModelOption" }, "description": "The same models in the same order, each with the name the agent gave when it gave one. Absent from older servers." },
           "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: a model may then be typed, and the server does not refuse one." }
         },
         "required": ["name", "access", "efforts", "skills", "models", "typed"],
@@ -1142,7 +1154,8 @@
           "tasks": { "type": "array", "items": { "type": "string" } },
           "files": { "type": "array", "items": { "type": "string" } },
           "times": { "type": "integer" },
-          "at": { "type": "integer" },
+          "at": { "type": "integer", "description": "A time in milliseconds." },
+          "zone": { "type": "string", "description": "The schedule's IANA time zone when it is not this computer's." },
           "detail": { "type": "string" },
           "id": { "type": "string" },
           "kind": { "type": "string" },
@@ -1184,6 +1197,7 @@
           "queue": { "type": "string" },
           "agent": { "type": "string", "description": "The agent that has the task, had it last, or is first in line for it." },
           "model": { "type": "string" },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "chat": { "type": "string", "description": "The id of the task's chat." },
           "reviewOf": { "type": "string", "description": "The id of the task this task reviews, when this task is a review." },
           "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
@@ -1367,6 +1381,7 @@
           "queue": { "type": "string" },
           "agent": { "type": "string", "description": "The agent that has the task, had it last, or is first in line for it." },
           "model": { "type": "string" },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "chat": { "type": "string" },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" },
@@ -1550,6 +1565,7 @@
           "lastSkip": { "type": "string", "description": "The latest time skipped because the previous run had not ended, in one line." },
           "runCount": { "type": "integer" },
           "model": { "type": "string", "description": "The model its runs use, when one is named or resolved." },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "failedCount": { "type": "integer", "description": "How many of all its runs went wrong, however old." },
           "runs": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledRun" }, "description": "The latest five runs, newest first." }
         },
@@ -1754,6 +1770,7 @@
           "owner": { "type": "string", "description": "The id of the task, project or bot the chat belongs to." },
           "agent": { "type": "string" },
           "model": { "type": "string" },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "context": { "$ref": "#/components/schemas/Context" },
           "settings": { "$ref": "#/components/schemas/ChatSettings" },
           "newSession": { "type": "boolean", "description": "True when the next message starts a new session. Absent otherwise, and from older servers." },
@@ -1773,6 +1790,7 @@
         "type": "object",
         "properties": {
           "value": { "type": "string", "description": "The value in force; absent when the agent's own is used." },
+          "displayName": { "type": "string", "description": "The name to show of a model value, when its agent gives one; absent otherwise and from older servers." },
           "isDefault": { "type": "boolean", "description": "True when none is chosen for this chat: it is the bot's own, or on another agent than the bot's that agent's own." }
         },
         "required": ["isDefault"],
@@ -1797,6 +1815,7 @@
             "description": "The agents of the server that are installed on this computer."
           },
           "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the chat's agent: what it says it has, then the settings' model, and on the bot's agent the bot's own, when they are not among them." },
+          "modelOptions": { "type": "array", "items": { "$ref": "#/components/schemas/ModelOption" }, "description": "The same models in the same order, each with the name the agent gave when it gave one. Absent from older servers." },
           "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: any model's name is accepted." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent takes; none when it takes none." },
           "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
@@ -2138,6 +2157,7 @@
           "wallTimeSecs": { "type": "integer" },
           "stallSecs": { "type": "integer" },
           "model": { "type": "string" },
+          "modelDisplayName": { "type": "string", "description": "The name to show of the model, when its agent gives one; absent otherwise and from older servers." },
           "usage": { "type": "array", "items": { "type": "string" }, "description": "The ids of the usage rows of this agent's subscriptions." }
         },
         "required": ["name", "sessions", "wallTimeSecs", "stallSecs", "usage"],
