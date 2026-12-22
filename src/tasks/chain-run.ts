@@ -29,6 +29,7 @@ import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
 import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
+import { doneWith, inReview, pendingWith, queuedAgain } from "./task-moves.ts";
 
 const NO_PLACE = { agent: undefined, mergingRevision: undefined } as const;
 
@@ -113,18 +114,7 @@ export function endsByItself(task: Task, settings: ProjectSettings): boolean {
 
 /** The chain in review at the review link it stands at; the runner opens the review's own task. */
 function enterReview(task: Task, now: number): Task {
-  return beginReviewLink(
-    {
-      ...task,
-      ...NO_PLACE,
-      state: "working",
-      step: "review",
-      reason: undefined,
-      agentModel: undefined,
-      updatedAt: now,
-    },
-    now,
-  );
+  return beginReviewLink(inReview(task, now), now);
 }
 
 /**
@@ -160,9 +150,9 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
   };
   const link = chain[position];
   if (link === undefined && moved.changed !== true) {
-    return { ...moved, state: "done", step: undefined, changed: false, result: moved.result ?? "" };
+    return doneWith({ ...moved, changed: false }, now, moved.result ?? "");
   }
-  if (link === undefined) return { ...moved, state: "pending", step: undefined, reason: WAITING_FOR_ACCEPTANCE };
+  if (link === undefined) return pendingWith(moved, now, WAITING_FOR_ACCEPTANCE);
   if (link.doer === "person") return waitForPerson(moved, now);
   if (link.reviews) return enterReview(moved, now);
   if (link.doer === "exec") {
@@ -170,7 +160,7 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
   }
   // The first link after person links that began the chain has no work tree yet.
   if (position === ownLinkPosition(chain) || !usedWorkTree(moved)) {
-    return { ...moved, state: "queued", step: undefined };
+    return queuedAgain(moved, now);
   }
   return beginAgentLink(
     { ...moved, state: "working", step: "work", agentModel: undefined },
@@ -214,17 +204,12 @@ function goBack(
   const kind = linkChainOf(task)[run.position]?.kind;
   const returnedTo = taskLinks(task).findLast((link) => link.kind === kind)?.number;
   return {
-    ...endOpenLink(task, now, "returned", { returnedBy: cause, returnedTo }),
-    ...NO_PLACE,
-    state: "queued",
-    step: undefined,
-    reason: undefined,
+    ...queuedAgain(endOpenLink(task, now, "returned", { returnedBy: cause, returnedTo }), now),
     accepted: false,
     acceptedBy: undefined,
     unchecked: undefined,
     unworked: true,
     chainRun: run,
-    updatedAt: now,
   };
 }
 
@@ -275,16 +260,11 @@ export function chainFailed(
         };
   if (target === undefined || rounds >= limit) {
     return {
-      ...endOpenLink(told, now, "failed", { commit: failure.commit }),
-      ...NO_PLACE,
-      state: "pending",
-      step: undefined,
-      reason: failure.reason,
+      ...pendingWith(endOpenLink(told, now, "failed", { commit: failure.commit }), now, failure.reason),
       accepted: false,
       acceptedBy: undefined,
       unchecked: undefined,
       chainRun: { ...run, rounds },
-      updatedAt: now,
     };
   }
   return goBack(told, { position: target, rounds, news: run.news }, "failure", now);

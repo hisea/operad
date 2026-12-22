@@ -8,6 +8,7 @@ import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { OpenTaskInput, Task, TaskRules, TaskStep } from "./types.ts";
 import { isWaitingReason } from "./waiting.ts";
+import { inReview, pendingWith } from "./task-moves.ts";
 
 /** How a link ended. `open` is the one link that is running now. */
 export type TaskLinkState =
@@ -517,16 +518,7 @@ export function latestAutomaticReviewOf(
 
 /** A task that waits for a person, with its review fields cleared. */
 export function waitingForReview(task: Task, now: number, reason: string): Task {
-  return {
-    ...task,
-    state: "pending",
-    step: undefined,
-    reason,
-    agent: undefined,
-    agentModel: undefined,
-    mergingRevision: undefined,
-    updatedAt: now,
-  };
+  return { ...pendingWith(task, now, reason), agentModel: undefined };
 }
 
 /** The chain fixed at opening. A bot task and a review task have none. */
@@ -571,17 +563,7 @@ export function beginRestoredReviewLink(
   now: number,
   latest: Task | undefined,
 ): Task {
-  const moved: Task = {
-    ...task,
-    state: "working",
-    step: "review",
-    reason: undefined,
-    agent: undefined,
-    agentModel: undefined,
-    mergingRevision: undefined,
-    updatedAt: now,
-  };
-  return beginReviewLink(moved, now, latest?.id, latest?.review?.commit);
+  return beginReviewLink(inReview(task, now), now, latest?.id, latest?.review?.commit);
 }
 
 function restoredReviewEnd(latest: Task | undefined): Exclude<TaskLinkState, "open"> {
