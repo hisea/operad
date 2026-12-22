@@ -196,6 +196,7 @@ class TaskRunner implements Runner {
       agentLimiter: limiter,
       agents,
       projectSettings: settings,
+      servedProjects: Object.keys(settings),
       checks: {
         run: (task, signal, wait) => {
           if (task.owner.type !== "bot") {

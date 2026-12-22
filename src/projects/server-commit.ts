@@ -4,11 +4,16 @@
  * not ignore, without the files exec links made.
  */
 
+import { existsSync } from "node:fs";
 import type { Store } from "../store/index.ts";
+import { nextLinkToRun, usedWorkTree } from "../tasks/links.ts";
+import type { Task } from "../tasks/types.ts";
 import { settledInFile } from "./conflict.ts";
 import { filesExecMade, untrackedFiles } from "./exec-record.ts";
-import { commitWithMessage, conflictedFiles, git, gitOrThrow, mergeInProgress } from "./git.ts";
+import { commitWithMessage, conflictedFiles, git, gitOrThrow, headOf, mergeInProgress } from "./git.ts";
 import type { Projects } from "./projects.ts";
+import type { ProjectSettings } from "./settings.ts";
+import { ensureWorktree, worktreePath } from "./worktree.ts";
 
 /** How many names one git command is given, well under what a system takes as arguments. */
 const NAMES_PER_COMMAND = 200;
@@ -21,7 +26,7 @@ const NAMES_PER_COMMAND = 200;
  */
 export function commitLeftWork(
   project: Pick<Projects, "projectPath" | "ensureWorktree">,
-  store: Store,
+  store: Store | undefined,
   taskId: string,
   message: string,
 ): void {
@@ -44,4 +49,37 @@ export function commitLeftWork(
   const lines = (committed.err || committed.out || "git failed").split("\n");
   // Git's hints are for who typed the command; the reason a person reads is one line.
   throw new Error(`git commit: ${lines.filter((line) => !line.startsWith("hint:")).join(" ")}`);
+}
+
+const UNFINISHED = "Unfinished work of ";
+
+/**
+ * Commits what a task's agent left when its round was cut off, before a newer
+ * main is merged into the tree: git refuses that merge over changes in the same
+ * files. Only for a link that may write, once a link has run in the tree.
+ * `commit` is the one at the branch's end, also when a server made it and was
+ * killed before the agent was told. `refused`: git made none, as over a conflict
+ * that is not settled, and the changes are still there.
+ */
+export function commitUnfinishedWork(
+  projectPath: string,
+  settings: ProjectSettings,
+  store: Store | undefined,
+  task: Task,
+): { readonly commit?: string | undefined; readonly refused: boolean } {
+  const tree = worktreePath(projectPath, settings, task.id);
+  if (nextLinkToRun(task)?.link.changes !== true || !usedWorkTree(task) || !existsSync(tree)) return { refused: false };
+  const project: Pick<Projects, "projectPath" | "ensureWorktree"> = {
+    projectPath,
+    ensureWorktree: (taskId, options) => ensureWorktree({ projectPath, settings, taskId, ...options }),
+  };
+  const name = (task.title ?? task.id).replace(/\s+/g, " ");
+  try {
+    commitLeftWork(project, store, task.id, `${UNFINISHED}${name} (${task.id})`);
+  } catch {
+    return { refused: true };
+  }
+  const subject = git(tree, ["log", "-1", "--format=%s"]).out;
+  const made = subject.startsWith(UNFINISHED) && subject.endsWith(`(${task.id})`);
+  return { refused: false, ...(made ? { commit: headOf(tree) } : {}) };
 }

@@ -430,6 +430,12 @@ const LINE_CASES: readonly LineCase[] = [
   },
   { name: "merged-into", line: line("merged-into", "Merged into main.", { branch: "main" }), reading: ZH, expected: "已合并到 main。" },
   {
+    name: "unfinished-committed",
+    line: line("unfinished-committed", "Your unfinished changes were committed as 0a1b2c3d4e5f.", { id: "0a1b2c3d4e5f" }),
+    reading: ZH,
+    expected: "未完成的改动已提交为 0a1b2c3d4e5f。",
+  },
+  {
     name: "merged-unchecked",
     line: line("merged-unchecked", "Merged into main without passing its checks.", { branch: "main" }),
     reading: ZH,

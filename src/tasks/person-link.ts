@@ -29,7 +29,7 @@ export function openPersonLink(task: Task): TaskLink | undefined {
 export function waitForPerson(task: Task, now: number): Task {
   const kind = personLinkAt(task)?.kind;
   const reason = kind === undefined ? WAITING_FOR_ACCEPTANCE : waitingForApproval(kind);
-  const waiting: Task = { ...pendingWith(task, now, reason), agentModel: undefined };
+  const waiting = pendingWith(task, now, reason);
   return taskLinks(task).some((link) => link.state === "open") ? waiting : beginPersonLink(waiting, now);
 }
 

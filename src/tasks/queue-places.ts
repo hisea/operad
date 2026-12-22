@@ -88,6 +88,12 @@ export class QueuePlaces {
     this.store = store;
     this.queueCapacities = options.queuePlaces ?? {};
     if (options.projectSettings !== undefined) this.applyProjectSource(options.projectSettings);
+    const { servedProjects } = options;
+    if (servedProjects !== undefined) {
+      for (const { owner } of listTasks(store)) {
+        if (owner.type === "project" && !servedProjects.includes(owner.id)) this.unservedProjects.add(owner.id);
+      }
+    }
     this.homeAgents = options.agents ?? { agents: {} };
     this.limiter =
       options.agentLimiter ?? new AgentLimiter({ settings: this.homeAgents });
