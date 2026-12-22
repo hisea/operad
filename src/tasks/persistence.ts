@@ -745,6 +745,32 @@ function taskOf(entry: Entry): Task {
  * its own; rows past its last message are deleted.
  */
 export function saveTask(store: Store, task: Task, cause: string): Task {
+  const [saved] = saveTasks(store, [task], cause);
+  if (saved === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
+  return saved;
+}
+
+/** Saves several tasks as `saveTask` saves one, all in one store write: every one of them is stored, or none. */
+export function saveTasks(store: Store, tasks: readonly Task[], cause: string): readonly Task[] {
+  const copy = copyOf(store);
+  const pending = tasks.map((task) => taskWrites(store, task));
+  const stored = store.putMany(pending.flatMap((item) => item.writes), cause);
+  let end = 0;
+  return pending.map(({ task, rows, writes }) => {
+    // A task's own row is the last of its writes.
+    end += writes.length;
+    const row = stored[end - 1];
+    if (row === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
+    const entry = entryOf(task.id, row.version, row.data, rows);
+    copy.remember(task.id, entry);
+    return taskOf(entry);
+  });
+}
+
+function taskWrites(
+  store: Store,
+  task: Task,
+): { readonly task: Task; readonly rows: Map<number, JsonObject>; readonly writes: readonly ObjectWrite[] } {
   const copy = copyOf(store);
   const before = copy.entry(task.id)?.rows ?? readMessageRows(store, `${task.id}/`).get(task.id) ?? new Map();
   const messages = task.messages.map(encodeMessage);
@@ -761,12 +787,7 @@ export function saveTask(store: Store, task: Task, cause: string): Task {
     }
   }
   writes.push({ type: TASK_OBJECT_TYPE, id: task.id, data: encodeTask(task) });
-  const stored = store.putMany(writes, cause).at(-1);
-  if (stored === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
-  const rows = new Map(messages.map((data, place) => [place, data]));
-  const entry = entryOf(task.id, stored.version, stored.data, rows);
-  copy.remember(task.id, entry);
-  return taskOf(entry);
+  return { task, rows: new Map(messages.map((data, place) => [place, data])), writes };
 }
 
 /** Reads one task, or undefined when it does not exist. */
