@@ -301,10 +301,10 @@ test("a login that waits does not hold the answer", async () => {
   release.resolve();
 });
 
-async function letWaitingLoginFinish(runtime: TailscaleRuntime, release: () => void): Promise<void> {
+async function letWaitingLoginFinish(release: () => void): Promise<void> {
   release();
-  for (let index = 0; index < 4; index += 1) await Promise.resolve();
-  await runtime.login();
+  // The fake node answers in microtasks only: by the next turn of the loop what follows the login has ended.
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 function waitingLogin() {
@@ -342,7 +342,7 @@ test("a waiting login that goes on after the node turned off stays stopped", asy
     expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
     await waiting.started.promise;
     expect(await tailnet.setEnabled(false)).toEqual({ enabled: false, state: "stopped" });
-    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
+    await letWaitingLoginFinish(() => waiting.release.resolve());
     const answer = await tailnet.status();
     expect(answer).toEqual({ enabled: false, state: "stopped" });
     expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
@@ -372,7 +372,7 @@ test("a waiting login that goes on after logging out stays off with no login ite
     expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
     await waiting.started.promise;
     expect(await tailnet.logOut()).toEqual({ enabled: false, state: "stopped" });
-    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
+    await letWaitingLoginFinish(() => waiting.release.resolve());
     const answer = await tailnet.status();
     expect(answer).toEqual({ enabled: false, state: "stopped" });
     expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });

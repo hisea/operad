@@ -2,9 +2,9 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startServe, type RunningServe } from "../../../src/cli/serve.ts";
-import { writeTelegramToken, type TelegramUpdate } from "../../../src/connection/telegram/index.ts";
+import { type TelegramUpdate } from "../../../src/connection/telegram/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
-import { FakeApi, update } from "./support.ts";
+import { FakeApi, update, putTelegramToken } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -56,7 +56,7 @@ describe("Telegram in serve", () => {
       JSON.stringify({ bots: { helper: { folder, agent: "fake" } } }),
     );
     writeFileSync(join(home, "telegram.json"), JSON.stringify({ users: [42], bot: "helper" }));
-    await writeTelegramToken(home, "test-token");
+    putTelegramToken(home, "test-token");
     const api = new QueuedApi();
     const serve = await startServe({
       home,

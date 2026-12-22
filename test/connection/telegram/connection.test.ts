@@ -14,7 +14,6 @@ import {
   readTelegramToken,
   startTelegram,
   telegramStatus,
-  writeTelegramToken,
 } from "../../../src/index.ts";
 import { FakeApi, createTelegramWorld, replyUpdate, tap, update } from "./support.ts";
 

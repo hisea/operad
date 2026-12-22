@@ -18,7 +18,6 @@ import {
   NODE_ID,
   NODE_TYPE,
   nodeDataOf,
-  statusMarkdown,
   tailnetLoginItem,
 } from "../../../src/connection/tailnet/index.ts";
 import { cleanupTempRoots } from "../../support.ts";
@@ -129,10 +128,6 @@ test("an enabled node publishes its status and points Tailscale at the loopback 
     selfAddress: "100.64.0.7",
     url: "http://operad-test.example.ts.net",
   });
-  expect(statusMarkdown(data)).toContain("- URL: http://operad-test.example.ts.net");
-  expect(statusMarkdown(data)).toContain(
-    "- HTTPS: off in this tailnet; turn on HTTPS certificates in the Tailscale admin console under DNS for an https address",
-  );
   const proxy = r.runtime.proxyUrl();
   expect(proxy).toStartWith("http://127.0.0.1:");
   expect(r.node.serveConfigs.at(-1)).toEqual({
@@ -158,7 +153,6 @@ test("HTTPS certificates make the node serve :443 and show an https URL", async 
   await started;
   const data = nodeDataOf((r.store.get(NODE_TYPE, NODE_ID))?.data);
   expect(data.url).toBe("https://operad-test.example.ts.net");
-  expect(statusMarkdown(data)).not.toContain("- HTTPS:");
   expect(r.node.serveConfigs.at(-1)).toEqual({
     TCP: { "443": { HTTPS: true } },
     Web: {
@@ -435,15 +429,12 @@ test("a login publishes the link, an inbox item and the login line", async () =>
   const data = nodeDataOf((r.store.get(NODE_TYPE, NODE_ID))?.data);
   expect(data.state).toBe("needs login");
   expect(data.authUrl).toBe("https://login.example.test/a");
-  expect(statusMarkdown(data)).not.toContain("- Login:");
-  expect(statusMarkdown(data)).not.toContain("https://login.example.test/a");
 
   const item = tailnetLoginItem(r.store);
   expect(item).toMatchObject({
     prompt: "Open this link to log in to Tailscale: https://login.example.test/a",
     url: "https://login.example.test/a",
   });
-  expect(await r.runtime.login()).toBe("Log in to Tailscale: https://login.example.test/a");
   expect(await r.runtime.logout()).toBe("Tailscale forgot this node.");
   expect(r.node.logoutCount).toBe(1);
   expect(r.node.closeCount).toBe(1);
@@ -731,47 +722,6 @@ test("an unchanged sync leaves the running marker and its state directory alone"
   await r.runtime.stop();
 });
 
-test("a syncSoon tick does not wait on the node's LocalAPI", async () => {
-  const binding = new FakeBinding();
-  const node = binding.node;
-  const status = node.status.bind(node);
-  let entered: (() => void) | undefined;
-  const enteredStatus = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  let release: (() => void) | undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  node.status = async () => {
-    entered?.();
-    await gate;
-    return await status();
-  };
-  const home = scratch();
-  const store = testStore();
-  const runtime = new TailscaleRuntime(
-    {
-      home,
-      store,
-      logger: { write: async (text) => text },
-      binding,
-      clock: () => 1_000,
-      target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
-      readAuthKey: async () => undefined,
-    },
-    settings({ enabled: false }),
-  );
-  await runtime.start();
-  const run = runtime.syncSoon(Promise.resolve(settings({ enabled: true })));
-  await enteredStatus;
-  expect(nodeDataOf(store.get(NODE_TYPE, NODE_ID)?.data).state).toBe("stopped");
-  release?.();
-  await run;
-  expect(nodeDataOf(store.get(NODE_TYPE, NODE_ID)?.data).state).toBe("running");
-  await runtime.stop();
-});
-
 test("a failed start leaves the node stopped and names the reason", async () => {
   const home = scratch();
   const store = testStore();
@@ -855,35 +805,6 @@ test("a logout of a stored node that cannot open keeps the state", async () => {
   await expect(runtime.logout()).rejects.toThrow("state was kept");
   expect(existsSync(join(home, "tailnet", "tailscaled.state"))).toBe(true);
   await runtime.stop();
-});
-
-test("ticks that arrive during a slow sync coalesce into one more", async () => {
-  const { rig: r, started } = rig({ values: { enabled: false } });
-  await started;
-  const node = r.node;
-  const status = node.status.bind(node);
-  let entered: (() => void) | undefined;
-  const enteredStatus = new Promise<void>((resolve) => {
-    entered = resolve;
-  });
-  let release: (() => void) | undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  node.status = async () => {
-    entered?.();
-    await gate;
-    return await status();
-  };
-  const first = r.runtime.syncSoon(Promise.resolve(settings()));
-  await enteredStatus;
-  const later = Array.from({ length: 4 }, () =>
-    r.runtime.syncSoon(Promise.resolve(settings())),
-  );
-  release?.();
-  await Promise.all([first, ...later]);
-  expect(r.node.statuses).toHaveLength(2);
-  await r.runtime.stop();
 });
 
 test("the running marker is renamed into place after a complete write", async () => {

@@ -33,7 +33,7 @@ import type {
   TelegramFile,
   TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { writeTelegramToken } from "../../../src/connection/telegram/index.ts";
+import { secretsDirectory, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
 import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 import { tempRoot } from "../../support.ts";
 
@@ -282,6 +282,12 @@ export function openTelegramChats(store: Store, home: string): { readonly adapte
   return { adapter, chats };
 }
 
+/** The token file as the manual has the person write it: theirs alone to read. */
+export function putTelegramToken(home: string, token: string): void {
+  mkdirSync(secretsDirectory(home), { recursive: true, mode: 0o700 });
+  writeFileSync(telegramSecretPath(home), JSON.stringify({ token }), { mode: 0o600 });
+}
+
 export async function createTelegramWorld(options: {
   readonly users?: readonly number[];
   readonly bot?: string;
@@ -306,7 +312,7 @@ export async function createTelegramWorld(options: {
     join(home, "telegram.json"),
     JSON.stringify({ users: [...(options.users ?? [42])], bot: botName }),
   );
-  if (options.token !== null) await writeTelegramToken(home, options.token ?? "test-token");
+  if (options.token !== null) putTelegramToken(home, options.token ?? "test-token");
   return {
     root,
     home,

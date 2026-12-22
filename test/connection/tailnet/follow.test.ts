@@ -95,6 +95,8 @@ async function readAgain(w: World): Promise<void> {
   await w.tailnet.status();
 }
 
+const ON = { enabled: true, hostname: "operad-test", controlUrl: undefined, allowUsers: [] };
+
 test("a login finished in the browser is followed: running, serve set once, the marker and the view say running", async () => {
   const w = await world({ backend: "NeedsLogin" });
   expect(w.node.loginCount).toBe(1);
@@ -124,7 +126,7 @@ test("a login finished in the browser is followed: running, serve set once, the 
   });
   // A running node is settled: no more reads, and serve is not set again.
   expect(armed(w)).toEqual([]);
-  await w.tailnet.runtime.login();
+  await w.tailnet.runtime.sync(ON);
   expect(w.node.serveConfigs).toHaveLength(1);
 });
 
@@ -187,22 +189,12 @@ test("turning the node off stops the reads", async () => {
   expect(armed(w)).toEqual([]);
 });
 
-test("a login asked for by a person configures serve when the node already runs", async () => {
-  const w = await world({ backend: "NeedsLogin", authUrl: LINK });
-  w.node.currentStatus = RUNNING;
-  expect(await w.tailnet.runtime.login()).toBe("Tailscale is running.");
-  expect(w.node.serveConfigs).toHaveLength(1);
-  expect(stored(w).state).toBe("running");
-  expect(marker(w)).toMatchObject({ state: "running" });
-  expect(armed(w)).toEqual([]);
-});
-
 test("a running node whose login expired is followed until it runs again, and serves again", async () => {
   const w = await world(RUNNING);
   expect(w.node.serveConfigs).toHaveLength(1);
   expect(armed(w)).toEqual([]);
   w.node.currentStatus = { ...RUNNING, backend: "NeedsLogin", authUrl: LINK };
-  expect(await w.tailnet.runtime.login()).toBe(`Log in to Tailscale: ${LINK}`);
+  await w.tailnet.runtime.sync(ON);
   expect(stored(w).state).toBe("needs login");
   expect(marker(w)).toMatchObject({ state: "needs login" });
   expect(armed(w)).toEqual([FOLLOW_MS]);
@@ -240,14 +232,13 @@ test("a login link is asked for once while the node waits, not on every read", a
 
 test("a login that expires again after running asks for a new link", async () => {
   const w = await world(RUNNING);
-  const on = { enabled: true, hostname: "operad-test", controlUrl: undefined, allowUsers: [] };
   w.node.loginInteractive = async () => {
     w.node.loginCount += 1;
     w.node.currentStatus = { backend: "NeedsLogin", authUrl: LINK };
   };
   for (const count of [1, 2]) {
     w.node.currentStatus = { backend: "NeedsLogin" };
-    await w.tailnet.runtime.sync(on);
+    await w.tailnet.runtime.sync(ON);
     await readAgain(w);
     await waitUntil(() => w.node.loginCount === count && stored(w).authUrl === LINK);
     w.node.currentStatus = RUNNING;
@@ -282,7 +273,7 @@ test("a follow read that fails is followed by another", async () => {
   expect(armed(w)).toEqual([]);
 });
 
-test("a login a person asked for is not asked for again by the follow read, and a failed ask keeps reading", async () => {
+test("a failed ask for a login link is not asked again by the follow read, which keeps reading", async () => {
   const w = await world(RUNNING);
   expect(armed(w)).toEqual([]);
   w.node.currentStatus = { backend: "NeedsLogin" };
@@ -290,7 +281,9 @@ test("a login a person asked for is not asked for again by the follow read, and 
     w.node.loginCount += 1;
     throw new Error("the control server is unreachable");
   };
-  expect(await w.tailnet.runtime.login()).toStartWith("Tailscale could not show a login link");
+  await w.tailnet.runtime.sync(ON);
+  await readAgain(w);
+  await waitUntil(() => w.node.loginCount === 1);
   expect(w.node.loginCount).toBe(1);
   expect(armed(w)).toEqual([FOLLOW_MS]);
   await readAgain(w);
