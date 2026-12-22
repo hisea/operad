@@ -7,7 +7,6 @@ import {
   expandChain,
   failureReturnTarget,
   generatedDefaultChain,
-  linksRunAgainAfterReturn,
   personLinkApprovesMerge,
   personReplyReturnTarget,
   projectSettingsPath,
@@ -486,31 +485,6 @@ describe("pure chain rules, by the settled rule numbers", () => {
     expect(personReplyReturnTarget(CODE_CHECK, 1)).toBe(0);
     expect(personReplyReturnTarget(NO_CHANGING_AGENT, 0)).toBeUndefined();
     expect(personReplyReturnTarget(NO_CHANGING_AGENT, 1)).toBeUndefined();
-  });
-
-  test("rules 2 and 3: every link after the link returned to runs again", () => {
-    expect(linksRunAgainAfterReturn(PLAN_CHAIN, 2).map((item) => item.kind)).toEqual([
-      "check",
-      "review",
-    ]);
-    expect(linksRunAgainAfterReturn(PLAN_CHAIN, 0).map((item) => item.kind)).toEqual([
-      "approve",
-      "code",
-      "check",
-      "review",
-    ]);
-    expect(linksRunAgainAfterReturn(CODE_CHECK, 0).map((item) => item.kind)).toEqual([
-      "check",
-    ]);
-    expect(linksRunAgainAfterReturn(CODE_CHECK, 1)).toEqual([]);
-    expect(linksRunAgainAfterReturn(IMAGE_LOOK, 0).map((item) => item.kind)).toEqual([
-      "look",
-    ]);
-    expect(linksRunAgainAfterReturn(NO_CHANGING_AGENT, 0).map((item) => item.kind)).toEqual([
-      "check",
-      "review",
-    ]);
-    expect(linksRunAgainAfterReturn(NO_CHANGING_AGENT, undefined)).toEqual([]);
   });
 
   test("rule 6: a last person link approves the merge, otherwise it approves only the next link", () => {

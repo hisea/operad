@@ -150,10 +150,10 @@ describe("the project's checks queue", () => {
     try {
       prepareCheck(projects, "a", hold(startedA, releaseA));
       prepareCheck(projects, "b", `touch '${startedB}'`);
-      const runA = projects.runChecks("a");
+      const runA = projects.tasks.runChecks("a");
       await waitForFile(startedA);
       expect(existsSync(startedB)).toBe(false);
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(
         () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
       );
@@ -191,9 +191,9 @@ describe("the project's checks queue", () => {
     try {
       prepareCheck(projects, "a", hold(startedA, releaseA));
       prepareCheck(projects, "b", `touch '${startedB}'`);
-      const runA = projects.runChecks("a");
+      const runA = projects.tasks.runChecks("a");
       await waitForFile(startedA);
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(() => existsSync(startedB));
       writeFileSync(releaseA, "go\n");
       await Promise.all([runA, runB]);
@@ -242,7 +242,7 @@ describe("the project's checks queue", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "m.txt");
       projects.tasks.finishWork(mergeTask.id);
-      await projects.runChecks(mergeTask.id);
+      await projects.tasks.runChecks(mergeTask.id);
       projects.tasks.accept(mergeTask.id, "person");
 
       prepareCheck(
@@ -255,13 +255,13 @@ describe("the project's checks queue", () => {
         "b",
         `echo B >> '${log}'; touch '${startedB}'`,
       );
-      const runA = projects.runChecks("a");
+      const runA = projects.tasks.runChecks("a");
       await waitForFile(startedA);
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(
         () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
       );
-      const runMerge = projects.runMerge("m");
+      const runMerge = projects.tasks.runMerge("m");
       await waitUntil(
         () => projects.tasks.get("m")?.reason === 'queue "checks" is full',
       );
@@ -313,10 +313,10 @@ describe("the project's checks queue", () => {
               : hold(startedA, releaseA);
           prepareCheck(projects, "a", scriptA);
           prepareCheck(projects, "b", `touch '${startedB}'`);
-          const runA = projects.runChecks("a");
+          const runA = projects.tasks.runChecks("a");
           runs.push(runA);
           await budget.step("A has started", (signal) => fileExists(startedA, signal));
-          const runB = projects.runChecks("b");
+          const runB = projects.tasks.runChecks("b");
           runs.push(runB);
           await budget.step("B waits for a place", (signal) =>
             until(
@@ -335,7 +335,7 @@ describe("the project's checks queue", () => {
           } else if (how === "stopped") {
             projects.tasks.stopActive();
             await budget.step("runs of A and B end", () => Promise.all([runA, runB]));
-            const rerun = projects.runChecks("b");
+            const rerun = projects.tasks.runChecks("b");
             runs.push(rerun);
             await budget.step("B has started", (signal) => fileExists(startedB, signal));
             await budget.step("rerun of B ends", () => rerun);
@@ -405,7 +405,7 @@ describe("the project's checks queue", () => {
         expect(held).toBe(true);
         prepareCheck(projects, "b", `touch '${startedB}'`);
         prepareCheck(projects, "c", `touch '${startedC}'`);
-        const runB = projects.runChecks("b");
+        const runB = projects.tasks.runChecks("b");
         await waitUntil(
           () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
         );
@@ -417,7 +417,7 @@ describe("the project's checks queue", () => {
           'queue "checks" is full',
         );
 
-        const runC = projects.runChecks("c");
+        const runC = projects.tasks.runChecks("c");
         await waitUntil(
           () => projects.tasks.get("c")?.reason === 'queue "checks" is full',
         );
@@ -460,7 +460,7 @@ describe("the project's checks queue", () => {
       });
       expect(held).toBe(true);
       prepareCheck(projects, "b", `touch '${startedB}'`);
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(
         () => projects.tasks.get("b")?.reason === 'queue "checks" is full',
       );
@@ -583,7 +583,7 @@ describe("the project's checks queue", () => {
     });
     const { store, projects } = openRepo(root, repo);
     let held = false;
-    let merging: ReturnType<typeof projects.runMerge> | undefined;
+    let merging: ReturnType<typeof projects.tasks.runMerge> | undefined;
     try {
       projects.openTask({
         id: "m",
@@ -616,7 +616,7 @@ describe("the project's checks queue", () => {
         kind: "task",
       });
       expect(held).toBe(true);
-      merging = projects.runMerge("m");
+      merging = projects.tasks.runMerge("m");
       await waitUntil(
         () => projects.tasks.get("m")?.state === "done",
         1000,

@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  answerSettingsChange,
+  answerSettingsChangeWith,
   FakeAdapter,
   getSettingsChange,
   listSettingsChanges,
@@ -422,7 +422,7 @@ describe("what starting reads", () => {
           beforeHash: textHash("before"),
           after,
         });
-        answerSettingsChange({ store, file: () => join(root, "none") }, record, false);
+        answerSettingsChangeWith({ store, file: () => join(root, "none") }, record, false, []);
       }
 
       let objectsRead = 0;

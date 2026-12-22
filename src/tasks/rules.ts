@@ -284,19 +284,6 @@ export function personReplyReturnTarget(
 }
 
 /**
- * Rules 2 and 3: after a return every link after the one returned to runs
- * again; nothing runs again after the last link.
- */
-export function linksRunAgainAfterReturn(
-  chain: readonly ChainLink[],
-  returnPosition: number | undefined,
-): readonly ChainLink[] {
-  if (returnPosition === undefined) return [];
-  if (returnPosition < 0) return [...chain];
-  return chain.slice(returnPosition + 1);
-}
-
-/**
  * Rule 6: a person link is the last link and approves the merge; otherwise
  * it approves only the next link.
  */
