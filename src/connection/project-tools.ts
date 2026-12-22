@@ -107,7 +107,7 @@ function planDetails(
 }
 
 function addDetails(plan: Pick<AddPlan, "path" | "testCommands" | "agent" | "shown">): readonly QuestionDetail[] {
-  return planDetails(plan, plan.shown.length === 0 ? undefined : plan.shown);
+  return planDetails(plan, plan.shown);
 }
 
 function removeDetails(plan: Pick<RemovePlan, "path" | "testCommands" | "agent" | "shown" | "hasSettings">): readonly QuestionDetail[] {

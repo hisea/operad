@@ -5,10 +5,11 @@
  *   bun scripts/desktop-publish.ts --repo <dir> --feed <dir> --key <updater .secret> --sign <identity>
  *       [--commit <rev>] [--work <dir>] [--launch-path <PATH>]
  *
- * Nothing is published when no file under `desktop/` changed since the last
- * published commit. When the app's native part changed since the last full
- * app (`desktop/native/`, the app's `nsh.json` or `nsh.lock`, or the nsh that
- * packages it), the whole app is packaged (`desktop-package.ts`) and its
+ * Nothing is published when no file the app is built from changed since the last
+ * published commit (files under `desktop/` but `UNBUILT_FOLDERS`: tests,
+ * designs and the like). When the app's native part changed since the last full
+ * app (`desktop/native/`, `desktop/assets/`, the app's `nsh.json` or
+ * `nsh.lock`, or the nsh that packages it), the whole app is packaged (`desktop-package.ts`) and its
  * archive is the update; otherwise only the app's code is published, as a
  * signed package (`nsh publish`, a `.nshpkg`) the installed app runs without a
  * new app. The manifest (`latest.json`, signed with the key by
