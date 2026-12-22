@@ -12,8 +12,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   CLAUDE_SDK_PACKAGE,
   CLAUDE_SESSION_MARKER,
-  askClaudeUsage,
   claudeSdkEntry,
+  createClaudeAsk,
   parseClaudeUsage,
   startClaudeSession,
   stopClaudeSession,
@@ -47,7 +47,7 @@ function fakeClaudeIn(root: string): string {
 afterAll(cleanupTempRoots);
 
 describe("the claude usage session", () => {
-  test("the home's install is loaded, asks once without a prompt, and leaves no claude behind", async () => {
+  test("the SDK entry is loaded, asks once without a prompt, and leaves no claude behind", async () => {
     const root = await tempRoot("operad-usage-claude-heavy-");
     const fakeClaude = fakeClaudeIn(root);
     const home = await tempRoot("operad-usage-sdk-");
@@ -103,8 +103,12 @@ describe("the claude usage session", () => {
       ].join("\n"),
     );
     const entry = join(packageDirectory, "index.js");
-    expect(claudeSdkEntry(home)).toBe(entry);
-    const answer = await askClaudeUsage(fakeClaude, 5_000, home, manualClock());
+    expect(claudeSdkEntry(home, root)).toBe(entry);
+    const ask = createClaudeAsk(
+      (start, clock) => startClaudeSession(start, {}, clock),
+      () => Promise.resolve(entry),
+    );
+    const answer = await ask(fakeClaude, 5_000, home, manualClock());
     expect(parseClaudeUsage(answer)).toEqual({
       plan: "max",
       windows: [{ label: "5h", usedPercent: 5 }],

@@ -4,11 +4,9 @@
  * answer as an unknown value, and `parseClaudeUsage` says whether it has the
  * shape this plugin knows.
  *
- * The SDK is the one the claude plugin installs in the home (ADR 0042 D2), an
- * optional peer of this package rather than a dependency, so a CLI install does
- * not fetch the SDK's claude binary a second time. It is loaded only when a
- * reading runs, from the home's plugin project or, in a checkout, from this
- * package's own install.
+ * The SDK is not shipped with operad. It is loaded only when a reading runs,
+ * from this package's own install in a source checkout or from the copy the
+ * shared loader downloaded into the home.
  *
  * The session is started the way the claude harness starts one: no prompt, the
  * user's own setting sources left out, no tools, and telemetry and background
@@ -16,7 +14,7 @@
  * and closes the session.
  */
 
-import { isRecord } from "../../../platform/support.ts";
+import { messageOf } from "../../../platform/support.ts";
 import {
   findProgram,
   KILL_GRACE_MS,
@@ -31,13 +29,25 @@ import {
   type JobKernel,
 } from "../../../platform/index.ts";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
 import type { SDKUserMessage, SpawnOptions, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
+import { ensureClaudeSdk, importClaudeSdk } from "../../claude/sdk-install.ts";
 
-/** The package whose usage request this plugin reads. */
-export const CLAUDE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+export {
+  CLAUDE_SDK_INTEGRITY,
+  CLAUDE_SDK_PACKAGE,
+  CLAUDE_SDK_VERSION,
+  checkoutClaudeSdkEntry,
+  claudeSdkEntry,
+  ensureClaudeSdk,
+  homeClaudeSdkDir,
+  importClaudeSdk,
+  installedClaudeSdkEntry,
+  loadClaudeSdk,
+  readClaudeSdkFailure,
+  type ClaudeSdkModule,
+  type ClaudeSdkQuery,
+} from "../../claude/sdk-install.ts";
 
 /** Why an ask gave no usage. The word is the reason the row reports. */
 export type ClaudeAskFailure = "start" | "sdk" | "timeout" | "answer";
@@ -74,6 +84,9 @@ export interface ClaudeStart {
 
 /** The one call that starts a session; a test replaces it with a fake. */
 export type ClaudeQuery = (start: ClaudeStart, clock: Clock) => Promise<ClaudeSession>;
+
+/** Resolves the SDK entry file for the home; a test supplies its own. */
+export type ClaudeSdkResolver = (home: string | undefined) => Promise<string>;
 
 /** The part of the SDK module this file calls; the rest of its types stay in the SDK. */
 interface ClaudeSdk {
@@ -136,72 +149,19 @@ function executableOf(command: string): string | undefined {
   }
 }
 
-/**
- * The SDK's entry file: the home's claude plugin install when there is one,
- * else this package's own install (a checkout). Undefined when neither has it.
- * The home is read here rather than through the engine's install helpers,
- * which belong to the CLI host.
- */
-export function claudeSdkEntry(home: string | undefined): string | undefined {
-  if (home !== undefined) {
-    const installed = homeSdkEntry(home);
-    if (installed !== undefined) return installed;
-  }
-  try {
-    return Bun.resolveSync(CLAUDE_SDK_PACKAGE, import.meta.dir);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The home's plugin project, where operad installs a plugin's package (ADR 0012 D4). */
-const HOME_PLUGIN_PROJECT = "plugins";
-
-/** `exports["."]` as a relative file, following the conditions a Bun import uses. */
-function entryOf(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = entryOf(item);
-      if (found !== undefined) return found;
-    }
-    return undefined;
-  }
-  if (isRecord(value)) {
-    if ("." in value) return entryOf(value["."]);
-    for (const key of ["import", "bun", "default"]) {
-      if (!(key in value)) continue;
-      const found = entryOf(value[key]);
-      if (found !== undefined) return found;
-    }
-  }
-  return undefined;
-}
-
-/** The SDK entry the home's plugin project holds, if it holds one. */
-function homeSdkEntry(home: string): string | undefined {
-  const packageDirectory = join(home, HOME_PLUGIN_PROJECT, "node_modules", CLAUDE_SDK_PACKAGE);
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(join(packageDirectory, "package.json"), "utf8"));
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(manifest) || manifest.name !== CLAUDE_SDK_PACKAGE) return undefined;
-  const relative = entryOf(manifest.exports);
-  if (relative === undefined) return undefined;
-  const file = resolve(packageDirectory, relative);
-  return file.startsWith(packageDirectory + sep) && existsSync(file) ? file : undefined;
-}
-
 /** One ask, with the session start given as a value so a test can fake it. */
-export function createClaudeAsk(start: ClaudeQuery): ClaudeUsageAsk {
+export function createClaudeAsk(
+  start: ClaudeQuery,
+  resolveSdk: ClaudeSdkResolver = ensureClaudeSdk,
+): ClaudeUsageAsk {
   return async (command, timeoutMs, home, clock = systemClock) => {
     const executable = executableOf(command);
     if (executable === undefined) throw new ClaudeAskError("start", `no \`${command}\` command was found`);
-    const sdkEntry = claudeSdkEntry(home);
-    if (sdkEntry === undefined) {
-      throw new ClaudeAskError("sdk", `no ${CLAUDE_SDK_PACKAGE} was found`);
+    let sdkEntry: string;
+    try {
+      sdkEntry = await resolveSdk(home);
+    } catch (error) {
+      throw new ClaudeAskError("sdk", messageOf(error));
     }
     let session: ClaudeSession;
     try {
@@ -315,15 +275,12 @@ export async function startClaudeSession(
   environment: ClaudeSpawnEnvironment = {},
   clock: Clock = systemClock,
 ): Promise<ClaudeSession> {
-  const module: unknown = await import(pathToFileURL(sdkEntry).href);
-  if (!isRecord(module) || typeof module.query !== "function") {
-    throw new Error(`${sdkEntry} exports no query`);
-  }
+  const module = await importClaudeSdk(sdkEntry);
   const marker = randomUUID();
   const platform = environment.platform ?? process.platform;
   // The pid of the launcher whose job holds the claude, set by the spawn below.
   let launcher: number | undefined;
-  const query = module.query as ClaudeSdk["query"];
+  const query = module.query as unknown as ClaudeSdk["query"];
   const session = query({
     prompt: NO_PROMPT,
     options: {

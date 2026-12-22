@@ -38,6 +38,8 @@ export interface WorkerInput {
   readonly cwd: string;
   /** The claude command (a name on PATH or a path); unset means `claude`. */
   readonly command?: string | undefined;
+  /** The operad home: outside a source checkout, its downloaded SDK is used. */
+  readonly home?: string | undefined;
   /** A session id from an earlier Result.sessionId. */
   readonly resumeSession?: string | undefined;
   readonly model?: string | undefined;
