@@ -13,7 +13,7 @@ import { existsSync, statSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Clock } from "./process-group.ts";
-import { repeatEvery } from "./support.ts";
+import { abortError, repeatEvery } from "./support.ts";
 
 interface RawWatch {
   close(): void;
@@ -566,6 +566,8 @@ export interface WaitForChangeOptions {
     | undefined;
   /** Schedules the fallback wait; its timer uses this clock when given. */
   readonly clock?: Clock | undefined;
+  /** Ends the wait with an error when it aborts. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -579,15 +581,21 @@ export function waitForChange(
   ms: number,
   options: WaitForChangeOptions = {},
 ): Promise<void> {
-  return new Promise((done) => {
+  return new Promise((done, fail) => {
+    const signal = options.signal;
+    if (signal?.aborted === true) {
+      fail(abortError(signal));
+      return;
+    }
     let watcher: { close(): void } | undefined;
     let timer: unknown;
     let timerSet = false;
     let finished = false;
     const clock = options.clock;
-    const finish = (): void => {
+    const finish = (error?: Error): void => {
       if (finished) return;
       finished = true;
+      signal?.removeEventListener("abort", onAbort);
       if (watcher !== undefined) {
         openWaitHandles.watchers -= 1;
         watcher.close();
@@ -597,10 +605,13 @@ export function waitForChange(
         if (clock === undefined) clearTimeout(timer as ReturnType<typeof setTimeout>);
         else clock.clearTimeout(timer);
       }
-      done();
+      if (error === undefined) done();
+      else fail(error);
     };
+    const onAbort = (): void => finish(abortError(signal as AbortSignal));
+    signal?.addEventListener("abort", onAbort, { once: true });
     const delay = Math.max(1, ms);
-    timer = clock === undefined ? setTimeout(finish, delay) : clock.setTimeout(finish, delay);
+    timer = clock === undefined ? setTimeout(() => finish(), delay) : clock.setTimeout(() => finish(), delay);
     timerSet = true;
     openWaitHandles.timers += 1;
     const onChange = (filename: string | null): void => {
@@ -614,7 +625,7 @@ export function waitForChange(
     try {
       const raw: FSWatcher = watch(directory, (_event, filename) => onChange(filename));
       openWaitHandles.watchers += 1;
-      raw.on("error", finish);
+      raw.on("error", () => finish());
       watcher = raw;
     } catch {
       // The timer is the fallback when watching is unavailable.

@@ -238,6 +238,16 @@ describe("the panel's agent rows", () => {
     expect(t.titles.at(-1)).toBe("12%");
   });
 
+  test("a usage row with a server line is in the app's language; an older server's text stays as it came", () => {
+    setWordsLanguage("zh-Hans");
+    const text = "claude could not be started: its files could not be downloaded: offline";
+    const line = { code: "claude-download-failed", text, detail: "offline" };
+    const row: Usage = { id: "claude", title: "Claude", windows: [], stale: true, error: text, errorLine: line };
+    expect(panelAgent(row, T0).note).toBe("数据不是最新：无法启动 Claude：所需文件下载失败：offline");
+    const old: Usage = { id: "claude", title: "Claude", windows: [], stale: true, error: text };
+    expect(panelAgent(old, T0).note).toBe(`数据不是最新：${text}`);
+  });
+
   test("old numbers without a reason say when they were read", () => {
     const old: Usage = { ...CODEX_FRESH, stale: true, checkedAt: T0 - 25 * MINUTE };
     expect(panelAgent(old, T0).note).toBe("Not current, read 25m ago");

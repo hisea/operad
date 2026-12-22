@@ -2,6 +2,12 @@
   "version": 2,
   "packages": [
     {
+      "name": "nsh-appicon",
+      "version": "0.1.0",
+      "path": "../../desktop/native/nsh-appicon",
+      "module": "nsh-appicon"
+    },
+    {
       "name": "nsh-keychain",
       "version": "0.2.0",
       "path": "../../desktop/native/nsh-keychain",

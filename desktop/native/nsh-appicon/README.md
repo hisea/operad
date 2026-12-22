@@ -1,9 +1,15 @@
 # nsh-appicon
 
-A Native Shell module (nshm) that changes the running app's icon on macOS: the
-Dock and the app switcher show the image it is given until the app quits. nsh
-0.10.1 sets that icon once, from `nsh.json`, and has no call that changes it.
-It exports `AppIcon.set(image)`; TSX imports it from `nsh-appicon`.
+A Native Shell module (nshm) for the app's icon. nsh 0.10.1 sets it once, from
+`nsh.json`, and has no call that changes it. TSX imports `AppIcon` from
+`nsh-appicon`.
+
+- macOS: `AppIcon.set(image)` gives the running app's icon a picture: the Dock
+  and the app switcher show it until the app quits.
+- iOS: `AppIcon.chosen()` is the name of the alternate icon the system shows
+  (`null` for the app's own), and `AppIcon.choose(name)` asks for another. iOS
+  shows its own message after a change. The app has to be packaged with those
+  alternate icons; this module does not add them.
 
 ```tsx
 import { AppIcon } from "nsh-appicon";
@@ -20,12 +26,15 @@ stays the one it was packaged with.
 A failure leaves the icon shown and rejects with one of these fixed texts:
 
 - `the icon is not an image`
-- `the app's icon cannot be changed here` (not macOS, or not the main thread)
+- `the app's icon cannot be changed here` (the call of the other system, or not
+  the main thread)
+- `the system refused the icon` (iOS: `choose`)
 
 ## Checks
 
 ```sh
 cargo test                 # on macOS: sets the test process's own icon and reads it back
+cargo check --target aarch64-apple-ios-sim   # the iOS calls
 cd check && nsh test       # a small TSX use of the module, with a stand-in for it
 ```
 
@@ -36,6 +45,8 @@ cd check && nsh test       # a small TSX use of the module, with a stand-in for 
 | Crate | Licence |
 |---|---|
 | `nsh-core` 0.10 | Apache-2.0 |
+| `tokio` | MIT |
+| `block2`, `objc2-ui-kit` (iOS) | MIT, or Zlib OR Apache-2.0 OR MIT |
 | `objc2`, `objc2-app-kit`, `objc2-foundation` (macOS) | MIT, or Zlib OR Apache-2.0 OR MIT |
 
 ## Licence

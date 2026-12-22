@@ -3,8 +3,11 @@
   "id": "io.operad.ios.next",
   "version": "0.1.0",
   "build": 1,
-  "icon": "../icon/dark/AppIcon-1024.png",
+  "icon": "icons/dark.png",
   "dependencies": {
+    "nsh-appicon": {
+      "path": "../../desktop/native/nsh-appicon"
+    },
     "nsh-keychain": {
       "path": "../../desktop/native/nsh-keychain"
     },
