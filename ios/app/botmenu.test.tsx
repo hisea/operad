@@ -2,33 +2,18 @@
 // access and context used; the search of the models; the commands "/" lists; the line where a new session begins; and
 // a proposal for the bot's memory, answered in the chat. The words and the logic are the desktop's. The server is a
 // stand-in (./stand-in.ts) and the keychain a map.
-import { expect, open, test, type App, type LayoutTreeNode } from "nsh/test";
+import { expect, test, type App, type LayoutTreeNode } from "nsh/test";
+import { openPhone } from "./test-app";
 import { WORD_TABLES } from "../../desktop/src/logic/words";
-import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const CHAT = "chat-b1";
 
 function openApp(w: StandIn, languages?: string[]): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(languages === undefined ? {} : { localeSettings: { languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages,
   });
 }
 

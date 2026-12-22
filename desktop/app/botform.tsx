@@ -79,6 +79,23 @@ function Card(props: { readonly children?: JSX.Element; readonly testID?: string
   );
 }
 
+/** The switch at the end of a row. */
+function RowSwitch(props: { readonly testID: string; readonly name: string; readonly describedBy: ViewRef | undefined; readonly on: boolean; readonly onChange: (on: boolean) => void }) {
+  return (
+    <Switch
+      testID={props.testID}
+      accessibilityLabel={props.name}
+      accessibilityDescribedBy={props.describedBy}
+      checked={props.on}
+      onChange={({ checked }) => props.onChange(checked)}
+      class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+      trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
+      thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+      thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+    />
+  );
+}
+
 /** A refusal under its field: announced when it comes, and named by the control it belongs to as its description. */
 function Refusal(props: { readonly field: FormField; readonly text: () => string | undefined; readonly onRef?: (el: ViewRef) => void; readonly class?: string }) {
   return (
@@ -484,17 +501,10 @@ function SkillsSection(props: { readonly ops: Ops; readonly onRef?: (el: ViewRef
   );
 }
 
-function modelItems(agent: AgentOption | undefined, current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
-  const models = agent?.models ?? [];
-  // A model the bot has that the list does not name is still shown as chosen.
-  const named = current !== undefined && current !== "" && !models.includes(current) ? [current] : [];
-  return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...models, ...named].map((model) => ({ value: model, title: model }))];
-}
-
-function effortItems(agent: AgentOption | undefined, current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
-  const efforts = agent?.efforts ?? [];
-  const named = current !== undefined && !efforts.includes(current) ? [current] : [];
-  return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...efforts, ...named].map((effort) => ({ value: effort, title: effort }))];
+/** Default, then what the agent offers; what the bot has and the list does not name is still shown as chosen. */
+function choiceItems(offered: readonly string[] = [], current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
+  const named = current !== undefined && current !== "" && !offered.includes(current) ? [current] : [];
+  return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...offered, ...named].map((value) => ({ value, title: value }))];
 }
 
 /** Name, agent, model and effort. */
@@ -565,7 +575,7 @@ function IdentitySection(props: { readonly ops: Ops }) {
             <Choice
               testID="model"
               label={WORDS.model}
-              items={() => modelItems(ops.agent(), ops.draft()?.model)}
+              items={() => choiceItems(ops.agent()?.models, ops.draft()?.model)}
               value={() => ops.draft()?.model ?? DEFAULT_CHOICE}
               onChoose={(value) => ops.choose({ model: value === DEFAULT_CHOICE ? undefined : value })}
               describedBy={described}
@@ -583,7 +593,7 @@ function IdentitySection(props: { readonly ops: Ops }) {
               <Choice
                 testID="effort"
                 label={WORDS.effort}
-                items={() => effortItems(ops.agent(), ops.draft()?.effort)}
+                items={() => choiceItems(ops.agent()?.efforts, ops.draft()?.effort)}
                 value={() => ops.draft()?.effort ?? DEFAULT_CHOICE}
                 onChoose={(value) => ops.choose({ effort: value === DEFAULT_CHOICE ? undefined : value })}
                 describedBy={described}
@@ -757,17 +767,7 @@ function ServersSection(props: { readonly form: BotSettingsForm; readonly server
                     );
                   }}
                 </View>
-                <Switch
-                  testID={`server-switch:${serverName}`}
-                  accessibilityLabel={serverName}
-                  accessibilityDescribedBy={alert()}
-                  checked={on()}
-                  onChange={({ checked }) => form.switchServer(serverName, checked)}
-                  class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
-                  trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
-                  thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
-                  thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
-                />
+                <RowSwitch testID={`server-switch:${serverName}`} name={serverName} describedBy={alert()} on={on()} onChange={(checked) => form.switchServer(serverName, checked)} />
                 <Button
                   label={WORDS.remove}
                   accessibilityLabel={`${WORDS.remove} ${serverName}`}
@@ -897,17 +897,7 @@ function SwitchLine(props: {
       hint={props.hint}
       problem={props.problem}
       control={(describedBy) => (
-        <Switch
-          testID={props.testID}
-          accessibilityLabel={props.label}
-          accessibilityDescribedBy={describedBy()}
-          checked={props.on()}
-          onChange={({ checked }) => props.onChange(checked)}
-          class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
-          trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
-          thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
-          thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
-        />
+        <RowSwitch testID={props.testID} name={props.label} describedBy={describedBy()} on={props.on()} onChange={props.onChange} />
       )}
     />
   );

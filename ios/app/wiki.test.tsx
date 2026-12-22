@@ -1,8 +1,9 @@
 // Headless tests of the wiki on the phone (`nsh test wiki.test.tsx`), boards BotsWiki, Wiki, WikiFolder, WikiNote,
 // WikiLinks, WikiSearch and WikiMissing: the way in, the folders, a note and its links, searching, the missing and empty
 // pages, in the four themes and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
-import { expect, open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { makeStandIn, SERVER, type StandIn } from "./stand-in";
 import { MEMORY, TITLE, withWiki } from "./wiki-fixture";
 
 interface Options {
@@ -12,15 +13,12 @@ interface Options {
 
 /** The app paired, on the Bots tab. */
 async function openBots(w: StandIn, options: Options = {}): Promise<App> {
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
+  const app = await openPhone("./tab-check.tsx", w, {
     width: 390,
     height: 844,
     clock: {},
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
-    network: routes(w),
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: { "nsh-keychain": { "Keychain.get": () => TOKEN, "Keychain.set": () => undefined, "Keychain.delete": () => undefined } },
+    languages: options.languages,
   });
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");

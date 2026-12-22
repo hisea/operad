@@ -3,11 +3,11 @@
 // stay in the background, and the messages that wait (edit, withdraw, send now). The server is a stand-in
 // (./stand-in.ts) and the keychain a map; no word here is new: the words are the desktop's.
 import { expect, open, test, type App, type PickFile } from "nsh/test";
+import { openPhone } from "./test-app";
 import { operadClient } from "../../desktop/src/api/operad-api";
 import { addFiles, heldOf, removeFile } from "./files";
-import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { event, makeStandIn, SERVER, TOKEN, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const MINUTE = 60_000;
 const CHAT = "chat-b1";
@@ -17,24 +17,9 @@ interface Options {
 }
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages: options.languages,
   });
 }
 
