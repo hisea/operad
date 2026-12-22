@@ -129,7 +129,7 @@ for (const row of SCHEDULED) {
 }
 
 test("a bot waits for the person when a chat or a task of its does", () => {
-  const question = { id: "q", prompt: "?", askedAt: NOW };
+  const question = { id: "q", text: "?", askedAt: NOW };
   const inbox: Inbox = {
     items: [
       { kind: "question", chat: "bot-b1.topic-2", question },
