@@ -21,6 +21,7 @@ import {
   homeClaudeSdkDir,
   readClaudeSdkFailure,
 } from "../../../src/agents/claude/sdk-install.ts";
+import { makeAdapter } from "../../../src/cli/adapters.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
 
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -108,6 +109,22 @@ function integrityOf(bytes: Uint8Array): string {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 }
 
+function sourcePackage(root: string): string {
+  const source = join(root, "server", "node_modules", "@anthropic-ai", "claude-agent-sdk");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(
+    join(source, "package.json"),
+    JSON.stringify({
+      name: CLAUDE_SDK_PACKAGE,
+      version: CLAUDE_SDK_VERSION,
+      type: "module",
+      exports: { ".": "./index.js" },
+    }),
+  );
+  writeFileSync(join(source, "index.js"), "export function query() { return undefined; }\n");
+  return join(source, "index.js");
+}
+
 interface Registry {
   readonly url: string;
   readonly requests: () => number;
@@ -167,19 +184,7 @@ describe("the pinned package", () => {
 
   test("a source checkout resolves the package from the server's folder and downloads nothing", async () => {
     const root = await tempRoot("operad-sdk-checkout-");
-    const source = join(root, "server", "node_modules", "@anthropic-ai", "claude-agent-sdk");
-    mkdirSync(source, { recursive: true });
-    writeFileSync(
-      join(source, "package.json"),
-      JSON.stringify({
-        name: CLAUDE_SDK_PACKAGE,
-        version: CLAUDE_SDK_VERSION,
-        type: "module",
-        exports: { ".": "./index.js" },
-      }),
-    );
-    writeFileSync(join(source, "index.js"), "export function query() { return undefined; }\n");
-    const entry = join(source, "index.js");
+    const entry = sourcePackage(root);
     const home = join(root, "home");
     expect(checkoutClaudeSdkEntry(join(root, "server"))).toBe(entry);
     const served = registry(() => new Response("unused"));
@@ -191,6 +196,27 @@ describe("the pinned package", () => {
     expect(found).toBe(entry);
     expect(served.requests()).toBe(0);
     expect(existsSync(join(home, "plugins"))).toBe(false);
+  });
+
+  test("a source checkout clears a recorded download failure", async () => {
+    const root = await tempRoot("operad-sdk-checkout-clear-");
+    const entry = sourcePackage(root);
+    const home = join(root, "home");
+    mkdirSync(join(home, "plugins"), { recursive: true });
+    writeFileSync(
+      join(home, "plugins", "claude-sdk-error.json"),
+      JSON.stringify({ message: "claude could not be started: its files could not be downloaded" }),
+    );
+    expect(readClaudeSdkFailure(home)).toBeString();
+    const served = registry(() => new Response("unused"));
+    const found = await ensureClaudeSdk(home, {
+      serverRoot: join(root, "server"),
+      registry: served.url,
+      fetch: () => Promise.reject(new Error("the source checkout must not fetch")),
+    });
+    expect(found).toBe(entry);
+    expect(readClaudeSdkFailure(home)).toBeUndefined();
+    expect(served.requests()).toBe(0);
   });
 });
 
@@ -234,8 +260,11 @@ describe("a download from the registry", () => {
 
   test("wrong hash: refuses before unpacking, keeps one clear line for doctor, and the next try starts clean", async () => {
     const root = await tempRoot("operad-sdk-hash-");
-    const archive = tarGz(packageEntries());
-    let body = archive;
+    const badBodies = [
+      new TextEncoder().encode("this is not a tarball"),
+      tarGz([{ name: "package/../escape.txt", data: "escape" }]),
+    ];
+    let body = badBodies[0] ?? new Uint8Array();
     const served = registry(() => new Response(body));
     const home = join(root, "home");
     const options = {
@@ -243,14 +272,19 @@ describe("a download from the registry", () => {
       registry: served.url,
       integrity: integrityOf(new Uint8Array([1, 2, 3])),
     };
-    const failed = await ensureClaudeSdk(home, options).catch((error: unknown) => error);
-    expect(failed).toBeInstanceOf(ClaudeSdkError);
-    const line = (failed as ClaudeSdkError).message;
-    expect(line).toBe("claude's files did not match the expected checksum");
-    expect(readClaudeSdkFailure(home)).toBe(line);
-    expect(existsSync(homeClaudeSdkDir(home))).toBe(false);
-    const parent = resolve(homeClaudeSdkDir(home), "..");
-    expect(existsSync(parent) ? readdirSync(parent).filter((name) => name.startsWith(TEMP_PREFIX)) : []).toEqual([]);
+    const checksum = "claude's files did not match the expected checksum";
+    for (const bad of badBodies) {
+      body = bad;
+      const failed = await ensureClaudeSdk(home, options).catch((error: unknown) => error);
+      expect(failed).toBeInstanceOf(ClaudeSdkError);
+      const line = (failed as ClaudeSdkError).message;
+      expect(line).toBe(checksum);
+      expect(readClaudeSdkFailure(home)).toBe(line);
+      expect(existsSync(homeClaudeSdkDir(home))).toBe(false);
+      expect(existsSync(join(home, "plugins", "node_modules", "@anthropic-ai", "escape.txt"))).toBe(false);
+      const parent = resolve(homeClaudeSdkDir(home), "..");
+      expect(existsSync(parent) ? readdirSync(parent).filter((name) => name.startsWith(TEMP_PREFIX)) : []).toEqual([]);
+    }
 
     body = tarGz(packageEntries("export const marker = 'second';\nexport function query() {}\n"));
     const fixed = await ensureClaudeSdk(home, {
@@ -259,7 +293,30 @@ describe("a download from the registry", () => {
     });
     expect(readFileSync(fixed, "utf8")).toContain("second");
     expect(readClaudeSdkFailure(home)).toBeUndefined();
-    expect(served.requests()).toBe(2);
+    expect(served.requests()).toBe(badBodies.length + 1);
+  });
+
+  test("a failed download leaves a fake agent session starting and ending as usual", async () => {
+    const root = await tempRoot("operad-sdk-other-agent-");
+    const archive = tarGz(packageEntries());
+    const served = registry(() => new Response(archive));
+    const home = join(root, "home");
+    const failed = await ensureClaudeSdk(home, {
+      serverRoot: join(root, "not-a-checkout"),
+      registry: served.url,
+      integrity: integrityOf(new Uint8Array([1, 2, 3])),
+    }).catch((error: unknown) => error);
+    expect(failed).toBeInstanceOf(ClaudeSdkError);
+    expect(readClaudeSdkFailure(home)).toBeString();
+
+    const adapter = makeAdapter("fake");
+    const session = await adapter.start({ cwd: root, prompt: "hello", access: {} });
+    const events = [];
+    for await (const event of session.events) events.push(event);
+    expect(events).toEqual([
+      { type: "text", text: "Written." },
+      { type: "end", reason: "done", sessionId: "fake-1" },
+    ]);
   });
 
   test("an interrupted download fails in one line and the next try starts clean", async () => {
