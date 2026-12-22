@@ -105,7 +105,6 @@ import {
   mergeInProgress,
   mergesOnStart,
   needsMerge,
-  queuedReason,
   unfinishedAfter,
   unwaivedClosedAfter,
 } from "./task-waits.ts";
@@ -119,6 +118,7 @@ import {
   doneWith,
   inReview,
   mergingOrWaiting,
+  NO_AGENT,
   pendingWith,
   queuedAgain,
   uncheckedAgain,
@@ -352,7 +352,7 @@ class TaskService implements Tasks {
           changed.head > 0 && (changed.accepted || changed.step === "check");
         changed = changeTask(waitingAtCheck ? again : invalidated, now, {
           step: waitingAtCheck ? "check" : undefined,
-          reason: queuedReason(invalidated, map, now),
+          reason: this.places.queuedReasonFor(invalidated, map, now),
         });
       } else {
         changed = invalidated;
@@ -509,7 +509,7 @@ class TaskService implements Tasks {
         state: "queued",
         step: task.head > 0 ? "check" : undefined,
         reason: `waiting for tasks: ${waiting.join(", ")}`,
-        agent: undefined,
+        ...NO_AGENT,
       });
     }
     if (task.head === 0) {
@@ -517,10 +517,10 @@ class TaskService implements Tasks {
         state: "queued",
         step: undefined,
         reason: this.places.queuedReasonFor(task, map, now),
-        agent: undefined,
+        ...NO_AGENT,
       });
     }
-    const queued = changeTask(invalidated, now, { state: "queued", step: "check", reason: note });
+    const queued = changeTask(invalidated, now, { ...NO_AGENT, state: "queued", step: "check", reason: note });
     const decision = this.starting.startDecision(queued, map, now);
     if (decision.ok) return this.starting.startTransition(queued, now, {}, note);
     if (decision.blockedBy === "closed") {
@@ -689,7 +689,7 @@ class TaskService implements Tasks {
       state: "closed",
       reason: undefined,
       step: undefined,
-      agent: undefined,
+      ...NO_AGENT,
       mergingRevision: undefined,
     });
     const saved = saveTask(this.store, closed, "tasks:closed");
@@ -801,17 +801,15 @@ class TaskService implements Tasks {
     if (!this.prepareOutcomeApplies(task, run)) return task;
     const failure = requireText(reason, "prepare failure reason");
     const now = this.clock();
-    const next = changeTask(task, now, {
-      state: "pending",
-      step: undefined,
-      reason: `prepare failed: ${failure}`,
+    const next = changeTask(pendingWith(task, now, `prepare failed: ${failure}`), now, {
       fails: task.fails + 1,
       lastFailure: failure,
-      mergingRevision: undefined,
       prepareCancelled: undefined,
       prepareAgain: undefined,
     });
-    return saveTask(this.store, next, "tasks:prepare-failed");
+    const saved = saveTask(this.store, next, "tasks:prepare-failed");
+    this.places.leaveWorking(id);
+    return saved;
   }
 
   prepareConflicted(id: string, conflict: string, run?: number): Task {
@@ -825,6 +823,14 @@ class TaskService implements Tasks {
       messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
     });
     return saveTask(this.store, beginNextWorkLink(next, now), "tasks:prepare-conflict");
+  }
+
+  unfinishedCommitted(id: string, line: string): Task {
+    const task = this.requireWorkingStep(id, "prepare");
+    if (task.messages.some((message) => message.text === line)) return task;
+    const now = this.clock();
+    const messages: readonly TaskMessage[] = [...task.messages, { text: line, time: now, sender: { type: "server" } }];
+    return saveTask(this.store, changeTask(task, now, { messages }), "tasks:unfinished-committed");
   }
 
   restartPrepare(id: string): Task {
@@ -993,13 +999,18 @@ class TaskService implements Tasks {
       return saved;
     }
     if (mergeInProgress(accepted, taskMap(this.store))) {
-      const saved = saveTask(this.store, mergingOrWaiting(accepted, now, true), "tasks:accepted-waiting");
+      const saved = saveTask(this.store, this.waitingToMerge(accepted, now), "tasks:accepted-waiting");
       this.places.leaveWorking(id);
       return saved;
     }
     this.places.leaveWorking(id);
-    const next = { ...mergingOrWaiting(accepted, now, false), agentModel: undefined };
-    return saveTask(this.store, next, "tasks:accepted");
+    return saveTask(this.store, mergingOrWaiting(accepted, now, false), "tasks:accepted");
+  }
+
+  /** Behind another merge of its project, or, when that is not served any more, for the project. */
+  private waitingToMerge(accepted: Task, now: number): Task {
+    const waiting = mergingOrWaiting(accepted, now, true);
+    return { ...waiting, reason: this.places.unservedReason(accepted) ?? waiting.reason };
   }
 
   /** The yes to a proposed task: it goes to its queue, and a repeating one may run. */
@@ -1164,7 +1175,7 @@ class TaskService implements Tasks {
     const map = taskMap(this.store);
     map.set(task.id, queued);
     const next = changeTask(queued, now, {
-      reason: queuedReason(queued, map, now),
+      reason: this.places.queuedReasonFor(queued, map, now),
     });
     const saved = saveTask(this.store, next, cause);
     this.places.leaveWorking(task.id);
@@ -1322,11 +1333,7 @@ class TaskService implements Tasks {
 
   async runMerge(id: string): Promise<Task> {
     const queued = this.requireTask(id);
-    if (queued.state === "queued" && mergesOnStart(queued)) {
-      const now = this.clock();
-      const started = mergingOrWaiting(queued, now, false);
-      saveTask(this.store, started, "tasks:merge-start");
-    }
+    if (queued.state === "queued" && mergesOnStart(queued)) this.starting.startNow(queued, this.clock());
     const task = this.requireWorkingStep(id, "merge");
     const merger = this.merge;
     if (merger === undefined) {
@@ -1394,7 +1401,9 @@ class TaskService implements Tasks {
         accepted: true,
         acceptedBy: "itself",
       });
-      const next = mergingOrWaiting(accepted, now, mergeInProgress(accepted, taskMap(this.store)));
+      const next = mergeInProgress(accepted, taskMap(this.store))
+        ? this.waitingToMerge(accepted, now)
+        : mergingOrWaiting(accepted, now, false);
       const saved = saveTask(this.store, next, "tasks:check-passed");
       this.places.leaveWorking(task.id);
       return saved;

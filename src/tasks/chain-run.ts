@@ -29,9 +29,9 @@ import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
 import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
-import { doneWith, inReview, pendingWith, queuedAgain } from "./task-moves.ts";
+import { doneWith, inReview, NO_AGENT, pendingWith, queuedAgain } from "./task-moves.ts";
 
-const NO_PLACE = { agent: undefined, mergingRevision: undefined } as const;
+const NO_PLACE = { ...NO_AGENT, mergingRevision: undefined } as const;
 
 function isAgent(link: ChainLink | undefined): boolean {
   return link?.doer === "agent" && !link.reviews;
@@ -163,7 +163,7 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
     return queuedAgain(moved, now);
   }
   return beginAgentLink(
-    { ...moved, state: "working", step: "work", agentModel: undefined },
+    { ...moved, state: "working", step: "work" },
     link.kind,
     undefined,
     now,
