@@ -6,11 +6,17 @@ import { Database } from "bun:sqlite";
 import { homePaths } from "../platform/home-paths.ts";
 import { baseRef, branchExists, currentBranch, git, isAncestor, isRegistered } from "./git.ts";
 import { filesExecMade, removeFilesExecMade, uncommittedStatus } from "./exec-record.ts";
-import { resolveRemote, workBranch, worktreePath, type RemoveWorktreeOptions } from "./worktree.ts";
+import type { ProjectSettings } from "../tasks/project-settings.ts";
+import { resolveRemote, workBranch, worktreePath, } from "./worktree.ts";
 
 export type RemovalResult = "removed" | "branch-failed" | "changes" | "failed" | "absent";
 
-export interface TaskRemovalOptions extends RemoveWorktreeOptions {
+export interface TaskRemovalOptions {
+  readonly projectPath: string;
+  readonly settings: ProjectSettings;
+  readonly taskId: string;
+  /** False keeps the task's local and remote branch. */
+  readonly branch?: boolean | undefined;
   /** Called with the reason when a branch deletion was refused and the branch stays. */
   readonly refused?: ((reason: string) => void) | undefined;
   /** Untracked files the task's exec links made: they go with the tree. */

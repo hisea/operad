@@ -111,19 +111,3 @@ export class RunRelations {
     return [...family.values()];
   }
 }
-
-/**
- * The runs to remove now, each as the tasks that go together, the ones it ran
- * first and the run last. `keptDays` answers how long an ended run is kept.
- */
-export function expiredRuns(
-  all: readonly Task[],
-  keptDays: (run: Task) => number,
-  now: number,
-): readonly (readonly Task[])[] {
-  const relations = new RunRelations(all);
-  return all.flatMap((run) => {
-    const family = relations.expired(run.id, keptDays, now);
-    return family === undefined ? [] : [family];
-  });
-}

@@ -20,6 +20,7 @@
  *   whose project is listed with the same id and path, counts as done.
  */
 
+import { commandText } from "../tasks/project-settings.ts";
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
@@ -300,10 +301,6 @@ export interface ProposedSettings {
   readonly testCommand?: string | undefined;
   readonly agent?: string | undefined;
   readonly model?: string | undefined;
-}
-
-function commandText(command: CheckCommand): string {
-  return typeof command === "string" ? command : command.run;
 }
 
 function agentOf(settings: ResolvedProjectSettings, models?: ModelCatalog): string | undefined {

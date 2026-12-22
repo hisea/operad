@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { launchPathModule } from "../../scripts/desktop-package.ts";
+import { stageApp } from "../../scripts/desktop-package.ts";
 import {
   addServer,
   BUN_ENTITLEMENTS,
@@ -15,7 +16,7 @@ import {
   signServer,
   sizeReport,
 } from "../../scripts/desktop-release.ts";
-import { cleanupTempRoots, tempRoot } from "../support.ts";
+import { cleanupTempRoots, tempRoot, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -164,12 +165,29 @@ function writeAt(root: string, file: string, text: string | Uint8Array): void {
 }
 
 describe("what a release build is given", () => {
-  test("only the flags that map this machine's folders away: nothing else of its environment, and no PATH", () => {
+  test("only the flags that map this machine's folders away: nothing else of its environment", () => {
     expect(buildEnvironment("/Users/someone", "/work/out")).toEqual({
       RUSTFLAGS: "--remap-path-prefix=/Users/someone=/builder --remap-path-prefix=/work/out=/build",
       CFLAGS: "-ffile-prefix-map=/Users/someone=/builder -ffile-prefix-map=/work/out=/build",
     });
-    expect(launchPathModule(undefined)).toContain("LAUNCH_PATH: string | undefined = undefined;");
+  });
+
+  test("the app staged for it stores no PATH, though one was given", () => {
+    const repo = tempRootSync();
+    writeAt(repo, "desktop/app/nsh.json", JSON.stringify({ name: "fixture", version: "1.0.0", updater: { publicKey: "k" } }));
+    const git = (...args: string[]): void => {
+      execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    };
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "one");
+    const stored = (release: Parameters<typeof stageApp>[0]["release"]): string => {
+      const { staged } = stageApp({ repo, commit: "HEAD", out: tempRootSync(), launchPath: "/opt/given/bin", release });
+      return readFileSync(join(staged, "launchpath.ts"), "utf8");
+    };
+    expect(stored({})).toContain("LAUNCH_PATH: string | undefined = undefined;");
+    // Any other build stores the one given.
+    expect(stored(undefined)).toContain('LAUNCH_PATH: string | undefined = "/opt/given/bin";');
   });
 });
 

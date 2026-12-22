@@ -67,7 +67,7 @@ describe("a working task's checks queue reason over the connection", () => {
     const session = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
     const client = createClientToken(store, { client: "desktop" }).token;
     let held = false;
-    let running: ReturnType<typeof projects.runChecks> | undefined;
+    let running: ReturnType<typeof projects.tasks.runChecks> | undefined;
     const tool = async (
       name: string,
       args: Record<string, unknown> = {},
@@ -123,7 +123,7 @@ describe("a working task's checks queue reason over the connection", () => {
         kind: "task",
       });
       expect(held).toBe(true);
-      running = projects.runChecks("waiting");
+      running = projects.tasks.runChecks("waiting");
       await waitUntil(
         () => projects.tasks.get("waiting")?.reason === 'queue "checks" is full',
       );

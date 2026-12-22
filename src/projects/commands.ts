@@ -4,6 +4,7 @@
  * from the old repository). Output goes to a capped log.
  */
 
+import { commandText } from "../tasks/project-settings.ts";
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import type { MachineLoad } from "../platform/load.ts";
 import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
@@ -461,10 +462,6 @@ export interface RunChecksOptions {
   readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
-function runOf(command: CheckCommand): string {
-  return typeof command === "string" ? command : command.run;
-}
-
 function failedOf(command: CheckCommand): FailedRerun | undefined {
   return typeof command === "string" ? undefined : command.failed;
 }
@@ -573,7 +570,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
       return finish(last, "cancelled", false);
     }
     options.onCommand?.(position);
-    const line = runOf(command);
+    const line = commandText(command);
     const failed = failedOf(command);
     if (failed === undefined) {
       const first = await once(line, options, logger, signal);

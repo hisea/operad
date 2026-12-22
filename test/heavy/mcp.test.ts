@@ -47,7 +47,7 @@ describe("MCP over a git project", () => {
     if (worktree.kind !== "ready") throw new Error("no worktree");
     commit(worktree.path, "feature.txt");
     f.alpha.tasks.finishWork(task);
-    await f.alpha.runChecks(task);
+    await f.alpha.tasks.runChecks(task);
 
     const read = await ok(f, "read_task", { task });
     expect(read.diff).toContain("feature.txt");
@@ -80,13 +80,13 @@ describe("MCP over a git project", () => {
     if (worktree.kind !== "ready") throw new Error("no worktree");
     commit(worktree.path, "feature.txt");
     f.alpha.tasks.finishWork(task);
-    await f.alpha.runChecks(task);
+    await f.alpha.tasks.runChecks(task);
 
     const review = String((await ok(f, "open_review", { task, text: "look" })).task);
     if (f.alpha.ensureWorktree(review).kind !== "ready") throw new Error("no worktree");
     commit(folder, "elsewhere.txt");
     f.alpha.tasks.finishWork(review);
-    expect(await f.alpha.runChecks(review)).toMatchObject({ state: "done", fails: 0, changed: false });
+    expect(await f.alpha.tasks.runChecks(review)).toMatchObject({ state: "done", fails: 0, changed: false });
     await f.stop();
   });
 
@@ -97,7 +97,7 @@ describe("MCP over a git project", () => {
     if (worktree.kind !== "ready") throw new Error("no worktree");
     commit(worktree.path, "feature.txt");
     f.alpha.tasks.finishWork(task);
-    await f.alpha.runChecks(task);
+    await f.alpha.tasks.runChecks(task);
 
     for (const committed of [true, false]) {
       const review = String((await ok(f, "open_review", { task, text: "look" })).task);
@@ -106,7 +106,7 @@ describe("MCP over a git project", () => {
       if (committed) commit(own.path, "edited.txt");
       else writeFileSync(join(own.path, "left.txt"), "edit\n");
       f.alpha.tasks.finishWork(review);
-      expect(await f.alpha.runChecks(review)).toMatchObject({ fails: 1 });
+      expect(await f.alpha.tasks.runChecks(review)).toMatchObject({ fails: 1 });
       await ok(f, "close_task", { task: review });
     }
     await f.stop();

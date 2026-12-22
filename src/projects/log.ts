@@ -63,20 +63,6 @@ export interface CapLogOptions {
   readonly totalBytes?: number | undefined;
 }
 
-/** The text with its middle cut when it is longer than the head and tail. */
-export function capLogText(text: string, options: CapLogOptions = {}): string {
-  const headBytes = options.headBytes ?? LOG_HEAD_BYTES;
-  const tailBytes = options.tailBytes ?? LOG_TAIL_BYTES;
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= headBytes + tailBytes) return text;
-  const cutBytes = bytes.length - headBytes - tailBytes;
-  const head = bytes.subarray(0, headBytes).toString("utf8");
-  const tail = bytes.subarray(bytes.length - tailBytes).toString("utf8");
-  const gapStart = head.endsWith("\n") || head.length === 0 ? "" : "\n";
-  const gapEnd = tail.startsWith("\n") || tail.length === 0 ? "" : "\n";
-  return `${head}${gapStart}${logCutLine(cutBytes)}${gapEnd}${tail}`;
-}
-
 /** Caps a log file on disk; returns the number of bytes cut (0 when under the cap). */
 export async function capLogFile(path: string, options: CapLogOptions = {}): Promise<number> {
   const headBytes = options.headBytes ?? LOG_HEAD_BYTES;
