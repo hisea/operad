@@ -11,7 +11,7 @@ import type { PairInput, ServerState } from "../../desktop/src/logic/host";
 import { Session, type SessionPorts } from "../../desktop/src/logic/session";
 import { QuestionDrafts } from "./drafts";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "../../desktop/app/taskbook";
-import { Feed } from "./feed";
+import { Feed, READ_MS } from "./feed";
 import { unauthorizedFetch } from "../../desktop/src/logic/unauthorized";
 
 /** What the connection needs besides the session's ports: to forget a pairing. */
@@ -41,7 +41,7 @@ export const clock: ReadClock = {
 /** How long the first attempt may take before the pages say "Reconnecting…". */
 export const LINE_AFTER_MS = 1_000;
 /** How long an attempt to reach the server may take (from when the node runs, for a tailnet address) before it counts as not answered. */
-export const ATTEMPT_MS = 8_000;
+export const ATTEMPT_MS = READ_MS;
 
 export const RETRY_MS: readonly number[] = [2_000, 5_000, 15_000];
 
@@ -68,8 +68,10 @@ export class Connection {
   /** The projects and the bots of the server: the names of the groups, and the Projects and Bots pages. */
   readonly projects: Feed<ProjectList>;
   readonly bots: Feed<BotList>;
-  /** The notes of the wiki: read when one of its pages is shown (./wiki.tsx), and again after a reconnect once read. */
+  /** The notes of the wiki: read when one of its pages is shown (./wiki.tsx), and again after a reconnect. */
   readonly wikiNotes: Feed<WikiNotes>;
+  /** How many wiki pages are in view: the notes are read only while one is. */
+  private wikiViews = 0;
 
   private readonly session: Session;
   private readonly held: HeldInbox;
@@ -126,7 +128,15 @@ export class Connection {
     this.changes.onLive = (live) => this.live.set(live);
     this.projects = new Feed(() => this.client()?.listProjects(), () => this.client(), (change) => touchesProjects(change), this.changes, timers);
     this.bots = new Feed(() => this.client()?.listBots(), () => this.client(), (change) => change.reconnected || change.events.some((event) => event.type === "bot"), this.changes, timers);
-    this.wikiNotes = new Feed(() => this.client()?.listWikiNotes(), () => this.client(), (change) => change.reconnected && this.wikiNotes.value() !== undefined, this.changes, timers);
+    this.wikiNotes = new Feed(() => (this.wikiViews > 0 ? this.client()?.listWikiNotes() : undefined), () => this.client(), (change) => change.reconnected && this.wikiViews > 0, this.changes, timers);
+  }
+
+  /** A wiki page in view holds the notes list; returns what takes the view back out. */
+  holdWikiView(): () => void {
+    this.wikiViews += 1;
+    return () => {
+      this.wikiViews -= 1;
+    };
   }
 
   /** The name of a project or a bot; its id while the lists are not read. */

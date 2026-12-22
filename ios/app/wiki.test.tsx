@@ -3,6 +3,7 @@
 // pages, in the four themes and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
+import { READ_MS } from "./feed";
 import { makeStandIn, SERVER, type StandIn } from "./stand-in";
 import { MEMORY, TITLE, withWiki } from "./wiki-fixture";
 
@@ -302,6 +303,61 @@ test("a note the server refuses to read again says so above what is shown", asyn
   await app.press("id:back");
   await app.waitFor("id:wiki-note >> id:wiki-failed");
   expect(app.shows("id:linked-from")).toBe(true);
+});
+
+test("a wiki read that hangs shows the loading line, then fails at its limit with Try again, which reads it", async () => {
+  const w = world();
+  w.wiki.hook = (url) => (url.pathname === "/v1/wiki" ? { delay: 3_600_000, body: { notes: w.wiki.notes } } : undefined);
+  const app = await openWiki(w);
+  await app.waitFor("id:wiki >> id:reconnecting");
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.shows("id:wiki-failed")).toBe(false);
+  expect(app.shows("id:folder:学习")).toBe(false);
+  await app.clock?.runFor(READ_MS - 1);
+  expect(app.shows("id:wiki-failed")).toBe(false);
+  await app.clock?.runFor(1);
+  await app.waitFor("id:wiki-failed");
+  expect(app.texts()).toContain("Try again");
+  expect(app.shows("id:folder:学习")).toBe(false);
+  delete w.wiki.hook;
+  await app.press("id:retry-wiki");
+  await app.waitFor("id:folder:学习");
+  expect(app.shows("id:wiki-failed")).toBe(false);
+});
+
+test("a reconnect while the wiki page is open reads a list with no value again, without leaving the page", async () => {
+  const w = world();
+  let calls = 0;
+  w.wiki.hook = (url) => {
+    if (url.pathname !== "/v1/wiki") return undefined;
+    calls += 1;
+    return calls === 1 ? { delay: 3_600_000, body: { notes: w.wiki.notes } } : undefined;
+  };
+  const app = await openWiki(w);
+  await app.waitFor("id:wiki >> id:reconnecting");
+  await app.waitUntil(() => w.wiki.reads.length === 1);
+  const opened = w.opened.length;
+  await app.setNetworkState({ kind: "cellular" });
+  await app.waitUntil(() => w.opened.length > opened);
+  // The first read ends at its limit; the queued read from the reconnect then brings the notes.
+  await app.clock?.runFor(READ_MS + 1_000);
+  await app.waitFor("id:folder:学习");
+  expect(app.shows("id:wiki-failed")).toBe(false);
+  expect(w.wiki.reads.length).toBeGreaterThanOrEqual(2);
+});
+
+test("a reconnect while the wiki page is closed asks for nothing", async () => {
+  const w = world();
+  const app = await openWiki(w);
+  await app.waitFor("id:folder:学习");
+  const reads = w.wiki.reads.length;
+  await app.press("id:back");
+  await app.waitFor("id:open-wiki");
+  const opened = w.opened.length;
+  await app.setNetworkState({ kind: "cellular" });
+  await app.waitUntil(() => w.opened.length > opened);
+  await app.clock?.runFor(1_000);
+  expect(w.wiki.reads.length).toBe(reads);
 });
 
 // The sheet and ink of each theme (desktop/themes).
