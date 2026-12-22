@@ -23,7 +23,7 @@
             "title": "Sessions at once",
             "minimum": 1,
             "default": 1,
-            "description": "How many sessions of this agent may run at once across every project."
+            "description": "How many sessions of this agent the tasks may run at once across every project: their work, their reviews and every other agent link. A message of the person in a chat of a bot or a project is answered at once and is not counted."
           },
           "wallTimeSecs": {
             "type": "number",

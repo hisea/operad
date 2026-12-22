@@ -172,8 +172,9 @@ export function checkDuration(detail: Pick<TaskDetail, "links" | "chain"> | unde
 
 /** Whether the dot of the working line pulses; the line is gone while words arrive. */
 export function workingDotPulses(
-  source: { readonly task?: Pick<TaskSummary, "state" | "step">; readonly turnStartedAt?: number; readonly output: string; readonly asking: boolean } | undefined,
+  source: { readonly task?: Pick<TaskSummary, "state" | "step">; readonly turnStartedAt?: number; readonly waits?: true; readonly output: string; readonly asking: boolean } | undefined,
 ): boolean {
-  if (source === undefined || source.output !== "") return false;
+  // Nothing works while the round waits for a place.
+  if (source === undefined || source.output !== "" || source.waits === true) return false;
   return source.task === undefined ? source.turnStartedAt !== undefined : source.task.state === "working" && barPulses(source.task, { asking: source.asking });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyEvent, chatView, followChat, type ChatView } from "../../src/logic/chatstate";
+import { applyEvent, chatView, followChat, includesOf, type ChatView } from "../../src/logic/chatstate";
 import { livePieces } from "../../src/logic/transcript";
 import { chat, fakeClient, fakeStream, message, question } from "../fake";
 
@@ -196,5 +196,35 @@ describe("a message told again as the start of a new session", () => {
   test("without the mark changes nothing", () => {
     const held = chatView(chat({ messages: [first, reply, second] }));
     expect(told(held, false).begins).toEqual([]);
+  });
+});
+
+describe("a round that waits for a place", () => {
+  const place = (waits: boolean, runs: boolean) => ({ data: { type: "place" as const, waits, runs } });
+
+  test("the view says so from the read or an event, and that it has its place until its reply comes", () => {
+    let view = chatView(chat({ waitsForPlace: true }));
+    expect(view.waitsForPlace).toBe(true);
+    view = applyEvent(view, place(false, true));
+    expect([view.waitsForPlace, view.gotPlace]).toEqual([undefined, true]);
+    view = applyEvent(view, { id: "6", data: { type: "message", message: message({ id: "m2", from: "agent", text: "Done." }) } });
+    expect(view.gotPlace).toBeUndefined();
+    view = applyEvent(view, place(true, false));
+    expect(view.waitsForPlace).toBe(true);
+    // It gave way, or its server went: nothing of it runs.
+    view = applyEvent(view, place(false, false));
+    expect([view.waitsForPlace, view.gotPlace]).toEqual([undefined, undefined]);
+  });
+
+  test("what a connect tells of a round that never waited changes nothing", () => {
+    const view = chatView(chat({ waitsForPlace: false }));
+    expect(applyEvent(view, place(false, true))).toBe(view);
+  });
+
+  test("the stream is asked only for what the server that answered the read knows", () => {
+    const { waiting: _none, ...older } = chat();
+    expect(includesOf(older)).toEqual({});
+    expect(includesOf({ waiting: [] })).toEqual({ include: ["waiting"] });
+    expect(includesOf({ waiting: [], waitsForPlace: false })).toEqual({ include: ["waiting", "place"] });
   });
 });
