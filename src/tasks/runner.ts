@@ -1539,7 +1539,7 @@ class TaskRunner implements Runner {
       acceptProjectTask(this.tasks, projects.projectPath, task.id, "server");
     } catch (error) {
       const why = oneLine(messageOf(error));
-      this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : why);
+      this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : `waiting for review: ${why}`);
       return;
     }
     const review = reviewed ? this.latestAutomaticReview(task) : undefined;
@@ -1801,7 +1801,7 @@ class TaskRunner implements Runner {
         if (this.closed) return;
         this.log(`task ${id} failed: ${messageOf(error)}`);
         if (this.tasks.get(id)?.state === "working") {
-          this.tasks.stepFailed(id, messageOf(error));
+          this.tasks.stepFailed(id, `step failed: ${messageOf(error)}`);
         }
       })
       .finally(() => {

@@ -125,7 +125,7 @@ describe("code on a worker node", () => {
     await connected(served);
     served.say("open a node");
     const stopped = await reach(served, (task) => task.id === "a" && task.state === "pending");
-    expect(stopped.reason).toBe("prepare failed: the command exited 3");
+    expect(stopped.reason).toBe("step failed: prepare failed: the command exited 3");
   });
 
   test("a connection that drops while the work comes back goes on where it was, and nothing is lost", async () => {

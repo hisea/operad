@@ -147,6 +147,7 @@
       "$value": [
         "Geist",
         "PingFang SC",
+        "Microsoft YaHei",
         "Noto Sans SC",
         "sans-serif"
       ],
@@ -155,16 +156,18 @@
     "read": {
       "$value": [
         "Newsreader",
-        "Songti SC",
-        "Noto Serif SC",
-        "serif"
+        "PingFang SC",
+        "Microsoft YaHei",
+        "Noto Sans SC",
+        "sans-serif"
       ],
-      "$description": "Titles, questions and chat text. Newsreader with Songti SC for Chinese (Noto Serif SC where it is missing) in the paper themes."
+      "$description": "Titles, questions and chat text. Newsreader with the system's Chinese font (PingFang SC on macOS, Microsoft YaHei on Windows, Noto Sans SC where it is missing)."
     },
     "mono": {
       "$value": [
         "JetBrains Mono",
         "PingFang SC",
+        "Microsoft YaHei",
         "Noto Sans SC",
         "monospace"
       ],

@@ -313,7 +313,7 @@ describe("a review on a worker node", () => {
     const served = await startServer(SERVER, where, 0, "linux");
     served.say("open a default");
     const review = await reach(served, (task) => task.of === "a" && task.state === "pending");
-    expect(review.reason).toBe('queue "review" names worker node "linux", which runs only the agent pi');
+    expect(review.reason).toBe('step failed: queue "review" names worker node "linux", which runs only the agent pi');
   });
 
   test("the agent may not read pi's sign-in file nor the daemon's key, and operad opens the sign-in file nowhere", async () => {

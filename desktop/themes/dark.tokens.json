@@ -147,6 +147,7 @@
       "$value": [
         "Geist",
         "PingFang SC",
+        "Microsoft YaHei",
         "Noto Sans SC",
         "sans-serif"
       ],
@@ -156,15 +157,17 @@
       "$value": [
         "Geist",
         "PingFang SC",
+        "Microsoft YaHei",
         "Noto Sans SC",
         "sans-serif"
       ],
-      "$description": "Titles, questions and chat text."
+      "$description": "Titles, questions and chat text, with the system's Chinese font (PingFang SC on macOS, Microsoft YaHei on Windows, Noto Sans SC where it is missing)."
     },
     "mono": {
       "$value": [
         "JetBrains Mono",
         "PingFang SC",
+        "Microsoft YaHei",
         "Noto Sans SC",
         "monospace"
       ],
