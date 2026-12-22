@@ -31,6 +31,7 @@ import {
 } from "../connection/node-crypto.ts";
 import { COMMIT_FILE } from "../connection/node-version.ts";
 import { LockTimeoutError, withLockFile } from "../platform/file-lock.ts";
+import { nodeAgentVersions, type NodeAgentVersions } from "./node-agents.ts";
 import { NodeRuns, type WaitedRun } from "./node-runs.ts";
 
 /** The longest wait between two tries. */
@@ -74,6 +75,8 @@ export const daemonSystemClock: DaemonClock = {
 };
 
 export interface DaemonOptions {
+  /** What this node has of the agents; a test says, so that no program of its machine is asked. */
+  readonly agentVersions?: typeof nodeAgentVersions | undefined;
   readonly dir: string;
   readonly config: NodeConfig;
   readonly privatePem: string;
@@ -157,6 +160,7 @@ export async function openConnection(
   privatePem: string,
   commit: string | undefined,
   opening?: AbortSignal,
+  agents?: NodeAgentVersions,
 ): Promise<Connection> {
   const problem = serverAddressProblem(config.server);
   if (problem !== undefined) throw new NodeRefusal(problem);
@@ -164,13 +168,19 @@ export async function openConnection(
   const give = (): void => abort.abort();
   opening?.addEventListener("abort", give, { once: true });
   try {
-    return await dial(config, privatePem, commit, abort);
+    return await dial(config, privatePem, commit, abort, agents);
   } finally {
     opening?.removeEventListener("abort", give);
   }
 }
 
-async function dial(config: NodeConfig, privatePem: string, commit: string | undefined, abort: AbortController): Promise<Connection> {
+async function dial(
+  config: NodeConfig,
+  privatePem: string,
+  commit: string | undefined,
+  abort: AbortController,
+  agents: NodeAgentVersions | undefined,
+): Promise<Connection> {
   const url = base(config.server);
   const nonce = randomId();
   const asked = await fetch(`${url}${NODE_PATHS.challenge}`, {
@@ -199,7 +209,7 @@ async function dial(config: NodeConfig, privatePem: string, commit: string | und
   const response = await fetch(`${url}${NODE_PATHS.connect}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ node: config.node, nonce: made.nonce, signature: signText(privatePem, nodeProofText(config.node, made)), commit: commit ?? "unknown" }),
+    body: JSON.stringify({ node: config.node, nonce: made.nonce, signature: signText(privatePem, nodeProofText(config.node, made)), commit: commit ?? "unknown", ...(agents === undefined ? {} : { agents }) }),
     signal: abort.signal,
   });
   // A server that does not know the node's key (it was removed) will not take its work again.
@@ -379,7 +389,8 @@ async function connectLoop(options: DaemonOptions, runs: NodeRuns): Promise<Daem
       const timer = clock.setTimeout(stopOpening, OPEN_TIMEOUT_MS);
       let connection: Connection;
       try {
-        connection = await openConnection(config, options.privatePem, options.commit, opening.signal);
+        const agents = await (options.agentVersions ?? nodeAgentVersions)(options.dir, opening.signal);
+        connection = await openConnection(config, options.privatePem, options.commit, opening.signal, agents);
       } finally {
         clock.clearTimeout(timer);
         options.signal?.removeEventListener("abort", stopOpening);

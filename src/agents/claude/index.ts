@@ -6,6 +6,7 @@
 import type {
   AgentAdapter,
   AgentMcpServer,
+  AgentNode,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
@@ -14,7 +15,8 @@ import { createLocalSession, createRefusedSession } from "../worker/local.ts";
 import { GrantTracker } from "../runtime/session.ts";
 import { messageOf } from "../../platform/support.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
-import { workerEnvironmentEntries } from "../worker/environment.ts";
+import { withoutAccountNames, workerEnvironmentEntries } from "../worker/environment.ts";
+import { accessForNode, createNodeSession, nodeRefusal } from "../worker/node-session.ts";
 import {
   createWorkerProcessSession,
   type WorkerProcessProgram,
@@ -79,7 +81,36 @@ export class ClaudeAdapter implements AgentAdapter {
     return Promise.resolve(this.open(request, request.sessionId));
   }
 
+  /**
+   * A session on a worker node: the node adds its own folder, its own claude
+   * with that machine's sign-in, and where it keeps the SDK, so nothing here
+   * names a path, a command or an account of this machine.
+   */
+  private openOnNode(request: AgentStartRequest, node: AgentNode, resume?: string): AgentSession {
+    const options = this.options;
+    const refusal = nodeRefusal(request, node);
+    if (refusal !== undefined) return createRefusedSession(refusal, resume ?? null);
+    const model = request.model ?? options.model;
+    const effort = effortOf(request.effort) ?? options.effort;
+    const { env, ...access } = accessForNode(request.access);
+    const input: Omit<WorkerInput, "cwd"> = {
+      prompt: request.prompt,
+      access: { ...access, ...(env === undefined ? {} : { env: withoutAccountNames(env) }) },
+      ...(model === undefined ? {} : { model }),
+      ...(effort === undefined ? {} : { effort }),
+      ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
+    };
+    return createNodeSession({
+      agent: "claude",
+      node,
+      input: { ...input },
+      ...(resume === undefined ? {} : { resume }),
+      useGrant: (waitId) => this.grants.use(waitId),
+    });
+  }
+
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
+    if (request.node !== undefined) return this.openOnNode(request, request.node, resumeSession);
     const options = this.options;
     let mcpServers: readonly AgentMcpServer[];
     try {

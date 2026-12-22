@@ -10,12 +10,14 @@
 
 import { homedir } from "node:os";
 import type { AccessProfile } from "../access/index.ts";
-import type { AgentNode } from "../adapter.ts";
+import type { AgentNode, AgentStartRequest, NodeAgentName } from "../adapter.ts";
+import { mcpServersOf } from "../runtime/mcp.ts";
 import { nodeSessionId, readNodeSessionId } from "../session-place.ts";
 import { readChildLines } from "./child-lines.ts";
 import { createLocalSession, createRefusedSession, type LocalSession } from "./local.ts";
 
 export interface NodeSessionOptions {
+  readonly agent: NodeAgentName;
   readonly node: AgentNode;
   /** The worker's input without the paths of this machine. */
   readonly input: Readonly<Record<string, unknown>>;
@@ -42,6 +44,13 @@ export function accessForNode(profile: AccessProfile, home: string = homedir()):
     }),
   );
   return { ...rest, ...lists };
+}
+
+/** Why a request cannot go to a worker node: skills and tool servers stay on the server's machine. */
+export function nodeRefusal(request: AgentStartRequest, node: AgentNode): string | undefined {
+  return (request.skills ?? []).length > 0 || mcpServersOf(request).length > 0
+    ? `an agent on worker node "${node.name}" takes no skills and no tool servers`
+    : undefined;
 }
 
 export function createNodeSession(options: NodeSessionOptions): LocalSession {
@@ -75,6 +84,7 @@ export function createNodeSession(options: NodeSessionOptions): LocalSession {
           },
         );
         const run = node.run({
+          agent: options.agent,
           input: options.input,
           ...(earlier === undefined ? {} : { resume: earlier.id }),
           signal: cancel,
@@ -100,7 +110,7 @@ export function createNodeSession(options: NodeSessionOptions): LocalSession {
           // The command signs the node in, not this machine: the words say where to run it.
           io.line(
             typeof signInCommand === "string" && signInCommand.length > 0
-              ? { ...rest, message: `${typeof message === "string" ? message : "pi is not signed in"} (on worker node "${node.name}", run: ${signInCommand})` }
+              ? { ...rest, message: `${typeof message === "string" ? message : `${options.agent} is not signed in`} (on worker node "${node.name}", run: ${signInCommand})` }
               : result,
           );
           return end.exitCode ?? 0;

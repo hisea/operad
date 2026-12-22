@@ -6,22 +6,24 @@
  */
 
 import { isRecord } from "../../platform/support.ts";
-import { unique, talk, type AskEnv } from "../model-ask.ts";
+import { modelOption, talk, uniqueModels, type AskEnv, type ModelOption } from "../model-ask.ts";
 
 const MAX_PAGES = 20;
 
-/** The model names of one `model/list` answer, and the cursor of the next page when there is one. */
-export function parseCodexModels(result: unknown): { readonly models: readonly string[]; readonly next?: string } {
+/** The models of one `model/list` answer, and the cursor of the next page when there is one. */
+export function parseCodexModels(result: unknown): { readonly models: readonly ModelOption[]; readonly next?: string } {
   if (!isRecord(result) || !Array.isArray(result.data)) return { models: [] };
-  const models = result.data.flatMap((entry) =>
-    isRecord(entry) && typeof entry.model === "string" && entry.hidden !== true ? [entry.model.trim()] : [],
-  );
+  const models = result.data.flatMap((entry) => {
+    if (!isRecord(entry) || typeof entry.model !== "string" || entry.hidden === true) return [];
+    const model = modelOption(entry.model, entry.displayName);
+    return model === undefined ? [] : [model];
+  });
   return { models, ...(typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? { next: result.nextCursor } : {}) };
 }
 
 /** Asks a fresh app-server, which starts no thread. */
-export async function askCodexModels(env: AskEnv, command = "codex"): Promise<readonly string[]> {
-  const found: string[] = [];
+export async function askCodexModels(env: AskEnv, command = "codex"): Promise<readonly ModelOption[]> {
+  const found: ModelOption[] = [];
   let pages = 0;
   return await talk(env, [command, "app-server"], {
     opening: [{ id: 1, method: "initialize", params: { clientInfo: { name: "operad", title: "operad", version: "0" } } }],
@@ -38,7 +40,7 @@ export async function askCodexModels(env: AskEnv, command = "codex"): Promise<re
       if (page.next !== undefined && pages < MAX_PAGES) {
         return { send: [{ id: 2 + pages, method: "model/list", params: { cursor: page.next } }] };
       }
-      const models = unique(found);
+      const models = uniqueModels(found);
       return models.length === 0 ? { fail: "it named no model" } : { done: models };
     },
   });

@@ -25,7 +25,8 @@ import { chatRows, instructionMessages, reuseRows, withOffered, type ChatRow } f
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
 import { chooseRun, chooseStep, fieldShown, nameCut, shownStep, stepContent, stepTabs, type Chosen, type StepTab } from "../../desktop/src/logic/phonesteps";
-import { checkDuration, shortModel, visibleCheck } from "../../desktop/src/logic/steps";
+import { checkDuration, visibleCheck } from "../../desktop/src/logic/steps";
+import { modelTextFrom } from "../../desktop/src/logic/modelnames";
 import { messageOf } from "../../desktop/src/logic/host";
 import { isTopicChat, titleToSave, topicTitle } from "../../desktop/src/logic/topics";
 import { taskIsAsking, taskStateLine } from "../../desktop/src/logic/tasks";
@@ -116,7 +117,7 @@ function StateLine(props: { readonly session: ChatSession; readonly asking: () =
       {() => {
         const now = task();
         if (now === undefined) return null;
-        const model = shortModel(now.model);
+        const model = modelTextFrom(now);
         const found = check();
         return (
           <View testID={`state-line:${now.id}`} class="mt-[10px] flex-row items-center gap-[10px]">
@@ -126,7 +127,11 @@ function StateLine(props: { readonly session: ChatSession; readonly asking: () =
             </Text>
             <View class="flex-1" />
             {model === "" ? null : (
-              <Text testID={`state-model:${now.id}`} class="shrink-0 text-sm text-weak">
+              <Text
+                testID={`state-model:${now.id}`}
+                {...(now.model === undefined || now.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{now.model}</Text> })}
+                class="shrink-0 text-sm text-weak"
+              >
                 {model}
               </Text>
             )}

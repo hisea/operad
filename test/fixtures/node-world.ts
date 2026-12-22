@@ -9,6 +9,7 @@ import { makeKeyPair, NODE_PATHS } from "../../src/connection/node-crypto.ts";
 import { sourceCommit } from "../../src/connection/node-version.ts";
 import { tempRoot } from "../support.ts";
 import { Lines } from "./lines.ts";
+import { installScriptedClaude } from "./scripted-claude-install.ts";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const OPERAD = join(ROOT, "bin/operad.ts");
@@ -224,10 +225,13 @@ export interface Daemon {
   readonly err: Lines;
 }
 
-export function startDaemon(dir: string, env: Readonly<Record<string, string>> = {}): Daemon {
+export function startDaemon(dir: string, env: Readonly<Record<string, string>> = {}, operad: string = OPERAD): Daemon {
+  // A daemon asks its claude for its version: it finds the scripted one first, never this machine's own.
+  const bin = join(dir, "..", "test-bin");
+  installScriptedClaude(bin);
   const child = Bun.spawn({
-    cmd: [process.execPath, OPERAD, "node", "run", "--dir", dir],
-    env: { ...process.env, ...env },
+    cmd: [process.execPath, operad, "node", "run", "--dir", dir],
+    env: { ...process.env, ...env, PATH: env.PATH ?? `${bin}:${process.env.PATH ?? ""}` },
     stdin: "ignore",
     stdout: "ignore",
     stderr: "pipe",
