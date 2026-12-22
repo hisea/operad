@@ -3,7 +3,7 @@ build.noindex/
 DerivedData/
 Operad.xcodeproj/
 xcuserdata/
-# A link to the framework scripts/build-tailscalekit.sh builds once per machine.
+# A link an older checkout may still hold to a framework built outside the repository.
 /Vendor/TailscaleKit.xcframework
 # Native Shell build output, generated types and Rust targets.
 .nsh/

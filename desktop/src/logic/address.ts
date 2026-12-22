@@ -1,7 +1,6 @@
 /**
  * Which addresses the apps refuse in plain HTTP: the token would cross networks
- * unencrypted. The rule and its cases are the Swift app's
- * (`PairingAddress.needsHTTPS`, `ios/Operad/Pairing/PairingCode.swift`).
+ * unencrypted.
  */
 import { isTailnetUrl, parseIpv4, parseIpv6Bytes } from "./tailnet";
 
@@ -11,7 +10,7 @@ export interface PlainHttpRule {
    * Take a tailnet address (`*.ts.net`, a Tailscale IP address) too. The desktop
    * does: a server whose tailnet has no HTTPS certificates gives out an
    * `http://` address, and the computer's own Tailscale encrypts the way there.
-   * The phone does not, as the Swift app did not.
+   * The phone does not.
    */
   readonly tailnet?: boolean;
 }
