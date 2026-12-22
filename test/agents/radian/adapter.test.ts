@@ -20,6 +20,8 @@ import {
   waitForGone,
   waitForPid,
   type ManualClock,
+  restoreEnv,
+  setEnv,
 } from "../support.ts";
 
 afterAll(async () => {
@@ -27,20 +29,10 @@ afterAll(async () => {
   await cleanupTempRoots();
 });
 
-const restores: Array<() => void> = [];
 afterEach(async () => {
   await stopTestProcesses();
-  while (restores.length > 0) restores.pop()?.();
+  restoreEnv();
 });
-
-function setEnv(name: string, value: string): void {
-  const previous = process.env[name];
-  process.env[name] = value;
-  restores.push(() => {
-    if (previous === undefined) delete process.env[name];
-    else process.env[name] = previous;
-  });
-}
 
 interface Recorded {
   readonly argv: readonly string[];
@@ -196,61 +188,34 @@ describe("the radian adapter", () => {
     ).toBe("First block.\n\nSecond block.");
   });
 
-  test("a task's model reaches radian as its --model flag", async () => {
-    const env = await setup("done");
-    const { end } = await runSession(
-      await env.adapter.start({ ...request(env, {}), model: "task-model" }),
-    );
+  test.each([
+    { title: "a task's model reaches radian as its --model flag", args: [], expected: ["--model", "task-model"] },
+    {
+      title: "a task's model replaces a --model in radian's extra arguments",
+      args: ["--thinking", "off", "--model", "old-model", "--max-model-calls", "12"],
+      expected: ["--thinking", "off", "--model", "task-model", "--max-model-calls", "12"],
+    },
+    {
+      title: "a task's model replaces a --model=value in radian's extra arguments",
+      args: ["--thinking", "off", "--model=old-model", "--max-model-calls", "12"],
+      expected: ["--thinking", "off", "--model=task-model", "--max-model-calls", "12"],
+    },
+    {
+      title: "a task's model inserts after a --model that is followed by another flag",
+      args: ["--thinking", "off", "--model", "--thinking", "high"],
+      expected: ["--thinking", "off", "--model", "task-model", "--thinking", "high"],
+    },
+  ])("$title", async ({ args, expected }) => {
+    const env = await setup("done", { args });
+    const { end } = await runSession(await env.adapter.start({ ...request(env, {}), model: "task-model" }));
     expect(end.reason).toBe("done");
     const argv = env.recordOf().argv;
+    expect(argv).not.toContain("old-model");
+    expect(argv).not.toContain("--model=old-model");
     expect(argv.filter((entry) => entry === "--model" || entry.startsWith("--model="))).toHaveLength(1);
-    expect(argv[argv.indexOf("--model") + 1]).toBe("task-model");
-  });
-
-  test("a task's model replaces a --model in radian's extra arguments", async () => {
-    const cases = [
-      {
-        args: ["--thinking", "off", "--model", "old-model", "--max-model-calls", "12"],
-        kept: ["--model", "task-model"],
-      },
-      {
-        args: ["--thinking", "off", "--model=old-model", "--max-model-calls", "12"],
-        kept: ["--model=task-model"],
-      },
-    ];
-    for (const item of cases) {
-      const env = await setup("done", { args: item.args });
-      const { end } = await runSession(
-        await env.adapter.start({ ...request(env, {}), model: "task-model" }),
-      );
-      expect(end.reason).toBe("done");
-      const argv = env.recordOf().argv;
-      expect(argv).not.toContain("old-model");
-      expect(argv).not.toContain("--model=old-model");
-      const expected = ["--thinking", "off", ...item.kept, "--max-model-calls", "12"];
-      const at = argv.indexOf("--thinking");
-      expect(at).toBeGreaterThanOrEqual(0);
-      expect(argv.slice(at, at + expected.length)).toEqual(expected);
-    }
-  });
-
-  test("a task's model inserts after a --model that is followed by another flag", async () => {
-    const env = await setup("done", { args: ["--thinking", "off", "--model", "--thinking", "high"] });
-    const { end } = await runSession(
-      await env.adapter.start({ ...request(env, {}), model: "task-model" }),
-    );
-    expect(end.reason).toBe("done");
-    const argv = env.recordOf().argv;
-    const at = argv.indexOf("--thinking");
+    const at = argv.indexOf(expected[0] ?? "");
     expect(at).toBeGreaterThanOrEqual(0);
-    expect(argv.slice(at, at + 6)).toEqual([
-      "--thinking",
-      "off",
-      "--model",
-      "task-model",
-      "--thinking",
-      "high",
-    ]);
+    expect(argv.slice(at, at + expected.length)).toEqual(expected);
   });
 
   test("tool updates become events with masked summaries and no tool output", async () => {

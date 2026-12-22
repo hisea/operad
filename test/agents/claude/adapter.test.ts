@@ -18,6 +18,7 @@ import {
   type FakeScript,
   type FakeStep,
 } from "./fake-claude.ts";
+import { runSession } from "../support.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -74,21 +75,6 @@ function setup(
             .map((line) => JSON.parse(line) as Record<string, unknown>)
         : [],
   };
-}
-
-async function runSession(
-  session: AgentSession,
-  onEvent?: (event: AgentEvent) => void | Promise<void>,
-): Promise<{ readonly events: AgentEvent[]; readonly end: Extract<AgentEvent, { type: "end" }> }> {
-  const events: AgentEvent[] = [];
-  let end: Extract<AgentEvent, { type: "end" }> | undefined;
-  for await (const event of session.events) {
-    events.push(event);
-    await onEvent?.(event);
-    if (event.type === "end") end = event;
-  }
-  if (end === undefined) throw new Error("the session ended without an end event");
-  return { events, end };
 }
 
 function request(cwd: string, access: AccessProfile = {}) {
@@ -909,26 +895,13 @@ describe("the MCP servers of a request", () => {
   });
 
   test("are refused when one is named operad, and claude is not started", async () => {
-    for (const mcpServers of [
-      [{ name: "operad", command: "/bin/x", args: [] }],
-      { operad: { command: "/bin/x" } },
-      [{ name: "operad_", command: "/bin/x", args: [] }],
-      { "operad-": { command: "/bin/x" } },
-      [{ name: "operad--x", command: "/bin/x", args: [] }],
-      { "operad.-x": { command: "/bin/x" } },
-      [{ name: "operad_-x", command: "/bin/x", args: [] }],
-      { "OPERAD x": { command: "/bin/x" } },
-    ]) {
-      const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
-      const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
-      const { end } = await runSession(await h.adapter.resume(resumed));
-      expect(end).toMatchObject({
-        reason: "failed",
-        sessionId: SESSION,
-        message: 'the MCP server name "operad" is reserved',
-      });
-      expect(h.lines()).toEqual([]);
-    }
+    // Every spelling of the name is in runtime/mcp.test.ts.
+    const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
+    const mcpServers = [{ name: "operad", command: "/bin/x", args: [] }];
+    const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
+    const { end } = await runSession(await h.adapter.resume(resumed));
+    expect(end).toMatchObject({ reason: "failed", sessionId: SESSION, message: 'the MCP server name "operad" is reserved' });
+    expect(h.lines()).toEqual([]);
   });
 });
 
