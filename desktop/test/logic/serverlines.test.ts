@@ -5,91 +5,298 @@ import { setWordsLanguage } from "../../src/logic/words";
 afterEach(() => setWordsLanguage("en"));
 
 const line = (code: string, text: string, extra: Record<string, unknown> = {}) => ({ code, text, ...extra });
+const at = Date.UTC(2026, 11, 22, 9, 5);
+const ZH = { language: "zh-Hans", zone: "UTC" } as const;
+const EN = { language: "en", zone: "UTC" } as const;
+
+interface ReadingCase {
+  readonly language: "en" | "zh-Hans";
+  readonly zone: string;
+}
+
+interface LineCase {
+  readonly name: string;
+  readonly line: ReturnType<typeof line>;
+  readonly reading?: ReadingCase;
+  readonly expected: string;
+}
+
+// Every branch of serverLineText, in both languages.
+const LINE_CASES: readonly LineCase[] = [
+  { name: "waiting-for-acceptance", line: line("waiting-for-acceptance", "waiting for acceptance"), reading: ZH, expected: "等你处理" },
+  { name: "waiting-for-confirmation", line: line("waiting-for-confirmation", "waiting for confirmation"), reading: ZH, expected: "等待确认" },
+  { name: "paused", line: line("paused", "paused"), reading: ZH, expected: "已暂停" },
+  { name: "waiting-to-merge", line: line("waiting-to-merge", "waiting to merge"), reading: ZH, expected: "等待合并" },
+  { name: "review-is-clean", line: line("review-is-clean", "review is clean"), reading: ZH, expected: "审查没有问题" },
+  { name: "review-gave-no-findings", line: line("review-gave-no-findings", "review gave no findings"), reading: ZH, expected: "审查没有给出问题" },
+  { name: "review-could-not-be-opened", line: line("review-could-not-be-opened", "review could not be opened"), reading: ZH, expected: "审查无法打开" },
+  { name: "review-was-closed", line: line("review-was-closed", "the review was closed"), reading: ZH, expected: "审查已关闭" },
+  {
+    name: "waiting-for-tasks",
+    line: line("waiting-for-tasks", "waiting for tasks: t1, t2", { tasks: ["t1", "t2"] }),
+    reading: ZH,
+    expected: "等待任务：t1, t2",
+  },
+  {
+    name: "project-not-served",
+    line: line("project-not-served", 'project "alpha" is not served', { id: "alpha" }),
+    reading: ZH,
+    expected: "项目 “alpha” 未由这台服务器提供",
+  },
+  {
+    name: "skipped-times-next-at",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at }),
+    reading: ZH,
+    expected: "跳过 2 次，下一次：12月22日 09:05",
+  },
+  { name: "next-at", line: line("next-at", `next at ${at}`, { at }), reading: ZH, expected: "下一次：12月22日 09:05" },
+  { name: "starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: ZH, expected: "在 12月22日 09:05 开始" },
+  {
+    name: "waiting-for-place",
+    line: line("waiting-for-place", 'waiting for a place in queue "q"', { queue: "q" }),
+    reading: ZH,
+    expected: "在队列 “q” 里等待空位",
+  },
+  { name: "queue-full", line: line("queue-full", 'queue "q" is full', { queue: "q" }), reading: ZH, expected: "队列 “q” 已满" },
+  { name: "queue-has-no-agents", line: line("queue-has-no-agents", 'queue "q" has no agents', { queue: "q" }), reading: ZH, expected: "队列 “q” 没有 Agent" },
+  { name: "queue-has-no-settings", line: line("queue-has-no-settings", 'queue "q" has no settings', { queue: "q" }), reading: ZH, expected: "队列 “q” 没有设置" },
+  {
+    name: "queue-not-in-settings",
+    line: line("queue-not-in-settings", 'queue "q" is not in the project settings', { queue: "q" }),
+    reading: ZH,
+    expected: "队列 “q” 不在项目设置里",
+  },
+  {
+    name: "queue-names-unknown-node",
+    line: line("queue-names-unknown-node", 'queue "q" names worker node "linux", which the home does not know', { queue: "q", node: "linux" }),
+    reading: ZH,
+    expected: "队列 “q” 指定了 Worker 节点 “linux”，但这台服务器不知道它",
+  },
+  {
+    name: "waiting-for-agent with a holder",
+    line: line("waiting-for-agent", "waiting", { queue: "q", agent: "claude", used: 1, limit: 1, holders: ["a"] }),
+    reading: ZH,
+    expected: "在队列 “q” 里等待 Agent：等待 claude：1/1 个会话正在使用（正在运行：a）",
+  },
+  {
+    name: "waiting-for-agent with no holder",
+    line: line("waiting-for-agent", "waiting", { queue: "q", agent: "claude", used: 1, limit: 2, holders: [] }),
+    reading: ZH,
+    expected: "在队列 “q” 里等待 Agent：等待 claude：1/2 个会话正在使用",
+  },
+  {
+    name: "no-agent-for-model with models",
+    line: line("no-agent-for-model", "no model", { queue: "q", model: "m", models: ["a", "b"] }),
+    reading: ZH,
+    expected: "队列 “q” 里没有 Agent 支持模型 “m”；可用模型：a, b",
+  },
+  {
+    name: "no-agent-for-model with none",
+    line: line("no-agent-for-model", "no model", { queue: "q", model: "m", models: [] }),
+    reading: ZH,
+    expected: "队列 “q” 里没有 Agent 支持模型 “m”；可用模型：无",
+  },
+  {
+    name: "after-task-closed",
+    line: line("after-task-closed", "after task a, b was closed", { tasks: ["a", "b"] }),
+    reading: ZH,
+    expected: "任务 a, b 已关闭",
+  },
+  { name: "prepare-failed", line: line("prepare-failed", "prepare failed: boom", { detail: "boom" }), reading: ZH, expected: "准备失败：boom" },
+  {
+    name: "check-failed",
+    line: line("check-failed", "check failed 3 times: boom", { times: 3, detail: "boom" }),
+    reading: ZH,
+    expected: "失败 3 次：boom",
+  },
+  {
+    name: "review-found-major-problems",
+    line: line("review-found-major-problems", "review", { times: 2 }),
+    reading: ZH,
+    expected: "审查发现重要问题 2 次",
+  },
+  {
+    name: "changes-files-only-person-accepts",
+    line: line("changes-files-only-person-accepts", "files", { files: ["one.txt", "two.txt"] }),
+    reading: ZH,
+    expected: "改动文件只能由你验收：one.txt, two.txt",
+  },
+  {
+    name: "could-not-accept-after-review",
+    line: line("could-not-accept-after-review", "could not accept after review: boom", { detail: "boom" }),
+    reading: ZH,
+    expected: "审查后无法验收：boom",
+  },
+  { name: "review-failed", line: line("review-failed", "review failed: boom", { detail: "boom" }), reading: ZH, expected: "审查失败：boom" },
+  { name: "merge-failed", line: line("merge-failed", "merge failed: boom", { detail: "boom" }), reading: ZH, expected: "合并失败：boom" },
+  {
+    name: "worker-node-does-not-answer",
+    line: line("worker-node-does-not-answer", "node", { node: "linux" }),
+    reading: ZH,
+    expected: "Worker 节点 “linux” 没有应答",
+  },
+  {
+    name: "worker-node-could-not-take",
+    line: line("worker-node-could-not-take", "node", { node: "linux" }),
+    reading: ZH,
+    expected: "Worker 节点 “linux” 无法接收要检查的内容",
+  },
+  {
+    name: "agent-stopped",
+    line: line("agent-stopped", "the agent stopped (failed): detail", { detail: "failed: detail" }),
+    reading: ZH,
+    expected: "Agent 已停止：failed: detail",
+  },
+  { name: "link-closed", line: line("link-closed", "the plan was closed", { kind: "plan" }), reading: ZH, expected: "plan 已关闭" },
+  {
+    name: "link-failed",
+    line: line("link-failed", "code failed: stopped", { kind: "code", detail: "stopped" }),
+    reading: ZH,
+    expected: "code 失败：stopped",
+  },
+  {
+    name: "link-changed-files with files",
+    line: line("link-changed-files", "package changed files: a.txt, b.txt", { kind: "package", files: ["a.txt", "b.txt"] }),
+    reading: ZH,
+    expected: "package 改了文件：a.txt, b.txt",
+  },
+  { name: "link-changed-files without files", line: line("link-changed-files", "code changed files", { kind: "code" }), reading: ZH, expected: "code 改了文件" },
+  { name: "link-could-not-be-opened", line: line("link-could-not-be-opened", "code could not be opened", { kind: "code" }), reading: ZH, expected: "code 无法打开" },
+  {
+    name: "bot-review-started",
+    line: line("bot-review-started", "Review started: reading the recent chats."),
+    reading: ZH,
+    expected: "回顾开始：正在读最近的对话。",
+  },
+  { name: "nothing-to-do", line: line("nothing-to-do", "nothing to do"), reading: ZH, expected: "没有要做的事。" },
+  {
+    name: "work-tree-kept",
+    line: line("work-tree-kept", "The work tree was kept because it has uncommitted changes."),
+    reading: ZH,
+    expected: "工作树因为有未提交的改动而保留。",
+  },
+  { name: "bot-review-failed", line: line("bot-review-failed", "Review failed: boom.", { detail: "boom" }), reading: ZH, expected: "回顾失败：boom。" },
+  {
+    name: "bot-review-ended with proposals",
+    line: line("bot-review-ended", "Review ended: 2 proposals.", { proposals: 2, expired: 0 }),
+    reading: ZH,
+    expected: "回顾结束：2 个提议。",
+  },
+  {
+    name: "bot-review-ended with expired lines",
+    line: line("bot-review-ended", "Review ended: nothing to propose; 1 expired line removed.", { proposals: 0, expired: 1 }),
+    reading: ZH,
+    expected: "回顾结束：没有要提议的；删除了 1 行过期的记忆。",
+  },
+  {
+    name: "accepted-after-review",
+    line: line("accepted-after-review", "Accepted after review r1.", { id: "r1" }),
+    reading: ZH,
+    expected: "已按审查 r1 验收。",
+  },
+  {
+    name: "accepted-by-relayed",
+    line: line("accepted-by-relayed", "Accepted by the person, relayed by lead.", { session: "lead" }),
+    reading: ZH,
+    expected: "你已验收，由 lead 转达。",
+  },
+  { name: "merged-into", line: line("merged-into", "Merged into main.", { branch: "main" }), reading: ZH, expected: "已合并到 main。" },
+  {
+    name: "merged-unchecked",
+    line: line("merged-unchecked", "Merged into main without passing its checks.", { branch: "main" }),
+    reading: ZH,
+    expected: "未通过测试就合并到了 main。",
+  },
+  {
+    name: "tool-servers-off",
+    line: line("tool-servers-off", "Tool servers", { reason: "they could not be looked at" }),
+    reading: ZH,
+    expected: "其他来源的工具服务已关闭：无法查看它们。",
+  },
+  {
+    name: "tool-server-off",
+    line: line("tool-server-off", "Tool server", { toolServer: "files", reason: "it could not be started" }),
+    reading: ZH,
+    expected: "工具服务 “files” 已关闭：它无法启动。",
+  },
+  {
+    name: "changed-without-proposal",
+    line: line("changed-without-proposal", "Changed without a proposal: a.md.", { paths: ["a.md"] }),
+    reading: ZH,
+    expected: "未经提议而变化:a.md。",
+  },
+  {
+    name: "changed-without-proposal with task",
+    line: line("changed-without-proposal", "Changed without a proposal: a.md (task t7).", { paths: ["a.md"], detail: "t7" }),
+    reading: ZH,
+    expected: "未经提议而变化:a.md(任务 t7)。",
+  },
+  {
+    name: "settings-changed",
+    line: line("settings-changed", "Changed .operad/project.json.", { detail: ".operad/project.json", restarted: false }),
+    reading: ZH,
+    expected: "已更改 .operad/project.json。",
+  },
+  {
+    name: "settings-changed restarted",
+    line: line("settings-changed", "Changed .operad/project.json. The server had started again.", { detail: ".operad/project.json", restarted: true }),
+    reading: ZH,
+    expected: "已更改 .operad/project.json。服务器重新启动了。",
+  },
+  {
+    name: "settings-declined",
+    line: line("settings-declined", "Did not change .operad/project.json.", { detail: ".operad/project.json", restarted: false }),
+    reading: ZH,
+    expected: "未更改 .operad/project.json。",
+  },
+  {
+    name: "settings-declined restarted",
+    line: line("settings-declined", "Did not change .operad/project.json. The server had started again.", { detail: ".operad/project.json", restarted: true }),
+    reading: ZH,
+    expected: "未更改 .operad/project.json。服务器重新启动了。",
+  },
+  {
+    name: "settings-out-of-date",
+    line: line("settings-out-of-date", "Did not change .operad/project.json: the file changed after the proposal.", { detail: ".operad/project.json", restarted: false }),
+    reading: ZH,
+    expected: "未更改 .operad/project.json：展示之后文件已变化。",
+  },
+  {
+    name: "settings-out-of-date restarted",
+    line: line("settings-out-of-date", "Did not change .operad/project.json: the file changed after the proposal. The server had started again.", { detail: ".operad/project.json", restarted: true }),
+    reading: ZH,
+    expected: "未更改 .operad/project.json：展示之后文件已变化。服务器重新启动了。",
+  },
+  { name: "unknown code", line: line("future-code", "a future sentence"), reading: ZH, expected: "a future sentence" },
+  { name: "unknown code with a time", line: line("future-code", `next at ${at}`), reading: ZH, expected: "next at 12月22日 09:05" },
+  { name: "English starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: EN, expected: "starts at 22 Dec, 09:05" },
+  { name: "English next-at", line: line("next-at", `next at ${at}`, { at }), reading: EN, expected: "next at 22 Dec, 09:05" },
+  {
+    name: "English skipped-times-next-at",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at }),
+    reading: EN,
+    expected: "skipped 2 times, next at 22 Dec, 09:05",
+  },
+  {
+    name: "English starts-at in another zone",
+    line: line("starts-at", `starts at ${at}`, { at }),
+    reading: { language: "en", zone: "Asia/Shanghai" },
+    expected: "starts at 22 Dec, 17:05",
+  },
+  { name: "English other line", line: line("check-failed", "check failed 2 times: boom", { times: 2, detail: "boom" }), reading: EN, expected: "check failed 2 times: boom" },
+];
 
 describe("the server's lines in the app's language", () => {
-  test("English shows the server's text, whatever the code", () => {
-    const unknown = line("new-code", "a new line");
-    expect(serverLineText(unknown)).toBe("a new line");
-    expect(serverLineText(line("check-failed", "check failed 2 times: boom", { times: 2, detail: "boom" }))).toBe("check failed 2 times: boom");
-  });
-
-  test("Chinese words every waiting reason from its code and data", () => {
-    setWordsLanguage("zh-Hans");
-    expect(serverLineText(line("waiting-for-acceptance", "waiting for acceptance"))).toBe("等你处理");
-    expect(serverLineText(line("waiting-for-confirmation", "waiting for confirmation"))).toBe("等待确认");
-    expect(serverLineText(line("paused", "paused"))).toBe("已暂停");
-    expect(serverLineText(line("waiting-to-merge", "waiting to merge"))).toBe("等待合并");
-    expect(serverLineText(line("waiting-for-tasks", "waiting for tasks: t1, t2", { tasks: ["t1", "t2"] }))).toBe("等待任务：t1, t2");
-    expect(serverLineText(line("queue-full", 'queue "q" is full', { queue: "q" }))).toBe("队列 “q” 已满");
-    expect(serverLineText(line("waiting-for-place", 'waiting for a place in queue "q"', { queue: "q" }))).toBe("在队列 “q” 里等待空位");
-    expect(serverLineText(line("waiting-for-agent", "waiting", { queue: "q", agent: "claude", used: 1, limit: 1, holders: ["a"] }))).toBe(
-      "在队列 “q” 里等待 Agent：等待 claude：1/1 个会话正在使用（正在运行：a）",
-    );
-    expect(serverLineText(line("no-agent-for-model", "no model", { queue: "q", model: "m", models: ["a", "b"] }))).toBe(
-      "队列 “q” 里没有 Agent 支持模型 “m”；可用模型：a, b",
-    );
-    expect(serverLineText(line("after-task-closed", "after task a was closed", { tasks: ["a"] }))).toBe("任务 a 已关闭");
-    expect(serverLineText(line("project-not-served", 'project "alpha" is not served', { id: "alpha" }))).toBe(
-      "项目 “alpha” 未由这台服务器提供",
-    );
-    expect(serverLineText(line("prepare-failed", "prepare failed: boom", { detail: "boom" }))).toBe("准备失败：boom");
-    expect(serverLineText(line("check-failed", "check failed 3 times: boom", { times: 3, detail: "boom" }))).toBe("失败 3 次：boom");
-    expect(serverLineText(line("review-found-major-problems", "review", { times: 2 }))).toBe("审查发现重要问题 2 次");
-    expect(serverLineText(line("changes-files-only-person-accepts", "files", { files: ["one.txt"] }))).toBe("改动文件只能由你验收：one.txt");
-    expect(serverLineText(line("worker-node-does-not-answer", "node", { node: "linux" }))).toBe("Worker 节点 “linux” 没有应答");
-    expect(serverLineText(line("link-failed", "code failed: stopped", { kind: "code", detail: "stopped" }))).toBe("code 失败：stopped");
-    expect(serverLineText(line("link-changed-files", "package changed files: a.txt, b.txt", { kind: "package", files: ["a.txt", "b.txt"] }))).toBe(
-      "package 改了文件：a.txt, b.txt",
-    );
-    expect(serverLineText(line("link-changed-files", "code changed files", { kind: "code" }))).toBe("code 改了文件");
-    expect(serverLineText(line("link-closed", "the plan was closed", { kind: "plan" }))).toBe("plan 已关闭");
-  });
-
-  test("Chinese words the server's lines in chats from their codes and data", () => {
-    setWordsLanguage("zh-Hans");
-    expect(serverLineText(line("accepted-after-review", "Accepted after review r1.", { id: "r1" }))).toBe("已按审查 r1 验收。");
-    expect(serverLineText(line("merged-into", "Merged into main.", { branch: "main" }))).toBe("已合并到 main。");
-    expect(serverLineText(line("merged-unchecked", "Merged into main without passing its checks.", { branch: "main" }))).toBe(
-      "未通过测试就合并到了 main。",
-    );
-    expect(serverLineText(line("nothing-to-do", "nothing to do"))).toBe("没有要做的事。");
-    expect(serverLineText(line("bot-review-started", "Review started: reading the recent chats."))).toBe("回顾开始：正在读最近的对话。");
-    expect(serverLineText(line("bot-review-ended", "Review ended: 2 proposals.", { proposals: 2, expired: 0 }))).toBe("回顾结束：2 个提议。");
-    expect(serverLineText(line("bot-review-ended", "Review ended: nothing to propose; 1 expired line removed.", { proposals: 0, expired: 1 }))).toBe(
-      "回顾结束：没有要提议的；删除了 1 行过期的记忆。",
-    );
-    expect(serverLineText(line("bot-review-failed", "Review failed: boom.", { detail: "boom" }))).toBe("回顾失败：boom。");
-    expect(serverLineText(line("changed-without-proposal", "Changed without a proposal: a.md.", { paths: ["a.md"] }))).toBe(
-      "未经提议而变化:a.md。",
-    );
-    expect(serverLineText(line("changed-without-proposal", "Changed without a proposal: a.md (task t7).", { paths: ["a.md"], detail: "t7" }))).toBe(
-      "未经提议而变化:a.md(任务 t7)。",
-    );
-    expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason: "it could not be started" }))).toBe(
-      "工具服务 “files” 已关闭：它无法启动。",
-    );
-    expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason: "it could not be started: boom" }))).toBe(
-      "工具服务 “files” 已关闭：它无法启动：boom。",
-    );
-    for (const [reason, chinese] of [
-      ['the file of secrets has a name that is not allowed: "x", so the secrets of this bot are not used', '密钥文件里有不允许的名字:"x",所以这个 bot 的密钥都不使用'],
-      ['the file of secrets has a name that is not allowed: "x", so it is not used', '密钥文件里有不允许的名字:"x",所以不使用'],
-      ['the file of secrets has no list of values under "files", so the secrets of this bot are not used', '密钥文件里 "files" 下没有值的列表,所以这个 bot 的密钥都不使用'],
-      ["the file of secrets has no list of servers for this bot, so its secrets are not used", "密钥文件里没有这个 bot 的服务列表,所以它的密钥不使用"],
-      ['the file of secrets has a value of API_KEY that is not a text of 6 to 20000 characters, so the secrets of this bot are not used', "密钥文件里 API_KEY 的值不是 6 到 20000 个字符的文字,所以这个 bot 的密钥都不使用"],
-    ] as const) {
-      expect(serverLineText(line("tool-servers-off", "Tool servers", { reason }))).toBe(`其他来源的工具服务已关闭：${chinese}。`);
+  test("every serverLineText branch is table-driven in both languages", () => {
+    for (const entry of LINE_CASES) {
+      expect(serverLineText(entry.line, entry.reading), entry.name).toBe(entry.expected);
     }
-    expect(serverLineText(line("settings-changed", "Changed .operad/project.json.", { detail: ".operad/project.json", restarted: true }))).toBe(
-      "已更改 .operad/project.json。服务器重新启动了。",
-    );
   });
 
   test("a code the app does not know falls back to the server's English, and an older server's reason is read as before", () => {
     setWordsLanguage("zh-Hans");
-    expect(serverLineText(line("future-code", "a future sentence"))).toBe("a future sentence");
-    const at = Date.UTC(2026, 11, 22, 9, 5);
-    expect(taskReasonText({ reason: `starts at ${at}` }, { language: "zh-Hans", zone: "UTC" })).toBe("starts at 12月22日 09:05");
+    const old = Date.UTC(2026, 11, 22, 9, 5);
+    expect(taskReasonText({ reason: `starts at ${old}` }, { language: "zh-Hans", zone: "UTC" })).toBe("starts at 12月22日 09:05");
     expect(taskReasonText({ reason: "waiting for acceptance", reasonLine: line("waiting-for-acceptance", "waiting for acceptance") })).toBe(
       "等你处理",
     );
@@ -98,13 +305,47 @@ describe("the server's lines in the app's language", () => {
     );
     expect(messageLineText({ text: "a plain note" })).toBe("a plain note");
   });
+});
 
-  test("times in a server line follow the app's language and the computer's zone", () => {
-    const at = Date.UTC(2026, 11, 22, 9, 5);
-    expect(serverLineText(line("starts-at", `starts at ${at}`, { at }), { language: "zh-Hans", zone: "UTC" })).toBe("在 12月22日 09:05 开始");
-    expect(serverLineText(line("next-at", `next at ${at}`, { at }), { language: "en", zone: "UTC" })).toBe(`next at ${at}`);
-    expect(serverLineText(line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at }), { language: "zh-Hans", zone: "UTC" })).toBe(
-      "跳过 2 次，下一次：12月22日 09:05",
-    );
+// Every branch of toolReasonText, through the line that carries it.
+const TOOL_REASONS: readonly (readonly [string, string])[] = [
+  ['the file of secrets has a name that is not allowed: "x", so it is not used', '密钥文件里有不允许的名字:"x",所以不使用'],
+  ['the file of secrets has a name that is not allowed: "x", so the secrets of this bot are not used', '密钥文件里有不允许的名字:"x",所以这个 bot 的密钥都不使用'],
+  ['the file of secrets has no list of values under "files", so the secrets of this bot are not used', '密钥文件里 "files" 下没有值的列表,所以这个 bot 的密钥都不使用'],
+  ["the file of secrets has no list of servers for this bot, so its secrets are not used", "密钥文件里没有这个 bot 的服务列表,所以它的密钥不使用"],
+  [
+    "the file of secrets has a value of API_KEY that is not a text of 6 to 20000 characters, so the secrets of this bot are not used",
+    "密钥文件里 API_KEY 的值不是 6 到 20000 个字符的文字,所以这个 bot 的密钥都不使用",
+  ],
+  ["ada is not given them", "ada 不使用它们"],
+  ["they could not be looked at", "无法查看它们"],
+  ["the file of secrets cannot be read", "无法读取密钥文件"],
+  ["the file of secrets is not valid JSON, so nothing in it is used", "密钥文件不是有效的 JSON,其中的内容都不使用"],
+  ["the file of secrets is not an object, so nothing in it is used", "密钥文件不是对象,其中的内容都不使用"],
+  ["its tools changed; the inbox asks whether to allow them", "它的工具变了;收件箱会问是否允许"],
+  ["its tools changed and wait for you in the inbox", "它的工具变了,等你在收件箱里决定"],
+  ["its tools changed and you did not agree", "它的工具变了,你没有同意"],
+  ["API_KEY has no value kept", "API_KEY 没有保存值"],
+  ["it could not be started", "它无法启动"],
+  ["it could not be started: boom", "它无法启动：boom"],
+  ["it did not list its tools in time", "它没有及时列出工具"],
+  ["it did not answer the start of the protocol", "它没有回应协议的开始"],
+  ["it did not list its tools", "它没有列出工具"],
+  ["it did not start", "它没有启动"],
+  ["it could not be looked at", "它无法被查看"],
+  ["it ended with status 7 before it listed its tools", "它在列出工具前以状态 7 结束"],
+  ["a brand new reason", "a brand new reason"],
+];
+
+describe("the tool server reasons", () => {
+  test("every toolReasonText reason is table-driven", () => {
+    for (const [reason, chinese] of TOOL_REASONS) {
+      expect(serverLineText(line("tool-servers-off", "Tool servers", { reason }), ZH), reason).toBe(
+        `其他来源的工具服务已关闭：${chinese}。`,
+      );
+      expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason }), ZH), reason).toBe(
+        `工具服务 “files” 已关闭：${chinese}。`,
+      );
+    }
   });
 });

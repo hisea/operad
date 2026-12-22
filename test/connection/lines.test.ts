@@ -123,6 +123,16 @@ describe("the codes and data of task waiting reasons", () => {
       text: "the agent stopped (failed): detail",
       detail: "failed: detail",
     });
+    expect(taskReasonLine("the agent stopped (timeout): the command (x) exited 1")).toEqual({
+      code: "agent-stopped",
+      text: "the agent stopped (timeout): the command (x) exited 1",
+      detail: "timeout: the command (x) exited 1",
+    });
+    expect(taskReasonLine("the agent stopped (failed (one)): detail (two)")).toEqual({
+      code: "agent-stopped",
+      text: "the agent stopped (failed (one)): detail (two)",
+      detail: "failed (one): detail (two)",
+    });
   });
 
   test("an unknown reason keeps its English as a text line", () => {

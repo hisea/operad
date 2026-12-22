@@ -4217,6 +4217,26 @@ test("a queued task's row in the Inbox says the time it waits for as a time, not
   expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
 });
 
+test("a queued task's server reasonLine with a time shows the readable time, not milliseconds", async () => {
+  const w = running();
+  const at = new Date(2026, 11, 22, 9, 5).getTime();
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const written = `starts at ${date.getDate()} ${months[date.getMonth()]}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const queued = task("t3", "queued", {
+    title: "Waits for its time",
+    reason: `starts at ${at}`,
+    reasonLine: { code: "starts-at", text: `starts at ${at}`, at },
+  });
+  w.inbox = [{ kind: "task", task: queued }];
+  w.tasks = [queued];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t3");
+  expect(app.texts()).toContain(written);
+  expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
+});
+
 test("every row beside the sheet is 88 high whatever it holds, with the steps on one line", async () => {
   const app = await openApp(rowsWorld());
   await app.waitFor("id:row:task:t4");

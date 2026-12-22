@@ -112,7 +112,7 @@ function toolReasonText(reason: string): string {
 
 /** One server line in the language in use; an unknown code is the server's English. */
 export function serverLineText(line: ServerLine, reading: Reading = {}): string {
-  if ((reading.language ?? wordsLanguage()) === "en") return line.text;
+  if ((reading.language ?? wordsLanguage()) === "en") return withTimesRead(line.text, reading);
   const at = (): string => dateTimeText(line.at ?? 0, reading);
   switch (line.code) {
     case "waiting-for-acceptance":
@@ -218,7 +218,7 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
     case "settings-out-of-date":
       return zh.settingsOutOfDate(line.detail ?? "", line.restarted === true);
     default:
-      return line.text;
+      return withTimesRead(line.text, reading);
   }
 }
 
