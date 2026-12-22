@@ -3,7 +3,6 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
-import { firstFamily } from "../src/logic/fonts";
 import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import { builds } from "./pages";
@@ -4621,13 +4620,17 @@ test("fonts: a missing, broken or unknown value is the theme's, and the app star
   expect(app.accessibility("id:scale:100")?.checked).toBe("true");
 });
 
+// The shipped themes' font lists, which a family the person chose is put in front of. Reading's is the Interface's.
+const THEME_SANS = "Geist, 'PingFang SC', 'Noto Sans SC', sans-serif";
+const THEME_MONO = "'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', monospace";
+
 test("fonts: a family the system no longer has falls back to the theme's font, in the window and in the sample", async () => {
   const w = fontsFile({ fonts: { reading: { family: "Gone Sans" } } });
   const app = await openFonts(w);
   // The family is asked for first; for what it lacks, the theme's font follows it.
-  expect(app.spanStyle(SAMPLE).fontFamily).toBe("'Gone Sans', Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
-  // The window's own reading text is asked in it too: nsh reports the first family it is asked for.
-  expect(firstFamily(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily ?? "")).toBe("Geist");
+  expect(app.spanStyle(SAMPLE).fontFamily).toBe(`'Gone Sans', ${THEME_SANS}`);
+  // The sidebar's text is the Interface's, which has no choice: the theme's list alone. nsh reports the whole list asked for.
+  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily).toBe(THEME_SANS);
   // It is listed as the choice, so that it can be chosen again or replaced.
   expect(app.accessibility("id:family:reading")?.value).toBe("Gone Sans");
   await app.press("id:family:reading");
@@ -4736,16 +4739,16 @@ test("fonts: the person's Reading and Code reach the open page's title, chat tex
   await app.waitFor("id:title");
   // The title grows with the reading size (26 of 15 is 31.2 of 18) and keeps its semibold; its face is the person's.
   const title = app.spanStyle("id:title >> text:Plan the release");
-  expect(firstFamily(title.fontFamily ?? "")).toBe("Newsreader");
+  expect(title.fontFamily).toBe(`'Newsreader', ${THEME_SANS}`);
   expect(Math.round(title.fontSize * 10)).toBe(312);
   expect(title.fontWeight).toBe(600);
   // The id is in the Code face and size, 12 of 13 on 15.
   const id = app.spanStyle("text:t-one");
-  expect(firstFamily(id.fontFamily ?? "")).toBe("monospace");
+  expect(id.fontFamily).toBe(`monospace, ${THEME_MONO}`);
   expect(Math.round(id.fontSize * 100)).toBe(1385);
   // The Interface: the sidebar's labels.
   const nav = app.spanStyle("id:nav:tasks >> text:Tasks");
-  expect(firstFamily(nav.fontFamily ?? "")).toBe("JetBrains Mono");
+  expect(nav.fontFamily).toBe(`'JetBrains Mono', ${THEME_SANS}`);
   expect(Math.round(nav.fontSize * 100)).toBe(1500);
 });
 

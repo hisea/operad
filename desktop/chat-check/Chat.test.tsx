@@ -2,7 +2,6 @@
 // The test plays the server: it answers each request and sends each chat
 // stream's events. The app's clock is manual: only `app.wait` moves it.
 import { expect, open, test } from "nsh/test";
-import { firstFamily } from "../src/logic/fonts";
 import { MOTION_MS } from "../src/logic/motion";
 
 interface Call {
@@ -1835,8 +1834,7 @@ test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 
     expect([bar.width, bar.height]).toEqual([7, 4]);
     if (index > 0) expect(bar.x - (bars[index - 1]?.x ?? 0)).toBe(9);
   }
-  const idStyle = app.spanStyle(`${chipOf(A)} >> text:${A}`);
-  expect({ ...idStyle, fontFamily: firstFamily(idStyle.fontFamily ?? "") }).toMatchObject({ fontFamily: "JetBrains Mono", fontSize: 12, color: "#1a1a1eff" });
+  expect(app.spanStyle(`${chipOf(A)} >> text:${A}`)).toMatchObject({ fontFamily: "'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', monospace", fontSize: 12, color: "#1a1a1eff" });
 });
 
 test("a chip does not make its line taller", async () => {

@@ -2,7 +2,6 @@
 // of a smallest view (fonts-check.tsx). The Settings page's Fonts section is
 // built on these answers; a test here says so when nsh changes one.
 import { expect, open, test } from "nsh/test";
-import { firstFamily } from "../src/logic/fonts";
 
 const options = { platform: "macos", width: 800, height: 700, clock: {} } as const;
 
@@ -20,9 +19,9 @@ test("the app cannot list the installed families: nsh has a font scale and a way
 
 test("a changed font token changes a running window", async () => {
   const app = await open("./fonts-check.tsx", options);
-  expect(firstFamily(app.spanStyle("text:from the theme").fontFamily ?? "")).toBe("Geist");
+  expect(app.spanStyle("text:from the theme").fontFamily).toBe("Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
   await app.press("id:theme");
-  expect(firstFamily(app.spanStyle("text:from the theme").fontFamily ?? "")).toBe("Courier New");
+  expect(app.spanStyle("text:from the theme").fontFamily).toBe("Courier New");
   // The text that named its family is not the theme's.
   expect(app.spanStyle("text:named by its family").fontFamily).toBe("Menlo");
 });

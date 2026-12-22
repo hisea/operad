@@ -56,6 +56,23 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(makeModel().credentials?.token, "tok_secret+1")
     }
 
+    func testThePagesUseTheServerThePairingChecked() async {
+        // A new fake for every server made, so one made after the check differs.
+        var made: [FakeServer] = []
+        let model = AppModel(store: PairingStore(defaults: defaults, tokens: tokens)) { _, _ in
+            let server = FakeServer()
+            server.answer("listProjects", with: ProjectList(projects: []))
+            made.append(server)
+            return server
+        }
+
+        let paired = await model.pair(scanned: scanned)
+
+        XCTAssertTrue(paired)
+        XCTAssertEqual(made.first?.calls, [.listProjects])
+        XCTAssertTrue((model.server as? FakeServer) === made.first)
+    }
+
     func testAPayloadThatIsNotAPairingStoresNothing() async {
         let model = makeModel()
 
