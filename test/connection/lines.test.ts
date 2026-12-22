@@ -96,6 +96,11 @@ describe("the codes and data of task waiting reasons", () => {
     expect(taskReasonLine("review could not be opened")).toEqual({ code: "review-could-not-be-opened", text: "review could not be opened" });
     expect(taskReasonLine("review failed: boom")).toEqual({ code: "review-failed", text: "review failed: boom", detail: "boom" });
     expect(taskReasonLine("the review was closed")).toEqual({ code: "review-was-closed", text: "the review was closed" });
+    expect(taskReasonLine("the review stopped")).toEqual({ code: "review-stopped", text: "the review stopped" });
+    expect(taskReasonLine("checks run again")).toEqual({ code: "checks-run-again", text: "checks run again" });
+    expect(taskReasonLine("checks changed, run again")).toEqual({ code: "checks-changed-run-again", text: "checks changed, run again" });
+    expect(taskReasonLine("checks failed")).toEqual({ code: "checks-failed", text: "checks failed" });
+    expect(taskReasonLine("the checks failed")).toEqual({ code: "checks-failed", text: "the checks failed" });
     expect(taskReasonLine('worker node "linux" does not answer')).toEqual({
       code: "worker-node-does-not-answer",
       text: 'worker node "linux" does not answer',
@@ -138,6 +143,60 @@ describe("the codes and data of task waiting reasons", () => {
   test("an unknown reason keeps its English as a text line", () => {
     expect(taskReasonLine("something new")).toEqual({ code: "text", text: "something new" });
   });
+
+  test("every reason the server can store has a code other than text", () => {
+    const reasons = [
+      "waiting for acceptance",
+      "waiting for confirmation",
+      "paused",
+      "waiting for tasks: t1, t2",
+      'project "alpha" is not served',
+      "skipped 2 times, next at 4500",
+      "next at 1500",
+      "starts at 9000",
+      "waiting to merge",
+      'waiting for a place in queue "q"',
+      'queue "q" is full',
+      'queue "q" has no agents',
+      'queue "q" has no settings',
+      'queue "q" is not in the project settings',
+      'queue "q" names worker node "linux", which the home does not know',
+      'waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a)',
+      'no agent in queue "q" allows model "m"; allowed models: a, b',
+      'no agent in queue "q" allows model "m"; allowed models: none',
+      "after task a, b was closed",
+      "prepare failed: boom",
+      "check failed 3 times: boom",
+      "check failed 1 times: checks failed",
+      "checks run again",
+      "checks changed, run again",
+      "checks failed",
+      "the checks failed",
+      "review is clean",
+      "review gave no findings",
+      "review found major problems 2 times",
+      "review could not be opened",
+      "the review was closed",
+      "the review stopped",
+      "review failed: boom",
+      "review failed: the review stopped",
+      "changes files only the person accepts: one.txt",
+      "could not accept after review: boom",
+      "merge failed: boom",
+      'worker node "linux" does not answer',
+      'worker node "linux" could not take the content',
+      "the agent stopped (timeout): the command (x) exited 1",
+      "code failed: stopped",
+      "package failed: the command exited 1",
+      "package failed: prepare failed: boom",
+      "code changed files",
+      "package changed files: a.txt, b.txt",
+      "code could not be opened",
+      "code was closed",
+      "the plan was closed",
+    ];
+    for (const reason of reasons) expect(taskReasonLine(reason).code, reason).not.toBe("text");
+  });
 });
 
 describe("the codes and data of the server's lines in chats", () => {
@@ -146,6 +205,77 @@ describe("the codes and data of the server's lines in chats", () => {
       code: "accepted-after-review",
       text: "Accepted after review r1.",
       id: "r1",
+    });
+    expect(noteLine("Applied: memory file topics/tea.md.")).toEqual({
+      code: "proposal-applied",
+      text: "Applied: memory file topics/tea.md.",
+      detail: "memory file topics/tea.md",
+    });
+    expect(noteLine("Not applied: memory file topics/tea.md.")).toEqual({
+      code: "proposal-declined",
+      text: "Not applied: memory file topics/tea.md.",
+      detail: "memory file topics/tea.md",
+    });
+    expect(noteLine("Not applied: the server started again before an answer.")).toEqual({
+      code: "proposal-expired",
+      text: "Not applied: the server started again before an answer.",
+    });
+    expect(noteLine("Not applied: memory file topics/tea.md changed after it was proposed.")).toEqual({
+      code: "proposal-out-of-date",
+      text: "Not applied: memory file topics/tea.md changed after it was proposed.",
+      detail: "memory file topics/tea.md",
+    });
+    expect(noteLine("Added: project tkrs (/tmp/tkrs). .operad/project.json is a new file in that repository and nothing is committed there.")).toEqual({
+      code: "project-added-new",
+      text: "Added: project tkrs (/tmp/tkrs). .operad/project.json is a new file in that repository and nothing is committed there.",
+      id: "tkrs",
+      path: "/tmp/tkrs",
+    });
+    expect(noteLine("Added: project tkrs (/tmp/tkrs). Its own .operad/project.json was kept as it was.")).toEqual({
+      code: "project-added-kept",
+      text: "Added: project tkrs (/tmp/tkrs). Its own .operad/project.json was kept as it was.",
+      id: "tkrs",
+      path: "/tmp/tkrs",
+    });
+    expect(noteLine("Removed: project tkrs. The folder /tmp/tkrs stays.")).toEqual({
+      code: "project-removed",
+      text: "Removed: project tkrs. The folder /tmp/tkrs stays.",
+      id: "tkrs",
+      path: "/tmp/tkrs",
+    });
+    expect(noteLine("Not added: /tmp/tkrs.")).toEqual({ code: "project-not-added", text: "Not added: /tmp/tkrs.", path: "/tmp/tkrs" });
+    expect(noteLine("Not removed: tkrs.")).toEqual({ code: "project-not-removed", text: "Not removed: tkrs.", id: "tkrs" });
+    expect(noteLine("Not done: the server started again before an answer.")).toEqual({
+      code: "project-not-done",
+      text: "Not done: the server started again before an answer.",
+    });
+    expect(noteLine("Not added: /tmp/tkrs changed. Ask again if the person still wants it.")).toEqual({
+      code: "project-not-added-changed",
+      text: "Not added: /tmp/tkrs changed. Ask again if the person still wants it.",
+      detail: "/tmp/tkrs changed",
+    });
+    expect(noteLine("Not removed: tkrs changed. Ask again if the person still wants it.")).toEqual({
+      code: "project-not-removed-changed",
+      text: "Not removed: tkrs changed. Ask again if the person still wants it.",
+      detail: "tkrs changed",
+    });
+    expect(noteLine("Not added: /tmp/tkrs. The person wrote: \"later\"")).toEqual({
+      code: "project-not-added",
+      text: "Not added: /tmp/tkrs. The person wrote: \"later\"",
+      path: "/tmp/tkrs",
+      personWrote: "\"later\"",
+    });
+    expect(noteLine("Added: tool server \"files\".")).toEqual({ code: "tool-server-added", text: "Added: tool server \"files\".", toolServer: "files" });
+    expect(noteLine("Not added: tool server \"files\".")).toEqual({ code: "tool-server-not-added", text: "Not added: tool server \"files\".", toolServer: "files" });
+    expect(noteLine("Not added: tool server \"files\": boom")).toEqual({
+      code: "tool-server-not-added-reason",
+      text: "Not added: tool server \"files\": boom",
+      toolServer: "files",
+      reason: "boom",
+    });
+    expect(noteLine("Not added: the server started again before an answer.")).toEqual({
+      code: "tool-server-not-added-restarted",
+      text: "Not added: the server started again before an answer.",
     });
     expect(noteLine("Accepted by the person, relayed by lead.")).toEqual({
       code: "accepted-by-relayed",
@@ -231,6 +361,46 @@ describe("the codes and data of the server's lines in chats", () => {
       restarted: false,
     });
     expect(noteLine("a line of the server")).toEqual({ code: "text", text: "a line of the server" });
+  });
+
+  test("every server chat line the code writes has a code other than text", () => {
+    const lines = [
+      "Review started: reading the recent chats.",
+      "Review failed: boom.",
+      "Review ended: 2 proposals.",
+      "Review ended: nothing to propose.",
+      "Review ended: 1 proposal; 1 expired line removed.",
+      "Accepted after review r1.",
+      "Accepted by the person, relayed by lead.",
+      "Merged into main.",
+      "Merged into main without passing its checks.",
+      "Tool servers of other makers are off: they could not be looked at.",
+      'Tool server "files" is off: it could not be started.',
+      "Changed without a proposal: a.md.",
+      "Changed without a proposal: a.md (task t7).",
+      "Changed .operad/project.json.",
+      "Did not change .operad/project.json.",
+      "Did not change .operad/project.json: the file changed after the proposal.",
+      "nothing to do",
+      "The work tree was kept because it has uncommitted changes.",
+      "Applied: memory file topics/tea.md.",
+      "Not applied: memory file topics/tea.md.",
+      "Not applied: the server started again before an answer.",
+      "Not applied: memory file topics/tea.md changed after it was proposed.",
+      "Added: project tkrs (/tmp/tkrs). .operad/project.json is a new file in that repository and nothing is committed there.",
+      "Added: project tkrs (/tmp/tkrs). Its own .operad/project.json was kept as it was.",
+      "Removed: project tkrs. The folder /tmp/tkrs stays.",
+      "Not added: /tmp/tkrs.",
+      "Not removed: tkrs.",
+      "Not done: the server started again before an answer.",
+      "Not added: /tmp/tkrs changed. Ask again if the person still wants it.",
+      "Not removed: tkrs changed. Ask again if the person still wants it.",
+      'Added: tool server "files".',
+      'Not added: tool server "files".',
+      'Not added: tool server "files": boom',
+      "Not added: the server started again before an answer.",
+    ];
+    for (const text of lines) expect(noteLine(text).code, text).not.toBe("text");
   });
 });
 

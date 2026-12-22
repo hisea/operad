@@ -31,6 +31,8 @@ export interface ServerLine {
   readonly reason?: string;
   readonly session?: string;
   readonly restarted?: boolean;
+  readonly path?: string;
+  readonly personWrote?: string;
 }
 
 function line(code: string, text: string, extra: Omit<ServerLine, "code" | "text"> = {}): ServerLine {
@@ -59,6 +61,15 @@ export function taskReasonLine(reason: string): ServerLine {
       return line("review-could-not-be-opened", reason);
     case "the review was closed":
       return line("review-was-closed", reason);
+    case "the review stopped":
+      return line("review-stopped", reason);
+    case "checks run again":
+      return line("checks-run-again", reason);
+    case "checks changed, run again":
+      return line("checks-changed-run-again", reason);
+    case "checks failed":
+    case "the checks failed":
+      return line("checks-failed", reason);
   }
   const matched = (pattern: RegExp): RegExpExecArray | undefined => pattern.exec(reason) ?? undefined;
   let found = matched(/^waiting for tasks: ([\s\S]*)$/);
@@ -177,6 +188,42 @@ export function noteLine(text: string): ServerLine {
   if (found !== undefined) {
     return line("tool-server-off", text, { toolServer: found[1] ?? "", reason: found[2] ?? "" });
   }
+  if (text === "Not applied: the server started again before an answer.") return line("proposal-expired", text);
+  found = run(/^Not applied: ([\s\S]*) changed after it was proposed\.$/, text);
+  if (found !== undefined) return line("proposal-out-of-date", text, { detail: found[1] ?? "" });
+  found = run(/^Applied: ([\s\S]*)\.$/, text);
+  if (found !== undefined) return line("proposal-applied", text, { detail: found[1] ?? "" });
+  found = run(/^Not applied: ([\s\S]*)\.$/, text);
+  if (found !== undefined) return line("proposal-declined", text, { detail: found[1] ?? "" });
+  if (text === "Not done: the server started again before an answer.") return line("project-not-done", text);
+  if (text === "Not added: the server started again before an answer.") return line("tool-server-not-added-restarted", text);
+  found = run(/^Added: tool server "(.*)"\.$/, text);
+  if (found !== undefined) return line("tool-server-added", text, { toolServer: found[1] ?? "" });
+  found = run(/^Not added: tool server "(.*)": ([\s\S]*)$/, text);
+  if (found !== undefined) {
+    return line("tool-server-not-added-reason", text, { toolServer: found[1] ?? "", reason: found[2] ?? "" });
+  }
+  found = run(/^Not added: tool server "(.*)"\.$/, text);
+  if (found !== undefined) return line("tool-server-not-added", text, { toolServer: found[1] ?? "" });
+  const wrote = run(/^([\s\S]*) The person wrote: (".*")$/, text);
+  const projectCore = wrote === undefined ? text : (wrote[1] ?? "");
+  const personWrote = wrote === undefined ? undefined : (wrote[2] ?? "");
+  const projectLine = (code: string, extra: Omit<Parameters<typeof line>[2] & object, never> = {}) =>
+    line(code, text, { ...extra, ...(personWrote === undefined ? {} : { personWrote }) });
+  found = run(/^Added: project (.*?) \((.*)\)\. \.operad\/project\.json is a new file in that repository and nothing is committed there\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-added-new", { id: found[1] ?? "", path: found[2] ?? "" });
+  found = run(/^Added: project (.*?) \((.*)\)\. Its own \.operad\/project\.json was kept as it was\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-added-kept", { id: found[1] ?? "", path: found[2] ?? "" });
+  found = run(/^Removed: project (.*)\. The folder (.*) stays\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-removed", { id: found[1] ?? "", path: found[2] ?? "" });
+  found = run(/^Not added: (.*)\. Ask again if the person still wants it\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-not-added-changed", { detail: found[1] ?? "" });
+  found = run(/^Not removed: (.*)\. Ask again if the person still wants it\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-not-removed-changed", { detail: found[1] ?? "" });
+  found = run(/^Not removed: (.*)\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-not-removed", { id: found[1] ?? "" });
+  found = run(/^Not added: (.*)\.$/, projectCore);
+  if (found !== undefined) return projectLine("project-not-added", { path: found[1] ?? "" });
   found = run(/^Changed without a proposal: ([\s\S]*)\.$/, text);
   if (found !== undefined) {
     let paths = found[1] ?? "";

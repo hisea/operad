@@ -15,6 +15,10 @@ const zh = {
   reviewNoFindings: "审查没有给出问题",
   reviewCouldNotOpen: "审查无法打开",
   reviewClosed: "审查已关闭",
+  reviewStopped: "审查已停止",
+  checksRunAgain: "重新测试",
+  checksChangedRunAgain: "测试已更改，重新测试",
+  checksFailed: "测试失败",
   tasks: (ids: readonly string[]): string => `等待任务：${ids.join(", ")}`,
   projectNotServed: (id: string): string => `项目 “${id}” 未由这台服务器提供`,
   startsAt: (at: string): string => `在 ${at} 开始`,
@@ -72,7 +76,35 @@ const zh = {
   settingsDeclined: (file: string, restarted: boolean): string => `未更改 ${file}。${restarted ? "服务器重新启动了。" : ""}`,
   settingsOutOfDate: (file: string, restarted: boolean): string =>
     `未更改 ${file}：展示之后文件已变化。${restarted ? "服务器重新启动了。" : ""}`,
+  proposalApplied: (subject: string): string => `已应用:${proposalSubjectZh(subject)}`,
+  proposalDeclined: (subject: string): string => `未应用:${proposalSubjectZh(subject)}`,
+  proposalExpired: "未应用:服务器在回答前重新启动了",
+  proposalOutOfDate: (subject: string): string => `未应用:${proposalSubjectZh(subject)} 在提议之后已变化`,
+  projectAddedNew: (id: string, path: string): string =>
+    `已添加:项目 ${id}(${path})。该仓库中的 .operad/project.json 是新文件,没有提交任何内容。`,
+  projectAddedKept: (id: string, path: string): string =>
+    `已添加:项目 ${id}(${path})。保留了它自己的 .operad/project.json,未作改动。`,
+  projectRemoved: (id: string, path: string): string => `已移除:项目 ${id}。文件夹 ${path} 保留。`,
+  projectNotAdded: (path: string): string => `未添加:${path}。`,
+  projectNotRemoved: (id: string): string => `未移除:${id}。`,
+  projectNotDone: "未完成:服务器在回答前重新启动了。",
+  projectNotAddedChanged: (detail: string): string => `未添加:${detail}。如果对方仍想添加,请再问一次。`,
+  projectNotRemovedChanged: (detail: string): string => `未移除:${detail}。如果对方仍想移除,请再问一次。`,
+  toolServerAdded: (server: string): string => `已添加:工具服务 "${server}"。`,
+  toolServerNotAdded: (server: string): string => `未添加:工具服务 "${server}"。`,
+  toolServerNotAddedReason: (server: string, reason: string): string => `未添加:工具服务 "${server}": ${reason}`,
+  toolServerNotAddedRestarted: "未添加:服务重新启动前没有得到回答。",
+  personWrote: (line: string, wrote: string): string => `${line}对方写道:${wrote}`,
 };
+
+/** A proposal's subject in Chinese: "memory file topics/tea.md", "3 memory files" or "skill pdf". */
+function proposalSubjectZh(subject: string): string {
+  if (subject.startsWith("memory file ")) return `记忆文件 ${subject.slice("memory file ".length)}`;
+  const files = /^(\d+) memory files$/.exec(subject);
+  if (files !== null) return `${files[1] ?? ""} 个记忆文件`;
+  if (subject.startsWith("skill ")) return `技能 ${subject.slice("skill ".length)}`;
+  return subject;
+}
 
 /** What a tool server's off reason says, in Chinese when it is one the app knows. */
 function toolReasonText(reason: string): string {
@@ -131,6 +163,14 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.reviewCouldNotOpen;
     case "review-was-closed":
       return zh.reviewClosed;
+    case "review-stopped":
+      return zh.reviewStopped;
+    case "checks-run-again":
+      return zh.checksRunAgain;
+    case "checks-changed-run-again":
+      return zh.checksChangedRunAgain;
+    case "checks-failed":
+      return zh.checksFailed;
     case "waiting-for-tasks":
       return zh.tasks(line.tasks ?? []);
     case "project-not-served":
@@ -217,9 +257,45 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.settingsDeclined(line.detail ?? "", line.restarted === true);
     case "settings-out-of-date":
       return zh.settingsOutOfDate(line.detail ?? "", line.restarted === true);
+    case "proposal-applied":
+      return withPersonWrote(zh.proposalApplied(line.detail ?? ""), line);
+    case "proposal-declined":
+      return withPersonWrote(zh.proposalDeclined(line.detail ?? ""), line);
+    case "proposal-expired":
+      return withPersonWrote(zh.proposalExpired, line);
+    case "proposal-out-of-date":
+      return withPersonWrote(zh.proposalOutOfDate(line.detail ?? ""), line);
+    case "project-added-new":
+      return withPersonWrote(zh.projectAddedNew(line.id ?? "", line.path ?? ""), line);
+    case "project-added-kept":
+      return withPersonWrote(zh.projectAddedKept(line.id ?? "", line.path ?? ""), line);
+    case "project-removed":
+      return withPersonWrote(zh.projectRemoved(line.id ?? "", line.path ?? ""), line);
+    case "project-not-added":
+      return withPersonWrote(zh.projectNotAdded(line.path ?? ""), line);
+    case "project-not-removed":
+      return withPersonWrote(zh.projectNotRemoved(line.id ?? ""), line);
+    case "project-not-done":
+      return withPersonWrote(zh.projectNotDone, line);
+    case "project-not-added-changed":
+      return withPersonWrote(zh.projectNotAddedChanged(line.detail ?? ""), line);
+    case "project-not-removed-changed":
+      return withPersonWrote(zh.projectNotRemovedChanged(line.detail ?? ""), line);
+    case "tool-server-added":
+      return withPersonWrote(zh.toolServerAdded(line.toolServer ?? ""), line);
+    case "tool-server-not-added":
+      return withPersonWrote(zh.toolServerNotAdded(line.toolServer ?? ""), line);
+    case "tool-server-not-added-reason":
+      return withPersonWrote(zh.toolServerNotAddedReason(line.toolServer ?? "", line.reason ?? ""), line);
+    case "tool-server-not-added-restarted":
+      return withPersonWrote(zh.toolServerNotAddedRestarted, line);
     default:
       return withTimesRead(line.text, reading);
   }
+}
+
+function withPersonWrote(text: string, line: ServerLine): string {
+  return line.personWrote === undefined ? text : zh.personWrote(text, line.personWrote);
 }
 
 /** A task's waiting reason in the language in use, from its line or an older server's text. */

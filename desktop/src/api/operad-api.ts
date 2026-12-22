@@ -334,6 +334,8 @@ export interface ServerLine {
   readonly reason?: string;
   readonly session?: string;
   readonly restarted?: boolean;
+  readonly path?: string;
+  readonly personWrote?: string;
 }
 
 export type OwnerType = "project" | "bot";
