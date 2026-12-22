@@ -22,6 +22,10 @@ import {
   recoverProposals,
   type Bot,
   type MemorySearch,
+  memoryBackupsOf,
+  memoryVersion,
+  readMemoryFile,
+  writeOwnMemory,
 } from "../../src/bots/index.ts";
 
 const roots: string[] = [];
@@ -158,6 +162,32 @@ describe("a bot's search", () => {
     symlinkSync(outside, join(ada.ownFolder, "memory", "topics", "link.md"));
     const own = openSearch(store, home, root);
     expect(await own.find(ada, { text: "quince" })).toEqual([]);
+  });
+});
+
+describe("a topic outside the bot's memory is refused by every entry that reads or writes one by its path", () => {
+  test.each<[string, (outside: string, memory: string) => string, string]>([
+    ["by `..`", () => "topics/../../../../outside.md", "leaves the bot folder"],
+    ["by an absolute path", (outside) => outside, "must be relative"],
+    ["by a link", (outside, memory) => (symlinkSync(outside, join(memory, "topics", "l.md")), "topics/l.md"), "symbolic link"],
+  ])("%s", (_, pathTo, why) => {
+    const { root, home, store, ada } = rig();
+    const outside = join(root, "outside.md");
+    writeFileSync(outside, "outside");
+    mkdirSync(join(ada.ownFolder, "memory", "topics"), { recursive: true });
+    const path = pathTo(outside, join(ada.ownFolder, "memory"));
+    const version = memoryVersion("outside");
+    for (const entry of [
+      () => readMemoryFile(home, ada, path),
+      () => writeOwnMemory(home, ada, { op: "add", path, text: "x" }, { version }),
+      // The person's restore of a backup writes any file of the memory folder, and no other.
+      () => writeOwnMemory(home, ada, { op: "restore", path, backup: "any" }, { version, anyFile: true }),
+      () => memoryBackupsOf(home, ada, path),
+      () => proposeMemoryChange(store, ada.id, [{ path, content: "x" }]),
+    ]) {
+      expect(entry).toThrow(why);
+    }
+    expect(readFileSync(outside, "utf8")).toBe("outside");
   });
 });
 
