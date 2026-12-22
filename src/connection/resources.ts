@@ -87,6 +87,7 @@ import {
   type SessionGrant,
 } from "./tokens.ts";
 import { REMOTE_REFUSAL, type TerminalStarter, type Terminals } from "./terminals.ts";
+import { DreamingRefused, type BotDreaming } from "./bot-dreaming.ts";
 import type { BotReviews } from "./bot-review.ts";
 import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
@@ -153,6 +154,8 @@ export interface ResourcesOptions {
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
   /** The bots' reviews (`bot-review.ts`); without them a review is refused. */
   readonly reviews?: Pick<BotReviews, "start"> | undefined;
+  /** Dreaming (bot-dreaming.ts); without it a start of it is refused. */
+  readonly dreaming?: Pick<BotDreaming, "request"> | undefined;
 }
 
 /** A request the server refuses, with the status and the line a person reads. */
@@ -416,6 +419,7 @@ export function botJson(bot: Bot): Json {
           })),
         }),
     ...(bot.autoReview === true ? { autoReview: true } : {}),
+    ...(bot.dreaming === true ? { dreaming: true } : {}),
     chat: botChatId(bot.id),
   };
 }
@@ -454,6 +458,7 @@ function botSettingsOf(given: Json): BotChange {
     ...(isBotAccess(access) ? { access } : {}),
     skillPaths: paths,
     ...(typeof given.autoReview === "boolean" ? { autoReview: given.autoReview } : {}),
+    ...(typeof given.dreaming === "boolean" ? { dreaming: given.dreaming } : {}),
     ...mcpOf(given),
   };
 }
@@ -1483,6 +1488,16 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const run = reviews.start(bot.id, "person");
     void run?.catch((error: unknown) => options.log(`bot ${bot.id}: its review failed: ${messageOf(error)}`));
     return { started: run !== undefined };
+  },
+  startDreaming: (input, options) => {
+    const bot = botNamed(options, param(input, "bot"));
+    if (options.dreaming === undefined) throw new HttpRefusal(409, "this server has no Dreaming");
+    try {
+      return { started: options.dreaming.request(bot.id) };
+    } catch (error) {
+      if (error instanceof DreamingRefused) throw new HttpRefusal(409, error.message);
+      throw error;
+    }
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),

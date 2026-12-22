@@ -280,7 +280,7 @@ function readText(path: string): string {
 
 const encoder = new TextEncoder();
 
-function bytesOf(text: string): number {
+export function bytesOf(text: string): number {
   return encoder.encode(text).byteLength;
 }
 
@@ -395,7 +395,7 @@ export function markdownFilesUnder(
   return found;
 }
 
-function modifiedAt(file: string): number {
+export function modifiedAt(file: string): number {
   try {
     return statSync(file).mtimeMs;
   } catch {

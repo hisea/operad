@@ -11,6 +11,7 @@ import { Connection } from "./connection";
 import { InboxPage, type Opened } from "./inbox";
 import { BotsPage, ProjectsPage } from "./lists";
 import { ProjectPage } from "./project";
+import { BotSettingsPage } from "./botsettings";
 import { SettingsPage } from "./settings";
 import { TasksPage } from "./tasks";
 import { followSystemLanguage } from "./language";
@@ -127,6 +128,7 @@ function Shell(props: { readonly onChoose?: ((choose: (tab: PhoneTab) => void) =
                 }
                 if (now.scheduled === true) return <ScheduledPage connection={connection} opened={now} onBack={back} onOpen={push} />;
                 if (now.closedTopics === true && now.owner !== undefined) return <ClosedTopicsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
+                if (now.botSettings === true && now.owner !== undefined) return <BotSettingsPage connection={connection} bot={now.owner.id} from={now.from ?? tabTitle("bots")} onBack={back} />;
                 if (now.botPage === true && now.owner !== undefined) {
                   const { id, tabs } = page();
                   return (

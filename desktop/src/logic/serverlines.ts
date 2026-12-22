@@ -95,6 +95,8 @@ const zh = {
     const removed = expired === 0 ? "" : `；删除了 ${expired} 行过期的记忆`;
     return `回顾结束：${said}${removed}。`;
   },
+  dreamingFailed: (detail: string): string => `梦境整理失败：${detail}。`,
+  dreamingEnded: (proposals: number): string => `梦境整理结束：${proposals} 个提议。`,
   acceptedAfterReview: (id: string): string => `已按审查 ${id} 验收。`,
   acceptedRelayed: (session: string): string => `你已验收，由 ${session} 转达。`,
   mergedInto: (branch: string): string => `已合并到 ${branch}。`,
@@ -431,6 +433,10 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.reviewBotFailed(line.detail ?? "");
     case "bot-review-ended":
       return zh.reviewEnded(line.proposals ?? 0, line.expired ?? 0);
+    case "bot-dreaming-failed":
+      return zh.dreamingFailed(line.detail ?? "");
+    case "bot-dreaming-ended":
+      return zh.dreamingEnded(line.proposals ?? 0);
     case "accepted-after-review":
       return zh.acceptedAfterReview(line.id ?? "");
     case "accepted-by-relayed":

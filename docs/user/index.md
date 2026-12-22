@@ -17,7 +17,7 @@ Answers: which page holds what. Bots, and sessions that lead tasks, find pages w
 
 - [Bots](bots.md): make one, what it can do, its topics and its folders.
 - [What an agent may do](access.md): the three access levels, what is always refused and what always asks.
-- [Memory and reflecting](memory.md): what a bot remembers, how that changes, and `/reflect`.
+- [Memory and reflecting](memory.md): what a bot remembers, how that changes, `/reflect`, and Dreaming, which tidies it at night.
 - [The wiki](wiki.md): the notes all bots share, and who may write where.
 - [Scheduled tasks](scheduled.md): make, change, pause and end work that repeats or starts at a time.
 - [Tool servers](tool-servers.md): give a bot tools of other makers, and their secrets.

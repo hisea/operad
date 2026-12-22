@@ -1744,6 +1744,12 @@ describe("the codes and data of the server's lines in chats", () => {
     }
   });
 
+  test("the lines of Dreaming have their own codes", () => {
+    expect(noteLine("Dreaming ended: 1 proposal.")).toEqual({ code: "bot-dreaming-ended", text: "Dreaming ended: 1 proposal.", proposals: 1 });
+    expect(noteLine("Dreaming ended: 5 proposals.")).toEqual({ code: "bot-dreaming-ended", text: "Dreaming ended: 5 proposals.", proposals: 5 });
+    expect(noteLine("Dreaming failed: boom.")).toEqual({ code: "bot-dreaming-failed", text: "Dreaming failed: boom.", detail: "boom" });
+  });
+
   test("every chat-line template the server writes in its source has a code other than text", () => {
     const { chats, problems } = sourceLineTemplates();
     expect(problems).toEqual([]);

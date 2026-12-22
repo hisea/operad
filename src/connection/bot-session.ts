@@ -12,10 +12,10 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentOperadServer } from "../agents/index.ts";
-import { botOfChat, botOfReviewChat, reviewChatId } from "../bots/index.ts";
+import { botOfApartChat, botOfChat } from "../bots/index.ts";
 import type { Store } from "../store/index.ts";
-import { BOT_TOOL_NAMES, REVIEW_TOOL_NAMES } from "./offered.ts";
 import { createSessionToken, revokeSessionToken, verifySessionToken } from "./tokens.ts";
+import { BOT_TOOL_NAMES, REVIEW_TOOL_NAMES } from "./tool-names.ts";
 
 /** What a bot's session id starts with; no chat or project id has the colon. */
 export const BOT_SESSION_PREFIX = "bot:";
@@ -90,9 +90,9 @@ export function issueBotTools(
 ): { readonly operad: AgentOperadServer; readonly end: () => void } | undefined {
   const url = options.url();
   if (url === undefined) return undefined;
-  // A review's session is its own: it reads and proposes, and never writes memory.
-  const review = chat !== undefined && botOfReviewChat(chat) === bot;
-  const session = review ? reviewChatId(bot) : botSessionId(bot, chat);
+  // The session of a review or of Dreaming is its own: it reads and proposes, and never writes memory.
+  const apart = chat !== undefined && botOfApartChat(chat) === bot;
+  const session = apart ? chat : botSessionId(bot, chat);
   const { token } = createSessionToken(options.store, { session, projects: [], bot }, options.clock);
   mkdirSync(options.directory, { recursive: true, mode: 0o700 });
   const file = join(options.directory, `${randomUUID()}.token`);
@@ -107,7 +107,7 @@ export function issueBotTools(
     operad: {
       command: bridge.command,
       args: [...bridge.args, "mcp", "--url", url, "--token-file", file],
-      tools: review ? REVIEW_TOOL_NAMES : BOT_TOOL_NAMES,
+      tools: apart ? REVIEW_TOOL_NAMES : BOT_TOOL_NAMES,
     },
     // Only this session's own token: a newer session of the bot has its own.
     end: () => {
