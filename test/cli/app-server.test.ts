@@ -1,0 +1,283 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  chooseServer,
+  installCopy,
+  installedService,
+  prepareServer,
+  programOf,
+  pruneCopies,
+  wholeCopy,
+  type InstalledService,
+  type PrepareOptions,
+} from "../../src/cli/app-server.ts";
+import { launchAgentText, type ServiceHost } from "../../src/cli/service.ts";
+import { compareServerVersions, packagedServer } from "../../src/platform/packaged.ts";
+import { cleanupTempRoots, tempRoot } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+const LABEL = "io.operad.test";
+
+/** A server folder as the app carries one: its version, its Bun and its command line. */
+function writeServer(folder: string, version: string): string {
+  mkdirSync(join(folder, "bin"), { recursive: true });
+  writeFileSync(join(folder, "server.json"), JSON.stringify({ version }));
+  writeFileSync(join(folder, "bun"), "bun");
+  writeFileSync(join(folder, "bin", "operad.ts"), `// ${version}\n`);
+  return folder;
+}
+
+interface World {
+  readonly from: string;
+  readonly into: string;
+  readonly plist: string;
+  readonly serviceDir: string;
+}
+
+async function world(bundled: string): Promise<World> {
+  const root = await tempRoot("operad-app-server-");
+  const serviceDir = join(root, "services");
+  mkdirSync(serviceDir);
+  const into = join(root, "copies & more");
+  mkdirSync(into);
+  return { from: writeServer(join(root, "app"), bundled), into, serviceDir, plist: join(serviceDir, `${LABEL}.plist`) };
+}
+
+function writeService(plist: string, program: readonly string[]): void {
+  writeFileSync(
+    plist,
+    launchAgentText({ platform: "darwin", label: LABEL, program, home: "/home/me/.operad", port: 8766, path: "/usr/bin" }),
+  );
+}
+
+/** launchd as far as the app asks it: whether the service is loaded, and it stays so for `lingers` more looks after a bootout. */
+function launchd(state: { loaded: boolean; lingers?: number; refuses?: boolean }) {
+  const commands: string[] = [];
+  const waits: number[] = [];
+  let lingers = state.lingers ?? 0;
+  let leaving = false;
+  const host: ServiceHost = {
+    platform: "darwin",
+    uid: 501,
+    userHome: "/Users/me",
+    run(command) {
+      const verb = command[1] ?? "";
+      commands.push(verb);
+      if (verb === "print") {
+        if (leaving) {
+          if (lingers > 0) lingers -= 1;
+          else state.loaded = false;
+        }
+        return Promise.resolve({ code: state.loaded ? 0 : 113, out: "" });
+      }
+      if (verb === "bootout") leaving = true;
+      if (verb === "bootstrap" && state.refuses === true) return Promise.resolve({ code: 5, out: "Input/output error" });
+      if (verb === "bootstrap") state.loaded = true;
+      return Promise.resolve({ code: 0, out: "" });
+    },
+    write: () => {},
+    remove: () => {},
+    exists: existsSync,
+  };
+  return { host, commands, waits, wait: (ms: number) => (waits.push(ms), Promise.resolve()) };
+}
+
+function options(at: World, host: ReturnType<typeof launchd>, running: readonly string[] = []): PrepareOptions {
+  return {
+    from: at.from,
+    into: at.into,
+    host: host.host,
+    label: LABEL,
+    serviceDir: at.serviceDir,
+    commands: () => Promise.resolve(running),
+    wait: host.wait,
+  };
+}
+
+describe("which server copy is used", () => {
+  const app = (version: string, whole = true): InstalledService => ({ kind: "app", version, whole });
+
+  test("versions compare by their numbers", () => {
+    expect(compareServerVersions("0.7.10", "0.7.9")).toBeGreaterThan(0);
+    expect(compareServerVersions("0.8.0", "0.7.9999")).toBeGreaterThan(0);
+    expect(compareServerVersions("0.7.2414", "0.7.2414")).toBe(0);
+  });
+
+  test("with no service the bundled server is copied once", () => {
+    expect(chooseServer("1.0.2", [], { kind: "none" })).toEqual({ version: "1.0.2", copy: true, repoint: false });
+    expect(chooseServer("1.0.2", ["1.0.2"], { kind: "none" })).toEqual({ version: "1.0.2", copy: false, repoint: false });
+  });
+
+  test("a newer bundled server is copied and the service pointed at it", () => {
+    expect(chooseServer("1.0.3", ["1.0.2"], app("1.0.2"))).toEqual({ version: "1.0.3", copy: true, repoint: true });
+  });
+
+  test("an older bundled server leaves a newer one alone", () => {
+    expect(chooseServer("1.0.1", ["1.0.3"], app("1.0.3"))).toEqual({ version: "1.0.3", copy: false, repoint: false });
+    expect(chooseServer("1.0.1", ["1.0.3"], { kind: "none" })).toEqual({ version: "1.0.3", copy: false, repoint: false });
+  });
+
+  test("the same version changes nothing", () => {
+    expect(chooseServer("1.0.2", ["1.0.2"], app("1.0.2"))).toEqual({ version: "1.0.2", copy: false, repoint: false });
+  });
+
+  test("a service from anywhere else is left alone, whatever its version", () => {
+    expect(chooseServer("9.0.0", [], { kind: "other" })).toEqual({ version: undefined, copy: false, repoint: false });
+  });
+
+  test("a half-written copy the service runs from is made again", () => {
+    expect(chooseServer("1.0.2", [], app("1.0.2", false))).toEqual({ version: "1.0.2", copy: true, repoint: true });
+    // A newer copy that is not whole is not one to keep.
+    expect(chooseServer("1.0.2", [], app("1.0.3", false))).toEqual({ version: "1.0.2", copy: true, repoint: true });
+  });
+});
+
+describe("a server copy", () => {
+  test("is whole only with its version and its Bun", async () => {
+    const at = await world("1.0.0");
+    installCopy(at.from, at.into, "1.0.0");
+    expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+    expect(wholeCopy(at.into, "1.0.1")).toBe(false);
+    rmSync(programOf(join(at.into, "1.0.0")).bun);
+    expect(wholeCopy(at.into, "1.0.0")).toBe(false);
+    installCopy(at.from, at.into, "1.0.0");
+    expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+    expect(readdirSync(at.into)).toEqual(["1.0.0"]);
+  });
+
+  test("a folder that says no server is not one", async () => {
+    const root = await tempRoot();
+    expect(packagedServer(root)).toBeUndefined();
+    writeFileSync(join(root, "server.json"), JSON.stringify({ version: "../1" }));
+    expect(packagedServer(root)).toBeUndefined();
+  });
+
+  test("a process killed while copying leaves no copy, and the next run makes it and clears the rest", async () => {
+    const at = await world("1.0.0");
+    const child = Bun.spawn({
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/server-copy-kill-child.ts"), at.from, at.into, "1.0.0"],
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    await child.exited;
+    expect(child.signalCode).toBe("SIGKILL");
+    expect(existsSync(join(at.into, "1.0.0"))).toBe(false);
+    expect(wholeCopy(at.into, "1.0.0")).toBe(false);
+    expect(readdirSync(at.into)).toEqual([`.partial-1.0.0-${child.pid}`]);
+
+    const host = launchd({ loaded: false });
+    const prepared = await prepareServer(options(at, host));
+    expect(prepared.script).toBe(programOf(join(prepared.script, "../..")).script);
+    expect(readdirSync(at.into)).toEqual(["1.0.0"]);
+    expect(wholeCopy(at.into, "1.0.0")).toBe(true);
+  });
+
+  test("older copies go, but the newest of them, one in use, and a newer one stay", async () => {
+    const at = await world("1.0.0");
+    for (const version of ["1.0.1", "1.0.2", "1.0.3", "1.0.4", "1.0.6"]) writeServer(join(at.into, version), version);
+    mkdirSync(join(at.into, ".partial-1.0.5-11"));
+    mkdirSync(join(at.into, ".partial-1.0.5-12"));
+    pruneCopies(at.into, "1.0.4", [`${join(at.into, "1.0.1", "bun")} serve`], (pid) => pid === 12);
+    expect(readdirSync(at.into).sort()).toEqual([".partial-1.0.5-12", "1.0.1", "1.0.3", "1.0.4", "1.0.6"]);
+  });
+
+  test("nothing older goes when the processes cannot be listed", async () => {
+    const at = await world("1.0.0");
+    for (const version of ["1.0.1", "1.0.2", "1.0.3"]) writeServer(join(at.into, version), version);
+    pruneCopies(at.into, "1.0.3", undefined);
+    expect(readdirSync(at.into).sort()).toEqual(["1.0.1", "1.0.2", "1.0.3"]);
+  });
+});
+
+describe("what the service runs", () => {
+  test("a copy of the app's, a source checkout, a file that does not say, and none", async () => {
+    const at = await world("1.0.0");
+    expect(installedService(at.plist, at.into)).toEqual({ kind: "none" });
+    installCopy(at.from, at.into, "1.0.0");
+    const own = programOf(join(at.into, "1.0.0"));
+    writeService(at.plist, [own.bun, "--no-env-file", own.script]);
+    expect(installedService(at.plist, at.into)).toEqual({ kind: "app", version: "1.0.0", whole: true });
+    writeService(at.plist, ["/opt/bun", "/src/operad/bin/operad.ts"]);
+    expect(installedService(at.plist, at.into)).toEqual({ kind: "other", bun: "/opt/bun", script: "/src/operad/bin/operad.ts" });
+    writeFileSync(at.plist, "<plist></plist>");
+    expect(installedService(at.plist, at.into)).toEqual({ kind: "other" });
+  });
+});
+
+describe("preparing the server", () => {
+  async function serving(bundled: string, installed: string): Promise<World> {
+    const at = await world(bundled);
+    const old = writeServer(join(at.into, installed), installed);
+    writeService(at.plist, [programOf(old).bun, "--no-env-file", programOf(old).script]);
+    return at;
+  }
+
+  test("a newer app copies its server, points the service at it and waits for the old one to unload", async () => {
+    const at = await serving("1.0.1", "1.0.0");
+    const before = readFileSync(at.plist, "utf8");
+    const host = launchd({ loaded: true, lingers: 2 });
+    const prepared = await prepareServer(options(at, host));
+    expect(prepared).toMatchObject({ service: "app", restarted: true });
+    expect(host.commands).toEqual(["print", "bootout", "print", "print", "print", "bootstrap"]);
+    expect(host.waits).toEqual([100, 100]);
+    expect(prepared.script.endsWith(join("1.0.1", "bin", "operad.ts"))).toBe(true);
+    // Only the folder of the program changes.
+    expect(readFileSync(at.plist, "utf8")).toBe(before.replaceAll("/1.0.0/", "/1.0.1/"));
+    expect(installedService(at.plist, join(prepared.script, "../../.."))).toEqual({ kind: "app", version: "1.0.1", whole: true });
+    expect(readdirSync(at.into).sort()).toEqual(["1.0.0", "1.0.1"]);
+  });
+
+  test("a service that is not loaded is rewritten and not started", async () => {
+    const at = await serving("1.0.1", "1.0.0");
+    const host = launchd({ loaded: false });
+    const prepared = await prepareServer(options(at, host));
+    expect(prepared.restarted).toBe(false);
+    expect(host.commands).toEqual(["print"]);
+    expect(readFileSync(at.plist, "utf8")).toContain("/1.0.1/");
+  });
+
+  test("a service launchd refuses to load again is an error", async () => {
+    const at = await serving("1.0.1", "1.0.0");
+    const host = launchd({ loaded: true, refuses: true });
+    expect(prepareServer(options(at, host))).rejects.toThrow("launchctl bootstrap failed: Input/output error");
+  });
+
+  test("an older app runs the newer server and touches nothing", async () => {
+    const at = await serving("1.0.0", "1.0.1");
+    const before = readFileSync(at.plist, "utf8");
+    const host = launchd({ loaded: true });
+    const prepared = await prepareServer(options(at, host));
+    expect(prepared.script.endsWith(join("1.0.1", "bin", "operad.ts"))).toBe(true);
+    expect(host.commands).toEqual([]);
+    expect(readFileSync(at.plist, "utf8")).toBe(before);
+    expect(readdirSync(at.into)).toEqual(["1.0.1"]);
+  });
+
+  test("a service from a source checkout is neither copied over nor changed", async () => {
+    const at = await world("1.0.1");
+    writeService(at.plist, ["/opt/bun", "/src/operad/bin/operad.ts"]);
+    const before = readFileSync(at.plist, "utf8");
+    const host = launchd({ loaded: true });
+    expect(await prepareServer(options(at, host))).toEqual({
+      bun: "/opt/bun",
+      script: "/src/operad/bin/operad.ts",
+      service: "other",
+      restarted: false,
+    });
+    expect(host.commands).toEqual([]);
+    expect(readFileSync(at.plist, "utf8")).toBe(before);
+    expect(readdirSync(at.into)).toEqual([]);
+  });
+
+  test("a service file that does not say what it runs is left as it is, and the app uses its own server", async () => {
+    const at = await world("1.0.1");
+    writeFileSync(at.plist, "<plist></plist>");
+    const prepared = await prepareServer(options(at, launchd({ loaded: true })));
+    expect(prepared).toMatchObject({ service: "other", restarted: false });
+    expect(prepared.script.endsWith(join("1.0.1", "bin", "operad.ts"))).toBe(true);
+    expect(readFileSync(at.plist, "utf8")).toBe("<plist></plist>");
+  });
+});

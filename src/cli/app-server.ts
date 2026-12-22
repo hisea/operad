@@ -66,9 +66,14 @@ export function programOf(folder: string): ServerProgram {
   return { bun: join(folder, "bun"), script: join(folder, "bin", "operad.ts") };
 }
 
-/** A copy is whole when its `server.json` names the version of its folder: it got its name by one rename. */
+/**
+ * A copy is whole when its `server.json` names the version of its folder and
+ * its Bun is there: it got its name by one rename, and one that lost its
+ * program since is made again.
+ */
 export function wholeCopy(into: string, version: string): boolean {
-  return packagedServer(join(into, version))?.version === version;
+  const folder = join(into, version);
+  return packagedServer(folder)?.version === version && existsSync(programOf(folder).bun);
 }
 
 function copies(into: string): string[] {

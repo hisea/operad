@@ -3,6 +3,7 @@
 // home's serve.json, the `operad` command (./operad.ts), the keychain module,
 // the person (a dialog) and time. The logic in ../src/logic takes these as
 // ports; the tests stand in for the modules themselves.
+import { AppBundle } from "nsh-appicon";
 import process from "process";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
@@ -42,7 +43,9 @@ import {
   withTransparency,
 } from "../src/logic/settings";
 import { WORDS } from "../src/logic/words";
-import { prepareServer, runOperad } from "./operad";
+import { findResourcesWith, prepareServer, runOperad } from "./operad";
+
+findResourcesWith(() => AppBundle.resources());
 
 /** A file's text, or undefined when it cannot be read. */
 export async function readText(path: string): Promise<string | undefined> {

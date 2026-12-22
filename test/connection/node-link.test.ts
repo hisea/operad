@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import {
@@ -18,7 +18,7 @@ import {
 } from "../../src/connection/node-crypto.ts";
 import { createJoinCode, JOIN_CODE_OBJECT_TYPE, JOIN_CODE_TTL_MS, loadServerKey, type ServerKey } from "../../src/connection/node-keys.ts";
 import { openStore } from "../../src/store/index.ts";
-import { CHALLENGE_TTL_MS, startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
+import { CHALLENGE_TTL_MS, codeArchive, startNodeLink, type NodeLink } from "../../src/connection/node-link.ts";
 import { NodeRefusal, openConnection, type Connection, type NodeConfig } from "../../src/cli/node-daemon.ts";
 import { cleanupTempRoots, manualClock, tempRoot, type ManualClock } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
@@ -321,5 +321,21 @@ describe("join codes in the running server", () => {
       link.stop();
       store.close();
     }
+  });
+});
+
+describe("the code a node takes", () => {
+  test("from a server the desktop app carries is its folder, without its Bun, packages and library", async () => {
+    const root = await tempRoot("operad-carried-");
+    for (const folder of ["src/connection/tailnet/native", "node_modules/pi", "bin"]) mkdirSync(join(root, folder), { recursive: true });
+    for (const file of ["server.json", "bun", "bin/operad.ts", "node_modules/pi/index.js", "src/connection/tailnet/native/lib.dylib"]) {
+      writeFileSync(join(root, file), file === "server.json" ? JSON.stringify({ version: "1.0.0" }) : file);
+    }
+    const listing = Bun.spawn({ cmd: ["tar", "-tf", "-"], stdin: codeArchive({ commit: "0".repeat(40), root }), stdout: "pipe" });
+    const names = (await new Response(listing.stdout).text()).split("\n").map((name) => name.replace(/^\.\//, ""));
+    expect(await listing.exited).toBe(0);
+    expect(names).toContain("bin/operad.ts");
+    expect(names).toContain("server.json");
+    expect(names.filter((name) => name === "bun" || name.startsWith("node_modules") || name.startsWith("src/connection/tailnet/native"))).toEqual([]);
   });
 });
