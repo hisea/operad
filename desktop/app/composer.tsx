@@ -7,11 +7,12 @@ import { FILL } from "./motion";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh/types";
 import type { ChatSettings, Context, Message, OperadClient } from "../src/api/operad-api";
-import { commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
+import { commandsFor, moved, skillCommandText, type Command, type MenuList } from "../src/logic/botmenu";
 import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, type Chip } from "../src/logic/botfield";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { WORDS } from "../src/logic/words";
+import { skillsFor } from "./skills";
 import { addFiles, heldOf, incomingOfPaste, incomingOfPicked, removeFile } from "./botfiles";
 import { shadow } from "./raised";
 import { CommandList, ModelMenu } from "./botmenu";
@@ -116,7 +117,8 @@ export function BotField(props: {
   // The menu on the model's name, open at a list when a command asked for it.
   const menu = signal<MenuList | "menu" | undefined>(undefined);
   // "/" at the start of the line: the commands it lists, the one marked, and whether Esc put the list away for this text.
-  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.()));
+  const skills = skillsFor(props.client, props.chat, () => held.text().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.(), skills()));
   const marked = linkedSignal(() => {
     commands();
     return 0;
@@ -124,6 +126,12 @@ export function BotField(props: {
   const away = signal<string | undefined>(undefined);
   const listed = computed((): boolean => commands().length > 0 && away() !== held.text());
   const run = (command: Command): void => {
+    // A skill is only put in the field, where the person writes what it is asked for; nothing is sent.
+    if (command.skill !== undefined) {
+      held.text.set(skillCommandText(untracked(held.text), command.skill));
+      void Promise.resolve().then(() => inputRef?.focus());
+      return;
+    }
     held.text.set("");
     if (command.name === "/new") props.onNewChat?.();
     else if (command.name === "/reflect") props.onReview?.();

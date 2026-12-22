@@ -589,7 +589,8 @@ class TaskRunner implements Runner {
         const bot = this.botOfChat(chatId);
         if (bot === undefined) return undefined;
         this.noteSkillsUnused(bot);
-        return botSessionSettings(bot);
+        // The person writes in a bot's chats and in its tasks' chats, and may type a skill in either.
+        return { ...botSessionSettings(bot), typedSkills: true };
       },
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),
@@ -2132,7 +2133,9 @@ class TaskRunner implements Runner {
       }[] = [];
       for (const { item, index } of sources) {
         const last = posts[posts.length - 1];
-        if (last !== undefined && senderKey(last.sender) === senderKey(item.sender)) {
+        // A person's line that may name a skill stays the start of its own message, where it is read.
+        const typedLine = task.owner.type === "bot" && senderKey(item.sender) === "person" && item.text.startsWith("/");
+        if (last !== undefined && !typedLine && senderKey(last.sender) === senderKey(item.sender)) {
           last.text = `${last.text}\n\n---\n\n${item.text}`;
           last.indices.push(index);
         } else {

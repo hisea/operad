@@ -4,6 +4,10 @@
  * effort and skill folders each of its sessions starts with.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { agentCapabilities } from "../agents/capabilities.ts";
+import { promptDescription, readGivenSkills, skillDescription } from "../agents/worker/skills.ts";
 import { withAccessLevel, defaultAccess, match, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
@@ -51,6 +55,28 @@ export function everyBotProtectedFolders(bot: Bot, bots: readonly Bot[]): readon
 export function botSkills(bot: Bot): readonly string[] {
   const own = listSkills(skillsDirectory(bot.ownFolder)).map((skill) => skill.path);
   return [...own, ...bot.skillPaths.filter((path) => !own.includes(path))];
+}
+
+/** One skill of a bot as a client lists it. */
+export interface BotSkill {
+  readonly name: string;
+  /** The description from its `SKILL.md`, on one line and cut short. */
+  readonly description?: string | undefined;
+}
+
+/** The skills the bot's sessions have, read now; none for an agent that takes no skills. */
+export function botSkillList(bot: Bot): readonly BotSkill[] {
+  if (!agentCapabilities(bot.agent).skills) return [];
+  return readGivenSkills(botSkills(bot)).skills.map((skill) => {
+    let description: string | undefined;
+    try {
+      description = skillDescription(readFileSync(join(skill.path, "SKILL.md"), "utf8"));
+    } catch {
+      description = undefined;
+    }
+    const line = description === undefined ? "" : promptDescription(description);
+    return { name: skill.name, ...(line === "" ? {} : { description: line }) };
+  });
 }
 
 /** The effort and skills a bot's sessions start with. */
