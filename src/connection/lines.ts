@@ -42,8 +42,128 @@ function line(code: string, text: string, extra: Omit<ServerLine, "code" | "text
 const list = (text: string): readonly string[] =>
   text === "" || text === "none" ? [] : text.split(", ");
 
+function taskConflictLine(text: string): ServerLine | undefined {
+  const prefix = "The task conflicts with the latest ";
+  const tail = "Merge the latest main into the task branch, resolve the conflict, and continue.";
+  if (!text.startsWith(prefix) || !text.endsWith(tail)) return undefined;
+  const head = text.slice(prefix.length, text.length - tail.length).trim();
+  const marker = " in these files:";
+  const at = head.indexOf(marker);
+  let branch = head;
+  let files: string[] = [];
+  if (at >= 0) {
+    branch = head.slice(0, at).trim();
+    let rest = head.slice(at + marker.length).trim();
+    if (rest.endsWith(".")) rest = rest.slice(0, -1);
+    const normalized = rest.replace(/^\s*-\s*/, "").replace(/\s+-\s+/g, "\n");
+    files = normalized
+      .split("\n")
+      .map((file) => file.trim())
+      .filter((file) => file.length > 0);
+  } else if (branch.endsWith(".")) {
+    branch = branch.slice(0, -1);
+  }
+  branch = branch.trim();
+  if (branch.length === 0) return undefined;
+  return line("task-conflicts", text, { branch, ...(files.length === 0 ? {} : { files }) });
+}
+
+function mergeCheckFailureLine(text: string): ServerLine | undefined {
+  const prefix = "The check of the merged branch failed: ";
+  const tail = "Fix the failure and continue.";
+  if (!text.startsWith(prefix) || !text.endsWith(tail)) return undefined;
+  const body = text.slice(prefix.length, text.length - tail.length).trim();
+  const marker = /(?:^|\s)Log:/.exec(body);
+  if (marker === null) return undefined;
+  const logAt = marker.index + marker[0].length - "Log:".length;
+  return line("merge-check-failed", text, {
+    reason: body.slice(0, logAt).trim(),
+    detail: body.slice(logAt + "Log:".length).trim(),
+  });
+}
+
+/** The fixed sentences a task's chat and waiting reason can carry (ADR 0002 D2). */
+function fixedTaskLine(text: string): ServerLine | undefined {
+  const conflict = taskConflictLine(text);
+  if (conflict !== undefined) return conflict;
+  const check = mergeCheckFailureLine(text);
+  if (check !== undefined) return check;
+  if (text === "The task worktree has uncommitted changes. Commit them and continue.") {
+    return line("worktree-uncommitted", text);
+  }
+  if (text === "The task cannot merge until its checks passed on the latest work.") {
+    return line("cannot-merge-until-checks", text);
+  }
+  if (text === "The approval was for another commit.") return line("approval-another-commit", text);
+  if (text === "The task's checks did not pass on the revision to merge; run them again.") {
+    return line("checks-not-run-again", text);
+  }
+  const failed = /^The task's checks did not pass on the revision to merge: ([\s\S]*)$/.exec(text);
+  if (failed !== null) return line("checks-not-passed", text, { detail: failed[1] ?? "" });
+  if (text === "The task has no commit to merge.") return line("no-commit-to-merge", text);
+  if (text === "cancelled") return line("cancelled", text);
+  return undefined;
+}
+
+function taskFailurePromptLine(text: string): ServerLine | undefined {
+  const logMarker = "\n\nThe end of the log:\n";
+  const logAt = text.indexOf(logMarker);
+  const core = logAt < 0 ? text : text.slice(0, logAt);
+  const log = logAt < 0 ? undefined : text.slice(logAt + logMarker.length);
+  const withLog = (reason: string): Omit<ServerLine, "code" | "text"> =>
+    log === undefined ? { reason } : { reason, detail: log };
+  const checksPrefix = "The checks failed: ";
+  if (core.endsWith(". Fix it and commit.")) {
+    const subject = core.slice(0, -". Fix it and commit.".length);
+    if (subject.startsWith(checksPrefix)) {
+      return line("checks-failed-prompt-commit", text, withLog(subject.slice(checksPrefix.length)));
+    }
+    return line("task-failed-prompt-commit", text, withLog(subject));
+  }
+  if (core.endsWith(". Fix it.")) {
+    const subject = core.slice(0, -". Fix it.".length);
+    if (subject.startsWith(checksPrefix)) {
+      return line("checks-failed-prompt", text, withLog(subject.slice(checksPrefix.length)));
+    }
+    return line("task-failed-prompt", text, withLog(subject));
+  }
+  return undefined;
+}
+
+function fixedChatLine(text: string): ServerLine | undefined {
+  if (text === "Continue the task.") return line("continue-task", text);
+  if (text === "The last round stopped on a network error. Go on from what is in the worktree.") {
+    return line("network-continue", text);
+  }
+  if (text === "Work in this folder, and commit your changes before you finish.") {
+    return line("work-and-commit", text);
+  }
+  if (text === "Work in this folder.") return line("work-here", text);
+  const readOnly = /^Read only: change no file\. The commit to review is (.*)\.$/.exec(text);
+  if (readOnly !== null) return line("read-only-review", text, { detail: readOnly[1] ?? "" });
+  const commit = /^Commit: (.*)$/.exec(text);
+  if (commit !== null) return line("commit-line", text, { detail: commit[1] ?? "" });
+  const review = /^Please review this task's whole change against its brief and messages \(task ([^)]+)\)\.(?:\n\n([\s\S]*))?$/.exec(text);
+  if (review !== null) {
+    return line("review-prompt", text, {
+      id: review[1] ?? "",
+      ...(review[2] === undefined ? {} : { detail: review[2] }),
+    });
+  }
+  const findings = /^These are findings from the review of task ([^:\n]+):(?:\n([\s\S]*))?$/.exec(text);
+  if (findings !== null) {
+    return line("review-findings", text, {
+      id: findings[1] ?? "",
+      ...(findings[2] === undefined ? {} : { detail: findings[2] }),
+    });
+  }
+  return taskFailurePromptLine(text);
+}
+
 /** The waiting reason of a task as a line a person reads. */
 export function taskReasonLine(reason: string): ServerLine {
+  const fixed = fixedTaskLine(reason);
+  if (fixed !== undefined) return fixed;
   switch (reason) {
     case "waiting for acceptance":
       return line("waiting-for-acceptance", reason);
@@ -161,6 +281,8 @@ export function taskReasonLine(reason: string): ServerLine {
 
 /** A chat note or server line as a line a person reads. /*/
 export function noteLine(text: string): ServerLine {
+  const fixed = fixedTaskLine(text) ?? fixedChatLine(text);
+  if (fixed !== undefined) return fixed;
   if (text === "Review started: reading the recent chats.") return line("bot-review-started", text);
   if (text === "nothing to do") return line("nothing-to-do", text);
   if (text === "The work tree was kept because it has uncommitted changes.") return line("work-tree-kept", text);
@@ -258,5 +380,5 @@ export function noteLine(text: string): ServerLine {
       return line("settings-declined", text, { detail: found[1] ?? "", restarted });
     }
   }
-  return line("text", text);
+  return taskReasonLine(text);
 }

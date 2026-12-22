@@ -10361,15 +10361,26 @@ test("language: a task's waiting reason comes from its server code, and an unkno
     reason: "a future reason",
     reasonLine: { code: "future-reason", text: "a future reason" },
   });
+  const conflict = task("t3", "pending", {
+    title: "Conflict",
+    reason: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+    reasonLine: {
+      code: "task-conflicts",
+      text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+      branch: "main",
+    },
+  });
   w.inbox = [
     { kind: "task", task: failed },
     { kind: "task", task: future },
+    { kind: "task", task: conflict },
   ];
-  w.tasks = [failed, future];
+  w.tasks = [failed, future, conflict];
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
   expect(app.shows("text:失败 3 次：boom")).toBe(true);
   expect(app.shows("text:a future reason")).toBe(true);
+  expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
   expect(app.shows("text:check failed 3 times: boom")).toBe(false);
 });
 
@@ -10390,6 +10401,18 @@ test("language: a note in a chat comes from its server code, and an unknown code
         time: 1_000,
       },
       { id: "m2", from: "note", text: "A future line.", line: { code: "future-note", text: "A future line." }, attachments: [], time: 2_000 },
+      {
+        id: "m3",
+        from: "note",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        line: {
+          code: "task-conflicts",
+          text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+          branch: "main",
+        },
+        attachments: [],
+        time: 3_000,
+      },
     ],
     questions: [],
     answered: [],
@@ -10400,6 +10423,7 @@ test("language: a note in a chat comes from its server code, and an unknown code
   await app.press("id:nav:project:p1");
   await app.waitFor("text:已按审查 r1 验收。");
   expect(app.shows("text:A future line.")).toBe(true);
+  expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
   expect(app.shows("text:Accepted after review r1.")).toBe(false);
 });
 

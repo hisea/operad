@@ -669,6 +669,14 @@ test("a task's waiting reason comes from its server code, and an unknown code sh
       reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
     }),
     row("t2", "queued", "Future", { reason: "a future reason", reasonLine: { code: "future-reason", text: "a future reason" } }),
+    row("t3", "pending", "Conflict", {
+      reason: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+      reasonLine: {
+        code: "task-conflicts",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        branch: "main",
+      },
+    }),
   ];
   const app = await openApp(w, { languages: ["zh-CN"] });
   await app.waitFor("id:inbox");
@@ -676,6 +684,7 @@ test("a task's waiting reason comes from its server code, and an unknown code sh
   await app.waitFor("id:row:t1");
   expect(app.texts().some((text) => text.includes("失败 3 次：boom"))).toBe(true);
   expect(app.texts().some((text) => text.includes("a future reason"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("任务与最新的 main 冲突。"))).toBe(true);
   expect(app.texts().some((text) => text.includes("check failed 3 times: boom"))).toBe(false);
 });
 

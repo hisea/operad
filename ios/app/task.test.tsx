@@ -985,12 +985,25 @@ test("a note in a chat comes from its server code, and an unknown code shows the
         attachments: [],
         time: NOW - 3 * MINUTE,
       },
+      {
+        id: "m4",
+        from: "note",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        line: {
+          code: "task-conflicts",
+          text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+          branch: "main",
+        },
+        attachments: [],
+        time: NOW - 2 * MINUTE,
+      },
     ],
   });
   const app = await openTask(w, "t1", { languages: ["zh-CN"] });
   await app.waitFor("id:task-page");
   expect(app.texts()).toContain("已按审查 r1 验收。");
   expect(app.texts()).toContain("A future line.");
+  expect(app.texts()).toContain("任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。");
   expect(app.texts()).not.toContain("Accepted after review r1.");
 });
 

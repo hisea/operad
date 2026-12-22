@@ -49,6 +49,33 @@ const zh = {
   reviewFailed: (detail: string): string => `审查失败：${detail}`,
   mergeFailed: (detail: string): string => `合并失败：${detail}`,
   stepFailed: (detail: string): string => `步骤失败：${detail}`,
+  taskConflicts: (branch: string, files: readonly string[]): string =>
+    files.length === 0
+      ? `任务与最新的 ${branch} 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。`
+      : `任务与最新的 ${branch} 在以下文件中冲突：${files.join(", ")}。把最新的 main 合并进任务分支，解决冲突，然后继续。`,
+  mergeCheckFailed: (reason: string, log: string): string =>
+    `合并后的分支测试失败：${reason}\n\n日志：${log}\n\n修复失败并继续。`,
+  worktreeUncommitted: "任务工作树有未提交的改动。提交后继续。",
+  cannotMergeUntilChecks: "任务在最新改动通过测试之前无法合并。",
+  approvalAnotherCommit: "批准的是另一个提交。",
+  checksNotRunAgain: "任务的测试没有在要合并的版本上通过；请重新测试。",
+  checksNotPassed: (detail: string): string => `任务的测试没有在要合并的版本上通过：${detail}`,
+  noCommitToMerge: "任务没有可合并的提交。",
+  cancelled: "已取消",
+  continueTask: "继续任务。",
+  networkContinue: "上一轮因网络错误停止了。从工作树里已有的内容继续。",
+  workAndCommit: "在这个文件夹里工作，完成前提交你的改动。",
+  workHere: "在这个文件夹里工作。",
+  readOnlyReview: (commit: string): string => `只读：不要改动任何文件。要审查的提交是 ${commit}。`,
+  commitLine: (commit: string): string => `提交：${commit}`,
+  reviewPrompt: (id: string, rest: string): string =>
+    `请对照任务的说明和消息审查任务 ${id} 的全部改动。${rest === "" ? "" : `\n\n${rest}`}`,
+  reviewFindings: (id: string, findings: string): string =>
+    `这些是对任务 ${id} 的审查发现：${findings === "" ? "" : `\n${findings}`}`,
+  taskFailedPrompt: (reason: string, log: string, commit: boolean): string =>
+    `任务失败：${reason}。${commit ? "修复它并提交。" : "修复它。"}${log === "" ? "" : `\n\n日志末尾：\n${log}`}`,
+  checksFailedPrompt: (reason: string, log: string, commit: boolean): string =>
+    `测试失败：${reason}。${commit ? "修复它并提交。" : "修复它。"}${log === "" ? "" : `\n\n日志末尾：\n${log}`}`,
   nodeNoAnswer: (node: string): string => `Worker 节点 “${node}” 没有应答`,
   nodeCouldNotTake: (node: string): string => `Worker 节点 “${node}” 无法接收要检查的内容`,
   agentStopped: (detail: string): string => `Agent 已停止：${detail}`,
@@ -289,6 +316,46 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.mergeFailed(line.detail ?? "");
     case "step-failed":
       return zh.stepFailed(line.detail ?? "");
+    case "task-conflicts":
+      return zh.taskConflicts(line.branch ?? "", line.files ?? []);
+    case "merge-check-failed":
+      return zh.mergeCheckFailed(line.reason ?? "", line.detail ?? "");
+    case "worktree-uncommitted":
+      return zh.worktreeUncommitted;
+    case "cannot-merge-until-checks":
+      return zh.cannotMergeUntilChecks;
+    case "approval-another-commit":
+      return zh.approvalAnotherCommit;
+    case "checks-not-run-again":
+      return zh.checksNotRunAgain;
+    case "checks-not-passed":
+      return zh.checksNotPassed(line.detail ?? "");
+    case "no-commit-to-merge":
+      return zh.noCommitToMerge;
+    case "cancelled":
+      return zh.cancelled;
+    case "continue-task":
+      return zh.continueTask;
+    case "network-continue":
+      return zh.networkContinue;
+    case "work-and-commit":
+      return zh.workAndCommit;
+    case "work-here":
+      return zh.workHere;
+    case "read-only-review":
+      return zh.readOnlyReview(line.detail ?? "");
+    case "commit-line":
+      return zh.commitLine(line.detail ?? "");
+    case "review-prompt":
+      return zh.reviewPrompt(line.id ?? "", line.detail ?? "");
+    case "review-findings":
+      return zh.reviewFindings(line.id ?? "", line.detail ?? "");
+    case "task-failed-prompt":
+    case "task-failed-prompt-commit":
+      return zh.taskFailedPrompt(line.reason ?? "", line.detail ?? "", line.code.endsWith("-commit"));
+    case "checks-failed-prompt":
+    case "checks-failed-prompt-commit":
+      return zh.checksFailedPrompt(line.reason ?? "", line.detail ?? "", line.code.endsWith("-commit"));
     case "worker-node-does-not-answer":
       return zh.nodeNoAnswer(line.node ?? "");
     case "worker-node-could-not-take":

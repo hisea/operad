@@ -13,22 +13,8 @@ interface Source {
   readonly file: ts.SourceFile;
 }
 
-const SOURCE_DIRS = ["src/tasks", "src/projects", "src/connection", "src/bots"] as const;
+const SOURCE_DIRS = ["src/tasks", "src/projects", "src/connection", "src/bots", "src/chats"] as const;
 const EXCLUDED_SOURCES = new Set(["src/connection/lines.ts"]);
-const REASON_ARGUMENTS = new Map<string, number>([
-  ["reviewWait", 1],
-  ["stepFailed", 1],
-  ["prepareFailed", 1],
-  ["checkFailed", 1],
-  ["applyCheckWaiting", 1],
-  ["agentLinkFinished", 3],
-  ["reviewRestoredWait", 2],
-  ["waitingForReview", 2],
-  ["setWaitReason", 3],
-  ["checkAgain", 4],
-  ["releaseReviewed", 1],
-]);
-const REASON_HELPER_EXTRA = new Set(["execFailureLine", "workerNodeDoesNotAnswer", "workerNodeCouldNotTake"]);
 const LINE_HELPERS = new Set(["reviewEndedLine", "changedLine", "told", "toldOf"]);
 
 let cachedSources: readonly Source[] | undefined;
@@ -56,6 +42,23 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
   ts.forEachChild(node, (child) => walk(child, visit));
 }
 
+function isFunctionLikeNode(node: ts.Node): node is ts.FunctionLikeDeclaration {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node)
+  );
+}
+
+function walkOwnBody(node: ts.Node, visit: (node: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => {
+    if (isFunctionLikeNode(child)) return;
+    walkOwnBody(child, visit);
+  });
+}
+
 function calleeName(call: ts.CallExpression): string | undefined {
   const callee = call.expression;
   if (ts.isIdentifier(callee)) return callee.text;
@@ -70,7 +73,12 @@ function propertyName(name: ts.PropertyName): string | undefined {
 
 function unwrap(expression: ts.Expression): ts.Expression {
   let current = expression;
-  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) || ts.isSatisfiesExpression(current)) {
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isAwaitExpression(current)
+  ) {
     current = current.expression;
   }
   return current;
@@ -79,39 +87,29 @@ function unwrap(expression: ts.Expression): ts.Expression {
 function enclosingFunction(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
   let current: ts.Node | undefined = node.parent;
   while (current !== undefined) {
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isFunctionExpression(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isMethodDeclaration(current)
-    ) {
-      return current;
-    }
+    if (isFunctionLikeNode(current)) return current;
     current = current.parent;
   }
   return undefined;
 }
 
-function enclosingFunctionName(node: ts.Node): string | undefined {
-  const fn = enclosingFunction(node);
-  if (fn === undefined) return undefined;
-  if ((ts.isFunctionDeclaration(fn) || ts.isMethodDeclaration(fn)) && fn.name !== undefined && ts.isIdentifier(fn.name)) {
-    return fn.name.text;
+function functionName(node: ts.FunctionLikeDeclaration): string | undefined {
+  if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) && node.name !== undefined && ts.isIdentifier(node.name)) {
+    return node.name.text;
   }
-  const parent = fn.parent;
+  const parent = node.parent;
   if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) return parent.name.text;
   return undefined;
+}
+
+function parameterIndex(fn: ts.FunctionLikeDeclaration, name: string): number {
+  return fn.parameters.findIndex((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === name);
 }
 
 function isParameter(node: ts.Identifier): boolean {
   let current: ts.Node | undefined = node.parent;
   while (current !== undefined) {
-    if (
-      ts.isFunctionDeclaration(current) ||
-      ts.isFunctionExpression(current) ||
-      ts.isArrowFunction(current) ||
-      ts.isMethodDeclaration(current)
-    ) {
+    if (isFunctionLikeNode(current)) {
       return current.parameters.some((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === node.text);
     }
     current = current.parent;
@@ -136,7 +134,7 @@ function localVariable(node: ts.Identifier): ts.Expression | undefined {
   const fn = enclosingFunction(node);
   if (fn !== undefined) {
     let found: ts.Expression | undefined;
-    walk(fn, (item) => {
+    walkOwnBody(fn.body ?? fn, (item) => {
       if (
         found === undefined &&
         ts.isVariableDeclaration(item) &&
@@ -152,33 +150,30 @@ function localVariable(node: ts.Identifier): ts.Expression | undefined {
   return topLevelVariable(source, node.text);
 }
 
-function functionNode(name: string): ts.FunctionLikeDeclaration | undefined {
+interface NamedFunction {
+  readonly name: string;
+  readonly fn: ts.FunctionLikeDeclaration;
+  readonly source: Source;
+}
+
+let cachedFunctions: readonly NamedFunction[] | undefined;
+
+function namedFunctions(): readonly NamedFunction[] {
+  if (cachedFunctions !== undefined) return cachedFunctions;
+  const found: NamedFunction[] = [];
   for (const source of sources()) {
-    let found: ts.FunctionLikeDeclaration | undefined;
     walk(source.file, (node) => {
-      if (found !== undefined) return;
-      if (
-        (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) &&
-        node.name !== undefined &&
-        ts.isIdentifier(node.name) &&
-        node.name.text === name
-      ) {
-        found = node;
-        return;
-      }
-      if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.name.text === name &&
-        node.initializer !== undefined &&
-        (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))
-      ) {
-        found = node.initializer;
-      }
+      if (!isFunctionLikeNode(node)) return;
+      const name = functionName(node);
+      if (name !== undefined) found.push({ name, fn: node, source });
     });
-    if (found !== undefined) return found;
   }
-  return undefined;
+  cachedFunctions = found;
+  return found;
+}
+
+function functionsCalled(name: string): readonly NamedFunction[] {
+  return namedFunctions().filter((entry) => entry.name === name);
 }
 
 const SAMPLES: Readonly<Record<string, string>> = {
@@ -192,6 +187,8 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "link.kind": "code",
   "kind": "code",
   "main": "main",
+  "heading": "main",
+  "branch": "main",
   "queue": "q",
   "agent": "claude",
   "first": "claude",
@@ -199,9 +196,11 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "list": "a, b",
   "failure": "boom",
   "why": "boom",
+  "reason": "boom",
   "fails": "2",
   "majorRounds": "2",
   "skippedCount": "2",
+  "skippedTimes.length": "2",
   "next": "1000",
   "now": "1000",
   "name": "linux",
@@ -230,7 +229,14 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "changed.slice(0, 3).join(\", \")": "a.txt",
   "named.join(\", \")": "a",
   "missing.join(\", \")": "API_KEY",
+  "commit": "abc123",
+  "line": "line",
+  "log": "log",
 };
+
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
 
 function sampleExpression(expression: ts.Expression): string {
   const node = unwrap(expression);
@@ -247,9 +253,9 @@ function sampleExpression(expression: ts.Expression): string {
   if (Object.prototype.hasOwnProperty.call(SAMPLES, text)) return SAMPLES[text] ?? "";
   if (ts.isConditionalExpression(node)) return sampleExpression(node.whenTrue);
   if (ts.isIdentifier(node)) {
-    if (isParameter(node)) return "x";
     const initializer = localVariable(node);
     if (initializer !== undefined && initializer !== node) return sampleExpression(initializer);
+    if (isParameter(node)) return "x";
   }
   if (text.endsWith(".id")) return "t1";
   if (text.endsWith(".state")) return "pending";
@@ -273,6 +279,10 @@ function sampleExpression(expression: ts.Expression): string {
   }
   if (ts.isCallExpression(node)) {
     const name = calleeName(node);
+    if (name === "oneLine") {
+      const arg = node.arguments[0];
+      return arg === undefined ? "" : collapse(sampleExpression(arg));
+    }
     if (name !== undefined && LINE_HELPERS.has(name)) {
       const templates = functionReturnTemplates(name, new Set());
       if (templates[0] !== undefined) return templates[0];
@@ -281,34 +291,135 @@ function sampleExpression(expression: ts.Expression): string {
   return "x";
 }
 
-function returnTemplates(fn: ts.FunctionLikeDeclaration, seen: Set<string>): readonly string[] {
+function objectProperty(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
+  for (const property of object.properties) {
+    if (ts.isPropertyAssignment(property) && propertyName(property.name) === name) return property.initializer;
+    if (ts.isShorthandPropertyAssignment(property) && property.name.text === name) return property.name;
+  }
+  return undefined;
+}
+
+function hasProperty(object: ts.ObjectLiteralExpression, name: string): boolean {
+  return objectProperty(object, name) !== undefined;
+}
+
+function stringProperty(object: ts.ObjectLiteralExpression, name: string): string | undefined {
+  const value = objectProperty(object, name);
+  if (value === undefined) return undefined;
+  const node = unwrap(value);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  return undefined;
+}
+
+function returnExpressions(fn: ts.FunctionLikeDeclaration): readonly ts.Expression[] {
   if (fn.body === undefined) return [];
+  const found: ts.Expression[] = [];
+  walkOwnBody(fn.body, (node) => {
+    if (ts.isReturnStatement(node) && node.expression !== undefined) found.push(node.expression);
+  });
+  return found;
+}
+
+function returnedObjectPropertyTemplates(
+  fnName: string,
+  property: string,
+  seen: Set<string>,
+): readonly string[] {
+  const key = `${fnName}.${property}`;
+  if (seen.has(key)) return [];
+  const next = new Set([...seen, key]);
   const templates: string[] = [];
-  const read = (node: ts.Node): void => {
-    if (node !== fn && ts.isFunctionLike(node)) return;
-    if (ts.isReturnStatement(node) && node.expression !== undefined) {
-      templates.push(...expressionTemplates(node.expression, seen));
-      return;
+  for (const { fn } of functionsCalled(fnName)) {
+    for (const expression of returnExpressions(fn)) {
+      const node = unwrap(expression);
+      if (ts.isObjectLiteralExpression(node)) {
+        const value = objectProperty(node, property);
+        if (value === undefined) continue;
+        const kind = stringProperty(node, "kind");
+        if (kind !== undefined && kind !== "conflict" && kind !== "failed") continue;
+        if (kind === undefined && hasProperty(node, "ok")) continue;
+        templates.push(...expressionTemplates(value, next));
+      } else if (ts.isConditionalExpression(node)) {
+        const branchTemplates = [node.whenTrue, node.whenFalse].flatMap((branch) => {
+          const branchNode = unwrap(branch);
+          if (ts.isObjectLiteralExpression(branchNode)) {
+            const value = objectProperty(branchNode, property);
+            return value === undefined ? [] : expressionTemplates(value, next);
+          }
+          return expressionTemplates(branch, next);
+        });
+        templates.push(...branchTemplates);
+      } else if (ts.isCallExpression(node)) {
+        const name = calleeName(node);
+        if (name !== undefined) templates.push(...returnedObjectPropertyTemplates(name, property, next));
+      } else if (ts.isIdentifier(node)) {
+        const initializer = localVariable(node);
+        if (initializer !== undefined && initializer !== node) {
+          const initNode = unwrap(initializer);
+          if (ts.isObjectLiteralExpression(initNode)) {
+            const value = objectProperty(initNode, property);
+            if (value !== undefined) templates.push(...expressionTemplates(value, next));
+          } else if (ts.isCallExpression(initNode)) {
+            const name = calleeName(initNode);
+            if (name !== undefined) templates.push(...returnedObjectPropertyTemplates(name, property, next));
+          }
+        }
+      }
     }
-    ts.forEachChild(node, read);
-  };
-  read(fn.body);
+  }
   return templates;
+}
+
+function returnTemplates(fn: ts.FunctionLikeDeclaration, seen: Set<string>): readonly string[] {
+  return returnExpressions(fn).flatMap((expression) => expressionTemplates(expression, seen));
 }
 
 function functionReturnTemplates(name: string, seen: Set<string>): readonly string[] {
   if (seen.has(name)) return [];
-  const fn = functionNode(name);
-  return fn === undefined ? [] : returnTemplates(fn, new Set([...seen, name]));
+  const next = new Set([...seen, name]);
+  return functionsCalled(name).flatMap((entry) => returnTemplates(entry.fn, next));
 }
 
-function expressionTemplates(expression: ts.Expression, seen: Set<string>): readonly string[] {
+function joinedArrayTemplates(
+  call: ts.CallExpression,
+  seen: Set<string>,
+): readonly string[] | undefined {
+  if (!ts.isPropertyAccessExpression(call.expression)) return undefined;
+  if (call.expression.name.text !== "join") return undefined;
+  const array = unwrap(call.expression.expression);
+  if (!ts.isArrayLiteralExpression(array)) return undefined;
+  const separatorNode = call.arguments[0];
+  const separator =
+    separatorNode !== undefined && (ts.isStringLiteral(separatorNode) || ts.isNoSubstitutionTemplateLiteral(separatorNode))
+      ? separatorNode.text
+      : ",";
+  let combinations = [""];
+  for (const element of array.elements) {
+    const options = expressionTemplates(element, seen);
+    const choices = options.length === 0 ? ["x"] : options;
+    const next: string[] = [];
+    for (const before of combinations) {
+      for (const choice of choices) next.push(before === "" ? choice : `${before}${separator}${choice}`);
+    }
+    combinations = next.slice(0, 16);
+  }
+  return combinations;
+}
+
+function expressionTemplates(
+  expression: ts.Expression,
+  seen: Set<string> = new Set(),
+  allowProperty = true,
+): readonly string[] {
   const node = unwrap(expression);
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateExpression(node)) {
     return [sampleExpression(node)];
   }
   if (ts.isConditionalExpression(node)) {
-    return [...expressionTemplates(node.whenTrue, seen), ...expressionTemplates(node.whenFalse, seen)];
+    return [
+      ...expressionTemplates(node.whenTrue, seen, allowProperty),
+      ...expressionTemplates(node.whenFalse, seen, allowProperty),
+    ];
   }
   if (
     ts.isBinaryExpression(node) &&
@@ -316,25 +427,32 @@ function expressionTemplates(expression: ts.Expression, seen: Set<string>): read
       node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
       node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
   ) {
-    return [...expressionTemplates(node.left, seen), ...expressionTemplates(node.right, seen)];
+    return [
+      ...expressionTemplates(node.left, seen, allowProperty),
+      ...expressionTemplates(node.right, seen, allowProperty),
+    ];
   }
   if (ts.isIdentifier(node)) {
     if (node.text === "undefined" || isParameter(node)) return [];
     const initializer = localVariable(node);
     if (initializer === undefined || initializer === node) return [];
-    return expressionTemplates(initializer, seen);
+    return expressionTemplates(initializer, seen, allowProperty);
   }
   if (ts.isPropertyAccessExpression(node)) {
+    if (!allowProperty) return [];
     const root = unwrap(node.expression);
     if (ts.isIdentifier(root)) {
       const initializer = localVariable(root);
-      if (initializer !== undefined && ts.isObjectLiteralExpression(initializer)) {
-        for (const property of initializer.properties) {
-          if (
-            ts.isPropertyAssignment(property) &&
-            propertyName(property.name) === node.name.text
-          ) {
-            return expressionTemplates(property.initializer, seen);
+      if (initializer !== undefined) {
+        const initNode = unwrap(initializer);
+        if (ts.isObjectLiteralExpression(initNode)) {
+          const value = objectProperty(initNode, node.name.text);
+          if (value !== undefined) return expressionTemplates(value, seen, allowProperty);
+        }
+        if (ts.isCallExpression(initNode)) {
+          const name = calleeName(initNode);
+          if (name !== undefined) {
+            return returnedObjectPropertyTemplates(name, node.name.text, seen);
           }
         }
       }
@@ -347,15 +465,28 @@ function expressionTemplates(expression: ts.Expression, seen: Set<string>): read
       const initializer = localVariable(object);
       if (initializer !== undefined && ts.isObjectLiteralExpression(initializer)) {
         return initializer.properties.flatMap((property) =>
-          ts.isPropertyAssignment(property) ? expressionTemplates(property.initializer, seen) : [],
+          ts.isPropertyAssignment(property) ? expressionTemplates(property.initializer, seen, allowProperty) : [],
         );
       }
     }
     return [];
   }
   if (ts.isCallExpression(node)) {
+    const joined = joinedArrayTemplates(node, seen);
+    if (joined !== undefined) return joined;
     const name = calleeName(node);
-    return name !== undefined && LINE_HELPERS.has(name) ? functionReturnTemplates(name, seen) : [];
+    if (name === "oneLine") {
+      const arg = node.arguments[0];
+      return arg === undefined
+        ? []
+        : expressionTemplates(arg, seen, allowProperty).map(collapse);
+    }
+    if (name === "requireText") {
+      const arg = node.arguments[0];
+      return arg === undefined ? [] : expressionTemplates(arg, seen, allowProperty);
+    }
+    if (name !== undefined) return functionReturnTemplates(name, seen);
+    return [];
   }
   return [];
 }
@@ -403,93 +534,415 @@ function reasonArgument(
       return;
     }
     const name = calleeName(node);
-    if (name !== undefined && (name.endsWith("Reason") || REASON_HELPER_EXTRA.has(name))) {
+    if (name === "oneLine") {
+      const arg = node.arguments[0];
+      if (arg !== undefined) {
+        for (const template of expressionTemplates(arg, new Set(), true)) add(collapse(template));
+      }
+      return;
+    }
+    if (name !== undefined) {
       for (const template of functionReturnTemplates(name, new Set())) add(template);
     }
   }
 }
 
-function sourceLineTemplates(): { readonly reasons: readonly string[]; readonly chats: readonly string[]; readonly problems: readonly string[] } {
+function bodyStoresReason(fn: ts.FunctionLikeDeclaration): boolean {
+  if (fn.body === undefined) return false;
+  let found = false;
+  walkOwnBody(fn.body, (node) => {
+    if (
+      (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+      propertyName(node.name) === "reason"
+    ) {
+      found = true;
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(node.left) &&
+      node.left.name.text === "reason"
+    ) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function bodyTransfersReason(fn: ts.FunctionLikeDeclaration, storeNames: ReadonlySet<string>): boolean {
+  if (fn.body === undefined) return false;
+  const index = parameterIndex(fn, "reason");
+  if (index < 0) return false;
+  let found = false;
+  walkOwnBody(fn.body, (node) => {
+    if (found || !ts.isCallExpression(node)) return;
+    const name = calleeName(node);
+    if (name === undefined || !storeNames.has(name)) return;
+    const argument = node.arguments[index];
+    if (argument === undefined) return;
+    let refers = false;
+    walk(argument, (item) => {
+      if (ts.isIdentifier(item) && item.text === "reason") refers = true;
+    });
+    if (refers) found = true;
+  });
+  return found;
+}
+
+interface ParameterPath {
+  readonly index: number;
+  readonly property?: string | undefined;
+}
+
+function parameterReference(expression: ts.Expression, fn: ts.FunctionLikeDeclaration): ParameterPath | undefined {
+  const node = unwrap(expression);
+  if (ts.isIdentifier(node)) {
+    const index = fn.parameters.findIndex((parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === node.text);
+    if (index >= 0) return { index };
+    const initializer = localVariable(node);
+    if (initializer !== undefined && initializer !== node) return parameterReference(initializer, fn);
+  }
+  if (ts.isPropertyAccessExpression(node)) {
+    const base = parameterReference(node.expression, fn);
+    if (base !== undefined && base.property === undefined) return { index: base.index, property: node.name.text };
+  }
+  if (ts.isConditionalExpression(node)) {
+    const left = parameterReference(node.whenTrue, fn);
+    const right = parameterReference(node.whenFalse, fn);
+    return left?.index === right?.index && left?.property === right?.property ? left : left ?? right;
+  }
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+  ) {
+    const left = parameterReference(node.left, fn);
+    const right = parameterReference(node.right, fn);
+    return left?.index === right?.index && left?.property === right?.property ? left : left ?? right;
+  }
+  if (ts.isCallExpression(node)) {
+    const name = calleeName(node);
+    if (name === "requireText" || name === "oneLine" || name === "String") {
+      const arg = node.arguments[0];
+      return arg === undefined ? undefined : parameterReference(arg, fn);
+    }
+  }
+  return undefined;
+}
+
+function isServerSender(expression: ts.Expression): boolean {
+  const node = unwrap(expression);
+  if (ts.isObjectLiteralExpression(node)) return stringProperty(node, "type") === "server";
+  if (ts.isConditionalExpression(node)) return isServerSender(node.whenTrue) || isServerSender(node.whenFalse);
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+  ) {
+    return isServerSender(node.left) || isServerSender(node.right);
+  }
+  if (ts.isIdentifier(node)) {
+    const initializer = localVariable(node);
+    if (initializer !== undefined && initializer !== node) return isServerSender(initializer);
+  }
+  return false;
+}
+
+interface Writer {
+  readonly sourcePath: string;
+  readonly name: string;
+  readonly index: number;
+  readonly property?: string | undefined;
+}
+
+function sourceLineTemplates(): {
+  readonly reasons: readonly string[];
+  readonly chats: readonly string[];
+  readonly problems: readonly string[];
+} {
   const reasons = new Set<string>();
   const chats = new Set<string>();
   const problems: string[] = [];
+  const writers = new Map<string, Writer>();
   const addReason = (template: string): void => {
     reasons.add(template);
   };
   const addChat = (template: string): void => {
     chats.add(template);
   };
-  const addChatExpression = (expression: ts.Expression): void => {
-    for (const template of expressionTemplates(expression, new Set())) addChat(template);
+  const recordWriter = (node: ts.Node, expression: ts.Expression): void => {
+    const fn = enclosingFunction(node);
+    if (fn === undefined) return;
+    const name = functionName(fn);
+    if (name === undefined) return;
+    const path = parameterReference(expression, fn);
+    if (path === undefined) return;
+    const key = `${fn.getSourceFile().fileName}:${name}:${path.index}:${path.property ?? ""}`;
+    if (!writers.has(key)) writers.set(key, { sourcePath: fn.getSourceFile().fileName, name, index: path.index, property: path.property });
   };
-  const reasonProperty = (property: ts.PropertyAssignment, sourcePath: string, seen: Set<ts.Node>): void => {
-    reasonArgument(property.initializer, sourcePath, addReason, problems, seen);
+  const localArrayPushTemplates = (expression: ts.Expression, allowProperty: boolean): readonly string[] => {
+    const fn = enclosingFunction(expression);
+    if (fn?.body === undefined) return [];
+    const names = new Set<string>();
+    walk(expression, (node) => {
+      if (!ts.isIdentifier(node)) return;
+      const initializer = localVariable(node);
+      if (initializer !== undefined && ts.isArrayLiteralExpression(unwrap(initializer))) names.add(node.text);
+    });
+    if (names.size === 0) return [];
+    const found: string[] = [];
+    walkOwnBody(fn.body, (node) => {
+      if (!ts.isCallExpression(node)) return;
+      if (!ts.isPropertyAccessExpression(node.expression) || node.expression.name.text !== "push") return;
+      const target = node.expression.expression;
+      if (!ts.isIdentifier(target) || !names.has(target.text)) return;
+      for (const argument of node.arguments) {
+        const raw = unwrap(argument);
+        if (ts.isTemplateExpression(raw)) {
+          const fixed = [raw.head.text, ...raw.templateSpans.map((span) => span.literal.text)].join("");
+          if (!/[A-Za-z]{2,}/.test(fixed)) continue;
+        }
+        for (const template of expressionTemplates(argument, new Set(), allowProperty)) {
+          if (/[A-Za-z]{2,}/.test(template)) found.push(template);
+        }
+      }
+    });
+    return found;
   };
+  const chatArgument = (
+    expression: ts.Expression,
+    source: Source,
+    allowProperty: boolean,
+    rememberWriter: boolean,
+  ): readonly string[] => {
+    const templates = [
+      ...expressionTemplates(expression, new Set(), allowProperty),
+      ...localArrayPushTemplates(expression, allowProperty),
+    ];
+    for (const template of templates) chats.add(template);
+    if (rememberWriter) recordWriter(expression, expression);
+    return templates;
+  };
+  const addReasonAndChat = (template: string): void => {
+    chats.add(template);
+    reasons.add(template);
+    reasons.add(collapse(template));
+  };
+
+  // Functions that store or pass along a task reason.
+  const storeNames = new Set<string>();
+  for (const entry of namedFunctions()) {
+    if (entry.source.path.startsWith("src/tasks/") && bodyStoresReason(entry.fn)) storeNames.add(entry.name);
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const entry of namedFunctions()) {
+      if (!entry.source.path.startsWith("src/tasks/") || storeNames.has(entry.name)) continue;
+      if (bodyTransfersReason(entry.fn, storeNames)) {
+        storeNames.add(entry.name);
+        changed = true;
+      }
+    }
+  }
+
   for (const source of sources()) {
     walk(source.file, (node) => {
       if (ts.isCallExpression(node)) {
         const name = calleeName(node);
-        if (name !== undefined) {
-          const index = REASON_ARGUMENTS.get(name);
-          if (index !== undefined) {
-            const argument = node.arguments[index];
-            if (argument !== undefined) reasonArgument(argument, source.path, addReason, problems, new Set());
-          }
-          if (name === "changeTask" || name === "chainFailed") {
-            for (const argument of node.arguments) {
-              if (!ts.isObjectLiteralExpression(argument)) continue;
-              for (const property of argument.properties) {
-                if (ts.isPropertyAssignment(property) && propertyName(property.name) === "reason") {
-                  reasonProperty(property, source.path, new Set());
-                }
-              }
-            }
-          }
-          if (name === "note") {
-            const argument = node.arguments[1];
-            if (argument !== undefined) addChatExpression(argument);
-          }
-          if ((name === "tellBot" && ts.isIdentifier(node.expression)) || (name === "tell" && source.path === "src/connection/bot-mcp.ts")) {
-            const index = name === "tellBot" ? 2 : 1;
-            const argument = node.arguments[index];
-            if (argument !== undefined) addChatExpression(argument);
-          }
-          if (name === "noteInChat") {
-            const argument = node.arguments[2];
-            if (argument !== undefined) addChatExpression(argument);
-          }
-          if (name === "push" && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "lines" && source.path === "src/connection/bot-mcp.ts") {
-            const argument = node.arguments[0];
-            if (argument !== undefined) addChatExpression(argument);
+        if (name === undefined) return;
+        const storeEntry = [...namedFunctions()].find(
+          (entry) => entry.name === name && entry.source.path.startsWith("src/tasks/") && storeNames.has(name),
+        );
+        if (storeEntry !== undefined) {
+          const reasonIndex = parameterIndex(storeEntry.fn, "reason");
+          const argument = reasonIndex >= 0 ? node.arguments[reasonIndex] : undefined;
+          if (argument !== undefined) reasonArgument(argument, source.path, addReason, problems, new Set());
+        }
+        for (const entry of functionsCalled(name)) {
+          const reasonIndex = parameterIndex(entry.fn, "reason");
+          if (reasonIndex < 0 || !storeNames.has(name)) continue;
+          const argument = node.arguments[reasonIndex];
+          if (argument !== undefined && entry.source.path.startsWith("src/tasks/")) {
+            reasonArgument(argument, source.path, addReason, problems, new Set());
           }
         }
-      }
-      if (ts.isPropertyAssignment(node) && propertyName(node.name) === "reason") {
-        if (source.path === "src/tasks/person-link.ts" || source.path === "src/tasks/chain-run.ts" || enclosingFunctionName(node) === "placementDecision") {
-          reasonProperty(node, source.path, new Set());
+        if (name === "note") {
+          const argument = node.arguments[1];
+          if (argument !== undefined) chatArgument(argument, source, true, true);
+        }
+        if (name === "tellBot" && node.arguments[2] !== undefined) {
+          chatArgument(node.arguments[2] as ts.Expression, source, true, true);
+        }
+        if (name === "noteInChat" && node.arguments[2] !== undefined) {
+          chatArgument(node.arguments[2] as ts.Expression, source, true, false);
+        }
+        let hasServerSender = false;
+        for (const argument of node.arguments) {
+          const object = unwrap(argument);
+          if (!ts.isObjectLiteralExpression(object)) continue;
+          const sender = objectProperty(object, "sender");
+          if (sender !== undefined && isServerSender(sender)) hasServerSender = true;
+        }
+        if (hasServerSender) {
+          const candidates = new Set(["text", "message", "content", "body"]);
+          for (const [index, argument] of node.arguments.entries()) {
+            const object = unwrap(argument);
+            if (ts.isObjectLiteralExpression(object)) {
+              if (hasProperty(object, "sender")) continue;
+              for (const key of ["text", "message"]) {
+                const value = objectProperty(object, key);
+                if (value !== undefined) chatArgument(value, source, true, true);
+              }
+              continue;
+            }
+            const named = functionsCalled(name).some((entry) => {
+              const parameter = entry.fn.parameters[index];
+              return parameter !== undefined && ts.isIdentifier(parameter.name) && candidates.has(parameter.name.text);
+            });
+            if (named) chatArgument(argument, source, true, true);
+          }
         }
       }
       if (
         ts.isPropertyAssignment(node) &&
-        propertyName(node.name) === "lines" &&
-        ts.isArrayLiteralExpression(node.initializer) &&
-        source.path === "src/connection/bot-mcp.ts"
+        propertyName(node.name) === "reason" &&
+        source.path.startsWith("src/tasks/")
       ) {
-        for (const element of node.initializer.elements) addChatExpression(element);
+        const object = node.parent;
+        if (ts.isObjectLiteralExpression(object)) {
+          if (hasProperty(object, "passed") || stringProperty(object, "blockedBy") === "state") return;
+        }
+        reasonArgument(node.initializer, source.path, addReason, problems, new Set());
       }
-    });
-    walk(source.file, (node) => {
-      if (!ts.isFunctionDeclaration(node) && !ts.isMethodDeclaration(node)) return;
-      if (node.name === undefined || !ts.isIdentifier(node.name)) return;
-      const name = node.name.text;
-      if (name.endsWith("Reason") || REASON_HELPER_EXTRA.has(name)) {
-        for (const template of returnTemplates(node, new Set([name]))) addReason(template);
+      if (
+        ts.isShorthandPropertyAssignment(node) &&
+        node.name.text === "reason" &&
+        source.path.startsWith("src/tasks/")
+      ) {
+        const object = node.parent;
+        if (ts.isObjectLiteralExpression(object)) {
+          if (hasProperty(object, "passed") || stringProperty(object, "blockedBy") === "state") return;
+        }
+        reasonArgument(node.name, source.path, addReason, problems, new Set());
       }
-      if (LINE_HELPERS.has(name)) {
-        for (const template of returnTemplates(node, new Set([name]))) addChat(template);
+      if (
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isPropertyAccessExpression(node.left) &&
+        node.left.name.text === "reason" &&
+        source.path.startsWith("src/tasks/")
+      ) {
+        reasonArgument(node.right, source.path, addReason, problems, new Set());
+      }
+      if (ts.isObjectLiteralExpression(node)) {
+        const sender = objectProperty(node, "sender");
+        const text = objectProperty(node, "text");
+        const message = objectProperty(node, "message");
+        if (sender !== undefined && isServerSender(sender)) {
+          if (text !== undefined) chatArgument(text, source, true, true);
+          if (message !== undefined) chatArgument(message, source, true, true);
+        }
+        if (hasProperty(node, "note") && text !== undefined) {
+          const note = objectProperty(node, "note");
+          const noteNode = note === undefined ? undefined : unwrap(note);
+          if (noteNode?.kind === ts.SyntaxKind.TrueKeyword) chatArgument(text, source, true, true);
+        }
+      }
+      if (
+        ts.isPropertyAssignment(node) &&
+        propertyName(node.name) === "messages" &&
+        ts.isArrayLiteralExpression(node.initializer)
+      ) {
+        for (const element of node.initializer.elements) {
+          const item = unwrap(element);
+          if (!ts.isObjectLiteralExpression(item)) continue;
+          const text = objectProperty(item, "text");
+          if (text !== undefined) chatArgument(text, source, true, true);
+        }
+      }
+      if (
+        ts.isPropertyAssignment(node) &&
+        propertyName(node.name) === "kind" &&
+        ts.isStringLiteral(node.initializer) &&
+        node.initializer.text === "conflict" &&
+        ts.isObjectLiteralExpression(node.parent)
+      ) {
+        const message = objectProperty(node.parent, "message");
+        if (message !== undefined) {
+          for (const template of expressionTemplates(message, new Set(), true)) addReasonAndChat(template);
+        }
+      }
+      if (
+        ts.isPropertyAssignment(node) &&
+        propertyName(node.name) === "conflict" &&
+        ts.isObjectLiteralExpression(node.parent) &&
+        hasProperty(node.parent, "ok")
+      ) {
+        for (const template of expressionTemplates(node.initializer, new Set(), true)) addReasonAndChat(template);
       }
     });
   }
+
+  // Calls to functions that pass a parameter straight into a stored server message.
+  const writerList = [...writers.values()];
+  for (const writer of writerList) {
+    for (const source of sources()) {
+      if (source.path !== writer.sourcePath) continue;
+      walk(source.file, (node) => {
+        if (!ts.isCallExpression(node)) return;
+        if (calleeName(node) !== writer.name) return;
+        const argument = node.arguments[writer.index];
+        if (argument === undefined) return;
+        const raw = unwrap(argument);
+        if (writer.property !== undefined) {
+          const object = ts.isIdentifier(raw) ? localVariable(raw) : raw;
+          const target = object === undefined ? undefined : unwrap(object);
+          if (target !== undefined && ts.isObjectLiteralExpression(target)) {
+            const value = objectProperty(target, writer.property);
+            if (value !== undefined) chatArgument(value, source, false, false);
+          }
+          return;
+        }
+        if (!ts.isPropertyAccessExpression(raw)) chatArgument(argument, source, false, false);
+      });
+    }
+  }
+
+  // Arrays of server lines returned to chats and written with note().
+  for (const entry of namedFunctions()) {
+    if (entry.fn.body === undefined) continue;
+    const returnsLines = returnExpressions(entry.fn).some((expression) => {
+      const node = unwrap(expression);
+      return ts.isObjectLiteralExpression(node) && hasProperty(node, "lines");
+    });
+    if (!returnsLines) continue;
+    walkOwnBody(entry.fn.body, (node) => {
+      if (
+        ts.isPropertyAssignment(node) &&
+        propertyName(node.name) === "lines" &&
+        ts.isArrayLiteralExpression(node.initializer)
+      ) {
+        for (const element of node.initializer.elements) {
+          for (const template of expressionTemplates(element, new Set(), true)) addChat(template);
+        }
+      }
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "push" &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === "lines"
+      ) {
+        const argument = node.arguments[0];
+        if (argument !== undefined) {
+          for (const template of expressionTemplates(argument, new Set(), true)) addChat(template);
+        }
+      }
+    });
+  }
+
   return { reasons: [...reasons], chats: [...chats], problems };
 }
 
@@ -583,6 +1036,75 @@ describe("the codes and data of task waiting reasons", () => {
     });
     expect(taskReasonLine("step failed: boom")).toEqual({ code: "step-failed", text: "step failed: boom", detail: "boom" });
     expect(taskReasonLine("waiting for review: boom")).toEqual({ code: "review-waits", text: "waiting for review: boom", detail: "boom" });
+    expect(taskReasonLine("cancelled")).toEqual({ code: "cancelled", text: "cancelled" });
+    expect(
+      taskReasonLine("The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue."),
+    ).toEqual({
+      code: "task-conflicts",
+      text: "The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue.",
+      branch: "main",
+    });
+    expect(
+      taskReasonLine(
+        "The task conflicts with the latest main in these files:\n- a.txt\n- b.txt\n\nMerge the latest main into the task branch, resolve the conflict, and continue.",
+      ),
+    ).toEqual({
+      code: "task-conflicts",
+      text: "The task conflicts with the latest main in these files:\n- a.txt\n- b.txt\n\nMerge the latest main into the task branch, resolve the conflict, and continue.",
+      branch: "main",
+      files: ["a.txt", "b.txt"],
+    });
+    expect(
+      taskReasonLine(
+        "The task conflicts with the latest main in these files: - a.txt - b.txt Merge the latest main into the task branch, resolve the conflict, and continue.",
+      ),
+    ).toEqual({
+      code: "task-conflicts",
+      text: "The task conflicts with the latest main in these files: - a.txt - b.txt Merge the latest main into the task branch, resolve the conflict, and continue.",
+      branch: "main",
+      files: ["a.txt", "b.txt"],
+    });
+    expect(
+      taskReasonLine("The check of the merged branch failed: boom\n\nLog: /tmp/log\n\nFix the failure and continue."),
+    ).toEqual({
+      code: "merge-check-failed",
+      text: "The check of the merged branch failed: boom\n\nLog: /tmp/log\n\nFix the failure and continue.",
+      reason: "boom",
+      detail: "/tmp/log",
+    });
+    expect(
+      taskReasonLine("The check of the merged branch failed: boom Log: /tmp/log Fix the failure and continue."),
+    ).toEqual({
+      code: "merge-check-failed",
+      text: "The check of the merged branch failed: boom Log: /tmp/log Fix the failure and continue.",
+      reason: "boom",
+      detail: "/tmp/log",
+    });
+    expect(taskReasonLine("The task worktree has uncommitted changes. Commit them and continue.")).toEqual({
+      code: "worktree-uncommitted",
+      text: "The task worktree has uncommitted changes. Commit them and continue.",
+    });
+    expect(taskReasonLine("The task cannot merge until its checks passed on the latest work.")).toEqual({
+      code: "cannot-merge-until-checks",
+      text: "The task cannot merge until its checks passed on the latest work.",
+    });
+    expect(taskReasonLine("The approval was for another commit.")).toEqual({
+      code: "approval-another-commit",
+      text: "The approval was for another commit.",
+    });
+    expect(taskReasonLine("The task's checks did not pass on the revision to merge; run them again.")).toEqual({
+      code: "checks-not-run-again",
+      text: "The task's checks did not pass on the revision to merge; run them again.",
+    });
+    expect(taskReasonLine("The task's checks did not pass on the revision to merge: boom")).toEqual({
+      code: "checks-not-passed",
+      text: "The task's checks did not pass on the revision to merge: boom",
+      detail: "boom",
+    });
+    expect(taskReasonLine("The task has no commit to merge.")).toEqual({
+      code: "no-commit-to-merge",
+      text: "The task has no commit to merge.",
+    });
     expect(taskReasonLine("review could not be opened")).toEqual({ code: "review-could-not-be-opened", text: "review could not be opened" });
     expect(taskReasonLine("review failed: boom")).toEqual({ code: "review-failed", text: "review failed: boom", detail: "boom" });
     expect(taskReasonLine("the review was closed")).toEqual({ code: "review-was-closed", text: "the review was closed" });
@@ -722,6 +1244,64 @@ describe("the codes and data of the server's lines in chats", () => {
       toolServer: "files",
       reason: "the server is gone",
     });
+    expect(noteLine("Continue the task.")).toEqual({ code: "continue-task", text: "Continue the task." });
+    expect(noteLine("The last round stopped on a network error. Go on from what is in the worktree.")).toEqual({
+      code: "network-continue",
+      text: "The last round stopped on a network error. Go on from what is in the worktree.",
+    });
+    expect(noteLine("Work in this folder, and commit your changes before you finish.")).toEqual({
+      code: "work-and-commit",
+      text: "Work in this folder, and commit your changes before you finish.",
+    });
+    expect(noteLine("Work in this folder.")).toEqual({ code: "work-here", text: "Work in this folder." });
+    expect(noteLine("Read only: change no file. The commit to review is abc123.")).toEqual({
+      code: "read-only-review",
+      text: "Read only: change no file. The commit to review is abc123.",
+      detail: "abc123",
+    });
+    expect(noteLine("Commit: abc123")).toEqual({ code: "commit-line", text: "Commit: abc123", detail: "abc123" });
+    expect(
+      noteLine("Please review this task's whole change against its brief and messages (task t1).\n\nrange\n\nbrief"),
+    ).toEqual({
+      code: "review-prompt",
+      text: "Please review this task's whole change against its brief and messages (task t1).\n\nrange\n\nbrief",
+      id: "t1",
+      detail: "range\n\nbrief",
+    });
+    expect(noteLine("These are findings from the review of task t1:\nmajor a.ts:1: x Fix: y")).toEqual({
+      code: "review-findings",
+      text: "These are findings from the review of task t1:\nmajor a.ts:1: x Fix: y",
+      id: "t1",
+      detail: "major a.ts:1: x Fix: y",
+    });
+    expect(noteLine("The checks failed: boom. Fix it.\n\nThe end of the log:\nlog")).toEqual({
+      code: "checks-failed-prompt",
+      text: "The checks failed: boom. Fix it.\n\nThe end of the log:\nlog",
+      reason: "boom",
+      detail: "log",
+    });
+    expect(noteLine("The checks failed: boom. Fix it and commit.")).toEqual({
+      code: "checks-failed-prompt-commit",
+      text: "The checks failed: boom. Fix it and commit.",
+      reason: "boom",
+    });
+    expect(noteLine("code failed: boom. Fix it.")).toEqual({
+      code: "task-failed-prompt",
+      text: "code failed: boom. Fix it.",
+      reason: "code failed: boom",
+    });
+    expect(noteLine("code failed: boom. Fix it and commit.")).toEqual({
+      code: "task-failed-prompt-commit",
+      text: "code failed: boom. Fix it and commit.",
+      reason: "code failed: boom",
+    });
+    expect(noteLine("skipped 2 times, next at 1000")).toEqual({
+      code: "skipped-times-next-at",
+      text: "skipped 2 times, next at 1000",
+      times: 2,
+      at: 1000,
+    });
+    expect(noteLine("cancelled")).toEqual({ code: "cancelled", text: "cancelled" });
     expect(noteLine("Not added: the server started again before an answer.")).toEqual({
       code: "tool-server-not-added-restarted",
       text: "Not added: the server started again before an answer.",
