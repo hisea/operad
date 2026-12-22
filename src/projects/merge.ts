@@ -235,6 +235,8 @@ export function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
 }
 
+type CheckContext = Pick<MergeContext, "projectPath" | "store">;
+
 /**
  * Whether the check link of a task's chain passed on just what the gate holds
  * and ran all that the settings ask for now, so the merge need not run it
@@ -242,7 +244,7 @@ export function checkFailureText(reason: string, log: string): string {
  */
 function passedOnThis(
   task: Task,
-  context: MergeContext,
+  context: CheckContext,
   settings: ResolvedProjectSettings,
   gate: string,
 ): boolean {
@@ -255,8 +257,6 @@ function passedOnThis(
   const tree = treeOf(context.projectPath, record.commit);
   return tree !== undefined && tree === treeOf(gate, "HEAD");
 }
-
-type CheckContext = Pick<MergeContext, "projectPath" | "store">;
 
 /** The project's checks that a chain never ran, because they were added after its first check. */
 function addedChecks(
@@ -274,7 +274,7 @@ function addedChecks(
  * chain gained since it was first checked, and the merged branch's check, each
  * entry once by its command and queue. The queues answer uses the same list.
  */
-export function mergeCheckCommands(
+function mergeCheckCommands(
   tasks: readonly Task[],
   settings: ResolvedProjectSettings,
   context: CheckContext,
@@ -288,12 +288,33 @@ export function mergeCheckCommands(
   return distinctChecks(lists);
 }
 
-function mergeCommands(
-  entries: readonly MergeEntry[],
-  context: MergeContext,
+/** What one merge runs for these tasks, after its skip and already-proven filters. */
+export interface MergeRunPlan {
+  readonly unchecked: boolean;
+  readonly checkCommands: readonly CheckCommand[];
+  readonly prepareCommands: readonly string[];
+  readonly runsCommands: boolean;
+}
+
+/** The actual commands a merge runs for these tasks, the same plan both the merge and queues answer use. */
+export function mergeRunPlan(
+  tasks: readonly Task[],
   settings: ResolvedProjectSettings,
-): readonly CheckCommand[] {
-  return mergeCheckCommands(entries.map((entry) => entry.task), settings, context);
+  context: CheckContext,
+): MergeRunPlan {
+  const resolved = resolveRemote(context.projectPath, settings);
+  const gate = gateWorktreePath(context.projectPath, resolved, "merge-queue");
+  const unchecked = tasks.some((task) => skipsChecks(task));
+  const unproven = tasks.filter((task) => !passedOnThis(task, context, settings, gate));
+  const checkCommands = unchecked ? [] : mergeCheckCommands(unproven, settings, context);
+  const proven = unproven.length === 0 && checkCommands.length === 0;
+  const prepareCommands = unchecked || proven ? [] : settings.prepare;
+  return {
+    unchecked,
+    checkCommands,
+    prepareCommands,
+    runsCommands: prepareCommands.length > 0 || checkCommands.length > 0,
+  };
 }
 
 export function conflictText(files: readonly string[], heading: string): string {
@@ -526,14 +547,8 @@ async function attemptLand(
       }
 
       // A task accepted past its checks is always alone and runs none.
-      const unchecked = entries.some((entry) => skipsChecks(entry.task));
-      const unproven = entries.filter((entry) => !passedOnThis(entry.task, context, resolved, gate));
-      const checkCommands = unchecked ? [] : mergeCommands(unproven, context, resolved);
-      // With every check already passed on this content, nothing is left to prepare for.
-      const proven = unproven.length === 0 && checkCommands.length === 0;
-      const prepareCommands = unchecked || proven ? [] : resolved.prepare;
-      const runsCommands =
-        prepareCommands.length > 0 || checkCommands.length > 0;
+      const plan = mergeRunPlan(entries.map((entry) => entry.task), resolved, context);
+      const { checkCommands, prepareCommands, runsCommands } = plan;
       const wait = waitHooksOf(entries);
       const placed = await runPlacedChecks({
         settings: resolved,

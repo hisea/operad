@@ -410,6 +410,168 @@ describe("the queues answer on made states", () => {
     );
   });
 
+  test("a merge task accepted past its checks runs no check place", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            linux: { places: 2, workerNode: "linux" },
+          },
+          checks: [{ run: "task-check", queue: "linux" }],
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a", { checks: ["task-check"], doneBy: "accept" });
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        w.tasks.checkFailed("a", "red");
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        w.tasks.checkFailed("a", "red");
+        expect(w.tasks.get("a")?.state).toBe("pending");
+        const merging = w.tasks.accept("a", "person", { pastFailedChecks: true });
+        expect(merging).toMatchObject({ state: "working", step: "merge", unchecked: merging.head });
+        const nodes = [
+          { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+        ] as const;
+        const answer = readStatus(w, () => nodes);
+        const queues = answer.projects[0]?.queues ?? [];
+        expect(queues.find((queue) => queue.name === "linux")).toMatchObject({ used: 0, tasks: [] });
+        expect(queues.find((queue) => queue.name === "default")?.tasks).toMatchObject([
+          { id: "a", queue: "default", state: "working", step: "merge" },
+        ]);
+      },
+    );
+  });
+
+  test("an exec link on a worker node", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          defaultKind: "code",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            linux: { places: 2, workerNode: "linux" },
+          },
+          kinds: {
+            code: { queue: "default", brief: "work.md", then: "build" },
+            build: { queue: "linux", run: ["echo build"] },
+          },
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a", { checks: ["true"] });
+        w.tasks.start("a");
+        const atLink = w.tasks.finishWork("a");
+        expect(atLink).toMatchObject({ state: "working", step: "check", chainRun: { position: 1 } });
+        let token: number | undefined;
+        await acquireCheckPlace({
+          projectPath: w.path,
+          queue: "linux",
+          places: 2,
+          line: "linux",
+          kind: "task",
+          taskId: "a",
+          commands: ["echo build"],
+          onAcquired: (granted) => {
+            token = granted;
+          },
+        });
+        try {
+          const nodes = [
+            { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+          ] as const;
+          const answer = readStatus(w, () => nodes);
+          const queues = answer.projects[0]?.queues ?? [];
+          expect(queues.find((queue) => queue.name === "default")).toMatchObject({ used: 0, tasks: [] });
+          expect(queues.find((queue) => queue.name === "linux")).toMatchObject({
+            used: 1,
+            workerNode: "linux",
+            tasks: [expect.objectContaining({
+              id: "a",
+              queue: "default",
+              step: "check",
+              checks: ["echo build"],
+            })],
+          });
+        } finally {
+          releaseCheckPlace(w.path, "linux", token);
+        }
+      },
+    );
+  });
+
+  test("a review task on a worker node", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            review: { agents: ["fake"], places: 1, workerNode: "linux" },
+          },
+          checks: ["true"],
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a");
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        expect(w.tasks.checkPassed("a").state).toBe("pending");
+        w.tasks.open({
+          id: "r",
+          owner: PROJECT,
+          opener: OPENER,
+          message: "review a",
+          review: { of: "a", commit: "c0" },
+          rules: { queue: "review", checks: [], doneBy: "checks" },
+        });
+        w.tasks.start("r");
+        w.tasks.reviewStarted("a", "r");
+        const nodes = [
+          { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+        ] as const;
+        const answer = readStatus(w, () => nodes);
+        expect(answer.projects[0]?.queues.find((queue) => queue.name === "review")).toMatchObject({
+          used: 1,
+          workerNode: "linux",
+          tasks: [expect.objectContaining({ id: "r", queue: "review", step: "work" })],
+        });
+      },
+    );
+  });
+
+  test("an agent task on a worker node", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            "linux-pi": { agents: ["fake"], places: 2, workerNode: "linux" },
+          },
+          checks: ["true"],
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a", { queue: "linux-pi" });
+        w.tasks.start("a");
+        const nodes = [
+          { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+        ] as const;
+        const answer = readStatus(w, () => nodes);
+        expect(answer.projects[0]?.queues.find((queue) => queue.name === "linux-pi")).toMatchObject({
+          used: 1,
+          workerNode: "linux",
+          tasks: [expect.objectContaining({ id: "a", queue: "linux-pi", state: "working", step: "work" })],
+        });
+      },
+    );
+  });
+
   test("review", async () => {
     await withWorld(
       {

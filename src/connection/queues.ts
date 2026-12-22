@@ -7,7 +7,7 @@
 
 import { checkQueueEntries, checkQueueUsed } from "../projects/check-queue.ts";
 import { groupChecks } from "../projects/check-groups.ts";
-import { mergeCheckCommands } from "../projects/merge.ts";
+import { mergeRunPlan } from "../projects/merge.ts";
 import type { Store } from "../store/index.ts";
 import { workTreeLink } from "../tasks/exec-link.ts";
 import {
@@ -51,9 +51,9 @@ function checkPlacements(
   const placements: Placement[] = [];
   if (task.state !== "working" || task.step !== "check") {
     if (task.state === "working" && task.step === "merge") {
-      const commands = mergeCheckCommands([task], settings, { projectPath, store });
-      if (commands.length === 0 && settings.prepare.length === 0) return placements;
-      for (const group of groupChecks(commands, settings)) {
+      const plan = mergeRunPlan([task], settings, { projectPath, store });
+      if (!plan.runsCommands) return placements;
+      for (const group of groupChecks(plan.checkCommands, settings)) {
         if (group.queue === undefined || settings.queues[group.queue] === undefined) continue;
         placements.push({
           queue: group.queue,
