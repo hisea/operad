@@ -244,13 +244,13 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, host);
     try {
       prepare(projects, "a", `touch '${marker}'`);
-      const task = await projects.runChecks("a");
+      const task = await projects.tasks.runChecks("a");
       expect(task.lastFailure).toBe('worker node "linux" could not take the content');
       expect(existsSync(marker)).toBe(false);
       expect(fake.runs).toHaveLength(0);
       fail = false;
       prepare(projects, "b", "echo next");
-      await projects.runChecks("b");
+      await projects.tasks.runChecks("b");
       expect(fake.brings.map((bring) => bring.place)).toEqual([0]);
       expect(fake.runs.map((run) => run.line)).toEqual(["echo next"]);
     } finally { store.close(); }
@@ -283,13 +283,13 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, host);
     try {
       prepare(projects, "a", "echo first");
-      const running = projects.runChecks("a");
+      const running = projects.tasks.runChecks("a");
       await waitUntil(() => bringing);
       projects.tasks.close("a");
       await running;
       expect(aborted).toBe(true);
       prepare(projects, "b", "echo next");
-      const next = await projects.runChecks("b");
+      const next = await projects.tasks.runChecks("b");
       expect(next.lastFailure).toBeUndefined();
       expect(fake.runs.map((run) => run.line)).toEqual(["echo next"]);
     } finally { store.close(); }
@@ -316,7 +316,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake);
     try {
       prepare(projects, "a", "bun test");
-      const task = await projects.runChecks("a");
+      const task = await projects.tasks.runChecks("a");
       expect(existsSync(marker)).toBe(false);
       expect(fake.runs.map((run) => run.line)).toEqual([
         "bun test",
@@ -345,7 +345,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake);
     try {
       prepare(projects, "a", `touch '${marker}'`);
-      const task = await projects.runChecks("a");
+      const task = await projects.tasks.runChecks("a");
       expect(existsSync(marker)).toBe(false);
       expect(fake.runs.map((run) => run.line)).toEqual([`touch '${marker}'`]);
       expect(checkLog(home)).toContain("hello-from-node");
@@ -367,9 +367,9 @@ describe("a check on a worker node", () => {
     try {
       prepare(projects, "a", "echo A");
       prepare(projects, "b", "echo B");
-      const runA = projects.runChecks("a");
+      const runA = projects.tasks.runChecks("a");
       await waitUntil(() => fake.runs.some((run) => run.line === "echo A"));
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(() => projects.tasks.get("b")?.reason === 'queue "checks" is full');
       expect(fake.runs.some((run) => run.line === "echo B")).toBe(false);
       fake.release();
@@ -400,8 +400,8 @@ describe("a check on a worker node", () => {
     try {
       prepare(projects, "a", "echo A");
       prepare(projects, "b", "echo B");
-      const runA = projects.runChecks("a");
-      const runB = projects.runChecks("b");
+      const runA = projects.tasks.runChecks("a");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(() => fake.runs.length === 2);
       expect(new Set(fake.runs.map((run) => run.tree)).size).toBe(2);
       expect(fake.brings.map((brought) => brought.place).sort()).toEqual([0, 1]);
@@ -428,14 +428,14 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake, clock);
     try {
       prepare(projects, "close", "echo close");
-      const closing = projects.runChecks("close");
+      const closing = projects.tasks.runChecks("close");
       await waitUntil(() => fake.runs.length === 1);
       projects.tasks.close("close");
       await closing;
       expect(fake.runs[0]?.aborted).toBe(true);
 
       prepare(projects, "reply", "echo reply");
-      const replying = projects.runChecks("reply");
+      const replying = projects.tasks.runChecks("reply");
       await waitUntil(() => fake.runs.length === 2);
       projects.tasks.reply("reply", "change it");
       await replying;
@@ -444,7 +444,7 @@ describe("a check on a worker node", () => {
       let load = 20;
       notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
       prepare(projects, "limit", "echo limit");
-      const limited = projects.runChecks("limit");
+      const limited = projects.tasks.runChecks("limit");
       await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 30000) && fake.runs.length === 3);
       clock.fireTimeoutsOf(30000);
       await waitUntil(
@@ -464,7 +464,7 @@ describe("a check on a worker node", () => {
       expect(fake.runs[3]?.ended).toBe(true);
 
       prepare(projects, "stall", "echo stall");
-      const stalling = projects.runChecks("stall");
+      const stalling = projects.tasks.runChecks("stall");
       await waitUntil(() => clock.timers.some((timer) => timer.live && timer.ms === 4000) && fake.runs.length === 5);
       clock.fireTimeoutsOf(4000);
       const stalledTask = await stalling;
@@ -499,7 +499,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, dropping);
     try {
       prepare(projects, "a", `touch '${marker}'`);
-      const task = await projects.runChecks("a");
+      const task = await projects.tasks.runChecks("a");
       expect(existsSync(marker)).toBe(false);
       expect(task.lastFailure).toBe(workerNodeDoesNotAnswer("linux"));
     } finally {
@@ -521,7 +521,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake, clock);
     try {
       prepare(projects, "a", `touch '${marker}'`);
-      const running = projects.runChecks("a");
+      const running = projects.tasks.runChecks("a");
       await waitUntil(() => projects.tasks.get("a")?.reason === workerNodeDoesNotAnswer("linux"));
       expect(existsSync(marker)).toBe(false);
       expect(fake.runs).toHaveLength(0);
@@ -579,7 +579,7 @@ describe("a check on a worker node", () => {
       git(ensured.path, ["add", "a.txt"]);
       git(ensured.path, ["commit", "-qm", "a"]);
       projects.tasks.finishWork("a");
-      const task = await projects.runChecks("a");
+      const task = await projects.tasks.runChecks("a");
       expect(task.lastFailure).toBeUndefined();
       expect(fake.runs.map((run) => run.line)).toEqual([command]);
       expect(readFileSync(marker, "utf8")).toBe("run\n");
@@ -600,7 +600,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake, clock);
     try {
       prepare(projects, "a", "echo one");
-      const running = projects.runChecks("a");
+      const running = projects.tasks.runChecks("a");
       await waitUntil(() => projects.tasks.get("a")?.reason === unknownWorkerNodeReason("checks", "linux"));
       expect(fake.opened).toHaveLength(0);
       fake.joined = ["linux"];
@@ -634,7 +634,7 @@ describe("a check on a worker node", () => {
     const { store, projects } = openRepo(root, repo, home, fake);
     try {
       prepare(projects, "a", `touch '${marker}'`);
-      await projects.runChecks("a");
+      await projects.tasks.runChecks("a");
       expect(existsSync(marker)).toBe(true);
       expect(fake.opened).toHaveLength(0);
     } finally {
@@ -656,16 +656,16 @@ describe("a check on a worker node", () => {
     try {
       prepare(projects, "m", "echo merged");
       fake.hold = false;
-      const checked = await projects.runChecks("m");
+      const checked = await projects.tasks.runChecks("m");
       expect(checked).toMatchObject({ state: "working", step: "merge" });
       fake.hold = true;
       prepare(projects, "a", "echo A");
       prepare(projects, "b", "echo B");
-      const runA = projects.runChecks("a");
+      const runA = projects.tasks.runChecks("a");
       await waitUntil(() => fake.runs.some((run) => run.line === "echo A"));
-      const runB = projects.runChecks("b");
+      const runB = projects.tasks.runChecks("b");
       await waitUntil(() => projects.tasks.get("b")?.reason === 'queue "checks" is full');
-      const merging = projects.runMerge("m");
+      const merging = projects.tasks.runMerge("m");
       await waitUntil(() => projects.tasks.get("m")?.reason === 'queue "checks" is full');
       const before = fake.runs.length;
       fake.release();

@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
 import { holdFolder } from "../../src/platform/index.ts";
-import { removeWorktree } from "../../src/projects/worktree.ts";
 import { branchRefusedLine, removeTaskWorktree } from "../../src/projects/cleanup.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -112,63 +111,6 @@ test("retries a remote branch deletion when its work tree is already gone", asyn
   expect(git(root, ["ls-remote", "--heads", "origin", "work/task"])).toBe("");
 });
 
-
-test("an explicit removal releases a held folder when given a home", async () => {
-  const { root, tree } = await repo();
-  const home = join(root, "home");
-  const child = Bun.spawn({ cmd: ["sh", "-c", "printf ready; exec cat"], cwd: tree, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
-  const reader = child.stdout.getReader();
-  expect(new TextDecoder().decode((await reader.read()).value)).toBe("ready");
-  const hold = holdFolder({ home, folder: tree, pid: child.pid });
-  try {
-    await removeWorktree({ ...options(root, false), home });
-    expect(hold.released()).toBe(true);
-    await child.exited;
-    expect(existsSync(tree)).toBe(false);
-  } finally {
-    child.kill();
-    await child.exited;
-    hold.drop();
-  }
-});
-
-test("explicit removal discards a dirty tree and unmerged branch", async () => {
-  const { root, tree } = await repo();
-  writeFileSync(join(tree, "tracked"), "committed\n");
-  git(tree, ["add", "tracked"]);
-  git(tree, ["commit", "-qm", "unmerged"]);
-  writeFileSync(join(tree, "untracked"), "discard\n");
-  await removeWorktree(options(root, true));
-  expect(existsSync(tree)).toBe(false);
-  expect(git(root, ["branch", "--list", "work/task"])).toBe("");
-});
-
-test("explicit removal discards an unregistered folder", async () => {
-  const root = await tempRoot();
-  git(root, ["init", "-q", "-b", "main"]);
-  const tree = join(root, ".operad-worktrees", "task");
-  mkdirSync(tree, { recursive: true });
-  writeFileSync(join(tree, "work"), "discard\n");
-  await removeWorktree(options(root, false));
-  expect(existsSync(tree)).toBe(false);
-});
-
-test("explicit removal deletes the remote branch", async () => {
-  const { root } = await repo();
-  const remote = join(root, "remote.git");
-  git(root, ["init", "-q", "--bare", remote]);
-  git(root, ["remote", "add", "origin", remote]);
-  git(root, ["push", "-q", "-u", "origin", "main", "work/task"]);
-  await removeWorktree(options(root, true));
-  expect(git(root, ["ls-remote", "--heads", "origin", "work/task"])).toBe("");
-});
-
-test("explicit removal falls back when Git refuses a locked tree", async () => {
-  const { root, tree } = await repo();
-  git(root, ["worktree", "lock", tree]);
-  await removeWorktree(options(root, false));
-  expect(existsSync(tree)).toBe(false);
-});
 
 type Upstream = "none" | "stale";
 

@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { loadProjectSettings } from "../../src/tasks/project-settings.ts";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
@@ -154,7 +155,7 @@ describe("tasks", () => {
   test("a project whose chat cannot be opened opens no task", async () => {
     const f = await httpFixture();
     writeSettings(f.alpha.projectPath, { queues: { default: { agents: ["ghost"], places: 1 } } });
-    await f.alpha.reloadSettings();
+    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
     const refused = await refusedWith(f.api.openTask("alpha", { title: "one", text: "do one" }));
     expect(refused.status).toBe(409);
     expect((await f.api.listTasks()).tasks).toEqual([]);
@@ -234,7 +235,7 @@ describe("the agents' settings", () => {
     writeSettings(f.alpha.projectPath, {
       queues: { default: { agents: [{ agent: "pi", models: ["xai/grok-4.6"] }], places: 1 } },
     });
-    await f.alpha.reloadSettings();
+    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
     expect(
       (await f.api.readAgentSettings()).agents.find((agent) => agent.name === "pi")?.usage,
     ).toEqual(["opencode-go", "grok"]);
@@ -242,7 +243,7 @@ describe("the agents' settings", () => {
     writeSettings(f.alpha.projectPath, {
       queues: { default: { agents: ["fake"], places: 1 } },
     });
-    await f.alpha.reloadSettings();
+    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
     expect(
       (await f.api.readAgentSettings()).agents.find((agent) => agent.name === "pi")?.usage,
     ).toEqual(["opencode-go"]);
@@ -349,7 +350,7 @@ describe("chats", () => {
     writeSettings(f.alpha.projectPath, {
       queues: { default: { agents: [{ agent: "fake", models: ["queue-model"] }], places: 1 } },
     });
-    await f.alpha.reloadSettings();
+    f.alpha.applySettings(await loadProjectSettings(f.alpha.projectPath));
     expect((await f.api.readChat("project-alpha")).model).toBe("queue-model");
     const task = await openOne(f);
     expect((await f.api.readChat(task)).model).toBe("queue-model");

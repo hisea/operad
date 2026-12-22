@@ -11,7 +11,7 @@ import { CHECK_RECORD_TYPE, CHECK_RUN_TYPE } from "../../src/projects/state.ts";
 import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../../src/store/schema.ts";
 import { openStore } from "../../src/store/sqlite.ts";
 import { validateProjectSettings } from "../../src/tasks/project-settings.ts";
-import { expiredRuns } from "../../src/tasks/retention.ts";
+import { expiredRuns } from "./expired-runs.ts";
 import { openRunner, type Runner } from "../../src/tasks/runner.ts";
 import { schemaProblems } from "../../src/tasks/settings-schema.ts";
 import { projectSettingsView } from "../../src/tasks/settings-view.ts";

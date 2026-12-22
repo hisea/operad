@@ -66,6 +66,16 @@ export type CheckCommand =
       readonly queue?: string | undefined;
     };
 
+/** The shell line of a check command. */
+export function commandText(command: CheckCommand): string {
+  return typeof command === "string" ? command : command.run;
+}
+
+/** The queue a check command names; undefined is the checks queue. */
+export function commandQueue(command: CheckCommand): string | undefined {
+  return typeof command === "string" ? undefined : command.queue;
+}
+
 /** One agent of a queue: an agent name, or the agent with the models its queue allows. */
 export interface QueueAgent {
   readonly agent: string;
@@ -1071,7 +1081,7 @@ export function validateProjectSettings(
   ];
   for (const [field, list] of named) {
     list.forEach((command, index) => {
-      const queue = typeof command === "string" ? undefined : command.queue;
+      const queue = commandQueue(command);
       if (queue === undefined) return;
       const found = queues[queue];
       if (found === undefined) {
@@ -1301,6 +1311,6 @@ export function checksHavePlaces(
   const definitions = taskCheckDefinitions(task, { checks: settings.checks ?? [] });
   if (definitions.length === 0) return placed(settings.checksQueue);
   return definitions.every((entry) =>
-    placed((typeof entry === "string" ? undefined : entry.queue) ?? settings.checksQueue),
+    placed(commandQueue(entry) ?? settings.checksQueue),
   );
 }

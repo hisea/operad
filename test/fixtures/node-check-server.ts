@@ -69,7 +69,7 @@ function check(id: string, line: string): void {
   git(ensured.path, ["add", `${id}.txt`]);
   git(ensured.path, ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", id]);
   projects.tasks.finishWork(id);
-  void projects.runChecks(id).then(
+  void projects.tasks.runChecks(id).then(
     (task) => say(`checked ${id} ${JSON.stringify({ state: task.state, lastFailure: task.lastFailure ?? null })}`),
     (error: unknown) => say(`checked ${id} ${JSON.stringify({ error: String(error) })}`),
   );

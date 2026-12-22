@@ -484,7 +484,6 @@ export interface Tasks {
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
   updateRules(id: string, changes: TaskRuleChanges): Task;
-  setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */
   moveToFront(id: string): Task;
   /** Stops a repeating task from opening runs, or a task that starts once from starting; a run that is going goes on. */
@@ -539,10 +538,6 @@ export interface Tasks {
   queuePlacesUsed(queue: string): number;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;
-  /** Alias of tick. */
-  runDue(now?: number): TickResult;
-  /** Alias of tick. */
-  schedule(now?: number): TickResult;
   /** Opens due repeat runs and reports skips, without starting queue places. */
   fireRepeats(now?: number): TickResult;
   /** Starts every queued task that can start now, without opening repeat runs. */

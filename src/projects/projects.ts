@@ -34,7 +34,7 @@ import type {
   TasksOptions,
 } from "../tasks/types.ts";
 import { openTasks } from "../tasks/tasks.ts";
-import { taskCheckDefinitions } from "../tasks/project-settings.ts";
+import { commandText, taskCheckDefinitions } from "../tasks/project-settings.ts";
 import {
   runPrepareCommands,
   type CheckRunOutcome,
@@ -695,7 +695,7 @@ export function openProjectTask(
     ? []
     : given.checks !== undefined
       ? given.checks
-      : full.checks.map((command) => (typeof command === "string" ? command : command.run));
+      : full.checks.map(commandText);
   // With no check nothing speaks for code, so it waits to be accepted (D9).
   const unchecked = input.owner.type === "project" && checks.length === 0;
   const rules: TaskRuleInput = {
@@ -750,18 +750,15 @@ export interface ProjectsOptions {
 /** The projects module for one project folder, with its tasks module wired in. */
 export interface Projects {
   readonly projectPath: string;
-  readonly store: Store;
   readonly tasks: Tasks;
   readonly checkRunner: TaskCheckRunner;
   readonly merger: TaskMerger;
   settings(): ResolvedProjectSettings;
   /** Uses already validated settings for opens, prepares, checks and merges after this call. */
   applySettings(settings: ResolvedProjectSettings): void;
-  reloadSettings(): Promise<ResolvedProjectSettings>;
   openTask(input: ProjectTaskInput, options?: OpenTaskOptions): Task;
   ensureWorktree(taskId: string, options?: Partial<EnsureWorktreeOptions>): WorktreeResult;
   worktreePath(taskId: string): string;
-  prepare(taskId: string, signal?: AbortSignal): Promise<Task>;
   runPrepare(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
   /** Runs the prepare commands in a task's tree on a worker node, whose `run` runs a line there. */
   prepareOnNode(
@@ -770,12 +767,8 @@ export interface Projects {
     run: (payload: RunLinePayload) => Promise<CommandOutcome>,
     signal: AbortSignal,
   ): Promise<PrepareResult>;
-  runChecks(taskId: string): Promise<Task>;
-  runMerge(taskId: string): Promise<Task>;
   /** The end of what an exec link's commands wrote, while they run and after. */
   linkOutput(task: Task, link: TaskLink): string | undefined;
-  flakyTests(): readonly FlakyRecord[];
-  rerunCounts(): readonly RerunCount[];
 }
 
 /** Opens the projects module for one project folder. */
@@ -843,7 +836,6 @@ export function openProjects(options: ProjectsOptions): Projects {
   const tasks = options.tasks ?? openTasks(taskOptions);
   return {
     projectPath,
-    store: options.store,
     tasks,
     checkRunner,
     merger,
@@ -852,12 +844,6 @@ export function openProjects(options: ProjectsOptions): Projects {
       settings = resolveProjectSettings(next);
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
       setCheckQueueForProject(projectPath, settings);
-    },
-    async reloadSettings() {
-      settings = resolveProjectSettings(await loadProjectSettings(projectPath));
-      if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
-      setCheckQueueForProject(projectPath, settings);
-      return settings;
     },
     openTask(input, openOptions) {
       const kind = input.review === undefined ? "work" : "review";
@@ -895,14 +881,6 @@ export function openProjects(options: ProjectsOptions): Projects {
     worktreePath(taskId) {
       return worktreePath(projectPath, settings, taskId);
     },
-    async prepare(taskId, signal) {
-      const outcome = await runProjectPrepare(tasks, taskId, {
-        ...runnerOptions,
-        settings,
-        ...(signal === undefined ? {} : { signal }),
-      });
-      return outcome.task;
-    },
     async runPrepare(taskId, signal) {
       return runProjectPrepare(tasks, taskId, {
         ...runnerOptions,
@@ -926,20 +904,8 @@ export function openProjects(options: ProjectsOptions): Projects {
         runner: run,
       });
     },
-    async runChecks(taskId) {
-      return tasks.runChecks(taskId);
-    },
-    async runMerge(taskId) {
-      return tasks.runMerge(taskId);
-    },
     linkOutput(task, link) {
       return linkOutput({ projectPath, projectId: options.projectId, home: options.home }, task, link);
-    },
-    flakyTests() {
-      return listFlakyTests(options.store, projectPath);
-    },
-    rerunCounts() {
-      return listRerunCounts(options.store);
     },
   };
 }

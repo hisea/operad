@@ -1,5 +1,6 @@
 /** Judging a failed check by the task's change and the machine load. */
 
+import { listFlakyTests, listRerunCounts } from "../../src/projects/flaky.ts";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -199,14 +200,14 @@ describe("a failed check judged by the task's change", () => {
     try {
       notCodeTestHooks.load = () => ({ load1: 3, cores: 10 });
       prepareTask(projects, "t1", "test/widget.test.ts");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.state).toBe("pending");
       expect(checked.reason).toBe("waiting for you to accept the task");
       expect(invokeCount(root)).toBe(2);
-      const flaky = projects.flakyTests();
+      const flaky = listFlakyTests(store, projects.projectPath);
       expect(flaky).toHaveLength(1);
       expect(flaky[0]?.occurrences[0]?.load).toEqual({ load1: 3, cores: 10 });
-      expect(projects.rerunCounts()).toEqual([{ name: "widget > shape", count: 1 }]);
+      expect(listRerunCounts(store)).toEqual([{ name: "widget > shape", count: 1 }]);
     } finally {
       store.close();
     }
@@ -245,7 +246,7 @@ describe("a failed check judged by the task's change", () => {
     try {
       notCodeTestHooks.load = () => ({ load1: 2, cores: 10 });
       prepareTask(projects, "t1", "docs/note.md");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.state).toBe("pending");
       expect(checked.reason).toStartWith(
         'check failed 2 times: the failed test "other > shape"',
@@ -291,7 +292,7 @@ describe("a failed check judged by the task's change", () => {
       let load = 20;
       notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
       prepareTask(projects, "t1", "test/widget.test.ts");
-      const running = projects.runChecks("t1");
+      const running = projects.tasks.runChecks("t1");
       await waitScheduled(clock, store, "t1");
       expect(invokeCount(root)).toBe(2);
       expect(waitRecord(store, "t1")).toBe(true);
@@ -345,7 +346,7 @@ describe("a failed check judged by the task's change", () => {
       let load = 20;
       notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
       prepareTask(projects, "t1", "src/slow.ts");
-      const running = projects.runChecks("t1");
+      const running = projects.tasks.runChecks("t1");
       await waitForFile(marker);
       clock.advance(1_000);
       await waitScheduled(clock, store, "t1");
@@ -401,7 +402,7 @@ describe("a failed check judged by the task's change", () => {
     try {
       notCodeTestHooks.load = () => ({ load1: 2, cores: 10 });
       prepareTask(projects, "t1", "test/widget.test.ts");
-      const failed = await projects.runChecks("t1");
+      const failed = await projects.tasks.runChecks("t1");
       expect(failed.state).toBe("working");
       expect(failed.step).toBe("work");
       expect(failed.fails).toBe(1);
@@ -464,7 +465,7 @@ describe("a failed check judged by the task's change", () => {
     const firstClock = manualClock();
     const first = openRepo(full, firstClock);
     prepareTask(first.projects, "t1", "test/widget.test.ts");
-    const running = first.projects.runChecks("t1");
+    const running = first.projects.tasks.runChecks("t1");
     await waitScheduled(firstClock, first.store, "t1");
     expect(invokeCount(root)).toBe(2);
     first.projects.tasks.stopActive();
@@ -528,7 +529,7 @@ describe("a failed check judged by the task's change", () => {
       try {
         notCodeTestHooks.load = () => ({ load1: 20, cores: 10 });
         prepareTask(projects, "t1", "test/widget.test.ts");
-        const running = projects.runChecks("t1");
+        const running = projects.tasks.runChecks("t1");
         await waitScheduled(clock, store, "t1");
         expect(invokeCount(root)).toBe(2);
         if (action === "reply") {
@@ -587,12 +588,12 @@ describe("a failed check judged by the task's change", () => {
     try {
       notCodeTestHooks.load = () => ({ load1: 20, cores: 10 });
       prepareTask(projects, "a", "test/widget.test.ts");
-      const runningA = projects.runChecks("a");
+      const runningA = projects.tasks.runChecks("a");
       await waitScheduled(clock, store, "a");
       expect(invokeCount(root)).toBe(2);
 
       prepareTask(projects, "b", "other.txt", ["true"]);
-      const checkedB = await projects.runChecks("b");
+      const checkedB = await projects.tasks.runChecks("b");
       expect(checkedB.state).toBe("pending");
       expect(checkedB.reason).toBe("waiting for you to accept the task");
 
@@ -623,7 +624,7 @@ describe("a failed check judged by the task's change", () => {
       let load = 20;
       notCodeTestHooks.load = () => ({ load1: load, cores: 10 });
       prepareTask(projects, "a", "test/widget.test.ts");
-      const runningA = projects.runChecks("a");
+      const runningA = projects.tasks.runChecks("a");
       await waitScheduled(clock, store, "a");
       expect(projects.tasks.queuePlacesUsed("default")).toBe(0);
 

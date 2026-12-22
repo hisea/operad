@@ -363,10 +363,6 @@ class TaskService implements Tasks {
     return saved;
   }
 
-  setAfter(id: string, after: readonly string[]): Task {
-    return this.updateRules(id, { after });
-  }
-
   moveToFront(id: string): Task {
     return this.starting.moveToFront(id);
   }
@@ -755,14 +751,6 @@ class TaskService implements Tasks {
 
   fireRepeats(now?: number): TickResult {
     return this.schedules.fireRepeats(now);
-  }
-
-  runDue(now?: number): TickResult {
-    return this.tick(now);
-  }
-
-  schedule(now?: number): TickResult {
-    return this.tick(now);
   }
 
   finishPrepare(id: string, run?: number): Task {

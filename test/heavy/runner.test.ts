@@ -716,7 +716,7 @@ describe("after the server is stopped", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitFile(ensured.path, `${id}.txt`);
       projects.tasks.finishWork(task.id);
-      await projects.runChecks(task.id);
+      await projects.tasks.runChecks(task.id);
       if (id === "a") firstId = task.id;
       else secondId = task.id;
     }

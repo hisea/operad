@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { listFlakyTests, listRerunCounts } from "../../src/projects/flaky.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -117,7 +118,7 @@ async function prepareTaskForMerge(
   if (ensured.kind !== "ready") throw new Error(`worktree failed: ${ensured.message}`);
   const commit = commitIn(ensured.path, file, text);
   projects.tasks.finishWork(id);
-  const checked = await projects.runChecks(id);
+  const checked = await projects.tasks.runChecks(id);
   if (checked.state === "working" && checked.step !== "merge") {
     throw new Error(`checks failed: ${checked.lastFailure ?? "unknown"}`);
   }
@@ -166,7 +167,7 @@ describe("project prepare", () => {
     const { store, projects } = openProject(root, repo);
     try {
       openTask(projects, "t1");
-      const ready = await projects.prepare("t1");
+      const ready = (await projects.runPrepare("t1")).task;
       expect(ready.step).toBe("work");
       const path = projects.worktreePath("t1");
       expect(readFileSync(join(path, "prepared.txt"), "utf8").trim().endsWith("/t1")).toBe(true);
@@ -185,7 +186,7 @@ describe("project prepare", () => {
     const { store, projects } = openProject(root, repo);
     try {
       openTask(projects, "empty");
-      const ended = await projects.prepare("empty");
+      const ended = (await projects.runPrepare("empty")).task;
       expect(ended.state).toBe("done");
       expect(ended.head).toBe(0);
       expect(ended.result).toBe("no new mail");
@@ -217,7 +218,7 @@ describe("project prepare", () => {
     const { store, projects } = openProject(root, repo);
     try {
       openTask(projects, "bad");
-      const failed = await projects.prepare("bad");
+      const failed = (await projects.runPrepare("bad")).task;
       expect(failed.state).toBe("pending");
       expect(failed.reason).toContain("prepare failed");
       const log = readFileSync(
@@ -265,11 +266,11 @@ describe("project checks", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "code.txt", "x\n");
       projects.tasks.finishWork("t1");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(task.rules.checks).toEqual(["sh check.sh"]);
       expect(checked.step).toBe("merge");
-      expect(projects.rerunCounts()).toEqual([{ name: "widget > shape", count: 1 }]);
-      const flaky = projects.flakyTests();
+      expect(listRerunCounts(store)).toEqual([{ name: "widget > shape", count: 1 }]);
+      const flaky = listFlakyTests(store, projects.projectPath);
       expect(flaky).toHaveLength(1);
       expect(flaky[0]?.name).toBe("widget > shape");
       expect(flaky[0]?.occurrences[0]?.excerpt).toContain("(fail) widget > shape");
@@ -307,7 +308,7 @@ describe("project checks", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "test/widget.test.ts", "changed\n");
       projects.tasks.finishWork("t1");
-      const failed = await projects.runChecks("t1");
+      const failed = await projects.tasks.runChecks("t1");
       expect(failed.state).toBe("working");
       expect(failed.step).toBe("work");
       expect(failed.lastFailure).toContain("widget > shape");
@@ -328,15 +329,15 @@ describe("project checks", () => {
     const { store, projects } = openProject(root, repo, home);
     try {
       openTask(projects, "t1");
-      const prepared = await projects.prepare("t1");
+      const prepared = (await projects.runPrepare("t1")).task;
       expect(prepared.step).toBe("work");
       const ensured = projects.ensureWorktree("t1");
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "code.txt", "x\n");
       projects.tasks.finishWork("t1");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.step).toBe("merge");
-      const merged = await projects.runMerge("t1");
+      const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
 
       const logs = join(home, "logs", "project");
@@ -390,7 +391,7 @@ describe("project merge", () => {
     const { store, projects } = openProject(root, repo);
     try {
       await prepareTaskForMerge(projects, "good", "good.txt");
-      const merged = await projects.runMerge("good");
+      const merged = await projects.tasks.runMerge("good");
       expect(merged.state).toBe("done");
       expect(merged.merged).toBe(1);
       expect(readFileSync(join(repo, "good.txt"), "utf8")).toBe("line\n");
@@ -403,9 +404,9 @@ describe("project merge", () => {
       if (checkedWt.kind !== "ready") throw new Error(checkedWt.message);
       commitIn(checkedWt.path, "checked.txt", "checked\n");
       projects.tasks.finishWork("checked");
-      await projects.runChecks("checked");
+      await projects.tasks.runChecks("checked");
       commitIn(checkedWt.path, "after.txt", "after\n");
-      const checkedDone = await projects.runMerge("checked");
+      const checkedDone = await projects.tasks.runMerge("checked");
       expect(checkedDone.state).toBe("done");
       expect(readFileSync(join(repo, "checked.txt"), "utf8")).toBe("checked\n");
       expect(existsSync(join(repo, "after.txt"))).toBe(false);
@@ -417,9 +418,9 @@ describe("project merge", () => {
       if (conflictWt.kind !== "ready") throw new Error(conflictWt.message);
       commitIn(conflictWt.path, "README.md", "# task\n");
       projects.tasks.finishWork("conflict");
-      await projects.runChecks("conflict");
+      await projects.tasks.runChecks("conflict");
       commitMain(repo, "README.md", "# main\n");
-      const conflicted = await projects.runMerge("conflict");
+      const conflicted = await projects.tasks.runMerge("conflict");
       expect(conflicted.state).toBe("queued");
       expect(conflicted.step).toBeUndefined();
       expect(conflicted.reason).toBe('waiting for a place in queue "default"');
@@ -442,7 +443,7 @@ describe("project merge", () => {
     try {
       await prepareTaskForMerge(projects, "bad", "bad.txt");
       const before = git(repo, ["rev-parse", "HEAD"]);
-      const result = await projects.runMerge("bad");
+      const result = await projects.tasks.runMerge("bad");
       expect(result.state).toBe("queued");
       expect(result.step).toBeUndefined();
       expect(result.reason).toBe('waiting for a place in queue "default"');
@@ -470,10 +471,10 @@ describe("project merge", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "other.txt", "x\n");
       projects.tasks.finishWork("t1");
-      const failed = await projects.runChecks("t1");
+      const failed = await projects.tasks.runChecks("t1");
       expect(failed.state).toBe("working");
       expect(failed.step).toBe("work");
-      await expect(projects.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
+      await expect(projects.tasks.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
     } finally {
       store.close();
     }
@@ -496,8 +497,8 @@ describe("project merge", () => {
       await prepareTaskForMerge(projects, "a", "a.txt");
       await prepareTaskForMerge(projects, "b", "b.txt");
       const [first, second] = await Promise.all([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       expect(first.state).toBe("done");
       expect(second.state).toBe("done");
@@ -530,8 +531,8 @@ describe("project merge", () => {
       await prepareTaskForMerge(projects, "a", "a.txt");
       await prepareTaskForMerge(projects, "b", "b.txt");
       const [first, second] = await Promise.all([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       const byId = new Map([
         [first.id, first],
@@ -573,7 +574,7 @@ describe("project merge", () => {
       const hold = holdFolder({ home, folder: gate, pid: process.pid });
       const taskCommit = await prepareTaskForMerge(projects, "t1", "feature.txt");
       const before = git(repo, ["rev-list", "--count", "main"]);
-      const running = projects.runMerge("t1");
+      const running = projects.tasks.runMerge("t1");
       await waitForFile(moved);
       const replied = projects.tasks.reply("t1", "one more thing");
       expect(replied.id).not.toBe("t1");
@@ -588,7 +589,7 @@ describe("project merge", () => {
       const mergedCount = String(Number(before) + 2);
       expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
       expect(projects.tasks.get(replied.id)?.state).toBe("queued");
-      await expect(projects.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
+      await expect(projects.tasks.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
       expect(git(repo, ["rev-list", "--count", "main"])).toBe(mergedCount);
       hold.drop();
     } finally {
@@ -614,7 +615,7 @@ describe("projects rework fixes", () => {
       // The agent leaves the needed file uncommitted in the live worktree.
       writeFileSync(join(ensured.path, "needed.txt"), "uncommitted\n");
       projects.tasks.finishWork("t1");
-      const failed = await projects.runChecks("t1");
+      const failed = await projects.tasks.runChecks("t1");
       expect(failed.state).toBe("working");
       expect(failed.step).toBe("work");
       expect(failed.lastFailure).toContain("exited");
@@ -633,7 +634,7 @@ describe("projects rework fixes", () => {
     try {
       const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
       git(repo, ["merge", "--ff-only", commit]);
-      const result = await projects.runMerge("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("done");
       expect(result.merged).toBe(1);
       expect(readFileSync(join(repo, "work.txt"), "utf8")).toBe("line\n");
@@ -656,7 +657,7 @@ describe("projects rework fixes", () => {
       const ensured = projects.ensureWorktree("t1");
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       projects.tasks.finishWork("t1");
-      const result = await projects.runChecks("t1");
+      const result = await projects.tasks.runChecks("t1");
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
@@ -682,7 +683,7 @@ describe("projects rework fixes", () => {
       commitMain(repo, "moved.txt", "main moved\n");
       git(ensured.path, ["merge", "--ff-only", "main"]);
       projects.tasks.finishWork("t1");
-      const result = await projects.runChecks("t1");
+      const result = await projects.tasks.runChecks("t1");
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
@@ -706,10 +707,10 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitMain(repo, "moved.txt", "main moved\n");
       projects.tasks.finishWork("t1");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.step).toBe("merge");
       expect(checked.changed).not.toBe(false);
-      const merged = await projects.runMerge("t1");
+      const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
       expect(merged.merged).toBe(1);
     } finally {
@@ -729,7 +730,7 @@ describe("projects rework fixes", () => {
     try {
       const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
       git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
-      const result = await projects.runMerge("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("done");
       expect(result.merged).toBe(1);
     } finally {
@@ -753,7 +754,7 @@ describe("projects rework fixes", () => {
         `Merge work/t1 (${commit.slice(0, 7)})`,
         commit,
       ]);
-      const result = await projects.runMerge("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("done");
       expect(result.merged).toBe(1);
     } finally {
@@ -775,7 +776,7 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       const commit = commitIn(ensured.path, "work.txt", "round one\n");
       projects.tasks.finishWork("t1");
-      const first = await projects.runChecks("t1");
+      const first = await projects.tasks.runChecks("t1");
       expect(first.step).toBe("merge");
       const replied = projects.tasks.reply("t1", "second round");
       expect(replied.state).toBe("queued");
@@ -783,7 +784,7 @@ describe("projects rework fixes", () => {
       git(repo, ["merge", "--ff-only", commit]);
       projects.tasks.start("t1");
       projects.tasks.finishWork("t1");
-      const result = await projects.runChecks("t1");
+      const result = await projects.tasks.runChecks("t1");
       expect(result.state).toBe("done");
       expect(result.changed).toBe(false);
       expect(result.merged).toBe(-1);
@@ -824,16 +825,16 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "code.txt", "x\n");
       projects.tasks.finishWork("t1");
-      const first = projects.runChecks("t1");
+      const first = projects.tasks.runChecks("t1");
       await waitForFile(started);
-      const second = projects.runChecks("t1");
+      const second = projects.tasks.runChecks("t1");
       await waitForFile(started2);
       await first;
       writeFileSync(release2, "go\n");
       const checked = await second;
       expect(checked.step).toBe("merge");
       expect(existsSync(gateWorktreePath(repo, projects.settings(), "task-t1"))).toBe(false);
-      const merged = await projects.runMerge("t1");
+      const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
     } finally {
       store.close();
@@ -855,8 +856,8 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       writeFileSync(join(ensured.path, "needed.txt"), "uncommitted\n");
       projects.tasks.finishWork("t1");
-      await projects.runChecks("t1");
-      const result = await projects.runMerge("t1");
+      await projects.tasks.runChecks("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("queued");
       expect(result.step).toBeUndefined();
       expect(result.reason).toBe('waiting for a place in queue "default"');
@@ -882,8 +883,8 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       git(ensured.path, ["commit", "--allow-empty", "-qm", "empty"]);
       projects.tasks.finishWork("t1");
-      await projects.runChecks("t1");
-      const result = await projects.runMerge("t1");
+      await projects.tasks.runChecks("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("done");
       expect(result.merged).toBe(1);
     } finally {
@@ -905,7 +906,7 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitMain(repo, "moved.txt", "main moved\n");
       projects.tasks.start("t1", { prepare: true });
-      const prepared = await projects.prepare("t1");
+      const prepared = (await projects.runPrepare("t1")).task;
       expect(prepared.step).toBe("work");
       expect(git(ensured.path, ["rev-parse", "HEAD"])).toBe(
         git(repo, ["rev-parse", "HEAD"]),
@@ -935,11 +936,11 @@ describe("projects rework fixes", () => {
       mkdirSync(join(checkGate, "run-stale"), { recursive: true });
       writeFileSync(join(checkGate, "run-stale", "stale.txt"), "stale\n");
       projects.tasks.finishWork("t1");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.step).toBe("merge");
       expect(checkGate).toContain(join(".operad-worktrees", ".gates"));
       expect(existsSync(checkGate)).toBe(false);
-      const merged = await projects.runMerge("t1");
+      const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
       expect(existsSync(gateWorktreePath(repo, projects.settings(), "merge-queue"))).toBe(false);
     } finally {
@@ -962,7 +963,7 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "code.txt", "x\n");
       projects.tasks.finishWork("t1");
-      const failed = await projects.runChecks("t1");
+      const failed = await projects.tasks.runChecks("t1");
       expect(failed.step).toBe("work");
       expect(existsSync(gateWorktreePath(repo, projects.settings(), "task-t1"))).toBe(false);
     } finally {
@@ -988,7 +989,7 @@ describe("projects rework fixes", () => {
       writeFileSync(join(parentGate, "run-stale", "stale.txt"), "stale\n");
       writeFileSync(join(parentGate, "keep.txt"), "keep\n");
       projects.tasks.finishWork("t1");
-      const checked = await projects.runChecks("t1");
+      const checked = await projects.tasks.runChecks("t1");
       expect(checked.step).toBe("merge");
       expect(existsSync(join(parentGate, "run-stale"))).toBe(false);
       expect(existsSync(join(parentGate, "keep.txt"))).toBe(true);
@@ -1012,7 +1013,7 @@ describe("projects rework fixes", () => {
       await prepareTaskForMerge(projects, "t1", "other.txt");
       commitMain(repo, "config.txt", "broken\n", "main breaks the check");
       const before = git(repo, ["rev-parse", "HEAD"]);
-      const result = await projects.runMerge("t1");
+      const result = await projects.tasks.runMerge("t1");
       expect(result.state).toBe("queued");
       expect(result.step).toBeUndefined();
       expect(result.reason).toBe('waiting for a place in queue "default"');
@@ -1039,8 +1040,8 @@ describe("projects rework fixes", () => {
       rmSync(logs, { recursive: true, force: true });
       writeFileSync(logs, "not a directory\n");
       const settled = await Promise.allSettled([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       expect(settled.every((item) => item.status === "rejected")).toBe(true);
       expect(projects.tasks.get("a")?.step).toBe("merge");
@@ -1075,7 +1076,7 @@ describe("projects rework fixes", () => {
       for (const [index, id] of ids.entries()) {
         await prepareTaskForMerge(projects, id, `f${index}.txt`);
       }
-      const merged = await Promise.all(ids.map((id) => projects.runMerge(id)));
+      const merged = await Promise.all(ids.map((id) => projects.tasks.runMerge(id)));
       expect(merged.every((task) => task.state === "done")).toBe(true);
     } finally {
       store.close();
@@ -1092,7 +1093,7 @@ describe("projects rework fixes", () => {
     const { store, projects } = openProject(root, repo);
     try {
       openTask(projects, "t1");
-      const result = await projects.prepare("t1");
+      const result = (await projects.runPrepare("t1")).task;
       expect(result.state).toBe("pending");
       expect(result.reason).toContain("prepare failed");
       expect(result.head).toBe(0);
@@ -1111,7 +1112,7 @@ describe("projects rework fixes", () => {
     const { store, projects } = openProject(root, repo);
     try {
       openTask(projects, "t1");
-      const result = await projects.prepare("t1");
+      const result = (await projects.runPrepare("t1")).task;
       expect(result.state).toBe("working");
       expect(result.step).toBe("work");
     } finally {
@@ -1134,10 +1135,10 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "work.txt", "work\n");
       projects.tasks.finishWork("t1");
-      await projects.runChecks("t1");
+      await projects.tasks.runChecks("t1");
       expect(projects.tasks.get("t1")?.state).toBe("pending");
       projects.tasks.reply("t1", "please go on");
-      const prepared = await projects.prepare("t1");
+      const prepared = (await projects.runPrepare("t1")).task;
       expect(prepared.state).toBe("working");
       expect(prepared.step).toBe("work");
       expect(prepared.head).toBe(1);
@@ -1160,7 +1161,7 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "README.md", "# task\n");
       commitMain(repo, "README.md", "# main\n");
-      const result = await projects.prepare("t1");
+      const result = (await projects.runPrepare("t1")).task;
       expect(result.state).toBe("working");
       expect(result.step).toBe("work");
       expect(result.messages.at(-1)?.text).toContain("conflicts with the latest main");
@@ -1172,7 +1173,7 @@ describe("projects rework fixes", () => {
       // round runs prepare before work.
       git(ensured.path, ["add", "README.md"]);
       git(ensured.path, ["commit", "-qm", "resolve conflict"]);
-      const again = await projects.prepare("t1");
+      const again = (await projects.runPrepare("t1")).task;
       expect(again.state).toBe("working");
       expect(again.step).toBe("work");
       expect(again.prepareAgain).toBeUndefined();
@@ -1284,9 +1285,9 @@ describe("projects rework fixes", () => {
       if (ensured.kind !== "ready") throw new Error(ensured.message);
       commitIn(ensured.path, "shared.txt", "from t1\n");
       projects.tasks.finishWork("t1");
-      await projects.runChecks("t1");
+      await projects.tasks.runChecks("t1");
       writeFileSync(join(repo, "shared.txt"), "dirty local\n");
-      await expect(projects.runMerge("t1")).rejects.toThrow(/cannot move "main"/);
+      await expect(projects.tasks.runMerge("t1")).rejects.toThrow(/cannot move "main"/);
       expect(projects.tasks.get("t1")?.step).toBe("merge");
       expect(projects.tasks.get("t1")?.messages.at(-1)?.text).toBe(
         `do t1\n\n---\n\n${defaultBrief("work")}`,
@@ -1313,7 +1314,7 @@ describe("projects rework fixes", () => {
       if (wtA.kind !== "ready") throw new Error(wtA.message);
       commitIn(wtA.path, "shared.txt", "from a\n");
       projects.tasks.finishWork("a");
-      await projects.runChecks("a");
+      await projects.tasks.runChecks("a");
       expect(a.id).toBe("a");
 
       openTask(projects, "b", ["true"]);
@@ -1322,12 +1323,12 @@ describe("projects rework fixes", () => {
       if (wtB.kind !== "ready") throw new Error(wtB.message);
       commitIn(wtB.path, "other.txt", "from b\n");
       projects.tasks.finishWork("b");
-      await projects.runChecks("b");
+      await projects.tasks.runChecks("b");
 
       writeFileSync(join(repo, "shared.txt"), "dirty local\n");
       const settled = await Promise.allSettled([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       expect(settled.every((item) => item.status === "rejected")).toBe(true);
       expect(projects.tasks.get("a")?.step).toBe("merge");
@@ -1351,7 +1352,7 @@ describe("projects rework fixes", () => {
       openTask(projects, "t1", ["true"]);
       projects.tasks.start("t1", { prepare: true });
       projects.tasks.reply("t1", "one more thing");
-      const result = await projects.prepare("t1");
+      const result = (await projects.runPrepare("t1")).task;
       expect(result.state).toBe("working");
       expect(result.step).toBe("work");
       expect(result.head).toBe(0);
@@ -1370,12 +1371,12 @@ describe("projects rework fixes", () => {
     const { store, projects } = openProject(root, repo);
     try {
       await prepareTaskForMerge(projects, "t1", "local.txt");
-      const merged = await projects.runMerge("t1");
+      const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
       expect(readFileSync(join(repo, "local.txt"), "utf8")).toBe("line\n");
 
       openTask(projects, "t2", ["true"]);
-      const prepared = await projects.prepare("t2");
+      const prepared = (await projects.runPrepare("t2")).task;
       expect(prepared.state).toBe("working");
       expect(prepared.step).toBe("work");
     } finally {
@@ -1400,8 +1401,8 @@ describe("projects rework fixes", () => {
       const before = git(repo, ["rev-parse", "HEAD"]);
       writeFileSync(flag, "fail\n");
       const settled = await Promise.allSettled([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       expect(settled.every((item) => item.status === "rejected")).toBe(true);
       for (const item of settled) {
@@ -1471,8 +1472,8 @@ describe("projects rework fixes", () => {
     try {
       await prepareTaskForMerge(projects, "a", "a.txt");
       await prepareTaskForMerge(projects, "b", "b.txt");
-      const first = projects.runMerge("a");
-      const second = projects.runMerge("b");
+      const first = projects.tasks.runMerge("a");
+      const second = projects.tasks.runMerge("b");
       await waitForFile(started);
       projects.tasks.reply("b", "later");
       await waitForFile(aborted);
@@ -1529,7 +1530,7 @@ describe("projects rework fixes", () => {
           saveCheckRecord(store, repo, { ...record, work: [] });
         }
         git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
-        const result = await projects.runMerge("t1");
+        const result = await projects.tasks.runMerge("t1");
         expect(result.state).toBe("done");
         expect(result.merged).toBe(1);
       } finally {
@@ -1552,8 +1553,8 @@ describe("projects rework fixes", () => {
       await prepareTaskForMerge(projects, "b", "b.txt");
       git(repo, ["merge", "--ff-only", first]);
       const [a, b] = await Promise.all([
-        projects.runMerge("a"),
-        projects.runMerge("b"),
+        projects.tasks.runMerge("a"),
+        projects.tasks.runMerge("b"),
       ]);
       expect(a.state).toBe("done");
       expect(b.state).toBe("done");

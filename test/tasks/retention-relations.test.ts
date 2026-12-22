@@ -1,7 +1,8 @@
 // The relations one cleanup pass keeps (src/tasks/retention.ts) against a plain
 // version that scans all tasks for every run, over made-up task sets.
 import { expect, test } from "bun:test";
-import { expiredRuns, RunRelations } from "../../src/tasks/retention.ts";
+import { expiredRuns } from "./expired-runs.ts";
+import { RunRelations } from "../../src/tasks/retention.ts";
 import type { Task } from "../../src/tasks/types.ts";
 
 const DAY = 86_400_000;

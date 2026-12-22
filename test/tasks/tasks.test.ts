@@ -245,7 +245,7 @@ describe("the task object and its fields", () => {
 
       let caught: unknown;
       try {
-        tasks.setAfter("a", ["c"]);
+        tasks.updateRules("a", { after: ["c"] });
       } catch (error) {
         caught = error;
       }
@@ -254,11 +254,11 @@ describe("the task object and its fields", () => {
       expect((caught as TaskCycleError).message).toContain("a → c → b → a");
       expect(tasks.get("a")?.rules.after).toEqual([]);
 
-      expect(() => tasks.setAfter("a", ["a"])).toThrow(TaskCycleError);
-      expect(() => tasks.setAfter("a", ["a"])).toThrow("a → a");
-      expect(() => tasks.setAfter("a", ["missing"])).toThrow(UnknownAfterTaskError);
+      expect(() => tasks.updateRules("a", { after: ["a"] })).toThrow(TaskCycleError);
+      expect(() => tasks.updateRules("a", { after: ["a"] })).toThrow("a → a");
+      expect(() => tasks.updateRules("a", { after: ["missing"] })).toThrow(UnknownAfterTaskError);
       openBasic(tasks, "d");
-      expect(tasks.setAfter("a", ["d"]).rules.after).toEqual(["d"]);
+      expect(tasks.updateRules("a", { after: ["d"] }).rules.after).toEqual(["d"]);
     } finally {
       store.close();
     }
@@ -868,7 +868,7 @@ describe("rework regressions", () => {
       tasks.finishWork("a");
       expect(tasks.checkPassed("a").state).toBe("pending");
       openBasic(tasks, "z");
-      tasks.setAfter("a", ["z"]);
+      tasks.updateRules("a", { after: ["z"] });
 
       expect(() => tasks.accept("a", "person")).toThrow(TaskStateError);
       expect(tasks.get("a")?.state).toBe("pending");
@@ -894,7 +894,7 @@ describe("rework regressions", () => {
 
       openBasic(tasks, "x");
       tasks.close("x");
-      tasks.setAfter("a", ["x"]);
+      tasks.updateRules("a", { after: ["x"] });
       const replied = tasks.reply("a", "go on without x");
       expect(replied.state).toBe("queued");
       expect(replied.waived).toEqual(["x"]);
@@ -1307,12 +1307,12 @@ describe("rework 3 regressions", () => {
 
       openBasic(tasks, "x");
       tasks.close("x");
-      const closed = tasks.setAfter("a", ["x"]);
+      const closed = tasks.updateRules("a", { after: ["x"] });
       expect(closed.state).toBe("pending");
       expect(closed.reason).toBe("after task x was closed");
       expect(closed.head).toBe(1);
 
-      const cleared = tasks.setAfter("a", []);
+      const cleared = tasks.updateRules("a", { after: [] });
       expect(cleared.state).toBe("queued");
       expect(cleared.reason).toBe('waiting for a place in queue "default"');
     } finally {
@@ -1360,7 +1360,7 @@ describe("rework 4 regressions", () => {
       tasks.finishWork("a");
       expect(tasks.checkPassed("a").state).toBe("pending");
       openBasic(tasks, "z");
-      tasks.setAfter("a", ["z"]);
+      tasks.updateRules("a", { after: ["z"] });
       const waiting = tasks.updateRules("a", { checks: ["new check"] });
       expect(waiting.state).toBe("queued");
       expect(waiting.step).toBe("check");
@@ -1565,7 +1565,7 @@ describe("task gaps from the T-0006 review", () => {
       expect(tasks.checkPassed("waiting").state).toBe("pending");
       expect(tasks.get("waiting")?.reason).toBe("waiting for you to accept the task");
       openBasic(tasks, "x");
-      tasks.setAfter("waiting", ["x"]);
+      tasks.updateRules("waiting", { after: ["x"] });
       expect(tasks.get("waiting")?.state).toBe("pending");
       tasks.close("x");
 
@@ -1587,7 +1587,7 @@ describe("task gaps from the T-0006 review", () => {
       tasks.finishWork("failed");
       expect(tasks.checkFailed("failed", "bad again").state).toBe("pending");
       openBasic(tasks, "y");
-      tasks.setAfter("failed", ["y"]);
+      tasks.updateRules("failed", { after: ["y"] });
       tasks.close("y");
       expect(tasks.get("failed")?.state).toBe("pending");
       expect(tasks.get("failed")?.reason).toBe("after task y was closed");
@@ -1612,7 +1612,7 @@ describe("task gaps from the T-0006 review", () => {
       expect(waivedA.waived).toEqual(["a"]);
       expect(tasks.canStart("b").ok).toBe(true);
 
-      const added = tasks.setAfter("b", ["a", "c"]);
+      const added = tasks.updateRules("b", { after: ["a", "c"] });
       expect(added.state).toBe("pending");
       expect(added.reason).toBe("after task c was closed");
       expect(added.waived).toEqual(["a"]);
