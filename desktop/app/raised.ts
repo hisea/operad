@@ -4,7 +4,7 @@
 // shows (./theme.ts), or the built-in theme of the appearance before it has.
 import { colorScheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
-import { loadThemes, type ResolvedTheme, type ThemeSet } from "../src/logic/theme";
+import { loadThemes, luminance, parseColor, type ResolvedTheme, type ThemeSet } from "../src/logic/theme";
 
 const shown = signal<ResolvedTheme | undefined>(undefined);
 const builtIns: ThemeSet = loadThemes(builtInThemes(), new Map());
@@ -12,6 +12,17 @@ const builtIns: ThemeSet = loadThemes(builtInThemes(), new Map());
 /** The theme the app shows now; ./theme.ts calls this whenever it changes. */
 export function showTheme(theme: ResolvedTheme): void {
   shown.set(theme);
+}
+
+/** The shadow of the button that jumps to the end, as the boards ChatJump draw it: the message field's raised look, its ring 9% of the ink on a light sheet and 11% on a dark one. */
+export function jumpShadow(): string {
+  const theme = shown() ?? builtIns.themes.get(colorScheme());
+  const ink = theme === undefined ? undefined : parseColor(theme.color.ink);
+  if (ink === undefined) throw new Error("no built-in theme");
+  const channel = (part: number): number => Math.round(part * 255);
+  const ring = (alpha: number): string => `0 0 0 1px rgba(${channel(ink.r)},${channel(ink.g)},${channel(ink.b)},${alpha})`;
+  // A dark theme's ink is light.
+  return luminance(ink) > 0.5 ? `${ring(0.11)},0 1px 2px rgba(0,0,0,.45)` : `${ring(0.09)},0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)`;
 }
 
 /** A shadow of the theme shown, as CSS `box-shadow` text: `lift` for controls and the selected row, `card` for cards and raised blocks that hold other things; `pri` for the primary button; `soft` only for the message field and the question card; `pop` for menus, popovers and dialogs. */

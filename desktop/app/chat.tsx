@@ -76,6 +76,9 @@ import { StepRuns, type StepRunLine, Approval, LinkImages, LinkLine, LinkOutput,
 import { FindingsList } from "./findings";
 import { pulseOpacity } from "./pulse";
 import { liveClock } from "./liveclock";
+import { AT_END, newestOfChat, newestOfText } from "../src/logic/jump";
+import { JumpButton, type JumpTarget } from "./jump";
+import { jumping } from "./jumping";
 import { shadow } from "./raised";
 import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
@@ -110,6 +113,8 @@ export interface ChatPageProps {
     readonly header: () => JSX.Element;
     /** Whether a question is open here: it takes the place of the chain's message field. */
     readonly onAsking: (asking: boolean) => void;
+    /** Whether the chain's message field, or a question docked there, stands under this chat. */
+    readonly footBelow: () => boolean;
     /** Where this chat's list is scrolled: the chain's page needs it to know whether its header's pills are in view. */
     readonly onScroll?: (offset: number) => void;
     /** What stands in place of this chat's messages, when the link shows something else: a question open here is still asked under it. */
@@ -930,6 +935,12 @@ export function ChatPage(props: ChatPageProps) {
   const foldTick = signal(0);
   const foldIndex = signal(0);
   let listRef: ListRef | undefined;
+  // The button that jumps to the end of the chat's own list (./jump.tsx).
+  const jump = jumping();
+  effect(() => {
+    const now = view();
+    if (now !== undefined) jump.arrived(newestOfChat(now));
+  });
   const stop = new AbortController();
   cleanup(() => stop.abort());
   openChats.count += 1;
@@ -1305,7 +1316,7 @@ export function ChatPage(props: ChatPageProps) {
 
   effect(() => {
     if (foldTick() === 0) return;
-    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 1, animated: false });
+    listRef?.scrollToIndex({ index: foldIndex(), viewPosition: 0, animated: false });
   });
 
   // What each part of the page reads of the chat, as a value that changes only when that part does: a stream
@@ -1442,6 +1453,8 @@ export function ChatPage(props: ChatPageProps) {
   });
   /** Nothing is said in the chat yet and nothing waits: a page with an `empty` shows it in place of the list. */
   const nothingSaid = computed((): boolean => rows().length === 0);
+  // The list reads from the top: the oldest row first, the newest at the end, where it opens.
+  const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */
   const staticRow = (item: () => ChatRow, listIndex: () => number) => (
@@ -1616,9 +1629,9 @@ export function ChatPage(props: ChatPageProps) {
   });
   /** To the first message of a round of the step that works in the chat. */
   const goToRound = (start: number): void => {
-    // The list runs from the newest message: the round starts at the oldest one that is not before it.
-    const at = untracked(rows).findLastIndex((row) => row.kind === "message" && row.message.time >= start);
-    if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 1, animated: false });
+    // The list runs from the oldest message: the round starts at the first one that is not before it.
+    const at = untracked(ordered).findIndex((row) => row.kind === "message" && row.message.time >= start);
+    if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 0, animated: false });
   };
   const runsView = (): JSX.Element => (
     <StepRuns
@@ -1661,7 +1674,8 @@ export function ChatPage(props: ChatPageProps) {
     void list.measureScrollPosition().then(
       (place) => {
         if (turn !== choosing) return;
-        savedPlace = place ?? undefined;
+        // A person at the end comes back to the end, with what came since; one who was reading comes back to the place.
+        savedPlace = jump.distance() <= AT_END ? undefined : (place ?? undefined);
         apply();
       },
       () => {
@@ -1791,16 +1805,33 @@ export function ChatPage(props: ChatPageProps) {
     const now = untracked(chain);
     if (ended === undefined || task === undefined || now === undefined) return null;
     const shows = linkView(now, ended);
+    const page = jumping();
+    const box = jumping();
+    // The page of a link opens at its top, unlike a chat.
+    page.placed({ offset: 0 });
+    let boxToEnd = (): void => undefined;
+    const targets: readonly JumpTarget[] = [
+      { jump: page, toEnd: () => panelRef?.scrollToEnd({ animated: false }) },
+      { jump: box, toEnd: () => boxToEnd() },
+    ];
     return (
+      <View class="relative flex-1 min-h-0 flex-col">
       <Scroll
         ref={(el) => {
           panelRef = el;
         }}
         testID="link-scroll"
-        class="flex-1 min-h-0" contentClass="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*12)]" onScroll={({ offset }) => scrollOffset.set(offset.y)}>
+        class="flex-1 min-h-0" contentClass="w-full"
+        onScroll={(event) => {
+          scrollOffset.set(event.offset.y);
+          page.scrolled(event);
+        }}
+        onLayout={({ bounds }) => page.placed({ viewport: bounds.size.height })}>
+        {/* The whole content: how high it is says where its end stands. */}
+        <View class="w-full gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] pt-[calc(var(--u)*16)] pb-[calc(var(--u)*12)]" onLayout={({ bounds }) => page.placed({ content: bounds.size.height })}>
         {header()}
         <View testID={`link-panel:${shows}`} class={`w-full self-center gap-[calc(var(--u)*16)] ${columnClass}`}>
-          {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} /> : null}
+          {shows === "exec" ? <LinkOutput client={client} task={task.id} link={linkNow} record={(link) => <LinkRecordRow detail={now} link={link} now={runningNow} />} tail={{ jump: box, bind: (toEnd) => (boxToEnd = toEnd) }} /> : null}
           {() => {
             const link = linkNow();
             if (link === undefined || shows === "exec") return null;
@@ -1811,10 +1842,19 @@ export function ChatPage(props: ChatPageProps) {
           }}
           <WorkingLineView source={workingSource} now={runningNow} />
         </View>
+        </View>
       </Scroll>
+      <JumpButton targets={() => targets} field={fieldBelow} />
+      </View>
     );
   };
 
+  /** Whether something stands under the list: the message field, or a question docked there. */
+  const fieldBelow = (): boolean => {
+    if (props.inChain !== undefined) return foot()?.kind === "question" || props.inChain.footBelow();
+    const now = foot();
+    return now !== undefined && failure() === undefined && !(innerAsking() && now.kind !== "question");
+  };
   return (
     <View
       class="relative flex-1 min-h-0 flex-col"
@@ -1924,7 +1964,7 @@ export function ChatPage(props: ChatPageProps) {
                 chat={inner}
                 go={props.go}
                 bare
-                inChain={{ header, onAsking: (asking) => innerAsking.set(asking), onScroll: (offset) => scrollOffset.set(offset), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
+                inChain={{ header, footBelow: fieldBelow, onAsking: (asking) => innerAsking.set(asking), onScroll: (offset) => scrollOffset.set(offset), ...(body.startsWith("review:") ? { body: linkPanel } : {}) }}
                 {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })}
                 {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })}
                 {...(props.schedule === undefined ? {} : { schedule: props.schedule })}
@@ -1935,26 +1975,33 @@ export function ChatPage(props: ChatPageProps) {
           builds.list += 1;
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (
+            <View class="relative flex-1 min-h-0 flex-col">
             <List
               ref={(el) => {
                 listRef = el;
                 // Back from another link: the place in the chat is where it was left.
                 const place = savedPlace;
                 savedPlace = undefined;
+                jump.remade(place !== undefined);
                 if (place !== undefined) el.scrollToIndex({ index: place.index, viewOffset: -place.offset, animated: false });
               }}
               testID="messages"
               class="flex-1 min-h-0"
               contentClass="gap-[calc(var(--u)*24)] px-[calc(var(--u)*32)] py-[calc(var(--u)*16)]"
-              // An inverted list draws its padding upside down: the same at both ends.
-              inverted
-              onScroll={({ offset }) => {
-                scrollOffset.set(offset.y);
-                props.inChain?.onScroll?.(offset.y);
+              // Opens at its end and follows it; further up, what is read stays where it is. A short chat stands at the foot.
+              initialScrollAtEnd={savedPlace === undefined}
+              maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }}
+              alignment="bottom"
+              onScroll={(event) => {
+                scrollOffset.set(event.offset.y);
+                jump.scrolled(event);
+                props.inChain?.onScroll?.(event.offset.y);
               }}
-              each={rows()}
+              onContentSizeChange={({ size }) => jump.placed({ content: size.height })}
+              onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
+              each={ordered()}
               keyExtractor={(item) => item.key}
-              footer={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}
+              header={props.inChain !== undefined ? props.inChain.header() : props.bare === true ? undefined : header()}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
@@ -1975,6 +2022,8 @@ export function ChatPage(props: ChatPageProps) {
                 );
               }}
             </List>
+            <JumpButton targets={() => [{ jump, toEnd: () => listRef?.scrollToEnd({ animated: false }) }]} field={fieldBelow} />
+            </View>
           );
         }}
       </View>

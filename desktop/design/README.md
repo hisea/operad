@@ -354,7 +354,8 @@ Differences from the boards:
 ## The message field: the corner line, the skills menu, the jump button
 
 `ComposerExpand`, `ComposerSkills` and `ChatJump` (each in light, `Dark`,
-`Paper` and `PaperDark`) are design boards, not built yet. `ComposerExpand`
+`Paper` and `PaperDark`) are design boards; `ChatJump` is built, the other two
+not yet. `ComposerExpand`
 draws the line on the top right corner of the message field that expands it to
 half the height of the chat; `ComposerSkills` draws the skills menu and its
 list of tool servers; `ChatJump` draws the round button that jumps to the

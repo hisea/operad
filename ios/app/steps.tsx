@@ -2,9 +2,11 @@
 // text tabs under the bar, and what a step shows when it is not the chat: its line, the end of its commands' log, a
 // review's findings and reviewer, an approval, and the earlier runs as rows. What is chosen and shown is decided in
 // desktop/src/logic/phonesteps.ts and chain.ts; this file only draws it.
+import { jumping } from "../../desktop/app/jumping";
+import { JumpButton } from "./jump";
 import { cleanup, computed, effect, fontScale, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import type { JSX, ViewRef } from "nsh/types";
+import type { JSX, ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../desktop/src/api/operad-api";
 import { StateMark } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
@@ -324,15 +326,34 @@ export function StepPanel(props: {
   readonly onRun: (number: number, at: number) => void;
   readonly onOpenChat: (chat: string) => void;
 }): JSX.Element {
+  // The button that jumps to the end of the panel (./jump.tsx). A panel opens at its top, unlike a chat.
+  const jump = jumping();
+  jump.placed({ offset: 0 });
+  let panel: ScrollRef | undefined;
   return (
-    <Scroll testID="step-panel" class="min-h-0 flex-1" contentClass="gap-4 px-5 pt-2 pb-4">
-      {() => {
-        const detail = props.detail();
-        const link = props.link();
-        if (detail === undefined || link === undefined) return null;
-        return untracked(() => <StepBody {...props} detail={detail} link={link} />);
-      }}
-    </Scroll>
+    <View class="relative min-h-0 flex-1">
+      <Scroll
+        ref={(el) => {
+          panel = el;
+        }}
+        testID="step-panel"
+        class="min-h-0 flex-1"
+        onScroll={jump.scrolled}
+        onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
+      >
+        {/* The whole content: how high it is says where its end stands. */}
+        <View class="gap-4 px-5 pt-2 pb-4" onLayout={({ bounds }) => jump.placed({ content: bounds.size.height })}>
+          {() => {
+            const detail = props.detail();
+            const link = props.link();
+            if (detail === undefined || link === undefined) return null;
+            return untracked(() => <StepBody {...props} detail={detail} link={link} />);
+          }}
+        </View>
+      </Scroll>
+      {/* No message field under a step's page: its own buttons, when a task has them, stand in the foot. */}
+      <JumpButton jump={jump} toEnd={() => panel?.scrollToEnd({ animated: false })} field={() => false} />
+    </View>
   );
 }
 

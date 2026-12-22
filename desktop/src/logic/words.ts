@@ -332,6 +332,8 @@ const en = {
   // ADR 0002 D2: the message field of a bot's chat, files and Stop (not yet approved by the owner). "Send" and "Remove" are the words above.
   addFile: "Add a file",
   stop: "Stop",
+  jumpLatest: "Jump to the latest",
+  jumpLatestNew: "Jump to the latest, new messages below",
   uploading: "uploading…",
   tooLarge: "Too large, 25 MB at most",
   // The size of a file: its amount and its unit, B, KB or MB.
@@ -663,6 +665,8 @@ const zhHans: Words = {
   today: "今天",
   addFile: "添加文件",
   stop: "停止",
+  jumpLatest: "跳到最新",
+  jumpLatestNew: "跳到最新，下面有新消息",
   uploading: "正在上传…",
   tooLarge: "文件太大，最大 25 MB",
   fileSize: (amount, unit) => `${amount} ${unit}`,

@@ -30,6 +30,9 @@ export const MOTION_MS = {
   copyStays: 1000,
   /** The check after a copy goes out. */
   copyOut: 100,
+  /** The button that jumps to the end of a list comes in (from 4 below) and goes out. */
+  jumpIn: 150,
+  jumpOut: 100,
   /** A running step and the working dot: a round. */
   pulse: 1600,
 } as const;
@@ -38,6 +41,8 @@ export const MOTION_MS = {
 export const OPEN_CURVE: Bezier = [0.2, 0.8, 0.2, 1];
 /** A menu or a popover starts this large (scale 0.97 to 1). */
 export const POPUP_SCALE = 0.97;
+/** The button that jumps to the end rises this far as it comes. */
+export const JUMP_RISE = 4;
 /** The pulse goes from full opacity to this and back. */
 export const PULSE_LOW = 0.4;
 
@@ -127,6 +132,8 @@ export interface MotionRules {
   readonly fadeEasing: "easeOut";
   /** The strip under the toolbar fades in; 0: at once. */
   readonly strip: { readonly fadeMs: number };
+  /** The button that jumps to the end: a fade, and a rise of this many points; with reduced motion the fade alone. */
+  readonly jump: { readonly inMs: number; readonly outMs: number; readonly rise: number };
   /** The check after a copy: the same with reduced motion. */
   readonly copy: { readonly inMs: number; readonly staysMs: number; readonly outMs: number };
   /** The running pulse; `undefined`: still. */
@@ -150,6 +157,7 @@ export function motionRules(reduced: boolean): MotionRules {
     dialog: reduced ? { ...AT_ONCE, scrimMs: 0 } : { inMs: MOTION_MS.dialogIn, outMs: MOTION_MS.dialogOut, scale: POPUP_SCALE, scrimMs: MOTION_MS.dialogIn },
     fadeEasing: "easeOut",
     strip: { fadeMs: reduced ? 0 : MOTION_MS.strip },
+    jump: { inMs: MOTION_MS.jumpIn, outMs: MOTION_MS.jumpOut, rise: reduced ? 0 : JUMP_RISE },
     copy: { inMs: MOTION_MS.copyIn, staysMs: MOTION_MS.copyStays, outMs: MOTION_MS.copyOut },
     pulse: reduced ? undefined : { ms: MOTION_MS.pulse, keyframes: [1, PULSE_LOW, 1], easing: "easeInOut" },
     page: "none",
