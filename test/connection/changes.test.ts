@@ -70,11 +70,13 @@ describe("the change stream", () => {
         facts.push(fact);
         listener(fact);
       }, options);
-    f.store.put("mcp-told", "lead", { tasks: {} }, "test");
+    f.store.put("mcp-told", "lead/one", { key: "", reports: 0, questions: [] }, "test");
+    f.store.put("task-text", `${task}/result`, { value: "long" }, "test");
     f.store.put("chat", "another", { agent: "fake" }, "test");
     const tail = { lastEventId: "0", authorised: () => true, track: () => () => undefined };
     const changes = changeEventStream(f.resources, tail);
     expect(new Set(facts.map((fact) => fact.object?.type))).not.toContain("mcp-told");
+    expect(new Set(facts.map((fact) => fact.object?.type))).not.toContain("task-text");
     expect(facts.some((fact) => fact.object?.id === task)).toBe(true);
     expect(facts.filter((fact) => fact.kind === "object.put").every((fact) => fact.payload === null)).toBe(true);
     facts.length = 0;

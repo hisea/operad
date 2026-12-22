@@ -3,7 +3,8 @@
  * over stdio, never runs Codex and never touches the network. What the prompt
  * says decides the turn: "steady stream" thinks, writes text and runs commands
  * without end, forty pieces a second; anything else commits one file and
- * ends, and "steady check" names that file so the project's check runs on.
+ * ends, "steady check" names that file so the project's check runs on, and
+ * "merged change" ends with an answer as long as the owner's results are.
  */
 
 import { writeFileSync } from "node:fs";
@@ -13,6 +14,7 @@ const THREAD = `measure-${process.pid}`;
 const TURN = "turn-1";
 const STEP_MS = 25;
 const SO_FAR_CHARS = 30_000;
+const RESULT_CHARS = 1_800;
 
 type Json = Record<string, unknown>;
 
@@ -123,7 +125,7 @@ function runTurn(prompt: string): void {
     return;
   }
   commit(prompt.includes("steady check") ? "steady" : `quick-${process.pid}`);
-  notify("item/agentMessage/delta", { itemId: "m1", delta: "Written." });
+  notify("item/agentMessage/delta", { itemId: "m1", delta: prompt.includes("merged change") ? "Written as asked. ".repeat(RESULT_CHARS / 18).trim() : "Written." });
   usage(1);
   notify("turn/completed", { turn: turn("completed") });
 }

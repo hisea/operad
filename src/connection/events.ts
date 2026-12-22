@@ -6,9 +6,8 @@
 
 import { CHAT_OBJECT_TYPE, QUESTION_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import type { JsonValue, Store } from "../store/index.ts";
+import { TOLD_OBJECT_TYPE, toldId, type JsonObject, type Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import { TOLD_OBJECT_TYPE } from "../tasks/told.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
@@ -69,27 +68,42 @@ export function readOnChange<T>(store: Store, type: string, read: () => T): () =
   };
 }
 
-function readTold(store: Store, session: string): ReadonlyMap<string, Told> {
-  const data = store.get(TOLD_OBJECT_TYPE, session)?.data.tasks;
-  const told = new Map<string, Told>();
-  if (!isRecord(data)) return told;
-  for (const [id, value] of Object.entries(data)) {
-    if (isRecord(value) && typeof value.key === "string" && typeof value.reports === "number") {
-      const questions = Array.isArray(value.questions)
-        ? value.questions.filter((seq): seq is number => typeof seq === "number")
-        : [];
-      told.set(id, { key: value.key, reports: value.reports, questions });
-    }
-  }
-  return told;
+function decodeTold(data: JsonObject | undefined): Told | undefined {
+  if (typeof data?.key !== "string" || typeof data.reports !== "number") return undefined;
+  const questions = Array.isArray(data.questions)
+    ? data.questions.filter((seq): seq is number => typeof seq === "number")
+    : [];
+  return { key: data.key, reports: data.reports, questions };
 }
 
-function writeTold(store: Store, session: string, told: ReadonlyMap<string, Told>): void {
-  const tasks: { [id: string]: JsonValue } = {};
-  for (const [id, value] of told) {
-    tasks[id] = { key: value.key, reports: value.reports, questions: [...value.questions] };
-  }
-  store.put(TOLD_OBJECT_TYPE, session, { tasks }, "connection:told");
+/**
+ * What the store says a session was told of a task. The session's rows are
+ * read together once, for a connect that looks at each of its tasks; after
+ * any of these objects was written, only the row asked for is read.
+ */
+function toldReader(store: Store, session: string): (task: string) => Told | undefined {
+  // The stamp is taken first: a write during the read makes the next look read again.
+  const stamp = store.changeStamp(TOLD_OBJECT_TYPE);
+  const rows = new Map<string, JsonObject>();
+  let cursor: string | undefined;
+  do {
+    const page = store.list(TOLD_OBJECT_TYPE, {
+      prefix: toldId(session, ""),
+      ...(cursor === undefined ? {} : { cursor }),
+      limit: 1000,
+    });
+    for (const { id, data } of page.objects) rows.set(id, data);
+    cursor = page.next;
+  } while (cursor !== undefined);
+  return (task) => {
+    const id = toldId(session, task);
+    return decodeTold(store.changeStamp(TOLD_OBJECT_TYPE) === stamp ? rows.get(id) : store.get(TOLD_OBJECT_TYPE, id)?.data);
+  };
+}
+
+function writeTold(store: Store, session: string, task: string, told: Told): void {
+  const { key, reports, questions } = told;
+  store.put(TOLD_OBJECT_TYPE, toldId(session, task), { key, reports, questions: [...questions] }, "connection:told");
 }
 
 /** Changes with each new arrival at pending, done or closed. */
@@ -139,12 +153,11 @@ export function openFeed(options: FeedOptions): Feed {
   const { store } = options;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
-  // It holds every task the session was told of, and a connect looks at each of them.
-  const toldBy = new Map<string, () => ReadonlyMap<string, Told>>();
-  const toldOf = (session: string): ReadonlyMap<string, Told> => {
-    const read = toldBy.get(session) ?? readOnChange(store, TOLD_OBJECT_TYPE, () => readTold(store, session));
+  const toldBy = new Map<string, (task: string) => Told | undefined>();
+  const toldOf = (session: string, task: string): Told | undefined => {
+    const read = toldBy.get(session) ?? toldReader(store, session);
     toldBy.set(session, read);
-    return read();
+    return read(task);
   };
 
   const tell = async (id: string): Promise<void> => {
@@ -164,13 +177,13 @@ export function openFeed(options: FeedOptions): Feed {
         ? found
         : undefined;
     if (task === undefined || !openedBy(task, grant)) return;
-    const before = toldOf(grant.session).get(id);
+    const before = toldOf(grant.session, id);
     const key = stateKey(task);
     const reports = task.reports ?? [];
     const openQuestions = (await options.chats.openQuestions(id)).get(id) ?? [];
     const toldQuestions = new Set(before?.questions ?? []);
     const newQuestions = openQuestions.filter((question) => !toldQuestions.has(question.seq));
-    // A task nothing was told of has no entry, which reads as this one: the map is not stored whole for it.
+    // A task nothing was told of has no entry, which reads as this one: none is written for it.
     if (
       (before?.key ?? "") === key &&
       (before?.reports ?? 0) === reports.length &&
@@ -200,13 +213,11 @@ export function openFeed(options: FeedOptions): Feed {
     }
     if (closed) return;
     for (const item of out) options.send(item);
-    const told = new Map(toldOf(grant.session));
-    told.set(id, {
+    writeTold(store, grant.session, id, {
       key,
       reports: reports.length,
       questions: [...toldQuestions, ...newQuestions.map((question) => question.seq)],
     });
-    writeTold(store, grant.session, told);
   };
 
   const later = (id: string): void => {
