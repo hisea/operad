@@ -206,11 +206,16 @@ function Files(props: { readonly client: OperadClient; readonly task: string; re
 }
 
 /** What a person link asks approval of: the result before it, and the files that changed, the images in place. */
-function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked; readonly env: ChipEnv }) {
+export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked; readonly env: ChipEnv }) {
   const { asks } = props;
   return (
     <View testID="approval" class="gap-5">
       {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} env={props.env} />}
+      {asks.commit === undefined ? null : (
+        <Text style={codeStyle()} testID="approval-commit" class="font-mono text-xs leading-[18px] text-weak line-clamp-1">
+          {asks.commit}
+        </Text>
+      )}
       {asks.files.length === 0 ? null : (
         <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} {...(asks.notCommitted === undefined ? {} : { notCommitted: asks.notCommitted })} />
       )}
@@ -395,6 +400,12 @@ function StepBody(props: {
         <ChatRow client={client} task={link.taskId} onOpen={() => props.onOpenChat(link.taskId ?? "")} />
       ) : null}
       {content === "agent" && link.state !== "open" ? <StepImages client={client} task={props.task} number={link.number} /> : null}
+      {() => {
+        const asked = props.detail.asks;
+        if (props.detail.state !== "pending" || asked === undefined || !asksSomething(asked)) return null;
+        if ((props.detail.links ?? []).some((item) => item.state === "open" && item.asks !== undefined)) return null;
+        return <Approval client={client} task={props.task} asks={asked} env={props.env} />;
+      }}
       <Runs detail={() => props.detail} link={() => link} now={props.now} onRun={props.onRun} />
     </>
   );

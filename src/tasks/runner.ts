@@ -123,6 +123,7 @@ import {
 import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./links.ts";
 import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
+import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 
 /** The store object of what a task's agent was already given. */
 const RUN_OBJECT_TYPE = "task-run";
@@ -1545,7 +1546,7 @@ class TaskRunner implements Runner {
       this.openReview(task);
       return;
     }
-    if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
+    if (task.state !== "pending" || !isWaitingReason(task.reason)) return;
     if (task.owner.type !== "project") return;
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
     if (served === undefined) return;
@@ -1618,7 +1619,7 @@ class TaskRunner implements Runner {
     const findings = task.reviewHandled === true ? task.findings : parsed;
     if (task.reviewAutomatic !== true) return;
     if (task.reviewCancelled === true) {
-      this.releaseReviewed(task, "waiting for acceptance");
+      this.releaseReviewed(task, WAITING_FOR_ACCEPTANCE);
       return;
     }
     const reviewed = this.tasks.get(task.review.of);
@@ -1627,7 +1628,7 @@ class TaskRunner implements Runner {
     // A chain that waits has gone on from this review: its own end decides (`endChain`).
     const legacyPending =
       reviewed.chainRun === undefined &&
-      reviewed.state === "pending" && reviewed.reason === "waiting for acceptance";
+      reviewed.state === "pending" && isWaitingReason(reviewed.reason);
     if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
     const latest = this.latestAutomaticReview(reviewed);
     if (latest === undefined || latest.id !== task.id) return;

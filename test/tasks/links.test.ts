@@ -342,7 +342,7 @@ describe("links record what each step ran", () => {
     });
     setNow(1_500);
     task = tasks.checkPassed(opened.id);
-    expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(task).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
     expect(links(task)[2]).toMatchObject({ state: "passed", endedAt: 1_500 });
     expect(links(task).filter((link) => link.state === "open")).toHaveLength(0);
     expect(linkProblem(task)).toBeUndefined();
@@ -789,7 +789,7 @@ describe("a task stored before chains and links", () => {
 
     again.checkPassed(opened.id);
     task = must(again.get(opened.id));
-    expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(task).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
     expect(task.links).toBeUndefined();
     await expectOldTaskQuiet(task, home);
 
@@ -822,7 +822,7 @@ describe("a task stored before chains and links", () => {
 
     again.checkPassed(opened.id);
     task = must(again.get(opened.id));
-    expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(task).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
     expect(task.links).toBeUndefined();
     await expectOldTaskQuiet(task, home);
 

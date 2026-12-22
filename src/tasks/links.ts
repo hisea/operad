@@ -7,6 +7,7 @@ import { openingChain, type ChainLink } from "./chain.ts";
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { OpenTaskInput, Task, TaskRules, TaskStep } from "./types.ts";
+import { isWaitingReason } from "./waiting.ts";
 
 /** How a link ended. `open` is the one link that is running now. */
 export type TaskLinkState =
@@ -467,7 +468,7 @@ export function restartLinks(
 export function reviewWaitEnd(reason: string): Exclude<TaskLinkState, "open"> {
   if (
     reason === "review is clean" ||
-    reason === "waiting for acceptance" ||
+    isWaitingReason(reason) ||
     reason.startsWith("changes files only the person accepts") ||
     reason.startsWith("could not accept after review")
   ) {

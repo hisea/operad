@@ -72,6 +72,7 @@ import {
 import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
+import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait, readCheckWait } from "./check-wait.ts";
 import {
@@ -460,7 +461,7 @@ class TaskService implements Tasks {
       const latest = latestAutomaticReviewOf(map.values(), task.id);
       if (
         task.state === "pending" &&
-        task.reason === "waiting for acceptance" &&
+        isWaitingReason(task.reason) &&
         isOpenReview(latest)
       ) {
         changed.set(task.id, beginRestoredReviewLink(task, now, latest));
@@ -481,7 +482,7 @@ class TaskService implements Tasks {
         continue;
       }
       if (latest.state === "done" && latest.reviewCancelled === true) {
-        changed.set(task.id, reviewRestoredWait(task, now, "waiting for acceptance", latest));
+        changed.set(task.id, reviewRestoredWait(task, now, WAITING_FOR_ACCEPTANCE, latest));
       }
     }
     for (const task of changed.values()) {
@@ -759,7 +760,7 @@ class TaskService implements Tasks {
     };
     const initial =
       internal.proposed === true
-        ? changeTask(task, now, { reason: "waiting for acceptance" })
+        ? changeTask(task, now, { reason: WAITING_FOR_ACCEPTANCE })
         : this.refreshDependencyState(task, map, now);
     return saveTask(this.store, initial, "tasks:open");
   }
@@ -1935,7 +1936,7 @@ class TaskService implements Tasks {
       const next = changeTask(task, now, {
         state: "pending",
         step: undefined,
-        reason: "waiting for acceptance",
+        reason: WAITING_FOR_ACCEPTANCE,
         agent: undefined,
         mergingRevision: undefined,
       });
@@ -2253,8 +2254,8 @@ class TaskService implements Tasks {
   reviewStarted(id: string, reviewTaskId?: string): Task {
     const task = this.requireTask(id);
     if (task.state === "working" && task.step === "review") return task;
-    if (task.state !== "pending" || task.reason !== "waiting for acceptance") {
-      throw new TaskStateError(`task "${id}" is not waiting for acceptance`);
+    if (task.state !== "pending" || !isWaitingReason(task.reason)) {
+      throw new TaskStateError(`task "${id}" is not waiting for the person`);
     }
     const now = this.clock();
     const map = taskMap(this.store);
@@ -2505,7 +2506,7 @@ class TaskService implements Tasks {
     const next = changeTask(passed, now, {
       state: unchanged ? "done" : "pending",
       step: undefined,
-      reason: unchanged ? undefined : "waiting for acceptance",
+      reason: unchanged ? undefined : WAITING_FOR_ACCEPTANCE,
       ...(unchanged ? { result: passed.result ?? lastMessage(passed) } : {}),
       agent: undefined,
       mergingRevision: undefined,

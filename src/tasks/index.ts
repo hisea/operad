@@ -6,6 +6,7 @@
 export * from "./errors.ts";
 export * from "./types.ts";
 export * from "./rules.ts";
+export * from "./waiting.ts";
 export * from "./chain.ts";
 export * from "./links.ts";
 export * from "./link-check.ts";

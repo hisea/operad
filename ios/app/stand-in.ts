@@ -215,7 +215,8 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
         return { body: { tasks: [...(state === "working" ? w.working : state === "queued" ? w.queued : []), ...listed] } };
       }
       const id = url.pathname.slice("/v1/tasks/".length);
-      return w.details[id] === undefined ? { status: 404, body: { message: "no such task" } } : { body: w.details[id] };
+      const key = decodeURIComponent(`${id}${url.search}`);
+      return w.details[key] === undefined ? (w.details[id] === undefined ? { status: 404, body: { message: "no such task" } } : { body: w.details[id] }) : { body: w.details[key] };
     }),
   };
 }

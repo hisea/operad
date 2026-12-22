@@ -17,7 +17,7 @@ import { shadow } from "../../desktop/app/raised";
 import type { ChipEnv } from "../../desktop/app/taskchip";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
-import { currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
+import { asksSomething, currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
@@ -34,7 +34,7 @@ import type { Connection } from "./connection";
 import { BotMessageField, WaitingStrip } from "./botfield";
 import { MessageField, QuestionCard, TaskActions } from "./foot";
 import type { Opened } from "./inbox";
-import { StepImages, StepPanel, StepTabs } from "./steps";
+import { StepImages, StepPanel, StepTabs, Approval } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
 import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
 import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
@@ -433,6 +433,18 @@ function TaskBody(props: {
             dependents={shown.dependents}
             env={chipEnv}
           />
+        );
+      }}
+      {() => {
+        const now = detailValue();
+        const task = taskNow();
+        const asked = now?.asks;
+        const openPerson = now?.links?.some((link) => link.state === "open" && link.asks !== undefined) === true;
+        if (task === undefined || task.state !== "pending" || asked === undefined || !asksSomething(asked) || openPerson) return null;
+        return (
+          <View testID="task-approval" class="mt-3">
+            <Approval client={session.client} task={task.id} asks={asked} env={chipEnv} />
+          </View>
         );
       }}
     </View>

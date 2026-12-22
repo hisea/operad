@@ -18,6 +18,21 @@ async function homeWith(text: string): Promise<string> {
   return home;
 }
 
+/** What doctor says of a home, with no service there. */
+function doctorOf(home: string): Promise<readonly DoctorLine[]> {
+  const host: ServiceHost = {
+    platform: "linux",
+    uid: 1,
+    userHome: "/nowhere",
+    run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
+    write: () => undefined,
+    remove: () => undefined,
+    exists: () => false,
+  };
+  const service: ServiceSpec = { platform: "linux", label: "l", program: ["bun", "x"], home, port: 8766, path: "" };
+  return runDoctor({ home, port: 8766, service, host, path: "", portFree: () => Promise.resolve(true) });
+}
+
 describe("reading the home's bots settings", () => {
   test("a folder that is the home itself, or under it, reads back as written", () => {
     for (const folder of ["/h/.operad", "/h/.operad/notes"]) {
@@ -97,35 +112,21 @@ describe("reading the home's bots settings", () => {
     await expect(startServe({ home, port: 0, log: () => undefined })).rejects.toThrow(
       expected.message,
     );
-    const host: ServiceHost = {
-      platform: "linux",
-      uid: 1,
-      userHome: "/nowhere",
-      run: () => Promise.resolve({ code: 3, out: "inactive\n" }),
-      write: () => undefined,
-      remove: () => undefined,
-      exists: () => false,
-    };
-    const spec: ServiceSpec = {
-      platform: "linux",
-      label: "l",
-      program: ["bun", "x"],
-      home,
-      port: 8766,
-      path: "",
-    };
-    const lines: readonly DoctorLine[] = await runDoctor({
-      home,
-      port: 8766,
-      service: spec,
-      host,
-      path: "",
-      portFree: () => Promise.resolve(true),
-    });
+    const lines = await doctorOf(home);
     expect(lines.find((line) => line.check === "bots settings")).toEqual({
       ok: false,
       check: "bots settings",
       detail: expected.message,
+    });
+  });
+
+  test("doctor says which writable folder of the knowledge base is refused", async () => {
+    const home = await homeWith(JSON.stringify({ knowledgeBase: { writable: ["../out"] } }));
+    const lines = await doctorOf(home);
+    expect(lines.find((line) => line.check === "bots settings")).toEqual({
+      ok: false,
+      check: "bots settings",
+      detail: `${join(home, "bots.json")} knowledgeBase.writable[0]: must name a folder inside the knowledge base`,
     });
   });
 
