@@ -43,7 +43,9 @@ const noteName = (path: string): string => path.split("/").pop()?.replace(/\.(?:
 function readNotes(props: PageProps): void {
   effect(() => {
     if (!props.active()) return;
+    const release = props.connection.holdWikiView();
     queueMicrotask(() => props.connection.wikiNotes.reload());
+    return release;
   });
 }
 
@@ -99,6 +101,20 @@ function Failed(props: { readonly text: string; readonly onRetry: () => void; re
       </Text>
       <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-wiki" onPress={props.onRetry} />
     </View>
+  );
+}
+
+/** While the first read of the notes has no answer yet, the same line the other pages show. */
+function NotesLoading(props: { readonly connection: Connection }) {
+  return (
+    <>
+      {() => {
+        const c = props.connection;
+        if (c.wikiNotes.value() !== undefined || c.wikiNotes.failure() !== undefined) return null;
+        if (c.waiting() || !c.live() || !network().online) return null;
+        return <ReconnectingLine text={WORDS.reconnecting} />;
+      }}
+    </>
   );
 }
 
@@ -177,7 +193,7 @@ type Search =
   { readonly query: string; readonly rows: readonly SearchRow[]; readonly refused: string | undefined };
 
 /** The wiki's first page (board Wiki), and the same while searching (board WikiSearch). */
-function Home(props: PageProps & { readonly client: OperadClient }) {
+function Home(props: PageProps & { readonly client: () => OperadClient | undefined }) {
   const notes = computed(() => props.connection.wikiNotes.value()?.notes, { equals: sameJson });
   const entries = computed(() => folderEntries(wikiTree(notes() ?? [])));
   const empty = computed(() => notes()?.length === 0);
@@ -195,8 +211,13 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
       search.set(undefined);
       return;
     }
+    const client = props.client();
+    if (client === undefined) {
+      search.set(undefined);
+      return;
+    }
     // Each on its own: a server that cannot search the text still finds notes by name.
-    void Promise.allSettled([props.client.findWikiNotes({ q: words }), props.client.searchWiki({ q: words })]).then(([found, hits]) => {
+    void Promise.allSettled([client.findWikiNotes({ q: words }), client.searchWiki({ q: words })]).then(([found, hits]) => {
       if (ticket !== asked) return;
       const rows = searchRows(found.status === "fulfilled" ? found.value.notes : [], hits.status === "fulfilled" ? hits.value.notes : []);
       const failed = [found, hits].find((one) => one.status === "rejected");
@@ -249,6 +270,7 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
                 />
               </View>
             </View>
+            <NotesLoading connection={props.connection} />
             <NotesFailed connection={props.connection} />
             {() => (searching() ? untracked(results) : <FolderList {...props} entries={entries} />)}
           </View>
@@ -269,6 +291,7 @@ function Folder(props: PageProps & { readonly path: string }) {
     <View testID="wiki-folder" class="flex-1 bg-sheet">
       <Bar {...props} />
       <BigTitle text={props.opened.title} />
+      <NotesLoading connection={props.connection} />
       <NotesFailed connection={props.connection} />
       {() => (props.connection.wikiNotes.value() !== undefined && entries().length === 0 ? <Text class="mx-5 text-base leading-6 text-mid">{WORDS.empty}</Text> : null)}
       <FolderList {...props} entries={entries} />
@@ -367,13 +390,14 @@ function NoteBody(props: PageProps & { readonly note: WikiNote }) {
 }
 
 /** The page of one note. */
-function Note(props: PageProps & { readonly client: OperadClient; readonly path: string }) {
+function Note(props: PageProps & { readonly client: () => OperadClient | undefined; readonly path: string }) {
   const name = noteName(props.path);
   /** The server has no note at this path (any more). */
   const gone = signal(false);
   const feed = new Feed<WikiNote>(
-    () =>
-      props.client.readWikiNote({ path: props.path }).then(
+    () => {
+      const client = props.client();
+      return client?.readWikiNote({ path: props.path }).then(
         (note) => {
           gone.set(false);
           return note;
@@ -382,7 +406,8 @@ function Note(props: PageProps & { readonly client: OperadClient; readonly path:
           if (error instanceof OperadApiError && error.status === 404) gone.set(true);
           throw error;
         },
-      ),
+      );
+    },
     () => props.connection.client(),
     (change) => change.reconnected,
     props.connection.changes,
@@ -413,6 +438,11 @@ function Note(props: PageProps & { readonly client: OperadClient; readonly path:
       />
       {() => (gone() ? <Centered testID="wiki-gone" heading={WORDS.noNoteNamed(name)} line={undefined} /> : null)}
       {() => {
+        if (gone() || feed.value() !== undefined || feed.failure() !== undefined) return null;
+        if (props.connection.waiting() || !props.connection.live() || !network().online) return null;
+        return <ReconnectingLine text={WORDS.reconnecting} />;
+      }}
+      {() => {
         const failure = feed.failure();
         return failure === undefined || gone() ? null : <Failed text={failure} onRetry={() => feed.reload()} />;
       }}
@@ -439,11 +469,11 @@ function Missing(props: PageProps & { readonly name: string; readonly from: stri
 /** One page of the wiki, for the server in use. */
 export function WikiPage(props: PageProps) {
   const place = props.opened.wiki ?? { at: "home" };
+  const client = (): OperadClient | undefined => props.connection.client();
   return (
     <View class="flex-1">
       {() => {
-        const client = props.connection.client();
-        if (client === undefined) return <Bar {...props} />;
+        props.connection.client();
         return untracked(() => {
           if (place.at === "folder") return <Folder {...props} path={place.path} />;
           if (place.at === "note") return <Note {...props} client={client} path={place.path} />;

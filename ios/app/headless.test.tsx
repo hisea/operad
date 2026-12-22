@@ -331,7 +331,7 @@ test("the names of the groups of a server are not the names of the next one whil
   const w = withWaiting();
   const other = makeStandIn();
   other.projects = [{ id: "p1", name: "Elsewhere", chat: "chat-p1" }];
-  other.projectsDelay = 10_000;
+  other.projectsDelay = 6_000;
   other.inbox = () => ({ body: { items: [{ kind: "task", task: task("t7", { title: "The other server's row", reason: "Waiting for acceptance", updatedAt: NOW }) }] }, delay: 5_000 });
   const { storage, keychain } = paired();
   w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t2", owner: { type: "project", id: "p1" } }), delay: 1_000 }] });
@@ -355,7 +355,7 @@ test("the names of the groups of a server are not the names of the next one whil
   expect(app.shows("text:Telegram: send a long report as one message")).toBe(false);
   await app.clock.runFor(5_000);
   await app.waitFor("text:The other server's row");
-  // The other server's names are 10 seconds away: the first server's are not shown meanwhile.
+  // The other server's names are 6 seconds away: the first server's are not shown meanwhile.
   expect(startsWith(app, "operad")).toBe(false);
   expect(startsWith(app, "p1")).toBe(true);
   await app.clock.runFor(5_000);
