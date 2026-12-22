@@ -11,6 +11,7 @@ import {
   CLAUDE_SDK_PACKAGE,
   ClaudeAskError,
   SOURCES,
+  checkoutClaudeSdkEntry,
   claudeSdkEntry,
   createClaudeAsk,
   createClaudeSource,
@@ -310,12 +311,41 @@ describe("the session is started once and closed", () => {
     expect(starts).toBe(0);
   });
 
-  test("the home's claude plugin install is searched for the SDK entry", async () => {
-    const home = await tempRoot("operad-usage-sdk-");
-    const project = join(home, "plugins");
-    const packageDirectory = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+  test("a failed SDK load is an sdk failure and no session starts", async () => {
+    const fakeClaude = await fakeClaudeFile();
+    let starts = 0;
+    const ask = createClaudeAsk(
+      async () => {
+        starts += 1;
+        return fakeSession(() => Promise.resolve(ANSWER), { asks: 0, closes: 0 });
+      },
+      () => Promise.reject(new Error("claude could not be started: its files could not be downloaded")),
+    );
+    const error = await ask(fakeClaude, 1_000, undefined).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ClaudeAskError);
+    expect((error as ClaudeAskError).kind).toBe("sdk");
+    expect(starts).toBe(0);
+  });
+
+  test("a source checkout uses node_modules and the home copy is used only outside one", async () => {
+    const root = await tempRoot("operad-usage-sdk-");
+    const sourceDirectory = join(root, "source", "node_modules", "@anthropic-ai", "claude-agent-sdk");
+    mkdirSync(sourceDirectory, { recursive: true });
+    writeFileSync(
+      join(sourceDirectory, "package.json"),
+      JSON.stringify({
+        name: CLAUDE_SDK_PACKAGE,
+        version: "0.3.319",
+        type: "module",
+        exports: { ".": "./index.js" },
+      }),
+    );
+    writeFileSync(join(sourceDirectory, "index.js"), "export function query() { throw new Error('unused'); }\n");
+    expect(checkoutClaudeSdkEntry(join(root, "source"))).toBe(join(sourceDirectory, "index.js"));
+
+    const home = join(root, "home");
+    const packageDirectory = join(home, "plugins", "node_modules", "@anthropic-ai", "claude-agent-sdk");
     mkdirSync(packageDirectory, { recursive: true });
-    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "operad-plugins", private: true }));
     writeFileSync(
       join(packageDirectory, "package.json"),
       JSON.stringify({
@@ -326,6 +356,7 @@ describe("the session is started once and closed", () => {
       }),
     );
     writeFileSync(join(packageDirectory, "index.js"), "export function query() { throw new Error('unused'); }\n");
-    expect(claudeSdkEntry(home)).toBe(join(packageDirectory, "index.js"));
+    expect(claudeSdkEntry(home, join(root, "source"))).toBe(join(sourceDirectory, "index.js"));
+    expect(claudeSdkEntry(home, join(root, "not-a-checkout"))).toBe(join(packageDirectory, "index.js"));
   });
 });

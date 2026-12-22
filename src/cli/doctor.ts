@@ -5,7 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { readAgentsSettings, defaultAgentNames } from "../agents/index.ts";
+import { readAgentsSettings, defaultAgentNames, readClaudeSdkFailure } from "../agents/index.ts";
 import { memoryReadProblem, readHomeBots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -259,7 +259,8 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
       continue;
     }
     const found = findProgramPath(program, options.path === undefined ? {} : { path: options.path });
-    add(found !== undefined, `agent ${name}`, found ?? `${program} is not on the PATH`);
+    const failure = name === "claude" && found !== undefined ? readClaudeSdkFailure(home) : undefined;
+    add(found !== undefined && failure === undefined, `agent ${name}`, failure ?? found ?? `${program} is not on the PATH`);
   }
 
   const joined = joinedNodes(home);

@@ -484,6 +484,17 @@ describe("the child process worker session", () => {
     );
   });
 
+  test("ClaudeAdapter gives the worker child its home", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "home.json");
+    const claude = new ClaudeAdapter({ home: root, workerProgram: program("inspect", marker) });
+    const { end } = await runSession(
+      await claude.start({ cwd: process.cwd(), prompt: "hello", access: {} }),
+    );
+    expect(end.reason).toBe("done");
+    expect((JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>)["home"]).toBe(root);
+  });
+
   test("ClaudeAdapter gives the worker child the variables a server names in envVars", async () => {
     const saved = process.env["NOTES_MCP_TOKEN"];
     process.env["NOTES_MCP_TOKEN"] = "from-the-server";
