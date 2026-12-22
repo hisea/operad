@@ -76,7 +76,6 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
   - The log lines, for whoever reads the log, English only: "bot <id>: the question about the tools of "files" could not be asked: <why>", "bot <id>: tool server "files": <why>" (what the program itself said when it ended before it listed its tools, masked and cut short; the person is told only "it ended with status N before it listed its tools"), "finishing the tool server questions failed: <why>" and "bot <id>: its chat is gone, so it is not told of its tool server".
 - Reading the wiki, the knowledge base (D12), in the apps (owner, 2026-12-21): **Wiki** (知识库), "Search the wiki" (搜索知识库), "Find a note" (查找笔记), "Open" (打开), "Search the text" (搜索正文), "3 notes" (3 篇笔记), "Linked from" (链接到这里的笔记), "There is no note named X" (没有名为“X”的笔记), "X links to it. Ask a bot to write it." (X 链接到了它。可以让 bot 写这篇笔记。), "Back to X" (回到 X), "The wiki is empty" (知识库是空的) and "Notes are written by your bots. Ask one to write the first note." (笔记由你的 bot 来写。让其中一个写第一篇。). The apps only read the wiki; a change to it goes through a bot. Approved by the owner later the same day: "1 note" (1 篇笔记), the singular of "3 notes", and "esc" (esc), the key named at the foot of Find a note.
 - The Mac's notifications (task 261221-fmgg; the plan is `docs/backlog/notifications.md`): **Notifications** (通知), the section of the desktop's Settings and its switch, with the line "Show a notification when something waits for you." (有事情等你处理时弹出通知。), the line under it when the system refuses them, "Notifications are off in System Settings." (系统设置里关闭了通知。), and the one notification that stands for the rest when many things come at once, "4 more are waiting for you" (还有 4 件事在等你) and its singular "1 more is waiting for you" (还有 1 件事在等你). A notification's own title and text are the inbox row's; the login's title is "operad". Not yet approved: the owner approves them with this task.
-- The user manual (`docs/user/`, task 261221-tcfq) in the desktop app: **Help** (帮助), the item of the sidebar above Settings and its page's heading, and "Search the manual" (搜索手册), the field that searches its pages. The pages themselves are in English only. Not yet approved: the owner approves them with this task.
 - The apps' words in Simplified Chinese (界面语言, zh-Hans): the table below, as `desktop/src/logic/words.ts` shows them from 2026-12-19, with an example for each line that has a number or a name. Every line is the owner's (owner, 2026-12-19), including 收件箱 for inbox, 待处理 for Pending, 说明 for Brief, 报告 for Report, 阅读 for the reading font, and Bot, Agent and Token left in English. The checks of a task are 测试 in Chinese, never 检查 (owner, 2026-12-19): 测试中, 重新测试, 测试 and 测试失败; 检查 stays only where it means to look over, as for a theme file. The language's own names (English, 简体中文) are the same in both languages. The lines that refuse a theme file stay English.
 
 | English | 中文 |
@@ -186,9 +185,6 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | no findings | 没有发现问题 |
 | 1 finding (1) | 1 个问题 |
 | 2 findings (2) | 2 个问题 |
-| Code | 代码 |
-| Checks | 测试 |
-| Review | 审查 |
 | Merge | 合并 |
 | Or write an answer | 或者写一个回答 |
 | Hide sidebar | 隐藏侧边栏 |
@@ -386,8 +382,6 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Notifications are off in System Settings. | 系统设置里关闭了通知。 |
 | 1 more is waiting for you (1) | 还有 1 件事在等你 |
 | 4 more are waiting for you (4) | 还有 4 件事在等你 |
-| Help | 帮助 |
-| Search the manual | 搜索手册 |
 
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
@@ -546,6 +540,8 @@ A packaged app opened from Finder has the system's short PATH, without `operad` 
 ### D11: No command line for daily work
 
 A person works through the desktop and phone apps; an agent works through MCP tools and the skills that say how to use them. There are no commands for tasks, chats, bots or settings.
+
+The user manual, `docs/user/`, is for agents (owner, 2026-12-22: "user doc是给agent用的，不是给用户阅读的"): they read it to answer a person or to change a setting, by the two tools `search_manual` and `read_manual`, which only read. A bot's session and a session that leads tasks have them; a task's agent and a bot reflecting do not. No app shows it. It is part of the server's own files, so an agent reads the pages of the version that runs, and its lists of settings are made from the settings' JSON Schemas.
 
 The command `operad` keeps only what must work when no server answers or no app is there:
 
