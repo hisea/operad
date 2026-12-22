@@ -56,7 +56,7 @@ import {
   waitForQuiet,
 } from "./notcode.ts";
 import { taskChangedFiles } from "./review.ts";
-import { baseRef, commitOf, git, headOf, noMergeCommits, treeOf } from "./git.ts";
+import { baseRef, commitOf, git, headOf, mergeInProgress, noMergeCommits, treeOf } from "./git.ts";
 import { projectLogDirectoryFor } from "./log.ts";
 import {
   checksWorkerNode,
@@ -67,6 +67,7 @@ import { linkOutput } from "./work.ts";
 import { checkPlanOf, type CheckPlan } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
 import { groupChecks, runPlacedChecks } from "./check-groups.ts";
+import { commitUnfinishedWork } from "./server-commit.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
 import {
   createMergeAttempts,
@@ -600,12 +601,18 @@ export async function runProjectPrepare(
     context.settings ?? loadProjectSettingsSync(options.projectPath),
   );
   const logDirectory = projectLogDirectoryFor(options);
+  const left = commitUnfinishedWork(options.projectPath, settings, options.store, task);
+  if (left.commit !== undefined) {
+    tasks.unfinishedCommitted(taskId, `Your unfinished changes were committed as ${left.commit.slice(0, 12)}.`);
+  }
+  // Changes git would not commit stay as they are and main is left out, so the agent goes on from them.
+  const mergeMain = !left.refused || mergeInProgress(worktreePath(options.projectPath, settings, taskId));
   const ensured = ensureWorktree({
     projectPath: options.projectPath,
     settings,
     taskId,
     fetch: true,
-    mergeMain: true,
+    mergeMain,
   });
   if (ensured.kind === "conflict") {
     const next = tasks.prepareConflicted(taskId, ensured.message, run);
