@@ -51,6 +51,7 @@ import {
   waitForGone,
   waitForPid,
 } from "../support.ts";
+import { STARTER_VARIABLE } from "../fixtures/waiting.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -239,7 +240,7 @@ describe("a waiting fixture", () => {
     const hostScript = [
       'const { spawn } = require("node:child_process");',
       'const { writeFileSync } = require("node:fs");',
-      `const child = spawn(process.execPath, [${JSON.stringify(WAIT_FOR_RELEASE)}, ${JSON.stringify(release)}, ${JSON.stringify(ready)}], { stdio: "ignore" });`,
+      `const child = spawn(process.execPath, [${JSON.stringify(WAIT_FOR_RELEASE)}, ${JSON.stringify(release)}, ${JSON.stringify(ready)}], { env: { ...process.env, ${STARTER_VARIABLE}: String(process.pid) }, stdio: "ignore" });`,
       `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
       "setInterval(() => undefined, 1000);",
     ].join("\n");

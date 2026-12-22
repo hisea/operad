@@ -782,10 +782,11 @@ describe("scripts/check.ts working folder", () => {
       [
         'import { existsSync, writeFileSync } from "node:fs";',
         `import { waitingEnded } from ${JSON.stringify(join(import.meta.dir, "..", "fixtures", "waiting.ts"))};`,
+        `import { waitForChange } from ${JSON.stringify(join(import.meta.dir, "..", "..", "src", "platform", "index.ts"))};`,
         `writeFileSync(${JSON.stringify(started)}, "ready\\n");`,
         `while (!existsSync(${JSON.stringify(release)})) {`,
         `  if (waitingEnded(${JSON.stringify(release)})) process.exit(0);`,
-        "  await Bun.sleep(5);",
+        `  await waitForChange(${JSON.stringify(scratch)}, "release", 100);`,
         "}",
         "",
       ].join("\n"),

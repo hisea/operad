@@ -1,0 +1,245 @@
+import { describe, expect, test } from "bun:test";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import {
+  createPiAdapter,
+  nodeSessionId,
+  readNodeSessionId,
+  sessionIsOn,
+  type AgentEvent,
+  type AgentNode,
+  type AgentNodeEnd,
+  type AgentNodeRequest,
+  type AgentSession,
+} from "../../src/index.ts";
+import type { AgentNodeFailure } from "../../src/agents/adapter.ts";
+import { accessForNode } from "../../src/agents/worker/node-session.ts";
+
+/** A worker node a test plays: it writes the program's lines and ends the run. */
+class PlayedNode implements AgentNode {
+  readonly name = "linux";
+  request: AgentNodeRequest | undefined;
+  readonly sent: unknown[] = [];
+  /** Set for an agent that may write: how its work comes back. */
+  bringBack?: (signal: AbortSignal | undefined) => Promise<AgentNodeFailure | undefined>;
+  private over: (end: AgentNodeEnd) => void = () => undefined;
+
+  run(request: AgentNodeRequest) {
+    this.request = request;
+    return {
+      send: (line: string): void => void this.sent.push(JSON.parse(line)),
+      ended: new Promise<AgentNodeEnd>((resolve) => {
+        this.over = resolve;
+      }),
+    };
+  }
+
+  write(line: Readonly<Record<string, unknown>>): void {
+    this.request?.onOutput(`${JSON.stringify(line)}\n`);
+  }
+
+  end(end: Partial<AgentNodeEnd> = {}): void {
+    this.over({ exitCode: 0, lost: false, ...end });
+  }
+}
+
+const adapter = createPiAdapter({ home: "/server/home", piCommand: "/server/bin/pi", secretValues: ["hush"] });
+
+async function eventsOf(session: AgentSession): Promise<AgentEvent[]> {
+  const events: AgentEvent[] = [];
+  for await (const event of session.events) events.push(event);
+  return events;
+}
+
+function start(node: AgentNode): Promise<AgentSession> {
+  return adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, model: "fake/m", node });
+}
+
+const RESULT = { type: "result", result: "done", sessionId: "/there/s.jsonl", usage: {}, cost: null, finalMessage: "ok" };
+
+describe("the place of a session", () => {
+  test("a session of a worker node is known by its stored id, and goes on only there", () => {
+    const id = nodeSessionId("linux", "/there/a:b.jsonl");
+    expect(readNodeSessionId(id)).toEqual({ node: "linux", id: "/there/a:b.jsonl" });
+    expect(sessionIsOn(id, "linux")).toBe(true);
+    expect(sessionIsOn(id, "other")).toBe(false);
+    expect(sessionIsOn(id, undefined)).toBe(false);
+    expect(sessionIsOn("/here/s.jsonl", undefined)).toBe(true);
+    expect(sessionIsOn("/here/s.jsonl", "linux")).toBe(false);
+  });
+});
+
+describe("a pi session on a worker node", () => {
+  test("is given no path, no pi command and no secret of this machine", async () => {
+    const node = new PlayedNode();
+    const session = await start(node);
+    const input = node.request?.input ?? {};
+    expect(Object.keys(input).sort()).toEqual(["access", "model", "prompt"]);
+    expect(JSON.stringify(input)).not.toContain("/server");
+    expect(JSON.stringify(input)).not.toContain("hush");
+    node.write(RESULT);
+    node.end();
+    await eventsOf(session);
+  });
+
+  test("a rule on a path of this machine's home folder holds in the node's; the live level file stays here", () => {
+    const home = homedir();
+    const access = accessForNode({ denyPaths: [join(home, "secret"), "/etc/x", `${home}er/x`], readPaths: [home], levelFile: "/server/level" });
+    expect(access).toEqual({ denyPaths: ["~/secret", "/etc/x", `${home}er/x`], readPaths: ["~"] });
+  });
+
+  test("its result waits until the node says every process ended, and its session's id names the node", async () => {
+    const node = new PlayedNode();
+    const session = await start(node);
+    const seen: AgentEvent[] = [];
+    const reading = (async () => {
+      for await (const event of session.events) seen.push(event);
+    })();
+    node.write(RESULT);
+    node.write({ type: "text_delta", text: "words" });
+    // A session that has ended takes no message.
+    expect(await session.sendMessage("still there?")).toBe(true);
+    node.end();
+    await reading;
+    expect(seen.at(-1)).toMatchObject({ type: "end", reason: "done", sessionId: "worker-node:linux:/there/s.jsonl" });
+  });
+
+  test("a message and the answer to a question go to it as lines", async () => {
+    const node = new PlayedNode();
+    const session = await start(node);
+    const events = session.events[Symbol.asyncIterator]();
+    expect(await session.sendMessage("look here")).toBe(true);
+    node.write({ type: "ask_call", id: 7, kind: "command", value: "touch x" });
+    const asked = await events.next();
+    if (asked.done === true || asked.value.type !== "question") throw new Error("no question came");
+    await session.answerQuestion(asked.value.question.id, { choices: ["allow_once"] });
+    node.write(RESULT);
+    node.end();
+    while ((await events.next()).done !== true);
+    expect(node.sent[0]).toEqual({ type: "message", text: "look here" });
+    expect(node.sent[1]).toMatchObject({ type: "ask_ack", id: 7, decision: "allow" });
+  });
+
+  test("a run the node lost failed in passing, so it is tried again; one that ended without a result did not", async () => {
+    const lost = new PlayedNode();
+    const first = await start(lost);
+    lost.end({ exitCode: null, lost: true, problem: "it does not answer" });
+    expect((await eventsOf(first)).at(-1)).toMatchObject({ reason: "failed", message: "it does not answer", retryable: true });
+
+    const broken = new PlayedNode();
+    const second = await start(broken);
+    broken.end({ exitCode: 1, problem: "no pi command was found on PATH" });
+    const end = (await eventsOf(second)).at(-1);
+    expect(end).toMatchObject({
+      reason: "failed",
+      message: 'the agent process on worker node "linux" ended without a result (exit code 1): no pi command was found on PATH',
+    });
+    expect(end).not.toHaveProperty("retryable");
+  });
+
+  test("it ends once its work is back; work that is not back fails it, and may be tried again when the node still has it", async () => {
+    for (const failure of [undefined, { message: "not back", retryable: true }, { message: "it changed here", retryable: false }]) {
+      const node = new PlayedNode();
+      const order: string[] = [];
+      node.bringBack = (signal) => {
+        order.push(signal === undefined ? "back, once" : "back");
+        return Promise.resolve(failure);
+      };
+      const session = await start(node);
+      node.write(RESULT);
+      node.end();
+      const end = (await eventsOf(session)).at(-1);
+      order.push("end");
+      expect(order).toEqual(["back", "end"]);
+      if (failure === undefined) expect(end).toMatchObject({ reason: "done" });
+      else expect(end).toMatchObject({ reason: "failed", message: failure.message });
+      expect(end !== undefined && "retryable" in end).toBe(failure?.retryable === true);
+    }
+  });
+
+  test("a run the node lost after its result is done only once its work is back; one that only reads is done", async () => {
+    const away = { message: "it does not answer", retryable: true };
+    for (const failure of [undefined, away]) {
+      const node = new PlayedNode();
+      let asked = 0;
+      node.bringBack = () => {
+        asked += 1;
+        return Promise.resolve(failure);
+      };
+      const session = await start(node);
+      node.write(RESULT);
+      node.end({ exitCode: null, lost: true, problem: "it does not answer" });
+      const end = (await eventsOf(session)).at(-1);
+      expect(asked).toBe(1);
+      expect(end).toMatchObject(failure === undefined ? { reason: "done" } : { reason: "failed", ...away });
+    }
+    const reader = new PlayedNode();
+    const session = await start(reader);
+    reader.write(RESULT);
+    reader.end({ exitCode: null, lost: true });
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "done" });
+  });
+
+  test("a run the node lost after it failed or was cancelled brings its work back too, and keeps its own end", async () => {
+    for (const [result, reason] of [["failed", "failed"], ["cancelled", "cancelled"]] as const) {
+      for (const failure of [undefined, { message: "it does not answer", retryable: true }]) {
+        const node = new PlayedNode();
+        const order: string[] = [];
+        node.bringBack = async () => {
+          await Promise.resolve();
+          order.push("back");
+          return failure;
+        };
+        const session = await start(node);
+        node.write({ ...RESULT, result, message: "its own words" });
+        node.end({ exitCode: null, lost: true, problem: "it does not answer" });
+        const end = (await eventsOf(session)).at(-1);
+        order.push("end");
+        expect(order).toEqual(["back", "end"]);
+        expect(end).toMatchObject({ reason, message: "its own words" });
+      }
+    }
+  });
+
+  test("a stopped agent's work comes back before its stop is over, without waiting for a node that is away", async () => {
+    const node = new PlayedNode();
+    const order: string[] = [];
+    node.bringBack = async (signal) => {
+      await Promise.resolve();
+      order.push(signal === undefined ? "back, once" : "back");
+      return undefined;
+    };
+    const session = await start(node);
+    node.request?.signal.addEventListener("abort", () => node.end({ exitCode: null }));
+    await session.stop();
+    order.push("stopped");
+    expect(order).toEqual(["back, once", "stopped"]);
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "cancelled" });
+  });
+
+  test("a missing sign-in says to sign in on the node, and offers no command for this machine", async () => {
+    const node = new PlayedNode();
+    const session = await start(node);
+    node.write({ ...RESULT, result: "failed", message: "No API key found", signInCommand: "pi login" });
+    node.end({ exitCode: 1 });
+    const end = (await eventsOf(session)).at(-1);
+    expect(end).toMatchObject({ reason: "failed", message: 'No API key found (on worker node "linux", run: pi login)' });
+    expect(end).not.toHaveProperty("signInCommand");
+  });
+
+  test("a session of another machine is not gone on with, and tool servers are refused", async () => {
+    const node = new PlayedNode();
+    const other = await adapter.resume({ cwd: "/server/tree", prompt: "go", access: {}, node, sessionId: "/here/s.jsonl" });
+    expect((await eventsOf(other)).at(-1)).toMatchObject({ reason: "failed", message: 'the session is not on worker node "linux"' });
+    const tools = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, mcpServers: [{ name: "x", command: "x", args: [] }] });
+    expect((await eventsOf(tools)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
+    expect(node.request).toBeUndefined();
+  });
+
+  test("a session that names skills is refused, and nothing runs on the node", async () => {
+    const node = new PlayedNode();
+    const session = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, skills: ["x"] });
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
+    expect(node.request).toBeUndefined();
+  });
+});

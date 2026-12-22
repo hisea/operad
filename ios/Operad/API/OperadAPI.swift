@@ -31,7 +31,7 @@ public struct Bot: Codable, Sendable, Equatable {
     /// The tool servers of other makers given to the bot. Absent when it has none. No secret
     /// value is ever given back: only the names.
     public var mcpServers: [McpServer]?
-    /// True when the bot reviews its recent chats by itself and proposes what to remember: at
+    /// True when the bot reflects on its recent chats by itself and proposes what to remember: at
     /// most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's)
     /// or a message of the person has waited 3 days, never while its chat writes a reply. Absent
     /// when it is off.
@@ -183,7 +183,7 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     /// instead of servers and serversText. A name the bot has already is refused. Adding is the
     /// person's consent, as for servers.
     public var addServersText: String?
-    /// True turns on the bot's automatic review, false turns it off.
+    /// True turns on the bot reflecting by itself, false turns it off.
     public var autoReview: Bool?
 
     public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil, autoReview: Bool? = nil) {
@@ -355,7 +355,7 @@ public struct MemoryRestored: Codable, Sendable, Equatable {
 }
 
 public struct ReviewStarted: Codable, Sendable, Equatable {
-    /// False when a review of the bot runs already: nothing new is started.
+    /// False when the bot is reflecting already: nothing new is started.
     public var started: Bool
 
     public init(started: Bool) {
@@ -2741,11 +2741,11 @@ public struct OperadAPI: Sendable {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
     }
 
-    /// Start a review of a bot, as the person: a session of the bot apart from its chats, with no
-    /// tool that writes memory, reads the messages of its chats since its last review (the newest
-    /// 80) and its memory, and proposes memory changes in the bot's chat. First the memory lines
-    /// that ended on a day before today are removed, with a backup. The bot's chat says when it
-    /// starts and ends. It answers at once; the review goes on.
+    /// Start a bot reflecting, as the person: a session of the bot apart from its chats, with no
+    /// tool that writes memory, reads the messages of its chats since it last reflected (the
+    /// newest 80) and its memory, and proposes memory changes in the bot's chat. First the memory
+    /// lines that ended on a day before today are removed, with a backup. The bot's chat says
+    /// when it starts and ends. It answers at once; reflecting goes on.
     public func startReview(bot: String) async throws -> ReviewStarted {
         try await send("POST", path: "/v1/bots/\(Self.segment(bot))/review", query: [], body: Optional<NoBody>.none)
     }

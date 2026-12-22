@@ -75,6 +75,18 @@ describe("the notifier", () => {
     expect(await told()).toEqual([]);
   });
 
+  test("items handled elsewhere take their notices with them, and the Dock's count follows the same list", async () => {
+    const { notifier, told } = setUp();
+    notifier.inbox(inbox(), true);
+    notifier.inbox(inbox("1", "2", "3", "4", "5"), true);
+    await told();
+    // One of the two the line counts was handled: the line goes, and nothing is shown in its place.
+    notifier.inbox(inbox("1", "2", "3", "4"), true);
+    expect(await told()).toEqual(["close inbox|more", "badge 4"]);
+    notifier.inbox(inbox("2", "3", "4"), true);
+    expect(await told()).toEqual(["close chat:chat-1|task:1", "badge 3"]);
+  });
+
   test("another server's empty stand-in is not an inbox: what was shown goes, and what waits there is not told", async () => {
     const { notifier, told } = setUp();
     const held = new HeldInbox((now, known) => notifier.inbox(now, known));

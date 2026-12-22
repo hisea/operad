@@ -73,6 +73,9 @@ export interface CheckTable {
   readonly shared: readonly string[];
 }
 
+/** The packaging test that needs a Mac and is run only when packaging inputs change. */
+export const DESKTOP_PACKAGE_TEST_FILE = "test/heavy/desktop-package.test.ts";
+
 /**
  * The one table for sorting changed files and for the shared or generated
  * files that also need both client checks. A path is sorted by its first
@@ -100,6 +103,25 @@ export const CHECK_TABLE: CheckTable = {
   ],
 };
 
+/**
+ * The files the desktop packaging depends on: the packaging and publishing
+ * scripts, the test and what they import from the repository, the app's
+ * native part and packaging inputs, and this check itself. The packaging test
+ * runs only when a changed file matches one of these paths or patterns.
+ */
+export const DESKTOP_PACKAGE_INPUTS: readonly string[] = [
+  "scripts/check.ts",
+  "scripts/desktop-package.ts",
+  "scripts/desktop-publish.ts",
+  "test/heavy/desktop-package.test.ts",
+  "desktop/scripts/macos-icon.ts",
+  "desktop/native/**",
+  "desktop/assets/**",
+  "desktop/themes/**",
+  "desktop/app/nsh.json",
+  "desktop/app/nsh.lock",
+];
+
 export const ALWAYS_COMMANDS: readonly string[] = [
   "bun install --frozen-lockfile",
   "bunx tsc -b",
@@ -112,6 +134,8 @@ export const LINT_SERVER_COMMAND = "bun scripts/lint.ts server";
 export const LINT_APPS_COMMAND = "bun scripts/lint.ts apps";
 
 export const SERVER_COMMAND = "bun test --timeout 30000";
+/** Runs only the desktop packaging test, when a desktop-only packaging input changed. */
+export const DESKTOP_PACKAGE_COMMAND = `${SERVER_COMMAND} ${DESKTOP_PACKAGE_TEST_FILE}`;
 /** The environment variables that set the light and heavy worker counts. */
 export const LIGHT_PARALLEL_ENV = "OPERAD_TEST_PARALLEL";
 export const HEAVY_PARALLEL_ENV = "OPERAD_TEST_HEAVY_PARALLEL";
@@ -128,7 +152,7 @@ export const TEST_TIMEOUT_MS = 30000;
 export const SERIAL_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
   // Packages a real app: minutes of compiling nsh's release runner, which slows every test beside it.
-  "test/heavy/desktop-package.test.ts",
+  DESKTOP_PACKAGE_TEST_FILE,
 ];
 /**
  * The two parts of one check (ADR 0002 D8): `server` is install, type check,
@@ -149,7 +173,7 @@ export const CHECK_SIDES: readonly CheckSide[] = ["server", "apps"];
 export const MAC_TEST_FILES: readonly string[] = [
   "test/heavy/serve-launchd.test.ts",
   "test/heavy/tailnet-native.test.ts",
-  "test/heavy/desktop-package.test.ts",
+  DESKTOP_PACKAGE_TEST_FILE,
 ];
 
 /** The flag that makes a missing nsh or cargo a failure instead of a skip. */
@@ -205,6 +229,11 @@ export function partOfPath(path: string): Part {
 export function isSharedPath(path: string): boolean {
   const normalized = normalizePath(path);
   return CHECK_TABLE.shared.some((pattern) => globRegExp(pattern).test(normalized));
+}
+
+export function isDesktopPackageInput(path: string): boolean {
+  const normalized = normalizePath(path);
+  return DESKTOP_PACKAGE_INPUTS.some((pattern) => globRegExp(pattern).test(normalized));
 }
 
 export type PartCounts = Record<Part, number>;
@@ -337,6 +366,12 @@ export interface SkippedCommand {
   readonly reason: string;
 }
 
+export interface DesktopPackageTestPlan {
+  readonly file: string;
+  readonly runs: boolean;
+  readonly reason: string;
+}
+
 export interface CheckPlan {
   readonly counts: PartCounts;
   readonly parts: readonly Part[];
@@ -352,6 +387,8 @@ export interface CheckPlan {
   readonly side?: CheckSide | undefined;
   /** What the other part runs, so nothing is lost between the two. */
   readonly left: readonly SkippedCommand[];
+  /** Whether the desktop packaging test runs, and why. */
+  readonly desktopPackageTest: DesktopPackageTestPlan;
 }
 
 export interface PlanOptions {
@@ -379,6 +416,12 @@ export function planForClassification(
   if (all) {
     for (const part of PARTS) selected.add(part);
   }
+  const packagingChanged = classification.files.filter(isDesktopPackageInput);
+  const packagingTestRuns = all || packagingChanged.length > 0;
+  const packagingTestReason = all
+    ? forcedReason
+    : `packaging inputs changed: ${packagingChanged.join(", ")}`;
+  const packagingTestSkipReason = "no packaging inputs changed";
   const commands: PlannedCommand[] = [];
   const skipped: SkippedCommand[] = [];
   const left: SkippedCommand[] = [];
@@ -432,10 +475,23 @@ export function planForClassification(
     });
   }
   if (server && selected.has("server")) {
+    const otherMac = MAC_TEST_FILES.filter((file) => file !== DESKTOP_PACKAGE_TEST_FILE);
     left.push({
-      command: `${SERVER_COMMAND} (${MAC_TEST_FILES.join(", ")})`,
+      command: `${SERVER_COMMAND} (${otherMac.join(", ")})`,
       reason: "left to the apps part: these need a Mac",
     });
+  }
+  if (server && packagingTestRuns) {
+    left.push({
+      command: DESKTOP_PACKAGE_TEST_FILE,
+      reason: "left to the apps part: it needs a Mac",
+    });
+  }
+  if (side !== "server" && packagingTestRuns && !selected.has("server")) {
+    commands.push({ command: DESKTOP_PACKAGE_COMMAND, reason: packagingTestReason });
+  }
+  if (!packagingTestRuns) {
+    skipped.push({ command: DESKTOP_PACKAGE_TEST_FILE, reason: packagingTestSkipReason });
   }
   const desktopReason = all
     ? forcedReason
@@ -483,6 +539,11 @@ export function planForClassification(
     commands,
     skipped,
     left,
+    desktopPackageTest: {
+      file: DESKTOP_PACKAGE_TEST_FILE,
+      runs: packagingTestRuns,
+      reason: packagingTestRuns ? packagingTestReason : packagingTestSkipReason,
+    },
     ...(side === undefined ? {} : { side }),
   };
 }
@@ -551,7 +612,13 @@ export function formatPlan(plan: CheckPlan): string[] {
     lines.push(`check: shared or generated files changed: ${plan.sharedFiles.join(", ")}`);
   }
   for (const entry of plan.commands) {
+    if (entry.command === DESKTOP_PACKAGE_COMMAND) continue;
     lines.push(`check: run: ${entry.command} (${entry.reason})`);
+  }
+  if (plan.desktopPackageTest.runs && plan.side !== "server") {
+    lines.push(
+      `check: run: ${plan.desktopPackageTest.file} (${plan.desktopPackageTest.reason})`,
+    );
   }
   for (const entry of plan.skipped) {
     lines.push(`check: skip: ${entry.command} (${entry.reason})`);
@@ -1009,6 +1076,10 @@ export interface RunTestsOptions {
   readonly cwd: string;
   readonly side?: CheckSide | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** The exact test files to run, instead of every file of the side. */
+  readonly files?: readonly string[] | undefined;
+  /** False leaves the desktop packaging test out; true keeps it. */
+  readonly desktopPackageTest?: boolean | undefined;
   readonly runStep?: TestStepRunner | undefined;
   readonly write?: ((text: string) => void) | undefined;
   readonly writeError?: ((text: string) => void) | undefined;
@@ -1065,7 +1136,12 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
     const light: string[] = [];
     const heavy: string[] = [];
     const alone: string[] = [];
-    for (const file of testFilesOfSide(checkedTestFiles(options.cwd), options.side)) {
+    const candidates =
+      options.files !== undefined
+        ? [...options.files]
+        : testFilesOfSide(checkedTestFiles(options.cwd), options.side);
+    for (const file of candidates) {
+      if (options.desktopPackageTest === false && file === DESKTOP_PACKAGE_TEST_FILE) continue;
       if (serial.has(file)) alone.push(file);
       else if (file.startsWith("test/heavy/")) heavy.push(file);
       else light.push(file);
@@ -1158,7 +1234,10 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
 export async function runServerSuite(
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-  output: Pick<RunTestsOptions, "write" | "writeError" | "side"> = {},
+  output: Pick<
+    RunTestsOptions,
+    "write" | "writeError" | "side" | "files" | "desktopPackageTest"
+  > = {},
 ): Promise<ServerSuiteOutcome> {
   const outcome = await runTests({ cwd, env, ...output });
   return {
@@ -1172,7 +1251,10 @@ export async function runServerSuite(
 export type ServerSuiteRunner = (
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
-  output?: Pick<RunTestsOptions, "write" | "writeError" | "side">,
+  output?: Pick<
+    RunTestsOptions,
+    "write" | "writeError" | "side" | "files" | "desktopPackageTest"
+  >,
 ) => Promise<ServerSuiteOutcome>;
 
 export interface RunOptions {
@@ -1205,7 +1287,22 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     console.log(line);
   });
   if (folderGone(options.cwd, (problem) => log(`check: ${problem}`))) {
-    const plan: CheckPlan = { counts: emptyCounts(), parts: [], shared: false, sharedFiles: [], changedFiles: [], all: false, commands: [], skipped: [], left: [] };
+    const plan: CheckPlan = {
+      counts: emptyCounts(),
+      parts: [],
+      shared: false,
+      sharedFiles: [],
+      changedFiles: [],
+      all: false,
+      commands: [],
+      skipped: [],
+      left: [],
+      desktopPackageTest: {
+        file: DESKTOP_PACKAGE_TEST_FILE,
+        runs: false,
+        reason: "the working folder is missing",
+      },
+    };
     return { plan, commandsRun: [], exitCode: 2, totalMs: performance.now() - started };
   }
   const runId = randomUUID();
@@ -1238,8 +1335,14 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
     let code: number;
     let testsOnly = false;
     try {
-      if (planned.command === SERVER_COMMAND && (options.serverSuite !== undefined || run === undefined)) {
-        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv, { side: options.side });
+      const suiteCommand =
+        planned.command === SERVER_COMMAND || planned.command === DESKTOP_PACKAGE_COMMAND;
+      if (suiteCommand && (options.serverSuite !== undefined || run === undefined)) {
+        const suiteOutput =
+          planned.command === DESKTOP_PACKAGE_COMMAND
+            ? { side: options.side, files: [DESKTOP_PACKAGE_TEST_FILE], desktopPackageTest: true }
+            : { side: options.side, desktopPackageTest: plan.desktopPackageTest.runs };
+        const suite = await (options.serverSuite ?? runServerSuite)(options.cwd, runEnv, suiteOutput);
         serverTests = suite.tests;
         code = suite.exitCode;
         testsOnly = suite.testsOnly === true && suite.folderGone !== true;
@@ -1263,7 +1366,7 @@ export async function runCheck(options: RunOptions): Promise<RunResult> {
       log(`check: failed: ${planned.command} (exit ${code})`);
       // A suite that failed by named tests does not stop the check: the
       // desktop and phone checks still run, and the server reruns each test.
-      if (planned.command === SERVER_COMMAND && testsOnly) continue;
+      if ((planned.command === SERVER_COMMAND || planned.command === DESKTOP_PACKAGE_COMMAND) && testsOnly) continue;
       otherFailure = otherFailure ?? planned.command;
       break;
     }

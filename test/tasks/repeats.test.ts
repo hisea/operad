@@ -136,7 +136,7 @@ describe("a repeating task opens a new task at each of its times", () => {
     }
   });
 
-  test("a closed previous run counts as ended, and several missed times each say their skip", async () => {
+  test("a closed previous run counts as ended: the missed times are made up with one run, and skipped all together while it works", async () => {
     const { tasks, store, now } = await setup();
     try {
       openRepeat(tasks, "report");
@@ -147,12 +147,19 @@ describe("a repeating task opens a new task at each of its times", () => {
 
       now.value = 4_000;
       const tick = tasks.tick();
-      // At 2000 the closed run ended, so a run opens; at 3000 and 4000 it is still active.
+      // 2000, 3000 and 4000 were missed: one run makes them up.
       expect(tick.opened).toHaveLength(1);
-      expect(tick.skipped).toHaveLength(1);
-      expect(tick.skipped[0]?.count).toBe(2);
-      expect(tick.skipped[0]?.line).toBe("skipped 2 times, next at 5000");
-      expect(tick.skipped.every((item) => item.line.includes("\n") === false)).toBe(true);
+      expect(tick.skipped).toEqual([]);
+      expect(tasks.get("report")?.repeatAfter).toBe(4_000);
+
+      // That run is still working at 5000, 6000 and 7000.
+      now.value = 7_500;
+      const later = tasks.tick();
+      expect(later.opened).toEqual([]);
+      expect(later.skipped).toHaveLength(1);
+      expect(later.skipped[0]?.count).toBe(3);
+      expect(later.skipped[0]?.time).toBe(7_000);
+      expect(later.skipped[0]?.line).toBe("skipped 3 times, next at 8000");
       const template = tasks.get("report");
       expect(
         template?.messages.filter((message) => message.text.startsWith("skipped ")),

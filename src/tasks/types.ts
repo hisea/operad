@@ -572,6 +572,8 @@ export interface Tasks {
   accept(id: string, by: TaskAcceptActor, options?: AcceptOptions): Task;
   completeMerge(id: string, revision?: number): Task;
   mergeConflicted(id: string, conflict: string, revision?: number): Task;
+  /** Says what the work step waits for, such as a worker node that does not answer; undefined once it goes on. */
+  workWaits(id: string, reason: string | undefined): void;
   /** A step could not run; a working task waits for a person with the reason. */
   stepFailed(id: string, reason: string): Task;
   /** Aborts any running check or merge work, without recording it as failed. */
