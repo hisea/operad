@@ -347,20 +347,6 @@ export class AgyAdapter implements AgentAdapter {
           };
         }
         const usage = usageFor(end, context);
-        if (
-          resumeSession !== undefined &&
-          end.stopReason !== "cancelled" &&
-          end.sessionId !== resumeSession
-        ) {
-          return {
-            reason: "failed",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-            message: `agy did not continue the session ${resumeSession}; it answered with ${
-              end.sessionId.length > 0 ? end.sessionId : "no session"
-            }`,
-          };
-        }
         if (end.stopReason === "end_turn") {
           if (text.trim().length === 0) {
             return {
