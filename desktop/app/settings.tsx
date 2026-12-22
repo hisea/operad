@@ -3,7 +3,7 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { cleanup, effect, openUrl, platform, Scroll, signal, Text, token, View, type Signal } from "nsh";
+import { cleanup, effect, lifecycle, openUrl, platform, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { popupMotion } from "./motion";
 import { FILL } from "./motion";
 import { Button as BaseButton, Select, Slider, Switch } from "nsh/base";
@@ -31,6 +31,7 @@ import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
+import { notificationPermission, notificationsListed, notificationsOn, readNotificationPermission, turnNotifications } from "./notifications";
 import { BackButton, isNarrow } from "./pages";
 import { CHOICE_ITEM_CLASS } from "./choiceitem";
 import { shadow } from "./raised";
@@ -488,6 +489,62 @@ function FontsSection() {
   );
 }
 
+/** A setting's switch. It is made once and follows its props, so that the focus stays on it. */
+function SettingSwitch(props: { readonly testID: string; readonly label: string; readonly checked: boolean; readonly disabled: boolean; readonly busy?: boolean; readonly onChange: (checked: boolean) => void }) {
+  return (
+    <Switch
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      checked={props.checked}
+      disabled={props.disabled}
+      onChange={({ checked }) => props.onChange(checked)}
+      class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+      trackClass={`h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now disabled:opacity-45 ${props.busy === true ? "opacity-70" : ""}`}
+      thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+      thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+    />
+  );
+}
+
+/**
+ * The Notifications section (docs/backlog/notifications.md): the switch, and a line under it while it is on and the
+ * system refuses. No board draws it: it follows the Tailnet section's rows. Where the system never shows any (the app
+ * run from its source), the switch cannot be turned on.
+ */
+function NotificationsSection() {
+  // What the system allows changes in System Settings: it is read when the section opens and when the app is in front again.
+  effect(() => {
+    if (lifecycle() === "active") untracked(() => void readNotificationPermission());
+  });
+  return (
+    <View testID="section:notifications">
+      <Heading text={WORDS.notifications} />
+      <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] py-[calc(var(--u)*2)]">
+        <View class="min-h-16 flex-row items-center gap-[calc(var(--u)*12)]">
+          <View class="min-w-0 flex-1">
+            <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.notifications}</Text>
+            <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.notificationsLine}</Text>
+          </View>
+          <SettingSwitch
+            testID="notifications-switch"
+            label={WORDS.notifications}
+            checked={notificationsOn()}
+            disabled={notificationPermission() === "unavailable" && !notificationsOn()}
+            onChange={turnNotifications}
+          />
+        </View>
+      </View>
+      {() =>
+        notificationsOn() && notificationPermission() === "denied" ? (
+          <Text testID="notifications-refused" class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*10)] text-(length:--fs-ui-13) leading-[18px] text-err">
+            {WORDS.notificationsRefused}
+          </Text>
+        ) : null
+      }
+    </View>
+  );
+}
+
 /** The state's dot: warn while the node waits for a login, ok while it runs, err while it is stopped. */
 const DOT = { login: "bg-warn", running: "bg-ok", stopped: "bg-err" } as const;
 
@@ -534,16 +591,13 @@ function TailnetSection(props: { readonly node: TailnetNode; readonly view: Sign
             <Text class="text-(length:--fs-ui-14) leading-5 text-ink">{WORDS.tailnetNode}</Text>
             <Text class="text-(length:--fs-ui-13) leading-[18px] text-weak">{WORDS.tailnetCaption(props.computer())}</Text>
           </View>
-          <Switch
+          <SettingSwitch
             testID="tailnet-switch"
-            accessibilityLabel={WORDS.tailnetNode}
+            label={WORDS.tailnetNode}
             checked={view().setting?.enabled === true}
             disabled={view().setting === undefined}
-            onChange={({ checked }) => void node.change(checked)}
-            class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
-            trackClass={`h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now disabled:opacity-45 ${view().busy ? "opacity-70" : ""}`}
-            thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
-            thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+            busy={view().busy}
+            onChange={(checked) => void node.change(checked)}
           />
         </View>
         {() => {
@@ -637,6 +691,8 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
         <ThemeSection />
       ) : props.section === "fonts" ? (
         <FontsSection />
+      ) : props.section === "notifications" ? (
+        <NotificationsSection />
       ) : props.section === "tailnet" ? (
         props.tailnet()
       ) : props.section === "nodes" ? (
@@ -702,7 +758,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void nodes.read();
   }));
-  const sections = (): readonly Section[] => listedSections(available(), nodesListed());
+  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed);
   // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
   const chosen = (): Section => {
     const wanted = chosenSection();
