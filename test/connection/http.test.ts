@@ -231,6 +231,29 @@ describe("the agents' settings", () => {
     await f.stop();
   });
 
+  test("a known usage error carries its code and data beside the English", async () => {
+    const message = "claude could not be started: its files could not be downloaded: offline";
+    const f = await httpFixture({
+      readUsage: () =>
+        Promise.resolve([
+          { id: "claude", title: "Claude", windows: [], stale: true, error: message },
+          { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+        ]),
+    });
+    expect((await f.api.readAgentUsage()).usage).toEqual([
+      {
+        id: "claude",
+        title: "Claude",
+        windows: [],
+        stale: true,
+        error: message,
+        errorLine: { code: "claude-download-failed", text: message, detail: "offline" },
+      },
+      { id: "grok", title: "Grok", windows: [], stale: true, error: "grok is not logged in" },
+    ]);
+    await f.stop();
+  });
+
   test("a project queue's model adds its usage row to the agent's settings row", async () => {
     const f = await httpFixture();
     writeSettings(f.alpha.projectPath, {

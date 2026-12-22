@@ -10,7 +10,7 @@
  */
 
 import { dlopen, FFIType } from "bun:ffi";
-import { errorCode, isMissingFile, isRecord } from "./support.ts";
+import { abortError, errorCode, isMissingFile, isRecord } from "./support.ts";
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -129,12 +129,14 @@ export class LockTimeoutError extends Error {
 /** What a waiter may inject: the clock, how it waits, and where a log goes. */
 export interface LockFileOptions {
   readonly clock?: (() => number) | undefined;
-  readonly wait?: ((ms: number) => Promise<void>) | undefined;
+  readonly wait?: ((ms: number, signal?: AbortSignal) => Promise<void>) | undefined;
   readonly onLog?: ((message: string) => void) | undefined;
   /** Names the lock in log lines; defaults to `lock`. */
   readonly label?: string | undefined;
   /** How long to wait for a live holder; defaults to `LOCK_TIMEOUT_MS`. */
   readonly timeoutMs?: number | undefined;
+  /** Ends the wait and the lock section when it aborts. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /**
@@ -357,14 +359,55 @@ function takeOver(lockPath: string, dead: LockFile): void {
   });
 }
 
+async function waitForLock(
+  wait: (ms: number, signal?: AbortSignal) => Promise<void>,
+  ms: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (signal === undefined) {
+    await wait(ms);
+    return;
+  }
+  if (signal.aborted) throw abortError(signal);
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      reject(abortError(signal));
+    };
+    const finish = (error?: unknown): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    let waiting: Promise<void>;
+    try {
+      waiting = wait(ms, signal);
+    } catch (error) {
+      finish(error);
+      return;
+    }
+    void waiting.then(
+      () => finish(),
+      (error: unknown) => finish(error),
+    );
+  });
+}
+
 async function acquire(
   lockPath: string,
   clock: () => number,
-  wait: (ms: number) => Promise<void>,
+  wait: (ms: number, signal?: AbortSignal) => Promise<void>,
   timeoutMs: number,
+  signal: AbortSignal | undefined,
 ): Promise<LockRecord> {
   const started = clock();
   for (;;) {
+    if (signal?.aborted === true) throw abortError(signal);
     const mine: LockRecord = {
       pid: process.pid,
       ...myStart(),
@@ -407,7 +450,7 @@ async function acquire(
         holder.record === undefined ? "unknown pid" : `pid ${holder.record.pid}`;
       throw new LockTimeoutError(lockPath, who);
     }
-    await wait(LOCK_POLL_MS);
+    await waitForLock(wait, LOCK_POLL_MS, signal);
   }
 }
 
@@ -453,9 +496,11 @@ export async function withLockFile<T>(
 ): Promise<T> {
   mkdirSync(dirname(lockPath), { recursive: true });
   const clock = options.clock ?? (() => Date.now());
+  const signal = options.signal;
   const wait =
     options.wait ??
-    ((ms: number) => waitForChange(dirname(lockPath), lockPath, ms));
+    ((ms: number, waitSignal?: AbortSignal) =>
+      waitForChange(dirname(lockPath), lockPath, ms, waitSignal === undefined ? {} : { signal: waitSignal }));
   const label = options.label ?? "lock";
   const onLog = options.onLog ?? ((message: string) => console.error(message));
   const log = (message: string): void => onLog(`${label}: ${message}`);
@@ -464,8 +509,10 @@ export async function withLockFile<T>(
     clock,
     wait,
     options.timeoutMs ?? LOCK_TIMEOUT_MS,
+    signal,
   );
   try {
+    if (signal?.aborted === true) throw abortError(signal);
     return await work();
   } finally {
     release(lockPath, mine, log);
