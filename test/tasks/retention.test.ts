@@ -8,7 +8,16 @@ import { validateBotsSettings } from "../../src/bots/settings.ts";
 import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
 import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
 import { CHECK_RECORD_TYPE, CHECK_RUN_TYPE } from "../../src/projects/state.ts";
-import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../../src/store/schema.ts";
+import {
+  TASK_MESSAGE_OBJECT_TYPE,
+  TASK_TEXT_FIELDS,
+  TASK_TEXT_OBJECT_TYPE,
+  TOLD_OBJECT_TYPE,
+  taskMessageId,
+  taskTextId,
+  toldId,
+} from "../../src/store/schema.ts";
+import { readTask, saveTask } from "../../src/tasks/persistence.ts";
 import { openStore } from "../../src/store/sqlite.ts";
 import { validateProjectSettings } from "../../src/tasks/project-settings.ts";
 import { expiredRuns } from "./expired-runs.ts";
@@ -414,23 +423,37 @@ describe("everything of a removed run", () => {
       const ids = [old, child({ review: { of: old, commit: "c" } }), child({ treeOf: old })];
       const messages = ids.map((id) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(id, 0) }));
       expect(messages.map((row) => f.store.get(row.type, row.id) !== undefined)).toEqual([true, true, true]);
+      // One of its texts was there only once; that is history to remove too.
+      for (const id of ids) {
+        const task = readTask(f.store, id);
+        if (task === undefined) throw new Error("no task");
+        saveTask(f.store, { ...task, openerText: "part", result: "ended", findings: [] }, "test");
+        saveTask(f.store, { ...task, openerText: "part", result: "ended" }, "test");
+      }
+      const texts = ids.flatMap((id) => TASK_TEXT_FIELDS.map((field) => ({ type: TASK_TEXT_OBJECT_TYPE, id: taskTextId(id, field) })));
+      expect(texts.filter((row) => f.store.get(row.type, row.id) !== undefined)).toHaveLength(6);
       const path = f.runner.served[0]?.projects.projectPath ?? "";
       const records = ids.flatMap((id) =>
         [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE].map((type) => ({ type, id: `${path}/${id}` })),
       );
       for (const record of records) f.store.put(record.type, record.id, { kept: true }, "test");
-      const told = Object.fromEntries([...ids, "other"].map((id) => [id, { key: "", reports: 0, questions: [] }]));
-      f.store.put("mcp-told", "lead", { tasks: told }, "test");
+      const told = ["lead", "bot:ada"].flatMap((session) => ids.map((id) => ({ type: TOLD_OBJECT_TYPE, id: toldId(session, id) })));
+      const kept = toldId("lead", "other");
+      for (const id of [...told.map((row) => row.id), kept]) {
+        f.store.put(TOLD_OBJECT_TYPE, id, { key: "", reports: 0, questions: [] }, "test");
+      }
       f.now.value = START + 8 * DAY;
       await f.runner.expireRuns();
       expect(ids.map((id) => f.runner.tasks.get(id))).toEqual([undefined, undefined, undefined]);
       // What was said to each is gone from the history too.
-      expect(messages.flatMap((row) => f.store.readSync({ object: row })).map((fact) => fact.kind)).toEqual(
-        messages.map(() => "object.remove"),
+      const said = [...messages, ...texts, ...told];
+      expect(said.flatMap((row) => f.store.readSync({ object: row })).map((fact) => fact.kind)).toEqual(
+        said.map(() => "object.remove"),
       );
+      expect(said.filter((row) => f.store.get(row.type, row.id) !== undefined)).toEqual([]);
       expect(records.map((record) => f.store.get(record.type, record.id))).toEqual(records.map(() => undefined));
       // What sessions were told of them is gone, what they were told of other tasks stays.
-      expect(Object.keys(f.store.get("mcp-told", "lead")?.data["tasks"] ?? {})).toEqual(["other"]);
+      expect([...f.store.versions(TOLD_OBJECT_TYPE).keys()]).toEqual([kept]);
       expect(records.flatMap((record) => f.store.readSync({ object: record })).map((fact) => fact.kind)).toEqual(
         records.map(() => "object.remove"),
       );
