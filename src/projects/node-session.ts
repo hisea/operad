@@ -6,6 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
+import type { AgentNodeRequest, AgentNodeRun } from "../agents/adapter.ts";
 import { canonicalPath } from "./git.ts";
 
 /** A stable folder name for one project on a worker node. */
@@ -61,11 +62,100 @@ export interface WorkerNodeSession {
   run(request: NodeRunRequest): Promise<NodeRunResult>;
 }
 
+/** The folder name of a project's tasks on a worker node; apart from its checks' so neither holds the other up. */
+export function nodeTasksKey(projectPath: string): string {
+  return createHash("sha256").update(`${canonicalPath(projectPath)}\nagents`).digest("hex").slice(0, 16);
+}
+
+/** The folder name of one task on a worker node. */
+export function nodeTaskKey(taskId: string): string {
+  return createHash("sha256").update(taskId).digest("hex").slice(0, 16);
+}
+
+export interface TaskBringRequest {
+  readonly projectKey: string;
+  /** The task's folder, from `nodeTaskKey`. */
+  readonly task: string;
+  /** The node's own id of the session that is to go on, if one is. */
+  readonly session?: string | undefined;
+  /** The local git directory that holds `commit`. */
+  readonly repository: string;
+  /** What the task's tree holds: a commit, or with `branch` the state of a work tree (`src/platform/tree-state.ts`). */
+  readonly commit: string;
+  /** The branch the agent works on, when it may write; without one its tree is only read. */
+  readonly branch?: string | undefined;
+  /** Other refs the agent may name, such as the main branch, by their full names. */
+  readonly refs?: Readonly<Record<string, string>> | undefined;
+  /** Whom the agent's commits are by. */
+  readonly author?: { readonly name: string; readonly email: string } | undefined;
+  readonly signal: AbortSignal;
+}
+
+export type TaskBringResult =
+  | {
+      readonly ok: true;
+      readonly tree: string;
+      /** The project's prepare commands have not run in this tree since it was made or changed. */
+      readonly unprepared: boolean;
+      /** The node no longer has the session the bring named. */
+      readonly sessionLost: boolean;
+    }
+  | { readonly ok: false; readonly kind: "unreachable" | "failed"; readonly detail: string };
+
+export interface NodeAgentRequest extends AgentNodeRequest {
+  /** The tree a bring of the task returned. */
+  readonly tree: string;
+}
+
+export interface TreeTakeRequest {
+  readonly projectKey: string;
+  /** The tree a bring of the task returned, with the branch it was given. */
+  readonly tree: string;
+  readonly branch: string;
+  /** The state the bring gave: what it reaches is not sent. */
+  readonly given: string;
+  readonly signal: AbortSignal;
+  /** Gives up when the connection drops, instead of waiting for the node to be back. */
+  readonly once: boolean;
+  /** The objects the server lacks, as one git pack in parts. */
+  readonly onPack: (bytes: Uint8Array) => void;
+}
+
+export type TreeTakeResult =
+  | { readonly ok: true; readonly state: string }
+  | {
+      readonly ok: false;
+      /** The node lost the request or does not answer; its tree still holds the work. */
+      readonly lost: boolean;
+      readonly detail: string;
+    };
+
+/**
+ * What the agent links of a project ask of one worker node: each task has a
+ * folder of its own there, with its work tree and its agent's sessions, which
+ * stays until the task ends.
+ */
+export interface WorkerNodeAgents {
+  /** Whether the node is connected and runs the server's version. */
+  ready(): boolean;
+  bring(request: TaskBringRequest): Promise<TaskBringResult>;
+  /** Runs pi in the tree with the node's own sign-in. */
+  run(request: NodeAgentRequest): AgentNodeRun;
+  /** Says that the project's prepare commands ran in the tree. */
+  prepared(tree: string): void;
+  /** Ends what still runs in the tree and gives the state the agent left it in. */
+  take(request: TreeTakeRequest): Promise<TreeTakeResult>;
+  /** Names every task of the project whose folder stays; the node removes the others. */
+  keep(projectKey: string, tasks: readonly string[]): void;
+}
+
 /** The worker nodes the server knows. A test replaces the whole host. */
 export interface WorkerNodeHost {
   /** The names of the nodes that joined. */
   known(): readonly string[];
   open(name: string): WorkerNodeSession;
+  /** The node as agent links use it; a host without it has no node that answers one. */
+  agents?(name: string): WorkerNodeAgents;
   /** Settles when a node connects, or when `signal` aborts. */
   changed?(signal: AbortSignal): Promise<void>;
 }

@@ -12,6 +12,7 @@ import { rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   AgentSessions,
+  sessionIsOn,
   withAccessLevel,
   agentCapabilities,
   agentPlaceClaimed,
@@ -19,6 +20,7 @@ import {
   type AgentAdapter,
   type AgentAnswer,
   type AgentEndReason,
+  type AgentNode,
   type AgentPlace,
   type AgentQuestion,
   type AgentSession,
@@ -231,6 +233,7 @@ class ChatService implements Chats {
   /** Waiting messages being handed to a running reply now, by chat and message id; none of them can be changed or withdrawn. */
   private readonly sending = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
+  private readonly nodeFor: ((chatId: string) => AgentNode | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly memoryKeepingFor: ((chatId: string) => ChatMemoryKeeping | undefined) | undefined;
   private readonly settingsFor: ChatsOptions["settingsFor"];
@@ -264,6 +267,7 @@ class ChatService implements Chats {
         : new Uploads(join(options.attachmentsDir, UPLOADS_FOLDER), options.timers, options.uploadTtlMs);
     this.sessions = options.sessions ?? new AgentSessions();
     this.placeFor = options.placeFor;
+    this.nodeFor = options.nodeFor;
     this.memoryFor = options.memoryFor;
     this.memoryKeepingFor = options.memoryKeepingFor;
     this.settingsFor = options.settingsFor;
@@ -401,7 +405,8 @@ class ChatService implements Chats {
     const attachments = [...stored, ...taken];
     const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
-    const fresh = sender.type === "person" && this.freshWanted(id, input);
+    // The person's request for a new session waits for a message of the person; the server's own is for its own message.
+    const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -1405,11 +1410,12 @@ class ChatService implements Chats {
       });
       const given = this.settingsFor?.(chatId);
       const skills = [...(given?.skills ?? [])];
-      // A session of another agent cannot be resumed, nor one that read other skills when it started.
+      const node = this.nodeFor?.(chatId);
+      // A session of another agent cannot be resumed, nor one that read other skills when it started, nor one on another machine.
       const earlier = currentSessionId(meta, messages);
       const sessionId =
         pending.some((message) => message.newSession === true) ||
-        (earlier !== undefined && !sessionFits(sessionStartOf(meta, true), adapter.name, skills))
+        (earlier !== undefined && (!sessionIsOn(earlier, node?.name) || !sessionFits(sessionStartOf(meta, true), adapter.name, skills)))
           ? undefined
           : earlier;
       const model = meta.chosen?.model ?? meta.model;
@@ -1431,6 +1437,7 @@ class ChatService implements Chats {
         access,
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
+        ...(node === undefined ? {} : { node }),
         ...(skills.length === 0 ? {} : { skills }),
         ...(tools === undefined ? {} : { operad: tools.operad }),
         ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
