@@ -210,18 +210,20 @@ describe("the request of a round", () => {
     expect(all).toEqual({ cwd: "/work", prompt: "says now", access: defaultAccess() });
   });
 
-  const folder = join(tempRootSync(), "sum");
-  mkdirSync(folder);
-  writeFileSync(join(folder, "SKILL.md"), "---\nname: sum\ndescription: Adds.\n---\n\nAdd the numbers.\n");
   const typed = person("now", { text: "/sum 1 2" });
-  const bot = { skills: [folder], typedSkills: true };
-  const typedCases: readonly (readonly [string, Partial<RoundGiven>, boolean])[] = [
-    ["a typed skill's text goes to the agent", { settings: bot, pending: [typed] }, true],
-    ["not where skills cannot be typed", { settings: { skills: [folder] }, pending: [typed] }, false],
-    ["nor for a message that is not the person's own", { settings: bot, pending: [{ ...typed, role: "agent" }] }, false],
+  type Typed = (folder: string) => Partial<RoundGiven>;
+  const bot = (folder: string) => ({ skills: [folder], typedSkills: true });
+  const typedCases: readonly (readonly [string, Typed, boolean])[] = [
+    ["a typed skill's text goes to the agent", (folder) => ({ settings: bot(folder), pending: [typed] }), true],
+    ["not where skills cannot be typed", (folder) => ({ settings: { skills: [folder] }, pending: [typed] }), false],
+    ["nor for a message that is not the person's own", (folder) => ({ settings: bot(folder), pending: [{ ...typed, role: "agent" }] }), false],
   ];
   test.each(typedCases)("%s, and the round's words stay as typed", (_name, more, reaches) => {
-    const all = given({ messages: [], ...more });
+    // Made here: a file whose tests a name filter skips runs no cleanup of what it made while loading.
+    const folder = join(tempRootSync(), "sum");
+    mkdirSync(folder);
+    writeFileSync(join(folder, "SKILL.md"), "---\nname: sum\ndescription: Adds.\n---\n\nAdd the numbers.\n");
+    const all = given({ messages: [], ...more(folder) });
     const start = roundStart(all);
     expect(start.words).toBe("/sum 1 2");
     expect(roundRequest(all, start, {}).prompt.includes("Add the numbers.")).toBe(reaches);
