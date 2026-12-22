@@ -55,6 +55,13 @@ describe("which runs have been kept long enough", () => {
     expect(removed([run("a", 1), task("t")], 100 * DAY)).toEqual([]);
   });
 
+  test("the last run is the one opened last, not the one with the latest time, after the clock was set back", () => {
+    const all = [run("a", 1000, { createdOrder: 1 }), run("b", 900, { createdOrder: 2 })];
+    expect(removed(all, 100 * DAY)).toEqual([["a"]]);
+    // A run without the order is older than one with it.
+    expect(removed([run("a", 1000), run("b", 900, { createdOrder: 2 })], 100 * DAY)).toEqual([["a"]]);
+  });
+
   test("a run that has not ended is never removed", () => {
     const all = ["queued", "working", "pending"].map((state, index) =>
       run(state, index, { state: state as Task["state"] }),
