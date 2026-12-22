@@ -8,7 +8,7 @@
  */
 import type { LinkProgress, Review, TaskDetail, TaskFile, TaskLink, TaskSummary } from "../api/operad-api";
 import { ago, agoChangeDelay, durationChangeDelay, formatDuration, type Bar } from "./steps";
-import { withTimesRead } from "./scheduled";
+import { taskReasonText } from "./serverlines";
 import { namedStateIcon, type StateIcon } from "./stateicon";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
@@ -68,9 +68,15 @@ export function chainBars(progress: readonly LinkProgress[]): readonly Bar[] {
   return bars;
 }
 
-/** Whether a reason is the server's line for a full queue. */
-function waitsForPlace(reason: string | undefined): boolean {
-  return reason !== undefined && /^queue ".*" is full$/.test(reason);
+/** Whether a task's reason is the server's line for a full queue. */
+function waitsForPlace(task: Pick<TaskSummary, "reason" | "reasonLine">): boolean {
+  if (task.reasonLine?.code === "queue-full") return true;
+  return task.reason !== undefined && /^queue ".*" is full$/.test(task.reason);
+}
+
+/** Whether a task's reason is the server's line that it waits for acceptance. */
+function waitsForAcceptance(task: Pick<TaskSummary, "reason" | "reasonLine">): boolean {
+  return task.reasonLine?.code === "waiting-for-acceptance" || task.reason === "waiting for acceptance";
 }
 
 /** How long a link ran, or has run until now, in milliseconds; undefined when it did not begin or its times do not add up. */
@@ -101,7 +107,7 @@ function agoDelay(startedAt: number, now: number): number {
 
 /** How long until the running time in a task's row changes; undefined when no time there is ticking. */
 export function chainLineChangeIn(task: TaskSummary, now: number): number | undefined {
-  if (task.progress === undefined || task.state !== "working" || task.step === "prepare" || task.step === "merge" || waitsForPlace(task.reason)) return undefined;
+  if (task.progress === undefined || task.state !== "working" || task.step === "prepare" || task.step === "merge" || waitsForPlace(task)) return undefined;
   const link = currentLink(task);
   if (link?.state !== "running" || link.startedAt === undefined) return undefined;
   if (link.doer === "agent") {
@@ -116,7 +122,7 @@ export function chainLineChangeIn(task: TaskSummary, now: number): number | unde
 export function chainRowLinksChangeIn(task: TaskSummary, now: number): number | undefined {
   let best: number | undefined;
   for (const link of task.progress ?? []) {
-    if (link.state !== "running" || link.startedAt === undefined || waitsForPlace(task.reason)) continue;
+    if (link.state !== "running" || link.startedAt === undefined || waitsForPlace(task)) continue;
     const delay = durationDelay(link.startedAt, now);
     if (best === undefined || delay < best) best = delay;
   }
@@ -152,19 +158,20 @@ const said = (parts: readonly (string | undefined)[]): string =>
  */
 export function chainLine(task: TaskSummary, now: number): string | undefined {
   if (task.progress === undefined || task.state === "done" || task.state === "closed") return undefined;
-  if (task.state === "queued") return waitsForPlace(task.reason) ? WORDS.waitingForPlace : task.reason === undefined ? undefined : withTimesRead(task.reason);
+  if (task.state === "queued") return waitsForPlace(task) ? WORDS.waitingForPlace : taskReasonText(task);
   const link = currentLink(task);
   if (task.state === "pending") {
-    if (link?.state === "failed") return link.failures > 1 ? WORDS.failedTimes(link.failures) : (task.reason ?? WORDS.failed);
+    if (link?.state === "failed") return link.failures > 1 ? WORDS.failedTimes(link.failures) : (taskReasonText(task) ?? WORDS.failed);
     // The end of a chain waits for the person as a person link does; any other reason says what stopped it.
     if (link?.state === "waiting" && link.doer === "person") return WORDS.waitingForApproval(kindName(link.kind));
-    return task.reason === undefined || task.reason === "waiting for acceptance"
-      ? WORDS.waitingForYou
-      : task.reason === "waiting for you to accept the task"
-        ? WORDS.waitingForAcceptance
-        : task.reason;
+    const reason = taskReasonText(task);
+    if (reason === undefined || waitsForAcceptance(task)) return WORDS.waitingForYou;
+    if (task.reason === "waiting for you to accept the task" && task.reasonLine === undefined) {
+      return WORDS.waitingForAcceptance;
+    }
+    return reason;
   }
-  if (waitsForPlace(task.reason)) return WORDS.waitingForPlace;
+  if (waitsForPlace(task)) return WORDS.waitingForPlace;
   if (task.step === "prepare" || task.step === "merge" || link === undefined) {
     return task.step === undefined ? undefined : STEP_WORDS[task.step];
   }
@@ -175,7 +182,7 @@ export function chainLine(task: TaskSummary, now: number): string | undefined {
 /** The state of an opened chain beside its bar: the kind of the link that runs, else what it waits for. */
 export function chainStateNote(task: TaskSummary): string | undefined {
   const link = currentLink(task);
-  if (task.state !== "working" || link === undefined || waitsForPlace(task.reason)) return chainLine(task, 0);
+  if (task.state !== "working" || link === undefined || waitsForPlace(task)) return chainLine(task, 0);
   return task.step === "prepare" ? STEP_WORDS.prepare : kindName(link.kind);
 }
 
@@ -213,15 +220,15 @@ function rowLinkText(task: TaskSummary, link: LinkProgress, now: number): string
     case "later":
       return "";
     case "waiting":
-      return link.doer === "person" ? WORDS.waitingForApproval(kindName(link.kind)) : (task.reason ?? "");
+      return link.doer === "person" ? WORDS.waitingForApproval(kindName(link.kind)) : (taskReasonText(task) ?? "");
     case "failed":
-      return task.state === "pending" ? (task.reason ?? WORDS.failed) : WORDS.failed;
+      return task.state === "pending" ? (taskReasonText(task) ?? WORDS.failed) : WORDS.failed;
     case "stopped":
       return WORDS.endedLine(undefined);
     case "passed":
       return link.doer === "person" ? WORDS.approvedByYou : said([linkTime(link, now), againText(link)]);
     case "running":
-      return waitsForPlace(task.reason) ? WORDS.waitingForPlace : said([linkTime(link, now), againText(link)]);
+      return waitsForPlace(task) ? WORDS.waitingForPlace : said([linkTime(link, now), againText(link)]);
   }
 }
 

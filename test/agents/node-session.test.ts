@@ -97,18 +97,43 @@ describe("a pi session on a worker node", () => {
     })();
     node.write(RESULT);
     node.write({ type: "text_delta", text: "words" });
-    // A session that has ended takes no message.
-    expect(await session.sendMessage("still there?")).toBe(true);
+    // The node still runs, so the message goes to it; the run ends before it answers.
+    const taken = session.sendMessage("still there?");
     node.end();
+    expect(await taken).toBe(false);
     await reading;
     expect(seen.at(-1)).toMatchObject({ type: "end", reason: "done", sessionId: "worker-node:linux:/there/s.jsonl" });
+  });
+
+  test("a message sent after the node's run ended, while its work comes back, is not taken at once", async () => {
+    const node = new PlayedNode();
+    const back = Promise.withResolvers<undefined>();
+    const bringing = Promise.withResolvers<void>();
+    node.bringBack = () => {
+      bringing.resolve();
+      return back.promise;
+    };
+    const session = await start(node);
+    const reading = eventsOf(session);
+    node.write(RESULT);
+    node.end();
+    await bringing.promise;
+    const soon = new Promise<string>((resolve) => setImmediate(() => resolve("no answer")));
+    expect(await Promise.race([session.sendMessage("still there?"), soon])).toBe(false);
+    back.resolve(undefined);
+    await reading;
   });
 
   test("a message and the answer to a question go to it as lines", async () => {
     const node = new PlayedNode();
     const session = await start(node);
     const events = session.events[Symbol.asyncIterator]();
-    expect(await session.sendMessage("look here")).toBe(true);
+    const taken = session.sendMessage("look here");
+    const refused = session.sendMessage("and this");
+    node.write({ type: "message_ack", id: 1, taken: true });
+    node.write({ type: "message_ack", id: 2, taken: false });
+    expect(await taken).toBe(true);
+    expect(await refused).toBe(false);
     node.write({ type: "ask_call", id: 7, kind: "command", value: "touch x" });
     const asked = await events.next();
     if (asked.done === true || asked.value.type !== "question") throw new Error("no question came");
@@ -116,8 +141,8 @@ describe("a pi session on a worker node", () => {
     node.write(RESULT);
     node.end();
     while ((await events.next()).done !== true);
-    expect(node.sent[0]).toEqual({ type: "message", text: "look here" });
-    expect(node.sent[1]).toMatchObject({ type: "ask_ack", id: 7, decision: "allow" });
+    expect(node.sent[0]).toEqual({ type: "message", id: 1, text: "look here" });
+    expect(node.sent[2]).toMatchObject({ type: "ask_ack", id: 7, decision: "allow" });
   });
 
   test("a run the node lost failed in passing, so it is tried again; one that ended without a result did not", async () => {

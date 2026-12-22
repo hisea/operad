@@ -40,6 +40,15 @@ secret or the platform's own message:
 - Windows through `keyring`; not tried there by this package's checks.
 - On iOS the items are generic passwords in the app's own keychain access
   group. iOS keeps them when the app is deleted.
+- On iOS an item is readable after the first unlock since the phone started,
+  and on this device only (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`):
+  it does not go to another phone with a backup. An item stored before is given
+  the same when it is read; when that change fails the item stays as it was and
+  is still read.
+- On macOS nothing of this applies: the items are those of the login keychain,
+  which `keyring` writes without an accessibility class (the classes belong to
+  the data protection keychain, which needs an entitlement). The login keychain
+  is a file of the user's account, and moves with a backup of it.
 
 ## Checks
 
@@ -59,6 +68,8 @@ cd check && nsh test       # a small TSX use of the module with a faked keychain
 | `nsh-core` 0.10 | Apache-2.0 |
 | `keyring` 4.2.0 (not on iOS) | MIT OR Apache-2.0 |
 | `security-framework` 3 (iOS) | MIT OR Apache-2.0 |
+| `security-framework-sys` 2 (iOS) | MIT OR Apache-2.0 |
+| `core-foundation` 0.10 (iOS) | MIT OR Apache-2.0 |
 
 ## Licence
 

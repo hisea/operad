@@ -22,7 +22,7 @@ for (const scheme of ["light", "dark"] as const) {
     expect(app.layout(`${BAR} >> text:${ID}`)?.x).toBe((app.layout(BAR)?.x ?? 0) + 6);
     expect(app.layout(BAR)?.width).toBe((app.layout(`${BAR} >> text:${ID}`)?.width ?? 0) + 12);
     expect(app.viewStyle(BAR)).toMatchObject({ backgroundColor: colors.tint, cornerRadii: [5, 5, 5, 5] });
-    expect(app.spanStyle(`${BAR} >> text:${ID}`)).toMatchObject({ fontFamily: "'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', monospace", fontSize: 12, color: `${colors.mid}ff` });
+    expect(app.spanStyle(`${BAR} >> text:${ID}`)).toMatchObject({ fontFamily: "'JetBrains Mono', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', monospace", fontSize: 12, color: `${colors.mid}ff` });
     await app.hover(BAR);
     expect(app.viewStyle(BAR)?.backgroundColor).toBe(colors.hover);
     expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe(`${colors.ink}ff`);

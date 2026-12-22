@@ -1362,6 +1362,19 @@ class TaskService implements Tasks {
     return changeTask(queued, now, { reason: decision.reason });
   }
 
+  settleOffer(id: string, at: number, taken: boolean): void {
+    const task = this.requireTask(id);
+    const offered = task.messages[at];
+    if (offered?.offered !== true) return;
+    const { offered: _offered, ...message } = offered;
+    const messages = task.messages.with(at, taken ? { ...message, delivered: true } : message);
+    if (!taken) {
+      clearCheckWait(this.store, id);
+      this.abortActive(id);
+    }
+    saveTask(this.store, changeTask(task, this.clock(), { messages }), "tasks:offer");
+  }
+
   reply(id: string, text: string, options: ReplyOptions = {}): Task {
     const task = this.requireTask(id);
     const message = requireText(text, "reply");
@@ -1428,8 +1441,9 @@ class TaskService implements Tasks {
         },
       });
     }
-    if (options.delivered === true && task.state === "working" && task.step === "work") {
-      const taken = [...task.messages, { ...posted, delivered: true }];
+    const held = options.delivered === true ? { delivered: true } : options.offered === true ? { offered: true } : undefined;
+    if (held !== undefined && task.state === "working" && task.step === "work") {
+      const taken = [...task.messages, { ...posted, ...held }];
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     clearCheckWait(this.store, id);

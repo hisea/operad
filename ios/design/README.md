@@ -55,18 +55,18 @@ Where the phone differs from the desktop:
 - **Buttons.** A page has one filled primary (Done, Answer or Pair). The send
   button is `well` with a `weak` arrow while the field is empty and turns
   `pri` when it has text.
-- **The message field.** Add a file, the text and the send button only; the
-  desktop's model menu, context ring and waiting messages are not drawn for
-  the phone.
+- **The message field.** The boards draw Add a file, the text and the send
+  button only. A task's and a project's chat keep that. A bot's chat has files,
+  Stop, waiting messages and the context ring too (the sections below).
 - **A pending task.** Run checks again and Done are two buttons above the
   message field; Close is in the More menu.
 - **The Tasks filter.** The desktop's pill tabs in a `well` track, with a
-  track radius of 25 and 44px buttons of radius 22; the active one is raised. There are three:
+  track radius of 24 (2 around its buttons) and 44px buttons of radius 22; the active one is raised. There are three:
   Active, Done, Closed (owner, 2026-12-19); "Active" is first and is the
   default, and holds the Pending, Working and Queued groups.
-  Gaps (261221-y2et; where this differs from the board, this wins): 10 under the page's title; under a project's
-  text tabs 12 (no board draws that tab); 12 from the track to the first group heading, row or empty line. The
-  track is 2 around its pills, radius 24.
+  Gaps (261221-y2et; where this differs from the board, this wins): 10 under the page's title; 12 from the track to
+  the first group heading, row or empty line. No board draws the tab under a project's text tabs: the 12 above the
+  track there is a proposed value, pending the design session.
 - **Theme.** Chosen in Settings from the four themes; there is no choice to
   follow the system.
 - **Not on the phone:** the Terminal page.
@@ -152,6 +152,17 @@ The owner chose "a border, almost no shadow" (the fourth way of the board `DarkS
 2026-12-20). The phone takes the desktop's themes, so the values are the desktop's (`desktop/design/README.md`). On the
 phone: a card (the task's card of facts) has `card`; the message field and the question card have `soft`; a control (the
 chosen filter, a button) has `lift`; the menu of the three dots lies on `menu` with `pop`.
+
+The values (`w` is 255,255,255 in dark and 255,240,220 in paper dark; `k` is 20,20,30 in light and 60,40,20 in paper):
+
+| Token | Dark and paper dark | Light and paper |
+|---|---|---|
+| `lift` (surface) | dark `#212126`, paper dark `#28231D` | unchanged |
+| `menu` (surface) | dark `#27272D`, paper dark `#2F2922` | the same as `lift` |
+| `card` | `0 0 0 1px rgba(w,.07),0 1px 3px rgba(0,0,0,.25)` | `0 0 0 1px rgba(k,.10),0 1px 2px rgba(k,.05)` |
+| `lift` (shadow) | `0 0 0 1px rgba(w,.14)` | `0 0 0 1px rgba(k,.13),0 1px 2px rgba(k,.04)` |
+| `soft` | `0 0 0 1px rgba(w,.10),0 1px 3px rgba(0,0,0,.25)` | `0 0 0 1px rgba(k,.10),0 1px 3px rgba(k,.05)` |
+| `pop` | `0 0 0 1px rgba(w,.12),0 8px 24px rgba(0,0,0,.30)` | `0 0 0 1px rgba(k,.08),0 8px 24px rgba(k,.10)` |
 
 ## A bot's topics (261220-n8mf, 2026-12-20)
 

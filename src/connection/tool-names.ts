@@ -25,6 +25,9 @@ export const BOT_MEMORY_TOOL_NAMES: readonly string[] = ["read_memory_file", "wr
 /** The tools of `project-tools.ts`. */
 export const PROJECT_TOOL_NAMES: readonly string[] = ["add_project", "remove_project"];
 
+/** The tools of `manual-tools.ts`. */
+export const MANUAL_TOOL_NAMES: readonly string[] = ["search_manual", "read_manual"];
+
 /** The tools of a bot's session, by name. */
 export const BOT_TOOL_NAMES: readonly string[] = [
   "list_projects",
@@ -39,6 +42,7 @@ export const BOT_TOOL_NAMES: readonly string[] = [
   ...BOT_OWN_TOOL_NAMES,
   ...BOT_MEMORY_TOOL_NAMES,
   ...PROJECT_TOOL_NAMES,
+  ...MANUAL_TOOL_NAMES,
 ];
 
 /**

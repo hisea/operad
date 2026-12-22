@@ -39,6 +39,7 @@
     "bots": {
       "type": "object",
       "default": {},
+      "description": "The bots by id. The id is made of small letters, digits, - and _, and never changes.",
       "propertyNames": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
       "additionalProperties": {
         "type": "object",
@@ -55,7 +56,7 @@
           },
           "access": {
             "enum": ["plan", "edits", "full"],
-            "description": "How far the bot may act without asking: plan asks before every write and command, edits writes in its own folder, full asks for nothing. Without it: edits."
+            "description": "How far the bot may act without asking: plan reads files and runs read-only commands, and asks before a write or another command; edits reads and writes files in its own folder, and asks before a command; full asks for nothing. Without it: edits."
           },
           "folder": {
             "type": "string",
@@ -89,7 +90,8 @@
           },
           "effort": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "How hard the agent thinks, as one of the words the agent takes, such as low or high; unset uses the agent's own default."
           },
           "skillPaths": {
             "type": "array",

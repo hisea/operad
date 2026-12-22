@@ -263,7 +263,7 @@ export interface SnapshotOptions {
    * `memory/profile.md`, where a home laid out before the profile was shared keeps it.
    */
   readonly home?: string | undefined;
-  /** What the snapshot says about the knowledge base (`knowledgeBasePrompt`); absent says nothing. */
+  /** What the snapshot says about the knowledge base (`knowledgeBasePrompt`) and the user manual (`MANUAL_PROMPT`); absent says nothing. */
   readonly knowledge?: string | undefined;
 }
 

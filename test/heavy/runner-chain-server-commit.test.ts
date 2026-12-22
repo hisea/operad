@@ -179,7 +179,7 @@ describe("a link whose work the server commits", () => {
       expect(() => git(tree, ["merge", "--no-ff", "--no-edit", "main"])).toThrow();
       says(image, "Merged.");
       const stopped = await w.reach(task.id, (item) => item.state === "pending");
-      expect(stopped.reason).toStartWith("git commit: error: Committing is not possible because you have unmerged files.");
+      expect(stopped.reason).toStartWith("step failed: git commit: error: Committing is not possible because you have unmerged files.");
       expect(stopped.reason).not.toContain("hint:");
       await w.runner.reply(task.id, "Settle it.");
       const again = await w.adapter.session();

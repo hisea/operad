@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://operad.io/schemas/access-grants.schema.json",
   "title": "operad access target grants",
-  "description": "The outward targets a task may write to without asking, in $OPERAD_HOME/access-grants.json (ADR 0025 D12). Each grant is bound to one flow definition identity and one target. The flows list keeps the definition digest last seen and its generated identity, so an edit gives a new identity even when it is later reverted.",
+  "description": "This version of operad does not use this file. The outward targets a task may write to without asking, in $OPERAD_HOME/access-grants.json. Each grant is bound to one flow definition identity and one target. The flows list keeps the definition digest last seen and its generated identity, so an edit gives a new identity even when it is later reverted.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -37,6 +37,7 @@
           "target": { "type": "string", "minLength": 1, "description": "The exact target, as the question names it." },
           "by": {
             "type": "object",
+            "description": "Who allowed the target.",
             "additionalProperties": false,
             "properties": {
               "via": { "type": "string", "minLength": 1, "description": "The client the person answered from." },

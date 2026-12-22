@@ -233,7 +233,7 @@ async function removeGate(
   }
 }
 
-function checkFailureText(reason: string, log: string): string {
+export function checkFailureText(reason: string, log: string): string {
   return `The check of the merged branch failed: ${reason}\n\nLog: ${log}\n\nFix the failure and continue.`;
 }
 
@@ -283,7 +283,7 @@ function mergeCommands(
   return distinctChecks(lists);
 }
 
-function conflictText(files: readonly string[], heading: string): string {
+export function conflictText(files: readonly string[], heading: string): string {
   const list =
     files.length === 0 ? "" : ` in these files:\n${files.map((file) => `- ${file}`).join("\n")}`;
   return [

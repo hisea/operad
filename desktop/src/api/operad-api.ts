@@ -99,8 +99,9 @@ export interface McpEnvInput {
 }
 
 /**
- * How far a bot may act without asking: plan asks before every write and command, edits
- * writes in its own folder, full asks for nothing.
+ * How far a bot may act without asking: plan reads files and runs read-only commands, and
+ * asks before a write or another command; edits reads and writes files in its own folder,
+ * and asks before a command; full asks for nothing.
  */
 export type BotAccess = "plan" | "edits" | "full";
 
@@ -316,6 +317,46 @@ export type TaskState = "queued" | "working" | "pending" | "done" | "closed";
 
 export type TaskStep = "prepare" | "work" | "check" | "merge" | "review";
 
+/**
+ * A line the server shows a person: its code and the data to say it in the reader's
+ * language, with the English text kept for older clients and MCP. A reader that does not
+ * know the code shows text.
+ */
+export interface ServerLine {
+  /** What the line says, such as check-failed or accepted-after-review. */
+  readonly code: string;
+  /** The line in English, as the server said it before the code was added. */
+  readonly text: string;
+  readonly queue?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly models?: readonly string[];
+  readonly tasks?: readonly string[];
+  readonly files?: readonly string[];
+  readonly holders?: readonly string[];
+  readonly times?: number;
+  readonly at?: number;
+  readonly used?: number;
+  readonly limit?: number;
+  readonly detail?: string;
+  readonly id?: string;
+  readonly kind?: string;
+  readonly branch?: string;
+  readonly node?: string;
+  readonly paths?: readonly string[];
+  readonly proposals?: number;
+  readonly expired?: number;
+  readonly toolServer?: string;
+  readonly reason?: string;
+  readonly session?: string;
+  readonly restarted?: boolean;
+  readonly path?: string;
+  readonly personWrote?: string;
+  readonly title?: string;
+  readonly state?: string;
+  readonly reasonLines?: readonly ServerLine[];
+}
+
 export type OwnerType = "project" | "bot";
 
 export interface Owner {
@@ -330,6 +371,8 @@ export interface TaskSummary {
   readonly state: TaskState;
   /** Why a task waits, in one line. */
   readonly reason?: string;
+  /** The same reason as a code with its data and the English text. Absent from older servers. */
+  readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
@@ -520,6 +563,8 @@ export interface TaskDetail {
   readonly owner: Owner;
   readonly state: TaskState;
   readonly reason?: string;
+  /** The same reason as a code with its data and the English text. Absent from older servers. */
+  readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
@@ -830,6 +875,11 @@ export interface Message {
   readonly id: string;
   readonly from: MessageFrom;
   readonly text: string;
+  /**
+   * For a note or a line from the server, the same line as a code with its data and the
+   * English text. Absent on other messages and from older servers.
+   */
+  readonly line?: ServerLine;
   /** Text the server added to the message for the agent, kept apart from its own text. */
   readonly added?: string;
   readonly sender?: Sender;
@@ -1425,29 +1475,78 @@ export interface StreamEvent<T> {
   readonly data: T;
 }
 
-/** Reads the events of a stream's response in order, until it ends. */
+/** The most bytes one line of a stream, or the data of one event, may hold (the Swift app's limit). */
+export const MAX_EVENT_BYTES = 16 * 1024 * 1024;
+
+/** A line or an event past `MAX_EVENT_BYTES`: the stream is dropped. */
+export class OperadStreamTooLargeError extends Error {
+  constructor() {
+    super("an event of the stream is larger than 16 MiB");
+    this.name = "OperadStreamTooLargeError";
+  }
+}
+
+/**
+ * Reads the events of a stream's response in order, until it ends. A line or an
+ * event larger than `MAX_EVENT_BYTES` ends the stream with
+ * `OperadStreamTooLargeError`, so a line that never ends cannot take all memory.
+ */
 export async function* readEvents<T>(response: Response): AsyncGenerator<StreamEvent<T>> {
   const body = response.body;
   if (body === null) return;
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  const encoder = new TextEncoder();
+  // The line not yet ended, in the pieces it came in, and its bytes.
+  let pieces: string[] = [];
+  let lineBytes = 0;
+  // The event not yet ended.
+  let id: string | undefined;
+  let data: string[] = [];
+  let dataBytes = 0;
+  // A CR ended the last chunk: an LF at the start of the next belongs to it.
+  let afterReturn = false;
+  const tooLarge = async (): Promise<never> => {
+    await reader.cancel().catch(() => undefined);
+    throw new OperadStreamTooLargeError();
+  };
   for (;;) {
     const chunk = await reader.read();
     if (chunk.done) return;
-    buffer += decoder.decode(chunk.value, { stream: true }).replace(/\r\n?/g, "\n");
-    for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-      const block = buffer.slice(0, end);
-      buffer = buffer.slice(end + 2);
-      let id: string | undefined;
-      const data: string[] = [];
-      for (const line of block.split("\n")) {
-        if (line.startsWith("id:")) id = line.slice(3).trim();
-        else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    let text = decoder.decode(chunk.value, { stream: true });
+    if (text === "") continue;
+    if (afterReturn && text.startsWith("\n")) text = text.slice(1);
+    afterReturn = text.endsWith("\r");
+    text = text.replace(/\r\n?/g, "\n");
+    let start = 0;
+    while (start < text.length) {
+      const end = text.indexOf("\n", start);
+      const piece = text.slice(start, end < 0 ? text.length : end);
+      lineBytes += encoder.encode(piece).length;
+      if (lineBytes > MAX_EVENT_BYTES) await tooLarge();
+      pieces.push(piece);
+      if (end < 0) break;
+      start = end + 1;
+      const line = pieces.join("");
+      const bytes = lineBytes;
+      pieces = [];
+      lineBytes = 0;
+      if (line.startsWith("id:")) id = line.slice(3).trim();
+      else if (line.startsWith("data:")) {
+        const value = line.slice(5).replace(/^ /, "");
+        // The values and the newlines that join them; the field's name and space are ASCII.
+        dataBytes += bytes - (line.length - value.length) + (data.length > 0 ? 1 : 0);
+        if (dataBytes > MAX_EVENT_BYTES) await tooLarge();
+        data.push(value);
+      } else if (line === "") {
+        const ended = { id, data };
+        id = undefined;
+        data = [];
+        dataBytes = 0;
+        if (ended.data.length === 0) continue;
+        const value = JSON.parse(ended.data.join("\n")) as T;
+        yield ended.id === undefined ? { data: value } : { id: ended.id, data: value };
       }
-      if (data.length === 0) continue;
-      const value = JSON.parse(data.join("\n")) as T;
-      yield id === undefined ? { data: value } : { id, data: value };
     }
   }
 }

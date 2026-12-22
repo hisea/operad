@@ -1,0 +1,34 @@
+# The iPhone app
+
+Answers: how the iPhone app is installed and connected, what it can do, what only the desktop app can, and its settings.
+
+## Install and connect it
+
+There is no App Store version. It is built from the repository's `ios` folder on a Mac with Xcode; the steps are in that folder's README. The folder holds two versions. This page is about the newer one, built with Native Shell; the older one has the same tabs, and only the Tailnet node and **Unpair** in its settings.
+
+To connect it, run `operad pair` on the computer with the server and scan the code, or type the address and the token below the camera. The phone needs an address it can reach: see [Pair a phone or another computer](pairing.md).
+
+## Its pages
+
+- **Inbox**: what waits for the person. An open item can be read, answered or ended with **Done**.
+- **Bots**: each bot's chat and its topics. The book button opens the **Wiki**.
+- **Projects**: each project's **Chat** and **Tasks**.
+- **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
+- **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
+
+A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md).
+
+## Only in the desktop app
+
+Make or remove a bot, change a bot's settings (automatic reflecting is one), close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
+
+## Settings on the phone
+
+They are kept on the phone and have no file. Each counts at once.
+
+- **Theme**: Light, Dark, Paper or Paper dark.
+- **Size**, under **Fonts**: smaller or larger text. Until one is chosen, the text follows the size set in iOS; **Follow the system** goes back to that.
+- **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It stops when the app goes to the background and starts again on return. Switch it on and press **Log in** once.
+- **Unpair**: leave this server. The app deletes the token.
+
+The language is the phone's: Simplified Chinese, or English for every other language.

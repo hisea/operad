@@ -6,7 +6,8 @@
  */
 
 import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
-import type { AttachmentInput, ChatMessageSender, Chats } from "../../chats/index.ts";
+import type { AttachmentInput, ChatMessageSender, Chats, SendMessageInput } from "../../chats/index.ts";
+import { unansweredMessages } from "../../chats/persistence.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { isThreadGone, type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
@@ -254,6 +255,9 @@ export class TelegramSource {
   start(): { stop(): Promise<void> } {
     let stopped = false;
     const loop = async (): Promise<void> => {
+      await this.answerLeft().catch((error: unknown) =>
+        this.log(`could not answer the messages left unanswered: ${messageOf(error)}`),
+      );
       while (!stopped && !this.controller.signal.aborted) {
         let failed = false;
         try {
@@ -357,9 +361,8 @@ export class TelegramSource {
       markHandled(this.home, key, this.clock(), this.botId);
       return;
     }
-    await this.sendText(message, raw);
+    await this.sendText(message, raw, key);
     await this.react(message);
-    markHandled(this.home, key, this.clock(), this.botId);
   }
 
   /** The chat a target writes into: the bot's own chat, or for a topic a chat of its own on the bound bot. */
@@ -398,19 +401,52 @@ export class TelegramSource {
     return true;
   }
 
-  private async sendText(message: TelegramMessage, text: string): Promise<void> {
+  private async sendText(message: TelegramMessage, text: string, key: string): Promise<void> {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
-    const sender = personSender(message);
-    if (await this.chats.deliver(chatId, text, { sender })) {
-      this.typing?.received(chatId, target);
-      return;
-    }
-    await this.chats.post(chatId, { text }, { sender });
+    await this.take(chatId, target, { text }, personSender(message), () =>
+      markHandled(this.home, key, this.clock(), this.botId),
+    );
+  }
+
+  /**
+   * The one order for a message from Telegram: it is stored, its updates are
+   * marked handled, and only then an agent is given it, into the running reply or
+   * by a new round. The loop does not wait for the agent: the answer to an
+   * agent's question comes through it. A crash between the two writes, the
+   * message and the mark, stores it again when Telegram resends the update:
+   * accepted, since twice is better than lost.
+   */
+  private async take(
+    chatId: string,
+    target: TelegramTarget,
+    input: SendMessageInput,
+    sender: ChatMessageSender,
+    mark: () => void,
+  ): Promise<void> {
+    await this.chats.post(chatId, input, { sender, toRunning: true, stored: mark });
     this.typing?.received(chatId, target);
+    this.answer(chatId);
+  }
+
+  /** Answers what the chat has unanswered, after any reply that runs. */
+  private answer(chatId: string): void {
     void this.chats.run(chatId).catch((error: unknown) => {
       void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
     });
+  }
+
+  /**
+   * A message from Telegram that a server ended without answering is not sent
+   * again by Telegram, and its writer waits for the reply: it is answered now.
+   */
+  private async answerLeft(): Promise<void> {
+    for (const chat of await this.chats.list()) {
+      const left = unansweredMessages(chat.messages).some(
+        (message) => message.sender?.type === "person" && message.sender.telegram !== undefined,
+      );
+      if (left) this.answer(chat.id);
+    }
   }
 
   private albumKeyOf(update: TelegramUpdate): string | undefined {
@@ -495,20 +531,13 @@ export class TelegramSource {
       return;
     }
     const chatId = await this.openBotChat(target);
-    await this.chats.post(
-      chatId,
-      { text: caption ?? "", attachments },
-      { sender: personSender(said?.message ?? first.message) },
-    );
-    this.typing?.received(chatId, target);
-    void this.chats.run(chatId).catch((error: unknown) => {
-      void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
+    await this.take(chatId, target, { text: caption ?? "", attachments }, personSender(said?.message ?? first.message), () => {
+      for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
+      this.rememberAlbum(albumKey, highest);
     });
     for (const item of items) {
       await this.react(item.message);
     }
-    for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
-    this.rememberAlbum(albumKey, highest);
     await this.sendLines(target, lines);
   }
 

@@ -15,6 +15,7 @@ import { iconSource } from "../../desktop/src/logic/icons";
 import { httpsLink } from "../../desktop/src/logic/links";
 import { barPulses } from "../../desktop/src/logic/steps";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../../desktop/src/logic/transcript";
+import { messageLineText, serverLineText } from "../../desktop/src/logic/serverlines";
 import { severityWord, WORDS } from "../../desktop/src/logic/words";
 import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
@@ -44,7 +45,8 @@ function Code(props: { readonly block: TextViewCodeBlock }) {
 }
 
 /** A review's findings in a message, severity first; never the raw JSON. */
-export function Findings(props: { readonly findings: readonly TaskFinding[] }) {
+export function Findings(props: { readonly findings: readonly TaskFinding[]; readonly env?: ChipEnv }) {
+  const chips = props.env === undefined ? {} : { env: props.env };
   if (props.findings.length === 0) return <Text class="text-sm text-weak">{WORDS.noFindings}</Text>;
   return (
     <View testID="findings-list" class="w-full">
@@ -54,8 +56,12 @@ export function Findings(props: { readonly findings: readonly TaskFinding[] }) {
             {severityWord(finding.severity)}
           </Text>
           <View class="min-w-0 flex-1">
-            <Text class="text-base leading-[22px] text-ink">{finding.summary}</Text>
-            {finding.fix === "" ? null : <Text class="mt-[2px] text-sm leading-5 text-mid">{finding.fix}</Text>}
+            <Markdown text={finding.summary} rootClass="text-base leading-[22px] text-ink" {...chips} />
+            {finding.fix === "" ? null : (
+              <View class="mt-[2px]">
+                <Markdown text={finding.fix} quiet {...chips} />
+              </View>
+            )}
             <Text style={codeStyle()} class="mt-1 font-mono text-xs leading-[17px] text-weak">{`${finding.file}:${finding.line}`}</Text>
           </View>
         </View>
@@ -65,8 +71,8 @@ export function Findings(props: { readonly findings: readonly TaskFinding[] }) {
 }
 
 /** Markdown as the chat shows it: headings, lists, code and links (an https link opens in the browser, nothing else does). */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv }) {
-  const root = props.quiet === true ? "text-sm leading-5 text-mid" : READ;
+export function Markdown(props: { readonly text: string; readonly streaming?: boolean; readonly quiet?: boolean; readonly env?: ChipEnv; readonly rootClass?: string }) {
+  const root = props.rootClass ?? (props.quiet === true ? "text-sm leading-5 text-mid" : READ);
   // The ids of tasks the app holds are chips in the text, as on the desktop.
   const chipped = chippedDocument(() => props.text, props.streaming === true, props.env);
   return (
@@ -89,11 +95,11 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
         heading: "font-(family-name:--font-read) font-semibold text-ink",
         code: "font-mono text-xs",
       }}
-      styles={props.quiet === true ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), heading: headingStyle(), code: codeStyle() }}
+      styles={props.quiet === true || props.rootClass !== undefined ? { code: codeStyle() } : { root: readStyle(), paragraph: readStyle(), heading: headingStyle(), code: codeStyle() }}
       renderCodeBlock={(block) => {
         if (props.streaming !== true && isFindings(block)) {
           const parsed = parseFindings(block.code);
-          if (parsed !== undefined) return <Findings findings={parsed} />;
+          if (parsed !== undefined) return <Findings findings={parsed} {...(props.env === undefined ? {} : { env: props.env })} />;
         }
         return <Code block={block} />;
       }}
@@ -410,9 +416,9 @@ export function MessageRow(props: {
   const { message } = props;
   const chips = props.env === undefined ? {} : { env: props.env };
   const kind = speakerKindOf(message);
-  if (kind === "note") return <Text class="text-sm text-weak">{message.text}</Text>;
+  if (kind === "note") return <Text class="text-sm text-weak">{messageLineText(message)}</Text>;
 
-  const split = splitMessageBrief(message, { isFirst: props.first, isTask: props.view.isTask, ...(props.detail === undefined ? {} : { detail: props.detail }) });
+  const split = splitMessageBrief(kind === "server" && message.line !== undefined ? { ...message, text: serverLineText(message.line) } : message, { isFirst: props.first, isTask: props.view.isTask, ...(props.detail === undefined ? {} : { detail: props.detail }) });
   const brief =
     split.brief === undefined ? null : <BriefFold id={message.id} added={split.brief} folds={props.folds} {...chips} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />;
   const attachments = message.attachments.map((attachment) => <Text class="text-xs text-weak">{attachment.name}</Text>);

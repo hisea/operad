@@ -269,6 +269,19 @@ export interface TelegramTestWorld {
 }
 
 /** Builds a store, chats, tasks and a bot; writes the token and optional settings. */
+/** The chats of a world's store, as one server opens them. */
+export function openTelegramChats(store: Store, home: string): { readonly adapter: AwaitedAdapter; readonly chats: Chats } {
+  const adapter = new AwaitedAdapter("fake");
+  const chats = openChats({
+    store,
+    adapters: [adapter],
+    sessions: new AgentSessions({ settings: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } } }),
+    attachmentsDir: join(home, "attachments"),
+    clock: () => 1_700_000_000_000,
+  });
+  return { adapter, chats };
+}
+
 export async function createTelegramWorld(options: {
   readonly users?: readonly number[];
   readonly bot?: string;
@@ -283,15 +296,7 @@ export async function createTelegramWorld(options: {
   const bots = openBots({ store, home, clock: () => 1_700_000_000_000 });
   const createdName = options.withBot === null ? undefined : (options.withBot ?? botName);
   if (createdName !== undefined) bots.create({ name: createdName, agent: "fake" });
-  const adapter = new AwaitedAdapter("fake");
-  const agentsSettings = { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } };
-  const chats = openChats({
-    store,
-    adapters: [adapter],
-    sessions: new AgentSessions({ settings: agentsSettings }),
-    attachmentsDir: join(home, "attachments"),
-    clock: () => 1_700_000_000_000,
-  });
+  const { adapter, chats } = openTelegramChats(store, home);
   const tasks = openTasks({
     store,
     clock: () => 1_700_000_000_000,

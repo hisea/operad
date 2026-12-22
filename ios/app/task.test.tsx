@@ -443,6 +443,25 @@ test("Done on failed checks asks first, without a call, and says why; Done anywa
   expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ pastFailedChecks: true });
 });
 
+test("Done on a failed chain shows its reason from the server's Chinese line", async () => {
+  const w = makeStandIn();
+  const progress = [{ kind: "Test", doer: "exec", state: "failed", runs: 1, failures: 1, sentBack: 0 }];
+  withTask(w, "t1", {
+    state: "pending",
+    summary: {
+      progress,
+      reason: "check failed 3 times: boom",
+      reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+    },
+  });
+  const app = await openTask(w, "t1", { languages: ["zh-CN"] });
+  await app.waitFor("id:done");
+  await app.press("id:done");
+  await app.waitFor("id:risk-done");
+  expect(app.texts()).toContain("失败 3 次：boom");
+  expect(app.texts()).not.toContain("check failed 3 times: boom");
+});
+
 test("Close is in More and asks before it closes the task", async () => {
   const w = makeStandIn();
   pending(w);
@@ -944,6 +963,97 @@ for (const [language, field] of [
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(false);
   });
 }
+
+test("a note in a chat comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = makeStandIn();
+  withTask(w, "t1", {
+    messages: [
+      person("m1", "Do the work"),
+      {
+        id: "m2",
+        from: "note",
+        text: "Accepted after review r1.",
+        line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+        attachments: [],
+        time: NOW - 4 * MINUTE,
+      },
+      {
+        id: "m3",
+        from: "note",
+        text: "A future line.",
+        line: { code: "future-note", text: "A future line." },
+        attachments: [],
+        time: NOW - 3 * MINUTE,
+      },
+      {
+        id: "m4",
+        from: "note",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        line: {
+          code: "task-conflicts",
+          text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+          branch: "main",
+        },
+        attachments: [],
+        time: NOW - 2 * MINUTE,
+      },
+    ],
+  });
+  const app = await openTask(w, "t1", { languages: ["zh-CN"] });
+  await app.waitFor("id:task-page");
+  expect(app.texts()).toContain("已按审查 r1 验收。");
+  expect(app.texts()).toContain("A future line.");
+  expect(app.texts()).toContain("任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。");
+  expect(app.texts()).not.toContain("Accepted after review r1.");
+});
+
+test("a person's message sent by the server uses its line code in Chinese, falls back to English, and stays English in English", async () => {
+  for (const [locale, known] of [
+    ["zh-CN", "已按审查 r1 验收。"],
+    ["en-US", "Accepted after review r1."],
+  ] as const) {
+    const w = makeStandIn();
+    withTask(w, "t1", {
+      messages: [
+        person("m1", "Do the work"),
+        {
+          id: "m2",
+          from: "person",
+          sender: { type: "server" },
+          text: "Accepted after review r1.",
+          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+          attachments: [],
+          time: NOW - 4 * MINUTE,
+        },
+        {
+          id: "m3",
+          from: "person",
+          sender: { type: "server" },
+          text: "A future line.",
+          line: { code: "future-note", text: "A future line." },
+          attachments: [],
+          time: NOW - 3 * MINUTE,
+        },
+        {
+          id: "m4",
+          from: "person",
+          sender: { type: "server" },
+          text: 't1 "one" is closed',
+          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
+          attachments: [],
+          time: NOW - 2 * MINUTE,
+        },
+      ],
+    });
+    const app = await openTask(w, "t1", { languages: [locale] });
+    await app.waitFor("id:task-page");
+    expect(app.texts()).toContain(known);
+    expect(app.texts()).toContain("A future line.");
+    expect(app.texts()).toContain(locale === "zh-CN" ? "t1 “one” 已关闭" : 't1 "one" is closed');
+    if (locale === "zh-CN") expect(app.texts()).not.toContain("Accepted after review r1.");
+    else expect(app.texts()).not.toContain("已按审查 r1 验收。");
+  }
+});
 
 for (const language of ["en-US", "zh-Hans"] as const) {
   test(`${language}: a task's reply by an agent with no mark keeps the circle with its first letter`, async () => {

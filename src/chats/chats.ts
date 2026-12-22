@@ -442,6 +442,10 @@ class ChatService implements Chats {
       time: fact.time,
       seq: fact.seq,
     };
+    options.stored?.();
+    // Stored first, then given to the reply that runs: not waited for, since the agent may read it much later.
+    // A message that asks for a new session is not the running one's.
+    if (options.toRunning === true && !fresh) void this.deliverMidRun(id, message).catch(() => undefined);
     return message;
   }
 
