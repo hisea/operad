@@ -7,10 +7,9 @@ import {
   startWindowsProgram,
   WINDOWS_NO_JOB_NOTICE,
   watchLauncherNotice,
-  type JobHandle,
-  type JobKernel,
 } from "../../src/platform/index.ts";
 import { manualClock } from "../manual-clock.ts";
+import { FakeKernel, useTmpdir } from "./windows-fakes.ts";
 
 const directories: string[] = [];
 
@@ -26,44 +25,34 @@ function scratch(): string {
   return directory;
 }
 
-class ClosingKernel implements JobKernel {
-  readonly closed: string[] = [];
-
-  create(name: string): JobHandle {
-    return { name };
-  }
-  open(_name: string): JobHandle | undefined {
-    return undefined;
-  }
-  assign(_job: JobHandle, _pid: number): void {}
-  terminate(_job: JobHandle): boolean {
-    return true;
-  }
-  members(_job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
-    return [];
-  }
-  close(job: JobHandle): void {
-    this.closed.push(job.name);
-  }
-  isProcessLive(_pid: number): boolean {
-    return false;
-  }
-  taskkillTree(_pid: number): boolean {
-    return false;
-  }
-}
-
-test("a notice written into an existing file is reported once when the watch drops every event", () => {
+/** A watcher of a new notice file whose timer the test drives; the test fires the watch itself. */
+function watched(before?: string) {
   const directory = scratch();
   const notice = join(directory, "fallback");
-  writeFileSync(notice, "old\n");
+  if (before !== undefined) writeFileSync(notice, before);
   const clock = manualClock();
   const warnings: string[] = [];
+  const fires = new Map<string, (filename: string | null) => void>();
+  const opened: string[] = [];
+  const closed: string[] = [];
   const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
-    watch: () => () => undefined,
+    watch: (path, onChange) => {
+      fires.set(path, onChange);
+      opened.push(path);
+      return () => closed.push(path);
+    },
     clock,
     pollMs: 25,
   });
+  const fire = (): void => fires.get(dirname(notice))?.("fallback");
+  return { notice, clock, warnings, opened, closed, fire, stop };
+}
+
+test.each([
+  { file: "an existing file", before: "old\n" },
+  { file: "a new file", before: undefined },
+])("a notice written into $file is reported once when the watch drops every event", ({ before }) => {
+  const { notice, clock, warnings, stop } = watched(before);
   try {
     expect(warnings).toEqual([]);
     writeFileSync(notice, "fallback\n");
@@ -77,27 +66,15 @@ test("a notice written into an existing file is reported once when the watch dro
 });
 
 test("a create event before the notice is written is followed by the timer", () => {
-  const directory = scratch();
-  const notice = join(directory, "fallback");
-  const clock = manualClock();
-  const warnings: string[] = [];
-  const fires = new Map<string, (filename: string | null) => void>();
-  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
-    watch: (path, onChange) => {
-      fires.set(path, onChange);
-      return () => undefined;
-    },
-    clock,
-    pollMs: 25,
-  });
+  const { notice, clock, warnings, fire, stop } = watched();
   try {
     writeFileSync(notice, "");
-    fires.get(directory)?.("fallback");
+    fire();
     expect(warnings).toEqual([]);
     writeFileSync(notice, "fallback\n");
     clock.advance(25);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-    fires.get(directory)?.("fallback");
+    fire();
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
   } finally {
     stop();
@@ -105,24 +82,12 @@ test("a create event before the notice is written is followed by the timer", () 
 });
 
 test("a notice seen by both the event and the tick is reported once", () => {
-  const directory = scratch();
-  const notice = join(directory, "fallback");
-  const clock = manualClock();
-  const warnings: string[] = [];
-  const fires = new Map<string, (filename: string | null) => void>();
-  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
-    watch: (path, onChange) => {
-      fires.set(path, onChange);
-      return () => undefined;
-    },
-    clock,
-    pollMs: 25,
-  });
+  const { notice, clock, warnings, fire, stop } = watched();
   try {
     writeFileSync(notice, "fallback\n");
     clock.advance(25);
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
-    fires.get(dirname(notice))?.("fallback");
+    fire();
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
   } finally {
     stop();
@@ -130,20 +95,7 @@ test("a notice seen by both the event and the tick is reported once", () => {
 });
 
 test("stopping closes the notice watch and its timer", () => {
-  const directory = scratch();
-  const notice = join(directory, "fallback");
-  const clock = manualClock();
-  const opened: string[] = [];
-  const closed: string[] = [];
-  const warnings: string[] = [];
-  const stop = watchLauncherNotice(notice, (message) => warnings.push(message), {
-    watch: (path) => {
-      opened.push(path);
-      return () => closed.push(path);
-    },
-    clock,
-    pollMs: 25,
-  });
+  const { clock, warnings, opened, closed, stop } = watched();
   expect(opened.length).toBeGreaterThan(0);
   expect(clock.pending).toBe(1);
   stop();
@@ -155,11 +107,10 @@ test("stopping closes the notice watch and its timer", () => {
 
 test("a plain launcher start that throws closes the notice watch and removes its directory", () => {
   const root = scratch();
-  const previous = process.env.TMPDIR;
-  process.env.TMPDIR = root;
+  const restore = useTmpdir(root);
   const clock = manualClock();
   let pendingDuringLaunch = 0;
-  const kernel = new ClosingKernel();
+  const kernel = new FakeKernel();
   const failedSpawn = (() => {
     pendingDuringLaunch = clock.pending;
     throw new Error("launcher spawn failed");
@@ -182,7 +133,6 @@ test("a plain launcher start that throws closes the notice watch and removes its
     expect(kernel.closed).toHaveLength(1);
     expect(readdirSync(root)).toEqual([]);
   } finally {
-    if (previous === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = previous;
+    restore();
   }
 });

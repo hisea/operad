@@ -27,6 +27,30 @@ afterAll(() => {
   }
 });
 
+/** A new folder of this test, removed when the file ends. */
+function temporary(): string {
+  const directory = mkdtempSync(join(tmpdir(), "operad-watch-"));
+  directories.push(directory);
+  return directory;
+}
+
+/** A watch in place of the real one: it counts what is opened and closed, and the test fires it by hand. */
+function recordedWatch() {
+  const fires = new Map<string, (filename: string | null) => void>();
+  const counts = { opened: 0, closed: 0 };
+  const watch = (path: string, onChange: (filename: string | null) => void): (() => void) => {
+    counts.opened += 1;
+    fires.set(path, onChange);
+    return () => {
+      counts.closed += 1;
+    };
+  };
+  return { fires, counts, watch };
+}
+
+/** A watch that delivers no event, so only the timer can find a change. */
+const deaf = () => () => undefined;
+
 test("the injected watch, timer and period replace the defaults", () => {
   const stop = (): void => undefined;
   const watch = (): (() => void) => stop;
@@ -44,8 +68,7 @@ test("without options the real watch and the default period are used", () => {
 });
 
 test("a change in the directory is reported with its entry name", () => {
-  const directory = mkdtempSync(join(tmpdir(), "operad-watch-test-"));
-  directories.push(directory);
+  const directory = temporary();
   const clock = manualClock();
   let fire: ((filename: string | null) => void) | undefined;
   let seen: string | null | undefined;
@@ -74,8 +97,7 @@ test("a change in the directory is reported with its entry name", () => {
 });
 
 test("watching a missing directory does nothing and can be stopped", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-missing-"));
-  directories.push(root);
+  const root = temporary();
   const stop = watchDirectory(join(root, "no-such-directory"), () => {
     throw new Error("unexpected change");
   });
@@ -83,8 +105,7 @@ test("watching a missing directory does nothing and can be stopped", () => {
 });
 
 test("watchDirectory in parent mode waits for a missing directory and re-arms on its replacement", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-"));
-  directories.push(root);
+  const root = temporary();
   const folder = join(root, "later");
   const fires = new Map<string, (filename: string | null) => void>();
   const clock = manualClock();
@@ -126,9 +147,19 @@ test("watchDirectory in parent mode waits for a missing directory and re-arms on
   }
 });
 
-test("watchDirectory parent mode uses the injected clock for a missed directory event", () => {
-  const directory = mkdtempSync(join(tmpdir(), "operad-watch-parent-clock-"));
-  directories.push(directory);
+test.each([
+  {
+    missed: "a missed directory event",
+    folder: (root: string) => root,
+    change: (folder: string) => writeFileSync(join(folder, "entry.txt"), "one"),
+  },
+  {
+    missed: "a missing directory that appears without an event",
+    folder: (root: string) => join(root, "later"),
+    change: (folder: string) => mkdirSync(folder),
+  },
+])("watchDirectory parent mode uses the injected clock for $missed", ({ folder, change }) => {
+  const directory = folder(temporary());
   const clock = manualClock();
   let changes = 0;
   const stop = watchDirectory(
@@ -136,42 +167,11 @@ test("watchDirectory parent mode uses the injected clock for a missed directory 
     () => {
       changes += 1;
     },
-    {
-      parent: true,
-      watch: () => () => undefined,
-      clock,
-      pollMs: 25,
-    },
+    { parent: true, watch: deaf, clock, pollMs: 25 },
   );
   clock.advance(25);
   expect(changes).toBe(0);
-  writeFileSync(join(directory, "entry.txt"), "one");
-  expect(changes).toBe(0);
-  clock.advance(25);
-  expect(changes).toBe(1);
-  clock.advance(25);
-  expect(changes).toBe(1);
-  stop();
-  clock.advance(25);
-  expect(changes).toBe(1);
-});
-
-test("watchDirectory parent mode uses the injected clock when a missing directory appears without an event", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-missing-clock-"));
-  directories.push(root);
-  const folder = join(root, "later");
-  const clock = manualClock();
-  let changes = 0;
-  const stop = watchDirectory(
-    folder,
-    () => {
-      changes += 1;
-    },
-    { parent: true, watch: () => () => undefined, clock, pollMs: 25 },
-  );
-  clock.advance(25);
-  expect(changes).toBe(0);
-  mkdirSync(folder);
+  change(directory);
   expect(changes).toBe(0);
   clock.advance(25);
   expect(changes).toBe(1);
@@ -183,8 +183,7 @@ test("watchDirectory parent mode uses the injected clock when a missing director
 });
 
 test("watchDirectory in parent mode arms the directory before reporting it appeared", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-parent-arm-"));
-  directories.push(root);
+  const root = temporary();
   const folder = join(root, "later");
   const fires = new Map<string, (filename: string | null) => void>();
   const clock = manualClock();
@@ -224,9 +223,8 @@ test("watchDirectory in parent mode arms the directory before reporting it appea
   }
 });
 
-test("watchFile uses the injected clock when no directory event arrives", () => {
-  const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-clock-"));
-  directories.push(directory);
+test("watchFile uses the injected clock when no directory event arrives, and is quiet otherwise", () => {
+  const directory = temporary();
   const file = join(directory, "settings.json");
   writeFileSync(file, "one");
   const clock = manualClock();
@@ -237,11 +235,16 @@ test("watchFile uses the injected clock when no directory event arrives", () => 
     () => {
       changes += 1;
     },
-    { watch: () => () => undefined, clock, pollMs: 25 },
+    { watch: deaf, clock, pollMs: 25 },
   );
   expect(openFileWatchCount()).toBe(before + 1);
+  clock.advance(25);
+  clock.advance(25);
+  expect(changes).toBe(0);
   writeFileSync(file, "two changed");
   expect(changes).toBe(0);
+  clock.advance(25);
+  expect(changes).toBe(1);
   clock.advance(25);
   expect(changes).toBe(1);
   stop();
@@ -250,100 +253,22 @@ test("watchFile uses the injected clock when no directory event arrives", () => 
   expect(changes).toBe(1);
 });
 
-test("watchFile reports nothing on a quiet fallback tick", () => {
-  const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-quiet-"));
-  directories.push(directory);
-  const file = join(directory, "settings.json");
-  writeFileSync(file, "one");
-  const clock = manualClock();
-  let changes = 0;
-  const stop = watchFile(
-    file,
-    () => {
-      changes += 1;
-    },
-    { watch: () => () => undefined, clock, pollMs: 25 },
-  );
-  clock.advance(25);
-  clock.advance(25);
-  expect(changes).toBe(0);
-  writeFileSync(file, "two changed");
-  clock.advance(25);
-  expect(changes).toBe(1);
-  clock.advance(25);
-  expect(changes).toBe(1);
-  stop();
-});
-
-test("watchFile fallback re-arms after its directory is replaced when no event arrives", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-file-rearm-clock-"));
-  directories.push(root);
-  const folder = join(root, ".operad");
-  mkdirSync(folder);
-  const file = join(folder, "project.json");
-  writeFileSync(file, "one");
-  const clock = manualClock();
-  let changes = 0;
-  let opened = 0;
-  let closed = 0;
-  const stop = watchFile(
-    file,
-    () => {
-      changes += 1;
-    },
-    {
-      watch: () => {
-        opened += 1;
-        return () => {
-          closed += 1;
-        };
-      },
-      clock,
-      pollMs: 25,
-    },
-  );
-  expect(opened).toBe(2);
-  renameSync(folder, join(root, "old-operad"));
-  mkdirSync(folder);
-  writeFileSync(file, "two");
-  expect(changes).toBe(0);
-  clock.advance(25);
-  expect(changes).toBe(1);
-  expect(closed).toBe(2);
-  expect(opened).toBe(4);
-  stop();
-  expect(closed).toBe(4);
-});
-
 test("watchFile fallback re-arms when a missing directory is created without an event", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-file-missing-clock-"));
-  directories.push(root);
+  const root = temporary();
   const folder = join(root, ".operad");
   const file = join(folder, "project.json");
   const clock = manualClock();
-  const fires = new Map<string, (filename: string | null) => void>();
+  const { fires, counts, watch } = recordedWatch();
   let changes = 0;
-  let opened = 0;
-  let closed = 0;
   const stop = watchFile(
     file,
     () => {
       changes += 1;
     },
-    {
-      watch: (path, onChange) => {
-        opened += 1;
-        fires.set(path, onChange);
-        return () => {
-          closed += 1;
-        };
-      },
-      clock,
-      pollMs: 25,
-    },
+    { watch, clock, pollMs: 25 },
   );
   try {
-    expect(opened).toBe(1);
+    expect(counts.opened).toBe(1);
     clock.advance(25);
     expect(changes).toBe(0);
     mkdirSync(folder);
@@ -351,8 +276,8 @@ test("watchFile fallback re-arms when a missing directory is created without an 
     expect(changes).toBe(0);
     clock.advance(25);
     expect(changes).toBe(1);
-    expect(closed).toBe(1);
-    expect(opened).toBe(3);
+    expect(counts.closed).toBe(1);
+    expect(counts.opened).toBe(3);
     expect(fires.has(folder)).toBe(true);
     clock.advance(25);
     expect(changes).toBe(1);
@@ -362,8 +287,7 @@ test("watchFile fallback re-arms when a missing directory is created without an 
 });
 
 test("watchFile reports an in-place edit that keeps size and mtime from the directory event", () => {
-  const directory = mkdtempSync(join(tmpdir(), "operad-watch-file-edit-"));
-  directories.push(directory);
+  const directory = temporary();
   const file = join(directory, "settings.json");
   writeFileSync(file, "aaaa");
   const fixed = new Date(1_700_000_000_000);
@@ -404,36 +328,23 @@ test("watchFile reports an in-place edit that keeps size and mtime from the dire
 });
 
 test("watchFile re-arms after its directory is replaced", () => {
-  const root = mkdtempSync(join(tmpdir(), "operad-watch-file-rearm-"));
-  directories.push(root);
+  const root = temporary();
   const folder = join(root, ".operad");
   mkdirSync(folder);
   const file = join(folder, "project.json");
   writeFileSync(file, "one");
   const clock = manualClock();
-  const fires = new Map<string, (filename: string | null) => void>();
+  const { fires, counts, watch } = recordedWatch();
   let changes = 0;
-  let opened = 0;
-  let closed = 0;
   const stop = watchFile(
     file,
     () => {
       changes += 1;
     },
-    {
-      watch: (path, onChange) => {
-        opened += 1;
-        fires.set(path, onChange);
-        return () => {
-          closed += 1;
-        };
-      },
-      clock,
-      pollMs: 25,
-    },
+    { watch, clock, pollMs: 25 },
   );
   try {
-    expect(opened).toBe(2);
+    expect(counts.opened).toBe(2);
     const oldDirectoryWatch = fires.get(folder);
     expect(oldDirectoryWatch).toBeDefined();
     renameSync(folder, join(root, "old-operad"));
@@ -442,8 +353,8 @@ test("watchFile re-arms after its directory is replaced", () => {
     expect(changes).toBe(0);
     clock.advance(25);
     expect(changes).toBe(1);
-    expect(closed).toBe(2);
-    expect(opened).toBe(4);
+    expect(counts.closed).toBe(2);
+    expect(counts.opened).toBe(4);
     expect(fires.get(folder)).not.toBe(oldDirectoryWatch);
     oldDirectoryWatch?.("project.json");
     expect(changes).toBe(1);
@@ -454,4 +365,5 @@ test("watchFile re-arms after its directory is replaced", () => {
   } finally {
     stop();
   }
+  expect(counts.closed).toBe(4);
 });

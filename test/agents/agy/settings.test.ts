@@ -13,15 +13,17 @@ interface Settings {
   readonly permissions?: { allow?: string[]; deny?: string[]; ask?: string[] };
 }
 
-/** The settings a run's temporary directory carries, and the directory itself. */
+/**
+ * The settings a run's temporary directory carries for the profile. The
+ * directory is removed again; the person's Gemini directory is `root/absent`
+ * unless the test makes one.
+ */
 async function rulesOf(
   profile: Parameters<typeof createAgySettingsDir>[0],
-  options: { readonly cwd: string; readonly geminiDir: string | undefined },
-): Promise<{ readonly dir: string; readonly settings: Settings; readonly app: Settings }> {
-  const dir = await createAgySettingsDir(profile, {
-    ...(options.geminiDir === undefined ? {} : { geminiDir: options.geminiDir }),
-    cwd: options.cwd,
-  });
+  root: string,
+  { cwd = root, geminiDir = join(root, "absent") }: { readonly cwd?: string; readonly geminiDir?: string } = {},
+) {
+  const dir = await createAgySettingsDir(profile, { geminiDir, cwd });
   const read = (path: string): Settings => {
     try {
       return JSON.parse(readFileSync(path, "utf8")) as Settings;
@@ -29,11 +31,10 @@ async function rulesOf(
       return {};
     }
   };
-  return {
-    dir,
-    settings: read(join(dir, "settings.json")),
-    app: read(join(dir, "antigravity-cli", "settings.json")),
-  };
+  const settings = read(join(dir, "settings.json"));
+  const app = read(join(dir, "antigravity-cli", "settings.json"));
+  await removeAgySettingsDir(dir, geminiDir);
+  return { settings, app, deny: app.permissions?.deny ?? [], ask: app.permissions?.ask ?? [] };
 }
 
 describe("agy's per-run settings", () => {
@@ -51,26 +52,23 @@ describe("agy's per-run settings", () => {
       JSON.stringify({ permissions: { allow: ["command(cat)"], ask: ["read_file(/oldask)"] }, editor: "vim" }),
     );
 
-    const { dir, settings, app: appSettings } = await rulesOf(
+    const { settings, app: appSettings, deny, ask } = await rulesOf(
       { denyPaths: ["~/.ssh", ".git/config"], askPaths: ["~/.zshrc"] },
-      { geminiDir: gemini, cwd: root },
+      root,
+      { geminiDir: gemini },
     );
-    try {
-      expect(appSettings.editor).toBe("vim");
-      // The user's own allow rules are left out: a call they pre-approved reaches the profile.
-      expect(appSettings.permissions?.allow).toBeUndefined();
-      expect(appSettings.permissions?.ask).toContain("read_file(/oldask)");
-      const ssh = join(homedir(), ".ssh");
-      expect(appSettings.permissions?.deny).toContain(`read_file(${ssh})`);
-      expect(appSettings.permissions?.deny).toContain(`write_file(${ssh})`);
-      expect(appSettings.permissions?.deny).toContain(`edit_file(${ssh})`);
-      expect(appSettings.permissions?.deny).toContain(`read_file(${join(root, ".git", "config")})`);
-      expect(appSettings.permissions?.ask).toContain(`write_file(${join(homedir(), ".zshrc")})`);
-      expect(settings.colorScheme).toBe("dark");
-      expect(settings.permissions?.allow).toBeUndefined();
-    } finally {
-      await removeAgySettingsDir(dir, gemini);
-    }
+    expect(appSettings.editor).toBe("vim");
+    // The user's own allow rules are left out: a call they pre-approved reaches the profile.
+    expect(appSettings.permissions?.allow).toBeUndefined();
+    expect(ask).toContain("read_file(/oldask)");
+    const ssh = join(homedir(), ".ssh");
+    expect(deny).toContain(`read_file(${ssh})`);
+    expect(deny).toContain(`write_file(${ssh})`);
+    expect(deny).toContain(`edit_file(${ssh})`);
+    expect(deny).toContain(`read_file(${join(root, ".git", "config")})`);
+    expect(ask).toContain(`write_file(${join(homedir(), ".zshrc")})`);
+    expect(settings.colorScheme).toBe("dark");
+    expect(settings.permissions?.allow).toBeUndefined();
   });
 
   test("a read path below a denied directory lifts only its own subtree", async () => {
@@ -82,20 +80,15 @@ describe("agy's per-run settings", () => {
     writeFileSync(join(mine, "note.txt"), "mine\n");
     writeFileSync(join(attachments, "other.txt"), "other\n");
     writeFileSync(join(chat, "c2.txt"), "another chat\n");
-    const { dir, app } = await rulesOf(
+    const { deny } = await rulesOf(
       { denyPaths: [attachments], readPaths: [mine] },
-      { geminiDir: join(root, "absent"), cwd: root },
+      root,
     );
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).not.toContain(`read_file(${mine})`);
-      expect(deny).not.toContain(`read_file(${join(mine, "note.txt")})`);
-      expect(deny).toContain(`read_file(${join(attachments, "other.txt")})`);
-      expect(deny).toContain(`read_file(${join(chat, "c2.txt")})`);
-      expect(deny).toContain(`write_file(${attachments})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    expect(deny).not.toContain(`read_file(${mine})`);
+    expect(deny).not.toContain(`read_file(${join(mine, "note.txt")})`);
+    expect(deny).toContain(`read_file(${join(attachments, "other.txt")})`);
+    expect(deny).toContain(`read_file(${join(chat, "c2.txt")})`);
+    expect(deny).toContain(`write_file(${attachments})`);
   });
 
   test("a nested repository's git config and hooks are denied too", async () => {
@@ -104,20 +97,12 @@ describe("agy's per-run settings", () => {
     const hooks = join(work, "repo", ".git", "hooks");
     mkdirSync(hooks, { recursive: true });
     writeFileSync(join(work, "repo", ".git", "config"), "[core]\n");
-    const { dir, app } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, {
-      geminiDir: join(root, "absent"),
-      cwd: work,
-    });
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).toContain(`read_file(${join(work, "repo", ".git", "config")})`);
-      expect(deny).toContain(`write_file(${join(work, "repo", ".git", "config")})`);
-      expect(deny).toContain(`read_file(${hooks})`);
-      expect(deny).toContain(`write_file(${hooks})`);
-      expect(deny).toContain(`edit_file(${hooks})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    const { deny } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, root, { cwd: work });
+    expect(deny).toContain(`read_file(${join(work, "repo", ".git", "config")})`);
+    expect(deny).toContain(`write_file(${join(work, "repo", ".git", "config")})`);
+    expect(deny).toContain(`read_file(${hooks})`);
+    expect(deny).toContain(`write_file(${hooks})`);
+    expect(deny).toContain(`edit_file(${hooks})`);
   });
 
   test("a nested repository inside node_modules is denied like any other", async () => {
@@ -126,15 +111,8 @@ describe("agy's per-run settings", () => {
     const git = join(work, "node_modules", "package", ".git");
     mkdirSync(git, { recursive: true });
     writeFileSync(join(git, "config"), "[core]\n");
-    const { dir, app } = await rulesOf({ denyPaths: [".git/config"] }, {
-      geminiDir: join(root, "absent"),
-      cwd: work,
-    });
-    try {
-      expect(app.permissions?.deny).toContain(`write_file(${join(git, "config")})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    const { deny } = await rulesOf({ denyPaths: [".git/config"] }, root, { cwd: work });
+    expect(deny).toContain(`write_file(${join(git, "config")})`);
   });
 
   test("the repository the working directory is in is denied, above a subdirectory", async () => {
@@ -144,17 +122,9 @@ describe("agy's per-run settings", () => {
     mkdirSync(join(repository, ".git", "hooks"), { recursive: true });
     mkdirSync(sub, { recursive: true });
     writeFileSync(join(repository, ".git", "config"), "[core]\n");
-    const { dir, app } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, {
-      geminiDir: join(root, "absent"),
-      cwd: sub,
-    });
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).toContain(`write_file(${join(repository, ".git", "config")})`);
-      expect(deny).toContain(`edit_file(${join(repository, ".git", "hooks")})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    const { deny } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, root, { cwd: sub });
+    expect(deny).toContain(`write_file(${join(repository, ".git", "config")})`);
+    expect(deny).toContain(`edit_file(${join(repository, ".git", "hooks")})`);
   });
 
   test("a linked worktree's own and common git directories are denied", async () => {
@@ -168,18 +138,10 @@ describe("agy's per-run settings", () => {
     writeFileSync(join(main, ".git", "config"), "[core]\n");
     writeFileSync(join(gitDir, "commondir"), "../..\n");
     writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`);
-    const { dir, app } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, {
-      geminiDir: join(root, "absent"),
-      cwd: worktree,
-    });
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).toContain(`write_file(${join(main, ".git", "config")})`);
-      expect(deny).toContain(`write_file(${join(main, ".git", "hooks")})`);
-      expect(deny).toContain(`write_file(${join(gitDir, "config")})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    const { deny } = await rulesOf({ denyPaths: [".git/config", ".git/hooks"] }, root, { cwd: worktree });
+    expect(deny).toContain(`write_file(${join(main, ".git", "config")})`);
+    expect(deny).toContain(`write_file(${join(main, ".git", "hooks")})`);
+    expect(deny).toContain(`write_file(${join(gitDir, "config")})`);
   });
 
   test("two read paths below one denied directory do not deny each other", async () => {
@@ -189,19 +151,14 @@ describe("agy's per-run settings", () => {
     const second = join(skills, "b");
     const third = join(skills, "c");
     for (const dir of [first, second, third]) mkdirSync(dir, { recursive: true });
-    const { dir, app } = await rulesOf(
+    const { deny } = await rulesOf(
       { denyPaths: [skills, first, second], readPaths: [first, second] },
-      { geminiDir: join(root, "absent"), cwd: root },
+      root,
     );
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).not.toContain(`read_file(${first})`);
-      expect(deny).not.toContain(`read_file(${second})`);
-      expect(deny).toContain(`read_file(${third})`);
-      expect(deny).toContain(`write_file(${skills})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    expect(deny).not.toContain(`read_file(${first})`);
+    expect(deny).not.toContain(`read_file(${second})`);
+    expect(deny).toContain(`read_file(${third})`);
+    expect(deny).toContain(`write_file(${skills})`);
   });
 
   test("a read path inside another read path is readable whole", async () => {
@@ -211,18 +168,10 @@ describe("agy's per-run settings", () => {
     const inner = join(outer, "b");
     const beside = join(outer, "c");
     for (const dir of [inner, beside]) mkdirSync(dir, { recursive: true });
-    const { dir, app } = await rulesOf({ denyPaths: [skills], readPaths: [outer, inner] }, {
-      geminiDir: join(root, "absent"),
-      cwd: root,
-    });
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).not.toContain(`read_file(${outer})`);
-      expect(deny).not.toContain(`read_file(${inner})`);
-      expect(deny).not.toContain(`read_file(${beside})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    const { deny } = await rulesOf({ denyPaths: [skills], readPaths: [outer, inner] }, root);
+    expect(deny).not.toContain(`read_file(${outer})`);
+    expect(deny).not.toContain(`read_file(${inner})`);
+    expect(deny).not.toContain(`read_file(${beside})`);
   });
 
   test("a read path whose own directory is missing leaves the other one readable", async () => {
@@ -230,68 +179,44 @@ describe("agy's per-run settings", () => {
     const skills = join(root, "skills");
     const here = join(skills, "here");
     mkdirSync(here, { recursive: true });
-    const { dir, app } = await rulesOf(
+    const { deny } = await rulesOf(
       { denyPaths: [skills], readPaths: [join(skills, "gone", "deeper"), here] },
-      { geminiDir: join(root, "absent"), cwd: root },
+      root,
     );
-    try {
-      const deny = app.permissions?.deny ?? [];
-      expect(deny).not.toContain(`read_file(${here})`);
-      expect(deny).not.toContain(`read_file(${skills})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    expect(deny).not.toContain(`read_file(${here})`);
+    expect(deny).not.toContain(`read_file(${skills})`);
   });
 
   test("a read path through a deny keeps the write deny but not the read deny", async () => {
     const root = await tempRoot();
     const skills = join(root, "skills");
-    const { dir, app } = await rulesOf(
+    const { deny } = await rulesOf(
       { denyPaths: [skills], readPaths: [skills] },
-      { geminiDir: join(root, "absent"), cwd: root },
+      root,
     );
-    try {
-      expect(app.permissions?.deny).not.toContain(`read_file(${skills})`);
-      expect(app.permissions?.deny).toContain(`write_file(${skills})`);
-      expect(app.permissions?.deny).toContain(`edit_file(${skills})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    expect(deny).not.toContain(`read_file(${skills})`);
+    expect(deny).toContain(`write_file(${skills})`);
+    expect(deny).toContain(`edit_file(${skills})`);
   });
 
   test("a write under a read path asks, even at full access", async () => {
     const root = await tempRoot();
     const wiki = join(root, "wiki");
-    const { dir, app } = await rulesOf(
+    const { ask } = await rulesOf(
       { level: "full", readPaths: [wiki] },
-      { geminiDir: join(root, "absent"), cwd: root },
+      root,
     );
-    try {
-      expect(app.permissions?.ask).toContain(`write_file(${wiki})`);
-      expect(app.permissions?.ask).toContain(`edit_file(${wiki})`);
-    } finally {
-      await removeAgySettingsDir(dir, join(root, "absent"));
-    }
+    expect(ask).toContain(`write_file(${wiki})`);
+    expect(ask).toContain(`edit_file(${wiki})`);
   });
 
   test("the profile's own askPaths ask below full and not at full", async () => {
     const root = await tempRoot();
     const file = join(root, ".zshrc");
-    const below = await rulesOf({ askPaths: [file] }, { geminiDir: join(root, "absent"), cwd: root });
-    try {
-      expect(below.app.permissions?.ask).toContain(`write_file(${file})`);
-    } finally {
-      await removeAgySettingsDir(below.dir, join(root, "absent"));
-    }
-    const full = await rulesOf({ level: "full", askPaths: [file] }, {
-      geminiDir: join(root, "absent"),
-      cwd: root,
-    });
-    try {
-      expect(full.app.permissions?.ask ?? []).not.toContain(`write_file(${file})`);
-    } finally {
-      await removeAgySettingsDir(full.dir, join(root, "absent"));
-    }
+    const below = await rulesOf({ askPaths: [file] }, root);
+    expect(below.ask).toContain(`write_file(${file})`);
+    const full = await rulesOf({ level: "full", askPaths: [file] }, root);
+    expect(full.ask).not.toContain(`write_file(${file})`);
   });
 
   test("what the agent creates in the temporary directory is kept", async () => {
@@ -299,7 +224,7 @@ describe("agy's per-run settings", () => {
     const gemini = join(root, "gemini");
     mkdirSync(join(gemini, "antigravity-cli"), { recursive: true });
     writeFileSync(join(gemini, "antigravity-cli", "history.json"), "{}\n");
-    const { dir } = await rulesOf({}, { geminiDir: gemini, cwd: root });
+    const dir = await createAgySettingsDir({}, { geminiDir: gemini, cwd: root });
     writeFileSync(join(dir, "installation.json"), "{\"id\":\"new\"}\n");
     writeFileSync(join(dir, "antigravity-cli", "session.json"), "{\"turn\":1}\n");
     // The agent replaced a mirrored file by renaming a new one over it.
@@ -321,12 +246,8 @@ describe("agy's per-run settings", () => {
     writeFileSync(join(gemini, "settings.json"), '{\n  // my colour\n  "colorScheme": "dark"\n}\n');
     writeFileSync(join(gemini, "antigravity-cli", "settings.json"), "");
     const file = join(root, ".zshrc");
-    const { dir, app } = await rulesOf({ askPaths: [file] }, { geminiDir: gemini, cwd: root });
-    try {
-      expect(app.permissions?.ask).toContain(`write_file(${file})`);
-    } finally {
-      await removeAgySettingsDir(dir, gemini);
-    }
+    const { ask } = await rulesOf({ askPaths: [file] }, root, { geminiDir: gemini });
+    expect(ask).toContain(`write_file(${file})`);
   });
 
   test("a copy the step took is not written over the user's file at the end", async () => {
@@ -334,7 +255,7 @@ describe("agy's per-run settings", () => {
     const gemini = join(root, "gemini");
     mkdirSync(join(gemini, "antigravity-cli"), { recursive: true });
     writeFileSync(join(gemini, "antigravity-cli", "history.json"), "start\n");
-    const { dir } = await rulesOf({}, { geminiDir: gemini, cwd: root });
+    const dir = await createAgySettingsDir({}, { geminiDir: gemini, cwd: root });
     // The platform could not link, so the entry is a copy and the run recorded it.
     rmSync(join(dir, "antigravity-cli", "history.json"));
     writeFileSync(join(dir, "antigravity-cli", "history.json"), "start\n");

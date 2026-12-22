@@ -353,7 +353,10 @@ export interface ServerLine {
   readonly files?: readonly string[];
   readonly holders?: readonly string[];
   readonly times?: number;
+  /** A time in milliseconds. */
   readonly at?: number;
+  /** The schedule's IANA time zone when it is not this computer's. */
+  readonly zone?: string;
   readonly used?: number;
   readonly limit?: number;
   readonly detail?: string;

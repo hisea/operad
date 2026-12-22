@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createSessionToken, type ModelAnswer, type ModelCatalog } from "../../src/index.ts";
+import { localZone } from "../../src/tasks/schedule.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { httpFixture, type HttpFixture } from "./http-support.ts";
 import { post } from "./support.ts";
@@ -9,6 +10,20 @@ afterAll(cleanupTempRoots);
 const RULE = { days: [1, 2, 3, 4, 5], time: "18:30", zone: "UTC" };
 
 describe("the scheduled tasks over HTTP", () => {
+  test("a task's next time carries the schedule's zone when it is not this computer's", async () => {
+    const f = await httpFixture();
+    const zone = localZone() === "Europe/Paris" ? "Asia/Shanghai" : "Europe/Paris";
+    const opened = await f.api.openTask("alpha", {
+      title: "Zoned",
+      text: "look",
+      start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone },
+    });
+    const detail = await f.api.readTask(opened.id);
+    expect(detail.reasonLine).toMatchObject({ code: "next-at", zone });
+    expect(typeof detail.reasonLine?.at).toBe("number");
+    await f.stop();
+  });
+
   test("a person opens one with a start, and it is listed with its rule and next time", async () => {
     const f = await httpFixture();
     const opened = await f.api.openTask("alpha", { title: "Logs", text: "look", start: RULE });

@@ -51,6 +51,11 @@ async function eventsOf(session: AgentSession): Promise<AgentEvent[]> {
   return events;
 }
 
+/** How the session ends. */
+async function lastOf(session: AgentSession): Promise<AgentEvent | undefined> {
+  return (await eventsOf(session)).at(-1);
+}
+
 function start(node: AgentNode): Promise<AgentSession> {
   return adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, model: "fake/m", node });
 }
@@ -149,12 +154,12 @@ describe("a pi session on a worker node", () => {
     const lost = new PlayedNode();
     const first = await start(lost);
     lost.end({ exitCode: null, lost: true, problem: "it does not answer" });
-    expect((await eventsOf(first)).at(-1)).toMatchObject({ reason: "failed", message: "it does not answer", retryable: true });
+    expect(await lastOf(first)).toMatchObject({ reason: "failed", message: "it does not answer", retryable: true });
 
     const broken = new PlayedNode();
     const second = await start(broken);
     broken.end({ exitCode: 1, problem: "no pi command was found on PATH" });
-    const end = (await eventsOf(second)).at(-1);
+    const end = await lastOf(second);
     expect(end).toMatchObject({
       reason: "failed",
       message: 'the agent process on worker node "linux" ended without a result (exit code 1): no pi command was found on PATH',
@@ -173,7 +178,7 @@ describe("a pi session on a worker node", () => {
       const session = await start(node);
       node.write(RESULT);
       node.end();
-      const end = (await eventsOf(session)).at(-1);
+      const end = await lastOf(session);
       order.push("end");
       expect(order).toEqual(["back", "end"]);
       if (failure === undefined) expect(end).toMatchObject({ reason: "done" });
@@ -194,7 +199,7 @@ describe("a pi session on a worker node", () => {
       const session = await start(node);
       node.write(RESULT);
       node.end({ exitCode: null, lost: true, problem: "it does not answer" });
-      const end = (await eventsOf(session)).at(-1);
+      const end = await lastOf(session);
       expect(asked).toBe(1);
       expect(end).toMatchObject(failure === undefined ? { reason: "done" } : { reason: "failed", ...away });
     }
@@ -202,7 +207,7 @@ describe("a pi session on a worker node", () => {
     const session = await start(reader);
     reader.write(RESULT);
     reader.end({ exitCode: null, lost: true });
-    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "done" });
+    expect(await lastOf(session)).toMatchObject({ reason: "done" });
   });
 
   test("a run the node lost after it failed or was cancelled brings its work back too, and keeps its own end", async () => {
@@ -218,7 +223,7 @@ describe("a pi session on a worker node", () => {
         const session = await start(node);
         node.write({ ...RESULT, result, message: "its own words" });
         node.end({ exitCode: null, lost: true, problem: "it does not answer" });
-        const end = (await eventsOf(session)).at(-1);
+        const end = await lastOf(session);
         order.push("end");
         expect(order).toEqual(["back", "end"]);
         expect(end).toMatchObject({ reason, message: "its own words" });
@@ -239,7 +244,7 @@ describe("a pi session on a worker node", () => {
     await session.stop();
     order.push("stopped");
     expect(order).toEqual(["back, once", "stopped"]);
-    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "cancelled" });
+    expect(await lastOf(session)).toMatchObject({ reason: "cancelled" });
   });
 
   test("a missing sign-in says to sign in on the node, and offers no command for this machine", async () => {
@@ -247,24 +252,21 @@ describe("a pi session on a worker node", () => {
     const session = await start(node);
     node.write({ ...RESULT, result: "failed", message: "No API key found", signInCommand: "pi login" });
     node.end({ exitCode: 1 });
-    const end = (await eventsOf(session)).at(-1);
+    const end = await lastOf(session);
     expect(end).toMatchObject({ reason: "failed", message: 'No API key found (on worker node "linux", run: pi login)' });
     expect(end).not.toHaveProperty("signInCommand");
   });
 
-  test("a session of another machine is not gone on with, and tool servers are refused", async () => {
+  const AT = { cwd: "/server/tree", prompt: "go", access: {} };
+  const NO_EXTRAS = 'an agent on worker node "linux" takes no skills and no tool servers';
+  const REFUSED: readonly (readonly [string, (node: AgentNode) => Promise<AgentSession>, string])[] = [
+    ["a session of another machine", (node) => adapter.resume({ ...AT, node, sessionId: "/here/s.jsonl" }), 'the session is not on worker node "linux"'],
+    ["tool servers", (node) => adapter.start({ ...AT, node, mcpServers: [{ name: "x", command: "x", args: [] }] }), NO_EXTRAS],
+    ["skills", (node) => adapter.start({ ...AT, node, skills: ["x"] }), NO_EXTRAS],
+  ];
+  test.each([...REFUSED])("is refused, and nothing runs on the node: %s", async (_name, open, message) => {
     const node = new PlayedNode();
-    const other = await adapter.resume({ cwd: "/server/tree", prompt: "go", access: {}, node, sessionId: "/here/s.jsonl" });
-    expect((await eventsOf(other)).at(-1)).toMatchObject({ reason: "failed", message: 'the session is not on worker node "linux"' });
-    const tools = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, mcpServers: [{ name: "x", command: "x", args: [] }] });
-    expect((await eventsOf(tools)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
-    expect(node.request).toBeUndefined();
-  });
-
-  test("a session that names skills is refused, and nothing runs on the node", async () => {
-    const node = new PlayedNode();
-    const session = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, skills: ["x"] });
-    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
+    expect(await lastOf(await open(node))).toMatchObject({ reason: "failed", message });
     expect(node.request).toBeUndefined();
   });
 });

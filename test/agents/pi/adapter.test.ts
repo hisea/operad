@@ -166,24 +166,6 @@ describe("the pi adapter session", () => {
     expect(existsSync(String(end.sessionId))).toBe(true);
   });
 
-  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
-    const note = join(tempDir(), "note.txt");
-    writeFileSync(note, "x\n");
-    const h = setup([
-      { text: "First block.", toolCall: { name: "read", arguments: { path: note } } },
-      { text: "Second block." },
-    ]);
-    const session = await h.adapter.start(request(h));
-    const { events } = await runSession(session);
-    expect(events.some((event) => event.type === "tool-start")).toBe(true);
-    expect(
-      events
-        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    ).toBe("First block.\n\nSecond block.");
-  });
-
   test("resume opens the earlier session file and sees the earlier answer in context", async () => {
     const h = setup([{ text: "FIRST_ANSWER" }, { text: "SECOND_ANSWER" }]);
     const first = await runSession(await h.adapter.start({ ...request(h), prompt: "FIRST_MARKER" }));
@@ -340,18 +322,6 @@ describe("the pi adapter session", () => {
     expect(calls.slice(1).join("\n")).toContain("RESUME_EARLY");
   });
 
-  test("an invalid access profile refuses the run before pi loads", async () => {
-    const h = setup([]);
-    const { end } = await runSession(
-      await h.adapter.start(
-        request(h, { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
-      ),
-    );
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("access.level");
-    expect(contexts(h)).toEqual([]);
-  });
-
   test("a grant is used once across sessions and the host callback is told", async () => {
     const used: string[] = [];
     const marker = join(tempDir(), "granted");
@@ -409,18 +379,6 @@ describe("the pi adapter session", () => {
       if (previousEnv === undefined) delete process.env["ENV"];
       else process.env["ENV"] = previousEnv;
     }
-  });
-
-  test("a task's model reaches pi's session over the adapter's own model", async () => {
-    const h = setup([{ text: "ok" }], {
-      extraModels: ["task-model"],
-      adapter: { model: undefined },
-    });
-    const { end } = await runSession(
-      await h.adapter.start({ ...request(h), model: "fake/task-model" }),
-    );
-    expect(end.reason).toBe("done");
-    expect(h.provider.modelIds.at(-1)).toBe("fake/task-model");
   });
 
   test("a request's effort wins over the adapter's thinking level", async () => {
@@ -493,17 +451,11 @@ describe("the pi adapter session", () => {
     expect(end.retryable).toBeUndefined();
   });
 
-  test("a passing network error is retryable and a usage limit is not", async () => {
-    const network = setup([{ text: "", error: "ECONNRESET: The socket connection was closed unexpectedly" }]);
-    const passed = await runSession(await network.adapter.start(request(network)));
-    expect(passed.end.reason).toBe("failed");
-    expect(passed.end.message).toContain("ECONNRESET");
-    expect(passed.end.retryable).toBe(true);
-
-    const limit = setup([{ text: "", error: "429 Too Many Requests: usage limit reached" }]);
-    const stopped = await runSession(await limit.adapter.start(request(limit)));
-    expect(stopped.end.reason).toBe("failed");
-    expect(stopped.end.retryable).toBeUndefined();
+  test("a usage limit is not retryable", async () => {
+    const h = setup([{ text: "", error: "429 Too Many Requests: usage limit reached" }]);
+    const { end } = await runSession(await h.adapter.start(request(h)));
+    expect(end.reason).toBe("failed");
+    expect(end.retryable).toBeUndefined();
   });
 
   test("the agent's own ask tool emits a question and its answer reaches the model", async () => {

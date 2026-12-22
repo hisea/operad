@@ -12,12 +12,12 @@ import {
   spawnPty,
   WINDOWS_NO_JOB_NOTICE,
   withStepMarker,
-  type JobHandle,
-  type JobKernel,
   type Pty,
+  type PtyOptions,
 } from "../../src/platform/index.ts";
 import { manualClock } from "../manual-clock.ts";
 import { alive, checkedPid, waitForFile, waitForGone } from "../support.ts";
+import { FakeKernel, killLeft, useTmpdir } from "./windows-fakes.ts";
 
 const directories: string[] = [];
 const started: Pty[] = [];
@@ -66,62 +66,6 @@ function directory(): string {
   return path;
 }
 
-interface FakeJob {
-  readonly members: Set<number>;
-  terminated: boolean;
-  closed: boolean;
-}
-
-class PtyJobKernel implements JobKernel {
-  readonly jobs = new Map<string, FakeJob>();
-  readonly live = new Set<number>();
-  readonly created: string[] = [];
-  readonly taskkills: number[] = [];
-  readonly createFails: boolean;
-
-  constructor(options: { readonly createFails?: boolean } = {}) {
-    this.createFails = options.createFails === true;
-  }
-
-  create(name: string): JobHandle {
-    if (this.createFails) throw new Error("no job");
-    this.created.push(name);
-    this.jobs.set(name, { members: new Set(), terminated: false, closed: false });
-    return { name };
-  }
-  open(name: string): JobHandle | undefined {
-    return this.jobs.has(name) ? { name } : undefined;
-  }
-  assign(job: JobHandle, pid: number): void {
-    this.jobs.get(job.name)?.members.add(pid);
-    this.live.add(pid);
-  }
-  terminate(job: JobHandle): boolean {
-    const found = this.jobs.get(job.name);
-    if (found === undefined) return false;
-    found.terminated = true;
-    for (const pid of found.members) this.live.delete(pid);
-    return true;
-  }
-  members(job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
-    return [...(this.jobs.get(job.name)?.members ?? [])].map((pid) => ({
-      pid,
-      image: undefined,
-    }));
-  }
-  close(job: JobHandle): void {
-    const found = this.jobs.get(job.name);
-    if (found !== undefined) found.closed = true;
-  }
-  isProcessLive(pid: number): boolean {
-    return this.live.has(pid);
-  }
-  taskkillTree(pid: number): boolean {
-    this.taskkills.push(pid);
-    return this.live.delete(pid);
-  }
-}
-
 /** Strips the CSI and OSC sequences a Windows pseudo console adds. */
 function plain(text: string): string {
   return text
@@ -129,22 +73,23 @@ function plain(text: string): string {
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 }
 
-function start(kernel: PtyJobKernel, line: string, shell?: string, cwd = directory()) {
+/** The options every terminal of these tests is opened with; `onData` collects into `output`. */
+function open(kernel: FakeKernel, line: string, options: Partial<PtyOptions> = {}) {
   let output = "";
   const decoder = new TextDecoder();
   const pty = spawnPty({
     argv: ["/bin/sh", "-c", line],
-    cwd,
+    cwd: options.cwd ?? directory(),
     cols: 80,
     rows: 24,
     platform: "win32",
     jobKernel: kernel,
     launcherPath: FAKE_LAUNCHER,
-    ...(shell === undefined ? {} : { shell }),
     clock: manualClock(),
     onData: (bytes) => {
       output += decoder.decode(bytes, { stream: true });
     },
+    ...options,
   });
   started.push(pty);
   return { pty, output: () => output };
@@ -152,8 +97,8 @@ function start(kernel: PtyJobKernel, line: string, shell?: string, cwd = directo
 
 describe("a terminal on Windows", () => {
   test("runs the program through the launcher on the pseudo console, in a job", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, "printf hello");
+    const kernel = new FakeKernel();
+    const run = open(kernel, "printf hello");
     expect(run.pty.jobName).toBeDefined();
     expect(kernel.created).toEqual([run.pty.jobName ?? ""]);
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
@@ -166,43 +111,27 @@ describe("a terminal on Windows", () => {
 
   // The gate is only for a macOS Bun, and its shell is /bin/sh, which Windows lacks.
   test.skipIf(process.platform === "win32")("an older macOS Bun starts the Windows launcher behind the start gate", async () => {
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     const spawn = spyOn(Bun, "spawn");
     try {
-      let output = "";
-      const pty = spawnPty({
-        argv: ["/bin/sh", "-c", "printf gated"],
-        cwd: directory(),
-        cols: 80,
-        rows: 24,
-        platform: "win32",
-        runtimePlatform: "darwin",
-        bunVersion: "1.4.3",
-        jobKernel: kernel,
-        launcherPath: FAKE_LAUNCHER,
-        clock: manualClock(),
-        onData: (bytes) => {
-          output += new TextDecoder().decode(bytes, { stream: true });
-        },
-      });
-      started.push(pty);
+      const run = open(kernel, "printf gated", { runtimePlatform: "darwin", bunVersion: "1.4.3" });
       const argv = spawn.mock.calls[0]?.[0] as unknown as readonly string[] | undefined;
       expect(argv?.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
       expect(argv?.[2]).toContain('while [ ! -e "$release" ]');
       expect(argv?.slice(-3)).toEqual(["/bin/sh", "-c", "printf gated"]);
-      expect(await pty.exited).toEqual({ code: 0, signal: null });
-      expect(plain(output)).toBe("gated");
+      expect(await run.pty.exited).toEqual({ code: 0, signal: null });
+      expect(plain(run.output())).toBe("gated");
     } finally {
       spawn.mockRestore();
     }
   });
 
   test("a POSIX shell name runs through the resolved Git shell", async () => {
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     // On Windows the resolved shell is the one beside Git; on POSIX a shell
     // that exists there. The program name is what the argv rewrite checks.
     const shell = process.platform === "win32" ? findGitShell() : "/bin/bash";
-    const run = start(kernel, 'printf %s "$0"', shell);
+    const run = open(kernel, 'printf %s "$0"', shell === undefined ? {} : { shell });
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
     // Git's sh may spell $0 differently on Windows; the exit code already
     // proves /bin/sh was not started there.
@@ -210,8 +139,8 @@ describe("a terminal on Windows", () => {
   });
 
   test("the program's exit leaves the job and what it started running", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, "printf left");
+    const kernel = new FakeKernel();
+    const run = open(kernel, "printf left");
     const jobName = run.pty.jobName ?? "";
     // As the launcher joined: the leftover process of the program.
     kernel.assign({ name: jobName }, 9999);
@@ -222,8 +151,8 @@ describe("a terminal on Windows", () => {
   });
 
   test("closing the terminal closes the console, waits the grace and ends the job", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, "sleep 10");
+    const kernel = new FakeKernel();
+    const run = open(kernel, "sleep 10");
     const jobName = run.pty.jobName ?? "";
     kernel.assign({ name: jobName }, 9999);
     await run.pty.hangUp();
@@ -233,8 +162,8 @@ describe("a terminal on Windows", () => {
   });
 
   test("the terminal's environment keeps Git's login shell in its folder", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, 'printf %s "$CHERE_INVOKING:$OPERAD_PTY"');
+    const kernel = new FakeKernel();
+    const run = open(kernel, 'printf %s "$CHERE_INVOKING:$OPERAD_PTY"');
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
     expect(plain(run.output())).toBe(`1:${run.pty.marker}`);
   });
@@ -243,8 +172,8 @@ describe("a terminal on Windows", () => {
     const previous = process.env["OPERAD_PTY_INHERITED"];
     process.env["OPERAD_PTY_INHERITED"] = "from-server";
     try {
-      const kernel = new PtyJobKernel();
-      const run = start(kernel, 'printf %s "$OPERAD_PTY_INHERITED"');
+      const kernel = new FakeKernel();
+      const run = open(kernel, 'printf %s "$OPERAD_PTY_INHERITED"');
       expect(await run.pty.exited).toEqual({ code: 0, signal: null });
       expect(plain(run.output())).toBe("from-server");
     } finally {
@@ -254,29 +183,19 @@ describe("a terminal on Windows", () => {
   });
 
   test("says once when the launcher cannot join the job, before the program ends", async () => {
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     const warnings: string[] = [];
-    const pty = spawnPty({
-      argv: ["/bin/sh", "-c", "printf joined"],
-      cwd: directory(),
+    const { pty } = open(kernel, "printf joined", {
       env: { FAKE_LAUNCHER_FALLBACK: "1" },
-      cols: 80,
-      rows: 24,
-      platform: "win32",
-      jobKernel: kernel,
-      launcherPath: FAKE_LAUNCHER,
-      clock: manualClock(),
       warn: (message) => warnings.push(message),
-      onData: () => undefined,
     });
-    started.push(pty);
     expect(await pty.exited).toEqual({ code: 0, signal: null });
     expect(warnings).toEqual([WINDOWS_NO_JOB_NOTICE]);
   });
 
   test("a launcher outside its job is found by taskkill when the terminal closes", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, "sleep 10");
+    const kernel = new FakeKernel();
+    const run = open(kernel, "sleep 10");
     const jobName = run.pty.jobName ?? "";
     kernel.assign({ name: jobName }, 9999);
     // The launcher itself never joined: it is outside the job and still live.
@@ -286,8 +205,8 @@ describe("a terminal on Windows", () => {
   });
 
   test("an exited launcher's reused pid is not taskkilled when the terminal closes", async () => {
-    const kernel = new PtyJobKernel();
-    const run = start(kernel, "printf left");
+    const kernel = new FakeKernel();
+    const run = open(kernel, "printf left");
     const jobName = run.pty.jobName ?? "";
     kernel.assign({ name: jobName }, 9999);
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
@@ -300,13 +219,13 @@ describe("a terminal on Windows", () => {
   });
 
   test("a step's terminal tree is swept when the step ends", async () => {
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     const marker = {
       runId: "pty-windows-step",
       step: "terminal",
       home: directory(),
     };
-    const run = withStepMarker(marker, () => start(kernel, "printf left"));
+    const run = withStepMarker(marker, () => open(kernel, "printf left"));
     const jobName = run.pty.jobName ?? "";
     kernel.assign({ name: jobName }, 9999);
     expect(await run.pty.exited).toEqual({ code: 0, signal: null });
@@ -330,7 +249,7 @@ describe("a terminal on Windows", () => {
     // The test checks which shell the launcher was given, not what it runs.
     writeFileSync(path, "");
     const record = join(cwd, "launcher-argv.json");
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     const pty = spawnPty({
       argv: ["sh", "-e", 'console.log("from-git-shell")'],
       cwd,
@@ -382,116 +301,55 @@ describe("a terminal on Windows", () => {
     30_000,
   );
 
-  test("a launcher spawn that throws closes the job and notice watch and removes its directory", () => {
+  test.each([
+    { spawn: "throws", result: "launcher spawn failed", gives: undefined, killed: [] },
+    { spawn: "gives no terminal", result: "no pseudo terminal", gives: { pid: 4321 }, killed: ["SIGKILL"] },
+  ])("a launcher spawn that $spawn closes the job and notice watch and removes its directory", (failure) => {
     const root = directory();
-    const previous = process.env.TMPDIR;
-    process.env.TMPDIR = root;
-    const clock = manualClock();
-    let pendingDuringSpawn = 0;
-    const spawn = spyOn(Bun, "spawn").mockImplementation((() => {
-      pendingDuringSpawn = clock.pending;
-      throw new Error("launcher spawn failed");
-    }) as never);
-    const kernel = new PtyJobKernel();
-    try {
-      expect(() =>
-        spawnPty({
-          argv: ["/bin/sh", "-c", "printf x"],
-          cwd: root,
-          cols: 80,
-          rows: 24,
-          platform: "win32",
-          jobKernel: kernel,
-          launcherPath: FAKE_LAUNCHER,
-          clock,
-          onData: () => undefined,
-        }),
-      ).toThrow("launcher spawn failed");
-      expect(pendingDuringSpawn).toBeGreaterThan(0);
-      expect(clock.pending).toBe(0);
-      expect([...kernel.jobs.values()].map((job) => job.closed)).toEqual([true]);
-      expect(readdirSync(root)).toEqual([]);
-    } finally {
-      spawn.mockRestore();
-      if (previous === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = previous;
-    }
-  });
-
-  test("a launcher spawn with no terminal closes the notice watch and removes its directory", () => {
-    const root = directory();
-    const previous = process.env.TMPDIR;
-    process.env.TMPDIR = root;
+    const restore = useTmpdir(root);
     const clock = manualClock();
     let pendingDuringSpawn = 0;
     const killed: string[] = [];
     const spawn = spyOn(Bun, "spawn").mockImplementation((() => {
       pendingDuringSpawn = clock.pending;
+      if (failure.gives === undefined) throw new Error("launcher spawn failed");
       return {
-        pid: 4321,
+        ...failure.gives,
         exited: Promise.resolve(0),
         signalCode: null,
         kill: (signal: string) => killed.push(signal),
       };
     }) as never);
-    const kernel = new PtyJobKernel();
+    const kernel = new FakeKernel();
     try {
-      expect(() =>
-        spawnPty({
-          argv: ["/bin/sh", "-c", "printf x"],
-          cwd: root,
-          cols: 80,
-          rows: 24,
-          platform: "win32",
-          jobKernel: kernel,
-          launcherPath: FAKE_LAUNCHER,
-          clock,
-          onData: () => undefined,
-        }),
-      ).toThrow("no pseudo terminal");
+      expect(() => open(kernel, "printf x", { cwd: root, clock })).toThrow(failure.result);
       expect(pendingDuringSpawn).toBeGreaterThan(0);
       expect(clock.pending).toBe(0);
-      expect(killed).toEqual(["SIGKILL"]);
+      expect(killed).toEqual(failure.killed);
       expect([...kernel.jobs.values()].map((job) => job.closed)).toEqual([true]);
       expect(readdirSync(root)).toEqual([]);
     } finally {
       spawn.mockRestore();
-      if (previous === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = previous;
+      restore();
     }
   });
 
   test("without a job the program still runs, and the fallback ends its tree", async () => {
     const notices: string[] = [];
-    const kernel = new PtyJobKernel({ createFails: true });
-    let output = "";
-    const pty = spawnPty({
-      argv: ["/bin/sh", "-c", "printf fallback"],
-      cwd: directory(),
-      cols: 80,
-      rows: 24,
-      platform: "win32",
-      jobKernel: kernel,
-      launcherPath: FAKE_LAUNCHER,
-      clock: manualClock(),
-      warn: (message) => notices.push(message),
-      onData: (bytes) => {
-        output += new TextDecoder().decode(bytes, { stream: true });
-      },
-    });
-    started.push(pty);
+    const kernel = new FakeKernel({ createFails: true });
+    const { pty, output } = open(kernel, "printf fallback", { warn: (message) => notices.push(message) });
     expect(pty.jobName).toBeUndefined();
     expect(notices).toEqual([WINDOWS_NO_JOB_NOTICE]);
     expect(await pty.exited).toEqual({ code: 0, signal: null });
-    expect(plain(output)).toBe("fallback");
+    expect(plain(output())).toBe("fallback");
   });
 });
 
 test("stopping a terminal ends its fake launcher's whole group", async () => {
   const root = directory();
   const marker = join(root, "line.pid");
-  const kernel = new PtyJobKernel();
-  const run = start(kernel, `trap '' HUP; echo $$ > '${marker}.next'; mv '${marker}.next' '${marker}'; exec sleep 30`, undefined, root);
+  const kernel = new FakeKernel();
+  const run = open(kernel, `trap '' HUP; echo $$ > '${marker}.next'; mv '${marker}.next' '${marker}'; exec sleep 30`, { cwd: root });
   await waitForFile(marker);
   const linePid = checkedPid(readFileSync(marker, "utf8").trim(), "the terminal line pid");
   try {
@@ -499,12 +357,6 @@ test("stopping a terminal ends its fake launcher's whole group", async () => {
     await waitForGone(run.pty.pid);
     await waitForGone(linePid);
   } finally {
-    if (alive(linePid)) {
-      try {
-        process.kill(linePid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
+    if (alive(linePid)) killLeft(linePid);
   }
 });
