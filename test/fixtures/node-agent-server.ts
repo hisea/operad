@@ -62,7 +62,7 @@ const link = startNodeLink({
   now: Date.now,
   log: say,
 });
-const limits = { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 };
+const limits = { wallTimeSecs: 6000, stallSecs: 6000 };
 const agents: AgentsSettings = { agents: { fake: limits, pi: limits, claude: limits } };
 const fake = new AwaitedAdapter("fake");
 const runner = openRunner({

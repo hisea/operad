@@ -56,7 +56,7 @@ async function measureIdle(root: string, userHome: string): Promise<IdleResult> 
       defaultQueue: "default",
       doneBy: "accept",
     },
-    agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
+    agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
     token: false,
   });
   const started = await startServe(home, userHome);
@@ -152,7 +152,7 @@ async function measureTaskFlow(root: string, userHome: string): Promise<TaskFlow
       commandTimeoutSecs: 30,
       stallSecs: 60,
     },
-    agents: { fake: { sessions: 2, wallTimeSecs: 300, stallSecs: 300 } },
+    agents: { fake: { wallTimeSecs: 300, stallSecs: 300 } },
     token: true,
   });
   if (seeded.token === undefined) throw new Error("the flow home has no token");

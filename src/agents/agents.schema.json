@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://operad.io/schemas/agents.schema.json",
   "title": "operad agents settings",
-  "description": "The agents in $OPERAD_HOME/agents.json: how many sessions of each agent may run at once and their time limits. They are the machine's and the subscriptions' limits, shared by every project.",
+  "description": "The agents in $OPERAD_HOME/agents.json: each one's time limits and model, shared by every project.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "agents": {
       "type": "object",
       "default": {},
-      "description": "Agents keyed by name, each with its session count and time limits.",
+      "description": "Agents keyed by name, each with its time limits and model.",
       "propertyNames": {
         "type": "string",
         "minLength": 1
@@ -20,10 +20,8 @@
         "properties": {
           "sessions": {
             "type": "integer",
-            "title": "Sessions at once",
-            "minimum": 1,
-            "default": 1,
-            "description": "How many sessions of this agent the tasks may run at once across every project: their work, their reviews and every other agent link. A message of the person in a chat of a bot or a project is answered at once and is not counted."
+            "deprecated": true,
+            "description": "No longer used: operad sets no limit on how many sessions run at once. A file that has it is read, and it has no effect."
           },
           "wallTimeSecs": {
             "type": "number",

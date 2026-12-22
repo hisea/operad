@@ -53,11 +53,11 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<{
     ...(hasQueueSettings
       ? {}
       : { projectSettings: { defaultQueue: "q", queues } }),
-    ...(options.agents === undefined && options.agentLimiter === undefined
+    ...(options.agents === undefined
       ? {
           agents: {
             agents: {
-              fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 },
+              fake: { wallTimeSecs: 100, stallSecs: 10 },
             },
           },
         }

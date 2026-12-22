@@ -100,6 +100,10 @@ function recorder(): {
   };
 }
 
+function testLockPath(): string {
+  return join(tempRootSync(), "check.lock");
+}
+
 function commandsOf(repo: string, env: Record<string, string> = {}): string[] {
   const plan = decideCheck({ cwd: repo, env });
   return plan.commands.map((entry) => entry.command);
@@ -549,6 +553,7 @@ describe("scripts/check.ts changed files", () => {
       cwd: repo,
       env: { [CHECK_ALL_ENV]: "1" },
       run: seen.run,
+      lockPath: testLockPath(),
       log: () => undefined,
     });
     expect(result.commandsRun).toEqual([
@@ -568,6 +573,7 @@ describe("scripts/check.ts changed files", () => {
     await runCheck({
       cwd: repo,
       env: {},
+      lockPath: testLockPath(),
       log: (line) => log.push(line),
       run: (command) => {
         events.push(command);
@@ -594,6 +600,7 @@ describe("scripts/check.ts changed files", () => {
     await runCheck({
       cwd: repo,
       env: {},
+      lockPath: testLockPath(),
       log: () => {},
       run: (_command, _cwd, env) => {
         seen.push(env["IBToolNeverDeque"]);

@@ -66,7 +66,7 @@ async function openHome(bots: Record<string, unknown>): Promise<Home> {
     projects: [],
     adapters: [adapter],
     bots: opened,
-    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
     clock,
     watchOptions: { watch: () => () => undefined, pollMs: 60_000 },
     log: (line) => {

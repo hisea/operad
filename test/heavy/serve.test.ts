@@ -102,7 +102,7 @@ describe("operad serve", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     makeProject(join(root, "repo"), { openerMayAccept: true });
-    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: join(root, "repo") } } }));
     const first = await startServe(home);
     const port = Number(new URL(first.url).port);
@@ -192,7 +192,7 @@ describe("operad serve", () => {
       "wait",
     ].join("\n");
     makeProject(repo, { prepare: [script], checks: ["true"], doneBy: "checks" });
-    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
     const clock = manualClock();
     const serve = await openServe({ home, port: 0, clock, log: () => undefined });
@@ -244,7 +244,7 @@ describe("operad serve", () => {
       mergedCheck: { commands: [script], batch: 1 },
       doneBy: "checks",
     });
-    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
     const clock = manualClock();
     const serve = await openServe({ home, port: 0, clock, log: () => undefined });
@@ -294,7 +294,7 @@ describe("operad serve", () => {
       "wait",
     ].join("\n");
     makeProject(repo, { prepare: [script], checks: ["true"], doneBy: "checks" });
-    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1 } } }));
+    await Bun.write(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     await Bun.write(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: repo } } }));
     const first = await startServe(home);
     let commandPid: number | undefined;

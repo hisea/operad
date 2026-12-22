@@ -74,7 +74,7 @@ async function main(): Promise<void> {
       defaultQueue: "default",
       doneBy: "accept",
     };
-    const agents = { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } };
+    const agents = { fake: { wallTimeSecs: 600, stallSecs: 600 } };
 
     const populatedTemplate = join(root, "populated-template");
     seedHome(populatedTemplate, { tasks: 50, projectSettings, agents, token: false });

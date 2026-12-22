@@ -7,7 +7,7 @@
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import type { MachineLoad } from "../platform/load.ts";
 import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
-import { messageOf, readTextFile, definedEnv } from "../platform/support.ts";
+import { messageOf, readTextFile, definedEnv, CHECK_MACHINE_WAIT_PREFIX } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
   createProjectLogger,
@@ -180,6 +180,7 @@ export async function runCommandLine(payload: RunLinePayload): Promise<CommandOu
       signal: payload.signal,
       logger: payload.logger,
       ...(payload.timerClock === undefined ? {} : { clock: payload.timerClock }),
+      timeoutHold: (line) => line.startsWith(CHECK_MACHINE_WAIT_PREFIX),
     });
   } catch (error) {
     const reason = messageOf(error);

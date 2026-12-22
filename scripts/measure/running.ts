@@ -108,7 +108,7 @@ function seed(home: string, count: number): Home {
   writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { p: { path: "repo" } } }));
   writeFileSync(
     join(home, "agents.json"),
-    JSON.stringify({ agents: { codex: { sessions: 12, wallTimeSecs: 3600, stallSecs: 3600 } } }),
+    JSON.stringify({ agents: { codex: { wallTimeSecs: 3600, stallSecs: 3600 } } }),
   );
   // Made-up values: a home whose bots have tool servers masks them out of all live output.
   writeFileSync(

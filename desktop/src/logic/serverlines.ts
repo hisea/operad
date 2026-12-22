@@ -4,7 +4,7 @@
  * the server's English text, as an older server that sends no code does.
  */
 import type { Message, ServerLine } from "../api/operad-api";
-import { dateTimeText, nextLine, shownZone, whenText, withTimesRead, type Reading } from "./scheduled";
+import { nextLine, shownZone, whenText, withTimesRead, type Reading } from "./scheduled";
 import { wordsLanguage } from "./words";
 
 const zh = {
@@ -32,11 +32,6 @@ const zh = {
   noSettings: (queue: string): string => `队列 “${queue}” 没有设置`,
   notInSettings: (queue: string): string => `队列 “${queue}” 不在项目设置里`,
   unknownNode: (queue: string, node: string): string => `队列 “${queue}” 指定了 Worker 节点 “${node}”，但这台服务器不知道它`,
-  waitingAgent: (line: ServerLine): string => {
-    const holders = line.holders ?? [];
-    const running = holders.length === 0 ? "" : `（正在运行：${holders.join(", ")}）`;
-    return `在队列 “${line.queue ?? ""}” 里等待 Agent：等待 ${line.agent ?? ""}：${line.used ?? 0}/${line.limit ?? 0} 个会话正在使用${running}`;
-  },
   noModel: (line: ServerLine): string => {
     const models = line.models ?? [];
     return `队列 “${line.queue ?? ""}” 里没有 Agent 支持模型 “${line.model ?? ""}”；可用模型：${models.length === 0 ? "无" : models.join(", ")}`;
@@ -381,8 +376,6 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.notInSettings(line.queue ?? "");
     case "queue-names-unknown-node":
       return zh.unknownNode(line.queue ?? "", line.node ?? "");
-    case "waiting-for-agent":
-      return zh.waitingAgent(line);
     case "no-agent-for-model":
       return zh.noModel(line);
     case "after-task-closed":

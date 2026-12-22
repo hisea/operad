@@ -28,7 +28,7 @@ const QUEUES: ProjectSettings = {
 };
 
 const AGENTS: AgentsSettings = {
-  agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } },
+  agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
 };
 
 interface Fixture {

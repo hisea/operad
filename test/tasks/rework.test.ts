@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  AgentLimiter,
   AgentSessions,
   FakeAdapter,
   TaskStartRefusedError,
@@ -28,12 +27,12 @@ function settings(queues: Record<string, { agents: string[]; places: number }>):
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agents(sessions: Record<string, number>): AgentsSettings {
+function agents(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
+      names.map((name) => [
         name,
-        { sessions: count, wallTimeSecs: 100, stallSecs: 10 },
+        { wallTimeSecs: 100, stallSecs: 10 },
       ]),
     ),
   };
@@ -55,7 +54,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: settings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agents({ fake: 100 }),
+    agents: agents(["fake"]),
     ...options,
   });
   return { tasks, store, now };
@@ -118,45 +117,13 @@ describe("rework findings for queues and starting", () => {
     }
   });
 
-  test("a new tasks service re-takes the agent places of tasks already working", async () => {
-    const queueSettings = settings({ claude: { agents: ["claude"], places: 2 } });
-    const agentSettings = agents({ claude: 1 });
-    const first = await setup({
-      projectSettings: queueSettings,
-      agents: agentSettings,
-    });
-    try {
-      openTask(first.tasks, "a", { queue: "claude" });
-      openTask(first.tasks, "b", { queue: "claude" });
-      expect(first.tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      expect(first.tasks.get("a")?.agent).toBe("claude");
-
-      const restarted = openTasks({
-        store: first.store,
-        clock: () => first.now.value,
-        projectSettings: queueSettings,
-        agents: agentSettings,
-      });
-      expect(restarted.canStart("b")).toEqual({
-        ok: false,
-        reason: 'waiting for an agent in queue "claude": waiting for claude: 1 of 1 session in use (running: a)',
-        blockedBy: "agent",
-      });
-      expect(() => restarted.start("b")).toThrow(TaskStartRefusedError);
-      restarted.close("a");
-      expect(restarted.canStart("b")).toEqual({ ok: true });
-    } finally {
-      first.store.close();
-    }
-  });
-
   test("tick and startNext save why each blocked queued task cannot start, including tasks behind the first", async () => {
     const { tasks, store, now } = await setup({
       projectSettings: settings({
         q: { agents: ["fake"], places: 1 },
         other: { agents: ["fake"], places: 1 },
       }),
-      agents: agents({ fake: 100 }),
+      agents: agents(["fake"]),
     });
     try {
       openTask(tasks, "working", { queue: "q" });
@@ -187,31 +154,6 @@ describe("rework findings for queues and starting", () => {
       tasks.tick();
       expect(tasks.get("blocked")?.state).toBe("working");
       expect(tasks.get("behind")?.reason).toBe('queue "q" is full');
-    } finally {
-      store.close();
-    }
-  });
-
-  test("an agent-blocked task's reason is saved by tick as one line", async () => {
-    const { tasks, store } = await setup({
-      projectSettings: settings({
-        q: { agents: ["claude", "pi"], places: 5 },
-      }),
-      agents: agents({ claude: 1, pi: 1 }),
-    });
-    try {
-      openTask(tasks, "a", { queue: "q", doneBy: "accept" });
-      openTask(tasks, "b", { queue: "q" });
-      openTask(tasks, "c", { queue: "q" });
-      const first = tasks.tick();
-      expect(first.started.map((task) => [task.id, task.agent])).toEqual([
-        ["a", "claude"],
-        ["b", "pi"],
-      ]);
-      const reason = tasks.get("c")?.reason ?? "";
-      expect(reason).toContain('waiting for an agent in queue "q"');
-      expect(reason.includes("\n")).toBe(false);
-      expect(reason).not.toBe('waiting for a place in queue "q"');
     } finally {
       store.close();
     }
@@ -343,35 +285,29 @@ describe("rework findings for queues and starting", () => {
     }
   });
 
-  test("a started task's agent place is handed to its AgentSessions session without waiting", async () => {
-    const agentSettings = agents({ claude: 1 });
-    const limiter = new AgentLimiter({ settings: agentSettings });
+  test("a started task's claim is handed to its AgentSessions session", async () => {
+    const agentSettings = agents(["claude"]);
     const queueSettings = settings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({
       projectSettings: queueSettings,
-      agentLimiter: limiter,
     });
     try {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      expect(limiter.used("claude")).toBe(1);
-      const place = tasks.agentPlace("a");
-      expect(place).toBeDefined();
-      if (place === undefined) return;
+      const claim = tasks.sessionClaim("a");
+      expect(claim).toBeDefined();
+      if (claim === undefined) return;
 
       const adapter = new FakeAdapter("claude");
-      const sessions = new AgentSessions({
-        settings: agentSettings,
-        limiter,
-      });
+      const sessions = new AgentSessions({ settings: agentSettings });
       const session = await sessions.start(
         adapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { place },
+        { claim },
       );
       expect(session).toBeDefined();
       expect(adapter.starts).toHaveLength(1);
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
 
       const fake = adapter.lastSession;
       if (fake === undefined || session === undefined) throw new Error("no session");
@@ -382,14 +318,14 @@ describe("rework findings for queues and starting", () => {
       fake.end("done");
       await reading;
       expect(seen.at(-1)).toBe("end");
-      // The session ended, so its place is given back; the task still works.
-      expect(limiter.used("claude")).toBe(0);
+      // The session ended, so its claim is released; the task still works.
+      expect(claim.held).toBe(false);
       expect(tasks.get("a")?.state).toBe("working");
 
       tasks.finishWork("a");
       tasks.checkPassed("a");
       tasks.completeMerge("a");
-      expect(limiter.used("claude")).toBe(0);
+      expect(claim.held).toBe(false);
     } finally {
       store.close();
     }
