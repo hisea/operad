@@ -5,8 +5,10 @@
 // throwaway updater key made in this test's folder. It needs a Mac with nsh
 // (MAC_TEST_FILES), and runs alone (SERIAL_TEST_FILES): the first package of a
 // folder builds nsh's release runner and the app's native crates, minutes of
-// compiling, which is why the tests that package have long timeouts. Every
-// case uses the one folder `dist`, so only that first package compiles.
+// compiling, which is why the tests that may package have long timeouts. Every
+// case uses the one folder `dist`, so only that first package compiles. Each
+// case makes what it needs (the updater key, the packaged app) when no case
+// before it did, so one can be run alone, as the check reruns a failed test.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -59,6 +61,27 @@ function manifest(): { version: string; platforms: Record<string, { url: string 
   return JSON.parse(readFileSync(join(feed, "latest.json"), "utf8")) as ReturnType<typeof manifest>;
 }
 
+function setKey(): { code: number; out: string } {
+  return run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", repo]);
+}
+
+/** The repository with the updater key committed: its second commit. */
+function ensureKey(): void {
+  if (git("log", "--format=%s").split("\n").includes("the updater key")) return;
+  const set = setKey();
+  if (set.code !== 0) throw new Error(set.out);
+  commit("the updater key");
+}
+
+let packaging: { code: number; out: string } | undefined;
+
+/** `dist/operad.app`, packaged by the first case that needs it. */
+function packageOnce(): { code: number; out: string } {
+  ensureKey();
+  packaging ??= run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", repo, "--out", dist, "--launch-path", LAUNCH_PATH]);
+  return packaging;
+}
+
 beforeAll(() => {
   if (!ready) return;
   root = realpathSync(mkdtempSync(join(tmpdir(), "desktop-package-")));
@@ -91,7 +114,7 @@ test.skipIf(!ready)("refuses to package an app whose nsh.json has no updater key
   const refused = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", repo, "--out", dist]);
   expect(refused.code).toBe(1);
   expect(refused.out).toContain("has no updater.publicKey");
-  const set = run([process.execPath, "scripts/desktop-package.ts", "set-key", join(keys, "updater.pub"), "--repo", repo]);
+  const set = setKey();
   expect(set.code).toBe(0);
   const config = JSON.parse(readFileSync(join(repo, "desktop/app/nsh.json"), "utf8")) as { updater: { publicKey: string; packages: { roots: string[] } } };
   const publicKey = readFileSync(join(keys, "updater.pub"), "utf8").trim();
@@ -101,7 +124,7 @@ test.skipIf(!ready)("refuses to package an app whose nsh.json has no updater key
 });
 
 test.skipIf(!ready)("packages a signed app with the Hardened Runtime, its version, build and launch PATH, and its update archive", () => {
-  const done = run([process.execPath, "scripts/desktop-package.ts", "--sign", "-", "--repo", repo, "--out", dist, "--launch-path", LAUNCH_PATH]);
+  const done = packageOnce();
   expect(done.out).toContain("Made");
   expect(done.code).toBe(0);
   const packaged = join(dist, "operad.app");
@@ -120,14 +143,16 @@ test.skipIf(!ready)("packages a signed app with the Hardened Runtime, its versio
 }, BUILD_MS);
 
 test.skipIf(!ready)("a check after signing finds an app without the Hardened Runtime", () => {
+  expect(packageOnce().code).toBe(0);
   const plain = join(root, "plain.app");
   run(["cp", "-R", join(dist, "operad.app"), plain]);
   const signed = run(["codesign", "--force", "--sign", "-", plain]);
   expect(signed.code).toBe(0);
   expect(signatureProblems(plain).join("\n")).toContain("Hardened Runtime is off");
-});
+}, BUILD_MS);
 
 test.skipIf(!ready)("a check after signing finds an app a debugger may attach to", () => {
+  expect(packageOnce().code).toBe(0);
   const debuggable = join(root, "debuggable.app");
   run(["cp", "-R", join(dist, "operad.app"), debuggable]);
   const entitlements = join(root, "get-task-allow.plist");
@@ -140,9 +165,10 @@ test.skipIf(!ready)("a check after signing finds an app a debugger may attach to
   expect(signed.code).toBe(0);
   // Only the entitlement is wrong: the Hardened Runtime is on.
   expect(signatureProblems(debuggable)).toEqual(["the app has the get-task-allow entitlement"]);
-});
+}, BUILD_MS);
 
 test.skipIf(!ready)("publishes the whole app first, then code packages, then the whole app again when the native part changes", () => {
+  ensureKey();
   const first = publish();
   expect(first.out).toContain("Published the app");
   expect(first.code).toBe(0);
@@ -184,7 +210,8 @@ test.skipIf(!ready)("publishes the whole app first, then code packages, then the
 }, BUILD_MS);
 
 test.skipIf(!ready)("packages the real desktop app with its icon and its themes", () => {
-  // The whole app as the last publish above packaged it.
+  // The whole app as the last publish above packaged it, or, run alone, as packaged here.
+  expect(packageOnce().code).toBe(0);
   const contents = join(dist, "operad.app", "Contents");
   expect(signatureProblems(join(dist, "operad.app"))).toEqual([]);
 
@@ -216,4 +243,4 @@ test.skipIf(!ready)("packages the real desktop app with its icon and its themes"
     const tokens = JSON.parse(readFileSync(join(ROOT, "desktop/themes", theme), "utf8")) as { $description: string };
     expect([theme, bundle.includes(tokens.$description)]).toEqual([theme, true]);
   }
-});
+}, BUILD_MS);

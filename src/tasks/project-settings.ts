@@ -1283,7 +1283,7 @@ export function taskCheckDefinitions(
   // have, or one the settings do not have, stays as the task wrote it.
   const entries = new Map<string, CheckCommand[]>();
   for (const candidate of settings.checks) {
-    const run = typeof candidate === "string" ? candidate : candidate.run;
+    const run = commandText(candidate);
     entries.set(run, [...(entries.get(run) ?? []), candidate]);
   }
   const taken = new Map<string, number>();
