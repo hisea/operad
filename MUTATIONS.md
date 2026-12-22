@@ -4336,3 +4336,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-d37f-M24 | ios/app/wiki.tsx | Linked from is not in the app's language | ios/app/wiki.test.tsx: in Chinese the wiki's words are Chinese |
 | 261221-d37f-M25 | desktop/src/logic/phonewiki.ts | the ! of an embed is left in the text | desktop/test/logic/phonewiki.test.ts: a note's images > embedded with |
 | 261221-ka6q-M1 | ios/Operad/App/AppModel.swift | after a pairing, the pages got a newly made server instead of the one the pairing checked | PairingTests.testThePagesUseTheServerThePairingChecked |
+| 261221-sqcb-M1 | desktop/app/chat.tsx | coming back from another link's page to the chat drops the saved place again (the `fromChat` condition removed) | desktop/app/App.test.tsx: a press on Review in the strip shows the review at its top, and Code returns to the place in the chat where the person was, from the header's pills too |
