@@ -32,7 +32,7 @@ import { taskIsAsking, taskStateLine } from "../../desktop/src/logic/tasks";
 import type { Piece } from "../../desktop/src/logic/transcript";
 import { WORDS } from "../../desktop/src/logic/words";
 import { ChatSession, type DetailLoad } from "./chat";
-import { TaskControls } from "./controls";
+import { phoneTaskControls, type TaskControls } from "./controls";
 import type { Connection } from "./connection";
 import { BotMessageField, WaitingStrip } from "./botfield";
 import { MessageField, QuestionCard, TaskActions } from "./foot";
@@ -247,7 +247,7 @@ function TaskBody(props: {
   const named = topicChat || opened.main === true;
   const onTasks = (): boolean => props.tabs?.tab() === "tasks";
   const insets = safeAreaInsets();
-  const controls = new TaskControls(session);
+  const controls = phoneTaskControls(session);
   const draft = signal("");
   const composing = signal(false);
   const openBlocks = signal<ReadonlySet<string>>(new Set());

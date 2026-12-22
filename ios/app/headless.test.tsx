@@ -1,10 +1,10 @@
 // Headless tests of the app (`nsh test headless.test.tsx`): pairing, the Inbox
 // in its states and themes, the way back from the background, a refused token.
 // The server is a stand-in (./stand-in.ts) and the keychain a map.
-import { expect, open, test, type App } from "nsh/test";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 
@@ -18,23 +18,12 @@ interface Options {
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
   const keychain = options.keychain ?? new Map<string, string>();
-  return open("./App.tsx", {
-    platform: "ios",
+  return openPhone("./App.tsx", w, {
+    keychain,
     clock: { time: NOW },
     storage: options.storage ?? null,
     network: { ...routes(w), ...(options.also === undefined ? {} : routes(w, options.also)) },
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages: options.languages,
   });
 }
 
@@ -284,14 +273,12 @@ test("a server that does not answer at the start leaves the Inbox with Reconnect
   const w = withWaiting();
   w.refuse = false;
   let down = true;
-  const app = await open("./App.tsx", {
-    platform: "ios",
+  const app = await openPhone("./App.tsx", w, {
     clock: { time: NOW },
     storage: paired().storage,
     network: Object.fromEntries(
       Object.entries(routes(w)).map(([key, answer]) => [key, (request: Parameters<typeof answer>[0]) => (down ? { error: "offline" } : answer(request))]),
     ),
-    modules: { "nsh-keychain": { "Keychain.get": () => TOKEN, "Keychain.set": () => undefined, "Keychain.delete": () => undefined } },
   });
   await app.waitFor("id:reconnecting");
   expect(app.shows("id:pair")).toBe(false);
@@ -348,18 +335,11 @@ test("the names of the groups of a server are not the names of the next one whil
   other.inbox = () => ({ body: { items: [{ kind: "task", task: task("t7", { title: "The other server's row", reason: "Waiting for acceptance", updatedAt: NOW }) }] }, delay: 5_000 });
   const { storage, keychain } = paired();
   w.streams.push({ body: "", parts: [{ body: event(1, { type: "task", task: "t2", owner: { type: "project", id: "p1" } }), delay: 1_000 }] });
-  const app = await open("./App.tsx", {
-    platform: "ios",
+  const app = await openPhone("./App.tsx", w, {
+    keychain,
     clock: { time: NOW },
     storage,
     network: { ...routes(w), ...routes(other, OTHER_SERVER) },
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
-        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
-        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
-      },
-    },
   });
   await app.waitFor("text:Telegram: send a long report as one message");
   expect(startsWith(app, "operad")).toBe(true);

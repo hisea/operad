@@ -2,11 +2,10 @@
 // refusals of anything else in words of the table, the page without a camera, in the light, dark and paper themes and
 // in Chinese. The camera is a stand-in: `nsh-qr`'s `Scanner.prepare` answers, and the test sends the native component's
 // events (a headless run draws no camera). The server is the stand-in of ./stand-in.ts; the token is a made-up word.
-import { expect, open, test, type App } from "nsh/test";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
 import { pairLink } from "../../src/connection/link";
-import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-
-const SERVICE = "io.operad.ios.next";
+import { makeStandIn, SERVER, TOKEN, type StandIn } from "./stand-in";
 
 interface Options {
   readonly camera?: string | "fails";
@@ -18,22 +17,13 @@ interface Options {
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
   const keychain = options.keychain ?? new Map<string, string>();
   const camera = options.camera ?? "ready";
-  return open("./App.tsx", {
-    platform: "ios",
+  return openPhone("./App.tsx", w, {
+    keychain,
     clock: { time: Date.UTC(2026, 11, 19, 12, 0, 0) },
     storage: options.theme === undefined ? null : { theme: options.theme },
-    network: routes(w),
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
+    languages: options.languages,
     modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
+
       "nsh-qr": {
         "Scanner.prepare": () => {
           if (camera === "fails") throw new Error("the camera could not be reached");

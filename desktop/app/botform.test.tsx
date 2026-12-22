@@ -359,6 +359,14 @@ test("what can be chosen is what the options route says, read when the page open
   expect(w.optionsReads).toBe(1);
 });
 
+test("a model and an effort the bot has that the agent no longer offers are still shown as chosen, after the offered ones", async () => {
+  const app = await settingsPage(world(), {}, { ...THE_BOT, model: "haiku-old", effort: "max" });
+  expect(app.accessibility("id:model")?.value).toBe("haiku-old");
+  expect(app.accessibility("id:effort")?.value).toBe("max");
+  await app.press("id:model");
+  expect(app.texts().slice(-4)).toEqual(["Default", "opus", "sonnet", "haiku-old"]);
+});
+
 test("a different agent: a model, an effort or a level it does not know goes back to Default; the efforts and models follow the agent", async () => {
   const w = world();
   const app = await newBotPage(w);
@@ -525,8 +533,8 @@ test("an answer that comes after the page was left is dropped: options read late
 const THE_BOT = { ...BOT };
 
 /** Opens Settings of the bot Research from the bar of its chat. */
-async function settingsPage(w: World, options: Launch = {}): Promise<Opened> {
-  w.bots = [{ ...THE_BOT }];
+async function settingsPage(w: World, options: Launch = {}, bot: Record<string, unknown> = THE_BOT): Promise<Opened> {
+  w.bots = [{ ...bot }];
   const app = await launch(w, options);
   await app.waitFor("id:nav:bot:research");
   await app.press("id:nav:bot:research");
