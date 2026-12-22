@@ -51,7 +51,9 @@ function covered(readPath: string, readable: readonly string[]): boolean {
 }
 
 /**
- * The read denies for one denied path. A read path equal to it lifts the read
+ * The denies of one file tool for one denied path. `readable` holds the paths
+ * the tool may still reach: `readPaths` for a read, `writePaths` for a write;
+ * what follows says "read" for both. A read path equal to it lifts the read
  * deny for the whole subtree. The others are reached through the denied
  * directory: on the way to every read path, each entry that is not one of those
  * paths or an ancestor of one stays denied, so the rest of the denied directory
@@ -59,18 +61,19 @@ function covered(readPath: string, readable: readonly string[]): boolean {
  * readable. A read path inside another read path adds no deny of its own: the
  * whole of the outer one is readable already.
  */
-async function readDeniesFor(
+async function deniesFor(
+  tool: (typeof FILE_TOOLS)[number],
   path: string,
   readable: readonly string[],
   signal: AbortSignal | undefined,
 ): Promise<string[]> {
   if (readable.includes(path)) return [];
   const below = readable.filter((entry) => entry !== path && within(entry, path) && !covered(entry, readable));
-  if (below.length === 0) return [`read_file(${path})`];
+  if (below.length === 0) return [`${tool}(${path})`];
   if (below.some((target) => target.includes("*"))) {
     // A glob is not a directory to walk; keep the whole deny rather than
     // lifting one for a target this reader cannot name.
-    return [`read_file(${path})`];
+    return [`${tool}(${path})`];
   }
   const keep = new Map<string, Set<string>>();
   for (const target of below) {
@@ -93,12 +96,12 @@ async function readDeniesFor(
       // the whole subtree would deny every other read path below it. Any other
       // failure keeps the whole deny: what cannot be listed cannot be judged.
       if (pathIsMissing(error)) continue;
-      return [`read_file(${path})`];
+      return [`${tool}(${path})`];
     }
     for (const entry of entries) {
-      if (!names.has(entry.name)) denies.add(`read_file(${join(at, entry.name)})`);
+      if (!names.has(entry.name)) denies.add(`${tool}(${join(at, entry.name)})`);
     }
-    if (signal?.aborted === true) return [`read_file(${path})`];
+    if (signal?.aborted === true) return [`${tool}(${path})`];
   }
   return [...denies];
 }
@@ -194,8 +197,9 @@ async function nestedGitDirs(
  * The path rules of a profile in Antigravity's own `permissions` spelling.
  * Antigravity reads absolute paths, so `~/...` and paths relative to the
  * working directory are resolved first. A read path through a deny lifts only
- * the read deny, and only for its own subtree; a write under any read path
- * asks, as the shared profile makes it ask at every level. A `.git/config` or
+ * the read deny, and only for its own subtree, and a write path lifts the write
+ * denies the same way; a write under any read path asks operad, where the
+ * shared profile asks about it at every level or, under a write path, lets it go. A `.git/config` or
  * `.git/hooks` deny is also made for every nested `.git` directory below the
  * working directory and for the repository the working directory is in,
  * because Antigravity's rules do not express an any-depth path.
@@ -211,6 +215,9 @@ export async function agyPermissionRules(
   const readable = (profile.readPaths ?? [])
     .map((path) => absolutePath(path, cwd))
     .filter((path): path is string => path !== undefined);
+  const writable = (profile.writePaths ?? [])
+    .map((path) => absolutePath(path, cwd))
+    .filter((path): path is string => path !== undefined);
   const gitParts = (profile.denyPaths ?? []).some((path) =>
     /(?:^|[\\/])\.git[\\/](?:config|hooks)[\\/]?$/.test(path),
   );
@@ -218,11 +225,8 @@ export async function agyPermissionRules(
     const path = absolutePath(written, cwd);
     if (path === undefined) continue;
     for (const tool of FILE_TOOLS) {
-      if (tool === "read_file") {
-        for (const rule of await readDeniesFor(path, readable, signal)) deny.add(rule);
-      } else {
-        deny.add(`${tool}(${path})`);
-      }
+      const reachable = tool === "read_file" ? readable : writable;
+      for (const rule of await deniesFor(tool, path, reachable, signal)) deny.add(rule);
     }
   }
   if (gitParts) {
