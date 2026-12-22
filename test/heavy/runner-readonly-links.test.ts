@@ -237,6 +237,95 @@ test("a task-service reply is forwarded to the running link", async () => {
   } finally { await w.runner.stop(); w.store.close(); }
 });
 
+for (const taken of [true, false]) {
+  test(`a task-service reply is stored on the link before its agent answers, and ${taken ? "is taken once" : "goes to the next round when not taken"}`, async () => {
+    const w = await setup();
+    try {
+      const task = w.open("service reply");
+      const plan = await w.adapter.session();
+      const asked = Promise.withResolvers<(value: boolean) => void>();
+      plan.sendMessage = () =>
+        new Promise<boolean>((resolve) => {
+          asked.resolve(resolve);
+        });
+      const link = () => w.runner.tasks.list().find((item) => item.treeOf === task.id);
+      w.runner.tasks.reply(task.id, "include constraints");
+      const answer = await asked.promise;
+      // The first message of a link is its brief.
+      expect(link()?.messages.slice(1).map((message) => [message.text, message.offered])).toEqual([["include constraints", true]]);
+      expect(plan.stopCalls).toBe(0);
+      const settled = new Promise<void>((resolve) => {
+        const stop = w.store.watch((fact) => {
+          if (fact.cause === "tasks:offer") { stop(); resolve(); }
+        });
+      });
+      answer(taken);
+      await settled;
+      expect(link()?.messages.slice(1).map((message) => [message.delivered, message.offered])).toEqual([
+        [taken ? true : undefined, undefined],
+      ]);
+      if (!taken) {
+        const next = await w.adapter.session();
+        expect(next.request.prompt).toContain("include constraints");
+      } else {
+        expect(plan.stopCalls).toBe(0);
+      }
+    } finally { await w.runner.stop(); w.store.close(); }
+  });
+}
+
+test("a forwarded reply with space around it, once taken, is not given again", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("padded reply");
+    const plan = await w.adapter.session();
+    const settled = new Promise<void>((resolve) => {
+      const stop = w.store.watch((fact) => {
+        if (fact.cause === "tasks:offer") { stop(); resolve(); }
+      });
+    });
+    w.runner.tasks.reply(task.id, "  include constraints\n");
+    await settled;
+    const link = w.runner.tasks.list().find((item) => item.treeOf === task.id);
+    expect(link?.messages.slice(1).map((message) => [message.delivered, message.offered])).toEqual([[true, undefined]]);
+    expect(plan.messages).toEqual(["  include constraints\n"]);
+    expect(plan.stopCalls).toBe(0);
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("of two forwarded replies with the same text, the one the agent took is the one marked", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("same reply");
+    const plan = await w.adapter.session();
+    const asked: ((taken: boolean) => void)[] = [];
+    const both = Promise.withResolvers<void>();
+    plan.sendMessage = () =>
+      new Promise<boolean>((resolve) => {
+        asked.push(resolve);
+        if (asked.length === 2) both.resolve();
+      });
+    w.runner.tasks.reply(task.id, "again");
+    w.runner.tasks.reply(task.id, "again");
+    await both.promise;
+    const settle = async (at: number, taken: boolean): Promise<void> => {
+      const settled = new Promise<void>((resolve) => {
+        const stop = w.store.watch((fact) => {
+          if (fact.cause === "tasks:offer") { stop(); resolve(); }
+        });
+      });
+      asked[at]?.(taken);
+      await settled;
+    };
+    const marks = () =>
+      w.runner.tasks.list().find((item) => item.treeOf === task.id)?.messages.slice(1).map((message) => [message.delivered, message.offered]);
+    await settle(0, true);
+    expect(marks()).toEqual([[true, undefined], [undefined, true]]);
+    await settle(1, false);
+    expect(marks()).toEqual([[true, undefined], [undefined, undefined]]);
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
 test("a read-only task that commits fails its link", async () => {
   const w = await setup();
   try {

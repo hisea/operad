@@ -9,6 +9,7 @@
  * write the marker, then wait for the release before answering `turn/start`);
  * `FAKE_CODEX_TURN_START_ERROR` (the message the held or immediate `turn/start`
  * answers with instead of a turn);
+ * `FAKE_CODEX_STEER_ERROR` (the message `turn/steer` is refused with);
  * `FAKE_CODEX_VERSION` (what `--version` prints); `FAKE_CODEX_LOGIN` (`out`:
  * `login status` says it is signed out and exits 1; `broken`: it fails with no
  * login answer); `FAKE_CODEX_COMMAND` and `FAKE_CODEX_PATH` (the
@@ -631,7 +632,8 @@ function handle(message: Record<string, unknown>): void {
       return;
     }
     case "turn/steer":
-      respond(id, {});
+      if (process.env.FAKE_CODEX_STEER_ERROR !== undefined) fail(id, process.env.FAKE_CODEX_STEER_ERROR);
+      else respond(id, {});
       steered?.(String((Array.isArray(params.input) ? (params.input[0] as { text?: unknown } | undefined)?.text : undefined) ?? ""));
       return;
     case "turn/interrupt":

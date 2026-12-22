@@ -756,3 +756,16 @@ test("the codex adapter clean-up ends a fake server left by a failed test", asyn
     }
   }
 });
+
+describe("a message codex refuses", () => {
+  test("is not taken when the app-server answers the steer with an error", async () => {
+    const env = await setup("steer", { vars: { FAKE_CODEX_HOLD_TURN_START: "1", FAKE_CODEX_STEER_ERROR: "no turn to steer" } });
+    const session = await env.adapter.start(accessOf(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    const taken = session.sendMessage("please stop");
+    writeFileSync(env.release, "");
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("done");
+  });
+});

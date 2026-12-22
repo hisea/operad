@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeAdapter, type ClaudeAdapterOptions } from "../../../src/agents/claude/index.ts";
 import type { AccessProfile } from "../../../src/agents/access/index.ts";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { runWorker, type WorkerHooks } from "../../../src/agents/claude/worker.ts";
 import type { AgentEvent, AgentQuestion, AgentSession } from "../../../src/agents/index.ts";
 import {
   fakeSpawn,
@@ -942,5 +944,91 @@ describe("the MCP servers of a request", () => {
       });
       expect(h.lines()).toEqual([]);
     }
+  });
+});
+
+describe("a message claude is given mid-run", () => {
+  async function send(script: FakeScript, at: "hanging" | "start" = "hanging") {
+    const waiter = logWaiter();
+    const h = setup(script);
+    const adapter = new ClaudeAdapter({ env: { ...process.env }, spawnClaudeCodeProcess: fakeSpawn(script, h.record, waiter.log) });
+    const session = await adapter.start(request(join(h.root, "work")));
+    const early = at === "start" ? session.sendMessage("do not commit yet") : undefined;
+    const running = runSession(session);
+    if (early === undefined) await waiter.waitFor("fake-claude-hanging");
+    return { h, session, running, taken: early ?? session.sendMessage("do not commit yet") };
+  }
+  const hanging: FakeStep[] = [{ say: systemInit() }, { hang: true }];
+
+  test("is not taken when claude cancels it, also when it was sent early", async () => {
+    for (const at of ["hanging", "start"] as const) {
+      const { session, running, taken } = await send({ steps: hanging, message: "cancel" }, at);
+      expect(await taken).toBe(false);
+      await session.stop();
+      await running;
+    }
+  });
+
+  test("is not taken when the result comes first, and claude's own turn for it does not fail the reply", async () => {
+    const { running, taken } = await send({ steps: hanging, message: "late" });
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("done");
+  });
+
+  test("is not taken when the turn ends without claude starting on it", async () => {
+    const { running, taken } = await send({ steps: hanging, message: "unread" });
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("done");
+  });
+
+  test("is not taken when claude exits before it answers", async () => {
+    const { running, taken } = await send({ steps: hanging, message: "exit" });
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("failed");
+  });
+
+  test("is not given to a claude that cannot say it read it", async () => {
+    const { h, session, running, taken } = await send({ steps: [{ say: systemInit(undefined, []) }, { hang: true }] });
+    expect(await taken).toBe(false);
+    await session.stop();
+    await running;
+    expect(h.lines().filter((entry) => "userLater" in entry)).toEqual([]);
+  });
+
+  test("is not taken when the SDK refuses it", async () => {
+    let end: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const query = (() => {
+      const stream = (async function* () {
+        yield systemInit() as unknown as SDKMessage;
+        await ended;
+        yield result() as unknown as SDKMessage;
+      })();
+      return Object.assign(stream, {
+        initializationResult: async () => ({ account: {} }),
+        streamInput: () => Promise.reject(new Error("claude takes no more input")),
+        close: () => undefined,
+      });
+    }) as unknown as NonNullable<WorkerHooks["query"]>;
+    let give: ((text: string) => Promise<boolean>) | undefined;
+    const logs: string[] = [];
+    const running = runWorker(
+      { prompt: "hello", cwd: tempDir() },
+      {
+        line: () => undefined,
+        log: (text) => logs.push(text),
+        onMessage: (handler) => {
+          give = handler;
+        },
+      },
+      new AbortController().signal,
+      { query, spawnClaudeCodeProcess: fakeSpawn({ steps: [] }, join(tempDir(), "record"), () => undefined) },
+    );
+    expect(await give?.("do not commit yet")).toBe(false);
+    end();
+    await running;
+    expect(logs.join("\n")).toContain("claude takes no more input");
   });
 });

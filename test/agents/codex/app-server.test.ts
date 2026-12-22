@@ -141,7 +141,7 @@ test("a secret question is parsed, and is never put to the person", () => {
   expect(personQuestions(request)).toEqual([{ id: "loader", question: "How should it load?" }]);
 });
 
-test("a message before the turn id is left with the caller", () => {
+test("a message before the turn id is left with the caller", async () => {
   const server = client();
   const sent: Record<string, unknown>[] = [];
   const reply = (text: string): void => {
@@ -153,7 +153,7 @@ test("a message before the turn id is left with the caller", () => {
     JSON.stringify({ jsonrpc: "2.0", id: 2, result: { thread: { id: "t1" } } }),
     reply,
   );
-  expect(server.steer("too early")).toBe(false);
+  expect(await server.steer("too early")).toBe(false);
   // The turn never starts, so the message was never taken and no steer is sent.
   server.handleLine(
     JSON.stringify({ jsonrpc: "2.0", id: 3, error: { code: -32603, message: "no turn" } }),
@@ -161,3 +161,26 @@ test("a message before the turn id is left with the caller", () => {
   );
   expect(sent.some((line) => line.method === "turn/steer")).toBe(false);
 });
+
+for (const how of ["the turn ends", "the turn is cancelled"] as const) {
+  test(`a steer with no answer when ${how} was not taken`, async () => {
+    const server = client();
+    const sent: Record<string, unknown>[] = [];
+    const reply = (text: string): void => {
+      sent.push(JSON.parse(text) as Record<string, unknown>);
+    };
+    const line = (value: Record<string, unknown>): void => server.handleLine(JSON.stringify({ jsonrpc: "2.0", ...value }), reply);
+    line({ id: 1, result: {} });
+    line({ id: 2, result: { thread: { id: "t1" } } });
+    line({ id: 3, result: { turn: { id: "u1" } } });
+    const taken = server.steer("do not commit yet");
+    expect(sent.at(-1)?.method).toBe("turn/steer");
+    if (how === "the turn is cancelled") expect(server.cancel()).toBe(true);
+    line({
+      method: "turn/completed",
+      params: { threadId: "t1", turn: { id: "u1", status: how === "the turn ends" ? "completed" : "interrupted" } },
+    });
+    const soon = new Promise<string>((resolve) => setImmediate(() => resolve("no answer")));
+    expect(await Promise.race([taken, soon])).toBe(false);
+  });
+}

@@ -2,7 +2,9 @@
  * Runs one worker in the adapter's process and exposes it as an AgentSession.
  * The worker writes its old line shapes; this driver turns them into AgentEvent
  * values, puts access and agent questions to the session's answerQuestion, and
- * keeps the stream open until one end event has been delivered.
+ * keeps the stream open until one end event has been delivered. A message sent
+ * mid-run resolves with the worker's answer; the run's end or a stop answers
+ * false for every one still open.
  */
 
 import type {
@@ -376,8 +378,20 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
   let stopping: Promise<void> | undefined;
   let ended = false;
   let sessionId: string | null = null;
-  let handler: ((text: string) => void) | undefined;
-  const earlyMessages: string[] = [];
+  let handler: ((text: string) => Promise<boolean>) | undefined;
+  const earlyMessages: { readonly text: string; readonly answer: (taken: boolean) => void }[] = [];
+  const openAnswers = new Set<(taken: boolean) => void>();
+  // After what is already answered has been passed on: a worker's "taken" may
+  // arrive together with the line that ends the run.
+  const refuseOpen = (): void => {
+    setImmediate(() => {
+      earlyMessages.length = 0;
+      for (const answer of [...openAnswers]) answer(false);
+    });
+  };
+  const give = (to: (text: string) => Promise<boolean>, text: string, answer: (taken: boolean) => void): void => {
+    void to(text).then(answer, () => answer(false));
+  };
   let textSoFar = "";
   let thinkingSoFar = "";
   let anyText = false;
@@ -396,6 +410,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       ended = true;
       bridge.close("stop");
       stream.close();
+      refuseOpen();
     }
   };
 
@@ -583,7 +598,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
     askForm: (form) => bridge.askForm(form),
     onMessage: (next) => {
       handler = next;
-      for (const text of earlyMessages.splice(0)) next(text);
+      for (const early of earlyMessages.splice(0)) give(next, early.text, early.answer);
     },
   };
 
@@ -629,12 +644,14 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
     events: { [Symbol.asyncIterator]: () => stream.stream() },
     sendMessage: (text: string): Promise<boolean> => {
       if (ended || stopRequested) return Promise.resolve(false);
-      if (handler !== undefined) {
-        handler(text);
-      } else {
-        earlyMessages.push(text);
-      }
-      return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const answer = (taken: boolean): void => {
+          if (openAnswers.delete(answer)) resolve(taken);
+        };
+        openAnswers.add(answer);
+        if (handler !== undefined) give(handler, text, answer);
+        else earlyMessages.push({ text, answer });
+      });
     },
     answerQuestion: (questionId: string, answer: AgentAnswer): Promise<boolean> => {
       if (ended || stopRequested) return Promise.resolve(false);
@@ -646,6 +663,7 @@ export function createLocalSession(options: LocalSessionOptions): LocalSession {
       stopping = (async () => {
         if (!stopRequested) {
           stopRequested = true;
+          refuseOpen();
           bridge.close("stop");
           controller.abort();
         }

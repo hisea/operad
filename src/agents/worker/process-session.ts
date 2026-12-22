@@ -329,9 +329,7 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
 
       // The first line is the input object; later stdin lines are host replies.
       write(`${JSON.stringify(options.input)}\n`);
-      io.onMessage?.((text) => {
-        write(`${JSON.stringify({ type: "message", text })}\n`);
-      });
+      io.onMessage?.((text) => lines.send(text));
 
       const code = await runDone;
       cancel.removeEventListener("abort", onCancel);

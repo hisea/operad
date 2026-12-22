@@ -513,6 +513,7 @@ There is no history page: what a task did, step by step, is in its chat. Interna
 
 - Its first message is what to do. A reply to it changes what it does; there is no separate object for a brief or for rework.
 - A reply to a queued task changes what it will do; the task stays queued and still waits for what it waits for.
+- A message sent while a reply runs may be given to the running agent. It is taken only when the agent's program says it took it into that turn; a message not known to be taken is given to the next round.
 - A reply while a merge is in progress, before the merge has written the main branch, stops the merge and sends the task back to working. Writing the main branch is one step: once it is written the task is done, and a later reply opens a new task that follows it.
 - It has five states: queued (not started: it waits for another task, a start time or a place in its queue), working, pending (it waits for a person), done, and closed (stopped before it was done). A person sees the reason beside queued and pending, and the current step beside working.
 - Done is the end of every kind of task. A task that changed code is merged as part of becoming done, and its chat shows the merge as a line; a task that changed nothing (a review, a question, a scheduled report) is done with its last message as the result. Merged is not a state, and merging is not an action of its own.
