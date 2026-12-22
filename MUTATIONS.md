@@ -4336,3 +4336,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-d37f-M24 | ios/app/wiki.tsx | Linked from is not in the app's language | ios/app/wiki.test.tsx: in Chinese the wiki's words are Chinese |
 | 261221-d37f-M25 | desktop/src/logic/phonewiki.ts | the ! of an embed is left in the text | desktop/test/logic/phonewiki.test.ts: a note's images > embedded with |
 | 261221-ka6q-M1 | ios/Operad/App/AppModel.swift | after a pairing, the pages got a newly made server instead of the one the pairing checked | PairingTests.testThePagesUseTheServerThePairingChecked |
+| 261221-s2sk-M1 | ios/app/ui.tsx | the top bar's sides take their own widths and the title the space between, as before | ios/app/navbar.test.tsx: a short title is centred on the screen beside a long back label |
+| 261221-s2sk-M2 | ios/app/ui.tsx | the back label is never left out for the arrow alone | ios/app/navbar.test.tsx: a title that needs the room shortens the back label first |
+| 261221-s2sk-M3 | ios/app/ui.tsx | the width of what stands at the right is not measured | ios/app/navbar.test.tsx: a wider right side keeps the title centred and clear of it |

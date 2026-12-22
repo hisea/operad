@@ -1,11 +1,12 @@
 // The phone's own views, in the sizes of ios/design/README.md: sizes 12, 14, 16
 // and 26; targets of at least 44, buttons and fields 52 tall; fields of radius 16
 // on `well`; one filled primary. Colors are only the theme's tokens.
-import { Image, safeAreaInsets, Text, token, View } from "nsh";
+import { Image, safeAreaInsets, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { PairKeyboard } from "../../desktop/src/logic/phonefields";
 import { iconSource, type IconName } from "../../desktop/src/logic/icons";
+import { WORDS } from "../../desktop/src/logic/words";
 import { shadow } from "../../desktop/app/raised";
 
 /** A list page's title (26px, semibold) below the status bar. */
@@ -105,18 +106,61 @@ export function PrimaryButton(props: { readonly label: string; readonly onPress:
   );
 }
 
-/** A chevron and a label: the way back from an opened page (44 tall). */
-export function BackButton(props: { readonly label: string; readonly accessibilityLabel: string; readonly onPress: () => void; readonly clamp?: boolean }) {
+// A side of the bar narrower than this has no room for a letter of the back label: the arrow stands alone.
+const BACK_LABEL_ROOM = 72;
+
+// A chevron and a label: the way back from an opened page (44 tall). `bare` leaves the arrow alone; the name stays.
+function BackButton(props: { readonly label: string; readonly onPress: () => void; readonly bare: boolean }) {
   return (
     <BaseButton
       testID="back"
-      accessibilityLabel={props.accessibilityLabel}
+      accessibilityLabel={WORDS.backTo(props.label)}
       onPress={props.onPress}
-      class="h-11 flex-row items-center gap-[2px] rounded-(--radius-8) pr-[10px] pl-[6px] focus-visible:ring-2 focus-visible:ring-now"
+      class="h-11 min-w-11 shrink flex-row items-center gap-[2px] rounded-(--radius-8) pr-[10px] pl-[6px] focus-visible:ring-2 focus-visible:ring-now"
     >
       <Glyph name="left" color={token("mid")} />
-      <Text class={`text-base font-medium text-mid ${props.clamp === true ? "min-w-0 shrink line-clamp-1" : ""}`}>{props.label}</Text>
+      <Text testID="back-label" class={props.bare ? "hidden" : "min-w-0 shrink text-base font-medium text-mid line-clamp-1"}>
+        {props.label}
+      </Text>
     </BaseButton>
+  );
+}
+
+// The top bar of an opened page: the way back, what names the page, and the page's button. The title is centred on
+// the screen as in iOS's own bars: both sides are equally wide and never narrower than what stands at the right, so
+// a long title first takes the back label's room (down to the arrow) and only then ends in an ellipsis. Without a
+// title the back label has all the room the right leaves.
+export function NavBar(props: {
+  readonly back: string;
+  readonly onBack: () => void;
+  readonly title?: (() => JSX.Element) | undefined;
+  readonly right?: JSX.Element;
+}) {
+  const insets = safeAreaInsets();
+  const side = signal(Number.POSITIVE_INFINITY);
+  const least = signal(44);
+  const title = untracked(() => props.title);
+  return (
+    <View testID="nav-bar" class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
+      <View
+        testID="nav-left"
+        class="flex-1 basis-0 flex-row"
+        style={{ minWidth: title === undefined ? 44 : least() }}
+        onLayout={({ bounds }) => side.set(bounds.size.width)}
+      >
+        <BackButton label={props.back} onPress={props.onBack} bare={side() < BACK_LABEL_ROOM} />
+      </View>
+      {title === undefined ? null : (
+        <View testID="nav-title" class="min-w-0 shrink flex-row items-center justify-center gap-[6px] px-1">
+          {title()}
+        </View>
+      )}
+      <View class={`flex-row justify-end ${title === undefined ? "shrink-0" : "flex-1 basis-0"}`} style={{ minWidth: least() }}>
+        <View testID="nav-right" class="shrink-0 flex-row items-center" onLayout={({ bounds }) => least.set(Math.max(44, bounds.size.width))}>
+          {props.right}
+        </View>
+      </View>
+    </View>
   );
 }
 
