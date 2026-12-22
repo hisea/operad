@@ -29,6 +29,8 @@ import type { FollowState } from "../src/logic/chatstate";
 import { ChatPage } from "./chat";
 import { chooseListWidth, ListEdge, listWidth } from "./listedge";
 import { interfaceScale } from "./scale";
+import { newestOfText } from "../src/logic/jump";
+import type { Jumping } from "./jumping";
 import { BACK_SHIFT, ICON_END_SHIFT, scaled } from "../src/logic/toolbaredge";
 import { liveClock } from "./liveclock";
 import { shadow } from "./raised";
@@ -742,6 +744,8 @@ export function LogTail(props: {
   readonly contentClass?: string;
   /** Text of 12 in place of 13. */
   readonly small?: boolean;
+  /** The box is an output the button that jumps to the end serves: where it stands, what is new, and how to reach its end. */
+  readonly tail?: { readonly jump: Jumping; readonly bind: (toEnd: () => void) => void };
 }) {
   let scrollRef: ScrollRef | undefined;
   let scrolledFor: string | undefined;
@@ -753,6 +757,14 @@ export function LogTail(props: {
     scrolledFor = text;
     scrollRef?.scrollToEnd({ animated: false });
   };
+  const tail = props.tail;
+  if (tail !== undefined) {
+    tail.bind(() => {
+      atEnd = true;
+      scrollRef?.scrollToEnd({ animated: false });
+    });
+    effect(() => tail.jump.arrived(newestOfText(props.text())));
+  }
   return (
     <Scroll
       ref={(el) => {
@@ -761,13 +773,21 @@ export function LogTail(props: {
       testID={`${props.testID}-scroll`}
       class={props.class}
       contentClass={props.contentClass ?? ""}
-      onScroll={({ offset, size, contentSize }) => {
+      onScroll={(event) => {
+        const { offset, size, contentSize } = event;
         // Where the person is only counts while the text stands still: text that arrives moves the end away.
         if (contentSize.height === height) atEnd = offset.y + size.height >= contentSize.height - 24;
         height = contentSize.height;
+        tail?.jump.scrolled(event);
       }}
+      onLayout={({ bounds }) => tail?.jump.placed({ viewport: bounds.size.height })}
     >
-      <View onLayout={scrollToBottom}>
+      <View
+        onLayout={({ bounds }) => {
+          tail?.jump.placed({ content: bounds.size.height });
+          scrollToBottom();
+        }}
+      >
         <Text style={codeStyle()} testID={props.testID} class={`font-mono ${props.small === true ? "text-(length:--fs-code-12)" : "text-(length:--fs-code-13)"} leading-5 text-mid`}>
           {() => props.text()}
         </Text>

@@ -5,7 +5,7 @@ import { isRecord } from "../../platform/support.ts";
  *
  * pi's `context` hook gives each model call a deep copy of the transcript and
  * sends what the hook returns, so the session file and what a person sees stay
- * whole. This file is the decision and the rewrite; `worker.ts` registers it.
+ * whole. This file is the decision and the rewrite; `extension.ts` registers it.
  *
  * Why a time rule: every prune rewrites the cached prefix of the prompt. While
  * the provider's cache is alive a prune turns a cheap read into a write; once

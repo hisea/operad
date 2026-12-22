@@ -525,6 +525,74 @@ describe("a removal and what happens beside it", () => {
     }
   });
 
+  test("a run replied to, reviewed or come after while another is removed stays", async () => {
+    const f = await fixture();
+    try {
+      const { closedRun } = f.series(PROJECT);
+      const runs = [closedRun(), closedRun(), closedRun(), closedRun()];
+      closedRun();
+      // The runs in the order they are removed, which is the store's.
+      const [gone, replied, reviewed, after] = f.runner.tasks.list().map((task) => task.id).filter((id) => runs.includes(id));
+      if (!gone || !replied || !reviewed || !after) throw new Error("four runs expected");
+      // A reply reopens a run that is done, not one that is closed.
+      f.store.put("task", replied, { ...f.store.get("task", replied)?.data, state: "done" }, "test");
+      f.now.value = START + 8 * DAY;
+      const pass = f.runner.expireRuns();
+      expect(f.runner.tasks.get(gone)).toBeUndefined();
+      const opening = { owner: PROJECT, opener: { type: "chat", id: "chat" }, message: "more" } as const;
+      f.runner.tasks.reply(replied, "again");
+      f.runner.tasks.open({ ...opening, rules: { queue: "default" }, review: { of: reviewed, commit: "c" } });
+      const never = f.runner.tasks.open(
+        { ...opening, rules: { queue: "default", start: { kind: "at", at: START + 1000 * DAY } } },
+        { confirmed: true },
+      );
+      f.runner.tasks.open({ ...opening, rules: { queue: "default", after: [after, never.id] } });
+      await pass;
+      expect([replied, reviewed, after].map((id) => f.runner.tasks.get(id) !== undefined)).toEqual([true, true, true]);
+    } finally {
+      await close(f);
+    }
+  });
+
+  test("the tasks a pass reads grow with the runs that are due, not with their square", async () => {
+    // How often a pass that removes this many runs reads a field of a task it was given.
+    const reads = async (due: number): Promise<number> => {
+      const f = await fixture();
+      try {
+        const { closedRun } = f.series(PROJECT);
+        const runs = Array.from({ length: due }, closedRun);
+        closedRun();
+        // A pass with nothing due: what the ended runs set off is over before the counting starts.
+        await f.runner.expireRuns();
+        let count = 0;
+        const counted = (found: Task): Task =>
+          new Proxy(found, {
+            get: (target, field, receiver): unknown => {
+              count += 1;
+              return Reflect.get(target, field, receiver);
+            },
+          });
+        const list = f.runner.tasks.list.bind(f.runner.tasks);
+        const get = f.runner.tasks.get.bind(f.runner.tasks);
+        f.runner.tasks.list = (filter) => list(filter).map(counted);
+        f.runner.tasks.get = (id) => {
+          const found = get(id);
+          return found === undefined ? undefined : counted(found);
+        };
+        f.now.value = START + 8 * DAY;
+        await f.runner.expireRuns();
+        expect(runs.filter((id) => get(id) !== undefined)).toEqual([]);
+        return count;
+      } finally {
+        await close(f);
+      }
+    };
+    const few = await reads(10);
+    expect(few).toBeGreaterThan(10);
+    // Four times the runs: about four times the reads, where a look at every task for every run reads sixteen times.
+    expect(await reads(40)).toBeLessThan(6 * few);
+  });
+
   test("files left by a stopped pass are deleted by the next", async () => {
     const f = await fixture();
     try {

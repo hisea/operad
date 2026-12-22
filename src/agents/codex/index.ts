@@ -4,45 +4,19 @@
  */
 
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
-import { basename, dirname } from "node:path";
-import type {
-  AgentAdapter,
-  AgentEvent,
-  AgentModelError,
-  AgentResumeRequest,
-  AgentSession,
-  AgentStartRequest,
-  AgentUsage,
-} from "../adapter.ts";
-import {
-  hasLiveAccess,
-  liveAccess,
-  readProfile,
-  summarizeCall,
-  withDefaultAccess,
-  type AccessProfile,
-} from "../access/index.ts";
-import { isRecord } from "../../platform/support.ts";
-import { isPassingFailureMessage } from "../failures.ts";
+import type { AgentAdapter, AgentResumeRequest, AgentSession, AgentStartRequest } from "../adapter.ts";
+import { liveAccess, readProfile, withDefaultAccess, type AccessLevel, type AccessProfile } from "../access/index.ts";
+import { messageOf } from "../../platform/support.ts";
 import { findProgram } from "../../platform/command-program.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
-import { DEFAULT_POLL_MS, watchDirectory } from "../../platform/watch.ts";
-import { AgentProcess, directoryProblem, type AgentProcessExit } from "../runtime/process.ts";
-import {
-  GrantTracker,
-  SessionRuntime,
-} from "../runtime/session.ts";
+import type { watchDirectory } from "../../platform/watch.ts";
+import { watchLevel, type LevelWatch } from "../runtime/level-watch.ts";
+import { AgentProcess, directoryProblem } from "../runtime/process.ts";
+import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
-import { askQuestions, answerFor, isSkipped } from "../runtime/question-form.ts";
-import {
-  AppServerClient,
-  personQuestions,
-  type AppServerEnd,
-  type AppServerError,
-  type AppServerQuestionAnswers,
-} from "./app-server.ts";
-import type { AccessLevel } from "../access/index.ts";
-import { decideAccess } from "./access.ts";
+import { AppServerClient, type AppServerEnd } from "./app-server.ts";
+import { allowsCall, answerQuestions, type CodexAsks } from "./asks.ts";
+import { brokenEnding, codexEndingOf, type CodexEnding, type CodexRunResult } from "./end.ts";
 import { CodexEvents } from "./events.ts";
 
 /** The sandbox a run uses: write access to the worktree and nothing outside it. */
@@ -121,263 +95,6 @@ function commandOf(setting: unknown): readonly string[] {
   return setting.filter((word): word is string => typeof word === "string");
 }
 
-/** The Codex error info of an error: a string, or the key of an object. */
-function errorInfo(error: AppServerError): string | undefined {
-  const data = error.data;
-  if (!isRecord(data)) return undefined;
-  const info = data["codexErrorInfo"];
-  if (typeof info === "string") return info;
-  if (isRecord(info)) return Object.keys(info)[0];
-  return undefined;
-}
-
-function errorText(error: AppServerError): string {
-  const data = error.data;
-  if (isRecord(data) && typeof data["message"] === "string" && data["message"].length > 0) {
-    return data["message"];
-  }
-  return error.message;
-}
-
-interface LegacyModelError {
-  readonly kind: string;
-  readonly status: number | null;
-  readonly retry_after_secs: number | null;
-}
-
-/** How one app-server error ends the step. */
-export interface Failure {
-  readonly reason: string;
-  readonly message: string;
-  readonly retryable?: true | undefined;
-  readonly modelError?: LegacyModelError;
-  readonly signInCommand?: string;
-}
-
-const PASSING_INFO = new Set([
-  "serverOverloaded",
-  "httpConnectionFailed",
-  "responseStreamConnectionFailed",
-  "responseStreamDisconnected",
-  "internalServerError",
-]);
-
-function passingFailure(info: string | undefined, message: string, usage = false): boolean {
-  if (usage) return false;
-  if (info !== undefined && PASSING_INFO.has(info)) return true;
-  return isPassingFailureMessage(message);
-}
-
-const UNAVAILABLE = /\b429\b|\b(?:503|529)\b|overloaded|rate[ _-]?limit|too many requests/i;
-const USAGE_LIMIT =
-  /usage[ _-]?limit|quota|exceeded your (?:current )?(?:usage|plan|quota)|insufficient[ _-]credit|out of credits/i;
-const RETRY_AFTER =
-  /\b(?:retry[- ]after|try again (?:in|after)|retry in|available(?: again)? in|resets? in)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo(?:nths?)?)?(?![a-z])/i;
-
-function retryAfterSecs(message: string): number | undefined {
-  const found = RETRY_AFTER.exec(message);
-  if (found === null) return undefined;
-  const unit = found[2];
-  if (unit === undefined && /^\s*[a-z]/i.test(message.slice(found.index + found[0].length))) {
-    return undefined;
-  }
-  const value = Number(found[1]);
-  if (!Number.isFinite(value) || value <= 0) return undefined;
-  const unitName = (unit ?? "s").toLowerCase();
-  const factor =
-    unitName.startsWith("millisecond") || unitName === "ms"
-      ? 1 / 1000
-      : unitName.startsWith("min") || unitName === "m"
-        ? 60
-        : unitName.startsWith("h")
-          ? 60 * 60
-          : unitName.startsWith("mo")
-            ? 30 * 24 * 60 * 60
-            : unitName.startsWith("w")
-              ? 7 * 24 * 60 * 60
-              : unitName.startsWith("d")
-                ? 24 * 60 * 60
-                : 1;
-  const seconds = Math.ceil(value * factor);
-  return seconds > 0 ? seconds : undefined;
-}
-
-function modelErrorFrom(kind: string, message: string): LegacyModelError {
-  const status = /\b(429|503|529)\b/.exec(message);
-  return {
-    kind,
-    status: status === null ? null : Number(status[1]),
-    retry_after_secs: retryAfterSecs(message) ?? null,
-  };
-}
-
-function modelErrorOf(message: string): LegacyModelError {
-  const status = /\b(429|503|529)\b/.exec(message);
-  let kind = "protocol";
-  if (USAGE_LIMIT.test(message)) kind = "usage_limit";
-  else if (UNAVAILABLE.test(message)) kind = "unavailable";
-  return {
-    kind,
-    status: status === null ? null : Number(status[1]),
-    retry_after_secs: retryAfterSecs(message) ?? null,
-  };
-}
-
-function modelFailure(info: string | undefined, message: string): Failure | undefined {
-  if (
-    info === "usageLimitExceeded" ||
-    info === "rateLimitExceeded" ||
-    info === "contextWindowExceeded" ||
-    info === "sessionBudgetExceeded"
-  ) {
-    return { reason: "model_error", message, modelError: modelErrorFrom("usage_limit", message) };
-  }
-  if (
-    info === "serverOverloaded" ||
-    info === "modelNotFound" ||
-    info === "flexUnavailable" ||
-    info === "policyCapacityUnavailable"
-  ) {
-    return { reason: "model_error", message, modelError: modelErrorFrom("unavailable", message) };
-  }
-  if (info === "unauthorized") {
-    return {
-      reason: "not_logged_in",
-      message: "Codex is not logged in; run `codex login` first",
-      signInCommand: "codex login",
-    };
-  }
-  return undefined;
-}
-
-/** Maps an app-server failure to the step's failure. */
-export function failureOf(end: AppServerEnd, model: string | undefined): Failure {
-  if (end.kind === "error") {
-    if (end.otherSession !== undefined) {
-      return {
-        reason: "session_missing",
-        message: `codex did not continue the session ${end.sessionId}; it answered with ${end.otherSession}`,
-      };
-    }
-    const info = errorInfo(end.error);
-    const message = errorText(end.error);
-    const mapped = modelFailure(info, message);
-    if (mapped !== undefined) {
-      const retryable =
-        mapped.reason === "model_error" &&
-        info !== "modelNotFound" &&
-        info !== "usageLimitExceeded" &&
-        info !== "rateLimitExceeded" &&
-        info !== "contextWindowExceeded" &&
-        info !== "sessionBudgetExceeded" &&
-        passingFailure(info, message);
-      if (mapped.reason === "model_error" && end.stage === "session" && model !== undefined) {
-        return {
-          ...mapped,
-          message: `Codex does not offer the model ${model}: ${message}`,
-          ...(retryable ? { retryable: true } : {}),
-        };
-      }
-      return { ...mapped, ...(retryable ? { retryable: true } : {}) };
-    }
-    if (end.stage === "session") {
-      if (/resume|thread|session/i.test(message)) {
-        return {
-          reason: "session_missing",
-          message,
-          ...(passingFailure(info, message) ? { retryable: true } : {}),
-        };
-      }
-      return {
-        reason: "protocol",
-        message: `Codex failed to start a thread: ${message}`,
-        ...(passingFailure(info, message) ? { retryable: true } : {}),
-      };
-    }
-    if (end.stage === "prompt") {
-      if (/effort|reasoning/i.test(message)) {
-        return {
-          reason: "invalid_args",
-          message: `Codex refused the reasoning effort: ${message}`,
-        };
-      }
-      const byText = modelErrorOf(message);
-      return {
-        reason: "model_error",
-        message,
-        ...(passingFailure(info, message, byText.kind === "usage_limit") ? { retryable: true } : {}),
-        modelError: modelErrorFrom(byText.kind, message),
-      };
-    }
-    return {
-      reason: "protocol",
-      message: `Codex failed at ${end.stage}: ${message}`,
-      ...(passingFailure(info, message) ? { retryable: true } : {}),
-    };
-  }
-  const error = end.error;
-  if (error !== null) {
-    const info = errorInfo(error);
-    const message = errorText(error);
-    const mapped = modelFailure(info, message);
-    if (mapped !== undefined) {
-      const retryable =
-        mapped.reason === "model_error" &&
-        info !== "modelNotFound" &&
-        info !== "usageLimitExceeded" &&
-        info !== "rateLimitExceeded" &&
-        info !== "contextWindowExceeded" &&
-        info !== "sessionBudgetExceeded" &&
-        passingFailure(info, message);
-      return { ...mapped, ...(retryable ? { retryable: true } : {}) };
-    }
-    const byText = modelErrorOf(message);
-    return {
-      reason: "model_error",
-      message,
-      ...(passingFailure(info, message, byText.kind === "usage_limit") ? { retryable: true } : {}),
-      modelError: modelErrorFrom(byText.kind, message),
-    };
-  }
-  return { reason: "stop_reason", message: `Codex stopped the turn: ${end.stopReason}` };
-}
-
-function modelErrorFor(message: string, legacy: LegacyModelError, now: () => number): AgentModelError {
-  const retry = legacy.retry_after_secs;
-  return {
-    kind:
-      legacy.kind === "usage_limit" || legacy.kind === "unavailable"
-        ? legacy.kind
-        : "protocol",
-    message,
-    status: legacy.status,
-    retry_after_secs: retry,
-    ...(retry === null ? {} : { reported_at: now() }),
-  };
-}
-
-function usageOf(end: AppServerEnd | undefined): AgentUsage | undefined {
-  if (end?.kind !== "stopped" || end.usage === null) return undefined;
-  const usage = end.usage;
-  const contextUsed =
-    usage === null
-      ? undefined
-      : (usage.inputTokens ?? 0) +
-        (usage.cachedReadTokens ?? 0) +
-        (usage.cachedWriteTokens ?? 0);
-  return {
-    ...(usage.inputTokens === undefined ? {} : { inputTokens: usage.inputTokens }),
-    ...(usage.outputTokens === undefined ? {} : { outputTokens: usage.outputTokens }),
-    ...(usage.cachedReadTokens === undefined ? {} : { cacheReadTokens: usage.cachedReadTokens }),
-    ...(usage.cachedWriteTokens === undefined ? {} : { cacheWriteTokens: usage.cachedWriteTokens }),
-    costMicros: null,
-    ...(contextUsed === undefined ? {} : { contextUsed }),
-    ...(usage.modelContextWindow !== undefined && usage.modelContextWindow > 0
-      ? { contextWindow: usage.modelContextWindow }
-      : {}),
-  };
-}
-
 /** What an adapter may configure for every codex session it starts. */
 export interface CodexAdapterOptions {
   /** The program and arguments that start `codex app-server`; unset finds the `codex` of PATH. */
@@ -437,400 +154,220 @@ export class CodexAdapter implements AgentAdapter {
     request: AgentStartRequest,
     resumeSession: string | undefined,
   ): Promise<void> {
-    const now = this.options.now ?? Date.now;
-    const clock = this.options.clock ?? systemClock;
-    const secrets = this.options.secretValues ?? [];
-    const read = readProfile(withDefaultAccess(request.access));
-    if (!read.ok) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: `access.${read.message}`,
-      });
-      return;
-    }
-    const baseProfile = read.profile;
-    const startProfile = liveAccess(baseProfile);
-    const grants = this.grants;
-    if (
-      startProfile.readOnly === true ||
-      (startProfile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(startProfile.level))
-    ) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message:
-          "codex carries only the full access level: it runs inside its own workspace sandbox, so a lower level or a read-only working directory cannot be enforced",
-      });
-      return;
-    }
-    const cwdProblem = directoryProblem(request.cwd);
-    if (cwdProblem !== undefined) {
-      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
-      return;
-    }
-
-    let command: readonly string[];
+    let plan: CodexPlan;
     try {
-      command = commandOf(this.options.command);
+      plan = planOf(runtime, request, resumeSession, this.options, this.grants);
     } catch (error) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      runtime.end("failed", { sessionId: resumeSession ?? null, message: messageOf(error) });
       return;
     }
-    const program = command[0] ?? "codex";
-    const programArgs = command.slice(1);
+    await runCodex(plan);
+  }
+}
 
-    let client: AppServerClient | undefined;
-    let process: AgentProcess | undefined;
-    let graceTimer: unknown;
-    let lowered: string | undefined;
-    let stopLevelWatch: (() => void) | undefined;
-    let settle: () => void = () => undefined;
-    const settled = new Promise<void>((resolve) => {
-      settle = resolve;
-    });
+/** What one run is made of, decided before codex starts. */
+interface CodexPlan {
+  readonly runtime: SessionRuntime;
+  readonly request: AgentStartRequest;
+  readonly resumeSession: string | undefined;
+  readonly options: CodexAdapterOptions;
+  readonly grants: GrantTracker;
+  /** The profile the run was asked for with; its live level is watched. */
+  readonly baseProfile: AccessProfile;
+  /** The profile as it stood when the run started. */
+  readonly profile: AccessProfile;
+  readonly program: string;
+  readonly args: readonly string[];
+  readonly model: string | undefined;
+  readonly now: () => number;
+  readonly clock: Clock;
+  readonly secrets: readonly string[];
+}
 
-    runtime.setStopHandler(async () => {
-      const running = client;
-      const proc = process;
-      if (lowered !== undefined) {
-        proc?.kill();
-      } else if (running !== undefined && !running.finished) {
-        if (!running.cancel()) void proc?.terminate();
-        else {
-          graceTimer = clock.setTimeout(() => {
-            graceTimer = undefined;
-            void proc?.terminate();
-          }, this.options.cancelGraceMs ?? CANCEL_GRACE_MS);
-        }
-      } else {
-        void proc?.terminate();
-      }
-      await settled;
-    });
+/** Throws the message a run that cannot start ends with. */
+function planOf(
+  runtime: SessionRuntime,
+  request: AgentStartRequest,
+  resumeSession: string | undefined,
+  options: CodexAdapterOptions,
+  grants: GrantTracker,
+): CodexPlan {
+  const read = readProfile(withDefaultAccess(request.access));
+  if (!read.ok) throw new Error(`access.${read.message}`);
+  const profile = liveAccess(read.profile);
+  if (profile.readOnly === true || (profile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(profile.level))) {
+    throw new Error(
+      "codex carries only the full access level: it runs inside its own workspace sandbox, so a lower level or a read-only working directory cannot be enforced",
+    );
+  }
+  const problem = directoryProblem(request.cwd);
+  if (problem !== undefined) throw new Error(problem);
+  const [program = "codex", ...args] = commandOf(options.command);
+  return {
+    runtime,
+    request,
+    resumeSession,
+    options,
+    grants,
+    baseProfile: read.profile,
+    profile,
+    program,
+    args,
+    model: request.model ?? options.model,
+    now: options.now ?? Date.now,
+    clock: options.clock ?? systemClock,
+    secrets: options.secretValues ?? [],
+  };
+}
 
-    const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;
-    if (levelFile !== undefined) {
-      const file = levelFile;
-      const check = (): void => {
-        if (runtime.finished || runtime.stopped || lowered !== undefined) return;
-        const live = liveAccess(baseProfile);
-        const below =
-          live.level !== undefined && live.level !== "full"
-            ? live.level
-            : live.readOnly === true
-              ? "read-only"
-              : undefined;
-        if (below === undefined) return;
-        lowered = below;
-        void runtime.stop();
-      };
-      // The watch is the fast path; a missed directory event is caught by the check on a timer.
-      const stopWatch = (this.options.watchLevel ?? watchDirectory)(dirname(file), (name) => {
-        if (name !== null && name !== basename(file)) return;
-        check();
-      });
-      let timer: unknown;
-      let polling = true;
-      const poll = (): void => {
-        timer = clock.setTimeout(() => {
-          if (!polling) return;
-          check();
-          poll();
-        }, DEFAULT_POLL_MS);
-      };
-      poll();
-      stopLevelWatch = () => {
-        polling = false;
-        clock.clearTimeout(timer);
-        stopWatch();
-      };
+/** The one app-server of a run and the client that speaks to it. */
+interface CodexServer {
+  client: AppServerClient | undefined;
+  process: AgentProcess | undefined;
+  graceTimer: unknown;
+}
+
+/** The client of a run: what it sends codex, and what it does with what codex tells and asks. */
+function clientOf(plan: CodexPlan, server: CodexServer): AppServerClient {
+  const { runtime, request, resumeSession, profile, model, secrets } = plan;
+  const { cwd } = request;
+  const events = new CodexEvents({
+    runtime,
+    now: plan.now,
+    cwd,
+    profile,
+    secrets,
+    active: () => server.client?.active === true,
+  });
+  const asks: CodexAsks = {
+    runtime,
+    profile,
+    cwd,
+    secrets,
+    grants: plan.grants,
+    session: () => server.client?.sessionId ?? null,
+  };
+  const effort = request.effort ?? plan.options.effort;
+  const mcpServers = mcpServersOf(request).map((entry) => ({
+    name: entry.name,
+    command: entry.command,
+    args: [...entry.args],
+    ...(entry.env === undefined ? {} : { env: entry.env }),
+    ...(entry.envVars === undefined ? {} : { envVars: entry.envVars }),
+  }));
+  return new AppServerClient({
+    cwd,
+    prompt: [{ type: "text", text: request.prompt, text_elements: [] }],
+    ...(resumeSession === undefined ? {} : { resumeSession }),
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(mcpServers.length === 0 ? {} : { mcpServers }),
+    approvalPolicy: APPROVAL_POLICY,
+    sandbox: SANDBOX_MODE,
+    clientName: "operad",
+    onNotification: (method, params) => events.handle(method, params),
+    onQuestion: (questions) => answerQuestions(asks, questions),
+    onPermission: async (permission) => {
+      const allowed = await allowsCall(asks, permission);
+      if (!allowed) events.blocked(permission.toolCallId);
+      return allowed;
+    },
+  });
+}
+
+/** Interrupts the turn and gives codex the grace to answer; with no turn to interrupt its process is ended. */
+function stopServer(plan: CodexPlan, server: CodexServer, atOnce: boolean): void {
+  const { client, process } = server;
+  if (atOnce) {
+    process?.kill();
+    return;
+  }
+  if (client === undefined || client.finished || !client.cancel()) {
+    void process?.terminate();
+    return;
+  }
+  server.graceTimer = plan.clock.setTimeout(() => {
+    server.graceTimer = undefined;
+    void process?.terminate();
+  }, plan.options.cancelGraceMs ?? CANCEL_GRACE_MS);
+}
+
+/** Starts codex, gives it the prompt and waits until its process is gone. */
+async function runServer(plan: CodexPlan, server: CodexServer): Promise<Pick<CodexRunResult, "end" | "exit">> {
+  const { runtime } = plan;
+  const client = clientOf(plan, server);
+  server.client = client;
+  void client.turnKnown.then(() => {
+    if (client.finished || runtime.stopped) return;
+    runtime.setMessageHandler((text) => (client.finished ? false : client.steer(text)));
+  });
+  const process = new AgentProcess({
+    program: plan.program,
+    args: plan.args,
+    cwd: plan.request.cwd,
+    env: envOf(plan.options.env),
+    clock: plan.clock,
+    onLine: (line) => client.handleLine(line, (text) => server.process?.writeLine(text)),
+    onOverflow: () => server.process?.kill(),
+  });
+  server.process = process;
+  process.writeLine(client.first);
+  let end: AppServerEnd | undefined;
+  void client.ended.then((value) => {
+    end = value;
+    void process.terminate();
+  });
+  const exit = await process.done;
+  if (end === undefined && client.finished) end = await client.ended;
+  return { end, exit };
+}
+
+/** Tells the session how it ended: its usage, then its one end event. */
+function endSession(runtime: SessionRuntime, ending: CodexEnding): void {
+  const { reason, ...rest } = ending;
+  if (rest.usage !== undefined) runtime.emit({ type: "usage", usage: rest.usage });
+  runtime.end(reason, rest);
+}
+
+/** Runs one codex session to its end event. */
+async function runCodex(plan: CodexPlan): Promise<void> {
+  const { runtime, resumeSession, clock } = plan;
+  const asked = resumeSession ?? null;
+  const server: CodexServer = { client: undefined, process: undefined, graceTimer: undefined };
+  let level: LevelWatch | undefined;
+  let settle: () => void = () => undefined;
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  const clearGrace = (): void => {
+    if (server.graceTimer !== undefined) clock.clearTimeout(server.graceTimer);
+    server.graceTimer = undefined;
+  };
+  runtime.setStopHandler(async () => {
+    // A lowered level is enforced at once: codex may still act on the old one.
+    stopServer(plan, server, level?.lowered !== undefined);
+    await settled;
+  });
+  level = watchLevel({ runtime, profile: plan.baseProfile, clock, watch: plan.options.watchLevel });
+
+  try {
+    if (runtime.stopped) {
+      runtime.end("cancelled", { sessionId: asked });
+      return;
     }
-
-    try {
-      if (runtime.stopped) {
-        runtime.end("cancelled", { sessionId: resumeSession ?? null });
-        return;
-      }
-      const events = new CodexEvents({
-        runtime,
-        now,
-        cwd: request.cwd,
-        profile: startProfile,
-        secrets,
-        active: () => client?.active === true,
-      });
-      const model = request.model ?? this.options.model;
-      const effort = request.effort ?? this.options.effort;
-      const mcpServers = mcpServersOf(request);
-      const server = new AppServerClient({
-        cwd: request.cwd,
-        prompt: [{ type: "text", text: request.prompt, text_elements: [] }],
-        ...(resumeSession === undefined ? {} : { resumeSession }),
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
-        ...(mcpServers.length === 0
-          ? {}
-          : {
-              mcpServers: mcpServers.map((entry) => ({
-                name: entry.name,
-                command: entry.command,
-                args: [...entry.args],
-                ...(entry.env === undefined ? {} : { env: entry.env }),
-                ...(entry.envVars === undefined ? {} : { envVars: entry.envVars }),
-              })),
-            }),
-        approvalPolicy: APPROVAL_POLICY,
-        sandbox: SANDBOX_MODE,
-        clientName: "operad",
-        onNotification: (method, params) => events.handle(method, params),
-        async onQuestion(qrequest) {
-          const answers: Record<string, readonly string[]> = {};
-          for (const question of qrequest.questions) {
-            if (question.isSecret === true) answers[question.id] = [];
-          }
-          if (liveAccess(startProfile).background === true) {
-            for (const question of qrequest.questions) answers[question.id] = [];
-            return answers;
-          }
-          const asked = personQuestions(qrequest);
-          const quoted = asked.flatMap((question) => [
-            question.id,
-            question.question,
-            question.header ?? "",
-            ...(question.options ?? []).flatMap((option) => [
-              option.label,
-              option.description ?? "",
-            ]),
-          ]);
-          if (
-            secrets.some(
-              (secret) =>
-                secret.length > 0 && quoted.some((value) => value.includes(secret)),
-            )
-          ) {
-            for (const question of asked) answers[question.id] = [];
-            return answers;
-          }
-          const form = askQuestions(
-            asked.map((question) => ({
-              id: question.id,
-              text: question.question,
-              ...(question.header === undefined ? {} : { header: question.header }),
-              ...(question.options === undefined ? {} : { choices: question.options }),
-              freeText: true,
-            })),
-          );
-          if (form.length === 0) return answers;
-          const got = await runtime.askForm({
-            questions: form,
-            session: client?.sessionId ?? null,
-          });
-          if (got.decision === "stop") return undefined;
-          for (const [index, question] of form.entries()) {
-            const key = asked[index]?.id ?? question.id;
-            const answer = answerFor(got.answers, question.id);
-            answers[key] = isSkipped(answer)
-              ? []
-              : [
-                  ...(answer?.choices ?? []),
-                  ...(answer?.text === undefined ? [] : [answer.text]),
-                ];
-          }
-          return answers;
-        },
-        async onPermission(permission) {
-          const decision = await decideAccess(
-            liveAccess(startProfile),
-            permission.method,
-            permission.params,
-            permission.item,
-            request.cwd,
-            {
-              useGrant: (waitId) => grants.use(waitId),
-              ask: async (question) => {
-                const shown =
-                  summarizeCall(
-                    liveAccess(startProfile),
-                    question.tool ?? "bash",
-                    question.tool === "edit"
-                      ? { path: question.value }
-                      : { command: question.value },
-                    request.cwd,
-                    { secrets, forQuestion: true },
-                  ) ?? question.shown ?? question.value;
-                if (
-                  secrets.some(
-                    (secret) =>
-                      secret.length > 0 &&
-                      (question.value.includes(secret) || shown.includes(secret)),
-                  )
-                ) {
-                  return {
-                    decision: "deny",
-                    reason: "the call holds a secret value, so nobody is asked about it",
-                  };
-                }
-                return await runtime.askCall({
-                  kind: question.kind,
-                  value: question.value,
-                  ...(question.tool === undefined ? {} : { tool: question.tool }),
-                  ...(question.outward === undefined ? {} : { outward: question.outward }),
-                  shown,
-                  session: client?.sessionId ?? null,
-                });
-              },
-              shown: (call) =>
-                summarizeCall(
-                  liveAccess(startProfile),
-                  call.tool,
-                  call.input,
-                  request.cwd,
-                  { secrets, keepLines: true, forQuestion: true },
-                ) ?? call.tool,
-            },
-          );
-          if (!decision.allow) {
-            events.blocked(permission.toolCallId);
-          }
-          return decision.allow;
-        },
-      });
-      client = server;
-      void server.turnKnown.then(() => {
-        if (server.finished || runtime.stopped) return;
-        runtime.setMessageHandler((text) => {
-          if (server.finished) return false;
-          return server.steer(text);
-        });
-      });
-
-      process = new AgentProcess({
-        program,
-        args: programArgs,
-        cwd: request.cwd,
-        env: envOf(this.options.env),
-        clock,
-        onLine: (line) => {
-          server.handleLine(line, (text) => {
-            process?.writeLine(text);
-          });
-        },
-        onOverflow: () => {
-          process?.kill();
-        },
-      });
-      const proc = process;
-      proc.writeLine(server.first);
-
-      let end: AppServerEnd | undefined;
-      void server.ended.then((value) => {
-        end = value;
-        void process?.terminate();
-      });
-      const exit: AgentProcessExit = await proc.done;
-      if (end === undefined && server.finished) end = await server.ended;
-      while (graceTimer !== undefined) {
-        clock.clearTimeout(graceTimer);
-        graceTimer = undefined;
-      }
-      if (runtime.finished) return;
-
-      const sessionId = end?.kind === "stopped" ? end.sessionId : (end?.sessionId ?? resumeSession ?? null);
-      if (lowered !== undefined) {
-        runtime.end("failed", {
-          sessionId: sessionId ?? resumeSession ?? null,
-          message: `the chat's access level was lowered to ${lowered} while codex was running; codex runs inside its own workspace sandbox, so the run was stopped`,
-        });
-        return;
-      }
-      const finishFailure = (failure: Failure): void => {
-        const modelError =
-          failure.modelError === undefined
-            ? undefined
-            : modelErrorFor(failure.message, failure.modelError, now);
-        runtime.end("failed", {
-          sessionId: sessionId ?? resumeSession ?? null,
-          message: failure.message,
-          ...(failure.retryable === true ? { retryable: true } : {}),
-          ...(failure.signInCommand === undefined ? {} : { signInCommand: failure.signInCommand }),
-          ...(modelError === undefined ? {} : { modelError }),
-        });
-      };
-
-      if (runtime.stopped) {
-        runtime.end("cancelled", { sessionId: sessionId ?? resumeSession ?? null });
-        return;
-      }
-      if (exit.missing === true) {
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message: `${program} was not found on PATH`,
-        });
-        return;
-      }
-      if (exit.spawnError !== undefined) {
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message: `the agent could not be started: ${exit.spawnError}`,
-        });
-        return;
-      }
-      if (exit.lineTooLong === true) {
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message: "the agent printed a line longer than the limit",
-        });
-        return;
-      }
-      if (end === undefined) {
-        const tail = exit.stderrTail.trim();
-        const message =
-          `the agent ended without a result (exit code ${exit.code ?? 0})` +
-          (tail.length > 0 ? `: ${tail}` : "");
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message,
-          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-        });
-        return;
-      }
-      if (end.kind === "error") {
-        finishFailure(failureOf(end, model));
-        return;
-      }
-      if (end.stopReason === "completed") {
-        const usage = usageOf(end);
-        if (usage !== undefined) runtime.emit({ type: "usage", usage });
-        runtime.end("done", {
-          sessionId: sessionId ?? resumeSession ?? null,
-          ...(usage === undefined ? {} : { usage }),
-        });
-        return;
-      }
-      if (end.stopReason === "interrupted") {
-        runtime.end("cancelled", { sessionId: sessionId ?? resumeSession ?? null });
-        return;
-      }
-      finishFailure(failureOf(end, model));
-    } catch (error) {
-      if (!runtime.finished) {
-        const message = error instanceof Error ? error.message : String(error);
-        runtime.end("failed", {
-          sessionId: resumeSession ?? null,
-          message,
-          ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-        });
-      }
-    } finally {
-      stopLevelWatch?.();
-      while (graceTimer !== undefined) {
-        clock.clearTimeout(graceTimer);
-        graceTimer = undefined;
-      }
-      settle();
-    }
+    const result = await runServer(plan, server);
+    clearGrace();
+    if (runtime.finished) return;
+    endSession(
+      runtime,
+      codexEndingOf({ ...plan, ...result, lowered: level.lowered, stopRequested: runtime.stopped }),
+    );
+  } catch (error) {
+    if (!runtime.finished) endSession(runtime, brokenEnding(messageOf(error), asked));
+  } finally {
+    level.stop();
+    clearGrace();
+    settle();
   }
 }
 

@@ -11,5 +11,6 @@ export * from "./items.ts";
 export { isPersonsOwn, typedSkillText, FIELD_COMMANDS } from "./typed-skill.ts";
 export { SecretMask, type SecretMaskOptions } from "./secret-mask.ts";
 export { chatContext, contextOfUsage } from "./context.ts";
-export { promptFor, openChats } from "./chats.ts";
+export { openChats } from "./chats.ts";
+export { promptFor } from "./round-start.ts";
 export { maskedFactPayload } from "./mask-fact.ts";
