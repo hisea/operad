@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
+import { WAITING_FOR_ACCEPTANCE } from "../../src/tasks/waiting.ts";
 import type { ModelRequest } from "../fixtures/fake-model.ts";
 import { chatOf, connected, dropped, noRuns, reach, SERVER, stopAgentWorld, tasksFolder, world, type World } from "../fixtures/node-agent-world.ts";
 import { holdingScript, joinedFolder, startDaemon, startProxy, startServer, type Served } from "../fixtures/node-world.ts";
@@ -18,7 +19,7 @@ afterEach(stopAgentWorld);
 const NO_REVIEW = { review: undefined };
 
 const accepting = (task: { readonly id: string; readonly state: string; readonly reason?: string }): boolean =>
-  task.id === "a" && task.state === "pending" && task.reason === "waiting for acceptance";
+  task.id === "a" && task.state === "pending" && task.reason === WAITING_FOR_ACCEPTANCE;
 
 /** Opens task `a` in the queue of the node and gives its agent's first request. */
 async function coding(where: World, served: Served): Promise<ModelRequest> {
