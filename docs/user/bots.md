@@ -10,7 +10,7 @@ Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot
 - **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent starts a new chat; the bot keeps its memory.
 - **Access**: how far it may act without asking. See [What an agent may do](access.md).
 - **Folder**: where it works. Without one, it works in the folder that all such bots share.
-- **Skills**: folders of instructions. Only bots on claude and pi take them. In the bot's chat, the person can use one by starting a message with `/name`, the skill's name, then what they ask; the list that `/` opens in the message field shows the bot's skills after the field's own commands. `/model`, `/effort`, `/new` and `/reflect` stay the field's commands, so a skill with one of those names cannot be typed this way.
+- **Skills**: folders of instructions. Only bots on claude and pi take them. In the bot's chat, or in a reply to one of its tasks, the person can use one by starting a message with `/name`, the skill's name, then what they ask; the list that `/` opens in the bot chat's message field shows the bot's skills after the field's own commands. `/model`, `/effort`, `/new` and `/reflect` stay the field's commands, so a skill with one of those names cannot be typed this way.
 - **Tool servers**, only after it was made: see [Tool servers](tool-servers.md). Only bots on claude and pi take them.
 - **Memory**, only after it was made: **Reflect automatically** and **Reflect now**. See [Memory and reflecting](memory.md).
 - **Remove**, the last row, takes the bot out of the list. Its folder stays.

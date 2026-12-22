@@ -126,11 +126,6 @@ export function skillDescription(content: string): string | undefined {
   return frontmatterValue(content, "description");
 }
 
-/** Whether a `SKILL.md` says the model may not start the skill by itself. */
-export function skillBarsModel(content: string): boolean {
-  return frontmatterValue(content, "disable-model-invocation")?.toLowerCase() === "true";
-}
-
 /** A `SKILL.md`'s text after its frontmatter, or the whole text when it has none. */
 export function skillBody(content: string): string {
   const text = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;

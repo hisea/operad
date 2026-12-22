@@ -56,7 +56,7 @@ async function setup(agent: string, options: { readonly typed?: boolean } = {}) 
 }
 
 describe("a skill typed by name", () => {
-  test("an agent that does not read /name is given the skill's body before the request, and the chat keeps the line", async () => {
+  test("the agent is given the skill's body before the request, and the chat keeps the line", async () => {
     const f = await setup("pi");
     expect(await f.given("/tea for two\nwith milk")).toBe(
       `The skill "tea" (SKILL.md at ${f.file("tea")}) follows.\n\nBrew for three minutes.\n\nfor two\nwith milk`,
@@ -73,10 +73,10 @@ describe("a skill typed by name", () => {
     f.store.close();
   });
 
-  test("claude is given the line as typed, unless the skill bars its model from starting it", async () => {
+  test("claude is given the body too, for it takes a line starting with / as written", async () => {
     const f = await setup("claude");
-    expect(await f.given("/tea for two")).toBe("/tea for two");
-    expect(await f.given("/quiet now")).toContain("Say nothing twice.\n\nnow");
+    expect(await f.given("/tea for two")).toBe(`The skill "tea" (SKILL.md at ${f.file("tea")}) follows.\n\nBrew for three minutes.\n\nfor two`);
+    expect(await f.given("/quiet now")).toEndWith("Say nothing twice.\n\nnow");
     f.store.close();
   });
 
@@ -98,10 +98,10 @@ describe("a skill typed by name", () => {
     f.store.close();
   });
 
-  test("a chat without a message field, such as a bot's task, and an agent that takes no skills keep the line", async () => {
-    const task = await setup("pi", { typed: false });
-    expect(await task.given("/tea for two")).toBe("/tea for two");
-    task.store.close();
+  test("a chat where no skill is typed, and an agent that takes no skills, keep the line", async () => {
+    const plain = await setup("pi", { typed: false });
+    expect(await plain.given("/tea for two")).toBe("/tea for two");
+    plain.store.close();
     const codex = await setup("codex");
     expect(await codex.given("/tea for two")).toBe("/tea for two");
     codex.store.close();
