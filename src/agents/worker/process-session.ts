@@ -12,7 +12,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isRecord } from "../../platform/support.ts";
 import {
   BUN_SCRIPT_FLAGS,
   ControlReader,
@@ -30,16 +29,9 @@ import {
   startWindowsHarness,
   type JobKernel,
 } from "../../platform/index.ts";
-import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
+import { readChildLines } from "./child-lines.ts";
 import { createLocalSession, type LocalSession } from "./local.ts";
 import { workerEnvironment } from "./environment.ts";
-import type {
-  CallAnswer,
-  CallQuestion,
-  FormAnswer,
-  FormQuestionRequest,
-  WorkerIo,
-} from "./io.ts";
 
 export type WorkerAgentName = "claude" | "pi";
 
@@ -71,24 +63,6 @@ function childScriptOf(agent: WorkerAgentName): string {
   return agent === "claude"
     ? fileURLToPath(new URL("../claude/child.ts", import.meta.url))
     : fileURLToPath(new URL("../pi/child.ts", import.meta.url));
-}
-
-function callQuestionOf(record: Record<string, unknown>): CallQuestion | undefined {
-  const kind = record["kind"];
-  const value = record["value"];
-  if ((kind !== "command" && kind !== "path") || typeof value !== "string") return undefined;
-  const tool = record["tool"];
-  const shown = record["shown"];
-  const session = record["session"];
-  const outward = record["outward"];
-  return {
-    kind,
-    value,
-    ...(typeof tool === "string" ? { tool } : {}),
-    ...(typeof shown === "string" ? { shown } : {}),
-    ...(typeof session === "string" || session === null ? { session } : {}),
-    ...(isRecord(outward) ? { outward: outward as unknown as OutwardWrite } : {}),
-  };
 }
 
 const SENTINEL = [
@@ -170,84 +144,24 @@ export function createWorkerProcessSession(options: WorkerProcessOptions): Local
         });
       }
 
-      let buffer = "";
       let resultSeen = false;
-      const handleLine = (line: string): void => {
-        if (line.trim().length === 0) return;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(line);
-        } catch {
-          return;
-        }
-        if (!isRecord(parsed)) return;
-        const type = parsed["type"];
-        if (type === "grant_use") {
-          const id = parsed["id"];
-          const waitId = parsed["waitId"];
-          if (typeof id !== "number" || typeof waitId !== "string") return;
-          void (async () => {
-            const used = io.useGrant === undefined ? false : await io.useGrant(waitId);
-            write(`${JSON.stringify({ type: "grant_ack", id, used })}\n`);
-          })();
-          return;
-        }
-        if (type === "ask_call") {
-          const id = parsed["id"];
-          if (typeof id !== "number") return;
-          const call = callQuestionOf(parsed);
-          const ask = io.ask;
-          void (async () => {
-            const answer: CallAnswer =
-              call === undefined || ask === undefined
-                ? { decision: "deny", reason: "the host cannot ask" }
-                : await ask(call);
-            write(`${JSON.stringify({ type: "ask_ack", id, ...answer })}\n`);
-          })();
-          return;
-        }
-        if (type === "ask_form") {
-          const id = parsed["id"];
-          if (typeof id !== "number") return;
-          const questions = parsed["questions"];
-          const sessionValue = parsed["session"];
-          const askForm = io.askForm;
-          const form: FormQuestionRequest | undefined =
-            Array.isArray(questions) && askForm !== undefined
-              ? {
-                  questions: questions as readonly AskQuestion[],
-                  session: typeof sessionValue === "string" ? sessionValue : null,
-                }
-              : undefined;
-          void (async () => {
-            const answer: FormAnswer =
-              form === undefined || askForm === undefined
-                ? { decision: "rejected" }
-                : await askForm(form);
-            write(`${JSON.stringify({ type: "ask_form_ack", id, ...answer })}\n`);
-          })();
-          return;
-        }
-        if (type === "ask_resolved") return;
-        if (type === "result") resultSeen = true;
-        io.line(parsed);
-      };
+      const lines = readChildLines(
+        io,
+        (line) => write(`${line}\n`),
+        (parsed) => {
+          if (parsed["type"] === "result") resultSeen = true;
+          io.line(parsed);
+        },
+      );
 
       const stdoutDone = (async (): Promise<void> => {
         if (child.stdout === null) return;
         const decoder = new TextDecoder();
         for await (const chunk of child.stdout) {
-          buffer += decoder.decode(chunk as Uint8Array, { stream: true });
-          for (;;) {
-            const newline = buffer.indexOf("\n");
-            if (newline === -1) break;
-            const line = buffer.slice(0, newline);
-            buffer = buffer.slice(newline + 1);
-            handleLine(line);
-          }
+          lines.take(decoder.decode(chunk as Uint8Array, { stream: true }));
         }
-        buffer += decoder.decode();
-        if (buffer.length > 0) handleLine(buffer);
+        lines.take(decoder.decode());
+        lines.end();
       })();
       stdoutDone.catch(() => undefined);
 

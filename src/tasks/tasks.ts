@@ -2797,6 +2797,12 @@ class TaskService implements Tasks {
     void stopAgentPlace(place).catch(() => undefined);
   }
 
+  workWaits(id: string, reason: string | undefined): void {
+    const task = readTask(this.store, id);
+    if (task === undefined || task.state !== "working" || task.step !== "work" || task.reason === reason) return;
+    saveTask(this.store, changeTask(task, this.clock(), { reason }), "tasks:waiting");
+  }
+
   private setWaitReason(
     id: string,
     controller: AbortController,

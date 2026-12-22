@@ -319,7 +319,7 @@
           "workerNode": {
             "type": "string",
             "minLength": 1,
-            "description": "The worker node this queue's checks run on, named in the home's worker nodes. Absent means the server's machine."
+            "description": "The worker node this queue's checks, exec links and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine."
           }
         }
       },

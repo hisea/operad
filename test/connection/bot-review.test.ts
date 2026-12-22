@@ -20,7 +20,6 @@ import {
   readReviewState,
   REVIEW_EVERY_MS,
   REVIEW_PERSON_WAITS_MS,
-  REVIEW_STARTED_LINE,
   REVIEW_TOOL_NAMES,
   toolsOffered,
   type Bot,
@@ -126,7 +125,7 @@ describe("a review the person starts", () => {
     expect(prompt).toContain("said in a topic");
     expect(prompt).toContain("- likes oolong");
     // The review's session is a chat of its own: the bot's chat has none of its words but the two lines.
-    expect(await notes(f)).toEqual([REVIEW_STARTED_LINE, "Review ended: 1 proposal."]);
+    expect(await notes(f)).toEqual(["Reflect started: reading the recent chats.", "Reflect ended: 1 proposal."]);
     const proposals = listProposals(f.store, { bot: "ada" });
     expect(proposals.map((proposal) => [proposal.chat, proposal.review, proposal.state])).toEqual([["bot-ada", true, "pending"]]);
     expect((await f.chats.pending("bot-ada")).map((question) => question.id)).toEqual([proposals[0]?.id ?? ""]);
@@ -161,7 +160,7 @@ describe("a review the person starts", () => {
     const sessions = f.adapter.sessions.length;
     await f.reviews.start("ada", "person");
     expect(f.adapter.sessions.length).toBe(sessions);
-    expect((await notes(f)).at(-1)).toBe("Review ended: nothing to propose.");
+    expect((await notes(f)).at(-1)).toBe("Reflect ended: nothing to propose.");
   });
 
   test("reads neither a Save memory message nor one the server sent", async () => {
@@ -199,7 +198,7 @@ describe("a review the person starts", () => {
     expect(f.written).toEqual([["ada", ["index.md"]]]);
     // No message was new, so no session ran.
     expect(f.adapter.sessions).toHaveLength(0);
-    expect((await notes(f)).at(-1)).toBe("Review ended: nothing to propose; 1 expired line removed.");
+    expect((await notes(f)).at(-1)).toBe("Reflect ended: nothing to propose; 1 expired line removed.");
   });
 
   test("an agent that cannot take the tools fails with a line, and its messages are read again next time", async () => {
@@ -207,7 +206,7 @@ describe("a review the person starts", () => {
     await say(f, "something");
     const outcome = await f.reviews.start("ada", "person");
     expect(outcome?.failed).toContain("cannot take operad's tools");
-    expect((await notes(f)).at(-1)).toBe("Review failed: fake cannot take operad's tools, so it cannot propose.");
+    expect((await notes(f)).at(-1)).toBe("Reflect failed: fake cannot take operad's tools, so it cannot propose.");
     expect(readReviewState(f.store, "ada").marks).toEqual({});
   });
 });

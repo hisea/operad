@@ -4376,6 +4376,56 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-fmgg-M27 | desktop/app/settings.tsx | the switch can be turned on where there are no notifications | desktop/app/App.test.tsx: where the system never shows notifications the switch cannot be turned on, and another system has no such section |
 | 261221-fmgg-M28 | desktop/app/settings.tsx | a refusal by the system is not said | desktop/app/App.test.tsx: refused by the system, a line under the switch says so, until System Settings allows them and the app is in front again |
 | 261221-ka6q-M1 | ios/Operad/App/AppModel.swift | after a pairing, the pages got a newly made server instead of the one the pairing checked | PairingTests.testThePagesUseTheServerThePairingChecked |
+| 261221-5naq-M1 | src/chats/chats.ts | a session is resumed whatever machine it is on | test/chats/session-place.test.ts: goes on in a session only on the machine it is on |
+| 261221-5naq-M2 | src/chats/chats.ts | a new session the server's own message asks for is ignored | test/chats/session-place.test.ts: starts a new session when the server's own message asks for one |
+| 261221-5naq-M3 | src/agents/worker/node-session.ts | the result is given before the node says the run ended | test/agents/node-session.test.ts: its result waits |
+| 261221-5naq-M4 | src/agents/worker/node-session.ts | the session's id does not name the node | test/agents/node-session.test.ts: its result waits |
+| 261221-5naq-M5 | src/agents/worker/node-session.ts | a run the node lost is not tried again | test/agents/node-session.test.ts: a run the node lost |
+| 261221-5naq-M6 | src/agents/worker/node-session.ts | the sign-in command is offered as one of this machine | test/agents/node-session.test.ts: a missing sign-in |
+| 261221-5naq-M7 | src/agents/worker/node-session.ts | paths of this machine's home folder go to the node as they are | test/agents/node-session.test.ts: a rule on a path of this machine's home folder |
+| 261221-5naq-M8 | src/agents/pi/index.ts | the paths and secrets of this machine go to the node | test/agents/node-session.test.ts: is given no path |
+| 261221-5naq-M9 | src/platform/process-group.ts | a line of a live run is logged only at its end | test/heavy/process-group.test.ts: a line given a stdin |
+| 261221-5naq-M10 | src/platform/process-group.ts | a run with its own environment gets the server's too | test/heavy/process-group.test.ts: a line given a stdin |
+| 261221-5naq-M11 | src/agents/pi/index.ts | tool servers and skills are not refused on a node | test/agents/node-session.test.ts: a session that names skills is refused; a session of another machine |
+| 261221-5naq-M12 | src/connection/node-work.ts | what an agent was sent while the node was away does not go again | test/heavy/node-agents.test.ts: a dropped connection is resumed |
+| 261221-5naq-M13 | src/cli/node-runs.ts | a line that comes again is given to the agent twice | test/heavy/node-agents.test.ts: a dropped connection is resumed |
+| 261221-5naq-M14 | src/cli/node-runs.ts | the folder of an ended task stays on the node | test/heavy/node-agents.test.ts: runs there with pi on the task's commit |
+| 261221-5naq-M15 | src/tasks/runner.ts | the server names no folder to keep | test/heavy/node-agents.test.ts: a daemon that was killed loses the run |
+| 261221-5naq-M16 | src/cli/node-runs.ts | the agent may read pi's sign-in file | test/heavy/node-agents.test.ts: the agent may not read pi's sign-in file |
+| 261221-5naq-M17 | src/cli/node-runs.ts | the agent may read the daemon's key | test/heavy/node-agents.test.ts: the agent may not read pi's sign-in file |
+| 261221-5naq-M18 | src/agents/pi/worker.ts | operad opens the sign-in file on a node to find a model | test/heavy/node-agents.test.ts: a queue that names no model |
+| 261221-5naq-M19 | src/tasks/runner.ts | another agent than pi is accepted on a node | test/heavy/node-agents.test.ts: a queue of a worker node with another agent than pi |
+| 261221-5naq-M20 | src/tasks/runner.ts | the wait for the node is still shown once the review runs | test/heavy/node-agents.test.ts: a node that is away holds the review |
+| 261221-5naq-M21 | src/tasks/runner.ts | closing a review does not end its wait for the node | test/heavy/node-agents.test.ts: a review closed while it waits for the node |
+| 261221-5naq-M22 | src/tasks/runner.ts | a session the node lost is resumed all the same | test/heavy/node-agents.test.ts: a node that lost the task's folder |
+| 261221-5naq-M23 | src/cli/node-runs.ts | the brings of a project's tasks run at the same time | test/heavy/node-agents.test.ts: several reviews go to the node at once |
+| 261221-5naq-M24 | src/platform/tree-state.ts | a tree that changed meanwhile is overwritten | test/platform/tree-state.test.ts: a tree that is not in the state named |
+| 261221-5naq-M25 | src/platform/tree-state.ts | a merge in progress is not carried | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M26 | src/platform/tree-state.ts | the conflicts of the index are not carried | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M27 | src/platform/tree-state.ts | a merge that ended on the other side goes on here | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M28 | src/platform/tree-state.ts | new files are not carried | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M29 | src/platform/tree-state.ts | the same state has another id at another time | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M30 | src/platform/tree-state.ts | what is staged is not carried | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M31 | src/platform/tree-state.ts | a moved tree stays on the branch it had | test/platform/tree-state.test.ts: puts a tree on the branch it is given |
+| 261221-5naq-M32 | src/agents/worker/node-session.ts | an agent whose work did not come back is done all the same | test/agents/node-session.test.ts: it ends once its work is back |
+| 261221-5naq-M33 | src/agents/worker/node-session.ts | a stopped agent's work stays on the node | test/agents/node-session.test.ts: a stopped agent's work comes back |
+| 261221-5naq-M34 | src/tasks/runner.ts | only reviews run on the node a queue names | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M35 | src/projects/node-agent.ts | the node does not get the main branch | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M36 | src/cli/node-runs.ts | commits on the node are not by the project's author | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M37 | src/cli/node-runs.ts | a bring drops the work the server did not get | test/heavy/node-code.test.ts: a daemon that was killed keeps the work |
+| 261221-5naq-M38 | src/projects/node-agent.ts | the node is not told that its tree is prepared | test/heavy/node-code.test.ts: a next round goes on in the node's tree |
+| 261221-5naq-M39 | src/cli/node-runs.ts | a tree that changed is not prepared again | test/heavy/node-code.test.ts: a next round goes on in the node's tree |
+| 261221-5naq-M40 | src/projects/node-agent.ts | a failed prepare on the node is tried without end | test/heavy/node-code.test.ts: prepare commands that fail on the node |
+| 261221-5naq-M41 | src/connection/node-work.ts | a dropped connection ends the bringing back | test/heavy/node-code.test.ts: a connection that drops while the work comes back |
+| 261221-5naq-M42 | src/tasks/runner.ts | a closed task's folder on the node goes before its work is back | test/heavy/node-code.test.ts: closing the task ends every process |
+| 261221-5naq-M43 | src/tasks/runner.ts | a closed task's folder on the node stays | test/heavy/node-code.test.ts: closing the task ends every process |
+| 261221-5naq-M44 | src/projects/node-agent.ts | work that cannot be put in the tree is kept nowhere | test/heavy/node-code.test.ts: a tree that changed here while |
+| 261221-5naq-M45 | src/cli/node-runs.ts | work on another branch lands on the task's | test/heavy/node-code.test.ts: an agent that leaves its work on another branch |
+| 261221-5naq-M46 | src/tasks/runner.ts | a link that may change no file writes in the task's tree | test/heavy/node-code.test.ts: a link that may change no file |
+| 261221-5naq-M47 | src/tasks/runner.ts | a chain's later link that writes gets a tree of its own | test/heavy/node-code.test.ts: a link that may change no file |
+| 261221-5naq-M48 | src/cli/node-runs.ts | a lock that a killed git command left stops all later ones | test/heavy/node-code.test.ts: a daemon that was killed keeps the work |
+| 261221-5naq-M49 | src/connection/node-work.ts | a stop waits for a node that went away | test/heavy/node-code.test.ts: a stop does not wait for a node |
+| 261221-5naq-M50 | src/cli/node-runs.ts | a review's tree is not prepared | test/heavy/node-agents.test.ts: the project's prepare commands run in the review's tree |
 | 261221-s2sk-M1 | ios/app/ui.tsx | the top bar's sides take their own widths and the title the space between, as before | ios/app/navbar.test.tsx: a short title is centred on the screen beside a long back label |
 | 261221-s2sk-M2 | ios/app/ui.tsx | the back label is never left out for the arrow alone | ios/app/navbar.test.tsx: a title that needs the room shortens the back label first |
 | 261221-s2sk-M3 | ios/app/ui.tsx | the width of what stands at the right is not measured | ios/app/navbar.test.tsx: a wider right side keeps the title centred and clear of it |
@@ -4388,6 +4438,8 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-zax4-M6 | scripts/check.ts | a false desktop packaging flag dropped every Mac test, not only the packaging test | test/scripts/check-desktop-package.test.ts: a server-only change leaves the packaging test out and the other Mac tests still run; the other Mac tests run as they do now for a server-only change |
 | 261222-zax4-M7 | scripts/check.ts | a false desktop packaging flag still ran the packaging test | test/scripts/check-desktop-package.test.ts: a server-only change leaves the packaging test out and the other Mac tests still run; the other Mac tests run as they do now for a server-only change |
 | 261222-zax4-M8 | scripts/check.ts | the printed plan had a run line on the server part and none on the apps or whole check | test/scripts/check-desktop-package.test.ts: each kind of listed path brings the packaging test in; a listed desktop-only change runs just that test file, not the server suite; forced and fallback checks run the packaging test; the two parts plan what the whole check plans, and the server part leaves the test only when it runs |
+| 261221-5naq-M51 | src/agents/worker/node-session.ts | a result of a run the node lost counts as done although its work is not back | test/agents/node-session.test.ts: a run the node lost after its result; test/heavy/node-code.test.ts: a daemon killed after the agent's result came |
+| 261221-5naq-M52 | src/agents/worker/node-session.ts | the work of a run the node lost after it failed or was cancelled stays on the node | test/agents/node-session.test.ts: a run the node lost after it failed or was cancelled |
 | 261221-2crw-M1 | A bot's session writes in the folders the settings list (src/bots/chat.ts) | the listed folders are left out of the profile | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > a bot's session writes in a listed folder and nowhere else in the knowledge base |
 | 261221-2crw-M2 | A folder another rule denies is not opened (src/bots/chat.ts) | every listed folder is opened | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > a listed folder another rule denies stays denied |
 | 261221-2crw-M3 | The deny is lifted under the listed folder only (src/agents/access/index.ts) | a listed folder lifts the deny of the whole knowledge base | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > a bot's session writes in a listed folder and nowhere else in the knowledge base |
@@ -4408,3 +4460,8 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-2crw-M18 | While the settings are refused bots write in no folder (src/bots/settings.ts) | the last folders read stay open | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > a listed folder that becomes a link is not written any more, and the server's log says why at the next read |
 | 261221-2crw-M19 | With none listed the default is none (src/bots/settings.ts) | a folder is open without a setting | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > with no folder listed nothing of the knowledge base is written, and the session is told so |
 | 261221-2crw-M20 | A session is told the folders it may write in (src/bots/knowledge.ts) | the text names the inbox only | test/bots/knowledge-writable.test.ts: the folders of the knowledge base bots write in > a bot's session writes in a listed folder and nowhere else in the knowledge base |
+| 261222-n6jc-M1 | desktop/src/logic/notices.ts | the line for the rest stays with its old number until all it counts left | desktop/test/logic/notices.test.ts: one inbox after another > the line for the rest goes as soon as one it counts left, as its number is wrong then |
+| 261222-n6jc-M2 | desktop/src/logic/notices.ts | the line for the rest is taken away also when a new one is shown with its id | desktop/test/logic/notices.test.ts: one inbox after another > a new line counts the earlier ones that still wait, and takes the place of the one before |
+| 261222-n6jc-M3 | desktop/src/logic/notices.ts | a line that lost one of its items forgets the ones that still wait | desktop/test/logic/notices.test.ts: one inbox after another > a new line counts the earlier ones that still wait, and takes the place of the one before |
+| 261222-6szz-M1 | desktop/src/logic/botmenu.ts | listed `/review` instead of `/reflect` in the commands | desktop/test/logic/botmenu.test.ts: the commands > a slash at the start of the line lists /model, /effort, /new and /reflect, and not /review, /retry or /status |
+| 261222-6szz-M2 | ios/app/botfield.tsx | let an unhandled command fall through to the effort sheet instead of handling `/reflect` and opening nothing else | ios/app/botmenu.test.tsx: "/reflect" starts reflecting on the bot and sends nothing; "/review" and an unknown command are ordinary text, not effort |
