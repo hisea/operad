@@ -5098,3 +5098,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-j7pt-M14 | src/agents/codex/app-server.ts | a steer answered with an error was reported taken | `a message codex refuses > is not taken when the app-server answers the steer with an error` |
 | 261222-j7pt-M15 | src/agents/codex/end.ts | a codex that ended without a result ended done | `the codex adapter > a process that exits early ends failed with a message` |
 | 261222-j7pt-M16 | src/agents/acp/end.ts | an ACP agent that ended without a result ended done | `grok > the process killed: the run ends failed, once, and says so` |
+| 261222-p97n-M26 | src/projects/notcode.ts | ignored the configured flaky load limit when judging a test that timed out alone | test/projects/flaky-load-limit.test.ts › the flaky load limit > over the configured limit |
