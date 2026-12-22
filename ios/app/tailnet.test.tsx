@@ -3,10 +3,10 @@
 // loopback forwarder with its secret while another goes over the system's network, the node's stop in the background
 // and its start on return with the connection reading again, and a change of network. Both `nsh-tailnet` and the
 // server are stand-ins; the secret and the token are made-up words.
-import { expect, open, test, type App, type StubRequest, type StubResponse } from "nsh/test";
+import { expect, test, type App, type StubRequest, type StubResponse } from "nsh/test";
+import { openPhone } from "./test-app";
 import { event, makeStandIn, routes, task, TOKEN, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const PROXY = "http://127.0.0.1:49999";
 const SECRET = "test-secret";
 const TAILNET_SERVER = "https://mac.example.ts.net";
@@ -61,22 +61,14 @@ interface Options {
 
 function openApp(w: StandIn, node: Node, options: Options = {}): Promise<App> {
   const keychain = options.keychain ?? new Map<string, string>();
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
+    keychain,
     clock: { time: Date.UTC(2026, 11, 19, 12, 0, 0) },
     storage: options.storage ?? null,
     network: { ...routes(w), ...proxied(w, node) },
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
+    languages: options.languages,
     modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
+
       "nsh-tailnet": {
         "Tailnet.isLinked": () => true,
         "Tailnet.start": () => {

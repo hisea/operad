@@ -17,7 +17,7 @@ import { Button as BaseButton, Input, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
-import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
+import type { Context, Message, OperadClient, Owner, Question, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
 import { askedApproval, asksSomething, chainFailed, currentLink, kindName, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   chatFootKind,
@@ -25,7 +25,6 @@ import {
   chatRows,
   reuseRows,
   chatTitle,
-  draftToSend,
   foldLongText,
   formatMessageTime,
   isDiagram,
@@ -38,34 +37,29 @@ import {
   splitMessageBrief,
   svgSource,
   withOffered,
-  withSent,
   type ChatRow,
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
-import { applyEvent, chatView, followChat, includesOf, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
-import { changeOf, chatRefusalLine, type MenuList } from "../src/logic/botmenu";
+import { rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
+import { ChatSession, type DetailLoad, type Sent } from "../src/logic/chatsession";
+import { chatRefusalLine, type MenuList } from "../src/logic/botmenu";
 import type { WaitingActions } from "./waiting";
-import { outgoing, replyRuns, turnStartIn } from "../src/logic/botfield";
-import { perFrame, type Schedule } from "../src/logic/frames";
-import { messageOf } from "../src/logic/host";
+import type { Schedule } from "../src/logic/frames";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck, workingDotPulses } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { placeLine, workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
-import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
+import { taskIsAsking } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine, toggled, cellKey } from "../src/logic/transcript";
 import { messageLineText, serverLineText } from "../src/logic/serverlines";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
-  Muted,
   QuestionCard,
-  Refusal,
   useQuestionDrafts,
   StateLine,
   TaskBreadcrumb,
   TaskMetadata,
-  Title,
   hasTaskMetadata,
   useTaskControls,
   type ChatOrigin,
@@ -85,12 +79,11 @@ import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
-import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
+import { Button, Icon, IconButton, LoadFailed, Notice, Problem, StateMark, Steps, Title, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
 import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
 import { addFiles, heldOf, incomingOfDrop } from "./botfiles";
-import { takeForSend } from "../src/logic/sendfield";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -130,12 +123,6 @@ export interface ChatPageProps {
   /** When the stream's events are shown: the next display frame, unless a test brings its own. */
   readonly schedule?: Schedule;
 }
-
-/** The next display frame. */
-const nextFrame: Schedule = (run) => {
-  const id = requestAnimationFrame(() => run());
-  return () => cancelAnimationFrame(id);
-};
 
 /** A code block as TextView draws it, highlighted by its language. */
 function Code(props: { readonly block: TextViewCodeBlock }) {
@@ -872,23 +859,12 @@ function ChatFoot(props: {
         </MessageCard>
         {() => {
           const line = props.refusal();
-          return line === undefined ? null : <Refusal text={line} />;
+          return line === undefined ? null : <Problem text={line} />;
         }}
       </View>
     </View>
   );
 }
-
-/** The parts of a task's detail the page shows: its check and review, how long the check took, its brief and instructions. */
-function shownOfDetail(detail: TaskDetail): unknown {
-  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt } = detail;
-  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt };
-}
-
-type DetailLoad =
-  | { readonly state: "loading" }
-  | { readonly state: "loaded"; readonly value: TaskDetail }
-  | { readonly state: "failed"; readonly message: string };
 
 /** The top padding of the scrolling page's content, above the big title, in points. */
 const CHAT_HEADER_TOP = 18;
@@ -905,21 +881,27 @@ function visibleMessages(now: ChatView, loaded: DetailLoad): readonly Message[] 
  */
 export function ChatPage(props: ChatPageProps) {
   const { client, chat } = props;
-  const view = signal<ChatView | undefined>(undefined);
-  const detailLoad = signal<DetailLoad>({ state: "loading" });
+  const session = new ChatSession({ signal, computed, untracked }, client, chat, {
+    schedule: props.schedule,
+    onQuestionEnd: (question) => drafts.drop(question),
+    // The tasks the chips of this chat's text show are those the app's lists read; this chat's own task, as the chat has it now, is held too.
+    onTask: (task) => noteTasks([task]),
+    onDetail: noteDetail,
+    onConnectionChange: (state) => props.onConnectionChange?.(state),
+    onRefusal: (line) => props.onRefusal?.(line),
+    onSending: () => collapseMessageBox(),
+    held: () => heldOf(chat),
+  });
+  cleanup(() => session.dispose());
+  const { view, failure, live, refusal, status, dependents, running, turnStartedAt } = session;
+  const detailLoad = session.detail;
   const detail = (): TaskDetail | undefined => {
     const now = detailLoad();
     return now.state === "loaded" ? now.value : undefined;
   };
-  const dependents = signal<readonly TaskSummary[]>([]);
-  const failure = signal<string | undefined>(undefined);
-  const live = signal<FollowState>("live");
   const draft = signal("");
   const drafts = useQuestionDrafts();
   const composing = signal(false);
-  const sending = signal(false);
-  const refusal = signal<string | undefined>(undefined);
-  const status = signal<string | undefined>(undefined);
   const scrollOffset = signal(0);
   const titleHeight = signal(0);
   // Where the header's pills end, from the top of the header: the strip stands in their place once they are out of view.
@@ -935,8 +917,6 @@ export function ChatPage(props: ChatPageProps) {
     const now = view();
     if (now !== undefined) jump.arrived(newestOfChat(now));
   });
-  const stop = new AbortController();
-  cleanup(() => stop.abort());
   openChats.count += 1;
   openChats.chats = [...openChats.chats, chat];
   cleanup(() => {
@@ -955,79 +935,7 @@ export function ChatPage(props: ChatPageProps) {
     });
   }
 
-  // The tasks the chips of this chat's text show are those the app's lists read; this chat's own task, as the chat has it now, is held too.
-  const noteOwnTask = (): void => {
-    const task = untracked(view)?.task;
-    if (task !== undefined) noteTasks([task]);
-  };
-  const change = (next: (now: ChatView) => ChatView): void => {
-    view.update((now) => (now === undefined ? now : next(now)));
-    noteOwnTask();
-  };
-  // The stream's events that arrive together are one change of the view, once per frame.
-  const events = perFrame<StreamEvent<ChatEvent>>(
-    (arrived) => change((now) => arrived.reduce(applyEvent, now)),
-    props.schedule ?? nextFrame,
-  );
-  cleanup(() => events.stop());
   const ownerLabel = (owner: Owner): string => props.ownerName?.(owner) ?? owner.id;
-
-  const loadDetail = (taskId: string): void => {
-    if (detailLoad().state === "failed") detailLoad.set({ state: "loading" });
-    void client.readTask(taskId, stop.signal).then(
-      (read) => {
-        if (stop.signal.aborted) return;
-        noteDetail(read);
-        // An answer that differs only in what the page does not show (the state, the time of the last change) changes nothing shown.
-        const shown = untracked(detailLoad);
-        if (shown.state === "loaded" && JSON.stringify(shownOfDetail(shown.value)) === JSON.stringify(shownOfDetail(read))) return;
-        detailLoad.set({ state: "loaded", value: read });
-      },
-      (error: unknown) => {
-        if (!stop.signal.aborted) detailLoad.set({ state: "failed", message: messageOf(error) });
-      },
-    );
-    void client.listTasks({ state: ["queued"] }, stop.signal).then(
-      (list) => {
-        if (stop.signal.aborted) return;
-        const waiting = waitingForTask(taskId, list?.tasks ?? []);
-        if (JSON.stringify(untracked(dependents)) !== JSON.stringify(waiting)) dependents.set(waiting);
-      },
-      () => undefined,
-    );
-  };
-
-  const loadChat = (): void => {
-    failure.set(undefined);
-    void client.readChat(chat, stop.signal).then(
-      (read) => {
-        if (stop.signal.aborted) return;
-        view.set(chatView(read));
-        noteOwnTask();
-        if (read.task !== undefined) loadDetail(read.task.id);
-        void followChat({
-          client,
-          chat,
-          from: read.lastEventId,
-          ...includesOf(read),
-          signal: stop.signal,
-          onEvent: (event) => {
-            events.push(event);
-            if (event.data.type === "question-end") drafts.drop(event.data.question);
-            if (event.data.type === "task") loadDetail(event.data.task.id);
-          },
-          onState: (state) => {
-            live.set(state);
-            props.onConnectionChange?.(state);
-          },
-        });
-      },
-      (error: unknown) => {
-        if (!stop.signal.aborted) failure.set(messageOf(error));
-      },
-    );
-  };
-  loadChat();
 
   // What the page reads of the chat for one field, as a value that changes only when that field does.
   const loaded = computed(() => view() !== undefined);
@@ -1053,82 +961,17 @@ export function ChatPage(props: ChatPageProps) {
     mayAccept: () => detail()?.mayAccept === true,
     dependents: () => dependents(),
     client,
-    onChange: (changed) => {
-      status.set(undefined);
-      change((current) => ({ ...current, task: changed }));
-      loadDetail(changed.id);
-    },
+    onChange: (changed) => session.taskChanged(changed),
     ...(props.initialRisk === undefined ? {} : { initialRisk: props.initialRisk }),
   });
 
-  // A bot's message field keeps its text and files by chat, so they are there when the page is opened again.
-  const held = heldOf(chat);
-  const stopping = signal(false);
-  // The message a stop ended the reply to: its reply is over, and the Stop button is a send button again.
-  const stoppedAt = signal<string | undefined>(undefined);
+  /** Where a sent message went when it left this chat: a reply to a done task opens a new one, which keeps this task's origin. */
+  const follow = (sent: Sent): void => {
+    if (sent.kind === "moved") props.go({ page: "chat", chat: sent.receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
+  };
+  const choose = (list: MenuList, value: string | null): void => void session.choose(list, value);
+
   const botNow = (): boolean => untracked(view)?.kind === "bot";
-  const running = computed((): boolean => {
-    const now = view();
-    return now !== undefined && now.kind === "bot" && replyRuns(now, stoppedAt());
-  });
-
-  // A turn runs in a chat with no task: the app notes when it saw it begin, on its own clock, until it ends.
-  const turnStartedAt = computed((previous: number | null | undefined): number | null => {
-    const now = view();
-    return now === undefined ? null : turnStartIn(chat, now, stoppedAt(), previous, Date.now());
-  });
-
-  const sendBot = async (): Promise<void> => {
-    const now = untracked(view);
-    const out = outgoing(held.text(), composing(), held.chips());
-    if (now === undefined || out === undefined || sending()) return;
-    collapseMessageBox();
-    sending.set(true);
-    refusal.set(undefined);
-    // What is sent leaves the field at once, and comes back only if the server does not take it, the page left or not.
-    const putBack = takeForSend(held.text, held.chips, out.uploads);
-    try {
-      const receipt = await client.sendMessage(chat, { ...(out.text === undefined ? {} : { text: out.text }), ...(out.uploads.length === 0 ? {} : { uploads: out.uploads }) });
-      if (stop.signal.aborted) return;
-      if (receipt.chat !== chat) {
-        props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
-        return;
-      }
-      const sent = receipt.message;
-      if (sent !== undefined) change((current) => withSent(current, sent));
-      // A message sent while a reply runs waits: it is shown above the field.
-      const waits = receipt.waiting;
-      if (waits !== undefined) change((current) => withWaiting(current, waits));
-    } catch (error) {
-      putBack();
-      if (!stop.signal.aborted) {
-        const line = chatRefusalLine(error);
-        refusal.set(line);
-        props.onRefusal?.(line);
-      }
-    } finally {
-      sending.set(false);
-    }
-  };
-
-  /** A refusal of the menu, a command or a waiting message: the server's line under the field; what was asked stays as it was. */
-  const refuse = (error: unknown): void => {
-    if (stop.signal.aborted) return;
-    const line = chatRefusalLine(error);
-    refusal.set(line);
-    props.onRefusal?.(line);
-  };
-
-  /** A choice of the menu holds for this chat only; the page then shows what the server says it runs with. */
-  const choose = (list: MenuList, value: string | null): void => {
-    refusal.set(undefined);
-    client.changeChatSettings(chat, changeOf(list, value), stop.signal).then(
-      (settings) => {
-        if (!stop.signal.aborted) change((current) => withSettings(current, settings));
-      },
-      refuse,
-    );
-  };
 
   /** /new: a new topic of the bot, opened on its own page. */
   const newChat = (): void => {
@@ -1136,75 +979,19 @@ export function ChatPage(props: ChatPageProps) {
     if (now === undefined || now.kind !== "bot") return;
     refusal.set(undefined);
     const bot = now.owner;
-    client.makeTopic(bot, {}, stop.signal).then((topic) => {
-      if (!stop.signal.aborted) props.go({ page: "topic", bot, name: ownerLabel({ type: "bot", id: bot }), chat: topic.chat });
-    }, refuse);
+    client.makeTopic(bot, {}, session.signal).then(
+      (topic) => {
+        if (!session.aborted) props.go({ page: "topic", bot, name: ownerLabel({ type: "bot", id: bot }), chat: topic.chat });
+      },
+      (error: unknown) => session.refuse(error),
+    );
   };
 
-  /** /reflect: the bot reflects on its recent chats now; its own chat says when reflecting starts and ends. */
-  const review = (): void => {
-    const now = untracked(view);
-    if (now === undefined || now.kind !== "bot") return;
-    refusal.set(undefined);
-    client.startReview(now.owner, stop.signal).then(() => undefined, refuse);
-  };
-
-  /** What each waiting message's buttons ask; each says whether it was done. */
+  /** What each waiting message's buttons ask. */
   const waitingActions: WaitingActions = {
-    edit: async (id, text) => {
-      refusal.set(undefined);
-      try {
-        const changed = await client.changeWaiting(chat, id, { text }, stop.signal);
-        if (!stop.signal.aborted) change((current) => (current.waiting === undefined ? current : { ...current, waiting: current.waiting.map((one) => (one.id === id ? changed : one)) }));
-        return true;
-      } catch (error) {
-        refuse(error);
-        return false;
-      }
-    },
-    withdraw: async (id) => {
-      refusal.set(undefined);
-      try {
-        await client.withdrawWaiting(chat, id, stop.signal);
-        if (!stop.signal.aborted) change((current) => withoutWaiting(current, id));
-        return true;
-      } catch (error) {
-        refuse(error);
-        return false;
-      }
-    },
-    sendNow: async (id) => {
-      refusal.set(undefined);
-      try {
-        const receipt = await client.sendWaiting(chat, id, stop.signal);
-        // Sent, it is one of the chat's messages; if the agent could not take it now, it stays waiting.
-        if (receipt.sent && !stop.signal.aborted) change((current) => withSent(current, receipt.message));
-        return receipt.sent;
-      } catch (error) {
-        refuse(error);
-        return false;
-      }
-    },
-  };
-
-  /** One stop: a press while the stop is asked for does nothing, and once it is answered the reply is over. */
-  const stopReply = async (): Promise<void> => {
-    if (stopping()) return;
-    stopping.set(true);
-    refusal.set(undefined);
-    try {
-      await client.stopChat(chat, stop.signal);
-      const last = untracked(view)?.messages.at(-1);
-      if (last !== undefined) stoppedAt.set(last.id);
-    } catch (error) {
-      if (!stop.signal.aborted) {
-        const line = messageOf(error);
-        refusal.set(line);
-        props.onRefusal?.(line);
-      }
-    } finally {
-      stopping.set(false);
-    }
+    edit: (id, text) => session.editWaiting(id, text),
+    withdraw: (id) => session.withdrawWaiting(id),
+    sendNow: (id) => session.sendWaiting(id),
   };
 
   /** Save memory: the chat's stream brings the person's message and the bot's reply; a refusal says why. */
@@ -1214,48 +1001,11 @@ export function ChatPage(props: ChatPageProps) {
     savingMemory = true;
     refusal.set(undefined);
     try {
-      await client.saveMemory(chat, stop.signal);
+      await client.saveMemory(chat, session.signal);
     } catch (error) {
-      if (!stop.signal.aborted) {
-        const line = saveMemoryRefusal(error, chatRefusalLine(error));
-        refusal.set(line);
-        props.onRefusal?.(line);
-      }
+      session.refuse(error, saveMemoryRefusal(error, chatRefusalLine(error)));
     } finally {
       savingMemory = false;
-    }
-  };
-
-  const send = async (): Promise<void> => {
-    const text = draftToSend(draft(), composing());
-    if (text === undefined || sending()) return;
-    collapseMessageBox();
-    sending.set(true);
-    refusal.set(undefined);
-    const wasPending = view()?.task?.state === "pending";
-    const agentName = view()?.agent ?? WORDS.agent;
-    const putBack = takeForSend(draft);
-    try {
-      const receipt = await client.sendMessage(chat, { text });
-      // The page was left while the reply was sent: nothing here is shown any more.
-      if (stop.signal.aborted) return;
-      if (receipt.chat !== chat) {
-        // A reply to a done task opened a new task: follow it there, keeping this task's origin.
-        props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
-        return;
-      }
-      const sent = receipt.message;
-      if (sent !== undefined) change((now) => withSent(now, sent));
-      if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
-    } catch (error) {
-      putBack();
-      if (!stop.signal.aborted) {
-        const line = chatRefusalLine(error);
-        refusal.set(line);
-        props.onRefusal?.(line);
-      }
-    } finally {
-      sending.set(false);
     }
   };
 
@@ -1693,7 +1443,7 @@ export function ChatPage(props: ChatPageProps) {
           <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
             {() => <Title text={titleNow()} />}
           </View>
-          {() => (live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null)}
+          {() => (live() === "reconnecting" ? <Weak text={WORDS.reconnecting} /> : null)}
         </View>
         {() => {
           const task = taskNow();
@@ -1726,7 +1476,7 @@ export function ChatPage(props: ChatPageProps) {
               }}
               {loadedDetail.state === "failed" ? (
                 <View class="mt-[calc(var(--u)*24)]">
-                  <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => loadDetail(task.id)} />
+                  <LoadFailed testID="detail-error" retryTestID="retry-detail" text={loadedDetail.message} onRetry={() => session.loadDetail(task.id)} />
                 </View>
               ) : null}
               {hasTaskMetadata({ ...(shownCheck === undefined ? {} : { check: shownCheck }), ...(ownReview === undefined ? {} : { review: ownReview }), dependents: deps }) ? (
@@ -1945,14 +1695,14 @@ export function ChatPage(props: ChatPageProps) {
           if (line !== undefined) {
             return (
               <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
-                <LoadFailed testID="chat-error" retryTestID="retry-chat" text={line} onRetry={loadChat} />
+                <LoadFailed testID="chat-error" retryTestID="retry-chat" text={line} onRetry={() => session.load()} />
               </View>
             );
           }
           if (!loaded()) {
             return (
               <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
-                <Muted text="…" />
+                <Weak text="…" />
               </View>
             );
           }
@@ -2034,7 +1784,7 @@ export function ChatPage(props: ChatPageProps) {
         if (failed !== undefined && props.inChain?.body !== undefined) {
           return (
             <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*8)] ${columnClass}`}>
-              <LoadFailed testID="chat-error" retryTestID="retry-chat" text={failed} onRetry={loadChat} />
+              <LoadFailed testID="chat-error" retryTestID="retry-chat" text={failed} onRetry={() => session.load()} />
             </View>
           );
         }
@@ -2058,7 +1808,7 @@ export function ChatPage(props: ChatPageProps) {
                     onPicked={(value) => drafts.setPicked(question.id, value)}
                     onAnswered={(shown) => {
                       drafts.drop(question.id);
-                      change((current) => rememberAnswer(current, question.id, shown));
+                      session.change((current) => rememberAnswer(current, question.id, shown));
                       if (now.hasTask) status.set(WORDS.sentGoesOn(now.agent ?? WORDS.agent));
                     }}
                   />
@@ -2078,15 +1828,15 @@ export function ChatPage(props: ChatPageProps) {
               {...(now.context === undefined ? {} : { context: now.context })}
               running={running}
               onCompositionChange={(state) => composing.set(state)}
-              onSend={() => void sendBot()}
-              onStop={() => void stopReply()}
+              onSend={() => void session.sendBot(composing()).then(follow)}
+              onStop={() => void session.stopReply()}
               refusal={refusal}
               columnClass={columnClass}
               areaHeight={areaHeight}
               settings={() => view()?.settings}
               onChoose={choose}
               onNewChat={newChat}
-              onReview={review}
+              onReview={() => void session.reflect()}
               waiting={() => view()?.waiting}
               waitingActions={waitingActions}
               onManage={(part) => {
@@ -2107,7 +1857,7 @@ export function ChatPage(props: ChatPageProps) {
             draft={draft}
             onChange={(value) => draft.set(value)}
             onCompositionChange={(state) => composing.set(state)}
-            onSend={() => void send()}
+            onSend={() => void session.send(draft, composing()).then(follow)}
             refusal={refusal}
             quietSend={now.hasTask && controls.hasPrimaryAction()}
             columnClass={columnClass}
