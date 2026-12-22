@@ -15,7 +15,7 @@ function App() {
 
   const ask = run(async () => {
     const before = await mayAsk();
-    const local = await sessionPorts.local(true);
+    const local = await sessionPorts.local(true, (server, token) => sessionPorts.keychain.set(server, token));
     const after = await mayAsk();
     return `ask done ${JSON.stringify({ before, local, after })}`;
   });

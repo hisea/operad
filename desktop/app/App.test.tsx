@@ -32,8 +32,7 @@ const task = (id: string, state: string, extra: Record<string, unknown> = {}) =>
 
 interface World {
   readonly files: Map<string, string>;
-  readonly items: Map<string, string>;
-  /** The pictures the running app's icon was set to, in order. */
+  readonly items: Map<string, string>;  /** The pictures the running app's icon was set to, in order. */
   readonly icons: number[][];
   /** Whether the system refuses to set the icon. */
   iconFails: boolean;
@@ -637,6 +636,24 @@ test("pairs by a pasted link, keeping the token only after the server takes it",
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address: REMOTE });
+});
+
+test("a pairing that another one overtakes keeps nothing and leaves the page to the newer one", async () => {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  const app = await openApp(w, { time: 10_000, network: { [`GET ${REMOTE}/v1/projects`]: () => ({ delay: 1_000, body: { projects: [] } }) } });
+  await app.waitFor("id:pair-button");
+  await app.type("id:address", "10.0.0.5:8766");
+  await app.type("id:token", "good");
+  await app.press("id:pair-button");
+  // A link wins over the two fields, and this one cannot be read: it is answered at once.
+  await app.type("id:link", "ftp://x");
+  await app.press("id:pair-button");
+  await app.clock?.runFor(1_000);
+  expect(app.shows("id:pair-button")).toBe(true);
+  expect(app.texts()).toContain("a pairing link starts with operad://pair?");
+  expect(w.items.size).toBe(0);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
 });
 
 test("pairs by address and token", async () => {
