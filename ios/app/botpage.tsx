@@ -22,14 +22,14 @@ const TITLE = "min-w-0 shrink text-base leading-[22px] font-semibold text-ink li
 const TIME = "shrink-0 text-sm tabular-nums text-mid";
 const LINE = "text-sm leading-5 text-mid line-clamp-1";
 
-/** One row, the whole of it a button; the rows after a group's first have a line above. */
-function ListRow(props: { readonly testID: string; readonly label: string; readonly first: boolean; readonly onPress: () => void; readonly children: JSX.Element }) {
+/** One row, the whole of it a button; the rows after a group's first have a line above. A title alone stands in the row's middle. */
+function ListRow(props: { readonly testID: string; readonly label: string; readonly first: boolean; readonly centred?: boolean; readonly onPress: () => void; readonly children: JSX.Element }) {
   return (
     <BaseButton
       testID={props.testID}
       accessibilityLabel={props.label}
       onPress={props.onPress}
-      class={`min-h-[62px] w-full flex-row items-start gap-[10px] py-[10px] focus-visible:ring-2 focus-visible:ring-now ${props.first ? "" : "border-t border-ink/9"}`}
+      class={`min-h-[62px] w-full flex-row ${props.centred === true ? "items-center" : "items-start"} gap-[10px] py-[10px] focus-visible:ring-2 focus-visible:ring-now ${props.first ? "" : "border-t border-ink/9"}`}
     >
       {props.children}
     </BaseButton>
@@ -49,7 +49,7 @@ function Working() {
 
 function Line(props: { readonly line: ChatLine | undefined }) {
   const { line } = props;
-  if (line === undefined) return <View class="h-5" />;
+  if (line === undefined) return null;
   if (line.kind === "working") return <Working />;
   if (line.kind === "waiting") {
     return (
@@ -66,7 +66,7 @@ function Line(props: { readonly line: ChatLine | undefined }) {
 function ChatEntry(props: { readonly testID: string; readonly row: ChatRow; readonly first: boolean; readonly mark?: string; readonly onPress: () => void }) {
   const { row } = props;
   return (
-    <ListRow testID={props.testID} label={row.title} first={props.first} onPress={props.onPress}>
+    <ListRow testID={props.testID} label={row.title} first={props.first} centred={row.line === undefined} onPress={props.onPress}>
       <View class="min-w-0 flex-1">
         <View class="flex-row items-center gap-2">
           <Text class={TITLE}>{row.title}</Text>
