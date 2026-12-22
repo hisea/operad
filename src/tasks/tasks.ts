@@ -35,7 +35,6 @@ import {
   beginRestoredReviewLink,
   beginReviewLink,
   beginStepLink,
-  beginWorkLink,
   chainForNewTask,
   endOpenLink,
   finishAgentLink,
@@ -57,7 +56,6 @@ import {
   agentLinkPassed,
   atCheckAgain,
   chainFailed,
-  chainInput,
   chainMayBeAccepted,
   checksFailedOn,
   linkPassed,
@@ -88,13 +86,11 @@ import {
   assertStart,
   fullQueueReason,
   isStartDue,
-  nextStartTime,
   isRepeatingStart,
   normalizeAfter,
   normalizeTitle,
   startDueAt,
   latestStartTime,
-  startRuleProblem,
 } from "./rules.ts";
 import { checkRunNow, runOpening, lastRunWorking, unrecordedRun } from "./run-now.ts";
 import {
@@ -135,6 +131,19 @@ import type {
   WorkResult,
   CheckWaitHooks,
 } from "./types.ts";
+import { changeTask, isEnded, oneLine, requireText } from "./task-record.ts";
+import {
+  closedReason,
+  isRepeatTemplate,
+  mergeInProgress,
+  mergesOnStart,
+  needsMerge,
+  nextTemplateTime,
+  queuedReason,
+  repeatTemplateReason,
+  unfinishedAfter,
+  unwaivedClosedAfter,
+} from "./task-waits.ts";
 
 const TASK_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const TASK_ID_RANDOM_LENGTH = 4;
@@ -165,18 +174,6 @@ interface NormalizedRules {
   readonly checks: readonly string[];
   readonly doneBy: TaskDoneRule;
   readonly openerAuthorised: boolean;
-}
-
-function requireText(value: unknown, label: string): string {
-  assertName(value, label);
-  return value;
-}
-
-function oneLine(text: string): string {
-  return text
-    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function normalizeRules(
@@ -230,19 +227,6 @@ function doneUnchanged(task: Task): boolean {
   );
 }
 
-function needsMerge(task: Task): boolean {
-  return task.owner.type === "project" && task.changed !== false;
-}
-
-/** A task ready to enter the merge step without doing more work or checks. */
-function mergesOnStart(task: Task): boolean {
-  return (
-    task.accepted &&
-    (task.checked === task.head || task.unchecked === task.head || mergeCheckDecides(task)) &&
-    needsMerge(task)
-  );
-}
-
 /** Working holds a queue place, and so does a check whose commands have no place of their own; a merge and a review do not (D8). */
 function holdsPlace(task: Task): boolean {
   if (task.state !== "working" || task.step === "merge" || task.step === "review") return false;
@@ -260,36 +244,6 @@ function isOpenReview(task: Task | undefined): boolean {
   );
 }
 
-function closedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
-  const closed: string[] = [];
-  for (const id of task.rules.after) {
-    if (map.get(id)?.state === "closed") closed.push(id);
-  }
-  return closed;
-}
-
-function unwaivedClosedAfter(
-  task: Task,
-  map: ReadonlyMap<string, Task>,
-): readonly string[] {
-  return closedAfter(task, map).filter((id) => !task.waived.includes(id));
-}
-
-function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
-  const waiting: string[] = [];
-  for (const id of task.rules.after) {
-    const dependency = map.get(id);
-    if (dependency === undefined) {
-      waiting.push(id);
-      continue;
-    }
-    if (dependency.state === "done") continue;
-    if (dependency.state === "closed" && task.waived.includes(id)) continue;
-    waiting.push(id);
-  }
-  return waiting;
-}
-
 /** What the server itself says of a task it opens. */
 interface OpeningOptions {
   readonly seriesId?: string | undefined;
@@ -297,40 +251,6 @@ interface OpeningOptions {
   readonly proposed?: boolean | undefined;
   readonly localOnly?: true | undefined;
   readonly confirmed?: true | undefined;
-}
-
-function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
-  return isRepeatingStart(task.rules.start) ? nextStartTime(task) : undefined;
-}
-
-function repeatTemplateReason(
-  task: Task,
-  map: ReadonlyMap<string, Task>,
-  skippedCount = 0,
-): string {
-  if (task.confirmed !== true) return "waiting for confirmation";
-  if (task.paused === true) return "paused";
-  const problem = startRuleProblem(task.rules.start);
-  if (problem !== undefined) return `could not open repeat: ${problem}`;
-  const waiting = unfinishedAfter(task, map);
-  if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
-  const next = nextTemplateTime(task) ?? task.createdAt;
-  if (skippedCount > 0) return `skipped ${skippedCount} times, next at ${next}`;
-  return `next at ${next}`;
-}
-
-function queuedReason(
-  task: Task,
-  map: ReadonlyMap<string, Task>,
-  now: number,
-): string {
-  if (isRepeatTemplate(task)) return repeatTemplateReason(task, map);
-  if (task.paused === true) return "paused";
-  const waiting = unfinishedAfter(task, map);
-  if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
-  if (!isStartDue(task, now)) return `starts at ${startDueAt(task) ?? now}`;
-  if (mergesOnStart(task)) return "waiting to merge";
-  return `waiting for a place in queue "${task.rules.queue}"`;
 }
 
 function isProjectSettings(value: unknown): value is ProjectSettings {
@@ -361,14 +281,6 @@ function compareQueueTasks(left: Task, right: Task): number {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
 
-function isRepeatTemplate(task: Task): boolean {
-  return isRepeatingStart(task.rules.start) && task.seriesId === undefined;
-}
-
-function isEnded(task: Task): boolean {
-  return task.state === "done" || task.state === "closed";
-}
-
 function isRepeatNote(message: TaskMessage): boolean {
   return message.note === true;
 }
@@ -385,10 +297,6 @@ function lastDueBefore(task: Task, now: number): number | undefined {
   return base + steps * start.everyMs;
 }
 
-function closedReason(task: Task, closed: readonly string[]): string {
-  return `after task ${closed.join(", ")} was closed`;
-}
-
 function sameChecks(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((check, index) => check === right[index]);
 }
@@ -400,10 +308,6 @@ function accumulatedChanged(
 ): boolean {
   if (round === false) return previous === true;
   return true;
-}
-
-function changeTask(task: Task, now: number, changes: Partial<Task>): Task {
-  return { ...task, ...changes, ...(changes.agent === undefined ? {} : { lastAgent: changes.agent }), updatedAt: now };
 }
 
 class TaskService implements Tasks {
@@ -1642,7 +1546,7 @@ class TaskService implements Tasks {
       };
     }
     if (mergesOnStart(task)) {
-      if (this.mergeInProgress(task, map)) {
+      if (mergeInProgress(task, map)) {
         return { ok: false, reason: "waiting to merge", blockedBy: "merge" };
       }
       return { ok: true };
@@ -2247,7 +2151,7 @@ class TaskService implements Tasks {
     }
     const map = taskMap(this.store);
     map.set(id, accepted);
-    if (this.mergeInProgress(accepted, map)) {
+    if (mergeInProgress(accepted, map)) {
       const queued = changeTask(accepted, now, {
         state: "queued",
         step: undefined,
@@ -2636,7 +2540,7 @@ class TaskService implements Tasks {
       });
       const map = taskMap(this.store);
       map.set(task.id, accepted);
-      if (this.mergeInProgress(accepted, map)) {
+      if (mergeInProgress(accepted, map)) {
         const next = changeTask(accepted, now, {
           state: "queued",
           step: undefined,
@@ -2845,19 +2749,6 @@ class TaskService implements Tasks {
               item.owner.type === task.owner.type && item.owner.id === task.owner.id,
           );
     return scoped.filter((item) => this.takesPlace(item)).length;
-  }
-
-  private mergeInProgress(
-    task: Task,
-    map: ReadonlyMap<string, Task>,
-  ): boolean {
-    if (task.owner.type !== "project") return false;
-    for (const other of map.values()) {
-      if (other.id === task.id) continue;
-      if (other.owner.type !== "project" || other.owner.id !== task.owner.id) continue;
-      if (other.state === "working" && other.step === "merge") return true;
-    }
-    return false;
   }
 
   private placementDecision(
