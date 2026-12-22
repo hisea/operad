@@ -12,10 +12,6 @@ import { rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   AgentSessions,
-  sessionIsOn,
-  withAccessLevel,
-  agentCapabilities,
-  agentGoesOn,
   agentPlaceClaimed,
   defaultAccess,
   type AgentAdapter,
@@ -25,20 +21,28 @@ import {
   type AgentPlace,
   type AgentQuestion,
   type AgentSession,
+  type AgentStartRequest,
   type AgentsSettings,
-  type AgentUsage,
-  type AccessProfile,
-  type AccessLevel,
 } from "../agents/index.ts";
-import { isRecord, messageOf } from "../platform/support.ts";
+import { isRecord } from "../platform/support.ts";
 import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
-import { MessageItemBuilder } from "./items.ts";
-import { earlierConversation } from "./history.ts";
+import { MessageItemBuilder, type BuiltItems } from "./items.ts";
 import { maskedFactPayload } from "./mask-fact.ts";
+import { brokenReply, replyOf, type UnstoredReply } from "./round-end.ts";
+import { Heard } from "./round-events.ts";
+import {
+  accessChosen,
+  promptFor,
+  roundRequest,
+  roundStart,
+  sessionStartOf,
+  type RoundGiven,
+  type RoundStart,
+} from "./round-start.ts";
 import { SecretMask } from "./secret-mask.ts";
-import { isPersonsOwn, typedSkillText, type TypedMessage } from "./typed-skill.ts";
+import type { TypedMessage } from "./typed-skill.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -60,7 +64,6 @@ import {
   type ChatMeta,
   type SessionStart,
 } from "./persistence.ts";
-import { compactedLast, contextDropped, contextOfUsage, memoryHintFor } from "./context.ts";
 import { recoverOpenQuestions } from "./recovery.ts";
 import {
   CHAT_OBJECT_TYPE,
@@ -79,7 +82,6 @@ import {
   type ChatEventStream,
   type ChatLiveItem,
   type ChatMessage,
-  type ChatMessageItem,
   type ChatOutput,
   type ChatMessageSender,
   type ChatMcp,
@@ -113,7 +115,20 @@ interface ActiveRun {
   /** Resolves if the round has to wait for a free agent place. */
   readonly queued: Promise<undefined>;
   readonly markQueued: () => void;
+  /** What its session has said, once there is one to listen to. */
+  heard: Heard | undefined;
+  /** The server's own tools of its session, ended with the round. */
+  tools: ChatSessionTools | undefined;
   ended: boolean;
+}
+
+/** What a round starts with, once everything it needs was asked for. */
+interface PreparedRound {
+  readonly adapter: AgentAdapter;
+  readonly given: RoundGiven;
+  readonly start: RoundStart;
+  readonly request: AgentStartRequest;
+  readonly heard: Heard;
 }
 
 interface MessageWaiter {
@@ -123,30 +138,6 @@ interface MessageWaiter {
 
 interface QuestionClaim {
   readonly answer: AgentAnswer;
-}
-
-/** The prompt for a set of messages: each in its own block, with its files. */
-export function promptFor(
-  messages: readonly ChatMessage[],
-  savePrompt?: string | undefined,
-  textFor: (message: TypedMessage) => string = (message) => message.text,
-): string {
-  const parts = messages.map((message) => {
-    // A person's "Save memory" gives the agent the bot's save prompt, not the words on the button.
-    if (message.saveMemory === true && savePrompt !== undefined) return savePrompt;
-    const fileLines = message.attachments.map(
-      (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
-    );
-    const body = [
-      textFor(message),
-      fileLines.length === 0 ? "" : `Attached files:\n${fileLines.join("\n")}`,
-    ]
-      .filter((part) => part.length > 0)
-      .join("\n\n");
-    if (message.appended === undefined || message.appended.length === 0) return body;
-    return body.length === 0 ? message.appended : `${body}\n\n---\n\n${message.appended}`;
-  });
-  return parts.filter((part) => part.length > 0).join("\n\n---\n\n");
 }
 
 class EventStream implements ChatEventStream {
@@ -1349,11 +1340,59 @@ class ChatService implements Chats {
     if (claims.size === 0) this.questionClaims.delete(chatId);
   }
 
+  /**
+   * One round: the agent's reply to the messages of `pending`. What it stores,
+   * in this order:
+   *
+   * 1. the lines about the tool servers, before the session starts, so they
+   *    stand before the reply they are about;
+   * 2. the chat's request for a new session as taken, before the start, so one
+   *    made while the session starts is not lost (`openSession`);
+   * 3. each question as it is asked, and its end;
+   * 4. the end of every question still open, before the reply: a chat whose
+   *    reply is stored has no question that nothing can answer any more;
+   * 5. the reply, which names the messages it answers and its session. It goes
+   *    before the chat's own record of the session: a crash between the two
+   *    leaves a chat that goes on in the reply's session, where the other order
+   *    would run the same messages again in a session that has answered them;
+   * 6. the chat's session and what it was started with;
+   *
+   * and only then are the senders told, so what they read next is all there.
+   */
   private async runRound(
     chatId: string,
     pending: readonly ChatMessage[],
     messages: readonly ChatMessage[],
   ): Promise<void> {
+    const active = this.beginRound(chatId, pending);
+    let reply: ChatMessage | undefined;
+    try {
+      const round = await this.prepareRound(active, pending, messages);
+      const session = await this.openSession(active, round);
+      active.session = session;
+      const startedAt = this.clock();
+      active.resolveSession(session);
+      // A stop that came while the session was starting.
+      if (active.abort.signal.aborted) void session?.stop().catch(() => undefined);
+      await this.takeEvents(active, round.heard, session);
+      active.ended = true;
+      await deliveriesSettled(active);
+      this.closeQuestions(chatId, active);
+      reply = this.storeReply(active, round, startedAt, session === undefined ? "cancelled" : "done");
+      if (reply.sessionId !== undefined) {
+        await this.updateSession(chatId, reply.sessionId, round.start.session);
+      }
+      this.settleMessageOutcome(chatId, reply);
+    } catch (caught) {
+      const error = this.maskedError(caught);
+      await this.breakRound(active, pending, reply, error);
+      throw error;
+    } finally {
+      this.leaveRound(active);
+    }
+  }
+
+  private beginRound(chatId: string, pending: readonly ChatMessage[]): ActiveRun {
     let resolveSession: (session: AgentSession | undefined) => void = () => undefined;
     const sessionReady = new Promise<AgentSession | undefined>((resolve) => {
       resolveSession = resolve;
@@ -1375,318 +1414,226 @@ class ChatService implements Chats {
       abort: new AbortController(),
       queued,
       markQueued,
+      heard: undefined,
+      tools: undefined,
       ended: false,
     };
     this.active.set(chatId, active);
     // A new reply starts from no live words or steps.
+    this.dropLive(chatId);
+    if (this.stopping.has(chatId)) active.abort.abort();
+    return active;
+  }
+
+  /** Forgets what of the running reply was sent live. */
+  private dropLive(chatId: string): void {
     this.outputs.delete(chatId);
     this.liveRaw.delete(chatId);
     this.liveItems.delete(chatId);
-    if (this.stopping.has(chatId)) active.abort.abort();
-    let replyText = "";
-    let afterTool = false;
-    let endSessionId: string | undefined;
-    let endMessage: string | undefined;
-    let endRetryable = false;
-    let reason: AgentEndReason = "done";
-    let reply: ChatMessage | undefined;
-    let settled = false;
-    let turnStart: number | undefined;
-    let lastPiece: number | undefined;
-    let endUsage: AgentUsage | undefined;
-    let lastUsage: AgentUsage | undefined;
-    let endCompacted = false;
-    let builder: MessageItemBuilder | undefined;
-    let tools: ChatSessionTools | undefined;
+  }
+
+  /** Reads what the round starts from and asks the chat's owner for what its session is given. */
+  private async prepareRound(
+    active: ActiveRun,
+    pending: readonly ChatMessage[],
+    messages: readonly ChatMessage[],
+  ): Promise<PreparedRound> {
+    const { chatId } = active;
+    const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
+    if (stored === undefined) throw new ChatNotFoundError(chatId);
+    const meta = decodeChatMeta(stored);
+    const adapter = this.adapters.get(meta.agent);
+    if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+    const access = accessChosen(meta.access, meta.chosen?.access);
+    const mcp = await this.takeMcp(chatId, adapter.name);
+    const heard = new Heard({
+      clock: this.clock,
+      items: (at) =>
+        new MessageItemBuilder({
+          profile: access,
+          cwd: meta.folder,
+          secrets: () => this.mask.values(),
+          at,
+          emit: (item) => this.emitItem(chatId, item),
+        }),
+      push: (piece) => this.pushOutput(chatId, piece),
+      mask: (text) => this.maskFor(text),
+    });
+    active.heard = heard;
+    const given: RoundGiven = {
+      meta,
+      agent: adapter.name,
+      access,
+      messages,
+      pending,
+      settings: this.settingsFor?.(chatId),
+      node: this.nodeFor?.(chatId),
+      keeping: this.memoryKeepingFor?.(chatId),
+    };
+    const start = roundStart(given);
+    // A message sent during the reply is read as the round's own are.
+    active.textFor = start.textFor;
+    const memory = this.memoryText(chatId, start, given.keeping);
+    // On the run at once: whatever fails after this, the session's credential is ended.
+    active.tools = this.toolsFor?.(chatId, adapter.name);
+    const request = roundRequest(given, start, { memory, tools: active.tools, mcp });
+    return { adapter, given, start, request, heard };
+  }
+
+  /** The servers of other makers: one that is off does not stop the reply, the chat says it in a line. */
+  private async takeMcp(chatId: string, agent: string): Promise<ChatMcp | undefined> {
+    let mcp: ChatMcp | undefined;
+    this.mask.refresh();
     try {
-      const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
-      if (stored === undefined) throw new ChatNotFoundError(chatId);
-      const meta = decodeChatMeta(stored);
-      const adapter = this.adapters.get(meta.agent);
-      if (adapter === undefined) throw new UnknownAgentError(meta.agent);
-      const access = accessChosen(meta.access, meta.chosen?.access);
-      // The servers of other makers: one that is off does not stop the reply, the chat says it in a line.
-      let mcp: ChatMcp | undefined;
-      this.mask.refresh();
-      try {
-        mcp = await this.mcpFor?.(chatId, adapter.name);
-      } catch {
-        this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
-      }
-      // This session holds what is in the set now and what its servers were given, until it ends in any way.
-      this.mask.begin(chatId, [...this.mask.presentValues(), ...(mcp?.secrets ?? [])]);
-      for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
-      builder = new MessageItemBuilder({
-        profile: access,
-        cwd: meta.folder,
-        secrets: () => this.mask.values(),
-        at: () => replyText.length,
-        emit: (item) => this.emitItem(chatId, item),
-      });
-      const given = this.settingsFor?.(chatId);
-      const skills = [...(given?.skills ?? [])];
-      const node = this.nodeFor?.(chatId);
-      // A session of another agent cannot be resumed, nor one that read other skills when it started, nor one on another machine,
-      // nor at a level where the agent cannot go on in one.
-      const goesOn = agentGoesOn(adapter.name, access);
-      const earlier = currentSessionId(meta, messages);
-      const sessionId =
-        pending.some((message) => message.newSession === true) ||
-        (earlier !== undefined &&
-          (!goesOn || !sessionIsOn(earlier, node?.name) || !sessionFits(sessionStartOf(meta, true), adapter.name, skills)))
-          ? undefined
-          : earlier;
-      const model = meta.chosen?.model ?? meta.model;
-      const effort = meta.chosen?.effort ?? given?.effort;
-      const keeping = this.memoryKeepingFor?.(chatId);
-      // What the person typed stays in the chat; the agent may be given a skill's text before it. A message
-      // sent during the reply is read with the same skills.
-      if (given?.typedSkills === true) {
-        active.textFor = (message) => (isPersonsOwn(message) ? typedSkillText(message.text, skills, adapter.name) : message.text);
-      }
-      // The memory a message names is found in the person's words, not in a skill's.
-      const inputPrompt = promptFor(pending, keeping?.save);
-      const agentPrompt = promptFor(pending, keeping?.save, active.textFor);
-      // A new session starts with the bot's memory; a session whose context was compacted gets L0 and L1 again.
-      const memory =
-        sessionId === undefined
-          ? this.memoryFor?.(chatId, inputPrompt)
-          : keeping !== undefined && compactedLast(messages, sessionId)
-            ? keeping.again()
-            : undefined;
-      tools = this.toolsFor?.(chatId, adapter.name);
-      // A new session that takes the place of an earlier one, not asked for, is told what was just said.
-      // Only a bot's own chats have the search tool.
-      const history =
-        sessionId === undefined && earlier !== undefined
-          ? earlierConversation(messages, pending, tools !== undefined && keeping !== undefined ? "search_memory" : undefined)
-          : undefined;
-      const request = {
-        cwd: meta.folder,
-        prompt: [memory, history, agentPrompt].filter((part) => part !== undefined && part.length > 0).join("\n\n"),
-        access,
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
-        ...(node === undefined ? {} : { node }),
-        ...(skills.length === 0 ? {} : { skills }),
-        ...(tools === undefined ? {} : { operad: tools.operad }),
-        ...(mcp === undefined || mcp.servers.length === 0 ? {} : { mcpServers: mcp.servers }),
-        ...(keeping === undefined ? {} : { compact: { at: keeping.compactAt, flush: keeping.save } }),
-      };
-      const held = this.placeFor?.(chatId);
-      const options = {
-        holder: chatId,
-        signal: active.abort.signal,
-        onWait: () => active.markQueued(),
-        ...(held !== undefined && held.agent === adapter.name && !agentPlaceClaimed(held)
-          ? { place: held }
-          : {}),
-      };
-      // The request is taken before the start, so one made while it starts is not lost; a start that fails puts it back.
-      const startsFresh = sessionId === undefined && pending.some((message) => message.newSession === true);
-      if (startsFresh) this.clearFresh(chatId);
-      let session: AgentSession | undefined;
-      try {
-        session =
-          sessionId === undefined
-            ? await this.sessions.start(adapter, request, options)
-            : await this.sessions.resume(adapter, { ...request, sessionId }, options);
-      } catch (error) {
-        if (startsFresh) this.startNewSession(chatId);
-        throw error;
-      }
-      if (session === undefined && startsFresh) this.startNewSession(chatId);
-      if (session === undefined) {
-        if (!active.abort.signal.aborted) {
-          throw new ChatError(`chat "${chatId}" did not get an agent session`);
-        }
-        reason = "cancelled";
-      }
-      active.session = session;
-      turnStart = this.clock();
-      active.resolveSession(session);
-      // A stop that came while the session was starting.
-      if (active.abort.signal.aborted) void session?.stop().catch(() => undefined);
-      for await (const event of session?.events ?? []) {
-        if (event.type === "text") {
-          let piece = event.text;
-          if (piece.length > 0) {
-            builder.text(event.text);
-            if (afterTool && !replyText.endsWith("\n\n") && !piece.startsWith("\n\n")) piece = `\n\n${piece}`;
-            replyText += piece;
-            lastPiece = this.clock();
-            this.pushOutput(chatId, piece);
-            afterTool = false;
-          }
-        } else if (event.type === "thinking") {
-          builder.thinking(event.text);
-        } else if (event.type === "tool-start") {
-          builder.toolStart(event);
-          if (replyText.length > 0) afterTool = true;
-        } else if (event.type === "tool-end") {
-          builder.toolEnd(event);
-          if (replyText.length > 0) afterTool = true;
-        } else if (event.type === "usage") {
-          lastUsage = event.usage;
-        } else if (event.type === "question") {
-          await this.recordQuestion(chatId, active, event.question);
-        } else if (event.type === "question-end") {
-          if (this.isQuestionClaimed(chatId, event.id)) {
-            active.agentClosed.add(event.id);
-          } else {
-            this.endQuestion(chatId, active, event.id, "closed");
-          }
-        } else if (event.type === "end") {
-          active.ended = true;
-          reason = event.reason;
-          endSessionId = event.sessionId ?? undefined;
-          endMessage = event.message === undefined ? undefined : this.maskFor(event.message);
-          endRetryable = event.retryable === true;
-          endUsage = event.usage;
-          endCompacted = event.compaction !== undefined;
-          lastPiece ??= this.clock();
-          break;
-        }
-      }
-      active.ended = true;
-      while (active.delivering.size > 0) {
-        await Promise.allSettled([...active.delivering]);
-      }
-      this.closeQuestions(chatId, active);
-      const finalText = this.maskFor(replyText.trim());
-      const failed = reason !== "done";
-      // A failed round never moves the chat to another session than the one it asked for.
-      if (failed && sessionId !== undefined && endSessionId !== undefined) endSessionId = sessionId;
-      const replyId = this.newMessageId();
-      const tookMs =
-        turnStart === undefined || lastPiece === undefined
-          ? undefined
-          : Math.max(0, lastPiece - turnStart);
-      const tokens = tokensOf(endUsage);
-      const context = contextOfUsage(lastUsage, endUsage);
-      const keepsMemory = keeping !== undefined;
-      // Compacted when the agent says so, or when the context is smaller than the last reply's in the same session.
-      const compacted =
-        keepsMemory && (endCompacted || contextDropped(messages, endSessionId ?? sessionId, context));
-      const memoryHint =
-        keepsMemory && !compacted && !failed ? memoryHintFor(messages, endSessionId ?? sessionId, context) : undefined;
-      const built = builder.build();
-      const replyPayload = messageFactPayload({
-        id: replyId,
-        role: "agent",
-        text: finalText,
-        attachments: [],
-        replyTo: [...active.taken],
-        ...(endSessionId === undefined ? {} : { sessionId: endSessionId }),
-        ...(failed
-          ? {
-              failed: true,
-              failureReason: reason,
-              ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
-              ...(endRetryable ? { retryable: true } : {}),
-            }
-          : {}),
-        ...(tookMs === undefined ? {} : { tookMs }),
-        ...(tokens === undefined ? {} : { tokens }),
-        ...(context === undefined ? {} : { context }),
-        ...(built.items.length === 0 ? {} : { items: built.items }),
-        ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
-        ...(compacted ? { compacted: true } : {}),
-        ...(memoryHint === undefined ? {} : { memoryHint }),
-      });
-      // The stored reply replaces what streamed.
-      this.outputs.delete(chatId);
-    this.liveRaw.delete(chatId);
-      this.liveItems.delete(chatId);
-      const appended = this.appendFacts([
-        {
-          kind: MESSAGE_FACT,
-          payload: replyPayload,
-          cause: pending[0]?.seq ?? "chats:reply",
-          object: { type: CHAT_OBJECT_TYPE, id: chatId },
-        },
-      ]);
-      const replyFact = appended.facts[0];
-      if (replyFact === undefined) throw new ChatError("the reply fact was not stored");
-      reply = {
-        id: replyId,
-        role: "agent",
-        text: finalText,
-        attachments: [],
-        replyTo: [...active.taken],
-        ...(endSessionId === undefined ? {} : { sessionId: endSessionId }),
-        ...(failed
-          ? {
-              failed: true,
-              failureReason: reason,
-              ...(endMessage === undefined ? {} : { failureMessage: endMessage }),
-              ...(endRetryable ? { retryable: true } : {}),
-            }
-          : {}),
-        ...(tookMs === undefined ? {} : { tookMs }),
-        ...(tokens === undefined ? {} : { tokens }),
-        ...(context === undefined ? {} : { context }),
-        ...(built.items.length === 0 ? {} : { items: built.items }),
-        ...(built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
-        ...(compacted ? { compacted: true } : {}),
-        ...(memoryHint === undefined ? {} : { memoryHint }),
-        time: replyFact.time,
-        seq: replyFact.seq,
-      };
-      if (endSessionId !== undefined) {
-        await this.updateSession(chatId, endSessionId, { agent: adapter.name, skills, ...(goesOn ? {} : { once: true }) });
-      }
-      this.settleMessageOutcome(chatId, reply);
-      settled = true;
-    } catch (caught) {
-      const error = this.maskedError(caught);
-      active.ended = true;
-      active.resolveSession(undefined);
-      while (active.delivering.size > 0) {
-        await Promise.allSettled([...active.delivering]);
-      }
-      try {
-        this.closeQuestions(chatId, active);
-      } catch {
-        // The round's senders must still be settled.
-      }
-      if (reply === undefined) {
-        try {
-          const built = builder?.build();
-          this.recordThrowReply(
-            chatId,
-            [...active.taken],
-            pending[0]?.seq ?? "chats:reply",
-            error,
-            built,
-          );
-        } catch {
-          // The round's senders must still be settled.
-        }
-      } else if (!settled) {
-        try {
-          this.settleMessageOutcome(chatId, reply);
-        } catch {
-          // The round's senders must still be settled.
-        }
-      }
-      this.rejectMessageWaiters(chatId, [...active.taken], error);
-      throw error;
-    } finally {
-      try {
-        tools?.end();
-      } catch {
-        // A credential that cannot be taken away now is taken away when the server starts again.
-      }
-      active.ended = true;
-      active.resolveSession(undefined);
-      this.outputs.delete(chatId);
-      this.liveRaw.delete(chatId);
-      this.mask.end(chatId);
-      this.mask.refresh();
-      this.liveItems.delete(chatId);
-      if (this.active.get(chatId) === active) this.active.delete(chatId);
+      mcp = await this.mcpFor?.(chatId, agent);
+    } catch {
+      this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
     }
+    // This session holds what is in the set now and what its servers were given, until it ends in any way.
+    this.mask.begin(chatId, [...this.mask.presentValues(), ...(mcp?.secrets ?? [])]);
+    for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
+    return mcp;
+  }
+
+  private memoryText(chatId: string, start: RoundStart, keeping: ChatMemoryKeeping | undefined): string | undefined {
+    if (start.memory === "start") return this.memoryFor?.(chatId, start.words);
+    return start.memory === "again" ? keeping?.again() : undefined;
+  }
+
+  /** Starts or resumes the round's session; undefined when the round was stopped while it waited for a place. */
+  private async openSession(active: ActiveRun, round: PreparedRound): Promise<AgentSession | undefined> {
+    const { chatId } = active;
+    const { adapter, request } = round;
+    const { sessionId, startsFresh } = round.start;
+    const held = this.placeFor?.(chatId);
+    const options = {
+      holder: chatId,
+      signal: active.abort.signal,
+      onWait: () => active.markQueued(),
+      ...(held !== undefined && held.agent === adapter.name && !agentPlaceClaimed(held) ? { place: held } : {}),
+    };
+    // The request is taken before the start, so one made while it starts is not lost; a start that fails puts it back.
+    if (startsFresh) this.clearFresh(chatId);
+    let session: AgentSession | undefined;
+    try {
+      session =
+        sessionId === undefined
+          ? await this.sessions.start(adapter, request, options)
+          : await this.sessions.resume(adapter, { ...request, sessionId }, options);
+    } finally {
+      if (session === undefined && startsFresh) this.startNewSession(chatId);
+    }
+    if (session === undefined && !active.abort.signal.aborted) {
+      throw new ChatError(`chat "${chatId}" did not get an agent session`);
+    }
+    return session;
+  }
+
+  /** Follows the session to its end: its questions are stored as they come, the rest is kept for the reply. */
+  private async takeEvents(active: ActiveRun, heard: Heard, session: AgentSession | undefined): Promise<void> {
+    const { chatId } = active;
+    for await (const event of session?.events ?? []) {
+      if (event.type === "question") {
+        await this.recordQuestion(chatId, active, event.question);
+      } else if (event.type === "question-end") {
+        // The person's answer is on its way to the agent: who claimed the question ends it.
+        if (this.isQuestionClaimed(chatId, event.id)) active.agentClosed.add(event.id);
+        else this.endQuestion(chatId, active, event.id, "closed");
+      } else {
+        // Set before the end is read, so nothing is given to a session that is over.
+        if (event.type === "end") active.ended = true;
+        heard.take(event);
+        if (event.type === "end") return;
+      }
+    }
+  }
+
+  /** Stores the reply; `noEnd` is how a round ended whose session never said so. */
+  private storeReply(
+    active: ActiveRun,
+    round: PreparedRound,
+    startedAt: number,
+    noEnd: AgentEndReason,
+  ): ChatMessage {
+    const { given, start, heard } = round;
+    const reply = replyOf({
+      id: this.newMessageId(),
+      replyTo: [...active.taken],
+      text: this.maskFor(heard.text.trim()),
+      end: heard.end ?? { reason: noEnd },
+      askedSession: start.sessionId,
+      usage: heard.usage,
+      startedAt,
+      lastPiece: heard.lastPiece,
+      built: heard.items.build(),
+      messages: given.messages,
+      keepsMemory: given.keeping !== undefined,
+    });
+    // The stored reply replaces what streamed, so that is gone before anyone is told of the reply.
+    this.dropLive(active.chatId);
+    const fact = this.appendReply(active.chatId, reply, given.pending[0]?.seq ?? "chats:reply");
+    if (fact === undefined) throw new ChatError("the reply fact was not stored");
+    return { ...reply, time: fact.time, seq: fact.seq };
+  }
+
+  private appendReply(chatId: string, reply: UnstoredReply, cause: number | string): Fact | undefined {
+    const appended = this.appendFacts([
+      {
+        kind: MESSAGE_FACT,
+        payload: messageFactPayload(reply),
+        cause,
+        object: { type: CHAT_OBJECT_TYPE, id: chatId },
+      },
+    ]);
+    return appended.facts[0];
+  }
+
+  /**
+   * Ends a round that broke, in the order of one that did not: its questions,
+   * then a failed reply when none was stored, then its senders. A write that
+   * fails here too must not keep the senders waiting.
+   */
+  private async breakRound(
+    active: ActiveRun,
+    pending: readonly ChatMessage[],
+    reply: ChatMessage | undefined,
+    error: unknown,
+  ): Promise<void> {
+    const { chatId } = active;
+    active.ended = true;
+    active.resolveSession(undefined);
+    await deliveriesSettled(active);
+    try {
+      this.closeQuestions(chatId, active);
+    } catch {
+      // The round's senders must still be settled.
+    }
+    try {
+      if (reply === undefined) {
+        const built = active.heard?.items.build();
+        this.recordThrowReply(chatId, [...active.taken], pending[0]?.seq ?? "chats:reply", error, built);
+      } else {
+        this.settleMessageOutcome(chatId, reply);
+      }
+    } catch {
+      // The round's senders must still be settled.
+    }
+    this.rejectMessageWaiters(chatId, [...active.taken], error);
+  }
+
+  private leaveRound(active: ActiveRun): void {
+    const { chatId } = active;
+    try {
+      active.tools?.end();
+    } catch {
+      // A credential that cannot be taken away now is taken away when the server starts again.
+    }
+    active.ended = true;
+    active.resolveSession(undefined);
+    this.mask.end(chatId);
+    this.mask.refresh();
+    this.dropLive(chatId);
+    if (this.active.get(chatId) === active) this.active.delete(chatId);
   }
 
   private recordThrowReply(
@@ -1694,30 +1641,9 @@ class ChatService implements Chats {
     replyTo: readonly string[],
     cause: number | string,
     error: unknown,
-    built?: { readonly items: readonly ChatMessageItem[]; readonly omitted: number } | undefined,
+    built?: BuiltItems | undefined,
   ): void {
-    const replyId = this.newMessageId();
-    const detail = messageOf(error);
-    const payload = messageFactPayload({
-      id: replyId,
-      role: "agent",
-      text: "",
-      attachments: [],
-      replyTo,
-      failed: true,
-      failureReason: "failed",
-      ...(detail.length === 0 ? {} : { failureMessage: detail }),
-      ...(built === undefined || built.items.length === 0 ? {} : { items: built.items }),
-      ...(built === undefined || built.omitted === 0 ? {} : { itemsOmitted: built.omitted }),
-    });
-    this.appendFacts([
-      {
-        kind: MESSAGE_FACT,
-        payload,
-        cause,
-        object: { type: CHAT_OBJECT_TYPE, id: chatId },
-      },
-    ]);
+    this.appendReply(chatId, brokenReply(this.newMessageId(), replyTo, error, built), cause);
   }
 
   private async updateSession(chatId: string, sessionId: string, start: SessionStart): Promise<void> {
@@ -1839,14 +1765,11 @@ class ChatService implements Chats {
   }
 }
 
-/**
- * The tokens a reply used: the input and output tokens its agent reported for
- * the turn. None reported (or all zero) is no number, never a guess.
- */
-function tokensOf(usage: AgentUsage | undefined): number | undefined {
-  if (usage === undefined) return undefined;
-  const total = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-  return total > 0 ? total : undefined;
+/** Waits until no message is on its way to the round's session any more. */
+async function deliveriesSettled(active: ActiveRun): Promise<void> {
+  while (active.delivering.size > 0) {
+    await Promise.allSettled([...active.delivering]);
+  }
 }
 
 function requireText(value: unknown, label: string): string {
@@ -1854,46 +1777,6 @@ function requireText(value: unknown, label: string): string {
     throw new ChatInputError(`${label} must be a non-empty string`);
   }
   return value;
-}
-
-/** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
-function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
-  if (level === undefined) return profile;
-  // The plan level made the profile read only; another level does not keep that.
-  const copy: { [key: string]: unknown } = { ...profile };
-  delete copy["readOnly"];
-  return withAccessLevel(copy as unknown as AccessProfile, level);
-}
-
-/**
- * What the chat's latest session was started with. A chat stored before this
- * was kept had its agent as it is stored and no skills, since none were sent.
- */
-function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
-  if (meta.session !== undefined) return meta.session;
-  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };
-}
-
-/**
- * Whether the session the chat last started can go on with this agent and
- * these skills. An agent that takes no skills reads none, so they never end a
- * session; a chat with no record of its session's start is taken as fitting.
- * One started where its agent cannot go on never does, at any level: it keeps
- * what it was opened with.
- */
-function sessionFits(start: SessionStart | undefined, agent: string, skills: readonly string[]): boolean {
-  if (start === undefined) return true;
-  if (start.agent !== agent || start.once === true) return false;
-  if (!agentCapabilities(agent).skills) return true;
-  return JSON.stringify(start.skills) === JSON.stringify(skills);
-}
-
-function currentSessionId(meta: ChatMeta, messages: readonly ChatMessage[]): string | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === "agent" && message.sessionId !== undefined) return message.sessionId;
-  }
-  return meta.sessionId;
 }
 
 /** Opens the chats module on a store. */

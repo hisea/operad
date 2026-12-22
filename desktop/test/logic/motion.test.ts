@@ -235,7 +235,7 @@ describe("the views write no number of their own", () => {
 
   test("the fades take their curve from the rules, and no curve is named in app/motion.ts", () => {
     expect(text("app/motion.ts")).not.toMatch(/easing: "/);
-    expect(text("app/motion.ts").match(/easing: rules\(\)\.fadeEasing/g)?.length).toBe(3);
+    expect(text("app/motion.ts").match(/easing: rules\(\)\.fadeEasing/g)?.length).toBe(6);
   });
 
   test("no timer and no frame loop in the rules or their views' side", () => {
@@ -337,6 +337,31 @@ describe("open and close", () => {
   test("a person's open or close animates the layout with the rule's height phase, then logs it (the harness shows only the end of the height)", () => {
     expect(text("app/motion.ts")).toContain('view.animateLayout(rule.layout);\n  started.push(opening ? "open" : "close");');
     expect(text("app/motion.ts")).toContain('fadeIn("content", rules().open?.fadeMs ?? 0)');
+  });
+});
+
+describe("the button that jumps to the end of a list", () => {
+  test("in 150 ms with a rise of 4, out in 100 ms; with reduced motion no movement", () => {
+    expect(motionRules(false).jump).toEqual({ inMs: 150, outMs: 100, rise: 4 });
+    expect(motionRules(true).jump).toBeUndefined();
+  });
+
+  test("it comes by the fade and the rise and goes by the fade alone (the harness shows only the end of each)", () => {
+    const source = text("app/motion.ts");
+    const presence = source.slice(source.indexOf("export function jumpPresence"), source.indexOf("export function fadeIn"));
+    expect(presence).toContain("rise.set(rule.rise)");
+    expect(presence.match(/rise\.timing\(/g)?.length).toBe(1);
+    expect(presence).toContain("opacity.timing(0, { duration: rule.outMs");
+  });
+});
+
+describe("the working dot", () => {
+  test("both apps' dots are bound to the one pulse, which the apps' tests read in the middle of a round", () => {
+    const phone = readFileSync(join(import.meta.dir, "..", "..", "..", "ios", "app", "transcript.tsx"), "utf8");
+    for (const source of [text("app/chat.tsx"), phone]) {
+      expect(source).toContain("const pulse = pulseOpacity(");
+      expect(source).toContain('<View testID="working-dot" style={{ opacity: pulse }}');
+    }
   });
 });
 

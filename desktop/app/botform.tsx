@@ -374,7 +374,7 @@ function searchSource(color: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-function SkillsSection(props: { readonly ops: Ops }) {
+function SkillsSection(props: { readonly ops: Ops; readonly onRef?: (el: ViewRef) => void }) {
   const { ops } = props;
   const query = signal("");
   const adding = signal(false);
@@ -399,7 +399,7 @@ function SkillsSection(props: { readonly ops: Ops }) {
     if (next !== paths()) ops.choose({ skillPaths: next });
   };
   return (
-    <View testID="section:skills">
+    <View testID="section:skills" ref={(el: ViewRef) => props.onRef?.(el)}>
       <Heading text={WORDS.skills} />
       <View style={{ boxShadow: shadow("card") }} class="rounded-(--radius-16) bg-lift px-[calc(var(--u)*16)] pt-[calc(var(--u)*12)] pb-[calc(var(--u)*2)]">
         <View testID="field:find-skill" class="mb-[calc(var(--u)*10)] h-[calc(var(--u)*32)] flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) bg-well px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now">
@@ -596,13 +596,13 @@ function IdentitySection(props: { readonly ops: Ops }) {
   );
 }
 
-function Fields(props: { readonly ops: Ops; readonly children?: JSX.Element }) {
+function Fields(props: { readonly ops: Ops; readonly onSkills?: (el: ViewRef) => void; readonly children?: JSX.Element }) {
   return (
     <View testID="bot-fields">
       <IdentitySection ops={props.ops} />
       <AccessSection ops={props.ops} />
       <FolderSection ops={props.ops} />
-      <SkillsSection ops={props.ops} />
+      <SkillsSection ops={props.ops} {...(props.onSkills === undefined ? {} : { onRef: props.onSkills })} />
       {props.children}
     </View>
   );
@@ -701,7 +701,7 @@ const COMMAND_EXAMPLE = "npx -y name@1.2.3";
  * JSON in the command field, which names its servers itself. The rows are made again only when a server comes or goes,
  * so the keyboard focus stays on a switch that is pressed.
  */
-function ServersSection(props: { readonly form: BotSettingsForm; readonly servers: () => readonly McpServer[]; readonly problem: () => string | undefined }) {
+function ServersSection(props: { readonly form: BotSettingsForm; readonly servers: () => readonly McpServer[]; readonly problem: () => string | undefined; readonly onRef?: (el: ViewRef) => void }) {
   const { form } = props;
   const alert = signal<ViewRef | undefined>(undefined);
   const adding = signal(false);
@@ -725,7 +725,7 @@ function ServersSection(props: { readonly form: BotSettingsForm; readonly server
     });
   };
   return (
-    <View testID="section:servers">
+    <View testID="section:servers" ref={(el: ViewRef) => props.onRef?.(el)}>
       <Heading text={WORDS.toolServers} />
       <Card>
         {() => {
@@ -940,7 +940,16 @@ export function BotSettingsPage(props: {
   readonly bot: { readonly id: string; readonly name: string };
   readonly back: () => void;
   readonly removed: () => void;
+  /** The part the page opens at, when it was opened for one. */
+  readonly section?: "skills" | "servers";
 }) {
+  // Scrolled to once, as the part is first made: the page is not moved again while the person is on it.
+  let scrolled = false;
+  const openAt = (part: "skills" | "servers") => (el: ViewRef): void => {
+    if (scrolled || props.section !== part) return;
+    scrolled = true;
+    void Promise.resolve().then(() => el.reveal({ vertical: "start", animated: false }));
+  };
   const tick = signal(0);
   const form = new BotSettingsForm(props.client, props.bot.id, () => tick.update((count) => count + 1), props.removed);
   cleanup(() => form.dispose());
@@ -978,9 +987,9 @@ export function BotSettingsPage(props: {
           if (line !== undefined) return <LoadFailed text={line} onRetry={() => void form.load()} />;
           if (!ready()) return null;
           return (
-            <Fields ops={ops}>
+            <Fields ops={ops} onSkills={openAt("skills")}>
               <MemorySection form={form} on={() => draft()?.autoReview === true} problem={() => problems().fields.memory} />
-              <ServersSection form={form} servers={servers} problem={() => problems().fields.servers} />
+              <ServersSection form={form} servers={servers} problem={() => problems().fields.servers} onRef={openAt("servers")} />
               <RemoveRow form={form} removing={removing} problem={() => problems().form} />
             </Fields>
           );

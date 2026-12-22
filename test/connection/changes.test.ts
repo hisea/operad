@@ -278,10 +278,10 @@ describe("the change stream", () => {
       { ...f.resources, heartbeatMs: 15_000, streamLimitBytes: 40 },
       { lastEventId: null, authorised: () => true, track: () => () => void (closed = true) },
     );
-    // Nothing reads: the heartbeats pile up past the limit.
+    // Nothing reads: the heartbeats pile up past the limit, and are dropped at the close.
     for (let beat = 0; beat < 10 && !closed; beat += 1) f.beats.fireTimeoutsOf(15_000);
     expect(closed).toBe(true);
-    expect(await response.text()).toContain(": ping");
+    expect(await response.text()).toBe(": open\n\n");
     await f.stop();
   });
 });
