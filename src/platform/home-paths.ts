@@ -107,7 +107,9 @@ export function homePaths(homeFolder: string): HomePaths {
     // old path must be gone and the new one present.
     if (!name.startsWith(".")) return !existsSync(path) && existsSync(moved) ? moved : path;
     // A folder that holds project settings is a project's `.operad`, whatever is under it (its logs too).
-    const project = PROJECT_OWN.has(rest[0] ?? "") || existsSync([...parts.slice(0, at + 1), "project.json"].join(sep));
+    const own = parts.slice(0, at + 1);
+    const project =
+      PROJECT_OWN.has(rest[0] ?? "") || ["project.json", "dev.json"].some((file) => existsSync([...own, file].join(sep)));
     return project ? path : moved;
   };
 

@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readEvents, type ChatEvent, type StreamEvent } from "../../desktop/src/api/operad-api.ts";
+import { applyEvent, chatView, type ChatView } from "../../desktop/src/logic/chatstate.ts";
 import { chatEventStream } from "../../src/connection/stream.ts";
 import {
   markClientTokenUsed,
@@ -54,7 +56,7 @@ function counted(f: HttpFixture) {
 /** A project's chat stream on the fixture's parts; `ended` resolves when the server closes it. */
 function openStream(
   f: HttpFixture,
-  limits: { heartbeatMs: number; streamLimitBytes?: number },
+  limits: { heartbeatMs: number; streamLimitBytes?: number; streamHardLimitBytes?: number },
   parts: {
     store?: Store;
     chats?: Chats;
@@ -79,6 +81,37 @@ function openStream(
   return { response, ended: ended.promise, closed: () => closed };
 }
 
+function readerOf(response: Response) {
+  const body = response.body;
+  if (body === null) throw new Error("no body");
+  return body.getReader();
+}
+
+/** What is left of a stream the server has closed: its size in bytes and its text. */
+async function rest(reader: ReturnType<typeof readerOf>): Promise<{ bytes: number; text: string }> {
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  for (;;) {
+    const next = await reader.read();
+    if (next.done === true) return { bytes, text };
+    bytes += next.value.byteLength;
+    text += decoder.decode(next.value, { stream: true });
+  }
+}
+
+const SLICE = 64 * 1024;
+
+/** A project's chat with a reply under way. */
+async function replying(f: HttpFixture) {
+  f.chats.open({ id: "project-alpha", agent: "fake", folder: f.alpha.projectPath });
+  const round = f.chats.sendMessage("project-alpha", { text: "hello" });
+  await f.adapter.session();
+  const session = f.adapter.lastSession;
+  if (session === undefined) throw new Error("no session");
+  return { round, session };
+}
+
 describe("a chat's stream", () => {
   test("writes a comment line on each heartbeat of the injected clock", async () => {
     const f = await httpFixture();
@@ -99,31 +132,90 @@ describe("a chat's stream", () => {
     await f.stop();
   });
 
-  test("a client that never reads is closed once it falls behind the limit, and resumes from its last id", async () => {
+  test("a client that never reads is closed two beats after it falls behind, and resumes from its last id", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
-    const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 });
-    // Nothing reads the body.
-    let notes = 0;
-    while (!stream.closed() && notes < 100) {
-      f.chats.note("project-alpha", `note ${notes} ${"x".repeat(200)}`);
-      notes += 1;
+    const from = String(f.store.lastSeq());
+    const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { lastEventId: from });
+    for (let note = 0; note < 20; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(false);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(true);
+    // Only what was already handed over is left.
+    expect((await rest(readerOf(stream.response))).text).toBe(": open\n\n");
+    const again = await follow(f, "project-alpha", from);
+    for (let note = 0; note < 20; note += 1) {
+      expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: expect.stringMatching(new RegExp(`^note ${note} `)) } });
     }
-    await stream.ended;
-    expect(notes).toBeGreaterThan(1);
-    expect(notes).toBeLessThan(100);
-    // Closing keeps what was queued; the note that found the backlog past the limit was not sent.
-    const text = await stream.response.text();
-    expect(text).toContain(`note ${notes - 2} `);
-    expect(text).not.toContain(`note ${notes - 1} `);
-    const last = [...text.matchAll(/^id: (\d+)$/gm)].map((match) => match[1]).at(-1);
-    expect(last).toBeDefined();
-    // The client resumes from its last id and gets what it missed, then what comes after.
-    const again = await follow(f, "project-alpha", last);
-    expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: expect.stringMatching(new RegExp(`^note ${notes - 1} `)) } });
-    f.chats.note("project-alpha", "after the reconnect");
-    expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: "after the reconnect" } });
     again.close();
+    await f.stop();
+  });
+
+  test("a reader that took one piece and stopped is closed after two quiet beats, and its queue is dropped", async () => {
+    const f = await httpFixture();
+    const { round, session } = await replying(f);
+    const parts = counted(f);
+    const stream = openStream(f, { heartbeatMs: 15_000 }, parts);
+    const reader = readerOf(stream.response);
+    await reader.read();
+    session.text("y".repeat(100_000));
+    await outputReaches(f, "project-alpha", "y".repeat(100_000));
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    session.text("z".repeat(2 * 1024 * 1024));
+    await outputReaches(f, "project-alpha", "y".repeat(100_000) + "z".repeat(2 * 1024 * 1024));
+    // The beat after the piece was taken, then one quiet beat.
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(false);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(true);
+    expect(parts.held).toEqual({ facts: 0, output: 0 });
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(0);
+    expect((await rest(reader)).bytes).toBeLessThanOrEqual(SLICE);
+    session.end("done");
+    await round;
+    await f.stop();
+  });
+
+  test("a reader that keeps taking stays open above the limit, also inside one large event", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { lastEventId: String(f.store.lastSeq()) });
+    const reader = readerOf(stream.response);
+    await reader.read();
+    f.chats.note("project-alpha", "x".repeat(10 * SLICE));
+    let taken = 0;
+    for (let beat = 0; beat < 9; beat += 1) {
+      const next = await reader.read();
+      if (next.done === true) throw new Error("the stream ended");
+      expect(next.value.byteLength).toBeLessThanOrEqual(SLICE);
+      taken += next.value.byteLength;
+      expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+      expect(stream.closed()).toBe(false);
+    }
+    expect(taken).toBe(9 * SLICE);
+    await reader.cancel();
+    await f.stop();
+  });
+
+  test("a queue that would pass the hard limit closes at once, however well the reader reads", async () => {
+    const f = await httpFixture();
+    const { round, session } = await replying(f);
+    const stream = openStream(f, { heartbeatMs: 15_000, streamHardLimitBytes: 300_000 });
+    const reader = readerOf(stream.response);
+    await reader.read();
+    session.text("y".repeat(200_000));
+    await outputReaches(f, "project-alpha", "y".repeat(200_000));
+    await reader.read();
+    expect(stream.closed()).toBe(false);
+    session.text("z".repeat(200_000));
+    await outputReaches(f, "project-alpha", "y".repeat(200_000) + "z".repeat(200_000));
+    expect(stream.closed()).toBe(true);
+    expect((await rest(reader)).bytes).toBeLessThanOrEqual(SLICE);
+    session.end("done");
+    await round;
     await f.stop();
   });
 
@@ -142,23 +234,124 @@ describe("a chat's stream", () => {
     await f.stop();
   });
 
-  test("a resume whose backlog is over the limit closes during the replay and releases both watchers", async () => {
+  test("a replay over the hard limit sends a part, releases both watchers and resumes further on", async () => {
     const f = await httpFixture();
     f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
     for (let note = 0; note < 30; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
     const parts = counted(f);
-    const stream = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { ...parts, lastEventId: "0" });
-    await stream.ended;
-    expect(stream.closed()).toBe(true);
+    const limits = { heartbeatMs: 15_000, streamHardLimitBytes: 2_000 };
+    const stream = openStream(f, limits, { ...parts, lastEventId: "0" });
     expect(parts.held).toEqual({ facts: 0, output: 0 });
     // A later fact reaches no stream: nothing is left registered.
     f.chats.note("project-alpha", "later");
     expect(parts.held).toEqual({ facts: 0, output: 0 });
+    const { text } = await rest(readerOf(stream.response));
+    await stream.ended;
+    const last = [...text.matchAll(/^id: (\d+)$/gm)].map((match) => match[1]).at(-1);
+    // A message's frame holds its text more than once.
+    const sent = [...new Set([...text.matchAll(/"text":"note (\d+) /g)].map((match) => Number(match[1])))];
+    expect(sent.length).toBeGreaterThan(1);
+    expect(sent).toEqual([...sent.keys()]);
+    const again = await follow(f, "project-alpha", last);
+    expect((await again.next())?.data).toMatchObject({ type: "message", message: { text: expect.stringMatching(new RegExp(`^note ${sent.length} `)) } });
+    again.close();
     // An open stream does hold both, so the count means something.
     const live = openStream(f, { heartbeatMs: 15_000 }, { ...parts, lastEventId: String(f.store.lastSeq()) });
     expect(parts.held).toEqual({ facts: 1, output: 1 });
     await live.response.body?.cancel();
     expect(parts.held).toEqual({ facts: 0, output: 0 });
+    await f.stop();
+  });
+
+  test("a part of a replay that its reader does not take is dropped after two quiet beats", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    for (let note = 0; note < 30; note += 1) f.chats.note("project-alpha", `note ${note} ${"x".repeat(200)}`);
+    const stream = openStream(f, { heartbeatMs: 15_000, streamHardLimitBytes: 2_000 }, { lastEventId: "0" });
+    expect(stream.closed()).toBe(false);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(1);
+    expect(stream.closed()).toBe(true);
+    expect((await rest(readerOf(stream.response))).text).toBe(": open\n\n");
+    expect(f.beats.fireTimeoutsOf(15_000)).toBe(0);
+    await f.stop();
+  });
+
+  test("a failed event closes the stream once what was queued is sent", async () => {
+    const f = await httpFixture();
+    f.chats.open({ id: "project-alpha", agent: "fake", folder: f.root });
+    let fail = false;
+    const stream = openStream(
+      f,
+      { heartbeatMs: 15_000 },
+      {
+        lastEventId: String(f.store.lastSeq()),
+        authorised: () => {
+          if (fail) throw new Error("no");
+          return true;
+        },
+      },
+    );
+    f.chats.note("project-alpha", "queued");
+    fail = true;
+    renameClientToken(f.store, "desktop", "mac");
+    f.chats.note("project-alpha", "after");
+    const { text } = await rest(readerOf(stream.response));
+    expect(text).toContain("queued");
+    expect(text).not.toContain("after");
+    expect(stream.closed()).toBe(true);
+    await f.stop();
+  });
+
+  test("a client closed during a reply resumes it with nothing shown twice and nothing missing", async () => {
+    const f = await httpFixture();
+    const { round, session } = await replying(f);
+    const read = chatView(await f.api.readChat("project-alpha"));
+    let view: ChatView = read;
+    const apply = (event: StreamEvent<ChatEvent>): void => {
+      view = applyEvent(view, event);
+    };
+    const first = openStream(f, { heartbeatMs: 15_000, streamLimitBytes: 2_000 }, { lastEventId: read.lastEventId });
+    const events = readEvents<ChatEvent>(first.response);
+    const until = async (done: () => boolean, from: AsyncGenerator<StreamEvent<ChatEvent>>): Promise<void> => {
+      while (!done()) {
+        const next = await from.next();
+        if (next.done === true) throw new Error("the stream ended");
+        apply(next.value);
+      }
+    };
+    f.chats.note("project-alpha", "one");
+    session.emit({ type: "thinking", text: "first thought" });
+    session.text("Hello ");
+    await until(() => view.output === "Hello ", events);
+    // The reader stops; more comes than the limit holds.
+    const long = "w".repeat(500_000);
+    session.text(long);
+    await outputReaches(f, "project-alpha", "Hello " + long);
+    // Both wait behind the output, so only the resume can bring them.
+    f.chats.note("project-alpha", "two");
+    session.emit({ type: "thinking", text: "second thought" });
+    for (let beat = 0; beat < 3; beat += 1) f.beats.fireTimeoutsOf(15_000);
+    expect(first.closed()).toBe(true);
+    // What was on the way arrives; the event cut short is dropped by the client's reader.
+    for await (const event of events) apply(event);
+    session.text(" end");
+    await outputReaches(f, "project-alpha", "Hello " + long + " end");
+
+    const second = openStream(f, { heartbeatMs: 15_000 }, { lastEventId: view.lastEventId });
+    const resumed = readEvents<ChatEvent>(second.response);
+    await until(() => view.output.endsWith(" end") && view.steps.length === 2, resumed);
+    expect(view.output).toBe("Hello " + long + " end");
+    expect(view.steps.map((live) => live.step)).toMatchObject([{ text: "first thought" }, { text: "second thought" }]);
+    const shown = () => view.messages.map((message) => message.text);
+    expect(shown().filter((text) => text === "one")).toHaveLength(1);
+    expect(shown().filter((text) => text === "two")).toHaveLength(1);
+    session.end("done");
+    await round;
+    await until(() => view.messages.at(-1)?.from === "agent", resumed);
+    expect(view.messages.map((message) => message.id)).toEqual((await f.api.readChat("project-alpha")).messages.map((message) => message.id));
+    expect(view.output).toBe("");
+    await resumed.return(undefined);
     await f.stop();
   });
 

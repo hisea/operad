@@ -210,6 +210,21 @@ describe("a store that holds a run its template did not record", () => {
   });
 });
 
+describe("run now over a lost run", () => {
+  test("says the next time as it stands after the record is repaired", async () => {
+    const made = await world();
+    repeat(made, "report", EVERY_TEN);
+    made.now.value = 10_000;
+    const lost = openUnrecorded(made, () => made.tasks.fireRepeats());
+    made.tasks.close(lost.id);
+    made.restart();
+    expect(template(made).reason).toBe("next at 10000");
+    made.tasks.runNow("report");
+    expect(template(made)).toMatchObject({ repeatAfter: 10_000, reason: "next at 20000" });
+    made.store.close();
+  });
+});
+
 describe("interval rules", () => {
   test("only a positive safe integer makes a rule", () => {
     for (const everyMs of [0, -1, 0.0001, 1.5, 2 ** 53, Number.POSITIVE_INFINITY, Number.NaN]) {

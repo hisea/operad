@@ -6,7 +6,7 @@ One repository holds everything (owner, 2026-12-16): the server is one Bun +
 TypeScript package at the root (`src/`, `test/`), the desktop app is in
 `desktop/` with its own `package.json`, and the iPhone app is in `ios/`. There
 are no workspace packages. A change to the HTTP interface changes the server and
-both clients in the same task; checks run for the parts a change touches.
+both clients in the same task.
 
 The decisions in force are the ADRs in `docs/adr/` (start at its README). Read
 the ADRs that touch what you change before you change it, and do not contradict
@@ -42,9 +42,8 @@ answer instead of adding it.
 - Strict TypeScript (`tsconfig.base.json`). No `any`, no `@ts-ignore`, no
   non-null `!` to silence the checker, and no floating promise (await it, or
   mark it `void` where it is meant to run on). `bun run lint`
-  (oxlint, `.oxlintrc.json`) checks these four when a person runs
-  it; the checks do not. Do not disable a rule for a file or add a disable
-  comment.
+  (oxlint, `.oxlintrc.json`) checks these four. Do not disable a rule for a
+  file or add a disable comment.
 - Every behaviour has a test. A test that needs time uses an injected clock; a
   test that needs a crash kills a real child process. No sleeps to wait for
   something: wait for the event.
@@ -53,6 +52,19 @@ answer instead of adding it.
 - A child process gets at most three stdio entries and no code reads `stdio[3]` or higher: Bun closes an extra pipe twice and kills the process when SQLite owns the number. Send extra output to a file.
 - Never write under `.git`.
 - Modules use `src/platform/` for processes, locks and watching (process groups, file locks, directory watches, sqlite open settings); nothing outside it calls `linkSync(`, `process.kill(-` or `fs.watch(`.
+
+## Changing code
+
+- Look for existing code that does it before writing new code.
+- Renaming something internal changes all its callers in the same task; no second name is kept. Stored data, the HTTP interface and settings files are the exception: they need a stated way over.
+- Removing a feature removes its code, settings, tests and documents.
+- A new abstraction has at least two uses that exist today.
+- Each rule of the product has one main place where it is tested in full; the other layers test only their own part. A new test first looks whether an existing table of cases can take one more row.
+- A test of pure logic starts no database, git or process.
+- Code that runs often does not read a whole history or all tasks again when a part is enough.
+- A change made for speed states the number before and after.
+- Nothing is made faster by weaker assertions, skipped tests or longer timeouts.
+- A function that needs many branches is split by what decides, not by length alone.
 
 ## Mutation records
 
@@ -83,8 +95,7 @@ work tree, committed, uncommitted and untracked, with the merge base of the
 main branch, sorts the changed files into documents, desktop, phone and server
 (an unknown path is server), and prints the counts and what it will run and
 skip. It always runs `bun install --frozen-lockfile`, `bunx tsc -b` and
-`bun run lint` (no-explicit-any, ban-ts-comment, no-non-null-assertion,
-no-floating-promises). A server change runs the whole test suite and, for
+`bun run lint`. A server change runs the whole test suite and, for
 shared or generated files, the desktop and phone checks too; the suite runs
 as two steps started together: the light tests (`test/` without
 `test/heavy/`) in `OPERAD_TEST_PARALLEL` worker processes (default 2) and

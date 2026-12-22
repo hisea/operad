@@ -425,22 +425,6 @@ describe("the pi adapter session", () => {
     }
   });
 
-  test("stop during a hung model ends the session once with cancelled and is idempotent", async () => {
-    const h = setup([{ text: "never", before: new Promise<void>(() => undefined) }]);
-    const session = await h.adapter.start(request(h));
-    const seen: AgentEvent[] = [];
-    const running = (async () => {
-      for await (const event of session.events) seen.push(event);
-    })();
-    await h.provider.started;
-    await session.stop();
-    await session.stop();
-    await running;
-    expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
-    expect(seen.filter((event) => event.type === "end")).toHaveLength(1);
-    expect(await session.sendMessage("too late")).toBe(false);
-  });
-
   test("a task's model reaches pi's session over the adapter's own model", async () => {
     const h = setup([{ text: "ok" }], {
       extraModels: ["task-model"],

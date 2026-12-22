@@ -332,7 +332,19 @@ describe("refusals, each with the field it is about", () => {
     w.close();
   });
 
-  test("a name already used, compared without case, by a bot of the file or its key", async () => {
+  test("a name that is only another bot's key is free, and the new bot gets a key of its own", async () => {
+    const w = await world(JSON.stringify({ bots: { writer: { agent: "claude", name: "Poet" } } }));
+    const made = await createBotInHome(w.ctx, { name: "writer", agent: "claude" });
+    expect([made.id, made.name]).toEqual(["writer-2", "writer"]);
+    const file = await readHomeBots(w.home);
+    expect(file.ok && file.bots.map((bot) => [bot.id, bot.name]).sort()).toEqual([
+      ["writer", "Poet"],
+      ["writer-2", "writer"],
+    ]);
+    w.close();
+  });
+
+  test("a name already used, compared without case", async () => {
     const w = await world(JSON.stringify({ bots: { helper: { agent: "claude" }, w2: { agent: "pi", name: "Writer" } } }));
     for (const name of ["HELPER", "helper ", "wRiTeR"]) {
       expect(await refusal(createBotInHome(w.ctx, { name, agent: "claude" }))).toMatchObject({ field: "name" });

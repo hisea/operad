@@ -2,10 +2,11 @@
 // functions (scripts/desktop-package.ts, scripts/desktop-publish.ts); the real
 // packaging is test/heavy/desktop-package.test.ts, on a Mac.
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { appVersion, launchPath, launchPathModule, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
-import { isNativeFile, keptFiles, publishKind, type FeedState } from "../../scripts/desktop-publish.ts";
+import { appVersion, launchPath, launchPathModule, stageCommit, stagedConfig, stagedProblems, updaterProblem, withUpdaterKey } from "../../scripts/desktop-package.ts";
+import { changedFiles, isNativeFile, keptFiles, publishKind, type FeedState } from "../../scripts/desktop-publish.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -85,4 +86,65 @@ test("a staged app misses the icon its nsh.json names and the files its sources 
   put("assets/icon/AppIcon-1024.png", "png");
   put("themes/dark.tokens.json", "{}");
   expect(stagedProblems(join(desktop, "app"))).toEqual([]);
+});
+
+// A repository whose own git settings report renames and quote names, as a person's may.
+function repository(files: readonly string[]) {
+  const repo = tempRootSync();
+  const git = (...args: string[]): string => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  const put = (file: string): void => {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), `the text of ${file}\n`);
+  };
+  const commit = (): string => {
+    git("add", "-A");
+    git("commit", "-qm", "change");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "test");
+  git("config", "user.email", "test@example.com");
+  git("config", "diff.renames", "copies");
+  git("config", "core.quotePath", "true");
+  for (const file of files) put(file);
+  const move = (from: string, to: string): void => {
+    mkdirSync(dirname(join(repo, to)), { recursive: true });
+    renameSync(join(repo, from), join(repo, to));
+  };
+  return { repo, put, move, commit, start: commit() };
+}
+
+test("a file moved out of or into the native part is named by both paths, so a full app is published", () => {
+  for (const [from, to] of [
+    ["desktop/native/file.rs", "desktop/file.rs"],
+    ["desktop/file.rs", "desktop/native/file.rs"],
+  ] as const) {
+    const r = repository([from]);
+    r.move(from, to);
+    const changed = changedFiles(r.repo, r.start, r.commit());
+    expect([...changed].sort()).toEqual([from, to].sort());
+    expect(publishKind(STATE, changed, "nsh 0.10.0")).toBe("full");
+  }
+});
+
+test("a name that is not ASCII or has a space is given as it is", () => {
+  const r = repository(["README.md"]);
+  r.put("desktop/中文.ts");
+  r.put("desktop/a b.ts");
+  const changed = changedFiles(r.repo, r.start, r.commit());
+  expect([...changed].sort()).toEqual(["desktop/a b.ts", "desktop/中文.ts"]);
+  expect(publishKind(STATE, changed, "nsh 0.10.0")).toBe("package");
+});
+
+test("the first publish names every file of desktop/ as it is", () => {
+  const r = repository(["README.md", "desktop/中文.ts", "desktop/a b.ts", "desktop/native/中 文.rs"]);
+  expect([...changedFiles(r.repo, undefined, r.start)].sort()).toEqual(["desktop/a b.ts", "desktop/native/中 文.rs", "desktop/中文.ts"]);
+});
+
+test("staging takes the folders of desktop/ whose names are not ASCII or have a space", () => {
+  const files = ["desktop/中文/a.ts", "desktop/a b/c.ts", "desktop/说明.md"];
+  const r = repository(files);
+  const build = join(tempRootSync(), "build");
+  stageCommit(r.repo, r.start, build);
+  expect(files.map((file) => existsSync(join(build, file)))).toEqual([true, true, true]);
 });

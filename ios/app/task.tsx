@@ -17,6 +17,9 @@ import { shadow } from "../../desktop/app/raised";
 import type { ChipEnv } from "../../desktop/app/taskchip";
 import { openChats, readEnded } from "../../desktop/app/taskbook";
 import { liveClock } from "../../desktop/app/liveclock";
+import { jumping } from "../../desktop/app/jumping";
+import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
+import { JumpButton } from "./jump";
 import { asksSomething, currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
 import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
@@ -248,15 +251,18 @@ function TaskBody(props: {
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const folds: Folds = {
     open: (key) => openBlocks().has(key),
-    toggle: (key) =>
+    toggle: (key) => {
+      if (!untracked(openBlocks).has(key)) jump.opened();
       openBlocks.update((now) => {
         const next = new Set(now);
         if (next.has(key)) next.delete(key);
         else next.add(key);
         return next;
-      }),
+      });
+    },
   };
   let listRef: ListRef | undefined;
+  const jump = jumping();
   const foldTick = signal(0);
   const foldIndex = signal(0);
   effect(() => {
@@ -269,6 +275,11 @@ function TaskBody(props: {
   };
 
   const { view, detail } = session;
+  // The button that jumps to the end of the chat (./jump.tsx).
+  effect(() => {
+    const now = view();
+    if (now !== undefined) jump.arrived(newestOfChat(now));
+  });
   const loaded = computed(() => view() !== undefined);
   const taskNow = computed(() => view()?.task);
   const detailValue = (): TaskDetail | undefined => {
@@ -587,7 +598,7 @@ function TaskBody(props: {
       }
       {/* Says which message is the newest while the list is hidden under another step: nothing is drawn, a test reads it. */}
       {() => <View testID={`chat-latest:${latestKey()}`} class="absolute h-px w-px" />}
-      <View class={content() === "own" ? "min-h-0 flex-1" : "hidden"}>
+      <View class={content() === "own" ? "relative min-h-0 flex-1" : "hidden"}>
         {() => {
           const failed = session.failure();
           if (failed !== undefined) {
@@ -618,15 +629,20 @@ function TaskBody(props: {
           }
           // The list is made once: events change `rows`, and the rows that did not change are not made again.
           return (
+            <View class="relative min-h-0 flex-1">
             <List
               ref={(el) => {
                 listRef = el;
+                jump.remade(false);
                 el?.scrollToEnd({ animated: false });
               }}
               testID="messages"
               class="min-h-0 flex-1"
               contentClass="gap-4 px-5 pt-[6px] pb-3"
-              maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
+              maintainVisibleContentPosition={{ autoscrollToBottomThreshold: AT_END }}
+              onScroll={(event) => jump.scrolled(event)}
+              onContentSizeChange={({ size }) => jump.placed({ content: size.height })}
+              onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               each={ordered()}
@@ -652,6 +668,8 @@ function TaskBody(props: {
                 );
               }}
             </List>
+            <JumpButton jump={jump} toEnd={() => listRef?.scrollToEnd({ animated: false })} field={() => foot() !== undefined} />
+            </View>
           );
         }}
       </View>

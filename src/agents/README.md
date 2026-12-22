@@ -22,6 +22,12 @@ full name is `mcp__operad__` plus one of those names (`src/agents/access/mcp.ts`
 the prefix alone is no pass. Another server's `mcp__<server>__<tool>` is judged
 by the profile's `allowMcp` in claude and pi alike.
 
+grok, agy and radian are reached over ACP. What they do alike is in `acp/`: the
+start of a run (`start.ts`), the run itself (`session.ts`) and its end from the
+stop reason, a failed stage or the process that ended (`end.ts`). Each keeps its
+start arguments, its access, its models and its own errors in its own folder.
+`test/agents/promises.test.ts` holds what every agent promises alike.
+
 ## What was dropped with the plugin interface
 
 - Plugin registration (`definePlugin`), the plugin registry, step declarations,

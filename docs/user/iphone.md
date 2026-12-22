@@ -11,10 +11,12 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 ## Its pages
 
 - **Inbox**: what waits for the person. An open item can be read, answered or ended with **Done**.
+- **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Bots**: each bot's chat and its topics. The book button opens the **Wiki**.
 - **Projects**: each project's **Chat** and **Tasks**.
-- **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
+
+Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
 
 A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md). **Settings** in the `⋯` menu of a bot's own chat has its **Memory**: **Reflect automatically**, **Dreaming** and the buttons that start each now.
 

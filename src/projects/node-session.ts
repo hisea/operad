@@ -143,6 +143,8 @@ export interface WorkerNodeAgents {
   run(request: NodeAgentRequest): AgentNodeRun;
   /** Says that the project's prepare commands ran in the tree. */
   prepared(tree: string): void;
+  /** Says that the server holds what a take gave: the node may remove it with the folder. */
+  taken(tree: string, state: string): void;
   /** Ends what still runs in the tree and gives the state the agent left it in. */
   take(request: TreeTakeRequest): Promise<TreeTakeResult>;
   /** Names every task of the project whose folder stays; the node removes the others. */
@@ -156,6 +158,8 @@ export interface WorkerNodeHost {
   open(name: string): WorkerNodeSession;
   /** The node as agent links use it; a host without it has no node that answers one. */
   agents?(name: string): WorkerNodeAgents;
+  /** Calls `listener` with the name of each node that connects from now on. */
+  onConnected?(listener: (name: string) => void): void;
   /** Settles when a node connects, or when `signal` aborts. */
   changed?(signal: AbortSignal): Promise<void>;
 }

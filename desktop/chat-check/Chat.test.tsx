@@ -502,7 +502,8 @@ test("a page left mid-stream asks for nothing more", async () => {
   await end(1);
   await app.wait(60_000);
   expect(named("chatEvents").length).toBe(1);
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents"]);
+  // readChatTools: a bot's message field asks as it is made, for its skills button.
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents"]);
 });
 
 test("a page left while a reply is sent does nothing with the answer: no new chat is opened", async () => {
@@ -524,7 +525,7 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
   await app.wait(60_000);
   expect(named("sendMessage").length).toBe(1);
   expect(w.routes).toEqual([]);
-  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "chatEvents", "sendMessage"]);
+  expect(w.calls.map((call) => call.name)).toEqual(["readChat", "readChatTools", "chatEvents", "sendMessage"]);
 });
 
 test("a page left before the server refuses the reply shows no refusal", async () => {
@@ -1120,8 +1121,11 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
   expect(app.shows("id:run:1:0 >> text:140 steps")).toBe(true);
   expect(app.shows("id:run:1:0:list")).toBe(false);
+  const pressed = app.layout("id:run:1:0")?.y;
   await app.press("id:run:1:0");
   await app.waitFor("id:run:1:0:list");
+  // The pressed line stays where it was, so the run opens downward from it.
+  expect(app.layout("id:run:1:0")?.y).toBe(pressed);
   const list = app.layout("id:run:1:0:list");
   // All 140 call lines are laid out in the page, far past the old 13-line cap.
   expect(list !== null && list.height > 140 * 20).toBe(true);
@@ -1129,6 +1133,7 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe("#ffffffff");
   // Both ends of the run are reachable by scrolling the page.
   await app.waitFor("id:call:1:0:139");
+  await app.scroll("id:messages", Math.round((app.layout("id:call:1:0:139")?.y ?? 0) - 300));
   await app.waitUntil(() => app.layout("id:call:1:0:139")?.clipped === false);
   await app.scroll("id:messages", -100_000);
   await app.waitFor("id:call:1:0:0");
@@ -1491,7 +1496,7 @@ test("busy chat: one event of the reply changes its own row only, and a task eve
 test("busy chat: an opened run of 300 steps stays open, shows its new steps and builds only them", async () => {
   const w = world(chat({ messages: BUSY_MESSAGES }));
   const { app, push } = await startBusyReply(w);
-  await app.press("id:run:40:0");
+  await app.press("id:run:40:0 >> text:300 steps");
   await app.waitFor("id:run:40:0:list");
   await app.waitFor("id:thought:40:0:0");
   const opening = work(app).ops;
@@ -1505,8 +1510,66 @@ test("busy chat: an opened run of 300 steps stays open, shows its new steps and 
   expect(grown).toBeLessThan(150);
   expect(work(app).ops - opening - grown).toBeLessThan(300);
   // Folding it again is the person's own click.
+  await app.press("id:run:40:0 >> text:301 steps");
+  await app.waitFor("id:run:40:0:list", { state: "gone" });
+});
+
+test("a run opened above the button's place does not bring the button under the pointer: a second press there folds the run; the button waits for the next scroll, and a message records no movement", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await startBusyReply(w);
+  const line = boxOf(app, "id:run:40:0");
+  await app.press("id:run:40:0");
+  await app.waitFor("id:run:40:0:list");
+  expect(app.shows("id:jump")).toBe(false);
+  expect(boxOf(app, "id:run:40:0").y).toBe(line.y);
+  // The same place again: the line's centre, where the button would have come up.
   await app.press("id:run:40:0");
   await app.waitFor("id:run:40:0:list", { state: "gone" });
+  await app.press("id:run:40:0");
+  await app.waitFor("id:run:40:0:list");
+  await push(1, { type: "item", index: 300, at: 9, item: step("tool_9", "late.ts") });
+  await app.waitFor("text:late.ts");
+  expect(app.shows("id:jump")).toBe(false);
+  expect(await moves(app, w)).not.toContain("jump-in");
+  await app.scroll("id:messages", -30);
+  await app.waitFor("id:jump");
+  expect((await moves(app, w)).filter((name) => name === "jump-in")).toEqual(["jump-in"]);
+});
+
+test("a button that a new message brings stands there with no movement", async () => {
+  const w = world(chat({ messages: BUSY_MESSAGES }));
+  const { app, push } = await openChat(w, undefined, { width: 700, height: 500 });
+  await app.waitFor("id:messages");
+  await app.scroll("id:messages", -150);
+  expect(app.shows("id:jump")).toBe(false);
+  await push(1, { type: "message", message: message("late", "One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.\n\nSix.\n\nSeven.\n\nEight.") }, "99");
+  await app.waitFor("id:jump");
+  expect(await moves(app, w)).toEqual([]);
+});
+
+test("the line of a run stays where it was pressed when the run folds, whether it stands in the page or sticks at its top", async () => {
+  const items = Array.from({ length: 60 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
+  const later = Array.from({ length: 40 }, (_, index) => `Later paragraph ${index + 1}.`).join("\n\n");
+  const w = world(chat({ messages: [message("m1", "Fix the login page", { from: "person" }), message("m2", "Done.", { items }), message("m3", later, { time: 2_000_000 })] }));
+  const { app } = await openChat(w, undefined, { width: 700, height: 500 });
+  await app.waitFor("id:messages");
+  await app.scroll("id:messages", -100_000);
+  await app.waitFor("id:run:1:0");
+  const inPage = boxOf(app, "id:run:1:0").y;
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list");
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list", { state: "gone" });
+  expect(boxOf(app, "id:run:1:0").y).toBe(inPage);
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list");
+  await app.scroll("id:messages", 600);
+  const stuck = boxOf(app, "id:run:1:0").y;
+  expect(stuck).toBe(boxOf(app, "id:messages").y);
+  await app.press("id:run:1:0");
+  await app.waitFor("id:run:1:0:list", { state: "gone" });
+  await app.waitUntil(() => app.layout("id:run:1:0")?.clipped === false);
+  expect(boxOf(app, "id:run:1:0").y).toBe(stuck);
 });
 
 test("busy chat: a reader who scrolled up stays where they are, and one at the end stays at the end", async () => {
@@ -2885,11 +2948,11 @@ test("/reflect starts reflecting on the bot and sends nothing; a refusal says wh
   expect(named("startReview").map((call) => call.args[0])).toEqual(["scout"]);
   expect(app.value("id:draft")).toBe("");
   expect(named("sendMessage")).toHaveLength(0);
-  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "this server does not reflect bots" } });
+  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "Bots cannot reflect on this server." } });
   await app.type("id:draft", "/reflect");
   await app.waitFor("id:command:/reflect");
   await app.submit("id:draft");
-  await app.waitFor("text:this server does not reflect bots");
+  await app.waitFor("text:Bots cannot reflect on this server.");
 });
 
 test("/review is no command: it sends the line as text and starts nothing", async () => {
@@ -3126,12 +3189,14 @@ for (const reducedMotion of [false, true]) {
     expect(await moves(app, w)).toEqual([]);
     await app.scroll("id:messages", -100_000);
     await app.waitUntil(() => !app.shows("id:link-strip"));
-    expect(await moves(app, w)).toEqual([]);
+    // The person's scroll took the end more than a screen away: the button to it comes in.
+    const away = reducedMotion ? [] : ["jump-in"];
+    expect(await moves(app, w)).toEqual(away);
     await app.scroll("id:messages", 100_000);
     await app.waitFor("id:link-strip");
     // The one fade of the table (120 ms); with reduced motion it comes at once.
     const brought = await moves(app, w);
-    expect(brought).toEqual(reducedMotion ? [] : ["strip"]);
+    expect(brought).toEqual(reducedMotion ? [] : ["jump-in", "strip", "jump-out"]);
     // Scroll steps that do not cross it, and the task's own events, start nothing.
     for (let step = 0; step < 4; step += 1) await app.scroll("id:messages", -30);
     await push(1, { type: "task", task: { ...task("working", { step: "check" }), updatedAt: 2 } }, "2");

@@ -4,45 +4,43 @@
  * full access level; every deny becomes a `--deny` rule of its own.
  */
 
-import { basename, dirname } from "node:path";
 import type {
   AgentAdapter,
   AgentMcpServer,
-  AgentModelError,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
   AgentUsage,
 } from "../adapter.ts";
-import {
-  hasLiveAccess,
-  liveAccess,
-  readProfile,
-  withDefaultAccess,
-  type AccessProfile,
-} from "../access/index.ts";
-import type { AccessLevel } from "../access/index.ts";
-import { isRecord } from "../../platform/support.ts";
-import { isPassingFailureMessage } from "../failures.ts";
-import { DEFAULT_POLL_MS, watchDirectory } from "../../platform/watch.ts";
-import { systemClock, type Clock } from "../../platform/process-group.ts";
-import {
-  GrantTracker,
-  SessionRuntime,
-} from "../runtime/session.ts";
-import { directoryProblem } from "../runtime/process.ts";
+import { liveAccess, type AccessLevel, type AccessProfile } from "../access/index.ts";
+import { isRecord, messageOf } from "../../platform/support.ts";
+import type { watchDirectory } from "../../platform/watch.ts";
+import { watchLevel } from "../runtime/level-watch.ts";
 import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
+import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import type { AcpEnd } from "../acp/acp.ts";
 import {
-  CANCEL_GRACE_MS,
-  acpCountsOf,
-  acpStageFailure,
-  runAcpSession,
-  type AcpEndMapping,
-  type AcpUpdateTracker,
-} from "../acp/session.ts";
-import type { AcpEnd, AcpPermissionRequest } from "../acp/acp.ts";
+  acpEndOf,
+  acpSessionIdOf,
+  acpUsageOf,
+  type AcpContext,
+  type AcpCounts,
+  type AcpEndRules,
+  type AcpStopped,
+  type AcpTurnFailure,
+} from "../acp/end.ts";
+import type { AcpRunOptions } from "../acp/session.ts";
+import {
+  acpCommandOf,
+  acpConfigOf,
+  acpProfileOf,
+  acpRunOf,
+  acpServersOf,
+  startAcp,
+  type AcpAdapterOptions,
+} from "../acp/start.ts";
 import { grokDenyRules, grokGlobalArgs, grokRunEnv } from "./settings.ts";
-import { grokVerdict, mapGrokCall, grokToolNameOf } from "./refusal.ts";
+import { grokVerdict, mapGrokCall } from "./refusal.ts";
 
 export * from "./settings.ts";
 export * from "./refusal.ts";
@@ -65,44 +63,20 @@ export function signedOutMessage(message: string): boolean {
 }
 
 /** What an adapter may configure for every grok session it starts. */
-export interface GrokAdapterOptions {
+export interface GrokAdapterOptions extends AcpAdapterOptions {
   /** The program and arguments that start grok; unset is `grok`. */
   readonly command?: readonly string[] | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
-  readonly now?: (() => number) | undefined;
-  readonly clock?: Clock | undefined;
   /** Watches the folder of a chat's level file; a test names its own to miss events. */
   readonly watchLevel?: typeof watchDirectory | undefined;
-  readonly env?: Readonly<Record<string, string>> | undefined;
-  readonly secretValues?: readonly string[] | undefined;
-  readonly cancelGraceMs?: number | undefined;
   /** A given MCP server or server name, for the run and its deny rules. */
   readonly mcpServers?: readonly (string | AgentMcpServer)[] | undefined;
-  /** Tells the caller that a one-time permission was used; a false answer refuses it. */
-  readonly useGrant?: ((waitId: string) => boolean | Promise<boolean>) | undefined;
 }
 
-function commandOf(setting: unknown): readonly string[] {
-  if (setting === undefined) return ["grok"];
-  if (
-    !Array.isArray(setting) ||
-    setting.length === 0 ||
-    !setting.every((word) => typeof word === "string" && word.length > 0)
-  ) {
-    throw new Error("command must be a non-empty list of strings: the program and its arguments");
-  }
-  return setting.filter((word): word is string => typeof word === "string");
-}
-
-function usageOfMeta(meta: Readonly<Record<string, unknown>> | null): {
-  readonly inputTokens?: number | undefined;
-  readonly outputTokens?: number | undefined;
-  readonly cachedReadTokens?: number | undefined;
-  readonly cachedWriteTokens?: number | undefined;
-} | null {
-  if (meta === null) return null;
-  const usage = meta["usage"];
+/** The token counts Grok writes in the answer's `_meta` when it gives no usage of its own. */
+function usageOfMeta(meta: Readonly<Record<string, unknown>> | null): AcpCounts | null {
+  const usage = meta?.["usage"];
   if (!isRecord(usage)) return null;
   const number = (value: unknown): number | undefined =>
     typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -114,28 +88,16 @@ function usageOfMeta(meta: Readonly<Record<string, unknown>> | null): {
   };
 }
 
-function countsOf(end: AcpEnd | undefined): {
-  readonly input?: number | undefined;
-  readonly output?: number | undefined;
-  readonly cache_read?: number | undefined;
-  readonly cache_write?: number | undefined;
-} {
-  if (end?.kind !== "stopped") return {};
-  const usage = end.usage ?? usageOfMeta(end.meta);
-  if (usage === null) return {};
-  return {
-    ...(usage.inputTokens === undefined ? {} : { input: usage.inputTokens }),
-    ...(usage.outputTokens === undefined ? {} : { output: usage.outputTokens }),
-    ...(usage.cachedReadTokens == null ? {} : { cache_read: usage.cachedReadTokens }),
-    ...(usage.cachedWriteTokens == null ? {} : { cache_write: usage.cachedWriteTokens }),
-  };
-}
-
-function contextOf(end: AcpEnd | undefined): { readonly used: number } | undefined {
-  if (end?.kind !== "stopped" || end.meta === null) return undefined;
-  const used = end.meta["totalTokens"];
+/** The context Grok's answer tells of; Grok names no window. */
+function contextOf(end: AcpStopped): AcpContext | undefined {
+  const used = end.meta?.["totalTokens"];
   if (typeof used !== "number" || !Number.isFinite(used) || used <= 0) return undefined;
   return { used: Math.round(used) };
+}
+
+function usageOf(end: AcpStopped, told: AcpContext | undefined): AgentUsage {
+  const context = contextOf(end) ?? told;
+  return acpUsageOf(end.usage ?? usageOfMeta(end.meta), context === undefined ? undefined : { used: context.used });
 }
 
 /** The call Grok says ended its turn when a permission was refused. */
@@ -156,24 +118,26 @@ export function refusedCallOf(end: AcpEnd | undefined): string | undefined {
   return "";
 }
 
-function usageFor(end: AcpEnd | undefined, context: { readonly used: number } | undefined): AgentUsage | undefined {
-  if (end?.kind !== "stopped") return undefined;
-  const counts = countsOf(end);
-  const usage: AgentUsage = {
-    ...(counts.input === undefined ? {} : { inputTokens: counts.input }),
-    ...(counts.output === undefined ? {} : { outputTokens: counts.output }),
-    ...(counts.cache_read === undefined ? {} : { cacheReadTokens: counts.cache_read }),
-    ...(counts.cache_write === undefined ? {} : { cacheWriteTokens: counts.cache_write }),
-    costMicros: null,
-    ...(context === undefined ? {} : { contextUsed: context.used }),
-  };
-  return usage;
+/** Grok ends a turn itself when a call was refused, and says so as a cancel. */
+function refusedTurn(end: AcpStopped): AcpTurnFailure | undefined {
+  const refused = refusedCallOf(end);
+  if (refused === undefined) return undefined;
+  const call = refused.length > 0 ? `the call ${refused}` : "a call";
+  return { message: `grok ended the turn because ${call} was refused` };
 }
 
-function sessionIdOf(end: AcpEnd | undefined, resume: string | undefined): string | null {
-  if (end?.kind === "stopped") return end.sessionId.length > 0 ? end.sessionId : (resume ?? null);
-  if (end?.kind === "error") return end.sessionId ?? resume ?? null;
-  return resume ?? null;
+/** Refuses a profile Grok cannot carry. */
+function checkAccess(profile: AccessProfile): void {
+  if (profile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(profile.level)) {
+    throw new Error(
+      "grok carries only the full access level: it runs some calls without asking, so a lower level cannot be enforced",
+    );
+  }
+  if (profile.readOnly === true) {
+    throw new Error(
+      "a read-only working directory cannot be enforced for grok: it runs some calls without asking, so a write there could pass",
+    );
+  }
 }
 
 /** The grok adapter. */
@@ -201,257 +165,73 @@ export class GrokAdapter implements AgentAdapter {
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
     const runtime = new SessionRuntime({ supportsMessages: false });
-    void this.run(runtime, request, resumeSession);
+    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
     return runtime;
   }
 
-  private async run(
+  private async prepare(
     runtime: SessionRuntime,
     request: AgentStartRequest,
     resumeSession: string | undefined,
-  ): Promise<void> {
-    const now = this.options.now ?? Date.now;
-    const clock = this.options.clock ?? systemClock;
-    const secrets = this.options.secretValues ?? [];
-    const read = readProfile(withDefaultAccess(request.access));
-    if (!read.ok) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: `access.${read.message}`,
-      });
-      return;
-    }
-    const baseProfile = read.profile;
+  ): Promise<AcpRunOptions> {
+    const { options } = this;
+    const baseProfile = acpProfileOf(request);
     const profile = liveAccess(baseProfile);
-    const cwdProblem = directoryProblem(request.cwd);
-    if (cwdProblem !== undefined) {
-      runtime.end("failed", { sessionId: resumeSession ?? null, message: cwdProblem });
-      return;
-    }
-    if (profile.level !== undefined && !ACCESS_LEVELS_CARRIED.includes(profile.level)) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message:
-          "grok carries only the full access level: it runs some calls without asking, so a lower level cannot be enforced",
-      });
-      return;
-    }
-    if (profile.readOnly === true) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message:
-          "a read-only working directory cannot be enforced for grok: it runs some calls without asking, so a write there could pass",
-      });
-      return;
-    }
-    let command: readonly string[];
-    try {
-      command = commandOf(this.options.command);
-    } catch (error) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return;
-    }
-    const program = command[0] ?? "grok";
-    let requestServers;
-    try {
-      requestServers = mcpServersOf(request);
-    } catch (error) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: error instanceof Error ? error.message : String(error),
-      });
-      return;
-    }
-    const optionServers = this.options.mcpServers ?? [];
-    const serverNames = [
-      ...requestServers.filter((server) => server.name !== "operad").map((server) => server.name),
-      ...optionServers
-        .filter((entry): entry is string => typeof entry === "string")
-        .filter((name) => name !== "operad"),
-    ];
-    const allServers = [
-      ...requestServers,
-      ...optionServers
-        .filter((entry): entry is Exclude<typeof entry, string> => typeof entry !== "string")
-        .filter((server) => !requestServers.some((existing) => existing.name === server.name)),
-    ];
-    let deny: readonly string[];
-    try {
-      deny = await grokDenyRules(profile, request.cwd, {
-        signal: runtime.signal,
-        ...(serverNames.length === 0 ? {} : { mcpServers: serverNames }),
-      });
-    } catch (error) {
-      runtime.end("failed", {
-        sessionId: resumeSession ?? null,
-        message: `grok's deny rules could not be read from the access profile: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      });
-      return;
-    }
-    if (runtime.stopped) {
-      runtime.end("cancelled", { sessionId: resumeSession ?? null });
-      return;
-    }
-
-    const model = request.model ?? this.options.model;
-    const effort = request.effort ?? this.options.effort;
-    const sequence = model === undefined && effort === undefined
-      ? []
-      : [
-          ...(model === undefined
-            ? []
-            : [{ configId: "model", value: model }]),
-          ...(effort === undefined
-            ? []
-            : [{ configId: "reasoning_effort", value: effort }]),
-        ];
-
-    const levelFile = hasLiveAccess(baseProfile) ? baseProfile.levelFile : undefined;
-    let lowered: string | undefined;
-    let stopLevelWatch: (() => void) | undefined;
-    if (levelFile !== undefined) {
-      const file = levelFile;
-      const check = (): void => {
-        if (runtime.finished || runtime.stopped || lowered !== undefined) return;
-        const live = liveAccess(baseProfile);
-        const below =
-          live.level !== undefined && live.level !== "full"
-            ? live.level
-            : live.readOnly === true
-              ? "read-only"
-              : undefined;
-        if (below === undefined) return;
-        lowered = below;
-        void runtime.stop();
-      };
-      // The watch is the fast path; a missed directory event is caught by the check on a timer.
-      const stopWatch = (this.options.watchLevel ?? watchDirectory)(dirname(file), (name) => {
-        if (name !== null && name !== basename(file)) return;
-        check();
-      });
-      let timer: unknown;
-      let polling = true;
-      const poll = (): void => {
-        timer = clock.setTimeout(() => {
-          if (!polling) return;
-          check();
-          poll();
-        }, DEFAULT_POLL_MS);
-      };
-      poll();
-      stopLevelWatch = () => {
-        polling = false;
-        clock.clearTimeout(timer);
-        stopWatch();
-      };
-    }
-
-    await runAcpSession({
-      runtime,
-      cwd: request.cwd,
-      prompt: request.prompt,
+    checkAccess(profile);
+    const [program, ...words] = acpCommandOf(options.command, "grok");
+    const servers = acpServersOf(request, options.mcpServers);
+    const deny = await this.denyRules(runtime, request, profile);
+    const shared = acpRunOf(runtime, request, resumeSession, options, this.grants);
+    const level = watchLevel({ runtime, profile: baseProfile, clock: shared.clock, watch: options.watchLevel });
+    const rules: AcpEndRules = {
+      agent: "grok",
+      resumeSession,
+      signIn: { command: SIGN_IN_COMMAND, said: signedOutMessage },
+      usage: usageOf,
+      failed: refusedTurn,
+    };
+    return {
+      ...shared,
       profile,
       program,
-      args: [...command.slice(1), ...grokGlobalArgs(deny), "agent", "--no-leader", "stdio"],
-      env: { ...grokRunEnv(), ...(this.options.env ?? {}) },
-      ...(sequence.length === 0 ? {} : { config: sequence }),
-      ...(allServers.length === 0 ? {} : { mcpServers: acpMcpServersOf(allServers) }),
-      ...(resumeSession === undefined ? {} : { resumeSession }),
-      secrets,
-      now,
-      clock,
-      ...(this.options.cancelGraceMs === undefined
-        ? {}
-        : { cancelGraceMs: this.options.cancelGraceMs }),
+      args: [...words, ...grokGlobalArgs(deny), "agent", "--no-leader", "stdio"],
+      env: { ...grokRunEnv(), ...options.env },
+      config: acpConfigOf(request.model ?? options.model, request.effort ?? options.effort, "reasoning_effort"),
+      mcpServers: acpMcpServersOf(servers),
       mapCall: mapGrokCall,
       verdictOf: grokVerdict,
-      useGrant: (waitId) => this.grants.use(waitId),
-      usedGrants: new Set<string>(),
-      onQuestion: async (request: AcpPermissionRequest): Promise<boolean | string> => {
-        void request;
-        return false;
-      },
-      onCleanup: () => {
-        stopLevelWatch?.();
-      },
-      stopImmediately: () => lowered !== undefined,
-      mapEnd: ({ end, exit, context, stopRequested }): AcpEndMapping => {
-        const sessionId = sessionIdOf(end, resumeSession);
-        const endContext = contextOf(end) ?? context;
-        if (lowered !== undefined) {
-          return {
-            reason: "failed",
-            sessionId,
-            message: `the chat's access level was lowered to ${lowered} while grok was running; grok runs some calls without asking, so the run was stopped`,
-          };
-        }
-        if (stopRequested) {
-          return { reason: "cancelled", sessionId };
-        }
-        if (end === undefined) {
-          const tail = exit.stderrTail.trim();
-          const message =
-            `grok ended without a result (exit code ${exit.code ?? 0})` +
-            (tail.length > 0 ? `: ${tail}` : "");
-          return {
-            reason: "failed",
-            sessionId,
-            message,
-            ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-          };
-        }
-        if (end.kind === "error") {
-          const failed = acpStageFailure(end, resumeSession, "grok");
-          const signedOut = signedOutMessage(end.error.message);
-          const retryable = !signedOut && isPassingFailureMessage(end.error.message);
-          return {
-            reason: "failed",
-            sessionId,
-            message: failed.message,
-            ...(retryable ? { retryable: true } : {}),
-            ...(signedOut ? { signInCommand: SIGN_IN_COMMAND } : {}),
-          };
-        }
-        const usage = usageFor(end, endContext);
-        const refused = refusedCallOf(end);
-        if (refused !== undefined) {
-          return {
-            reason: "failed",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-            message:
-              refused.length > 0
-                ? `grok ended the turn because the call ${refused} was refused`
-                : "grok ended the turn because a call was refused",
-          };
-        }
-        if (end.stopReason === "end_turn") {
-          return {
-            reason: "done",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-          };
-        }
-        if (end.stopReason === "cancelled") {
-          return {
-            reason: "cancelled",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-          };
-        }
-        return {
-          reason: "failed",
-          sessionId,
-          ...(usage === undefined ? {} : { usage }),
-          message: `grok stopped with ${end.stopReason}`,
-        };
-      },
-    });
+      onCleanup: () => level.stop(),
+      stopImmediately: () => level.lowered !== undefined,
+      mapEnd: (run) =>
+        level.lowered === undefined
+          ? acpEndOf(rules, run)
+          : {
+              reason: "failed",
+              sessionId: acpSessionIdOf(run.end, resumeSession),
+              message: `the chat's access level was lowered to ${level.lowered} while grok was running; grok runs some calls without asking, so the run was stopped`,
+            },
+    };
+  }
+
+  /** The profile's denies as Grok's own rules, for the tools of the servers it is given too. */
+  private async denyRules(
+    runtime: SessionRuntime,
+    request: AgentStartRequest,
+    profile: AccessProfile,
+  ): Promise<readonly string[]> {
+    // An adapter's own server counts by its name only when it is given as a name.
+    const named = (this.options.mcpServers ?? []).filter((entry): entry is string => typeof entry === "string");
+    const mcpServers = [...mcpServersOf(request).map((server) => server.name), ...named].filter(
+      (name) => name !== "operad",
+    );
+    try {
+      return await grokDenyRules(profile, request.cwd, {
+        signal: runtime.signal,
+        ...(mcpServers.length === 0 ? {} : { mcpServers }),
+      });
+    } catch (error) {
+      throw new Error(`grok's deny rules could not be read from the access profile: ${messageOf(error)}`);
+    }
   }
 }
 
