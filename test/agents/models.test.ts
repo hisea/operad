@@ -368,6 +368,36 @@ describe("the talks with claude, codex and pi", () => {
     expect(await asked).toEqual(parsePiModels(PI_TABLE));
     expect(silent.started[0]?.stopped).toBe(true);
   });
+
+  test("pi: a successful RPC answer that names no model falls back to the table without names", async () => {
+    const printed = { "pi --list-models": { ok: true, stdout: PI_TABLE } } as const;
+    const empty = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") {
+          print({ id: line.id, type: "response", command: "get_available_models", success: true, data: { models: [] } });
+        }
+      },
+      printed,
+    });
+    expect(await askPiModels(envOf(empty.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    expect(empty.started[0]?.stopped).toBe(true);
+    const malformed = fakeRunner({
+      answer: (line, print) => {
+        if (line.type === "get_available_models") {
+          print({
+            id: line.id,
+            type: "response",
+            command: "get_available_models",
+            success: true,
+            data: { models: [{ provider: "google" }, { id: "x" }, "wrong", null] },
+          });
+        }
+      },
+      printed,
+    });
+    expect(await askPiModels(envOf(malformed.runner), { command: "pi", args: [] })).toEqual(parsePiModels(PI_TABLE));
+    expect(malformed.started[0]?.stopped).toBe(true);
+  });
 });
 
 /** A catalog over a runner and a clock that tests drive, with the program of each agent a name a test can change. */
