@@ -3,7 +3,6 @@
  */
 
 import type { AgentMcpServer } from "../adapter.ts";
-import type { ImageInput } from "../worker/images.ts";
 import type { SharedLine, WorkerUsage } from "../worker/lines.ts";
 
 export type { WorkerUsage } from "../worker/lines.ts";
@@ -40,7 +39,6 @@ export interface WorkerInput {
   readonly mcpServers?: readonly AgentMcpServer[] | undefined;
   readonly bashTimeoutSecs?: number | undefined;
   readonly secretValues?: readonly string[] | undefined;
-  readonly images?: readonly ImageInput[] | undefined;
   readonly skills?: readonly string[] | undefined;
   readonly useOwnSettings?: boolean | undefined;
   readonly retry?: boolean | undefined;

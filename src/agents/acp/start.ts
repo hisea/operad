@@ -4,13 +4,13 @@
  * cannot start ends with.
  */
 
-import type { AgentMcpServer, AgentStartRequest } from "../adapter.ts";
+import type { AgentAdapter, AgentMcpServer, AgentResumeRequest, AgentSession, AgentStartRequest } from "../adapter.ts";
 import { readProfile, withDefaultAccess, type AccessProfile } from "../access/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import { systemClock, type Clock } from "../../platform/process-group.ts";
 import { directoryProblem } from "../runtime/process.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
-import type { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
 import { runAcpSession, type AcpRunOptions } from "./session.ts";
 
 /** What every ACP adapter may be configured with. */
@@ -123,4 +123,43 @@ export async function startAcp(
     return;
   }
   await runAcpSession(options);
+}
+
+/** The adapter of an ACP agent: each says whether it takes messages and what a run of it is made of. */
+export abstract class AcpAdapter<Options extends AcpAdapterOptions & { readonly model?: string | undefined }>
+  implements AgentAdapter
+{
+  abstract readonly name: string;
+  protected readonly supportsMessages: boolean = false;
+  protected options: Options;
+  protected readonly grants: GrantTracker;
+
+  constructor(options: Options) {
+    this.options = options;
+    this.grants = new GrantTracker(options.useGrant);
+  }
+
+  setModel(model: string | undefined): void {
+    this.options = { ...this.options, model };
+  }
+
+  start(request: AgentStartRequest): Promise<AgentSession> {
+    return Promise.resolve(this.open(request));
+  }
+
+  resume(request: AgentResumeRequest): Promise<AgentSession> {
+    return Promise.resolve(this.open(request, request.sessionId));
+  }
+
+  private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
+    const runtime = new SessionRuntime({ supportsMessages: this.supportsMessages });
+    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
+    return runtime;
+  }
+
+  protected abstract prepare(
+    runtime: SessionRuntime,
+    request: AgentStartRequest,
+    resumeSession: string | undefined,
+  ): AcpRunOptions | Promise<AcpRunOptions>;
 }

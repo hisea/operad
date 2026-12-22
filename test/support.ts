@@ -288,7 +288,7 @@ export async function waitForGroupGone(pgid: number, timeoutMs = 5000): Promise<
 /**
  * Kills every process whose environment holds `name=value` and resolves when
  * none is left. A test calls it before it removes a folder its children write
- * in: what a child started in a group of its own, such as a kept worker, is
+ * in: what a child started in a group of its own, such as a detached process, is
  * not reached by that child's group kill. A process started during one round is
  * found by the next. The value has no space; see `listEnvCarriers`.
  */

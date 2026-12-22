@@ -17,7 +17,7 @@
 
 import { join } from "node:path";
 import { AwaitedAdapter, commitFile } from "./runner-world.ts";
-import { createPiAdapter, openRunner, openStore, type AgentsSettings, type Clock, type Task } from "../../src/index.ts";
+import { PiAdapter, openRunner, openStore, type AgentsSettings, type Clock, type Task } from "../../src/index.ts";
 import { createJoinCode, loadServerKey, removeNodeKey } from "../../src/connection/node-keys.ts";
 import { startNodeLink } from "../../src/connection/node-link.ts";
 import { systemClock } from "../../src/platform/process-group.ts";
@@ -65,7 +65,7 @@ const agents: AgentsSettings = { agents: { fake: limits, pi: limits } };
 const fake = new AwaitedAdapter("fake");
 const runner = openRunner({
   store,
-  adapters: [fake, createPiAdapter({ home })],
+  adapters: [fake, new PiAdapter({ home })],
   agents,
   projects: [{ id: "p1", path: repo }],
   home,

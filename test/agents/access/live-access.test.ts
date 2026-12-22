@@ -8,7 +8,6 @@ import {
   match,
   readLiveAccess,
   readProfile,
-  updateLiveAccessLevel,
   withAccessLevel,
   writeLiveAccess,
 } from "../../../src/agents/access/index.ts";
@@ -28,8 +27,7 @@ describe("a chat's live access level", () => {
     expect(hasLiveAccess(withFile)).toBe(true);
     expect(match(liveAccess(withFile), { tool: "write", input: { path: join(root, "a.ts") }, cwd: root }).allow).toBe(true);
 
-    await updateLiveAccessLevel(file, "ask");
-    // The folder the reply runs in stays when only the level changes.
+    await writeLiveAccess(file, base, "ask", root);
     expect(readLiveAccess(file)?.cwd).toBe(root);
     const current = liveAccess(withFile);
     expect(current.level).toBe("ask");
@@ -38,7 +36,7 @@ describe("a chat's live access level", () => {
       allow: false,
       ask: true,
     });
-    // The file kept the base profile, so changing the level did not drop its deny.
+    // The file holds the base profile, so another level does not drop its deny.
     const denied = match(current, { tool: "bash", input: { command: "rm -rf build" }, cwd: root });
     expect(denied.allow).toBe(false);
     expect(denied.ask).toBeUndefined();

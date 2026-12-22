@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  createPiAdapter,
+  PiAdapter,
   nodeSessionId,
   readNodeSessionId,
   sessionIsOn,
@@ -43,7 +43,7 @@ class PlayedNode implements AgentNode {
   }
 }
 
-const adapter = createPiAdapter({ home: "/server/home", piCommand: "/server/bin/pi", secretValues: ["hush"] });
+const adapter = new PiAdapter({ home: "/server/home", piCommand: "/server/bin/pi", secretValues: ["hush"] });
 
 async function eventsOf(session: AgentSession): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];

@@ -1,6 +1,6 @@
 /**
- * Windows Job Objects: the process tree of one command, harness run, terminal
- * or kept worker. On Windows a process group cannot be ended as one, so every
+ * Windows Job Objects: the process tree of one command, harness run or
+ * terminal. On Windows a process group cannot be ended as one, so every
  * tree gets a named job that ends with `TerminateJobObject` and has
  * `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, which ends it too when its owner dies.
  *
