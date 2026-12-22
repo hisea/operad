@@ -2,7 +2,7 @@
 // inside one sheet, the list of its chats and tasks in a column, and beside it what is open: its own chat, a topic, All
 // topics, a task's chat or a scheduled task. The column is made once for a bot, so a press on a row changes only what is
 // beside it. In a narrow window there is no column, and the name in the toolbar opens the same list in a popover.
-import { batch, computed, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { computed, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, Popover } from "nsh/base";
 import type { JSX } from "nsh/types";
 import type { BotPage, OperadClient, Owner, Topic } from "../src/api/operad-api";
@@ -87,12 +87,11 @@ export function BotShell(props: BotShellProps) {
     reload,
   });
 
-  /** The list, or why there is none; `done` closes the popover it stands in. */
-  const listBody = (done: () => void): JSX.Element => {
-    const open = (route: Route): void => {
-      done();
-      props.go(route);
-    };
+  /**
+   * The list, or why there is none. In the popover too a row only goes where it leads: the page beside is made again with
+   * its toolbar, and the popover goes with the old one. A refused New topic stays and says why.
+   */
+  const listBody = (): JSX.Element => {
     const topicOf = (row: ChatRow): Topic => ({ chat: row.chat, bot: props.bot, lastAt: 0, fromTelegram: row.telegram, closed: false });
     return (
       <View class="w-full">
@@ -111,17 +110,16 @@ export function BotShell(props: BotShellProps) {
               bot={props.bot}
               name={props.name()}
               selected={selected}
-              onMain={() => open(main())}
-              onTask={(row) => open({ page: "chat", chat: row.chat, from: origin() })}
+              onMain={() => props.go(main())}
+              onTask={(row) => props.go({ page: "chat", chat: row.chat, from: origin() })}
               onMoreTasks={() => expanded.set(true)}
-              onTopic={(row) => open({ page: "topic", bot: props.bot, name: props.name(), chat: row.chat })}
-              onAllTopics={() => open({ page: "topics", bot: props.bot, name: props.name() })}
+              onTopic={(row) => props.go({ page: "topic", bot: props.bot, name: props.name(), chat: row.chat })}
+              onAllTopics={() => props.go({ page: "topics", bot: props.bot, name: props.name() })}
               onNewTopic={() => {
-                batch(() => problem.set(undefined));
-                done();
+                problem.set(undefined);
                 newTopic(topicContext(), (refusal) => problem.set(refusal));
               }}
-              onScheduled={(row) => open({ page: "scheduled", task: row.id, bot: props.bot })}
+              onScheduled={(row) => props.go({ page: "scheduled", task: row.id, bot: props.bot })}
               topicMenu={(row) =>
                 topicItems(topicContext(), topicOf(row), () => {
                   // The closed topic leaves the list: its own page goes back to the bot's.
@@ -183,7 +181,7 @@ export function BotShell(props: BotShellProps) {
                 >
                   <View testID="bot-popover" role="dialog" accessibilityLabel={props.name()} class="min-h-0 shrink">
                     <Scroll class="min-h-0 shrink" contentClass="w-full">
-                      {listBody(() => open.set(false))}
+                      {listBody()}
                     </Scroll>
                   </View>
                 </Popover>
@@ -271,7 +269,7 @@ export function BotShell(props: BotShellProps) {
         isNarrow() ? null : (
           <ListColumn heading={props.name()} bare testID="bot-column" sidebarClosed={props.sidebarClosed} saveListWidth={props.saveListWidth}>
             <Scroll testID="bot-column-scroll" class="flex-1 min-h-0" contentClass="w-full px-[calc(var(--u)*8)] pb-[calc(var(--u)*12)]">
-              {listBody(() => undefined)}
+              {listBody()}
             </Scroll>
           </ListColumn>
         )

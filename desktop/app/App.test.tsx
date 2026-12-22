@@ -9949,6 +9949,8 @@ test("a repeating task's row says Paused and the run that waits, and opens its p
   await app.waitFor("id:detail >> id:crumb-bot");
   expect(app.shows("id:bot-column")).toBe(true);
   expect(app.accessibility("id:bot-row:scheduled:s1")?.selected).toBe(true);
+  // The bot's name stands where it does over its other pages: the page draws no sheet of its own in the bot's.
+  expect(inPane(app, "id:detail", "id:crumb").x).toBe(TOOLBAR_SIDE);
 });
 
 test("the plus of Topics makes a topic and opens it: the bot, New topic, and what a topic is", async () => {
@@ -10138,6 +10140,19 @@ test("in a narrow window there is no column: the bot's name opens the same list,
   await app.press("id:bot-name");
   await app.waitFor("id:bot-popover >> id:bot-row:main");
   expect(app.accessibility(`id:bot-popover >> id:${T1}`)?.selected).toBe(true);
+  // The open row too.
+  await app.press(`id:bot-popover >> id:${T1}`);
+  await app.waitFor("id:bot-popover", { state: "gone" });
+});
+
+test("a refused New topic in a narrow window says why in the list", async () => {
+  const w = topicWorld();
+  const refused = { [`POST ${LOCAL}/v1/bots/*/topics`]: () => ({ status: 409, body: { message: "no more topics" } }) };
+  const app = await openApp(w, { width: 640, network: refused });
+  await app.press("id:nav:bot:b1");
+  await app.press("id:bot-name");
+  await app.press("id:bot-popover >> id:new-topic");
+  await app.waitFor("id:bot-popover >> text:no more topics");
 });
 
 test("a bot's row has the dot while a chat of it waits for the person, and says so", async () => {
@@ -10146,6 +10161,11 @@ test("a bot's row has the dot while a chat of it waits for the person, and says 
   w.changeStreams = [changesAt({ after: 5_000, event: { type: "question", chat: "bot-b1.topic-1", question: "q1" } })];
   const app = await openApp(w);
   await app.waitFor("id:dot:nav:bot:b1");
+  expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Scout, waiting for you");
+  // The narrow sidebar says it too.
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  expect(app.shows("id:dot:nav:bot:b1")).toBe(true);
   expect(app.accessibility("id:nav:bot:b1")?.label).toBe("Scout, waiting for you");
   w.inbox = [];
   await app.clock?.runFor(6_000);
