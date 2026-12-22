@@ -88,6 +88,15 @@ describe("what the two apps ask differently", () => {
     });
   }
 
+  test("a question the stream says ended is told to the app, which drops what was typed for it", async () => {
+    const body = `id: 2\ndata: ${JSON.stringify({ type: "question-end", question: "q1", reason: "answered" })}\n\n`;
+    let tell = (_: string): void => undefined;
+    const ended = new Promise<string>((resolve) => (tell = resolve));
+    const made = open({ chatEvents: () => Promise.resolve(new Response(body)) }, { onQuestionEnd: (question) => tell(question) });
+    expect(await ended).toBe("q1");
+    made.session.dispose();
+  });
+
   const detail = { id: "t1", createdAt: 0 } as TaskDetail;
   for (const [name, reports, shown] of [["a detail that differs in its result alone changes nothing where no reports are shown", false, undefined], ["and is shown where they are", true, "made"]] as const) {
     test(name, async () => {
