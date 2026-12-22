@@ -91,6 +91,8 @@ export interface Proxy {
   open(): void;
   /** While on, each output send is taken and never answered, as over a link that died without a word. */
   holdOutput(on: boolean): void;
+  /** While on, each end of a run is taken and never answered nor passed on. */
+  holdExit(on: boolean): void;
   /** Holds output sends, as `holdOutput(true)`, once the next run's end has passed. */
   holdOutputAfterExit(): void;
   /** Holds the next output send until `fail` answers it with an error; the connection stays open. */
@@ -107,6 +109,7 @@ export function startProxy(target: () => number): Proxy {
   let held = 0;
   let failNext = false;
   let holdNext = false;
+  let holdingExit = false;
   let failing: ((answer: Response) => void) | undefined;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -122,7 +125,7 @@ export function startProxy(target: () => number): Proxy {
           failing = answer;
         });
       }
-      if (holding && url.pathname === NODE_PATHS.output) {
+      if ((holding && url.pathname === NODE_PATHS.output) || (holdingExit && url.pathname === NODE_PATHS.exit)) {
         held += 1;
         return await new Promise<Response>(() => undefined);
       }
@@ -171,6 +174,9 @@ export function startProxy(target: () => number): Proxy {
     },
     holdOutput: (on) => {
       holding = on;
+    },
+    holdExit: (on) => {
+      holdingExit = on;
     },
     holdOutputAfterExit: () => {
       holdNext = true;

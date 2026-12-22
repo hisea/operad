@@ -157,6 +157,29 @@ describe("a pi session on a worker node", () => {
     }
   });
 
+  test("a run the node lost after its result is done only once its work is back; one that only reads is done", async () => {
+    const away = { message: "it does not answer", retryable: true };
+    for (const failure of [undefined, away]) {
+      const node = new PlayedNode();
+      let asked = 0;
+      node.bringBack = () => {
+        asked += 1;
+        return Promise.resolve(failure);
+      };
+      const session = await start(node);
+      node.write(RESULT);
+      node.end({ exitCode: null, lost: true, problem: "it does not answer" });
+      const end = (await eventsOf(session)).at(-1);
+      expect(asked).toBe(1);
+      expect(end).toMatchObject(failure === undefined ? { reason: "done" } : { reason: "failed", ...away });
+    }
+    const reader = new PlayedNode();
+    const session = await start(reader);
+    reader.write(RESULT);
+    reader.end({ exitCode: null, lost: true });
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "done" });
+  });
+
   test("a stopped agent's work comes back before its stop is over, without waiting for a node that is away", async () => {
     const node = new PlayedNode();
     const order: string[] = [];

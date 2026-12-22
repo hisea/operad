@@ -185,6 +185,31 @@ describe("code on a worker node", () => {
     expect(failed.map((message) => message.failureMessage)).toEqual([workerNodeDoesNotAnswer("linux")]);
   });
 
+  test("a daemon killed after the agent's result came and before its end did still gives the work back", async () => {
+    const where = await world(NO_REVIEW);
+    const served = await startServer(SERVER, where, 0, "linux");
+    const proxy = startProxy(() => served.port);
+    const dir = await joinedFolder(served, proxy.url);
+    const first = startDaemon(dir, where.env);
+    await connected(served);
+    const asked = await coding(where, served);
+    asked.call("bash", commits("made.txt"));
+    const last = await where.model.next();
+    proxy.holdExit(true);
+    last.say("made it");
+    // The node sends the end only once the server has all output, the result included.
+    await waitUntil(() => proxy.held === 1, 10_000);
+    const from = served.out.seen.length;
+    first.child.kill("SIGKILL");
+    await first.child.exited;
+    await served.out.next((one) => one.startsWith("worker node linux: offline"), from);
+    proxy.holdExit(false);
+    startDaemon(dir, where.env);
+    await reach(served, accepting);
+    expect(git(where.repo, ["log", "--format=%s", "main..work/a"])).toBe("add made.txt");
+    expect((await chatOf(served, "a")).filter((message) => message.role === "agent")).toHaveLength(1);
+  });
+
   test("a server that was killed starts the agent again on the node, where the work it did before still is", async () => {
     const where = await world(NO_REVIEW);
     const served = await startServer(SERVER, where, 0, "linux");
