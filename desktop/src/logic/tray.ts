@@ -5,6 +5,7 @@ import { MARK_SVG, svgColor } from "./icons";
 import { LOGIN_ITEM, openInboxLink } from "./links";
 import { ago } from "./steps";
 import { questionHeading } from "./serverquestion";
+import { serverLineText } from "./serverlines";
 import { itemChat, taskNote, withoutReviews } from "./tasks";
 import { WORDS } from "./words";
 
@@ -175,7 +176,8 @@ function windowName(window: UsageWindow): string {
 
 /** The line under a row whose numbers are old or could not be read, or undefined when they are current. */
 export function staleLine(row: Usage, now: number): string | undefined {
-  if (!row.stale && row.error === undefined) return undefined;
+  if (!row.stale && row.error === undefined && row.errorLine === undefined) return undefined;
+  if (row.errorLine !== undefined) return WORDS.notCurrentLine(serverLineText(row.errorLine));
   if (row.error !== undefined) return WORDS.notCurrentLine(row.error);
   return row.checkedAt === undefined ? WORDS.notCurrentLine(WORDS.noNumbers) : WORDS.notCurrentRead(span(now - row.checkedAt));
 }

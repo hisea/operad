@@ -17,7 +17,7 @@ import type {
   SpawnOptions,
   SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { loadClaudeSdk, type ClaudeSdkModule, type ClaudeSdkQuery } from "./sdk-install.ts";
+import { loadClaudeSdk, type ClaudeSdkModule, type ClaudeSdkOptions, type ClaudeSdkQuery } from "./sdk-install.ts";
 import {
   firstErrorLine,
   liveAccess,
@@ -367,7 +367,7 @@ export interface WorkerHooks {
   /** Replaces the Agent SDK query call; the tests use it to see the options. */
   query?: ClaudeSdkQuery;
   /** Replaces loading the Agent SDK; a test uses it to fail before claude starts. */
-  loadSdk?: (home: string | undefined) => Promise<ClaudeSdkModule>;
+  loadSdk?: (home: string | undefined, options?: ClaudeSdkOptions) => Promise<ClaudeSdkModule>;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
   now?: () => number;
   /** The environment the started `claude` inherits; the process's own when absent. */
@@ -869,7 +869,7 @@ class ClaudeSession {
     if (cancel.aborted) onCancel();
 
     try {
-      const query = this.hooks.query ?? (await (this.hooks.loadSdk ?? loadClaudeSdk)(this.initial.home)).query;
+      const query = this.hooks.query ?? (await (this.hooks.loadSdk ?? loadClaudeSdk)(this.initial.home, { signal: turn.cancel })).query;
       this.session = query({
         prompt:
           !leadingSlash(input.prompt)
@@ -882,6 +882,12 @@ class ClaudeSession {
     } catch (error) {
       turn.cancel.removeEventListener("abort", onCancel);
       this.removeSkillPlugin();
+      if (turn.cancelled) {
+        const outcome = await this.resultOf(turn);
+        io.line(outcome.line);
+        this.close();
+        return outcome.code;
+      }
       io.line(failure("model_error", messageOf(error)));
       return EXIT_FAILED;
     }

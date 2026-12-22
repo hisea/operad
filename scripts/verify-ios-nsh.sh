@@ -5,19 +5,21 @@
 #   bash scripts/verify-ios-nsh.sh
 #
 # Runs:
-#   1. Rust unit tests for ios/native/nsh-tailnet and for ios/native/nsh-qr, the pairing page's camera
+#   1. Rust unit tests for ios/native/nsh-tailnet, for desktop/native/nsh-appicon, the app's icon, and for
+#      ios/native/nsh-qr, the pairing page's camera
 #      (`cargo test --locked`, and `cargo check --target aarch64-apple-ios-sim` for nsh-qr's iOS code when
 #      that target is installed). The parser of a scanned code is desktop/src/logic/pairlink.ts, whose
 #      `bun:test` runs with the desktop's.
 #   2. Type check and headless test for ios/tailnet-probe (`nsh check`, `nsh test headless.test.tsx`),
 #      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`, `nsh test scheduled.test.tsx`, `nsh test topics.test.tsx`, `nsh test scanner.test.tsx`, `nsh test tailnet.test.tsx`,
-#      `nsh test botchat.test.tsx`, `nsh test botmenu.test.tsx`, `nsh test taskchip.test.tsx`, `nsh test wiki.test.tsx`, `nsh test navbar.test.tsx`),
+#      `nsh test botchat.test.tsx`, `nsh test botmenu.test.tsx`, `nsh test taskchip.test.tsx`, `nsh test wiki.test.tsx`, `nsh test navbar.test.tsx`, `nsh test appicon.test.tsx`),
 #      and for ios/native/nsh-tailnet/check (`nsh check`, `nsh test App.test.tsx`).
 #   3. Simulator tests, one at a time under the simulator lock: desktop/native/nsh-keychain's real keychain
 #      (`cargo test --target aarch64-apple-ios-sim`, when that target is installed), ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
 #      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when
-#      libtailscale_ios_sim_arm64.a is present too.
+#      libtailscale_ios_sim_arm64.a is present too. With OPERAD_PACKAGE_TEST=1, ios/app is also packaged for the
+#      simulator with scripts/ios-nsh.ts and scripts/test/ios-packaged.test.ts looks for its four icons.
 #
 # Set OPERAD_IOS_NSH_PACKAGE=1 to also build the unsigned device .app
 # (`nsh package --target ios`), which needs libtailscale_ios.a.
@@ -49,6 +51,12 @@ if rustup target list --installed 2>/dev/null | grep -qx aarch64-apple-ios-sim; 
   (cd ios/native/nsh-qr && cargo check --locked --target aarch64-apple-ios-sim)
 fi
 
+echo "verify-ios-nsh: running nsh-appicon Rust unit tests"
+(cd desktop/native/nsh-appicon && cargo test --locked)
+if rustup target list --installed 2>/dev/null | grep -qx aarch64-apple-ios-sim; then
+  (cd desktop/native/nsh-appicon && cargo check --locked --target aarch64-apple-ios-sim)
+fi
+
 if ! command -v nsh >/dev/null 2>&1; then
   echo "verify-ios-nsh: skipped: nsh is not installed on this machine"
   if [ "$require_tools" = 1 ]; then exit 1; fi
@@ -59,7 +67,7 @@ echo "verify-ios-nsh: running nsh check and headless test on ios/tailnet-probe"
 (cd ios/tailnet-probe && nsh check && nsh test headless.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/app"
-(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx && nsh test scheduled.test.tsx && nsh test topics.test.tsx && nsh test scanner.test.tsx && nsh test tailnet.test.tsx && nsh test botchat.test.tsx && nsh test botmenu.test.tsx && nsh test taskchip.test.tsx && nsh test wiki.test.tsx && nsh test navbar.test.tsx)
+(cd ios/app && nsh check && nsh test headless.test.tsx && nsh test connection.test.tsx && nsh test task.test.tsx && nsh test pages.test.tsx && nsh test scheduled.test.tsx && nsh test topics.test.tsx && nsh test scanner.test.tsx && nsh test tailnet.test.tsx && nsh test botchat.test.tsx && nsh test botmenu.test.tsx && nsh test taskchip.test.tsx && nsh test wiki.test.tsx && nsh test navbar.test.tsx && nsh test appicon.test.tsx)
 
 echo "verify-ios-nsh: running nsh check and headless test on ios/native/nsh-tailnet/check"
 (cd ios/native/nsh-tailnet/check && nsh check && nsh test App.test.tsx)
@@ -110,6 +118,16 @@ if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
   (cd ios/app && nsh test simulator.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
 else
   (cd ios/app && nsh test simulator.test.tsx --target ios)
+fi
+
+# The app as it is packaged, with its alternate icons added before nsh signs it (scripts/ios-nsh.ts). A packaging test
+# belongs to the release (owner, 2026-12-22); scripts/ios-nsh.ts checks the icons of every package it makes.
+if [ "${OPERAD_PACKAGE_TEST:-}" = "1" ]; then
+  echo "verify-ios-nsh: packaging ios/app for the simulator and checking its icons"
+  (cd ios/app && bun ../../scripts/ios-nsh.ts package --target ios-simulator)
+  bun test ./scripts/test/ios-packaged.test.ts
+else
+  echo "verify-ios-nsh: the packaging test is off: set OPERAD_PACKAGE_TEST=1 to run it"
 fi
 
 # The keychain module against a simulator's real keychain (./desktop/native/nsh-keychain): the test binary is

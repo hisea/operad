@@ -10,6 +10,7 @@
  */
 
 import { isRecord } from "../../../platform/support.ts";
+import { CLAUDE_SDK_DOWNLOAD_FAILED } from "../../claude/sdk-install.ts";
 import { clampPercent, type Snapshot, type Source, type UsageWindow } from "../model.ts";
 import { ClaudeAskError, askClaudeUsage, type ClaudeUsageAsk } from "./claude-sdk.ts";
 
@@ -90,7 +91,11 @@ export function parseClaudeUsage(answer: unknown): Snapshot {
 function reasonOf(error: unknown): string {
   const kind = error instanceof ClaudeAskError ? error.kind : "answer";
   if (kind === "start") return "claude could not be started";
-  if (kind === "sdk") return "claude's usage reader is not installed";
+  if (kind === "sdk") {
+    const message = error instanceof ClaudeAskError ? error.message : "";
+    if (message === CLAUDE_SDK_DOWNLOAD_FAILED || message.startsWith(`${CLAUDE_SDK_DOWNLOAD_FAILED}: `)) return message;
+    return "claude's usage reader is not installed";
+  }
   if (kind === "timeout") return "claude did not answer in time";
   return "claude's usage answer could not be read";
 }

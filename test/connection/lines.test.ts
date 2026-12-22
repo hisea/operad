@@ -1364,10 +1364,36 @@ describe("the codes and data of task waiting reasons", () => {
     });
     expect(taskReasonLine("the plan was closed")).toEqual({ code: "link-closed", text: "the plan was closed", kind: "plan" });
     expect(taskReasonLine("code could not be opened")).toEqual({ code: "link-could-not-be-opened", text: "code could not be opened", kind: "code" });
+    expect(taskReasonLine("claude could not be started: its files could not be downloaded")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded",
+    });
+    expect(taskReasonLine("claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded: offline",
+      detail: "offline",
+    });
+    expect(noteLine("claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded: offline",
+      detail: "offline",
+    });
     expect(taskReasonLine("the agent stopped (failed): detail")).toEqual({
       code: "agent-stopped",
       text: "the agent stopped (failed): detail",
       detail: "failed: detail",
+    });
+    expect(taskReasonLine("the agent stopped (failed): claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "agent-stopped",
+      text: "the agent stopped (failed): claude could not be started: its files could not be downloaded: offline",
+      detail: "failed: claude could not be started: its files could not be downloaded: offline",
+      reasonLines: [
+        {
+          code: "claude-download-failed",
+          text: "claude could not be started: its files could not be downloaded: offline",
+          detail: "offline",
+        },
+      ],
     });
     expect(taskReasonLine("the agent stopped (timeout): the command (x) exited 1")).toEqual({
       code: "agent-stopped",
@@ -1820,27 +1846,41 @@ describe("the HTTP interface carries the lines beside the English", () => {
     await f.stop();
   });
 
-  test("a task feed line in a project's chat carries its schedule's zone in the read and the stream", async () => {
+  test.each([
+    { whose: "a project's", chat: "project-alpha", owner: "project" },
+    { whose: "a bot's", chat: "bot-helper", owner: "bot" },
+  ] as const)("a task feed line in $whose chat carries its schedule's zone in the read and the stream", async ({ chat, owner }) => {
     const f = await httpFixture();
     const zone = localZone() === "Europe/Paris" ? "Asia/Shanghai" : "Europe/Paris";
-    const opened = await f.api.openTask("alpha", {
-      title: "Zoned",
-      text: "look",
-      start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone },
-    });
-    const at = opened.reasonLine?.at;
+    const start = { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone };
+    const id =
+      owner === "project"
+        ? (await f.api.openTask("alpha", { title: "Zoned", text: "look", start })).id
+        : f.alpha.tasks.open(
+            {
+              id: "own",
+              title: "Zoned",
+              owner: { type: "bot", id: "helper" },
+              opener: { type: "chat", id: chat },
+              message: "look",
+              rules: { queue: "default", checks: [], doneBy: "accept", start: { kind: "calendar", ...start } },
+            },
+            { confirmed: true },
+          ).id;
+    const at = (await f.api.readTask(id)).reasonLine?.at;
     if (typeof at !== "number") throw new Error("no next time");
-    const text = `${opened.id} "Zoned" is pending: next at ${at}`;
-    const stream = await follow(f, "project-alpha");
-    f.chats.note("project-alpha", text);
+    const text = `${id} "Zoned" is pending: next at ${at}`;
+    if (owner === "bot") f.chats.open({ id: chat, agent: "fake", folder: f.root });
+    const stream = await follow(f, chat);
+    f.chats.note(chat, text);
     const expected = {
       code: "task-status",
-      id: opened.id,
+      id,
       title: "Zoned",
       state: "pending",
       reasonLines: [{ code: "next-at", text: `next at ${at}`, at, zone }],
     };
-    const read = await f.api.readChat("project-alpha");
+    const read = await f.api.readChat(chat);
     expect(read.messages.find((message) => message.text === text)?.line).toMatchObject(expected);
     const event = await stream.until((item) => item.type === "message" && item.message.text === text);
     if (event.data.type !== "message") throw new Error("not a message");

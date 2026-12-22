@@ -156,3 +156,27 @@ test("the simulator has no camera: the module says unavailable, Pair has no fram
     await forget();
   }
 }, 240_000);
+
+// The app's icon against UIKit itself. The development host `nsh test` runs in is not packaged with our alternate
+// icons, so the system refuses the name: the choice goes back to the one it holds, the app's own, and the page says so.
+// That the packaged app holds the icons is scripts/test/ios-packaged.test.ts.
+test("a look the system does not have is refused by UIKit: the choice goes back and the page says so", async () => {
+  await forget();
+  try {
+    const app = await open("./tab-check.tsx", { network: routes(makeStandIn()) });
+    await app.waitFor("id:pair", { timeout: 30000 });
+    await app.type("id:address", SERVER);
+    await app.type("id:token", TOKEN);
+    await app.press("id:pair-button");
+    await app.waitFor("id:inbox", { timeout: 30000 });
+    await app.press("id:go:settings");
+    await app.waitFor("id:section:appIcon");
+    await app.press("id:app-icon:light");
+    await app.waitFor("id:app-icon-refused", { timeout: 15000 });
+    expect(app.accessibility("id:app-icon:dark")?.checked).toBe("true");
+    expect(app.accessibility("id:app-icon:light")?.checked).toBe("false");
+    app.dispose();
+  } finally {
+    await forget();
+  }
+}, 240_000);

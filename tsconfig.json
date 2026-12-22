@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "rootDir": ".", "outDir": ".tsbuild" },
-  "include": ["package.json", "src", "test", "scripts", "bin", "desktop/src/api", "desktop/src/logic/chatstate.ts", "desktop/src/logic/modelnames.ts", "desktop/src/logic/transcript.ts", "desktop/src/logic/words.ts","desktop/scripts/macos-icon.ts"]
+  "include": ["package.json", "src", "test", "scripts", "bin", "desktop/src/api", "desktop/src/logic/chatstate.ts", "desktop/src/logic/modelnames.ts", "desktop/src/logic/transcript.ts", "desktop/src/logic/words.ts","desktop/src/logic/appicon.ts","desktop/scripts/macos-icon.ts"]
 }
