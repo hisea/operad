@@ -1,8 +1,9 @@
 /**
  * The limits of agent sessions: how many sessions of each agent may run at
  * once, and how long one may run or stay silent. A session waits for a free
- * place and says in one line why it waits. Time limits stop a session that
- * runs too long or prints nothing while no tool call is open.
+ * place and says in one line why it waits; one that answers a person in a chat
+ * starts at once and is not counted (ADR 0002 D8). Time limits stop a session
+ * that runs too long or prints nothing while no tool call is open.
  */
 
 import type { Clock } from "../platform/index.ts";
@@ -31,6 +32,10 @@ export interface AcquireOptions {
   readonly signal?: AbortSignal | undefined;
   /** Receives the one-line reason once when the session starts waiting. */
   readonly onWait?: ((line: string) => void) | undefined;
+  /** Called as a session that waited is given its place, before anything else can run. */
+  readonly onPlace?: (() => void) | undefined;
+  /** A round a person started in a chat: it never waits, and its place is counted nowhere. */
+  readonly person?: boolean | undefined;
 }
 
 /** One held place, released exactly once. */
@@ -101,6 +106,7 @@ interface Waiter {
   readonly holder?: string | undefined;
   readonly resolve: (place: AgentPlace | undefined) => void;
   readonly signal?: AbortSignal | undefined;
+  readonly onPlace?: (() => void) | undefined;
   onAbort?: (() => void) | undefined;
   settled: boolean;
 }
@@ -192,6 +198,17 @@ export class AgentLimiter {
       this.held.set(agent, places);
     }
     places.set(token, holder);
+    return this.placeOf(agent, () => {
+      const current = this.held.get(agent);
+      if (current === undefined || !current.delete(token)) return;
+      if (current.size === 0) this.held.delete(agent);
+      this.wake();
+      for (const listener of this.releaseListeners) listener();
+    });
+  }
+
+  /** A place object; `givenBack` runs once, when it is released. */
+  private placeOf(agent: string, givenBack: () => void): AgentPlace {
     const state: PlaceState = { agent, held: true, claimed: false, stopRequested: false };
     const place: AgentPlace = {
       agent,
@@ -203,11 +220,7 @@ export class AgentLimiter {
         state.held = false;
         state.stop = undefined;
         state.stopRequested = false;
-        const current = this.held.get(agent);
-        if (current === undefined || !current.delete(token)) return;
-        if (current.size === 0) this.held.delete(agent);
-        this.wake();
-        for (const listener of this.releaseListeners) listener();
+        givenBack();
       },
     };
     PLACE_STATES.set(place, state);
@@ -238,20 +251,27 @@ export class AgentLimiter {
   /**
    * Takes a place for an agent, waiting until one is free. The waiter hears
    * one reason line when it starts waiting. An aborted wait resolves undefined.
+   * A person's round is given a place of its own at once, whatever runs: it is
+   * neither used nor held by anyone, so nobody waits for it.
    */
   acquire(agent: string, options: AcquireOptions = {}): Promise<AgentPlace | undefined> {
-    if (options.signal?.aborted === true) return Promise.resolve(undefined);
+    const aborted = (): boolean => options.signal?.aborted === true;
+    if (aborted()) return Promise.resolve(undefined);
+    if (options.person === true) return Promise.resolve(this.placeOf(agent, () => undefined));
     const immediate = this.tryAcquire(agent, options);
     if (immediate !== undefined) return Promise.resolve(immediate);
     options.onWait?.(
       waitingLine(agent, this.used(agent), this.limitOf(agent), this.holders(agent)),
     );
+    // Who hears that it waits may end the wait there and then.
+    if (aborted()) return Promise.resolve(undefined);
     return new Promise<AgentPlace | undefined>((resolve) => {
       const waiter: Waiter = {
         agent,
         holder: options.holder,
         resolve,
         signal: options.signal,
+        onPlace: options.onPlace,
         settled: false,
       };
       if (options.signal !== undefined) {
@@ -281,6 +301,7 @@ export class AgentLimiter {
       if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
         waiter.signal.removeEventListener("abort", waiter.onAbort);
       }
+      waiter.onPlace?.();
       waiter.resolve(place);
     }
   }
@@ -702,6 +723,8 @@ export class AgentSessions {
         ...(options.holder === undefined ? {} : { holder: options.holder }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(onWait === undefined ? {} : { onWait }),
+        ...(options.onPlace === undefined ? {} : { onPlace: options.onPlace }),
+        ...(options.person === undefined ? {} : { person: options.person }),
       });
       if (place === undefined) return undefined;
     }

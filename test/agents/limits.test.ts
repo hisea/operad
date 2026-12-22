@@ -176,6 +176,42 @@ describe("the count of sessions at once", () => {
   });
 });
 
+describe("a round a person started", () => {
+  test("is given a place at once when all are taken, counts nowhere, and gives none back to a waiter", async () => {
+    const limiter = new AgentLimiter({ settings: settings("fake") });
+    // Work taken up again after a restart is counted as before.
+    const task = limiter.restore("fake", "T-1");
+    const released: string[] = [];
+    limiter.onRelease(() => released.push("release"));
+    const reasons: string[] = [];
+    const heard: string[] = [];
+    const next = limiter.acquire("fake", { holder: "T-2", onWait: (line) => reasons.push(line), onPlace: () => heard.push("T-2") });
+    const person = await limiter.acquire("fake", { holder: "bot-ada", person: true, onWait: (line) => reasons.push(line) });
+    expect(person?.held).toBe(true);
+    expect(limiter.used("fake")).toBe(1);
+    expect(limiter.holders("fake")).toEqual(["T-1"]);
+    expect(reasons).toEqual(["waiting for fake: 1 of 1 session in use (running: T-1)"]);
+    person?.release();
+    expect(person?.held).toBe(false);
+    expect([limiter.waiting("fake"), released, heard]).toEqual([1, [], []]);
+    task.release();
+    // Told as the place is given, before the waiter itself goes on.
+    expect(heard).toEqual(["T-2"]);
+    (await next)?.release();
+    expect(released).toEqual(["release", "release"]);
+  });
+
+  test("a wait ended by who hears that it waits takes nothing", async () => {
+    const limiter = new AgentLimiter({ settings: settings("fake") });
+    const held = await limiter.acquire("fake");
+    const controller = new AbortController();
+    expect(await limiter.acquire("fake", { signal: controller.signal, onWait: () => controller.abort() })).toBeUndefined();
+    expect(limiter.waiting("fake")).toBe(0);
+    held?.release();
+    expect(limiter.used("fake")).toBe(0);
+  });
+});
+
 describe("a session waits for a free place through AgentSessions", () => {
   test("the second start waits until the first session ends, then starts, and abort cancels the wait", async () => {
     const clock = manualClock();
