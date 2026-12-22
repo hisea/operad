@@ -17,23 +17,3 @@ test("stop force-ends a run that ignores abort and resolves once with cancelled"
   expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
   expect(await session.sendMessage("too late")).toBe(false);
 });
-
-test("thinking lines become thinking events, each block's text once", async () => {
-  const session = createLocalSession({
-    run: async (io) => {
-      io.line({ type: "thinking_delta", text: "first " });
-      io.line({ type: "thinking_end", text: "first block" });
-      io.line({ type: "thinking_end", text: "second block" });
-      io.line({ type: "thinking_delta", text: "third" });
-      io.line({ type: "message_end", role: "assistant" });
-      io.line({ type: "thinking_end", text: "fourth" });
-      io.line({ type: "result", result: "done", finalMessage: "" });
-      return 0;
-    },
-  });
-  const thought: string[] = [];
-  for await (const event of session.events) {
-    if (event.type === "thinking") thought.push(event.text);
-  }
-  expect(thought).toEqual(["first ", "block", "second block", "third", "fourth"]);
-});

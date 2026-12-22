@@ -31,62 +31,7 @@ function tempDir(): string {
   return dir;
 }
 
-interface Harness {
-  readonly root: string;
-  readonly record: string;
-  readonly log: (text: string) => void;
-  readonly adapter: ClaudeAdapter;
-  lines(): Array<Record<string, unknown>>;
-}
-
-function setup(
-  script: FakeScript,
-  options: {
-    readonly env?: Record<string, string | undefined>;
-    readonly adapter?: Partial<
-      Omit<ClaudeAdapterOptions, "env" | "spawnClaudeCodeProcess">
-    >;
-  } = {},
-): Harness {
-  const root = tempDir();
-  const work = join(root, "work");
-  mkdirSync(work, { recursive: true });
-  const record = join(root, "record.jsonl");
-  const logs: string[] = [];
-  const log = (text: string): void => {
-    logs.push(text);
-  };
-  const extraEnv = options.env ?? {};
-  const adapter = new ClaudeAdapter({
-    env: { ...process.env, ...extraEnv },
-    spawnClaudeCodeProcess: fakeSpawn(script, record, log),
-    ...options.adapter,
-  });
-  return {
-    root,
-    record,
-    log,
-    adapter,
-    lines: () =>
-      existsSync(record)
-        ? readFileSync(record, "utf8")
-            .split("\n")
-            .filter((line) => line.length > 0)
-            .map((line) => JSON.parse(line) as Record<string, unknown>)
-        : [],
-  };
-}
-
-function request(cwd: string, access: AccessProfile = {}) {
-  return { cwd, prompt: "hello", access };
-}
-
-const signedOut = (id: string, fields: Record<string, unknown> = {}): Record<string, unknown> => ({
-  ...assistant(id, "Not logged in · Please run /login"),
-  error: "authentication_failed",
-  ...fields,
-});
-
+/** The log of one test: what a fake claude says about itself, awaited. */
 function logWaiter(): {
   readonly log: (text: string) => void;
   waitFor(needle: string): Promise<void>;
@@ -111,11 +56,63 @@ function logWaiter(): {
   return { log, waitFor };
 }
 
+/** An adapter over a fake claude that plays `script`, working in `work`. */
+function setup(
+  script: FakeScript,
+  options: Partial<Omit<ClaudeAdapterOptions, "env" | "spawnClaudeCodeProcess">> = {},
+) {
+  const root = tempDir();
+  const work = join(root, "work");
+  mkdirSync(work, { recursive: true });
+  const record = join(root, "record.jsonl");
+  const { log, waitFor } = logWaiter();
+  const adapter = new ClaudeAdapter({
+    env: { ...process.env },
+    spawnClaudeCodeProcess: fakeSpawn(script, record, log),
+    ...options,
+  });
+  const lines = (): Array<Record<string, unknown>> =>
+    existsSync(record)
+      ? readFileSync(record, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+      : [];
+  /** What the spawn of claude was given. */
+  const spawned = () =>
+    lines().find((entry) => "spawn" in entry)?.["spawn"] as {
+      args: string[];
+      plugins: Array<{ dir: string; manifest: Record<string, unknown>; skills: string[] }>;
+      env: Record<string, string>;
+    };
+  /** What `canUseTool` answered, one entry per question of claude's. */
+  const replies = () => lines().filter((entry) => "askReply" in entry) as Array<{ answer: Record<string, unknown> }>;
+  return { root, work, record, adapter, lines, spawned, replies, waitFor };
+}
+
+function request(cwd: string, access: AccessProfile = {}) {
+  return { cwd, prompt: "hello", access };
+}
+
+const signedOut = (id: string, fields: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ...assistant(id, "Not logged in · Please run /login"),
+  error: "authentication_failed",
+  ...fields,
+});
+
 function flagValue(args: readonly string[], flag: string): string | undefined {
   const joined = args.find((arg) => arg.startsWith(`${flag}=`));
   if (joined !== undefined) return joined.slice(flag.length + 1);
   const index = args.indexOf(flag);
   return index === -1 ? undefined : args[index + 1];
+}
+
+/** A skill folder for claude to be given. */
+function skill(root: string, folder: string, name: string): string {
+  const path = join(root, folder);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n\nSay hi.\n`);
+  return path;
 }
 
 const doneSteps: FakeStep[] = [
@@ -128,7 +125,7 @@ const doneSteps: FakeStep[] = [
 describe("the claude adapter session", () => {
   test("starts a session, streams text once, reports tools, usage, cost, context and ends done", async () => {
     const h = setup({ steps: doneSteps });
-    const session = await h.adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     const { events, end } = await runSession(session);
 
     const text = events
@@ -171,7 +168,7 @@ describe("the claude adapter session", () => {
         { say: result() },
       ],
     });
-    const session = await h.adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     const { events } = await runSession(session);
     expect(events.some((event) => event.type === "tool-start")).toBe(true);
     expect(
@@ -184,7 +181,7 @@ describe("the claude adapter session", () => {
 
   test("a task's model reaches claude's SDK options", async () => {
     const h = setup({ steps: doneSteps });
-    const session = await h.adapter.start({ ...request(join(h.root, "work")), model: "task-model" });
+    const session = await h.adapter.start({ ...request(h.work), model: "task-model" });
     const { end } = await runSession(session);
     expect(end.reason).toBe("done");
     const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as
@@ -195,29 +192,21 @@ describe("the claude adapter session", () => {
 
   test("a request's effort and skills win over the adapter's own", async () => {
     const root = tempDir();
-    const own = join(root, "own");
-    const given = join(root, "given");
-    for (const [folder, name] of [[own, "own-skill"], [given, "given-skill"]] as const) {
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: x\n---\n\nSay hi.\n`);
-    }
-    const h = setup({ steps: doneSteps }, { adapter: { effort: "low", skills: [own] } });
-    const session = await h.adapter.start({ ...request(join(h.root, "work")), effort: "max", skills: [given] });
+    const own = skill(root, "own", "own-skill");
+    const given = skill(root, "given", "given-skill");
+    const h = setup({ steps: doneSteps }, { effort: "low", skills: [own] });
+    const session = await h.adapter.start({ ...request(h.work), effort: "max", skills: [given] });
     const { end } = await runSession(session);
     expect(end.reason).toBe("done");
-    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as
-      | { args?: string[]; plugins?: Array<{ skills: string[] }> }
-      | undefined;
-    expect(flagValue(spawned?.args ?? [], "--effort")).toBe("max");
-    expect(spawned?.plugins?.[0]?.skills).toEqual(["given-skill"]);
+    expect(flagValue(h.spawned().args, "--effort")).toBe("max");
+    expect(h.spawned().plugins[0]?.skills).toEqual(["given-skill"]);
   });
 
   test("an effort the adapter does not know is left to the adapter's own", async () => {
-    const h = setup({ steps: doneSteps }, { adapter: { effort: "low" } });
-    const { end } = await runSession(await h.adapter.start({ ...request(join(h.root, "work")), effort: "maximum" }));
+    const h = setup({ steps: doneSteps }, { effort: "low" });
+    const { end } = await runSession(await h.adapter.start({ ...request(h.work), effort: "maximum" }));
     expect(end.reason).toBe("done");
-    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as { args?: string[] } | undefined;
-    expect(flagValue(spawned?.args ?? [], "--effort")).toBe("low");
+    expect(flagValue(h.spawned().args, "--effort")).toBe("low");
   });
 
   test("reports tool start and end, with a refused call denied and the run going on", async () => {
@@ -230,7 +219,7 @@ describe("the claude adapter session", () => {
         { say: result() },
       ],
     });
-    const session = await h.adapter.start(request(join(h.root, "work"), { denyCommands: ["rm"] }));
+    const session = await h.adapter.start(request(h.work, { denyCommands: ["rm"] }));
     const { events, end } = await runSession(session);
 
     const start = events.find((event) => event.type === "tool-start");
@@ -244,51 +233,38 @@ describe("the claude adapter session", () => {
     expect(String((reply?.["answer"] as { message?: unknown } | undefined)?.message)).toContain('denyCommands rule "rm"');
   });
 
-  test("an allowed call is let through without a blocked line", async () => {
+  test.each<[string, string, AccessProfile, Record<string, unknown>]>([
+    ["an allowed call is let through without a blocked line", "ls -la", { denyCommands: ["rm"] }, {
+      behavior: "allow",
+      updatedInput: { command: "ls -la" },
+    }],
+    ["a grant in the profile is used once and lets the matching call run", "rm -rf build", {
+      denyCommands: ["rm"],
+      grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
+    }, { behavior: "allow" }],
+  ])("%s", async (_name, command, access, answer) => {
     const h = setup({
       steps: [
         { say: systemInit() },
-        { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "ls -la" } } },
+        { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command } } },
         { say: result() },
       ],
     });
-    const session = await h.adapter.start(request(join(h.root, "work"), { denyCommands: ["rm"] }));
-    const { end } = await runSession(session);
+    const { events, end } = await runSession(await h.adapter.start(request(h.work, access)));
     expect(end.reason).toBe("done");
-    expect(h.lines().find((entry) => "askReply" in entry)).toMatchObject({
-      askReply: "Bash",
-      answer: { behavior: "allow", updatedInput: { command: "ls -la" } },
-    });
+    expect(events.some((event) => event.type === "question")).toBe(false);
+    expect(h.replies()[0]).toMatchObject({ askReply: "Bash", answer });
   });
 
-  test("an askCommands call emits a question and the answer lets the call run once", async () => {
-    const h = setup({
-      steps: [
-        { say: systemInit() },
-        { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "git push origin main" } } },
-        { say: assistant("m1", "pushed") },
-        { say: result() },
-      ],
-    });
-    const session = await h.adapter.start(
-      request(join(h.root, "work"), { askCommands: ["git push"] }),
-    );
-    let question: AgentQuestion | undefined;
-    const { end } = await runSession(session, async (event) => {
-      if (event.type !== "question" || question !== undefined) return;
-      question = event.question;
-      expect(await session.answerQuestion(event.question.id, { choices: ["allow_once"] })).toBe(true);
-    });
-    expect(question?.prompt).toContain("git push origin main");
-    expect(question?.choices?.map((choice) => choice.label)).toEqual(["allow_once", "reject_once"]);
-    expect(end.reason).toBe("done");
-    expect(h.lines().find((entry) => "askReply" in entry)).toMatchObject({
-      askReply: "Bash",
-      answer: { behavior: "allow" },
-    });
-  });
-
-  test("a refused askCommands question denies the call and the run goes on", async () => {
+  test.each<[string, string, string | undefined, Record<string, unknown>]>([
+    ["an askCommands call emits a question and the answer lets the call run once", "allow_once", undefined, {
+      behavior: "allow",
+    }],
+    ["a refused askCommands question denies the call and the run goes on", "reject_once", "no thanks", {
+      behavior: "deny",
+      message: expect.stringContaining("no thanks"),
+    }],
+  ])("%s", async (_name, choice, text, answer) => {
     const h = setup({
       steps: [
         { say: systemInit() },
@@ -296,41 +272,19 @@ describe("the claude adapter session", () => {
         { say: result() },
       ],
     });
-    const session = await h.adapter.start(
-      request(join(h.root, "work"), { askCommands: ["git push"] }),
-    );
+    const session = await h.adapter.start(request(h.work, { askCommands: ["git push"] }));
+    const questions: AgentQuestion[] = [];
     const { end } = await runSession(session, async (event) => {
       if (event.type !== "question") return;
-      expect(
-        await session.answerQuestion(event.question.id, { choices: ["reject_once"], text: "no thanks" }),
-      ).toBe(true);
+      questions.push(event.question);
+      const given = { choices: [choice], ...(text === undefined ? {} : { text }) };
+      expect(await session.answerQuestion(event.question.id, given)).toBe(true);
     });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.prompt).toContain("git push origin main");
+    expect(questions[0]?.choices?.map((item) => item.label)).toEqual(["allow_once", "reject_once"]);
     expect(end.reason).toBe("done");
-    const reply = h.lines().find((entry) => "askReply" in entry);
-    expect(reply).toMatchObject({ askReply: "Bash", answer: { behavior: "deny" } });
-    expect(String((reply?.["answer"] as { message?: unknown } | undefined)?.message)).toContain("no thanks");
-  });
-
-  test("a grant in the profile is used once and lets the matching call run", async () => {
-    const h = setup({
-      steps: [
-        { say: systemInit() },
-        { ask: { toolName: "Bash", toolUseId: "tool-1", input: { command: "rm -rf build" } } },
-        { say: result() },
-      ],
-    });
-    const session = await h.adapter.start(
-      request(join(h.root, "work"), {
-        denyCommands: ["rm"],
-        grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
-      }),
-    );
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("done");
-    expect(h.lines().find((entry) => "askReply" in entry)).toMatchObject({
-      askReply: "Bash",
-      answer: { behavior: "allow" },
-    });
+    expect(h.replies()[0]).toMatchObject({ askReply: "Bash", answer });
   });
 
   test("resume passes the session id to claude; an unknown one ends failed", async () => {
@@ -338,13 +292,11 @@ describe("the claude adapter session", () => {
       steps: [{ say: result({ is_error: true, result: `No conversation found with session ID: ${SESSION}` }) }],
     });
     const session = await h.adapter.resume({
-      ...request(join(h.root, "work")),
+      ...request(h.work),
       sessionId: SESSION,
     });
     const { end } = await runSession(session);
-    const spawned = h.lines().find((entry) => "spawn" in entry);
-    const args = (spawned?.["spawn"] as { args?: string[] } | undefined)?.args ?? [];
-    expect(flagValue(args, "--resume")).toBe(SESSION);
+    expect(flagValue(h.spawned().args, "--resume")).toBe(SESSION);
     expect(end.reason).toBe("failed");
     expect(end.sessionId).toBe(SESSION);
     expect(end.message).toContain("No conversation found");
@@ -354,7 +306,7 @@ describe("the claude adapter session", () => {
     const h = setup({
       steps: [{ say: systemInit() }, { say: result({ is_error: true, result: "the model fell over" }) }],
     });
-    const session = await h.adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     const { end } = await runSession(session);
     expect(end).toMatchObject({
       type: "end",
@@ -374,7 +326,7 @@ describe("the claude adapter session", () => {
         steps: [{ say: systemInit() }, { say: result({ is_error: true, result: message }) }],
       });
       const { end } = await runSession(
-        await h.adapter.start(request(join(h.root, "work"))),
+        await h.adapter.start(request(h.work)),
       );
       expect(end.reason).toBe("failed");
       expect(end.message).toBe(message);
@@ -384,23 +336,21 @@ describe("the claude adapter session", () => {
 
   test("a claude that exits with no result ends failed", async () => {
     const h = setup({ steps: [{ say: systemInit() }, { exit: 1 }] });
-    const session = await h.adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     const { end } = await runSession(session);
     expect(end.reason).toBe("failed");
     expect(end.message).toBeTruthy();
   });
 
   test("a resumed session reports this turn's cost, not the saved total", async () => {
-    const h = setup(
-      {
-        steps: [
-          { say: systemInit() },
-          { say: assistant("m1", "the answer") },
-          { say: result({ total_cost_usd: 0.25 }) },
-        ],
-      },
-      { env: { CLAUDE_CONFIG_DIR: "" } },
-    );
+    const script: FakeScript = {
+      steps: [
+        { say: systemInit() },
+        { say: assistant("m1", "the answer") },
+        { say: result({ total_cost_usd: 0.25 }) },
+      ],
+    };
+    const h = setup(script);
     const config = join(h.root, "claude");
     const project = join(config, "projects", "-work");
     mkdirSync(project, { recursive: true });
@@ -410,61 +360,17 @@ describe("the claude adapter session", () => {
     );
     const adapter = new ClaudeAdapter({
       env: { ...process.env, CLAUDE_CONFIG_DIR: config },
-      spawnClaudeCodeProcess: fakeSpawn(
-        {
-          steps: [
-            { say: systemInit() },
-            { say: assistant("m1", "the answer") },
-            { say: result({ total_cost_usd: 0.25 }) },
-          ],
-        },
-        h.record,
-      ),
+      spawnClaudeCodeProcess: fakeSpawn(script, h.record),
     });
-    const session = await adapter.resume({ ...request(join(h.root, "work")), sessionId: SESSION });
+    const session = await adapter.resume({ ...request(h.work), sessionId: SESSION });
     const { end } = await runSession(session);
     expect(end.usage?.costMicros).toBe(150_000);
-  });
-
-  test("a mid-run message reaches claude as a user turn while it runs", async () => {
-    const waiter = logWaiter();
-    const root = tempDir();
-    const work = join(root, "work");
-    mkdirSync(work, { recursive: true });
-    const record = join(root, "record.jsonl");
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      spawnClaudeCodeProcess: fakeSpawn(
-        { steps: [{ say: systemInit() }, { hang: true }] },
-        record,
-        waiter.log,
-      ),
-    });
-    const session = await adapter.start(request(work));
-    const seen: AgentEvent[] = [];
-    const running = (async () => {
-      for await (const event of session.events) seen.push(event);
-    })();
-    await waiter.waitFor("fake-claude-hanging");
-    expect(await session.sendMessage("wrap up now")).toBe(true);
-    await waiter.waitFor("fake-claude-user-later");
-    await session.stop();
-    await running;
-    const lines = readFileSync(record, "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines.find((entry) => "userLater" in entry)).toMatchObject({
-      userLater: { role: "user", content: "wrap up now" },
-    });
-    expect(seen.at(-1)).toMatchObject({ type: "end", reason: "cancelled" });
-    expect(await session.sendMessage("too late")).toBe(false);
   });
 
   test("an invalid access profile refuses the run before claude starts", async () => {
     const h = setup({ steps: doneSteps });
     const session = await h.adapter.start(
-      request(join(h.root, "work"), { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
+      request(h.work, { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
     );
     const { end } = await runSession(session);
     expect(end.reason).toBe("failed");
@@ -472,34 +378,23 @@ describe("the claude adapter session", () => {
     expect(h.lines()).toEqual([]);
   });
 
-  test("a message sent right after start is queued and sent as a user turn once claude starts", async () => {
-    const waiter = logWaiter();
-    const h = setup({ steps: [{ say: systemInit() }, { hang: true }] }, {});
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      spawnClaudeCodeProcess: fakeSpawn(
-        { steps: [{ say: systemInit() }, { hang: true }] },
-        h.record,
-        waiter.log,
-      ),
-    });
-    const session = await adapter.start(request(join(h.root, "work")));
-    expect(await session.sendMessage("early message")).toBe(true);
-    const running = (async () => {
-      for await (const _event of session.events) {
-        // drain
-      }
-    })();
-    await waiter.waitFor("fake-claude-user-later");
+  test.each([
+    ["a mid-run message reaches claude as a user turn while it runs", "claude works"],
+    ["a message sent right after start is queued and sent as a user turn once claude starts", "it starts"],
+  ])("%s", async (_name, when) => {
+    const h = setup({ steps: [{ say: systemInit() }, { hang: true }] });
+    const session = await h.adapter.start(request(h.work));
+    const early = when === "it starts" ? session.sendMessage("wrap up now") : undefined;
+    const running = runSession(session);
+    if (early === undefined) await h.waitFor("fake-claude-hanging");
+    expect(await (early ?? session.sendMessage("wrap up now"))).toBe(true);
+    await h.waitFor("fake-claude-user-later");
     await session.stop();
-    await running;
-    const lines = readFileSync(h.record, "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines.find((entry) => "userLater" in entry)).toMatchObject({
-      userLater: { role: "user", content: "early message" },
+    expect((await running).end.reason).toBe("cancelled");
+    expect(h.lines().find((entry) => "userLater" in entry)).toMatchObject({
+      userLater: { role: "user", content: "wrap up now" },
     });
+    expect(await session.sendMessage("too late")).toBe(false);
   });
 
   test("a grant is used once across sessions and the host callback is told", async () => {
@@ -513,11 +408,9 @@ describe("the claude adapter session", () => {
         ],
       },
       {
-        adapter: {
-          useGrant: (waitId) => {
-            used.push(waitId);
-            return true;
-          },
+        useGrant: (waitId) => {
+          used.push(waitId);
+          return true;
         },
       },
     );
@@ -525,15 +418,14 @@ describe("the claude adapter session", () => {
       denyCommands: ["rm"],
       grants: [{ waitId: "w1", kind: "command", value: "rm -rf build" }],
     };
-    const first = await runSession(await h.adapter.start(request(join(h.root, "work"), profile)));
+    const first = await runSession(await h.adapter.start(request(h.work, profile)));
     expect(first.end.reason).toBe("done");
-    const second = await runSession(await h.adapter.start(request(join(h.root, "work"), profile)));
+    const second = await runSession(await h.adapter.start(request(h.work, profile)));
     expect(second.end.reason).toBe("done");
     expect(used).toEqual(["w1"]);
-    const replies = h.lines().filter((entry) => "askReply" in entry);
-    expect(replies).toHaveLength(2);
-    expect(replies[0]?.["answer"]).toMatchObject({ behavior: "allow" });
-    expect(replies[1]?.["answer"]).toMatchObject({ behavior: "deny" });
+    expect(h.replies()).toHaveLength(2);
+    expect(h.replies()[0]?.answer).toMatchObject({ behavior: "allow" });
+    expect(h.replies()[1]?.answer).toMatchObject({ behavior: "deny" });
   });
 
   test("a claude that could not authenticate failed with its sign-in command", async () => {
@@ -544,7 +436,7 @@ describe("the claude adapter session", () => {
         { say: result({ is_error: true, result: "Not logged in · Please run /login" }) },
       ],
     });
-    const { end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    const { end } = await runSession(await h.adapter.start(request(h.work)));
     expect(end).toMatchObject({
       reason: "failed",
       message: "Not logged in · Please run /login",
@@ -562,7 +454,7 @@ describe("the claude adapter session", () => {
         { say: result({ is_error: true, result: "limit" }) },
       ],
     });
-    const { events, end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    const { events, end } = await runSession(await h.adapter.start(request(h.work)));
     expect(events.filter((event) => event.type === "rate-limit")).toEqual([
       { type: "rate-limit", status: "allowed_warning", rateLimitType: "five_hour", resetsAt: 1 },
       { type: "rate-limit", status: "rejected", rateLimitType: "five_hour", resetsAt },
@@ -605,7 +497,7 @@ describe("the claude adapter session", () => {
         { say: result() },
       ],
     });
-    const { events, end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    const { events, end } = await runSession(await h.adapter.start(request(h.work)));
     expect(events.find((event) => event.type === "retry-start")).toEqual({
       type: "retry-start",
       attempt: 1,
@@ -640,7 +532,7 @@ describe("the claude adapter session", () => {
         { say: result() },
       ],
     });
-    const session = await h.adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     let asked = false;
     const { end } = await runSession(session, async (event) => {
       if (event.type !== "question" || asked) return;
@@ -651,7 +543,7 @@ describe("the claude adapter session", () => {
     });
     expect(asked).toBe(true);
     expect(end.reason).toBe("done");
-    expect(h.lines().find((entry) => "askReply" in entry)).toMatchObject({
+    expect(h.replies()[0]).toMatchObject({
       askReply: "AskUserQuestion",
       answer: {
         behavior: "allow",
@@ -674,7 +566,7 @@ describe("the claude adapter session", () => {
           { say: result() },
         ],
       });
-      const session = await h.adapter.start(request(join(h.root, "work")));
+      const session = await h.adapter.start(request(h.work));
       let question: AgentQuestion | undefined;
       const { end } = await runSession(session, async (event) => {
         if (event.type !== "question" || question !== undefined) return;
@@ -694,39 +586,22 @@ describe("the claude adapter session", () => {
       });
       expect(question).toBeDefined();
       expect(end.reason).toBe("done");
-      const reply = h.lines().find((entry) => "askReply" in entry);
-      expect(reply?.["answer"]).toMatchObject({ behavior: answer.behavior });
+      const reply = h.replies()[0];
+      expect(reply?.answer).toMatchObject({ behavior: answer.behavior });
       if (answer.note !== undefined) {
-        expect(reply?.["answer"]).toMatchObject({ message: answer.note, interrupt: true });
+        expect(reply?.answer).toMatchObject({ message: answer.note, interrupt: true });
       } else {
-        expect(reply?.["answer"]).toMatchObject({ updatedInput: { plan } });
+        expect(reply?.answer).toMatchObject({ updatedInput: { plan } });
       }
     }
   });
 
   test("own settings and skills reach claude's spawn options", async () => {
-    const root = tempDir();
-    const given = join(root, "given");
-    mkdirSync(given, { recursive: true });
-    writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
-    const record = join(root, "record.jsonl");
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      useOwnSettings: true,
-      skills: [given],
-      spawnClaudeCodeProcess: fakeSpawn({ steps: doneSteps }, record),
-    });
-    const { end } = await runSession(await adapter.start({ cwd: root, prompt: "hello", access: {} }));
+    const given = skill(tempDir(), "given", "given-skill");
+    const h = setup({ steps: doneSteps }, { useOwnSettings: true, skills: [given] });
+    const { end } = await runSession(await h.adapter.start(request(h.work)));
     expect(end.reason).toBe("done");
-    const lines = readFileSync(record, "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    const spawn = lines.find((entry) => "spawn" in entry)?.["spawn"] as {
-      args: string[];
-      plugins: Array<{ dir: string; manifest: Record<string, unknown>; skills: string[] }>;
-      env: Record<string, string>;
-    };
+    const spawn = h.spawned();
     expect(flagValue(spawn.args, "--setting-sources")).toBe("user,project,local");
     expect(spawn.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]).toBeUndefined();
     expect(spawn.env["DISABLE_TELEMETRY"]).toBe("1");
@@ -741,7 +616,7 @@ describe("the claude adapter session", () => {
 
   test("a first prompt that starts with a slash goes to claude as text it must not dispatch", async () => {
     const h = setup({ steps: doneSteps });
-    const { end } = await runSession(await h.adapter.start({ ...request(join(h.root, "work")), prompt: "/clear it" }));
+    const { end } = await runSession(await h.adapter.start({ ...request(h.work), prompt: "/clear it" }));
     expect(end.reason).toBe("done");
     expect(h.lines().find((entry) => "user" in entry)).toEqual({
       user: { role: "user", content: [{ type: "text", text: "/clear it" }] },
@@ -751,12 +626,9 @@ describe("the claude adapter session", () => {
 
   test("isolation is the default: no own setting sources and isolation environment set", async () => {
     const h = setup({ steps: doneSteps });
-    const { end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));
+    const { end } = await runSession(await h.adapter.start(request(h.work)));
     expect(end.reason).toBe("done");
-    const spawn = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as {
-      args: string[];
-      env: Record<string, string>;
-    };
+    const spawn = h.spawned();
     expect(flagValue(spawn.args, "--setting-sources")).toBe("");
     expect(spawn.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]).toBe("1");
     expect(spawn.env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"]).toBe("1");
@@ -766,27 +638,13 @@ describe("the claude adapter session", () => {
   });
 
   test("stop ends a hung session once with cancelled and is safe to call again", async () => {
-    const waiter = logWaiter();
-    const root = tempDir();
-    const work = join(root, "work");
-    mkdirSync(work, { recursive: true });
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      spawnClaudeCodeProcess: fakeSpawn(
-        { steps: [{ say: systemInit() }, { hang: true }] },
-        undefined,
-        waiter.log,
-      ),
-    });
-    const session = await adapter.start(request(work));
-    const seen: AgentEvent[] = [];
-    const running = (async () => {
-      for await (const event of session.events) seen.push(event);
-    })();
-    await waiter.waitFor("fake-claude-hanging");
+    const h = setup({ steps: [{ say: systemInit() }, { hang: true }] });
+    const session = await h.adapter.start(request(h.work));
+    const running = runSession(session);
+    await h.waitFor("fake-claude-hanging");
     await session.stop();
     await session.stop();
-    await running;
+    const { events: seen } = await running;
     expect(seen).toEqual([
       { type: "end", reason: "cancelled", sessionId: SESSION, usage: { costMicros: null } },
     ]);
@@ -807,23 +665,14 @@ describe("the claude adapter session", () => {
         { hang: true },
       ],
     });
-    const session = await h.adapter.start(request(join(h.root, "work")));
-    const events: AgentEvent[] = [];
-    let end: Extract<AgentEvent, { type: "end" }> | undefined;
-    let sawUsage: () => void = () => undefined;
-    const usage = new Promise<void>((resolve) => {
-      sawUsage = resolve;
+    const session = await h.adapter.start(request(h.work));
+    const usage = Promise.withResolvers<void>();
+    const running = runSession(session, (event) => {
+      if (event.type === "usage") usage.resolve();
     });
-    const running = (async () => {
-      for await (const event of session.events) {
-        events.push(event);
-        if (event.type === "usage") sawUsage();
-        if (event.type === "end") end = event;
-      }
-    })();
-    await usage;
+    await usage.promise;
     await session.stop();
-    await running;
+    const { events, end } = await running;
     expect(end).toMatchObject({
       type: "end",
       reason: "cancelled",
@@ -839,36 +688,12 @@ describe("the claude adapter session", () => {
   });
 
   test("stopping removes the temporary skill plugin directory", async () => {
-    const root = tempDir();
-    const given = join(root, "given");
-    mkdirSync(given, { recursive: true });
-    writeFileSync(join(given, "SKILL.md"), "---\nname: given-skill\ndescription: x\n---\n\nSay hi.\n");
-    const waiter = logWaiter();
-    const record = join(root, "record.jsonl");
-    const adapter = new ClaudeAdapter({
-      env: { ...process.env },
-      skills: [given],
-      spawnClaudeCodeProcess: fakeSpawn(
-        { steps: [{ say: systemInit() }, { hang: true }] },
-        record,
-        waiter.log,
-      ),
-    });
-    const session = await adapter.start({ cwd: root, prompt: "hello", access: {} });
-    const running = (async () => {
-      for await (const _event of session.events) {
-        // drain
-      }
-    })();
-    await waiter.waitFor("fake-claude-hanging");
-    const lines = readFileSync(record, "utf8")
-      .split("\n")
-      .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
-    const spawn = lines.find((entry) => "spawn" in entry)?.["spawn"] as {
-      plugins: Array<{ dir: string }>;
-    };
-    const dir = spawn.plugins[0]?.dir ?? "";
+    const given = skill(tempDir(), "given", "given-skill");
+    const h = setup({ steps: [{ say: systemInit() }, { hang: true }] }, { skills: [given] });
+    const session = await h.adapter.start(request(h.work));
+    const running = runSession(session);
+    await h.waitFor("fake-claude-hanging");
+    const dir = h.spawned().plugins[0]?.dir ?? "";
     expect(dir.length).toBeGreaterThan(0);
     expect(existsSync(dir)).toBe(true);
     await session.stop();
@@ -886,9 +711,8 @@ describe("the MCP servers of a request", () => {
   for (const { form, mcpServers } of forms) {
     test(`reach claude from a ${form}`, async () => {
       const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
-      await runSession(await h.adapter.start({ ...request(join(h.root, "work")), mcpServers }));
-      const spawned = h.lines().find((line) => line["spawn"] !== undefined)?.["spawn"] as { args: string[] };
-      expect(JSON.parse(flagValue(spawned.args, "--mcp-config") ?? "null")).toEqual({
+      await runSession(await h.adapter.start({ ...request(h.work), mcpServers }));
+      expect(JSON.parse(flagValue(h.spawned().args, "--mcp-config") ?? "null")).toEqual({
         mcpServers: { notes: { type: "stdio", command: "/bin/guard", args: ["--bot"], env: { A: "1" } } },
       });
     });
@@ -897,9 +721,8 @@ describe("the MCP servers of a request", () => {
   test("the server's own tools reach claude as the server named operad, with the credential in a file the command names", async () => {
     const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
     const operad = { command: "/bin/operad", args: ["mcp", "--url", "http://127.0.0.1:1/mcp", "--token-file", "/run/credential"], tools: ["list_tasks"] };
-    await runSession(await h.adapter.start({ ...request(join(h.root, "work")), operad }));
-    const spawned = h.lines().find((line) => line["spawn"] !== undefined)?.["spawn"] as { args: string[] };
-    expect(JSON.parse(flagValue(spawned.args, "--mcp-config") ?? "null")).toEqual({
+    await runSession(await h.adapter.start({ ...request(h.work), operad }));
+    expect(JSON.parse(flagValue(h.spawned().args, "--mcp-config") ?? "null")).toEqual({
       mcpServers: { operad: { type: "stdio", command: "/bin/operad", args: operad.args } },
     });
   });
@@ -908,7 +731,7 @@ describe("the MCP servers of a request", () => {
     // Every spelling of the name is in runtime/mcp.test.ts.
     const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
     const mcpServers = [{ name: "operad", command: "/bin/x", args: [] }];
-    const resumed = { ...request(join(h.root, "work")), sessionId: SESSION, mcpServers };
+    const resumed = { ...request(h.work), sessionId: SESSION, mcpServers };
     const { end } = await runSession(await h.adapter.resume(resumed));
     expect(end).toMatchObject({ reason: "failed", sessionId: SESSION, message: 'the MCP server name "operad" is reserved' });
     expect(h.lines()).toEqual([]);
@@ -917,42 +740,27 @@ describe("the MCP servers of a request", () => {
 
 describe("a message claude is given mid-run", () => {
   async function send(script: FakeScript, at: "hanging" | "start" = "hanging") {
-    const waiter = logWaiter();
     const h = setup(script);
-    const adapter = new ClaudeAdapter({ env: { ...process.env }, spawnClaudeCodeProcess: fakeSpawn(script, h.record, waiter.log) });
-    const session = await adapter.start(request(join(h.root, "work")));
+    const session = await h.adapter.start(request(h.work));
     const early = at === "start" ? session.sendMessage("do not commit yet") : undefined;
     const running = runSession(session);
-    if (early === undefined) await waiter.waitFor("fake-claude-hanging");
+    if (early === undefined) await h.waitFor("fake-claude-hanging");
     return { h, session, running, taken: early ?? session.sendMessage("do not commit yet") };
   }
   const hanging: FakeStep[] = [{ say: systemInit() }, { hang: true }];
 
-  test("is not taken when claude cancels it, also when it was sent early", async () => {
-    for (const at of ["hanging", "start"] as const) {
-      const { session, running, taken } = await send({ steps: hanging, message: "cancel" }, at);
-      expect(await taken).toBe(false);
-      await session.stop();
-      await running;
-    }
-  });
-
-  test("is not taken when the result comes first, and claude's own turn for it does not fail the reply", async () => {
-    const { running, taken } = await send({ steps: hanging, message: "late" });
+  // What claude does with the message, when it was sent, and how the run ends.
+  test.each([
+    ["is not taken when claude cancels it, also when it was sent early", "cancel", "hanging", "cancelled"],
+    ["is not taken when claude cancels it, also when it was sent early: sent early", "cancel", "start", "cancelled"],
+    ["is not taken when the result comes first, and claude's own turn for it does not fail the reply", "late", "hanging", "done"],
+    ["is not taken when the turn ends without claude starting on it", "unread", "hanging", "done"],
+    ["is not taken when claude exits before it answers", "exit", "hanging", "failed"],
+  ] as const)("%s", async (_name, message, at, reason) => {
+    const { session, running, taken } = await send({ steps: hanging, message }, at);
     expect(await taken).toBe(false);
-    expect((await running).end.reason).toBe("done");
-  });
-
-  test("is not taken when the turn ends without claude starting on it", async () => {
-    const { running, taken } = await send({ steps: hanging, message: "unread" });
-    expect(await taken).toBe(false);
-    expect((await running).end.reason).toBe("done");
-  });
-
-  test("is not taken when claude exits before it answers", async () => {
-    const { running, taken } = await send({ steps: hanging, message: "exit" });
-    expect(await taken).toBe(false);
-    expect((await running).end.reason).toBe("failed");
+    if (reason === "cancelled") await session.stop();
+    expect((await running).end.reason).toBe(reason);
   });
 
   test("is not given to a claude that cannot say it read it", async () => {

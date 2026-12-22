@@ -4,6 +4,29 @@ import { defaultAccess, defaultDenies, match, readProfile, withAccessLevel, with
 const HOME = "/home/u";
 const CWD = "/work/project";
 
+type Verdict = ReturnType<typeof match>;
+
+function bash(profile: AccessProfile, command: string): Verdict {
+  return match(profile, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
+}
+
+function file(profile: AccessProfile, tool: string, path: string): Verdict {
+  return match(profile, { tool, input: { path }, cwd: CWD }, { home: HOME });
+}
+
+/** Refused outright: nobody is asked. */
+function denied(subject: string, verdict: Verdict): void {
+  expect([subject, verdict.allow, verdict.allow ? undefined : verdict.ask]).toEqual([subject, false, undefined]);
+}
+
+function asked(subject: string, verdict: Verdict): void {
+  expect([subject, verdict]).toMatchObject([subject, { allow: false, ask: true }]);
+}
+
+function allowed(subject: string, verdict: Verdict): void {
+  expect([subject, verdict]).toEqual([subject, { allow: true }]);
+}
+
 /** The default list, written out here so a new entry must add its row. */
 const DENY_PATHS = [
   "~/.ssh",
@@ -81,35 +104,18 @@ test("the built-in default is exactly the list every chat and step starts from",
 
 test("every default deny path refuses a read and a write under it", () => {
   for (const path of DENY_PATHS) {
-    const at = path.startsWith("/") ? path : path.startsWith("~") ? path : `${CWD}/${path}`;
-    const read = match(defaultAccess(), { tool: "read", input: { path: `${at}/secret` }, cwd: CWD }, { home: HOME });
-    expect(read.allow).toBe(false);
-    expect(read.ask).toBeUndefined();
-    const write = match(defaultAccess(), { tool: "write", input: { path: `${at}/secret` }, cwd: CWD }, { home: HOME });
-    expect(write.allow).toBe(false);
-    expect(write.ask).toBeUndefined();
+    const at = path.startsWith("/") || path.startsWith("~") ? path : `${CWD}/${path}`;
+    for (const tool of ["read", "write"]) denied(`${tool} ${path}`, file(defaultAccess(), tool, `${at}/secret`));
   }
 });
 
 test("every default deny command refuses a bash call that runs it", () => {
-  for (const command of DENY_COMMANDS) {
-    const sample = command.replace(" …", " x").replace("*", "");
-    const verdict = match(defaultAccess(), { tool: "bash", input: { command: sample }, cwd: CWD }, { home: HOME });
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
-  }
+  for (const command of DENY_COMMANDS) denied(command, bash(defaultAccess(), command.replace(" …", " x").replace("*", "")));
 });
 
 test("every default ask command and ask path asks a person", () => {
-  for (const command of ASK_COMMANDS) {
-    const verdict = match(defaultAccess(), { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
-    expect(verdict).toMatchObject({ allow: false, ask: true });
-  }
-  for (const path of ASK_PATHS) {
-    const at = path.replace(".*", ".z");
-    const verdict = match(defaultAccess(), { tool: "write", input: { path: at }, cwd: CWD }, { home: HOME });
-    expect(verdict).toMatchObject({ allow: false, ask: true });
-  }
+  for (const command of ASK_COMMANDS) asked(command, bash(defaultAccess(), command));
+  for (const path of ASK_PATHS) asked(path, file(defaultAccess(), "write", path.replace(".*", ".z")));
 });
 
 test("a profile can add to the default but never remove its deny or ask rules", () => {
@@ -134,83 +140,45 @@ test("a profile can add to the default but never remove its deny or ask rules", 
 test("the default's deny rules hold at every level, and its asks hold below full", () => {
   for (const level of ["plan", "ask", "edits", "full"] as const) {
     const profile = withAccessLevel({}, level);
-    const ssh = match(profile, { tool: "read", input: { path: "~/.ssh/id_ed25519" }, cwd: CWD }, { home: HOME });
-    expect(ssh.allow).toBe(false);
-    expect(ssh.ask).toBeUndefined();
-    const sudo = match(profile, { tool: "bash", input: { command: "sudo ls" }, cwd: CWD }, { home: HOME });
-    expect(sudo.allow).toBe(false);
-    expect(sudo.ask).toBeUndefined();
-    const push = match(profile, { tool: "bash", input: { command: "git push origin main" }, cwd: CWD }, { home: HOME });
-    if (level === "full") expect(push).toEqual({ allow: true });
-    else expect(push).toMatchObject({ allow: false, ask: true });
+    denied(level, file(profile, "read", "~/.ssh/id_ed25519"));
+    denied(level, bash(profile, "sudo ls"));
+    const push = bash(profile, "git push origin main");
+    if (level === "full") allowed(level, push);
+    else asked(level, push);
   }
 });
 
 test("a chat at full runs a command the matcher cannot follow, where edits still asks", () => {
   const full = withAccessLevel({}, "full");
   const edits = withAccessLevel({}, "edits");
-  const unreadable = [
-    "python3 - <<'PY'\nprint(1)\nPY",
-    "echo $(git rev-parse HEAD)",
-    "cd $DIR && cat notes",
-    'bash -c "echo hi"',
-  ];
-  for (const command of unreadable) {
-    const call = { tool: "bash", input: { command }, cwd: CWD } as const;
-    expect(match(full, call, { home: HOME })).toEqual({ allow: true });
-    expect(match(edits, call, { home: HOME })).toMatchObject({ allow: false, ask: true });
+  for (const command of ["python3 - <<'PY'\nprint(1)\nPY", "echo $(git rev-parse HEAD)", "cd $DIR && cat notes", 'bash -c "echo hi"']) {
+    allowed(command, bash(full, command));
+    asked(command, bash(edits, command));
   }
   // The default's own ask rules do not ask at full, and a plain deny still refuses.
-  expect(match(full, { tool: "bash", input: { command: "git push origin main" }, cwd: CWD }, { home: HOME })).toEqual({
-    allow: true,
-  });
-  expect(match(full, { tool: "write", input: { path: "~/.zshrc" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  for (const call of [
-    { tool: "bash", input: { command: "sudo ls" }, cwd: CWD },
-    { tool: "bash", input: { command: "cat ~/.ssh/id_ed25519" }, cwd: CWD },
-    { tool: "read", input: { path: "~/.ssh/id_ed25519" }, cwd: CWD },
-  ] as const) {
-    const verdict = match(full, call, { home: HOME });
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
-  }
+  allowed("git push", bash(full, "git push origin main"));
+  allowed("write ~/.zshrc", file(full, "write", "~/.zshrc"));
+  denied("sudo", bash(full, "sudo ls"));
+  denied("cat a denied file", bash(full, "cat ~/.ssh/id_ed25519"));
+  denied("read a denied file", file(full, "read", "~/.ssh/id_ed25519"));
 });
 
 test("a chat at full runs inline code a profile without askCommands would otherwise refuse", () => {
   const full: AccessProfile = { level: "full", denyCommands: ["mkfs"] };
-  for (const command of ['bash -c "echo hi"', "echo $(whoami)"]) {
-    expect(match(full, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  }
-  const denied = match(full, { tool: "bash", input: { command: "mkfs /tmp/x" }, cwd: CWD }, { home: HOME });
-  expect(denied.allow).toBe(false);
-  expect(denied.ask).toBeUndefined();
+  for (const command of ['bash -c "echo hi"', "echo $(whoami)"]) allowed(command, bash(full, command));
+  denied("mkfs", bash(full, "mkfs /tmp/x"));
 });
 
 test("a chat at full still refuses a deny its inline code plainly shows", () => {
   const full: AccessProfile = { level: "full", denyCommands: ["sudo"], denyPaths: ["/etc/secret"] };
-  for (const command of [
-    "bash -c 'sudo ls'",
-    "bash -c 'cat /etc/secret/key'",
-    "echo $(sudo ls)",
-    "echo $(cat /etc/secret/key)",
-  ]) {
-    const verdict = match(full, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
+  for (const command of ["bash -c 'sudo ls'", "bash -c 'cat /etc/secret/key'", "echo $(sudo ls)", "echo $(cat /etc/secret/key)"]) {
+    denied(command, bash(full, command));
   }
-  expect(match(full, { tool: "bash", input: { command: "bash -c 'echo hi'" }, cwd: CWD }, { home: HOME })).toEqual({
-    allow: true,
-  });
+  allowed("bash -c echo", bash(full, "bash -c 'echo hi'"));
 });
 
 test("a generated step with no profile gets the default asks", () => {
-  const profile = withDefaultAccess(undefined);
-  for (const command of ["git push origin main", 'bash -c "echo hi"']) {
-    expect(match(profile, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME })).toMatchObject({
-      allow: false,
-      ask: true,
-    });
-  }
+  for (const command of ["git push origin main", 'bash -c "echo hi"']) asked(command, bash(withDefaultAccess(undefined), command));
 });
 
 test("defaultDenies is exactly the default's deny lists", () => {
@@ -224,28 +192,22 @@ test("a task worker keeps the default's denies, not its asks", () => {
   expect(profile.askPaths).toBeUndefined();
 
   // The default's ask commands and paths are not asked about.
-  expect(match(profile, { tool: "bash", input: { command: "git push origin main" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  expect(match(profile, { tool: "write", input: { path: "~/.zshrc" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
+  allowed("git push", bash(profile, "git push origin main"));
+  allowed("write ~/.zshrc", file(profile, "write", "~/.zshrc"));
   // A scripted edit does not ask, whichever form it takes.
-  expect(match(profile, { tool: "bash", input: { command: "python3 - <<'PY'\nprint(1)\nPY" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  expect(match(profile, { tool: "bash", input: { command: 'bash -c "echo hi"' }, cwd: CWD }, { home: HOME }).ask).toBeUndefined();
+  allowed("heredoc", bash(profile, "python3 - <<'PY'\nprint(1)\nPY"));
+  expect(bash(profile, 'bash -c "echo hi"').ask).toBeUndefined();
   // The default's denies still refuse.
-  for (const call of [
-    { tool: "bash", input: { command: "sudo ls" }, cwd: CWD },
-    { tool: "read", input: { path: "~/.ssh/id_ed25519" }, cwd: CWD },
-  ] as const) {
-    const verdict = match(profile, call, { home: HOME });
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
-  }
+  denied("sudo", bash(profile, "sudo ls"));
+  denied("read a denied file", file(profile, "read", "~/.ssh/id_ed25519"));
 });
 
 test("a flow profile still adds its own asks when the default's asks are left out", () => {
   const profile = withDefaultAccess({ defaultAsks: false, askCommands: ["make"], askPaths: ["/scratch"] });
   expect(profile.askCommands).toEqual(["make"]);
   expect(profile.askPaths).toEqual(["/scratch"]);
-  expect(match(profile, { tool: "bash", input: { command: "make" }, cwd: CWD }, { home: HOME })).toMatchObject({ allow: false, ask: true });
-  expect(match(profile, { tool: "bash", input: { command: "git push origin main" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
+  asked("make", bash(profile, "make"));
+  allowed("git push", bash(profile, "git push origin main"));
 });
 
 test("readProfile reads defaultAsks and refuses a malformed one", () => {
@@ -264,19 +226,12 @@ test("a task worker is never asked or refused for what the matcher cannot follow
     "cd $DIR && cat notes",
   ];
   for (const command of [...chatStops, "python3 - <<'PY'\nprint(1)\nPY"]) {
-    const call = { tool: "bash", input: { command }, cwd: CWD } as const;
-    expect(match(worker, call, { home: HOME })).toEqual({ allow: true });
-    if (chatStops.includes(command)) expect(match(chat, call, { home: HOME }).allow).toBe(false);
+    allowed(command, bash(worker, command));
+    if (chatStops.includes(command)) expect(bash(chat, command).allow).toBe(false);
   }
   // A plain match of a default deny still refuses a worker.
-  for (const call of [
-    { tool: "bash", input: { command: "sudo ls" }, cwd: CWD },
-    { tool: "bash", input: { command: "cat ~/.ssh/id_ed25519" }, cwd: CWD },
-  ] as const) {
-    const verdict = match(worker, call, { home: HOME });
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
-  }
+  denied("sudo", bash(worker, "sudo ls"));
+  denied("cat a denied file", bash(worker, "cat ~/.ssh/id_ed25519"));
 });
 
 describe("an operad command that removes something", () => {
@@ -289,25 +244,19 @@ describe("an operad command that removes something", () => {
     "operad cancel T-0001-first",
     "cd /tmp && operad plugin disable dev",
   ];
-  const run = (profile: Parameters<typeof match>[0], command: string) =>
-    match(profile, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
 
   test("is asked about by a step with no level, and a command that removes nothing is not", () => {
-    for (const command of REMOVING) {
-      expect(run(withDefaultAccess(), command)).toMatchObject({ allow: false, ask: true });
-    }
+    for (const command of REMOVING) asked(command, bash(withDefaultAccess(), command));
     for (const command of ["operad dev repo list", "operad pending", "operad plugin enable dev"]) {
-      expect(run(withDefaultAccess(), command)).toEqual({ allow: true });
+      allowed(command, bash(withDefaultAccess(), command));
     }
   });
 
   test("runs without a question at full access and for a dev task, and is refused where operad is denied", () => {
     for (const command of REMOVING) {
-      expect(run(withAccessLevel({}, "full"), command)).toEqual({ allow: true });
-      expect(run(defaultDenies(), command)).toEqual({ allow: true });
-      const chat = run(withAccessLevel({ denyCommands: ["operad"] }, "full"), command);
-      expect(chat.allow).toBe(false);
-      expect(chat.ask).toBeUndefined();
+      allowed(command, bash(withAccessLevel({}, "full"), command));
+      allowed(command, bash(defaultDenies(), command));
+      denied(command, bash(withAccessLevel({ denyCommands: ["operad"] }, "full"), command));
     }
   });
 });
