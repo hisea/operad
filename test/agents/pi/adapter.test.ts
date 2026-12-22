@@ -8,6 +8,7 @@ import type { AccessProfile } from "../../../src/agents/access/index.ts";
 import type { AgentEvent, AgentSession } from "../../../src/agents/index.ts";
 import { waitForChange } from "../../../src/platform/index.ts";
 import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
+import { runSession } from "../support.ts";
 
 const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
 
@@ -97,21 +98,6 @@ async function waitForFile(path: string): Promise<void> {
   while (!existsSync(path)) {
     await waitForChange(dirname(path), basename(path), 50);
   }
-}
-
-async function runSession(
-  session: AgentSession,
-  onEvent?: (event: AgentEvent) => void | Promise<void>,
-): Promise<{ readonly events: AgentEvent[]; readonly end: Extract<AgentEvent, { type: "end" }> }> {
-  const events: AgentEvent[] = [];
-  let end: Extract<AgentEvent, { type: "end" }> | undefined;
-  for await (const event of session.events) {
-    events.push(event);
-    await onEvent?.(event);
-    if (event.type === "end") end = event;
-  }
-  if (end === undefined) throw new Error("the session ended without an end event");
-  return { events, end };
 }
 
 function request(h: Harness, access: AccessProfile = {}) {

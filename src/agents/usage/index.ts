@@ -37,7 +37,6 @@ import { grok } from "./sources/grok.ts";
 import { opencodeGo } from "./sources/opencode-go.ts";
 
 export * from "./model.ts";
-export * from "./render.ts";
 export { platformCommandRunner } from "./runner.ts";
 export { parseAgyUsage } from "./sources/agy.ts";
 export { createClaudeSource, parseClaudeUsage } from "./sources/claude.ts";
@@ -62,8 +61,6 @@ export {
 export { parseCodexRateLimits } from "./sources/codex.ts";
 export { parseGrokUsage } from "./sources/grok.ts";
 export { opencodeGoKey, parseOpencodeGoUsage } from "./sources/opencode-go.ts";
-
-export const USAGE_PROVIDERS: readonly string[] = ["claude", "codex", "opencode-go", "agy", "grok"];
 
 export const SOURCES: readonly Source[] = [agy, codex, grok, opencodeGo, claude];
 
@@ -219,23 +216,6 @@ export function usageEnv(options: UsageEnvOptions = {}): SourceEnv {
   };
 }
 
-function textSetting(settings: Readonly<Record<string, unknown>>, name: string, fallback: string): string {
-  const value = settings[name];
-  return typeof value === "string" && value.length > 0 ? value : fallback;
-}
-
-/** The machine as older settings describe it, with the home whose claude install may hold the SDK. */
-export function envOf(settings: Readonly<Record<string, unknown>> = {}, home?: string): SourceEnv {
-  return usageEnv({
-    ...(home === undefined ? {} : { home }),
-    agyCommand: textSetting(settings, "agyCommand", "agy"),
-    codexCommand: textSetting(settings, "codexCommand", "codex"),
-    grokCommand: textSetting(settings, "grokCommand", "grok"),
-    claudeCommand: textSetting(settings, "claudeCommand", "claude"),
-    piAuthFile: textSetting(settings, "piAuthFile", "~/.pi/agent/auth.json"),
-  });
-}
-
 interface CachedReading {
   readonly snapshot: Snapshot;
   readonly checkedAt: number;
@@ -301,19 +281,6 @@ export interface UsageReadRequest {
   readonly queues?: UsageQueues | undefined;
   /** The served projects whose queues add rows for the home's agents, read on each call. */
   readonly projects?: readonly UsageProject[] | undefined;
-}
-
-export interface UsageReaderOptions {
-  readonly env?: SourceEnv | undefined;
-  readonly sources?: readonly Source[] | undefined;
-  readonly now?: (() => number) | undefined;
-}
-
-/** Reads the providers of a set of agents, keeping the last known reading for stale rows. */
-export interface UsageReader {
-  read(request?: UsageReadRequest): Promise<readonly SubscriptionUsage[]>;
-  /** Forgets what this reader kept; the next failure has no last known numbers. */
-  forget(): void;
 }
 
 async function readUsage(cache: UsageCache, request: UsageReadRequest): Promise<readonly SubscriptionUsage[]> {
@@ -411,25 +378,4 @@ export function readAgentUsage(request: UsageReadRequest = {}): Promise<readonly
 export function forgetUsageReadings(): void {
   sharedCache.lastKnown.clear();
   sharedCache.inFlight.clear();
-}
-
-/**
- * A usage reader of its own, so one caller (or one test) has its own last
- * known readings and a failed refresh keeps them marked stale.
- */
-export function createUsageReader(options: UsageReaderOptions = {}): UsageReader {
-  const cache = emptyCache();
-  return {
-    read: (request = {}) =>
-      readUsage(cache, {
-        ...request,
-        ...(request.env === undefined && options.env !== undefined ? { env: options.env } : {}),
-        ...(request.sources === undefined && options.sources !== undefined ? { sources: options.sources } : {}),
-        ...(request.now === undefined && options.now !== undefined ? { now: options.now } : {}),
-      }),
-    forget: () => {
-      cache.lastKnown.clear();
-      cache.inFlight.clear();
-    },
-  };
 }
