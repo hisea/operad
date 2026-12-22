@@ -742,9 +742,9 @@ test("while a question is open it docks at the chat's foot in place of the messa
   expect(app.viewStyle("id:message-field")?.boxShadow?.length).toBeGreaterThan(0);
   expect(app.viewStyle("id:send")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.layout("id:send")?.width).toBe(32);
-  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#efeff3ff");
   await app.type("id:draft", "hello");
-  await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#f4f4f6ff");
+  await app.waitUntil(() => app.viewStyle("id:send")?.backgroundColor !== "#efeff3ff");
 });
 
 test("an agent's message shows its agent's mark in a round and a Copy button that copies its Markdown source", async () => {
@@ -767,7 +767,7 @@ test("an agent's message shows its agent's mark in a round and a Copy button tha
   expect(app.shows("id:who:m2 >> text:scout")).toBe(true);
   expect(app.shows("id:who:m2 >> text:claude")).toBe(false);
   expect(app.viewStyle("id:mark:m2")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
-  expect(app.viewStyle("id:mark:m2")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:mark:m2")?.backgroundColor).toBe("#efeff3ff");
   const markLayout = app.layout("id:mark:m2");
   expect(markLayout?.width).toBe(22);
   expect(markLayout?.height).toBe(22);
@@ -1173,7 +1173,7 @@ test("a run of 140 steps is one folded line whose opened list has no inner scrol
   // All 140 call lines are laid out in the page, far past the old 13-line cap.
   expect(list !== null && list.height > 140 * 20).toBe(true);
   // The run's line sticks to the top of the scrolling area on the sheet's background.
-  expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:run:1:0")?.backgroundColor).toBe("#f9f9fbff");
   // Both ends of the run are reachable by scrolling the page.
   await app.waitFor("id:call:1:0:139");
   await app.scroll("id:messages", Math.round((app.layout("id:call:1:0:139")?.y ?? 0) - 300));
@@ -1347,7 +1347,7 @@ test("the header scrolls with the page under the fixed top bar; once the title l
   expect(app.shows("id:toolbar-state")).toBe(true);
   expect(app.shows("id:link-strip")).toBe(false);
   expect(app.viewStyle("id:toolbar")?.borderWidths).toEqual([0, 0, 1, 0]);
-  expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e6e6eaff");
+  expect(app.viewStyle("id:toolbar")?.borderColors?.[2]).toBe("#e2e2e8ff");
   const field = app.layout("id:message-field");
   // Scrolling back until the big title is in view restores the first form and removes the line.
   await app.scroll("id:messages", -100_000);
@@ -1976,7 +1976,7 @@ test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 
   const steps = app.layout(`${chipOf(A)} >> id:steps:${A}`);
   const id = app.layout(`${chipOf(A)} >> text:${A}`);
   expect(chip?.height).toBe(21);
-  expect(app.viewStyle(chipOf(A))).toMatchObject({ backgroundColor: "#f4f4f6ff", cornerRadii: [6, 6, 6, 6] });
+  expect(app.viewStyle(chipOf(A))).toMatchObject({ backgroundColor: "#efeff3ff", cornerRadii: [6, 6, 6, 6] });
   expect(chip !== null && steps !== null && id !== null).toBe(true);
   if (chip !== null && steps !== null && id !== null) {
     expect(steps.x).toBe(chip.x + 8);
@@ -2065,7 +2065,7 @@ test("under the pointer the chip is tinted; over the steps they become the copy 
   expect(app.count(`${chipOf(A)} >> id:steps:${A}`)).toBe(1);
   expect(app.count(`id:chip-copy-mark:${A}`)).toBe(0);
   await app.hover("id:messages");
-  expect(app.viewStyle(chipOf(A))?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle(chipOf(A))?.backgroundColor).toBe("#efeff3ff");
 });
 
 test("a click on the steps copies the id and opens nothing; the check mark stands a second, a second click starts the second again, and the width never moves", async () => {
@@ -2528,7 +2528,7 @@ test("while a reply runs and the field is empty the button is Stop; two presses 
   await app.waitFor("id:send");
   expect(seen).toEqual({ stops: 1, stillStop: true });
   expect(app.shows("id:stop")).toBe(false);
-  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:send")?.backgroundColor).toBe("#efeff3ff");
   expect(named("stopChat").map((call) => call.args)).toEqual([["chat-task-aaaa"]]);
 });
 
@@ -2818,10 +2818,10 @@ test("the model's name opens a menu with the model, effort and access in force a
   expect(app.texts()).toContain("opus");
   expect(app.accessibility("id:model-menu")?.label).toBe("Model, opus");
   // Closed, the name has no fill; open, it keeps the fill (board Composer, state 5).
-  expect(app.viewStyle("id:model-menu")?.backgroundColor ?? "#00000000").not.toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:model-menu")?.backgroundColor ?? "#00000000").not.toBe("#efeff3ff");
   await app.press("id:model-menu");
   await app.waitFor("id:menu:model");
-  expect(app.viewStyle("id:model-menu")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:model-menu")?.backgroundColor).toBe("#efeff3ff");
   // "Context used" and the percentage stand as two columns: the name takes the width, the value is at the right end.
   expect(app.accessibility("id:menu-context")?.label).toBe("Context used: 38%");
   expect(app.texts()).toContain("Context used");
