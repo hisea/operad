@@ -23,7 +23,7 @@ In the home (`~/.operad`). The desktop app writes it, the person may edit it, an
 }
 ```
 
-In the desktop app, **Settings** on a bot's page changes `name` (**Name**), `agent` (**Agent**), `model` (**Model**), `effort` (**Effort**), `access` (**Access**), `folder` (**Folder**), `skillPaths` (**Skills**), `mcpServers` (**Tool servers**) and `autoReview` (**Reflect automatically**). `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only in the file.
+In the desktop app, **Settings** on a bot's page changes `name` (**Name**), `agent` (**Agent**), `model` (**Model**), `effort` (**Effort**), `access` (**Access**), `folder` (**Folder**), `skillPaths` (**Skills**), `mcpServers` (**Tool servers**), `autoReview` (**Reflect automatically**) and `dreaming` (**Dreaming**). The iPhone app changes the last two. `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only in the file.
 
 More: [Bots](bots.md), [What an agent may do](access.md), [Memory and reflecting](memory.md), [The wiki](wiki.md), [Tool servers](tool-servers.md).
 
@@ -54,6 +54,7 @@ More: [Bots](bots.md), [What an agent may do](access.md), [Memory and reflecting
 - `bots.<bot>.skills` (list of text; no default): Extra skill directories, the older name of skillPaths.
 - `bots.<bot>.keepRunsDays` (whole number; default `14`; 7 to 14): How many days the ended runs of the bot's repeating tasks are kept; then each is removed with its chat and logs. The last run is always kept.
 - `bots.<bot>.autoReview` (true or false; default `false`): True when the bot reflects on its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply.
+- `bots.<bot>.dreaming` (true or false; default `false`): True when the bot looks at its own memory once a night, at 03:30 in the computer's time zone, and proposes how to tidy it (Dreaming): only when the memory changed since the last time or a file is near its cap, never while a chat of it writes a reply or it reflects, nor while a proposal of an earlier Dreaming waits. A missed night is made up once. It never writes memory itself.
 - `bots.<bot>.mcpServers` (group; no default): Servers of other makers given to the bot, by name. Each is a program that runs on this computer; a package runner needs the exact version of the package. The values of the secrets are not here: they are kept in mcp-secrets.json.
 - `bots.<bot>.mcpServers.<server>.command` (text; required; not empty): The program, such as npx. $OPERAD_HOME/ at the start of it, or of an argument, means under the home.
 - `bots.<bot>.mcpServers.<server>.args` (list of text; no default): Its arguments, such as ["-y", "some-server@1.2.3"].

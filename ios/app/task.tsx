@@ -208,6 +208,14 @@ function TaskBody(props: {
         );
   });
   const add = (): void => maker()?.();
+  /** The bot's settings, above its chat: the way back returns to it as it was. */
+  const openSettings = (): void => {
+    sheet.set(undefined);
+    const owner = bot();
+    if (owner === undefined) return;
+    const whose = { type: "bot", id: owner } as const;
+    (props.onOpenAbove ?? props.onOpen)({ chat: opened.chat, title: WORDS.settings, owner: whose, from: connection.ownerName(whose), botSettings: true });
+  };
   const choices = (): readonly TopicChoice[] => {
     if (!topicChat) {
       return [
@@ -219,6 +227,7 @@ function TaskBody(props: {
             add();
           },
         },
+        { id: "settings", label: WORDS.settings, onSelect: openSettings },
       ];
     }
     const rename: TopicChoice = {

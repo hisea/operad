@@ -62,6 +62,8 @@ export interface Bot {
   readonly keepRunsDays?: number | undefined;
   /** True when the bot reviews its chats by itself (ADR 0002 D12); off when absent. */
   readonly autoReview?: boolean | undefined;
+  /** True when the bot tidies its memory by itself once a night (Dreaming, ADR 0002 D12); off when absent. */
+  readonly dreaming?: boolean | undefined;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -103,6 +105,8 @@ export interface CreateBotInput {
   readonly keepRunsDays?: number | undefined;
   /** True when the bot reviews its chats by itself. */
   readonly autoReview?: boolean | undefined;
+  /** True when the bot tidies its memory by itself once a night (Dreaming, ADR 0002 D12); off when absent. */
+  readonly dreaming?: boolean | undefined;
 }
 
 export interface BotUpdateInput {
@@ -230,6 +234,7 @@ function decodeBot(object: { readonly id: string; readonly data: Readonly<Record
     ...(mcpServers.length === 0 ? {} : { mcpServers }),
     ...(keepRunsDays === undefined ? {} : { keepRunsDays }),
     ...(data["autoReview"] === true ? { autoReview: true } : {}),
+    ...(data["dreaming"] === true ? { dreaming: true } : {}),
     createdAt,
     updatedAt,
   };
@@ -247,6 +252,7 @@ function encodeBot(bot: Bot): JsonObject {
     access: bot.access ?? null,
     keepRunsDays: bot.keepRunsDays ?? null,
     autoReview: bot.autoReview === true,
+    dreaming: bot.dreaming === true,
     skillPaths: [...bot.skillPaths],
     mcpServers: (bot.mcpServers ?? []).map((server) => ({
       name: server.name,
@@ -315,6 +321,7 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
     ...(input.autoReview === true ? { autoReview: true } : {}),
+    ...(input.dreaming === true ? { dreaming: true } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -362,6 +369,7 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
     ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
     ...(input.autoReview === true ? { autoReview: true } : {}),
+    ...(input.dreaming === true ? { dreaming: true } : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
@@ -411,6 +419,7 @@ export function updateBot(store: Store, id: string, changes: BotUpdateInput, now
     ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
     ...(next.keepRunsDays === undefined ? {} : { keepRunsDays: next.keepRunsDays }),
     ...(next.autoReview === true ? { autoReview: true } : {}),
+    ...(next.dreaming === true ? { dreaming: true } : {}),
     createdAt: next.createdAt,
     updatedAt: next.updatedAt,
   };

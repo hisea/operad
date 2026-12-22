@@ -8,6 +8,7 @@ import {
   botsSettingsPath,
   createBotInHome,
   issueBotTools,
+  openBotDreaming,
   openBotReviews,
   openBots,
   REVIEW_TOOL_NAMES,
@@ -204,6 +205,27 @@ describe("a bot's chat sessions", () => {
     const prompt = h.adapters["claude"]?.starts[0]?.prompt ?? "";
     expect(prompt.startsWith("You are reviewing")).toBe(true);
     expect(prompt.split("[Your memory]")).toHaveLength(2);
+    session?.end("done");
+    await run;
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  test("Dreaming's session gets the same tools under a session of its own, and is not given the memory twice", async () => {
+    const root = await tempRoot();
+    const directory = join(root, "credentials");
+    const h = await openHome(["claude"], (store) => (bot, chat) =>
+      issueBotTools({ store, url: () => "http://127.0.0.1:1/mcp", directory, bridge: { command: "operad-bridge", args: [] } }, bot, chat),
+    );
+    const bot = await createBotInHome(h.ctx, { name: "Ada", agent: "claude" });
+    const dreaming = openBotDreaming({ store: h.store, chats: h.runner.chats, home: h.ctx.home, bots: () => [bot], log: (line) => h.logged.push(line), reviewing: () => false });
+    expect(dreaming.request(bot.id)).toBe(true);
+    const run = dreaming.running(bot.id);
+    const session = await h.adapters["claude"]?.session();
+    expect(h.adapters["claude"]?.starts[0]?.operad?.tools).toEqual(REVIEW_TOOL_NAMES);
+    const [file] = readdirSync(directory);
+    expect(verifySessionToken(h.store, readFileSync(join(directory, file ?? ""), "utf8"))).toMatchObject({ session: `dreaming:${bot.id}`, bot: bot.id });
+    const prompt = h.adapters["claude"]?.starts[0]?.prompt ?? "";
+    expect(prompt.startsWith("This is Dreaming")).toBe(true);
     session?.end("done");
     await run;
     expect(readdirSync(directory)).toEqual([]);
