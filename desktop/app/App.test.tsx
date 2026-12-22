@@ -30,6 +30,9 @@ const task = (id: string, state: string, extra: Record<string, unknown> = {}) =>
   ...extra,
 });
 
+/** What a task's detail says when a test says nothing else of it. */
+const UNTOLD = { after: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+
 interface World {
   readonly files: Map<string, string>;
   readonly items: Map<string, string>;
@@ -268,7 +271,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (detail !== undefined) return { body: detail };
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const found = all.find((entry) => (entry as { id?: string }).id === id) ?? task(id, "pending");
-      return { body: { ...(found as Record<string, unknown>), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] } };
+      return { body: { ...(found as Record<string, unknown>), ...UNTOLD, checks: [] } };
     }),
     [`GET ${origin}/v1/tasks*`]: guard((request) => {
       if (w.tasksResponse !== undefined) return w.tasksResponse(request);
@@ -571,6 +574,14 @@ async function openApp(
   return app;
 }
 
+/** Opens the app and goes to a page by its row of the sidebar. */
+async function openOn(page: string, w: World, options: Parameters<typeof openApp>[1] = {}) {
+  const app = await openApp(w, options);
+  await app.waitFor(`id:nav:${page}`);
+  await app.press(`id:nav:${page}`);
+  return app;
+}
+
 test("on first open with no server, asks once, registers the service and waits for it", async () => {
   const w = world();
   w.inbox = [{ kind: "task", task: task("t1", "pending") }, { kind: "task", task: task("t9", "pending") }];
@@ -744,9 +755,7 @@ test("each task offers the actions its state allows", async () => {
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:task t1");
   // Pending: Done is direct, Run checks again & Close are in More.
   expect(app.shows("id:done:t1")).toBe(true);
@@ -780,9 +789,7 @@ test("a task in review shows Working, in review, last bar current and Done offer
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
   w.tasks = [task("t5", "working", { step: "review" })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:task:t5");
   expect(app.shows("id:group:working")).toBe(true);
   expect(app.shows("id:task:t5 >> text:in review")).toBe(true);
@@ -817,9 +824,7 @@ test("a Done refused for failed checks asks once more and confirms past them", a
   w.items.set(LOCAL, "t-local");
   const line = 'task "t1" has not passed its checks on the latest work; a person can confirm to merge it without them';
   w.done = (body) => (body.includes("pastFailedChecks") ? { body: task("t1", "done") } : { status: 409, body: { message: line } });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor(`text:${line}`);
@@ -833,9 +838,7 @@ test("a Done refused for another reason shows the line and no confirmation", asy
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
   w.done = () => ({ status: 409, body: { message: 'the opener is not authorised to accept task "t1" as done' } });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor('text:the opener is not authorised to accept task "t1" as done');
@@ -980,9 +983,7 @@ test("a page's link to a chat opens the chat page, read and then live", async ()
   const w = world();
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("text:Alpha");
   // The project's chat is already beside its list (the Project board); its Chat button opens it full width, read again.
   await app.waitFor("text:Plan the release");
@@ -1003,9 +1004,7 @@ test("the chat beside a project's list tells the app when its stream is reconnec
   w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
   w.items.set(LOCAL, "t-local");
   w.chatStreams.set("chat-p1", { body: "" });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:nav:server >> text:Reconnecting…");
 });
 
@@ -1229,9 +1228,7 @@ for (const theme of FOUR) {
 
   test(`${theme.id}: Tasks is a table grouped by state with four step bars and stays marked in sidebar when a task opens`, async () => {
     const w = themed(theme.choice);
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:group:pending");
     expect(["pending", "working", "queued", "done"].map((state) => app.shows(`id:group:${state}`))).toEqual([true, true, true, false]);
     expect(app.layout("id:task:t1")?.height).toBeGreaterThanOrEqual(50);
@@ -1292,9 +1289,7 @@ for (const theme of FOUR) {
       answered: [],
       lastEventId: "2",
     });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
     await app.waitFor("id:open:t-steps");
@@ -1342,16 +1337,10 @@ for (const theme of FOUR) {
     });
     w.taskDetails.set("t-scroll", {
       ...opened,
-      after: [],
+      ...UNTOLD,
       checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
     });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t-scroll");
     await app.press("id:open:t-scroll");
     await app.waitFor("id:title");
@@ -1493,9 +1482,7 @@ test("the Terminal page sits on the sheet and its screen takes the theme's color
   const w = themed({ light: "paper", dark: "paper-dark" });
   w.terminals = [terminal("x1")];
   w.streams.set("x1", { body: sse({ type: "output", data: "hi" }) });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:terminal");
-  await app.press("id:nav:terminal");
+  const app = await openOn("terminal", w);
   await app.waitFor("id:screen:x1");
   expect(app.viewStyle("id:screen:x1")?.backgroundColor).toBe("#fbf8f2ff");
 });
@@ -1520,9 +1507,7 @@ test("a long Inbox list and a long Tasks list scroll to their last row", async (
 
 test("project and bot pages list their tasks and offer their actions", async () => {
   const w = running();
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   expect(app.shows("id:tasks:p1")).toBe(true);
   expect(app.shows("id:chat:p1")).toBe(true);
@@ -1542,9 +1527,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
   test(`${theme.id}: way back from a task (chevron, Escape, cmd-[, sidebar) keeps filter and scroll position`, async () => {
     const w = themed(theme.choice);
     w.tasks = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "done", { title: `done item ${index + 1}` }));
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
     await app.waitFor("id:task:t1");
@@ -1584,9 +1567,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
 
   test(`${theme.id}: Close is only in the More menu and confirms with the risk notice`, async () => {
     const w = themed(theme.choice);
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t1");
     await app.press("id:open:t1");
     await app.waitFor("id:more:t1");
@@ -1624,9 +1605,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
         model: "openrouter/deepseek/deepseek-v4.1-flash",
       }),
     ];
-    const app = await openApp(w, { width: 1280, colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { width: 1280, colorScheme: theme.scheme });
     await app.waitFor("id:title:261217-xpwm");
     const box = app.layout("id:title:261217-xpwm");
     expect(box !== null && box.width >= 400 && !box.clipped).toBe(true);
@@ -1686,9 +1665,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
       answered: [],
       lastEventId: "2",
     });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
     await app.waitFor("id:open:t-rev");
@@ -1714,12 +1691,8 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     w.tasks = [reviewed, review, dependent];
     w.taskDetails.set("t1", {
       ...reviewed,
-      after: [],
+      ...UNTOLD,
       checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
       check: { passed: true, current: true },
       review: {
         id: "t-rev",
@@ -1728,9 +1701,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
         findings: [{ severity: "major", file: "a.ts", line: 4, summary: "Ignored while open", fix: "Wait." }],
       },
     });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t1");
     await app.press("id:open:t1");
     await app.waitFor("id:meta-review");
@@ -1785,9 +1756,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
       review: { id: "t-rev2", state: "done", commit: "abc123", findings: [] },
     });
     w.taskDetails.set("t3", { ...noReview, ...base });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t1");
     await app.press("id:open:t1");
     await app.waitFor("id:findings-list");
@@ -1850,9 +1819,7 @@ test("a review is not a row or a count on a project's page until it needs the pe
   const rest = Array.from({ length: 20 }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
   w.tasks = [parent, working, ...rest];
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("r1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   expect(app.shows("id:row:r1")).toBe(false);
   expect(app.shows("text:21")).toBe(true);
@@ -1874,9 +1841,7 @@ test("a review is not a row or a count on a bot's page until it needs the person
   const pending = review("pending", { reason: "waiting for acceptance" });
   w.tasks = [parent, working];
   w.changeStreams = [changesAt({ after: 10_000, event: { type: "task", task: "r1", owner: { type: "bot", id: "b1" } } })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w);
   await app.waitFor("id:row:t1");
   expect(app.shows("id:row:r1")).toBe(false);
   expect(app.shows("text:1")).toBe(true);
@@ -1894,17 +1859,11 @@ test("an opened review task shows one bar, and opening it by the task's Review l
   w.tasks = [reviewed, review];
   w.taskDetails.set("t1", {
     ...reviewed,
-    after: [],
+    ...UNTOLD,
     checks: [],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     review: { id: "r1", state: "working", commit: "abc" },
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t1");
   expect(app.shows("id:task:r1")).toBe(false);
   await app.press("id:open:t1");
@@ -1922,18 +1881,12 @@ test("Done on a task with check.passed === false is secondary, opens the risk no
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
   w.taskDetails.set("t1", {
     ...task("t1", "pending", { reason: "waiting" }),
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true, reason: "a test failed" },
   });
   w.done = () => ({ body: task("t1", "done") });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:bar:bad");
   // Secondary button is a raised pill (lift), not pri.
   expect(app.viewStyle("id:done:t1")?.backgroundColor).toBe("#ffffffff");
@@ -1950,9 +1903,7 @@ test("Done on a task with check.passed === false is secondary, opens the risk no
 test("working task shows its state once (never Working Working) and id only in toolbar", async () => {
   const w = running();
   w.tasks = [task("t3", "working", { step: "work", model: "anthropic/claude-opus-4" })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t3");
   await app.press("id:open:t3");
   await app.waitFor("id:state-line:t3");
@@ -2016,12 +1967,8 @@ test("Inbox sheet keeps Close and failed-checks Done risk notices visible until 
   w.inbox = [{ kind: "task", task: pending }];
   w.taskDetails.set("t1", {
     ...pending,
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" },
   });
   const app = await openApp(w);
@@ -2057,12 +2004,8 @@ test("task view and Inbox show Checks, After it and '1 task waits for this' meta
   w.tasks = [t1, t2];
   w.taskDetails.set("t1", {
     ...t1,
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: true, current: true },
   });
   const app = await openApp(w);
@@ -2125,9 +2068,7 @@ test("before readTask answers, a task's embedded brief stays folded and gains it
     body: "",
     parts: [{ body: JSON.stringify(delayedDetail), delay: 1000 }],
   }));
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t-wait");
   await app.press("id:open:t-wait");
   await app.waitFor("id:brief:m1");
@@ -2188,9 +2129,7 @@ test("a failed readTask shows the error while keeping the brief folded, and read
       },
     };
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t-fail");
   await app.press("id:open:t-fail");
   await app.waitFor("id:detail-error");
@@ -2262,9 +2201,7 @@ test("an opened Brief stays open across live events and stays closed after it is
       },
     ],
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t-live");
   await app.press("id:open:t-live");
   await app.waitFor("id:brief:m1");
@@ -2314,9 +2251,7 @@ test("a docked question keeps its typed answer and pick across live events, then
       },
     ],
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t-ask");
   await app.press("id:open:t-ask");
   await app.waitFor("id:question-dock");
@@ -2454,9 +2389,7 @@ test("a reply that opens a new task keeps the origin's marked sidebar item and B
   const w = running();
   w.tasks = [task("t4", "done", { title: "Finished task" }), task("t5", "working", { title: "Follow-up task", step: "work" })];
   w.sendMessage = () => ({ body: { chat: "chat-t5", delivered: true } });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:filter:done");
   await app.press("id:filter:done");
   await app.waitFor("id:open:t4");
@@ -2582,9 +2515,7 @@ test("Done from the Tasks table on a task with waiting tasks shows the merging s
   const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
   w.tasks = [t1, t2];
   w.done = () => ({ body: task("t1", "working", { title: "Native module", step: "merge" }) });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor("id:status:t1");
@@ -2747,12 +2678,8 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   w.tasks = [pending, asked];
   w.taskDetails.set("t1", {
     ...pending,
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true, reason: "a test failed", logTail: "boom" },
   });
 
@@ -2814,9 +2741,7 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
       task("t-d", "done", { title: "Done task" }),
       task("t-c", "closed", { title: "Closed task" }),
     ];
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:tasks-filter");
     await app.waitUntil(() => app.viewStyle("id:sheet")?.backgroundColor === theme.sheet);
 
@@ -2892,9 +2817,7 @@ test("Tasks page with no active tasks shows Nothing here on Active while Done an
     task("t-d", "done", { title: "Done task" }),
     task("t-c", "closed", { title: "Closed task" }),
   ];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:Nothing here");
   expect(app.shows("id:task:t-d")).toBe(false);
   expect(app.shows("id:task:t-c")).toBe(false);
@@ -3058,17 +2981,11 @@ for (const theme of [FOUR[0], FOUR[1]] as const) {
     w.tasks = TASK_ICONS.map((entry) => task(entry.id, entry.state, { title: `title ${entry.id}`, ...entry.extra }));
     w.taskDetails.set("a2", {
       ...task("a2", "pending", { reason: "waiting" }),
-      after: [],
+      ...UNTOLD,
       checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
       check: { passed: false, current: true, reason: "a test failed" },
     });
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:task:a7");
     // The page's title is 26px.
     expect(app.spanStyle("id:title >> text:Tasks").fontSize).toBe(26);
@@ -3098,9 +3015,7 @@ for (const theme of [FOUR[0], FOUR[1]] as const) {
 test("a task opened from Tasks is the raised row when the page comes back; a new filter clears it", async () => {
   const w = running();
   w.tasks = [task("a1", "pending", { title: "first", reason: "waiting" }), task("a2", "pending", { title: "second", reason: "waiting" })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:task:a2");
   expect(app.viewStyle("id:task:a1")?.boxShadow).toBeUndefined();
   expect(app.viewStyle("id:task:a2")?.boxShadow).toBeUndefined();
@@ -3126,9 +3041,7 @@ test("a person's theme file sets lift and its shadow: the chosen filter pill is 
     JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, surface: { lift: { $value: "#FAFAFA" } }, shadow: { lift: { $value: "0 1px 2px rgba(0,0,0,.3)" } } }),
   );
   w.tasks = [task("t1", "pending", { title: "first", reason: "waiting" })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:filter:active");
   // A headless run shows the indicator's frame only (its style is held by test/logic/motion.test.ts): it stands on the chosen tab, which draws nothing of its own.
   await app.waitUntil(() => indicatorOf(app, "tasks-filter")?.x === app.layout("id:filter:active")?.x);
@@ -3169,9 +3082,7 @@ test("Settings is the last page of the sidebar, open and closed, and opens the p
 
 test("in a narrow window the list of sections shows alone, and a back button leads to it", async () => {
   const w = themed(undefined);
-  const app = await openApp(w, { width: 760 });
-  await app.waitFor("id:nav:settings");
-  await app.press("id:nav:settings");
+  const app = await openOn("settings", w, { width: 760 });
   await app.waitFor("id:section:theme:item");
   expect(app.shows("id:section:theme")).toBe(false);
   await app.press("id:section:theme:item");
@@ -3627,9 +3538,7 @@ test("language: a review's findings show their severity in Chinese", async () =>
     answered: [],
     lastEventId: "2",
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:filter:done");
   await app.press("id:filter:done");
   await app.waitFor("id:open:t-rev");
@@ -3642,12 +3551,8 @@ test("language: a review's findings show their severity in Chinese", async () =>
 // 261219-drtm part 1: how long the check took, at the right of the Checks row.
 const detailOf = (summary: ReturnType<typeof task>, extra: Record<string, unknown> = {}) => ({
   ...summary,
-  after: [],
+  ...UNTOLD,
   checks: ["bun test"],
-  doneBy: "accept",
-  openerMayAccept: false,
-  instructions: [],
-  reports: [],
   check: { passed: true, current: true },
   ...extra,
 });
@@ -3699,9 +3604,7 @@ test("an opened task's Checks row shows the time from its own detail", async () 
   const t1 = task("t1", "pending", { title: "Timed", reason: "Waiting for acceptance" });
   w.tasks = [t1];
   w.taskDetails.set("t1", detailOf(t1, { links: [{ number: 1, kind: "check", state: "passed", startedAt: 0, endedAt: 48_000 }] }));
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t1");
   await app.press("id:open:t1");
   await app.waitFor("id:meta-checks >> text:48s");
@@ -3984,9 +3887,7 @@ function openedBy(by: "lead" | "person" | "older", started: boolean): World {
 }
 
 async function theFirstMessage(w: World, id: string, expectBrief = true) {
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:open:t-q");
   await app.press("id:open:t-q");
   await app.waitFor(`id:message:${id}`);
@@ -4901,7 +4802,7 @@ function openedTask(w: World): void {
     answered: [],
     lastEventId: "1",
   });
-  w.taskDetails.set("t-one", { ...opened, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  w.taskDetails.set("t-one", { ...opened, ...UNTOLD, checks: [] });
 }
 
 test("fonts: the person's Reading and Code reach the open page's title, chat text and ids, and the Interface its labels", async () => {
@@ -4909,9 +4810,7 @@ test("fonts: the person's Reading and Code reach the open page's title, chat tex
     fonts: { interface: { family: "JetBrains Mono", size: 15 }, reading: { family: "Newsreader", size: 18, weight: 600 }, code: { family: "monospace", size: 15 } },
   });
   openedTask(w);
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.press("id:open:t-one");
   await app.waitFor("id:title");
   // The title grows with the reading size (26 of 15 is 31.2 of 18) and keeps its semibold; its face is the person's.
@@ -4932,9 +4831,7 @@ test("fonts: the person's Reading and Code reach the open page's title, chat tex
 test("fonts: Reading and Code weights reach the chat text, the code, the titles and the questions", async () => {
   const w = fontsFile({ fonts: { reading: { weight: 500 }, code: { weight: 500, family: "system-ui" } } });
   openedTask(w);
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.press("id:open:t-one");
   await app.waitFor("id:title");
   // The Reading weight is the title's too; with none chosen it stays semibold.
@@ -5010,17 +4907,11 @@ test("language: the notice of Done on a failed check says Checks failed in the l
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
   w.taskDetails.set("t1", {
     ...task("t1", "pending", { reason: "waiting" }),
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true },
   });
-  const app = await openApp(w, { languages: ["en-US"] });
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { languages: ["en-US"] });
   await app.waitFor("id:bar:bad");
   await app.press("id:done:t1");
   await app.waitFor("id:risk-done:t1");
@@ -5076,9 +4967,7 @@ for (const theme of FOUR) {
   test(`${theme.id}: finished bars are past, and a done task is four past bars`, async () => {
     const w = themed(theme.choice);
     w.tasks = [task("w1", "working", { title: "Working one", step: "work" }), task("d1", "done", { title: "Done one" })];
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:group:working");
     expect(app.count("id:bar:done")).toBe(1);
     expect(app.viewStyle("id:bar:done")?.backgroundColor).toBe(PAST_HEX[theme.id]);
@@ -5309,9 +5198,7 @@ test("Tasks table: a click on the id column copies the id and does not open the 
 test("language: the pill's label is the word Copy and the id, in Chinese too", async () => {
   const w = pillWorld();
   w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
-  const app = await openApp(w, { languages: ["zh-Hans"] });
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { languages: ["zh-Hans"] });
   await app.waitFor("id:col-id:261217-xpwm");
   expect(app.accessibility("id:col-id:261217-xpwm")?.label).toBe("复制 261217-xpwm");
 });
@@ -6121,9 +6008,7 @@ test("fonts: inline code in an opened brief takes the Code weight, and the rest 
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...file }));
     const message = (w.chats.get("chat-t-q") as { messages: { added?: string }[] }).messages[0];
     if (message !== undefined) message.added = "Then run `bun test` before you stop.";
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.press("id:open:t-q");
     await app.waitFor("id:brief:m1");
     await app.press("id:brief:m1");
@@ -6337,9 +6222,7 @@ test("the Tasks list shows a changed task without a press", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { title: "old title" })];
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:old title");
   w.tasks = [task("t1", "pending", { title: "new title" })];
   await app.clock?.runFor(10_000);
@@ -6380,9 +6263,7 @@ test("a project's list and a bot's list show a changed task without a press", as
   const w = running();
   w.tasks = [task("t1", "pending", { title: "project work" })];
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, { after: 1_000, event: taskChange("t1", { type: "bot", id: "b1" }) })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("text:project work");
   w.tasks = [task("t1", "pending", { title: "project renamed" })];
   await app.clock?.runFor(10_000);
@@ -6397,9 +6278,7 @@ test("a project's list and a bot's list show a changed task without a press", as
 test("a change of another owner makes a list read nothing, and a page that is not shown reads nothing", async () => {
   const w = running();
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t9", { type: "project", id: "p2" }) }, { after: 1_000, event: taskChange("t1") }, { after: 20_000, event: taskChange("t1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   const before = tasksReads(app, "project=p1");
   await app.clock?.runFor(10_000);
@@ -6420,9 +6299,7 @@ test("many events together make a few reads of a list", async () => {
   const w = running();
   const burst = Array.from({ length: 40 }, () => ({ after: 0, event: taskChange("t1") }));
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") }, ...burst)];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:task:t1");
   const before = tasksReads(app);
   const inboxBefore = inboxReads(app);
@@ -6441,9 +6318,7 @@ test("a read in the background keeps the filter, the scroll position, and an ope
   const many = [task("t1", "pending", { title: "first" }), ...Array.from({ length: 30 }, (_, index) => task(`p${index + 1}`, "pending", { title: `pending item ${index + 1}` }))];
   w.tasks = many;
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("p30") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:filter:done");
   await app.press("id:filter:done");
   await app.press("id:filter:active");
@@ -6539,9 +6414,7 @@ test("a read that fails keeps what is shown, and the list does not go to loading
     return { body: { tasks: states.length === 0 ? all : all.filter((entry) => states.includes(entry.state ?? "")) } };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:kept");
   fail = true;
   await app.clock?.runFor(10_000);
@@ -6565,9 +6438,7 @@ test("an older answer that comes after a newer one is dropped", async () => {
     return { body: { tasks: [task("t1", state === "done" ? "done" : "pending", { title: state === "done" ? "newest" : "first" })] } };
   };
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:first");
   await app.clock?.runFor(10_000);
   // A person's own read (a filter) answers while the background read is still on its way.
@@ -6586,9 +6457,7 @@ test("after a reconnect everything shown reads once, from the last id", async ()
     { body: "", parts: [{ delay: 10_000, body: changeFrame(7, { type: "question", chat: "chat-t9" }) }] },
     { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
   ];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("text:before");
   w.tasks = [task("t1", "pending", { title: "after" })];
   await app.clock?.runFor(10_000);
@@ -6621,9 +6490,7 @@ test("a task's opened confirmation stays when its own row changes in the backgro
   w.done = () => ({ status: 409, body: { message: line } });
   w.tasks = [task("t1", "pending", { title: "first" })];
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:done:t1");
   await app.press("id:done:t1");
   await app.waitFor(`text:${line}`);
@@ -6656,12 +6523,8 @@ test("a background read of the Inbox keeps the list's scroll, the chosen item's 
   w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
   w.taskDetails.set("t1", {
     ...first,
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true, reason: "a test failed" },
   });
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("i40") })];
@@ -6720,9 +6583,7 @@ test("a project's list, with its scroll position, stays while a task is added to
   const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
   w.tasks = many;
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t31") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   // Only the rows near the visible part are made.
   expect(app.shows("id:row:t30")).toBe(false);
@@ -6901,9 +6762,7 @@ test("a project's list keeps the rows of the tasks that did not change when anot
   const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
   w.tasks = many;
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("id:row:t1");
   w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
   const before = app.workCounts();
@@ -6918,9 +6777,7 @@ test("the Tasks list keeps the rows of the tasks that did not change when anothe
   const many = Array.from({ length: 30 }, (_, index) => task(`t${index + 1}`, "pending", { title: `item ${index + 1}` }));
   w.tasks = many;
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t7") })];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitFor("id:task:t1");
   w.tasks = many.map((one) => (one.id === "t7" ? task("t7", "pending", { title: "item seven, renamed" }) : one));
   const before = app.workCounts();
@@ -6936,12 +6793,8 @@ test("a change of the chosen item itself leaves its sheet: the opened confirmati
   w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
   w.taskDetails.set("t1", {
     ...first,
-    after: [],
+    ...UNTOLD,
     checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: [],
-    reports: [],
     check: { passed: false, current: true, reason: "a test failed" },
   });
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
@@ -7123,9 +6976,7 @@ test("scale: at 90 and 125 percent the pill and the id in a line grow with the s
   for (const scale of [90, 100, 125]) {
     const w = pillWorld();
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor("id:col-id:261217-xpwm");
     const pill = app.layout("id:col-id:261217-xpwm");
     const column = app.layout("id:col-id:261217-xpwm >> text:261217-xpwm");
@@ -7163,9 +7014,7 @@ for (const scale of [100, 125]) {
     test(`${scale}% ${language}: copying a pill keeps the pill, its row and its neighbour's frames before, during and after the second, in a table row, a line of text and the opened task's bar`, async () => {
       const w = scrolledWorld();
       w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale, language }));
-      const app = await openApp(w);
-      await app.waitFor("id:nav:tasks");
-      await app.press("id:nav:tasks");
+      const app = await openOn("tasks", w);
       await app.waitFor("id:col-id:261217-xpwm");
       const copied = async (pill: string, id: string, frames: () => unknown): Promise<void> => {
         const before = frames();
@@ -7396,7 +7245,7 @@ test("After it: the check mark of an id in the line belongs to the task whose vi
   ];
   w.tasks = [t1, t2, dep];
   for (const t of [t1, t2]) {
-    w.taskDetails.set(t.id, { ...t, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+    w.taskDetails.set(t.id, { ...t, ...UNTOLD, checks: [] });
   }
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -7522,9 +7371,7 @@ for (const scale of [100, 125]) {
     const w = running();
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
     w.tasks = Array.from({ length: 450 }, (_, index) => task(`t${String(index).padStart(3, "0")}`, "done", { title: `done item ${index}` }));
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.press("id:filter:done");
     await app.waitFor("id:task:t000");
     expect(app.count("id:task:t000") + app.texts().filter((line) => /^done item \d+$/.test(line)).length).toBeLessThan(45);
@@ -7543,9 +7390,7 @@ for (const scale of [100, 125]) {
     const progress = [link("Image", "agent", "passed"), link("Look", "person", "passed"), link("Page", "agent", "passed"), link("Test", "exec", "passed"), link("Review", "agent", "passed")];
     const name = (index: number) => `t${String(index).padStart(3, "0")}`;
     w.tasks = Array.from({ length: 300 }, (_, index) => task(name(index), "done", { title: `done item ${index}`, updatedAt: 1_000_000 - index, ...(index === 150 ? { progress } : {}) }));
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.press("id:filter:done");
     await app.waitFor("id:task:t000");
     for (let turns = 0; turns < 60 && !app.shows("id:task:t150"); turns += 1) await app.scroll("id:tasks-scroll", 300);
@@ -7611,9 +7456,7 @@ for (const scale of [100, 125]) {
     w.chats.set(`chat-${A}`, first.chat);
     w.chats.set(`chat-${B}`, second.chat);
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor(`id:chip:${B}`);
@@ -7637,13 +7480,11 @@ for (const scale of [100, 125]) {
     const w = running();
     const first = opened(A, `After ${B}.`);
     const bot = (state: string, steps: string[], updatedAt: number) => task(B, state, { title: `Task ${B}`, steps, updatedAt });
-    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, ...UNTOLD, checks: [] });
     w.tasks = [first.own, bot("queued", ["work"], 2)];
     w.chats.set(`chat-${A}`, first.chat);
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) }, { after: 10_000, event: taskChange(B) })];
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor(`id:chip:${B}`);
@@ -7666,15 +7507,13 @@ for (const scale of [100, 125]) {
     w.tasks = [first.own, waiting];
     w.chats.set(`chat-${A}`, first.chat);
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor(`id:chip:${B}`);
     const bars = (bar: string): number => app.count(`id:chip:${B} >> id:bar:${bar}`);
     expect(bars("done")).toBe(1);
-    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true } });
+    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], ...UNTOLD, checks: [], check: { passed: false, current: true } });
     await app.clock?.runFor(10_000);
     await app.waitUntil(() => bars("bad") === 1);
     expect(bars("done")).toBe(1);
@@ -7686,10 +7525,8 @@ for (const scale of [100, 125]) {
     const waiting = task(B, "pending", { title: `Task ${B}`, updatedAt: 2 });
     w.tasks = [first.own, waiting];
     w.chats.set(`chat-${A}`, first.chat);
-    w.taskDetails.set(B, { ...waiting, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true } });
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    w.taskDetails.set(B, { ...waiting, ...UNTOLD, checks: [], check: { passed: false, current: true } });
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor(`id:chip:${B}`);
@@ -7701,9 +7538,7 @@ for (const scale of [100, 125]) {
     const w = running();
     w.tasks = [task(D, "done", { updatedAt: 2 })];
     w.chats.set("chat-p1", { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [{ id: "m1", from: "agent", text: `Finished ${D}.`, attachments: [], time: 1 }], questions: [], answered: [], lastEventId: "5" });
-    const app = await openApp(w);
-    await app.waitFor("id:nav:project:p1");
-    await app.press("id:nav:project:p1");
+    const app = await openOn("project:p1", w);
     await app.waitFor(`id:chip:${D}`);
     await app.press(`id:chip-id:${D}`);
     await app.waitFor("id:back");
@@ -7721,9 +7556,7 @@ for (const scale of [100, 125]) {
     const reply = { id: "m2", from: "agent", text: `Waiting for ${B}.`, attachments: [], time: 2_000_000 };
     w.chatStreams.set(`chat-${A}`, { body: "", open: true, parts: [{ delay: 20_000, body: `id: 3\ndata: ${JSON.stringify({ type: "message", message: reply })}\n\n` }] });
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor("id:message:m1");
@@ -7743,9 +7576,7 @@ for (const scale of [100, 125]) {
     w.tasks = [first.own, second.own, task(D, "done", { updatedAt: 2 })];
     w.chats.set(`chat-${A}`, first.chat);
     w.chats.set(`chat-${B}`, second.chat);
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     // The text is drawn first; the chip takes its place when the list has come.
@@ -7773,9 +7604,7 @@ for (const scale of [100, 125]) {
       { body: "", parts: [{ delay: 10_000, body: changeFrame(1, { type: "question", chat: "chat-x" }) }] },
       { body: "", open: true, parts: [{ delay: 100_000_000, body: ": ping\n\n" }] },
     ];
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor("id:message:m1");
@@ -7799,9 +7628,7 @@ for (const scale of [100, 125]) {
     );
     w.tasks = [first.own];
     w.chats.set(`chat-${A}`, first.chat);
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
     await app.waitFor("id:message:m1");
@@ -7815,18 +7642,12 @@ for (const scale of [100, 125]) {
     w.tasks = [own, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
     w.taskDetails.set("t1", {
       ...own,
-      after: [],
+      ...UNTOLD,
       checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
       review: { id: "t-rev", state: "done", commit: "abc123", findings: [{ severity: "major", file: "a.ts", line: 4, summary: `Breaks ${B}`, fix: "Wait." }] },
     });
     w.chats.set("chat-t1", { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }] });
-    const app = await openApp(w);
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w);
     await app.press("id:open:t1");
     await app.waitFor("id:finding:0");
     await app.waitFor(`id:chip:${B}`);
@@ -7877,9 +7698,7 @@ test("Worker nodes lists each node online or when it was last seen, and Remove t
     { name: "linux", fingerprint: "SHA256:a", joinedAt: 1, online: true, ready: true, version: "a".repeat(40), lastSeenAt: Date.now() },
     { name: "mini", fingerprint: "SHA256:b", joinedAt: 1, online: false, ready: false, lastSeenAt: Date.now() - 5 * 60_000 },
   ];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:settings");
-  await app.press("id:nav:settings");
+  const app = await openOn("settings", w);
   await app.waitFor("id:section:nodes:item");
   expect(app.shows("id:section:nodes:item >> text:Worker nodes")).toBe(true);
   await app.press("id:section:nodes:item");
@@ -7897,9 +7716,7 @@ test("Worker nodes is not listed when no node joined, nor by a server from befor
   const none = themed(undefined);
   none.workerNodes = [];
   for (const w of [none, themed(undefined)]) {
-    const app = await openApp(w);
-    await app.waitFor("id:nav:settings");
-    await app.press("id:nav:settings");
+    const app = await openOn("settings", w);
     await app.waitFor("id:section:fonts:item");
     expect(app.shows("id:section:nodes:item")).toBe(false);
   }
@@ -7931,9 +7748,7 @@ function withNode(node: World["tailnet"]): World {
 
 test("Tailnet is listed after the other sections, and a server from before these routes lists none and says nothing wrong", async () => {
   const w = withNode({ enabled: false, state: "stopped" });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:settings");
-  await app.press("id:nav:settings");
+  const app = await openOn("settings", w);
   await app.waitFor("id:section:tailnet:item");
   const at = (section: string) => app.layout(`id:section:${section}:item`)?.y ?? -1;
   expect(at("tailnet")).toBeGreaterThan(at("fonts"));
@@ -8165,9 +7980,7 @@ test("a long host name is drawn shortened and the pill copies it whole", async (
 test("a read that failed with a 503 lists the section when Settings is opened again", async () => {
   const w = withNode({ enabled: false, state: "stopped" });
   w.tailnetFailReads = 1;
-  const app = await openApp(w);
-  await app.waitFor("id:nav:settings");
-  await app.press("id:nav:settings");
+  const app = await openOn("settings", w);
   await app.waitFor("id:section:fonts:item");
   expect(app.shows("id:section:tailnet:item")).toBe(false);
   await app.press("id:nav:inbox");
@@ -8507,9 +8320,7 @@ for (const theme of [FOUR[0], FOUR[1]]) {
     const w = withLists(themed(theme.choice), 2);
     w.tasks = [task("t2", "working", { title: "In Alpha" })];
     w.inbox = [{ kind: "task", task: task("t2", "pending", { title: "In Alpha" }) }];
-    const app = await openApp(w, { colorScheme: theme.scheme });
-    await app.waitFor("id:nav:project:p1");
-    await app.press("id:nav:project:p1");
+    const app = await openOn("project:p1", w, { colorScheme: theme.scheme });
     await app.waitFor("id:tasks:p1");
     // Open, the heading is plain: the item is the current one.
     expect(app.viewStyle("id:nav:project:p1")?.backgroundColor).toBe(theme.hov);
@@ -9303,9 +9114,7 @@ for (const [language, field, other] of [
     w.botsResponse = () => namedBot("Tech Lead");
     w.tasks = [own];
     w.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own });
-    const app = await openApp(w, { languages: [language] });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { languages: [language] });
     await app.waitFor("id:open:t9");
     await app.press("id:open:t9");
     await app.waitFor("id:who:m2");
@@ -9406,9 +9215,7 @@ test("a bot's chat opened by itself is titled with the bot's name, and a session
   w.botsResponse = () => namedBot("写作助手");
   const report = { id: "m3", from: "person", text: "Done.", attachments: [], time: 3_000, sender: { type: "session", id: "s1" } };
   w.chats.set("chat-b1", { ...botChat(), messages: [...botChat().messages, report] });
-  const app = await openApp(w, { width: 700 });
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w, { width: 700 });
   // In a narrow window Back from the bot's settings opens its chat by itself, under a title.
   await app.waitFor("text:Chat");
   await app.press("text:Chat");
@@ -9444,9 +9251,7 @@ const turnFrame = (id: number, data: unknown) => `id: ${id}\ndata: ${JSON.string
 const readStep = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "running" } };
 
 async function openRunningBot(w: World, options: { readonly languages?: string[]; readonly reducedMotion?: boolean } = {}) {
-  const app = await openApp(w, { time: 0, ...options });
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w, { time: 0, ...options });
   await app.waitFor("id:chat:b1");
   await app.press("id:chat:b1");
   await app.waitFor("id:message:m1");
@@ -9544,9 +9349,7 @@ test("the working line of a turn goes when the agent asks a question, and a task
 test("a chat with no turn running shows no working line", async () => {
   const w = running();
   w.chats.set("chat-b1", botChat());
-  const app = await openApp(w, { time: 0 });
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w, { time: 0 });
   await app.press("id:chat:b1");
   await app.waitFor("id:who:m2");
   expect(app.count("id:working-line")).toBe(0);
@@ -9823,7 +9626,7 @@ function chatOfTask(state: string, extra: Record<string, unknown> = {}): World {
     answered: [],
     lastEventId: "1",
   });
-  w.taskDetails.set("t1", { ...opened, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  w.taskDetails.set("t1", { ...opened, ...UNTOLD, checks: [] });
   return w;
 }
 
@@ -9902,9 +9705,7 @@ test("the Tasks page's content starts 32 from the sheet's left edge and a group 
   for (const width of [1000, 1250]) {
     const w = running();
     w.tasks = [task("t1", "pending"), task("t3", "working", { step: "check" })];
-    const app = await openApp(w, { width });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { width });
     await app.waitFor("id:task:t3");
     expect(inPane(app, "id:sheet", "id:title").x).toBe(32);
     expect(inPane(app, "id:sheet", "id:group:pending >> text:Pending").x).toBe(32 + 4);
@@ -10008,9 +9809,7 @@ test("the Tasks table drops its model column exactly when the room beside the 32
   for (const [width, shown] of [[1058, true], [1057, false]] as const) {
     const w = running();
     w.tasks = [task("t1", "pending", { model: "anthropic/claude-sonnet-4" })];
-    const app = await openApp(w, { width });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { width });
     await app.waitFor("id:task:t1");
     expect(app.shows("id:col-model:t1")).toBe(shown);
     expect(app.shows("id:col-id:t1")).toBe(true);
@@ -10536,9 +10335,7 @@ for (const width of [1280, 760]) {
 test("a bot's settings: the header is 32 in and its back button's chevron is on that edge", async () => {
   const w = running();
   w.botOptions = BOT_OPTIONS;
-  const app = await openApp(w);
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w);
   await app.waitFor("id:settings:b1");
   await app.press("id:settings:b1");
   await app.waitFor("id:bot-fields");
@@ -10685,9 +10482,7 @@ test("language: a note in a chat comes from its server code, and an unknown code
     answered: [],
     lastEventId: "2",
   });
-  const app = await openApp(w);
-  await app.waitFor("id:nav:project:p1");
-  await app.press("id:nav:project:p1");
+  const app = await openOn("project:p1", w);
   await app.waitFor("text:已按审查 r1 验收。");
   expect(app.shows("text:A future line.")).toBe(true);
   expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
@@ -10738,9 +10533,7 @@ test("language: a person's message sent by the server uses its line code in Chin
       answered: [],
       lastEventId: "2",
     });
-    const app = await openApp(w);
-    await app.waitFor("id:nav:project:p1");
-    await app.press("id:nav:project:p1");
+    const app = await openOn("project:p1", w);
     await app.waitFor(`text:${known}`);
     expect(app.shows("text:A future line.")).toBe(true);
     expect(app.shows("text:t1 “one” 已关闭")).toBe(language === "zh-Hans");
@@ -10753,9 +10546,7 @@ test("language: a person's message sent by the server uses its line code in Chin
 test("language: Chinese titles fall back to the system font in the paper theme too", async () => {
   const w = themed({ light: "paper", dark: "paper-dark" });
   openedTask(w);
-  const app = await openApp(w, { colorScheme: "light" });
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { colorScheme: "light" });
   await app.press("id:open:t-one");
   await app.waitFor("id:title");
   const title = app.spanStyle("id:title >> text:Plan the release");
@@ -10780,9 +10571,7 @@ for (const language of ["en-US", "zh-CN"] as const) {
       task("t1", "pending", { agent: "codex", model: "deepseek-v4.1-flash" }),
       task("t2", "pending", { agent: "newcomer", model: "opus" }),
     ];
-    const app = await openApp(w, { width: 1280, languages: [language] });
-    await app.waitFor("id:nav:tasks");
-    await app.press("id:nav:tasks");
+    const app = await openOn("tasks", w, { width: 1280, languages: [language] });
     await app.waitFor("id:task:t1");
     const column = app.layout("id:col-model:t1");
     const mark = app.layout("id:col-model:t1 >> id:agent-mark:codex");
@@ -10811,9 +10600,7 @@ function noticing(): World {
 test("a new item in the inbox is a notification while another page is shown, one that was there is not, and one handled elsewhere goes", async () => {
   const w = noticing();
   w.inbox = [waits("t1")];
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitUntil(() => w.notices.badges.at(-1) === 1);
   expect(w.notices.shown).toEqual([]);
   w.inbox = [waits("t1"), waits("t2")];
@@ -10866,9 +10653,7 @@ test("the inbox or the item's chat in front keeps its notification away; the app
 
 test("many at once are three notifications and one line for the rest", async () => {
   const w = noticing();
-  const app = await openApp(w);
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w);
   await app.waitUntil(() => inboxReads(app) > 0);
   w.inbox = ["t1", "t2", "t3", "t4", "t5"].map((id) => waits(id));
   await app.clock?.runFor(10_000);
@@ -11096,13 +10881,11 @@ test("a task event read with its detail keeps a held review task's chip at one b
   w.tasks = [own, review];
   w.chats.set("chat-t9", { id: "chat-t9", kind: "task", owner: "t9", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: `See ${B}.`, attachments: [], time: 1 }] });
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
-  const app = await openApp(w, { time: 0 });
-  await app.waitFor("id:nav:tasks");
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { time: 0 });
   await app.press("id:open:t9");
   await app.waitFor(`id:chip:${B} >> id:bar:now`);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
-  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, ...UNTOLD, checks: [] });
   await app.clock?.runFor(10_000);
   await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
@@ -11330,9 +11113,7 @@ test("Back from the settings opened in a topic goes to the bot's own chat, not t
   const w = topicWorld();
   w.chats.set("chat-b1", botChat());
   w.skills = SKILLS;
-  const app = await openApp(w);
-  await app.waitFor("id:nav:bot:b1");
-  await app.press("id:nav:bot:b1");
+  const app = await openOn("bot:b1", w);
   await app.waitFor("id:nav:topic:bot-b1.topic-1");
   await app.press("id:nav:topic:bot-b1.topic-1");
   await app.waitFor("id:skills-menu");
