@@ -13,7 +13,7 @@ import type { Store } from "../store/index.ts";
 import { TaskRuleError, TaskStateError } from "./errors.ts";
 import { saveTask, saveTasks, taskMap } from "./persistence.ts";
 import { isRepeatingStart, latestStartTime } from "./rules.ts";
-import { checkRunNow, runOpening, lastRunWorking, unrecordedRun } from "./run-now.ts";
+import { checkRunNow, ranFor, runOpening, runWorking, unrecordedRun } from "./run-now.ts";
 import type {
   RepeatSkip,
   Task,
@@ -59,15 +59,28 @@ export class RepeatSchedule {
   private openRun(
     template: Task,
     now: number,
-    recorded: { readonly repeatAfter?: number | undefined; readonly reason?: string | undefined },
+    recorded: { readonly repeatAfter?: number },
     cause: string,
   ): { readonly run: Task; readonly template: Task } {
     const { input, seeded } = runOpening(template, now);
-    const opening = this.opening.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived });
+    const opening: Task = {
+      ...this.opening.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived }),
+      ...(recorded.repeatAfter === undefined ? {} : { repeatTime: recorded.repeatAfter }),
+    };
     const changed = changeTask(template, now, { ...recorded, lastRunId: opening.id });
     const [run, saved] = saveTasks(this.store, [opening, changed], cause);
     if (run === undefined || saved === undefined) throw new TaskRuleError(`task "${opening.id}" was not stored`);
     return { run, template: saved };
+  }
+
+  /** The template once it says what it had not recorded of its last run (`unrecordedRun`). */
+  private withLastRun(template: Task, map: ReadonlyMap<string, Task>, now: number): Task {
+    const lost = unrecordedRun(template, map, now);
+    if (lost === undefined) return template;
+    const changed = changeTask(template, now, lost.recorded);
+    // The record moves here, so the line that names the next time is said again.
+    const said = changeTask(changed, now, { reason: repeatTemplateReason(changed, map) });
+    return saveTasks(this.store, [lost.run, said], "tasks:repeat-open")[1] ?? said;
   }
 
   confirm(id: string): Task {
@@ -144,14 +157,7 @@ export class RepeatSchedule {
     const now = this.clock();
     // The next time it is due stays where it was: only the last run changes,
     // and what an earlier run had covered without the template recording it.
-    const covered = unrecordedRun(template, map, now);
-    let recorded = {};
-    if (covered !== undefined) {
-      // The record moves here, so the line that names the next time is said again.
-      const repaired = changeTask(template, now, { repeatAfter: covered.repeatAfter });
-      recorded = { repeatAfter: covered.repeatAfter, reason: this.scheduledReason(repaired, now) };
-    }
-    return this.openRun(template, now, recorded, "tasks:run-now").run;
+    return this.openRun(this.withLastRun(template, map, now), now, {}, "tasks:run-now").run;
   }
 
   /** `updateRules` is the module's own, which checks the new rule and stores it. */
@@ -195,16 +201,19 @@ export class RepeatSchedule {
       const failures: { readonly time: number; readonly line: string }[] = [];
       let skippedCount = 0;
       if (template.confirmed === true && template.paused !== true) {
-        const covered = unrecordedRun(template, taskMap(this.store), at);
-        if (covered !== undefined) {
-          template = saveTask(this.store, changeTask(template, at, covered), "tasks:repeat-open");
+        template = this.withLastRun(template, taskMap(this.store), at);
+        // The clock was set back: the schedule goes on from now, not only once the old time comes again.
+        if ((template.repeatAfter ?? template.createdAt) > at) {
+          template = saveTask(this.store, changeTask(template, at, { repeatAfter: at }), "tasks:repeat-tick");
         }
         // Times missed while the computer slept are passed over at once and made up with one run.
         let latest = latestStartTime(template, at);
         while (latest !== undefined) {
           const due = latest.time;
           const map = taskMap(this.store);
-          if (lastRunWorking(template, map)) {
+          if (ranFor(template, map, due)) {
+            template = saveTask(this.store, changeTask(template, at, { repeatAfter: due }), "tasks:repeat-tick");
+          } else if (runWorking(template, map)) {
             skippedTimes.push(due);
             skippedCount += latest.count;
             template = changeTask(template, at, { repeatAfter: due });

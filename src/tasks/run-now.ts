@@ -6,6 +6,7 @@
 
 import { chainInput } from "./chain-run.ts";
 import { TaskStateError } from "./errors.ts";
+import { compareOpened } from "./links.ts";
 import { latestStartTime } from "./rules.ts";
 import type { OpenTaskInput, Task, TaskMessage } from "./types.ts";
 
@@ -16,11 +17,8 @@ function ended(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }
 
-function compareOpened(left: Task, right: Task): number {
-  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-  const order = (left.createdOrder ?? 0) - (right.createdOrder ?? 0);
-  if (order !== 0) return order;
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+function runsOf(template: Task, map: ReadonlyMap<string, Task>): readonly Task[] {
+  return [...map.values()].filter((task) => task.seriesId === template.id || task.id === template.lastRunId);
 }
 
 /**
@@ -29,30 +27,44 @@ function compareOpened(left: Task, right: Task): number {
  * and naming it left the name on an older one.
  */
 export function lastRunOf(template: Task, map: ReadonlyMap<string, Task>): Task | undefined {
-  const runs = [...map.values()].filter((task) => task.seriesId === template.id || task.id === template.lastRunId);
-  return runs.sort(compareOpened).at(-1);
+  return runsOf(template, map).toSorted(compareOpened).at(-1);
 }
 
 /**
  * What a repeating task has not recorded of a run it opened: the run is its
  * last one but not the one it names, and the times that had come due when the
  * run was made are that run's. A time that came due later is not.
+ *
+ * When the clock was set back after the run was made, the template records only
+ * the times up to `at`, so the schedule goes on from now, and the run records
+ * the time it was opened for, which is then not run again (`ranFor`).
  */
 export function unrecordedRun(
   template: Task,
   map: ReadonlyMap<string, Task>,
   at: number,
-): { readonly repeatAfter: number; readonly lastRunId: string } | undefined {
+):
+  | { readonly run: Task; readonly recorded: { readonly repeatAfter?: number; readonly lastRunId: string } }
+  | undefined {
   const last = lastRunOf(template, map);
   if (last === undefined || last.id === template.lastRunId) return undefined;
+  const own = latestStartTime(template, last.createdAt);
+  if (own === undefined) return undefined;
   const due = latestStartTime(template, Math.min(last.createdAt, at));
-  return due === undefined ? undefined : { repeatAfter: due.time, lastRunId: last.id };
+  return {
+    run: { ...last, repeatTime: last.repeatTime ?? own.time },
+    recorded: { ...(due === undefined ? {} : { repeatAfter: due.time }), lastRunId: last.id },
+  };
 }
 
-/** Whether the last run has not ended, so a new run is not opened. */
-export function lastRunWorking(template: Task, map: ReadonlyMap<string, Task>): boolean {
-  const previous = lastRunOf(template, map);
-  return previous !== undefined && !ended(previous);
+/** Whether a run was already opened for this due time, which comes again once the clock was set back. */
+export function ranFor(template: Task, map: ReadonlyMap<string, Task>, due: number): boolean {
+  return runsOf(template, map).some((run) => run.repeatTime === due);
+}
+
+/** Whether any run, the last or an older one, has not ended, so a new run is not opened. */
+export function runWorking(template: Task, map: ReadonlyMap<string, Task>): boolean {
+  return runsOf(template, map).some((run) => !ended(run));
 }
 
 /** The task a run opens as: the template's own words and rules, with its messages seeded at `at`. */
@@ -100,5 +112,5 @@ export function checkRunNow(template: Task, map: ReadonlyMap<string, Task>): voi
   if (template.confirmed !== true) {
     throw new TaskStateError(`task "${template.id}" is waiting for confirmation`);
   }
-  if (lastRunWorking(template, map)) throw new TaskStateError(LAST_RUN_WORKING);
+  if (runWorking(template, map)) throw new TaskStateError(LAST_RUN_WORKING);
 }

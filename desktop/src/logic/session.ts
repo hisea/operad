@@ -8,8 +8,10 @@
  * The newest of `start`, `useLocal` and `pair` wins, whichever answers first:
  * each takes a number, and one that is no longer the newest answers undefined,
  * which is not shown, and saves nothing it has not begun to save. One that has
- * begun is taken back only when a newer action chose another server; else it
- * saves all of it. `useLocal` chooses this computer and `pair` the address it
+ * begun is taken back only when a newer action chose another server or a part of
+ * it could not be saved; else it saves all of it. The token of the server chosen
+ * before is forgotten last, so a stop after any part leaves a choice with its
+ * token, and at most one token too many. `useLocal` chooses this computer and `pair` the address it
  * could read; `start` chooses nothing.
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
@@ -132,7 +134,7 @@ export class Session {
       if (local.state.state !== "running") return [];
       const previous = await this.ports.readChoice();
       const forget = previous.kind === "remote" ? [this.token(previous.address, null)] : [];
-      return [...forget, this.choice({ kind: "local" })];
+      return [this.choice({ kind: "local" }), ...forget];
     });
   }
 
@@ -195,7 +197,11 @@ export class Session {
     return done;
   }
 
-  /** Makes the changes in order, all of them unless the action is overruled: those made are then taken back, the last first. */
+  /**
+   * Makes the changes in order, all of them unless one fails or the action is overruled: those made are then taken
+   * back, the last first, up to one that cannot be, so the choice never goes back to a server whose token did not.
+   * The failure of a change is the one thrown.
+   */
   private async change(action: Action, changes: readonly Change[]): Promise<void> {
     const made: (() => Promise<void>)[] = [];
     try {
@@ -203,8 +209,18 @@ export class Session {
         if (action.overruled()) break;
         made.push(await next());
       }
-    } finally {
-      if (action.overruled()) for (const back of made.reverse()) await back().catch(() => undefined);
+    } catch (error) {
+      await this.takeBack(made);
+      throw error;
+    }
+    if (action.overruled()) await this.takeBack(made);
+  }
+
+  private async takeBack(made: readonly (() => Promise<void>)[]): Promise<void> {
+    try {
+      for (const back of [...made].reverse()) await back();
+    } catch {
+      // What is saved is whole as it stands: a choice with its token.
     }
   }
 
@@ -212,10 +228,11 @@ export class Session {
   private token(server: string, token: string | null): Change {
     const put = (value: string | null): Promise<void> => (value === null ? this.ports.keychain.delete(server) : this.ports.keychain.set(server, value));
     return async () => {
-      const before = await this.ports.keychain.get(server).catch(() => null);
+      const before = await this.ports.keychain.get(server).catch(() => undefined);
       if (token === null) await put(null).catch(() => undefined);
       else await put(token);
-      return () => put(before);
+      // One that could not be read may be there: taking back does not remove it.
+      return () => (before === undefined ? Promise.resolve() : put(before));
     };
   }
 

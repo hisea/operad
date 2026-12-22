@@ -225,6 +225,86 @@ describe("run now over a lost run", () => {
   });
 });
 
+describe("the computer's clock was set back", () => {
+  /** Ticks at a time, ends what opened and answers how many did. */
+  const tickAt = (made: World, at: number): number => {
+    made.now.value = at;
+    const opened = made.tasks.fireRepeats().opened;
+    for (const run of opened) made.tasks.close(run.id);
+    return opened.length;
+  };
+
+  test("times that had no run of their own open one, and one that had does not open again", async () => {
+    const made = await world();
+    repeat(made, "report", EVERY_TEN);
+    expect(tickAt(made, 10_000)).toBe(1);
+    // A wrong clock: one run for 50000.
+    expect(tickAt(made, 50_000)).toBe(1);
+    expect(tickAt(made, 5_000)).toBe(0);
+    expect(template(made).reason).toBe("next at 10000");
+    expect([10_000, 20_000, 30_000, 40_000, 50_000, 60_000].map((at) => tickAt(made, at))).toEqual([0, 1, 1, 1, 0, 1]);
+    made.store.close();
+  });
+
+  test("a calendar rule goes on in the same way, and a task made under the wrong clock starts", async () => {
+    const day = 86_400_000;
+    const noon = Date.parse("2026-03-02T12:00:00Z");
+    const nine = noon - 3 * 3_600_000;
+    const made = await world(noon + 10 * day);
+    repeat(made, "report", { kind: "calendar", days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone: "UTC" });
+    expect(tickAt(made, noon)).toBe(0);
+    expect(tickAt(made, nine + day)).toBe(1);
+    expect(tickAt(made, noon + 20 * day)).toBe(1);
+    expect(tickAt(made, noon + day)).toBe(0);
+    expect(tickAt(made, nine + 2 * day)).toBe(1);
+    expect(tickAt(made, nine + 20 * day)).toBe(0);
+    made.store.close();
+  });
+
+  test("an interval that counts from a task made under the wrong clock goes on at the right one", async () => {
+    const made = await world(100 * MINUTE);
+    repeat(made, "report", { kind: "repeat", everyMs: MINUTE });
+    expect(tickAt(made, 10 * MINUTE)).toBe(0);
+    expect(tickAt(made, 11 * MINUTE)).toBe(1);
+    made.store.close();
+  });
+
+  for (const [name, back, expected] of [
+    ["before every due time", 5_000, [1, 1, 0, 1]],
+    ["among the due times it covered", 15_000, [0, 1, 0, 1]],
+  ] as const) {
+    test(`a run its template did not record, the clock set back ${name}: its own time is not opened again`, async () => {
+      const made = await world();
+      repeat(made, "report", EVERY_TEN);
+      made.now.value = 30_000;
+      const lost = openUnrecorded(made, () => made.tasks.fireRepeats());
+      // As an older server stored it, without the time it was opened for.
+      saveTask(made.store, { ...lost, repeatTime: undefined }, "test:old");
+      made.tasks.close(lost.id);
+      const updated = made.tasks.get(lost.id)?.updatedAt;
+      made.restart();
+      expect(tickAt(made, back)).toBe(0);
+      expect(template(made).lastRunId).toBe(lost.id);
+      expect(made.tasks.get(lost.id)?.updatedAt).toBe(updated);
+      expect([Math.max(10_000, back), 20_000, 30_000, 40_000].map((at) => tickAt(made, at))).toEqual([...expected]);
+      made.store.close();
+    });
+  }
+
+  test("no second run opens, by its time or by run now, while one works", async () => {
+    const made = await world();
+    repeat(made, "report", EVERY_TEN);
+    expect(tickAt(made, 50_000)).toBe(1);
+    made.now.value = 5_000;
+    made.tasks.fireRepeats();
+    const working = made.tasks.runNow("report");
+    expect(() => made.tasks.runNow("report")).toThrow("The last run is still working.");
+    expect(tickAt(made, 10_000)).toBe(0);
+    expect(runs(made).filter((run) => run.state !== "closed").map((run) => run.id)).toEqual([working.id]);
+    made.store.close();
+  });
+});
+
 describe("interval rules", () => {
   test("only a positive safe integer makes a rule", () => {
     for (const everyMs of [0, -1, 0.0001, 1.5, 2 ** 53, Number.POSITIVE_INFINITY, Number.NaN]) {
