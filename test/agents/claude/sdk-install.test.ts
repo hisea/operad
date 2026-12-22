@@ -355,6 +355,94 @@ describe("a download from the registry", () => {
     expect(served.requests()).toBe(2);
   });
 
+  test("a stop during a download ends it, leaves nothing behind, and a session waiting for it goes on", async () => {
+    const root = await tempRoot("operad-sdk-stop-");
+    const archive = tarGz(packageEntries("export const marker = 'after stop';\nexport function query() {}\n"));
+    const started = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    const served = registry((_request, count) => {
+      if (count === 1) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array([31, 139, 8, 0]));
+              started.resolve();
+            },
+            cancel() {
+              cancelled.resolve();
+            },
+          }),
+        );
+      }
+      return new Response(archive);
+    });
+    const home = join(root, "home");
+    const base = {
+      serverRoot: join(root, "not-a-checkout"),
+      registry: served.url,
+      integrity: integrityOf(archive),
+    };
+    const stop = new AbortController();
+    const first = ensureClaudeSdk(home, { ...base, signal: stop.signal }).catch((error: unknown) => error);
+    await started.promise;
+    const second = ensureClaudeSdk(home, base);
+    stop.abort();
+    const stopped = await first;
+    expect(stopped).toBeInstanceOf(Error);
+    expect((stopped as Error).name).toBe("AbortError");
+    await cancelled.promise;
+    expect(await second).toBe(join(homeClaudeSdkDir(home), "index.js"));
+    expect(readFileSync(join(homeClaudeSdkDir(home), "index.js"), "utf8")).toContain("after stop");
+    expect(served.requests()).toBe(2);
+    expect(readClaudeSdkFailure(home)).toBeUndefined();
+    const parent = resolve(homeClaudeSdkDir(home), "..");
+    expect(readdirSync(parent).filter((name) => name.startsWith(TEMP_PREFIX))).toEqual([]);
+  });
+
+  test("a session that stops while waiting for the download ends its wait and the download goes on", async () => {
+    const root = await tempRoot("operad-sdk-wait-stop-");
+    const archive = tarGz(packageEntries());
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const waitEntered = Promise.withResolvers<void>();
+    const served = registry(async (_request, count) => {
+      if (count === 1) {
+        started.resolve();
+        await release.promise;
+      }
+      return new Response(archive);
+    });
+    const home = join(root, "home");
+    const base = {
+      serverRoot: join(root, "not-a-checkout"),
+      registry: served.url,
+      integrity: integrityOf(archive),
+    };
+    const first = ensureClaudeSdk(home, base);
+    await started.promise;
+    const stop = new AbortController();
+    const waiting = ensureClaudeSdk(home, {
+      ...base,
+      signal: stop.signal,
+      wait: (_ms, signal) => {
+        waitEntered.resolve();
+        if (signal === undefined) return Promise.reject(new Error("no stop signal"));
+        return new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason ?? new Error("stopped")), { once: true });
+        });
+      },
+    }).catch((error: unknown) => error);
+    await waitEntered.promise;
+    stop.abort();
+    const stopped = await waiting;
+    expect(stopped).toBeInstanceOf(Error);
+    expect((stopped as Error).name).toBe("AbortError");
+    release.resolve();
+    expect(await first).toBe(join(homeClaudeSdkDir(home), "index.js"));
+    expect(served.requests()).toBe(1);
+    expect(readClaudeSdkFailure(home)).toBeUndefined();
+  });
+
   test("two sessions that need the SDK at once make one download", async () => {
     const root = await tempRoot("operad-sdk-once-");
     const archive = tarGz(packageEntries());

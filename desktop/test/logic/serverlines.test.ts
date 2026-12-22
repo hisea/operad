@@ -477,6 +477,41 @@ const LINE_CASES: readonly LineCase[] = [
     reading: ZH,
     expected: "Agent 已停止：failed: detail",
   },
+  {
+    name: "agent-stopped with a claude download failure",
+    line: line("agent-stopped", "the agent stopped (failed): claude could not be started: its files could not be downloaded: offline", {
+      detail: "failed: claude could not be started: its files could not be downloaded: offline",
+      reasonLines: [
+        line("claude-download-failed", "claude could not be started: its files could not be downloaded: offline", { detail: "offline" }),
+      ],
+    }),
+    reading: ZH,
+    expected: "Agent 已停止：failed: 无法启动 Claude：所需文件下载失败：offline",
+  },
+  {
+    name: "claude-download-failed",
+    line: line("claude-download-failed", "claude could not be started: its files could not be downloaded"),
+    reading: ZH,
+    expected: "无法启动 Claude：所需文件下载失败",
+  },
+  {
+    name: "claude-download-failed with reason",
+    line: line("claude-download-failed", "claude could not be started: its files could not be downloaded: offline", { detail: "offline" }),
+    reading: ZH,
+    expected: "无法启动 Claude：所需文件下载失败：offline",
+  },
+  {
+    name: "claude-download-failed in English",
+    line: line("claude-download-failed", "claude could not be started: its files could not be downloaded"),
+    reading: EN,
+    expected: "claude could not be started: its files could not be downloaded",
+  },
+  {
+    name: "claude-download-failed with reason in English",
+    line: line("claude-download-failed", "claude could not be started: its files could not be downloaded: offline", { detail: "offline" }),
+    reading: EN,
+    expected: "claude could not be started: its files could not be downloaded: offline",
+  },
   { name: "link-closed", line: line("link-closed", "the plan was closed", { kind: "plan" }), reading: ZH, expected: "plan 已关闭" },
   {
     name: "link-failed",

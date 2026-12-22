@@ -1423,6 +1423,8 @@ export interface Usage {
   readonly checkedAt?: number;
   readonly stale: boolean;
   readonly error?: string;
+  /** The same error as a code with its data and the English text. Absent from older servers. */
+  readonly errorLine?: ServerLine;
 }
 
 export interface UsageList {

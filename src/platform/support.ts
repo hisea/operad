@@ -28,6 +28,15 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The error an aborted signal stands for, always an Error. */
+export function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) return reason;
+  const error = new Error(typeof reason === "string" && reason.length > 0 ? reason : "the operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 /** One spelling of a path for comparing: through its links when it exists. */
 export function canonicalPath(path: string): string {
   try {
