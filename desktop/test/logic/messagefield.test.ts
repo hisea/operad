@@ -5,27 +5,35 @@ const rest: CornerState = { hover: false, pressed: false, keyboard: false, field
 const look = (state: Partial<CornerState>) => cornerLook({ ...rest, ...state });
 const svgOf = (source: string): string => decodeURIComponent(source.slice("data:image/svg+xml,".length));
 
-describe("the corner line of the message field", () => {
+describe("the corner arc of the message field", () => {
   test("its colour and width by state", () => {
-    expect(look({})).toEqual({ color: "weak", width: 2 });
-    expect(look({ fieldFocused: true })).toEqual({ color: "now", width: 2 });
-    expect(look({ hover: true })).toEqual({ color: "ink", width: 2 });
-    expect(look({ hover: true, fieldFocused: true })).toEqual({ color: "ink", width: 2 });
-    expect(look({ pressed: true, hover: true, fieldFocused: true })).toEqual({ color: "ink", width: 3 });
-    expect(look({ keyboard: true })).toEqual({ color: "now", width: 3 });
-    expect(look({ keyboard: true, hover: true })).toEqual({ color: "now", width: 3 });
+    expect(look({})).toEqual({ color: "ink", width: 3 });
+    expect(look({ fieldFocused: true })).toEqual({ color: "now", width: 3 });
+    expect(look({ hover: true })).toEqual({ color: "ink", width: 3.5 });
+    expect(look({ hover: true, fieldFocused: true })).toEqual({ color: "ink", width: 3.5 });
+    expect(look({ pressed: true })).toEqual({ color: "ink", width: 4 });
+    expect(look({ pressed: true, hover: true, fieldFocused: true })).toEqual({ color: "ink", width: 4 });
+    expect(look({ keyboard: true })).toEqual({ color: "now", width: 3.5 });
+    expect(look({ keyboard: true, fieldFocused: true })).toEqual({ color: "now", width: 3.5 });
+    expect(look({ keyboard: true, hover: true })).toEqual({ color: "now", width: 3.5 });
   });
 
   test("its picture is the board's path, with round ends, in the colour given", () => {
-    const thin = svgOf(cornerSource("#5b5b65ff", 2));
-    expect(thin).toContain('width="32" height="32" viewBox="0 0 32 32"');
-    expect(thin).toContain('<path d="M8 1h4a19 19 0 0 1 19 19v4"/>');
-    expect(thin).toContain('stroke-width="2" stroke-linecap="round"');
-    expect(thin).toContain('stroke="#5b5b65');
-    const thick = svgOf(cornerSource("#35569eff", 3));
-    expect(thick).toContain('<path d="M8 1.5h4a18.5 18.5 0 0 1 18.5 18.5v4"/>');
-    expect(thick).toContain('stroke-width="3"');
-    expect(thick).toContain('stroke="#35569e');
+    const rest = svgOf(cornerSource("#1a1a1eff", 3));
+    expect(rest).toContain('width="32" height="32" viewBox="0 0 32 32"');
+    expect(rest).toContain('<path d="M13.8 7.1A13 13 0 0 1 24.9 18.2"/>');
+    expect(rest).toContain('stroke-width="3" stroke-linecap="round"');
+    expect(rest).toContain('stroke="#1a1a1e');
+    const hovered = svgOf(cornerSource("#1a1a1eff", 3.5));
+    expect(hovered).toContain('<path d="M13.8 7.1A13 13 0 0 1 24.9 18.2"/>');
+    expect(hovered).toContain('stroke-width="3.5" stroke-linecap="round"');
+    const pressed = svgOf(cornerSource("#1a1a1eff", 4));
+    expect(pressed).toContain('<path d="M13.8 7.1A13 13 0 0 1 24.9 18.2"/>');
+    expect(pressed).toContain('stroke-width="4" stroke-linecap="round"');
+    const focused = svgOf(cornerSource("#35569eff", 3.5));
+    expect(focused).toContain('<path d="M13.8 7.1A13 13 0 0 1 24.9 18.2"/>');
+    expect(focused).toContain('stroke-width="3.5" stroke-linecap="round"');
+    expect(focused).toContain('stroke="#35569e');
   });
 });
 

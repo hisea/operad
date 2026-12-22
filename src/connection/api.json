@@ -2134,12 +2134,13 @@
         "type": "object",
         "properties": {
           "name": { "type": "string" },
+          "sessions": { "type": "integer", "deprecated": true, "description": "Not used: operad sets no limit on how many sessions run at once. It is always 1, for a client built when the field was required, and is removed once no such client is in use." },
           "wallTimeSecs": { "type": "integer" },
           "stallSecs": { "type": "integer" },
           "model": { "type": "string" },
           "usage": { "type": "array", "items": { "type": "string" }, "description": "The ids of the usage rows of this agent's subscriptions." }
         },
-        "required": ["name", "wallTimeSecs", "stallSecs", "usage"],
+        "required": ["name", "sessions", "wallTimeSecs", "stallSecs", "usage"],
         "additionalProperties": false
       },
       "AgentSettingsList": {

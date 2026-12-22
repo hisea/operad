@@ -1343,6 +1343,11 @@ export type ChangeEvent = TaskChange | QuestionChange | BotChange | LoginChange 
 
 export interface AgentSetting {
   readonly name: string;
+  /**
+   * Not used: operad sets no limit on how many sessions run at once. It is always 1, for a
+   * client built when the field was required, and is removed once no such client is in use.
+   */
+  readonly sessions: number;
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
   readonly model?: string;

@@ -62,23 +62,26 @@ function projectWithQueues(queues: Readonly<Record<string, UsageQueue>>): UsageP
   return { settings: () => ({ queues }) };
 }
 
-const ANSWER_SETTINGS: AgentsSettings = {
-  agents: {
-    claude: { wallTimeSecs: 3600, stallSecs: 600 },
-    pi: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
-  },
-};
+/** Settings of a home that has these agents, each with its model when it names one. */
+function homeWith(models: Readonly<Record<string, string | undefined>>): AgentsSettings {
+  return {
+    agents: Object.fromEntries(
+      Object.entries(models).map(([agent, model]) => [
+        agent,
+        { wallTimeSecs: 3600, stallSecs: 600, ...(model === undefined ? {} : { model }) },
+      ]),
+    ),
+  };
+}
 
-const HOME_AGENTS: AgentsSettings = {
-  agents: {
-    claude: { wallTimeSecs: 3600, stallSecs: 600 },
-    codex: { wallTimeSecs: 3600, stallSecs: 600 },
-    pi: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
-    grok: { wallTimeSecs: 3600, stallSecs: 600 },
-    agy: { wallTimeSecs: 3600, stallSecs: 600 },
-    radian: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
-  },
-};
+const HOME_AGENTS = homeWith({
+  claude: undefined,
+  codex: undefined,
+  pi: "opencode-go/deepseek",
+  grok: undefined,
+  agy: undefined,
+  radian: "opencode-go/deepseek",
+});
 
 describe("the providers the home's agents use have sources", () => {
   test("every provider of every home agent has a usage source", () => {
@@ -106,16 +109,6 @@ describe("the providers the home's agents use have sources", () => {
       "agy",
       "opencode-go",
     ]);
-  });
-
-  test("the default home agents and a settings home map to sources", () => {
-    for (const agent of [...defaultAgentNames(), ...defaultAgentNames(HOME_AGENTS)]) {
-      const model = HOME_AGENTS.agents[agent]?.model;
-      const provider = providerOfAgent(agent, model);
-      if (sourceForProvider(provider, SOURCES) === undefined) {
-        throw new Error(`the agent ${agent} uses provider ${provider}, which has no usage source`);
-      }
-    }
   });
 
   test("readAgentUsage keeps a row for every provider in use, even when its source cannot answer", async () => {
@@ -367,107 +360,69 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     const reader = readerOf({ sources: [source], env: testEnv(), now: () => 0 });
     const rows = await reader.read({
       agents: ["pi", "radian"],
-      settings: ANSWER_SETTINGS,
+      settings: homeWith({ claude: undefined, pi: "opencode-go/deepseek" }),
     });
     expect(rows.map((row) => row.id)).toEqual(["opencode-go"]);
   });
 });
 
 describe("project queues add the models their agents may run", () => {
-  const PI_OPENCODE: AgentsSettings = {
-    agents: {
-      pi: {
-        wallTimeSecs: 3600,
-        stallSecs: 600,
-        model: "opencode-go/deepseek-v4.1-flash",
+  const PI_OPENCODE = homeWith({ pi: "opencode-go/deepseek-v4.1-flash" });
+  const SOURCES_HERE = [
+    providerSource("opencode-go", "OpenCode Go"),
+    providerSource("codex", "Codex"),
+    providerSource("grok", "Grok"),
+    providerSource("claude", "Claude"),
+  ];
+
+  test.each([
+    {
+      name: "a home whose pi has the OpenCode Go model and a project whose queue allows an xai/ model gives both rows, once each",
+      request: {
+        settings: PI_OPENCODE,
+        projects: [
+          projectWithQueues({
+            work: {
+              agents: [{ agent: "pi", models: ["xai/grok-4.7", "xai/grok-4.6", "opencode-go/deepseek-v4.1-flash"] }],
+            },
+          }),
+        ],
       },
+      rows: [["opencode-go", "OpenCode Go"], ["grok", "Grok"]],
     },
-  };
-
-  test("a home whose pi has the OpenCode Go model and a project whose queue allows an xai/ model gives both rows, once each", async () => {
-    const reader = readerOf({
-      sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
-      env: testEnv(),
-      now: () => 0,
-    });
-    const rows = await reader.read({
-      settings: PI_OPENCODE,
-      projects: [
-        projectWithQueues({
-          work: {
-            agents: [
-              {
-                agent: "pi",
-                models: [
-                  "xai/grok-4.7",
-                  "xai/grok-4.6",
-                  "opencode-go/deepseek-v4.1-flash",
-                ],
-              },
-            ],
-          },
-        }),
-      ],
-    });
-    expect(rows.map((row) => row.id)).toEqual(["opencode-go", "grok"]);
-    expect(rows.map((row) => row.title)).toEqual(["OpenCode Go", "Grok"]);
-  });
-
-  test("a queue model of an agent the home does not have adds none", async () => {
-    const reader = readerOf({
-      sources: [
-        providerSource("opencode-go", "OpenCode Go"),
-        providerSource("grok", "Grok"),
-        providerSource("claude", "Claude"),
-      ],
-      env: testEnv(),
-      now: () => 0,
-    });
-    const rows = await reader.read({
-      settings: PI_OPENCODE,
-      projects: [
-        projectWithQueues({
-          work: {
-            agents: [
-              { agent: "claude", models: ["xai/grok-4.7"] },
-              { agent: "grok", models: ["xai/grok-4.7"] },
-              "pi",
-            ],
-          },
-        }),
-      ],
-    });
-    expect(rows.map((row) => row.id)).toEqual(["opencode-go"]);
-  });
-
-  test("two queues naming the same provider give one row, after today's rows in today's order", async () => {
-    const settings: AgentsSettings = {
-      agents: {
-        pi: {
-          wallTimeSecs: 3600,
-          stallSecs: 600,
-          model: "opencode-go/deepseek-v4.1-flash",
+    {
+      name: "a queue model of an agent the home does not have adds none",
+      request: {
+        settings: PI_OPENCODE,
+        projects: [
+          projectWithQueues({
+            work: {
+              agents: [
+                { agent: "claude", models: ["xai/grok-4.7"] },
+                { agent: "grok", models: ["xai/grok-4.7"] },
+                "pi",
+              ],
+            },
+          }),
+        ],
+      },
+      rows: [["opencode-go", "OpenCode Go"]],
+    },
+    {
+      name: "two queues naming the same provider give one row, after today's rows in today's order",
+      request: {
+        settings: homeWith({ pi: "opencode-go/deepseek-v4.1-flash", codex: "openai-codex/gpt-5" }),
+        queues: {
+          first: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
+          second: { agents: [{ agent: "pi", models: ["grok/grok-4.6"] }] },
         },
-        codex: { wallTimeSecs: 3600, stallSecs: 600, model: "openai-codex/gpt-5" },
       },
-    };
-    const reader = readerOf({
-      sources: [
-        providerSource("opencode-go", "OpenCode Go"),
-        providerSource("codex", "Codex"),
-        providerSource("grok", "Grok"),
-      ],
-      env: testEnv(),
-      now: () => 0,
-    });
-    const rows = await reader.read({
-      settings,
-      queues: {
-        first: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
-        second: { agents: [{ agent: "pi", models: ["grok/grok-4.6"] }] },
-      },
-    });
-    expect(rows.map((row) => row.id)).toEqual(["opencode-go", "codex", "grok"]);
+      rows: [["opencode-go", "OpenCode Go"], ["codex", "Codex"], ["grok", "Grok"]],
+    },
+  ])("$name", async ({ request, rows }) => {
+    const reader = readerOf({ sources: SOURCES_HERE, env: testEnv(), now: () => 0 });
+    const read = await reader.read(request);
+    expect(read.map((row) => [row.id, row.title])).toEqual(rows);
   });
 
   test("removing the model from the queue removes the row at the next reading", async () => {
@@ -591,18 +546,31 @@ describe("agy usage", () => {
     });
   });
 
-  test("a command that is not on the machine is missing, not a subscription", async () => {
-    const missing = fakeRunner({ missing: ["agy"] });
-    expect(await sourceOf("agy").available(testEnv({ runner: missing }))).toBe(false);
-    expect(await sourceOf("agy").available(testEnv())).toBe(true);
-    expect(await sourceOf("agy").read(testEnv({ runner: missing }))).toEqual({
-      windows: [],
-      error: "agy command is missing",
-    });
+});
+
+describe("a command that is not on the machine", () => {
+  test.each(["agy", "claude", "codex", "grok"])("%s: it is missing, not a subscription", async (id) => {
+    const env = testEnv({ runner: fakeRunner({ missing: [id] }) });
+    expect(await sourceOf(id).available(env)).toBe(false);
+    expect(await sourceOf(id).available(testEnv())).toBe(true);
+    expect(await sourceOf(id).read(env)).toEqual({ windows: [], error: `${id} command is missing` });
   });
 });
 
 describe("codex app-server", () => {
+  /** A runner whose app-server answers each request of `method` with `reply[method]`. */
+  function appServer(reply: Readonly<Record<string, Record<string, unknown>>>) {
+    return fakeRunner({
+      start: (options) => ({
+        writeLine: (line) => {
+          const message = JSON.parse(line) as { id?: number; method?: string };
+          const answer = reply[message.method ?? ""];
+          if (answer !== undefined) options.onLine(JSON.stringify({ id: message.id, ...answer }));
+        },
+      }),
+    });
+  }
+
   test("answers the initialize and rate-limits requests and stops the app-server", async () => {
     const runner = fakeRunner({
       start: (options) => ({
@@ -667,58 +635,41 @@ describe("codex app-server", () => {
     expect(parseCodexRateLimits({ rateLimits: {} }).error).toBe("codex gave no rate limit windows");
   });
 
-  test("a refused session and a refused request say why and stop the process", async () => {
-    const refused = (error: Record<string, unknown>) =>
-      fakeRunner({
-        start: (options) => ({
-          writeLine: (line) => {
-            const message = JSON.parse(line) as { id?: number };
-            if (message.id === 1) options.onLine(JSON.stringify({ id: 1, error }));
-          },
-        }),
-      });
-    expect(await sourceOf("codex").read(testEnv({ runner: refused({ message: "no" }) }))).toEqual({
-      windows: [],
+  test.each([
+    {
+      what: "session",
+      reply: { initialize: { error: { message: "no" } } },
       error: "codex app-server refused to start a session",
-    });
-    const requestRefused = fakeRunner({
-      start: (options) => ({
-        writeLine: (line) => {
-          const message = JSON.parse(line) as { id?: number; method?: string };
-          if (message.method === "initialize") options.onLine(JSON.stringify({ id: 1, result: {} }));
-          if (message.method === "account/rateLimits/read") {
-            options.onLine(JSON.stringify({ id: 2, error: { message: "not signed in" } }));
-          }
-        },
-      }),
-    });
-    expect(await sourceOf("codex").read(testEnv({ runner: requestRefused }))).toEqual({
-      windows: [],
+    },
+    {
+      what: "request",
+      reply: { initialize: { result: {} }, "account/rateLimits/read": { error: { message: "not signed in" } } },
       error: "codex: not signed in",
-    });
+    },
+  ])("a refused $what says why", async ({ reply, error }) => {
+    const runner = appServer(reply);
+    expect(await sourceOf("codex").read(testEnv({ runner }))).toEqual({ windows: [], error });
   });
 
-  test("an app-server that ends without an answer or cannot start says so", async () => {
-    const ended = fakeRunner({
-      start: (options) => {
-        queueMicrotask(() => options.onClose({ code: 0, signal: null }));
-        return {};
-      },
-    });
-    expect(await sourceOf("codex").read(testEnv({ runner: ended }))).toEqual({
-      windows: [],
+  test.each([
+    {
+      how: "ends without an answer",
+      close: { code: 0, signal: null },
       error: "codex app-server ended without an answer",
-    });
-    const failed = fakeRunner({
+    },
+    {
+      how: "cannot start",
+      close: { code: null, signal: null, error: "no program" },
+      error: "codex app-server could not be started",
+    },
+  ])("an app-server that $how says so", async ({ close, error }) => {
+    const runner = fakeRunner({
       start: (options) => {
-        queueMicrotask(() => options.onClose({ code: null, signal: null, error: "no program" }));
+        queueMicrotask(() => options.onClose(close));
         return {};
       },
     });
-    expect(await sourceOf("codex").read(testEnv({ runner: failed }))).toEqual({
-      windows: [],
-      error: "codex app-server could not be started",
-    });
+    expect(await sourceOf("codex").read(testEnv({ runner }))).toEqual({ windows: [], error });
   });
 
   test("an app-server that never answers times out on the injected clock and is stopped", async () => {
@@ -731,22 +682,22 @@ describe("codex app-server", () => {
     expect(runner.stops).toBe(1);
   });
 
-  test("a missing codex command is reported as missing", async () => {
-    const runner = fakeRunner({ missing: ["codex"] });
-    expect(await sourceOf("codex").available(testEnv({ runner }))).toBe(false);
-    expect(await sourceOf("codex").read(testEnv({ runner }))).toEqual({
-      windows: [],
-      error: "codex command is missing",
-    });
-  });
 });
 
 describe("OpenCode Go", () => {
+  /** pi's auth file holding `entries`. */
+  async function authFile(entries: Record<string, unknown>): Promise<string> {
+    const path = join(await tempRoot("operad-usage-opencode-"), "auth.json");
+    writeFileSync(path, JSON.stringify(entries));
+    return path;
+  }
+
+  const fetching = (answer: (url: string, init?: RequestInit) => unknown): typeof fetch =>
+    ((url: string, init?: RequestInit) => Promise.resolve(answer(url, init))) as unknown as typeof fetch;
+
   test("is asked with pi's key and answers three windows", async () => {
-    const root = await tempRoot("operad-usage-opencode-");
-    const authFile = join(root, "auth.json");
     const key = "sk-test-do-not-leak";
-    writeFileSync(authFile, JSON.stringify({ "opencode-go": { type: "api_key", key } }));
+    const piAuthFile = await authFile({ "opencode-go": { type: "api_key", key } });
     const requests: { url: string; authorization: string | null }[] = [];
     const body = {
       usage: {
@@ -757,11 +708,11 @@ describe("OpenCode Go", () => {
     };
     const snapshot = await sourceOf("opencode-go").read(
       testEnv({
-        piAuthFile: authFile,
-        fetch: ((url: string, init?: RequestInit) => {
+        piAuthFile,
+        fetch: fetching((url, init) => {
           requests.push({ url, authorization: new Headers(init?.headers).get("authorization") });
-          return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
-        }) as unknown as typeof fetch,
+          return new Response(JSON.stringify(body), { status: 200 });
+        }),
       }),
     );
     expect(requests).toEqual([{ url: "https://example.invalid/usage", authorization: `Bearer ${key}` }]);
@@ -773,24 +724,16 @@ describe("OpenCode Go", () => {
   });
 
   test("a refusal says which one, and no error ever holds the key", async () => {
-    const root = await tempRoot("operad-usage-opencode-");
-    const authFile = join(root, "auth.json");
     const key = "sk-test-do-not-leak";
-    writeFileSync(authFile, JSON.stringify({ "opencode-go": { key } }));
-    const answering = (status: number) =>
-      ((() => Promise.resolve(new Response("{}", { status }))) as unknown as typeof fetch);
+    const piAuthFile = await authFile({ "opencode-go": { key } });
+    const errorWith = async (fetch: typeof globalThis.fetch) =>
+      (await sourceOf("opencode-go").read(testEnv({ piAuthFile, fetch }))).error;
+    const answering = (status: number) => fetching(() => new Response("{}", { status }));
     const errors = [
-      (await sourceOf("opencode-go").read(testEnv({ piAuthFile: authFile, fetch: answering(401) }))).error,
-      (await sourceOf("opencode-go").read(testEnv({ piAuthFile: authFile, fetch: answering(403) }))).error,
-      (await sourceOf("opencode-go").read(testEnv({ piAuthFile: authFile, fetch: answering(500) }))).error,
-      (
-        await sourceOf("opencode-go").read(
-          testEnv({
-            piAuthFile: authFile,
-            fetch: (() => Promise.reject(new Error(`boom ${key}`))) as unknown as typeof fetch,
-          }),
-        )
-      ).error,
+      await errorWith(answering(401)),
+      await errorWith(answering(403)),
+      await errorWith(answering(500)),
+      await errorWith((() => Promise.reject(new Error(`boom ${key}`))) as unknown as typeof fetch),
       parseOpencodeGoUsage({ nothing: true }).error,
     ];
     expect(errors).toEqual([
@@ -804,21 +747,12 @@ describe("OpenCode Go", () => {
   });
 
   test("a body that is not JSON gives its own reason", async () => {
-    const root = await tempRoot("operad-usage-opencode-");
-    const authFile = join(root, "auth.json");
-    writeFileSync(authFile, JSON.stringify({ "opencode-go": { key: "sk-secret" } }));
-    const snapshot = await sourceOf("opencode-go").read(
-      testEnv({
-        piAuthFile: authFile,
-        fetch: (() =>
-          Promise.resolve({
-            status: 200,
-            ok: true,
-            json: () => Promise.reject(new Error("not json")),
-          } as unknown as Response)) as unknown as typeof fetch,
-      }),
-    );
-    expect(snapshot).toEqual({ windows: [], error: "OpenCode Go answered something that is not JSON" });
+    const piAuthFile = await authFile({ "opencode-go": { key: "sk-secret" } });
+    const fetch = fetching(() => ({ status: 200, ok: true, json: () => Promise.reject(new Error("not json")) }));
+    expect(await sourceOf("opencode-go").read(testEnv({ piAuthFile, fetch }))).toEqual({
+      windows: [],
+      error: "OpenCode Go answered something that is not JSON",
+    });
   });
 
   test("without a key in pi's file there is no OpenCode Go subscription", async () => {
@@ -855,14 +789,15 @@ describe("Grok", () => {
     });
   });
 
-  test("a period becomes the reply's label, and an unknown one keeps its own words", () => {
-    const one = (period: string): Snapshot =>
-      parseGrokUsage(`{"status":"ok","plan":"Premium","period":"${period}","usedPercent":1}`);
-    expect(one("weekly").windows[0]?.label).toBe("7d");
-    expect(one("daily").windows[0]?.label).toBe("1d");
-    expect(one("monthly").windows[0]?.label).toBe("30d");
-    expect(one("five-hour").windows[0]?.label).toBe("5h");
-    expect(one("per release").windows[0]?.label).toBe("per release");
+  test.each([
+    ["weekly", "7d"],
+    ["daily", "1d"],
+    ["monthly", "30d"],
+    ["five-hour", "5h"],
+    ["per release", "per release"],
+  ])("the period %p is the window labelled %p", (period, label) => {
+    const read = parseGrokUsage(`{"status":"ok","plan":"Premium","period":"${period}","usedPercent":1}`);
+    expect(read.windows[0]?.label).toBe(label);
   });
 
   test("an answer without a reset keeps its window and leaves the reset out", () => {
@@ -871,22 +806,19 @@ describe("Grok", () => {
     });
   });
 
-  test("text that is not an allowance, and a status other than ok, give no numbers", () => {
-    const failures = [
-      parseGrokUsage("not json at all"),
-      parseGrokUsage("[]"),
-      parseGrokUsage(`{"status":"error","plan":"Premium","period":"weekly","usedPercent":3}`),
-      parseGrokUsage(`{"status":"ok","plan":"Premium","period":"weekly"}`),
-      parseGrokUsage(`{"status":"ok","plan":"Premium","period":"","usedPercent":3}`),
-    ];
-    expect(failures.map((snapshot) => snapshot.error)).toEqual([
-      "grok usage printed no limits; is grok signed in?",
-      "grok usage printed no limits; is grok signed in?",
-      "grok usage printed no limits; is grok signed in?",
-      "grok gave usage in a shape this plugin does not know",
-      "grok gave usage in a shape this plugin does not know",
-    ]);
-    expect(failures.every((snapshot) => snapshot.windows.length === 0)).toBe(true);
+  const NO_LIMITS = "grok usage printed no limits; is grok signed in?";
+  const UNKNOWN_SHAPE = "grok gave usage in a shape this plugin does not know";
+
+  test.each([
+    ["not json at all", NO_LIMITS],
+    ["[]", NO_LIMITS],
+    [`{"status":"error","plan":"Premium","period":"weekly","usedPercent":3}`, NO_LIMITS],
+    [`{"status":"ok","plan":"Premium","period":"weekly"}`, UNKNOWN_SHAPE],
+    [`{"status":"ok","plan":"Premium","period":"","usedPercent":3}`, UNKNOWN_SHAPE],
+  ])("the answer %p gives no numbers", (text, error) => {
+    const read = parseGrokUsage(text);
+    expect(read.error).toBe(error);
+    expect(read.windows).toEqual([]);
   });
 
   test("a reply that read only part of the plan gives its reason and no numbers", () => {
@@ -900,7 +832,7 @@ describe("Grok", () => {
     expect(partial("null").windows).toHaveLength(1);
   });
 
-  test("a reading runs grok usage --json, gives its error line, and reports a missing command", async () => {
+  test("a reading runs grok usage --json and gives its error line", async () => {
     const runner = fakeRunner({
       run: () =>
         Promise.resolve({
@@ -923,12 +855,6 @@ describe("Grok", () => {
       error: "grok usage: not signed in; run grok login",
     });
 
-    const missing = fakeRunner({ missing: ["grok"] });
-    expect(await sourceOf("grok").available(testEnv({ runner: missing }))).toBe(false);
-    expect(await sourceOf("grok").read(testEnv({ runner: missing }))).toEqual({
-      windows: [],
-      error: "grok command is missing",
-    });
   });
 
   test("Grok never reads a credential file", () => {

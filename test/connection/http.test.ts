@@ -223,8 +223,8 @@ describe("the agents' settings", () => {
     const f = await httpFixture();
     expect(await f.api.readAgentSettings()).toEqual({
       agents: [
-        { name: "fake", wallTimeSecs: 600, stallSecs: 60, model: "small", usage: ["fake"] },
-        { name: "pi", wallTimeSecs: 3600, stallSecs: 600, usage: ["opencode-go"] },
+        { name: "fake", sessions: 1, wallTimeSecs: 600, stallSecs: 60, model: "small", usage: ["fake"] },
+        { name: "pi", sessions: 1, wallTimeSecs: 3600, stallSecs: 600, usage: ["opencode-go"] },
       ],
     });
     expect((await f.api.readAgentUsage()).usage).toEqual(USAGE.map((row) => ({ ...row })));

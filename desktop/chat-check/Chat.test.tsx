@@ -3450,7 +3450,7 @@ const EXPAND = "id:expand";
 
 /** Which line the corner shows: its colour token and width. */
 const lineOf = (app: Opened): string | undefined =>
-  ["weak", "ink", "now"].flatMap((color) => [`${color}:2`, `${color}:3`]).find((look) => app.shows(`id:expand-line:${look}`));
+  ["ink", "now"].flatMap((color) => ["3", "3.5", "4"].map((width) => `${color}:${width}`)).find((look) => app.shows(`id:expand-line:${look}`));
 
 const fieldHeight = (app: Opened): number => boxOf(app, "id:message-field").height;
 
@@ -3578,12 +3578,12 @@ test("from the keyboard the corner expands and collapses, keeps the focus, and s
   await app.waitFor("id:draft");
   await app.type("id:draft", "x");
   await app.keyboard.press("Shift+Tab");
-  expect(lineOf(app)).toBe("now:3");
+  expect(lineOf(app)).toBe("now:3.5");
   expect(ringed(app, "expand")).toBe(false);
   expect(ringed(app, "message-field")).toBe(false);
   await app.keyboard.press("Enter");
   expect(fieldHeight(app)).toBe(350);
-  expect(lineOf(app)).toBe("now:3");
+  expect(lineOf(app)).toBe("now:3.5");
   await app.keyboard.press("Space");
   expect(fieldHeight(app) < 100).toBe(true);
   // Escape does nothing to it.
@@ -3593,21 +3593,21 @@ test("from the keyboard the corner expands and collapses, keeps the focus, and s
   // Tab goes on to the text: the field has its ring again, and the line its colour.
   await app.keyboard.press("Tab");
   expect(ringed(app, "message-field")).toBe(true);
-  expect(lineOf(app)).toBe("now:2");
+  expect(lineOf(app)).toBe("now:3");
 });
 
-test("the corner line's colour follows its state: at rest, under the pointer, held, and while the field has the focus", async () => {
+test("the corner arc's colour follows its state: at rest, under the pointer, held, and while the field has the focus", async () => {
   const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
   await app.waitFor("id:message-field");
-  expect(lineOf(app)).toBe("weak:2");
-  await app.hover(EXPAND);
-  expect(lineOf(app)).toBe("ink:2");
-  await app.dragAndHold(EXPAND, { x: 0, y: 0 });
   expect(lineOf(app)).toBe("ink:3");
+  await app.hover(EXPAND);
+  expect(lineOf(app)).toBe("ink:3.5");
+  await app.dragAndHold(EXPAND, { x: 0, y: 0 });
+  expect(lineOf(app)).toBe("ink:4");
   await app.drop();
   await app.hover("id:send");
   await app.type("id:draft", "x");
-  expect(lineOf(app)).toBe("now:2");
+  expect(lineOf(app)).toBe("now:3");
   expect(ringed(app, "message-field")).toBe(true);
 });
 

@@ -64,77 +64,72 @@ describe("findGit", () => {
     expect(probe()).toBe(program);
   });
 
-  test("Linux returns the PATH answer and runs nothing", () => {
-    const { host, runs } = fakeHost({ onPath: STUB });
-    expect(findGit(host)).toBe(STUB);
-    expect(runs).toEqual([]);
-  });
+  const XCODE_SELECT = ["/usr/bin/xcode-select", "-p"];
+  const WINDOWS_GIT = join("C:\\Program Files", "Git", "cmd", "git.exe");
 
-  test("macOS: a Homebrew git on PATH is trusted without xcode-select", () => {
-    const { host, runs } = fakeHost({ platform: "darwin", onPath: HOMEBREW });
-    expect(findGit(host)).toBe(HOMEBREW);
-    expect(runs).toEqual([]);
-  });
+  interface Row {
+    readonly name: string;
+    readonly fake: Fake;
+    readonly found: string | undefined;
+    /** The commands run to decide; not looked at when unset. */
+    readonly runs?: readonly (readonly string[])[];
+  }
 
-  test("macOS: a short PATH still finds Homebrew by its usual place", () => {
-    const { host } = fakeHost({ platform: "darwin", onPath: null, files: [HOMEBREW] });
-    expect(findGit(host)).toBe(HOMEBREW);
-  });
+  const rows: readonly Row[] = [
+    { name: "Linux returns the PATH answer and runs nothing", fake: { onPath: STUB }, found: STUB, runs: [] },
+    {
+      name: "macOS: a Homebrew git on PATH is trusted without xcode-select",
+      fake: { platform: "darwin", onPath: HOMEBREW },
+      found: HOMEBREW,
+      runs: [],
+    },
+    {
+      name: "macOS: a short PATH still finds Homebrew by its usual place",
+      fake: { platform: "darwin", onPath: null, files: [HOMEBREW] },
+      found: HOMEBREW,
+    },
+    {
+      name: "macOS: the stub is refused when xcode-select -p fails",
+      fake: { platform: "darwin", onPath: STUB, files: [STUB], xcode: { code: 2, out: "" } },
+      found: undefined,
+      runs: [XCODE_SELECT],
+    },
+    {
+      name: "macOS: the stub is trusted when the selected directory holds a git",
+      fake: { platform: "darwin", onPath: STUB, files: [`${TOOLS}/usr/bin/git`], xcode: { code: 0, out: TOOLS } },
+      found: STUB,
+    },
+    {
+      name: "macOS: a selected directory with no git in it is refused",
+      fake: { platform: "darwin", onPath: STUB, xcode: { code: 0, out: TOOLS } },
+      found: undefined,
+    },
+    {
+      name: "macOS: xcode-select runs by absolute path, so a fake earlier on PATH is not used",
+      fake: { platform: "darwin", env: { PATH: "/tmp/fake-bin" }, onPath: STUB, xcode: { code: 2, out: "" } },
+      found: undefined,
+      runs: [XCODE_SELECT],
+    },
+    {
+      name: "Windows: the usual places are looked at when PATH has no git",
+      fake: {
+        platform: "win32",
+        env: { PATH: "", ProgramFiles: "C:\\Program Files" },
+        onPath: null,
+        files: [WINDOWS_GIT],
+      },
+      found: WINDOWS_GIT,
+    },
+    {
+      name: "Windows: nothing on PATH and nowhere else is not installed",
+      fake: { platform: "win32", env: { PATH: "" }, onPath: null },
+      found: undefined,
+    },
+  ];
 
-  test("macOS: the stub is refused when xcode-select -p fails", () => {
-    const { host, runs } = fakeHost({
-      platform: "darwin",
-      onPath: STUB,
-      files: [STUB],
-      xcode: { code: 2, out: "" },
-    });
-    expect(findGit(host)).toBeUndefined();
-    expect(runs).toEqual([["/usr/bin/xcode-select", "-p"]]);
-  });
-
-  test("macOS: the stub is trusted when the selected directory holds a git", () => {
-    const { host } = fakeHost({
-      platform: "darwin",
-      onPath: STUB,
-      files: [`${TOOLS}/usr/bin/git`],
-      xcode: { code: 0, out: TOOLS },
-    });
-    expect(findGit(host)).toBe(STUB);
-  });
-
-  test("macOS: a selected directory with no git in it is refused", () => {
-    const { host } = fakeHost({
-      platform: "darwin",
-      onPath: STUB,
-      xcode: { code: 0, out: TOOLS },
-    });
-    expect(findGit(host)).toBeUndefined();
-  });
-
-  test("macOS: xcode-select runs by absolute path, so a fake earlier on PATH is not used", () => {
-    const { host, runs } = fakeHost({
-      platform: "darwin",
-      env: { PATH: "/tmp/fake-bin" },
-      onPath: STUB,
-      xcode: { code: 2, out: "" },
-    });
-    expect(findGit(host)).toBeUndefined();
-    expect(runs[0]?.[0]).toBe("/usr/bin/xcode-select");
-  });
-
-  test("Windows: the usual places are looked at when PATH has no git", () => {
-    const program = join("C:\\Program Files", "Git", "cmd", "git.exe");
-    const { host } = fakeHost({
-      platform: "win32",
-      env: { PATH: "", ProgramFiles: "C:\\Program Files" },
-      onPath: null,
-      files: [program],
-    });
-    expect(findGit(host)).toBe(program);
-  });
-
-  test("Windows: nothing on PATH and nowhere else is not installed", () => {
-    const { host } = fakeHost({ platform: "win32", env: { PATH: "" }, onPath: null });
-    expect(findGit(host)).toBeUndefined();
+  test.each([...rows])("$name", ({ fake, found, runs }) => {
+    const made = fakeHost(fake);
+    expect(findGit(made.host)).toBe(found);
+    if (runs !== undefined) expect(made.runs).toEqual(runs.map((run) => [...run]));
   });
 });
