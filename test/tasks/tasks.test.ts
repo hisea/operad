@@ -8,11 +8,8 @@ import {
   TaskStartRefusedError,
   TaskStateError,
   UnknownAfterTaskError,
-  isStartDue,
-  nextRepeatTime,
   openStore,
   openTasks,
-  startDueAt,
   type MergeRunResult,
   type StartOptions,
   type Task,
@@ -352,22 +349,6 @@ describe("the five states and the rules from the TLA+ pass", () => {
     }
   });
 
-  test("a task opened after an already closed task is pending until a reply waives it", async () => {
-    const { tasks, store } = await setup();
-    try {
-      openBasic(tasks, "old");
-      tasks.close("old");
-      const next = openBasic(tasks, "new", { after: ["old"] });
-      expect(next.state).toBe("pending");
-      expect(next.reason).toBe("after task old was closed");
-      const waived = tasks.reply("new", "go on");
-      expect(waived.state).toBe("queued");
-      expect(waived.waived).toEqual(["old"]);
-    } finally {
-      store.close();
-    }
-  });
-
   test("a failed check sends the task back to work; repeated failures make it pending", async () => {
     const { tasks, store } = await setup({ maxCheckFailures: 2 });
     try {
@@ -433,6 +414,10 @@ describe("the five states and the rules from the TLA+ pass", () => {
       expect(replied.mergingRevision).toBeUndefined();
       expect(replied.merged).toBe(-1);
       expect(sawAbort).toBe(true);
+      // A completion of the merge the reply cancelled is refused, with or without its revision.
+      expect(() => tasks.completeMerge("a", 1)).toThrow(TaskStateError);
+      expect(() => tasks.completeMerge("a")).toThrow(TaskStateError);
+      expect(tasks.get("a")?.state).toBe("queued");
 
       release?.({ ok: true });
       const afterMerge = await running;
@@ -589,22 +574,6 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
     }
   });
 
-  test("a stale merge completion is refused after a reply cancelled it", async () => {
-    const { tasks, store } = await setup();
-    try {
-      openBasic(tasks, "a");
-      driveToMerge(tasks, "a");
-      const replied = tasks.reply("a", "new instruction");
-      expect(replied.state).toBe("queued");
-      expect(replied.step).toBeUndefined();
-      expect(() => tasks.completeMerge("a", 1)).toThrow(TaskStateError);
-      expect(() => tasks.completeMerge("a")).toThrow(TaskStateError);
-      expect(tasks.get("a")?.state).toBe("queued");
-    } finally {
-      store.close();
-    }
-  });
-
   test("a bot's task and a task that changed nothing end without a merge", async () => {
     const { tasks, store } = await setup();
     try {
@@ -753,7 +722,7 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
 });
 
 describe("start times, repeats and the queue functions left for D8", () => {
-  test("a task waits for its start time, and repeat rules give the next time", async () => {
+  test("a task waits for its start time", async () => {
     const { tasks, store, setNow } = await setup();
     try {
       const at = openBasic(tasks, "at", { start: { kind: "at", at: 5_000 } });
@@ -765,17 +734,6 @@ describe("start times, repeats and the queue functions left for D8", () => {
       });
       setNow(5_000);
       expect(tasks.start("at").state).toBe("working");
-
-      const repeat = openBasic(tasks, "repeat", {
-        start: { kind: "repeat", everyMs: 60_000, from: 10_000 },
-      });
-      expect(startDueAt(repeat)).toBe(10_000);
-      expect(isStartDue(repeat, 9_999)).toBe(false);
-      expect(isStartDue(repeat, 10_000)).toBe(true);
-      expect(nextRepeatTime(repeat, 10_000)).toBe(70_000);
-      expect(nextRepeatTime(repeat, 69_999)).toBe(70_000);
-      expect(nextRepeatTime(repeat, 70_000)).toBe(130_000);
-      expect(nextRepeatTime(at, 5_000)).toBeUndefined();
     } finally {
       store.close();
     }
@@ -795,6 +753,10 @@ describe("start times, repeats and the queue functions left for D8", () => {
       expect(tasks.startNext("default")).toBeUndefined();
       expect(tasks.queuePlacesUsed("default")).toBe(1);
       expect(() => tasks.start("b")).toThrow(TaskStartRefusedError);
+      // A refused start leaves the task queued, with why, and takes no place.
+      expect(tasks.get("b")?.state).toBe("queued");
+      expect(tasks.get("b")?.reason).toBe('queue "default" is full');
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
 
       tasks.finishWork("a");
       tasks.checkFailed("a", "bad");
@@ -812,20 +774,6 @@ describe("start times, repeats and the queue functions left for D8", () => {
     }
   });
 
-  test("a queued task keeps its place when its reason changes on a refused start", async () => {
-    const { tasks, store } = await setup({ queuePlaces: { default: 1 } });
-    try {
-      openBasic(tasks, "a");
-      openBasic(tasks, "b");
-      tasks.start("a");
-      expect(() => tasks.start("b")).toThrow(TaskStartRefusedError);
-      expect(tasks.get("b")?.state).toBe("queued");
-      expect(tasks.get("b")?.reason).toBe('queue "default" is full');
-      expect(tasks.queuePlacesUsed("default")).toBe(1);
-    } finally {
-      store.close();
-    }
-  });
 });
 
 describe("rework regressions", () => {

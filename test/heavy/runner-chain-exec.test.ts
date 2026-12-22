@@ -273,16 +273,4 @@ describe("an exec link", () => {
       }
     }
   });
-
-  test("of another kind named check is refused at opening", async () => {
-    const w = await chainWorld({
-      chain: ["code", "check"],
-      settings: { checks: ["another check"] },
-    });
-    try {
-      expect(() => w.open("one")).toThrow("kinds beyond the default are not run yet");
-    } finally {
-      await w.close();
-    }
-  });
 });

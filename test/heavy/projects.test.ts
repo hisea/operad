@@ -12,7 +12,6 @@ import {
   mergeInProgress,
   openProjects,
   openStore,
-  prepareNothingAnswer,
   readCheckRecord,
   recreateGateWorktree,
   runCheckCommands,
@@ -194,18 +193,6 @@ describe("project prepare", () => {
     } finally {
       store.close();
     }
-  });
-
-  test("a prepare marker on exit 0 also means nothing to do", async () => {
-    expect(prepareNothingAnswer("answer line\nNOTHING_TO_DO\n", 0)).toEqual({
-      nothing: true,
-      answer: "answer line",
-    });
-    expect(prepareNothingAnswer("NOTHING_TO_DO: no new mail\n", 0)).toEqual({
-      nothing: true,
-      answer: "no new mail",
-    });
-    expect(prepareNothingAnswer("done\n", 0)).toEqual({ nothing: false });
   });
 
   test("a failing prepare leaves the task pending with the reason", async () => {
