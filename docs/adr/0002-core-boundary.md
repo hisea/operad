@@ -209,6 +209,14 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | waiting for you | 等你处理 |
 | waiting for a place | 等待空位 |
 | waiting for you to approve the Look link (Look) | 等你批准 Look 环节 |
+| waiting for you to approve the Code link (built-in kind) | 等你批准 代码 环节 |
+| waiting for you to approve the Checks link (built-in kind) | 等你批准 测试 环节 |
+| waiting for you to approve the Review link (built-in kind) | 等你批准 审查 环节 |
+| waiting for you to approve the Merge link (built-in kind) | 等你批准 合并 环节 |
+| t1 "one" is pending: waiting for you to accept the task\n\nI changed the parser. (the server head and reason code, then the task's own words) | t1 “one” 待处理：等你验收任务\n\nI changed the parser. |
+| t1 "one" is done\n\nFirst block. (the task's own words follow as written) | t1 “one” 完成\n\nFirst block. |
+| t1 "one" is closed (a task without a title says t1 is closed) | t1 “one” 已关闭 |
+| t1 "one" reports:\n\nstill waiting (the report follows as written) | t1 “one” 报告：\n\nstill waiting |
 | waiting for you to accept the task | 等你验收任务 |
 | second time | 第二次 |
 | failed 3 times (3) | 失败 3 次 |
@@ -383,7 +391,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | 1 more is waiting for you (1) | 还有 1 件事在等你 |
 | 4 more are waiting for you (4) | 还有 4 件事在等你 |
 
-- The server's lines in Simplified Chinese (界面语言, zh-Hans; 261221-qhd6): the server sends each waiting reason and each line it writes in a chat as a code with its data and the English text (the `ServerLine` of the HTTP interface); an app shows the sentence below for a code it knows in the language in use, and the server's English for a code it does not know. The codes and data are in `src/connection/lines.ts` and their Chinese in `desktop/src/logic/serverlines.ts`. The server's tasks' step names are the codes already in `TaskStep` (prepare, work, check, merge, review), which the apps word in the language in use. These are new sentences, for the owner to accept:
+- The server's lines in Simplified Chinese (界面语言, zh-Hans; 261221-qhd6): the server sends each waiting reason and each line it writes in a chat as a code with its data and the English text (the `ServerLine` of the HTTP interface); an app shows the sentence below for a code it knows in the language in use, and the server's English for a code it does not know. The codes and data are in `src/connection/lines.ts` and their Chinese in `desktop/src/logic/serverlines.ts`. The server's tasks' step names are the codes already in `TaskStep` (prepare, work, check, merge, review), which the apps word in the language in use. The Chinese of the task's feed lines and of the built-in kinds of waiting for approval below was approved by the owner on 2026-12-22 (approved in advance that night). These are new sentences, for the owner to accept:
 
 | English | 中文 |
 |---|---|
@@ -487,7 +495,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "Search models" (搜索模型), the placeholder and the screen-reader name of the search field at the top of the model list in the menu on the model's name of a bot's chat; owner, 2026-12-20.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
-- The reason a task waits for the person, replacing "waiting for acceptance": at a person link, "waiting for you to approve the <kind> link" (等你批准 <kind> 环节), with the kind shown by its name as written and the built-in kinds by their names; at the end of a chain and for a task with no chain, "waiting for you to accept the task" (等你验收任务); owner, 2026-12-21.
+- The reason a task waits for the person, replacing "waiting for acceptance": at a person link, "waiting for you to approve the <kind> link" (等你批准 <kind> 环节), with a project's own kind shown as written and the four built-in kinds by their names, and in Chinese by the names `kindName` uses: Code is 代码, Checks is 测试, Review is 审查 and Merge is 合并 (owner, 2026-12-22, approved in advance that night); at the end of a chain and for a task with no chain, "waiting for you to accept the task" (等你验收任务); owner, 2026-12-21.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
 - "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 
