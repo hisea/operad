@@ -35,7 +35,7 @@ Every task of a project is in one queue, set in `.operad/project.json`. `agents`
 }
 ```
 
-- `hard` allows two models. A task that names none runs the first; it may ask for the other when it is opened.
+- `hard` allows two models. A task that names none runs the first; it may ask for the other when it is opened. A model is named by its value, the name its agent's program takes: for claude opus is the newest Opus, and sonnet, fable and haiku are the other aliases. The apps show the name the agent gives the model, beside its value when the name repeats.
 - `checks` has no agents: it is for commands. `checksQueue` puts the project's [checks](checks.md) there, so only one runs at a time.
 - A task that names no queue goes to `defaultQueue`.
 - `workerNode` in a queue runs its checks, command steps and agents on that [worker node](worker-nodes.md). Its agents may only be `pi`. Only the person sets it.

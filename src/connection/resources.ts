@@ -9,6 +9,7 @@
 import {
   agentCapabilities,
   agentSettingsFor,
+  catalogModelName,
   defaultAccess,
   providersOfAgent,
   type AccessLevel,
@@ -378,13 +379,15 @@ function stepsJson(tasks: Tasks, task: Task): Json {
   return progress === undefined ? { steps: tasks.barSteps(task) } : { progress };
 }
 
-export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): Json {
+export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"], models?: ModelCatalog): Json {
   const reason =
     task.reason !== undefined &&
     (task.state === "queued" ||
       task.state === "pending" ||
       (task.state === "working" && isFullQueueReason(task.reason)));
   const offered = offeredMessages(task);
+  const agent = tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined);
+  const model = tasks.modelOf(task);
   return {
     id: task.id,
     ...optional("title", task.title),
@@ -393,8 +396,9 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...(reason ? { ...optional("reason", task.reason), reasonLine: taskReasonLine(task.reason ?? "") } : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
-    ...optional("agent", tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined)),
-    ...optional("model", tasks.modelOf(task)),
+    ...optional("agent", agent),
+    ...optional("model", model),
+    ...optional("modelDisplayName", catalogModelName(models, agent, model)),
     chat: task.id,
     ...optional("reviewOf", task.review?.of),
     ...stepsJson(tasks, task),
@@ -405,12 +409,13 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
 }
 
 // What the bot list shows of a bot; the change stream compares it, so a field added here is followed too.
-export function botJson(bot: Bot): Json {
+export function botJson(bot: Bot, models?: ModelCatalog): Json {
   return {
     id: bot.id,
     name: bot.name,
     agent: bot.agent,
     ...optional("model", bot.model),
+    ...optional("modelDisplayName", catalogModelName(models, bot.agent, bot.model)),
     ...optional("effort", bot.effort),
     folder: bot.folder,
     access: botAccess(bot),
@@ -628,16 +633,32 @@ function unopenedModel(options: ResourcesOptions, target: ChatTarget): string | 
   }
 }
 
+/** The agent a chat not begun yet will run. */
+function unopenedAgent(options: ResourcesOptions, target: ChatTarget): string | undefined {
+  if (target.kind === "task") {
+    return target.found.tasks.agentOf(target.found.task) ?? (target.found.task.owner.type === "bot" ? options.bots?.find(target.found.task.owner.id)?.agent : undefined);
+  }
+  if (target.kind === "bot") return target.bot.agent;
+  try {
+    return projectChatAgent(options, target.project).agent;
+  } catch {
+    return undefined;
+  }
+}
+
 function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
   const owner =
     target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
+  const agent = chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined);
+  // A chat on an agent of its own does not run the model its owner names.
+  const model = chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined;
   return {
     id,
     kind: target.kind,
     owner,
-    ...optional("agent", chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
-    // A chat on an agent of its own does not run the model its owner names.
-    ...optional("model", chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined),
+    ...optional("agent", agent),
+    ...optional("model", model),
+    ...optional("modelDisplayName", catalogModelName(options.models, agent ?? unopenedAgent(options, target), model)),
     messages: (chat?.messages ?? []).map(messageJson),
     waiting: (chat?.waiting ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
@@ -663,7 +684,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
       ...optional("after", question.after),
       closedAt: question.closedAt,
     })),
-    ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task, options.bots) } : {}),
+    ...(target.kind === "task" ? { task: taskSummary(target.found.tasks, target.found.task, options.bots, options.models) } : {}),
     lastEventId: String(lastEventId),
   };
 }
@@ -698,7 +719,10 @@ function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: T
   else found.tasks.startQueued(undefined, { owner: found.task.owner });
   const all = found.tasks.list({ owner: found.task.owner });
   const task = found.tasks.get(found.task.id);
-  const view = task === undefined ? undefined : scheduledView(task, all, (item) => found.tasks.modelOf(item));
+  const view = task === undefined ? undefined : scheduledView(task, all, (item) => found.tasks.modelOf(item), (item, model) => {
+    const agent = found.tasks.agentOf(item) ?? (item.owner.type === "bot" ? options.bots?.find(item.owner.id)?.agent : undefined);
+    return catalogModelName(options.models, agent, model);
+  });
   if (view === undefined) throw new HttpRefusal(409, `task "${id}" is not a scheduled task`);
   return scheduledJson(view);
 }
@@ -780,7 +804,7 @@ async function searchWikiJson(input: HandlerInput, options: ResourcesOptions): P
 function afterAction(options: ResourcesOptions, found: FoundTask): Json {
   if (found.project !== undefined) startWaiting(options, found.project);
   const task = found.tasks.get(found.task.id) ?? found.task;
-  return taskSummary(found.tasks, task, options.bots);
+  return taskSummary(found.tasks, task, options.bots, options.models);
 }
 
 /** The agent a project's chat runs: the first of its default queue, on that queue's model for it. */
@@ -833,7 +857,7 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     const { task: after } = await replyToTask(tasks, options.chats, task.id, text);
     if (project !== undefined) startWaiting(options, project);
     // Stored; whether a running agent takes it is not known yet.
-    return { chat: after.id, delivered: false, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots) };
+    return { chat: after.id, delivered: false, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots, options.models) };
   }
   await ensureOwnChat(options, id, target);
   // A message sent while a reply runs waits for it to end, with its files.
@@ -902,8 +926,9 @@ function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoic
   const botEffort = agent === bot.agent ? bot.effort : undefined;
   const choices = agentChoices(agent, options.agents, botModel, options.models);
   const model = botModel ?? agentSettingsFor(options.agents, agent).model;
-  const value = (chose: string | undefined, own: string | undefined): Json => ({
+  const value = (chose: string | undefined, own: string | undefined, displayName?: string): Json => ({
     ...optional("value", chose ?? own),
+    ...optional("displayName", displayName),
     isDefault: chose === undefined,
   });
   const agents = options.agentNames
@@ -911,10 +936,18 @@ function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoic
     .map((name) => ({ name, access: [...levelsOf(name)], choosable: levelsOf(name).includes(botAccess(bot)) }));
   return {
     agent: value(chosen.agent, bot.agent),
-    model: value(chosen.model, model),
+    model: value(chosen.model, model, catalogModelName(options.models, agent, chosen.model ?? model)),
     effort: value(chosen.effort, botEffort),
     access: value(chosen.access, botAccess(bot)),
-    options: { agents, botAccess: botAccess(bot), models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
+    options: {
+      agents,
+      botAccess: botAccess(bot),
+      models: [...choices.models],
+      modelOptions: choices.modelOptions.map((model) => ({ value: model.value, ...(model.displayName === undefined ? {} : { displayName: model.displayName }) })),
+      typed: choices.typed,
+      efforts: [...choices.efforts],
+      access: [...choices.access],
+    },
   };
 }
 
@@ -1140,13 +1173,13 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
   const open = await options.chats.openQuestions();
   for (const { task, tasks } of allTasks(options)) {
     if (task.state === "pending") {
-      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots) } });
+      items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots, options.models) } });
     } else if (task.state === "working") {
       for (const question of open.get(task.id) ?? []) {
         items.push({
           time: question.askedAt,
           key: `${task.id}\u0000${question.id}`,
-          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots) },
+          item: { kind: "question", chat: task.id, question: questionJson(question), task: taskSummary(tasks, task, options.bots, options.models) },
         });
       }
     }
@@ -1178,7 +1211,7 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const review = reviewView(tasks, task);
   const asked = project === undefined ? undefined : approvalAsked(project.projects, options.store, task);
   return {
-    ...taskSummary(tasks, task, options.bots),
+    ...taskSummary(tasks, task, options.bots, options.models),
     ...optional("chain", taskChainView(task)),
     ...optional(
       "links",
@@ -1286,7 +1319,7 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
       .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
       .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
       .filter(({ task }) => states.length === 0 || states.includes(task.state))
-      .map(({ task, tasks }) => taskSummary(tasks, task, options.bots)),
+      .map(({ task, tasks }) => taskSummary(tasks, task, options.bots, options.models)),
   };
 }
 
@@ -1352,6 +1385,7 @@ function readAgentSettings(_input: HandlerInput, options: ResourcesOptions): Jso
         wallTimeSecs: settings.wallTimeSecs,
         stallSecs: settings.stallSecs,
         ...optional("model", settings.model),
+        ...optional("modelDisplayName", catalogModelName(options.models, name, settings.model)),
         usage: providersOfAgent(name, settings.model, queues),
       };
     }),
@@ -1428,8 +1462,8 @@ async function logOutTailnet(input: HandlerInput, options: ResourcesOptions): Pr
 
 /** The handlers by operationId; the streams (`chatEvents`, `terminalEvents`) are served by `stream.ts` and `terminals.ts`. */
 export const HANDLERS: Readonly<Record<string, Handler>> = {
-  listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map(botJson) }),
-  readBot: (input, options) => botJson(botNamed(options, param(input, "bot"))),
+  listBots: (_input, options) => ({ bots: (options.bots?.list() ?? []).map((bot) => botJson(bot, options.models)) }),
+  readBot: (input, options) => botJson(botNamed(options, param(input, "bot")), options.models),
   readBotOptions: (_input, options) => botOptionsOf(options),
   makeBot: async (input, options) => {
     const given = botSettingsOf(body(input));
@@ -1443,11 +1477,11 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
       ...(given.skillPaths === undefined ? {} : { skillPaths: given.skillPaths }),
       ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
     };
-    return botJson(await createBotInHome(botContext(options), made));
+    return botJson(await createBotInHome(botContext(options), made), options.models);
   },
   changeBot: async (input, options) =>
-    botJson(await changeBotInHome(botContext(options), param(input, "bot"), botSettingsOf(body(input)))),
-  deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot"))),
+    botJson(await changeBotInHome(botContext(options), param(input, "bot"), botSettingsOf(body(input))), options.models),
+  deleteBot: async (input, options) => botJson(await removeBotFromHome(botContext(options), param(input, "bot")), options.models),
   listProjects: (_input, options) => ({ projects: options.projects.map(projectJson) }),
   readProject: (input, options) => projectJson(projectNamed(options, param(input, "project"))),
   openTask,
@@ -1486,7 +1520,11 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
     const found = allTasks(options);
     const owners = new Map(found.map((item) => [item.task.id, item.tasks]));
     const modelOf = (task: Task): string | undefined => owners.get(task.id)?.modelOf(task);
-    return { scheduled: listScheduled(found.map(({ task }) => task), modelOf).map(scheduledJson) };
+    const agentOf = (task: Task): string | undefined =>
+      owners.get(task.id)?.agentOf(task) ?? (task.owner.type === "bot" ? options.bots?.find(task.owner.id)?.agent : undefined);
+    const modelDisplayNameOf = (task: Task, model: string | undefined): string | undefined =>
+      catalogModelName(options.models, agentOf(task), model);
+    return { scheduled: listScheduled(found.map(({ task }) => task), modelOf, modelDisplayNameOf).map(scheduledJson) };
   },
   pauseTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.pause(id)),
   resumeTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.resume(id)),

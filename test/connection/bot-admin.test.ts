@@ -279,8 +279,8 @@ describe("what a form needs", () => {
     const options = await f.api.readBotOptions();
     expect(options).toEqual({
       agents: [
-        { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"], typed: false },
-        { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], typed: true },
+        { name: "fake", access: ["plan", "edits", "full"], efforts: [], skills: false, models: ["small"], modelOptions: [{ value: "small" }], typed: false },
+        { name: "pi", access: ["plan", "edits", "full"], efforts: ["off", "minimal", "low", "medium", "high", "xhigh", "max"], skills: true, models: [], modelOptions: [], typed: true },
       ],
       folder: join(a.home, "bots"),
       skills: [{ name: "reader", description: "Reads things.", path: skills }],

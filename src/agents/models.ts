@@ -18,7 +18,7 @@ import { askAgyModels } from "./agy/models.ts";
 import { askClaudeModels } from "./claude/models.ts";
 import { askCodexModels } from "./codex/models.ts";
 import { askGrokModels } from "./grok/models.ts";
-import { AskFailed, type AskModels } from "./model-ask.ts";
+import { AskFailed, type AskModels, type ModelOption } from "./model-ask.ts";
 import { askPiModels, piInstallOf } from "./pi/models.ts";
 import type { PiInstall } from "./pi/pi-install.ts";
 import { platformCommandRunner } from "./usage/runner.ts";
@@ -33,7 +33,7 @@ export const MODEL_REFRESH_MS = 3_600_000;
 /** What is known of an agent's models. */
 export type ModelAnswer =
   /** The agent named them. */
-  | { readonly kind: "listed"; readonly models: readonly string[] }
+  | { readonly kind: "listed"; readonly models: readonly ModelOption[] }
   /** The first question has not been answered yet. */
   | { readonly kind: "waiting" }
   /** The agent has no way to say, or its program is not there, or it did not answer. */
@@ -47,6 +47,23 @@ export interface ModelCatalog {
 
 /** A catalog with no answer yet that starts nothing: the list of every agent is what the settings name. */
 export const NO_MODEL_CATALOG: ModelCatalog = { read: () => ({ kind: "waiting" }) };
+
+/** The name to show of one model value in an agent's answer, or undefined when the agent gave none or did not list it. */
+export function modelDisplayNameOf(answer: ModelAnswer, value: string | undefined): string | undefined {
+  if (value === undefined || answer.kind !== "listed") return undefined;
+  return answer.models.find((model) => model.value === value)?.displayName;
+}
+
+/** The name to show of one model of an agent, reading what the catalog says now. */
+export function catalogModelName(catalog: ModelCatalog | undefined, agent: string | undefined, value: string | undefined): string | undefined {
+  return catalog === undefined || agent === undefined ? undefined : modelDisplayNameOf(catalog.read(agent), value);
+}
+
+/** The model option of an agent's answer by value, or undefined when it does not list it. */
+export function modelOptionOf(answer: ModelAnswer, value: string | undefined): ModelOption | undefined {
+  if (value === undefined || answer.kind !== "listed") return undefined;
+  return answer.models.find((model) => model.value === value);
+}
 
 export interface ModelCatalogOptions {
   readonly log: (message: string) => void;
@@ -109,7 +126,7 @@ export function agentProgramFound(agent: string, home: string | undefined): bool
 }
 
 interface AgentState {
-  models?: readonly string[] | undefined;
+  models?: readonly ModelOption[] | undefined;
   /** The program the models were read from. */
   modelsFor?: string | undefined;
   /** When the last question ended. */

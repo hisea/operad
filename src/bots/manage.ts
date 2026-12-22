@@ -12,7 +12,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
+import { agentCapabilities, modelOptionOf, modelValues, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog, type ModelOption } from "../agents/index.ts";
 import { homePaths } from "../platform/home-paths.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
@@ -584,6 +584,8 @@ export interface AgentOption {
   /** False when the agent cannot take skills, so a form says its skills do nothing. */
   readonly skills: boolean;
   readonly models: readonly string[];
+  /** The same models in the same order, each with the display name its agent gave when it gave one. */
+  readonly modelOptions?: readonly ModelOption[];
   /** A model's name may be typed (see `AgentChoices`); an agent with no model at all takes a typed name as well. */
   readonly typed: boolean;
 }
@@ -668,6 +670,8 @@ export interface AgentChoices {
   readonly efforts: readonly string[];
   /** The models the agent itself says it has, then its settings' model and the one a bot of it has; none twice. */
   readonly models: readonly string[];
+  /** The same models in the same order, each with the display name the agent gave when it gave one. */
+  readonly modelOptions: readonly ModelOption[];
   /** A model's name may be typed: the agent has no way to list its models, its program did not answer, or there is no model to name yet. */
   readonly typed: boolean;
 }
@@ -682,13 +686,20 @@ export function agentChoices(
   const carries = agentCapabilities(agent);
   const answer = catalog.read(agent);
   const said = answer.kind === "listed" ? answer.models : [];
-  const models = [...said, settings.agents[agent]?.model, own].filter(
-    (model, at, all): model is string => model !== undefined && all.indexOf(model) === at,
-  );
+  const options: ModelOption[] = [...said];
+  const seen = new Set(options.map((model) => model.value));
+  for (const model of [settings.agents[agent]?.model, own]) {
+    if (model === undefined || seen.has(model)) continue;
+    const named = modelOptionOf(answer, model);
+    options.push(named ?? { value: model });
+    seen.add(model);
+  }
+  const models = modelValues(options);
   return {
     access: carries.access.filter(isBotAccess),
     efforts: [...carries.efforts],
     models,
+    modelOptions: options,
     typed: answer.kind === "none" || models.length === 0,
   };
 }

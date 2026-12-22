@@ -310,8 +310,8 @@ function endsToken(fact: Fact, authorised: () => boolean): boolean {
 }
 
 /** What a task's list row shows: its summary without the time of the last change, and its place in the queue. */
-function seenOf(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): string {
-  return JSON.stringify({ ...taskSummary(tasks, task, bots), updatedAt: 0, front: task.queueFront ?? 0 });
+function seenOf(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"], models?: ResourcesOptions["models"]): string {
+  return JSON.stringify({ ...taskSummary(tasks, task, bots, models), updatedAt: 0, front: task.queueFront ?? 0 });
 }
 
 export function chatEventStream(options: ResourcesOptions, input: ChatStreamInput): Response {
@@ -353,10 +353,10 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         const task = found.tasks.get(found.task.id);
         if (task === undefined) return;
         // Only a change a person sees is sent, not every stored change.
-        const key = seenOf(found.tasks, task, options.bots);
+        const key = seenOf(found.tasks, task, options.bots, options.models);
         if (key === lastTask) return;
         lastTask = key;
-        stream.send({ type: "task", task: taskSummary(found.tasks, task, options.bots) }, fact.seq);
+        stream.send({ type: "task", task: taskSummary(found.tasks, task, options.bots, options.models) }, fact.seq);
       }
     });
     stream.own(
@@ -427,7 +427,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     const owners = new Map<string, Task["owner"]>();
     for (const { task, tasks } of allTasks(options)) {
       owners.set(task.id, task.owner);
-      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots));
+      if (!resumed) seen.set(task.id, seenOf(tasks, task, options.bots, options.models));
     }
     // A login already waiting is not a change; after a resume it may have come during the gap.
     // What the bot list answers show of each bot when the stream began; a stored change that shows the same is not
@@ -435,7 +435,7 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // added there is followed without being named here.
     const botShown = (id: string): string | undefined => {
       const bot = options.bots?.find(id);
-      return bot === undefined ? undefined : JSON.stringify(botJson(bot));
+      return bot === undefined ? undefined : JSON.stringify(botJson(bot, options.models));
     };
     const seenBots = new Map<string, string | undefined>();
     if (!resumed) for (const bot of options.bots?.list() ?? []) seenBots.set(bot.id, botShown(bot.id));
