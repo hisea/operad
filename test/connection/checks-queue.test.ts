@@ -35,7 +35,7 @@ describe("a working task's checks queue reason over the connection", () => {
     });
     const store = openStore({ path: join(root, "store.sqlite") });
     const agents: AgentsSettings = {
-      agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } },
+      agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
     };
     const projects = openProjects({
       store,

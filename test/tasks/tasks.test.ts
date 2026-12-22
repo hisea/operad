@@ -59,7 +59,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     ]),
   );
   const hasAgentSettings =
-    options.agents !== undefined || options.agentLimiter !== undefined;
+    options.agents !== undefined;
   const tasks = openTasks({
     store,
     clock: () => now,
@@ -75,7 +75,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
       : {
           agents: {
             agents: {
-              fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 },
+              fake: { wallTimeSecs: 100, stallSecs: 10 },
             },
           },
         }),

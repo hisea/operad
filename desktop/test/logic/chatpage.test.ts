@@ -16,7 +16,6 @@ import {
   orderFindings,
   parseFindings,
   replyStats,
-  runBeginsAt,
   sameSenderRun,
   senderLabel,
   speakerKindOf,
@@ -29,28 +28,6 @@ import {
 import type { Message } from "../../src/api/operad-api";
 import { applyEvent, chatView, type ChatView } from "../../src/logic/chatstate";
 import { chat, message, question, task } from "../fake";
-
-describe("the row where a run of a step begins", () => {
-  const rows = (...messages: readonly Message[]) => [...chatRows(chatView(chat({ messages: [...messages] })))].reverse();
-  const asked = message({ id: "m1", from: "person", time: 100 });
-  const built = message({ id: "m2", time: 200 });
-  const failed = message({ id: "m3", from: "person", time: 300 });
-  const more = message({ id: "m4", from: "person", time: 310 });
-  const fixed = message({ id: "m5", time: 900 });
-  const cases: readonly (readonly [name: string, rows: ReturnType<typeof rows>, start: number, at: number])[] = [
-    ["its first message, when it began before it", rows(asked, built, failed, more, fixed), 290, 2],
-    ["the messages it answers, when it waited for a place after they came", rows(asked, built, failed, more, fixed), 600, 2],
-    ["the messages it answers, before its reply is there", rows(asked, built, failed, more), 600, 2],
-    ["the first message of all", rows(asked, built), 150, 0],
-    ["nothing, after the last reply", rows(asked, built), 600, -1],
-    ["nothing, in an empty chat", rows(), 600, -1],
-  ];
-  for (const [name, list, start, at] of cases) {
-    test(name, () => {
-      expect(runBeginsAt(list, start)).toBe(at);
-    });
-  }
-});
 
 describe("the chat page's rows", () => {
   test("are newest first: ended questions, the reply being written, then the messages (open questions dock at the foot)", () => {

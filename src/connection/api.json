@@ -602,11 +602,11 @@
     "/v1/chats/{chat}/events": {
       "get": {
         "operationId": "chatEvents",
-        "summary": "The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every stored event has an id; output, item and place events have none. Send the last id as Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's first event. Output and item events carry the agent's reply as it comes and are sent again from the start of the reply on each connect. Events of waiting messages (waiting, waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does not ask sees a waiting message once, as a message, when it is sent. Place events are sent only when `include` names `place`, and only to a server whose chat says `waitsForPlace`: at each connect and at each change.",
+        "summary": "The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every stored event has an id; output and item events have none. Send the last id as Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's first event. Output and item events carry the agent's reply as it comes and are sent again from the start of the reply on each connect. Events of waiting messages (waiting, waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does not ask sees a waiting message once, as a message, when it is sent.",
         "parameters": [
           { "$ref": "#/components/parameters/chat" },
           { "name": "Last-Event-ID", "in": "header", "required": false, "schema": { "type": "string" } },
-          { "name": "include", "in": "query", "required": false, "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ChatInclude" } }, "description": "Events a client asks for, since an older one does not know them; repeat it to name both. An older server knows only waiting." }
+          { "name": "include", "in": "query", "required": false, "schema": { "type": "string", "enum": ["waiting"] } }
         ],
         "responses": {
           "200": { "description": "The stream.", "content": { "text/event-stream": { "schema": { "$ref": "#/components/schemas/ChatEvent" } } } },
@@ -715,7 +715,7 @@
     "/v1/settings/agents": {
       "get": {
         "operationId": "readAgentSettings",
-        "summary": "The agents' settings: how many of each run at once, their time limits and model.",
+        "summary": "The agents' settings: their time limits and model.",
         "responses": {
           "200": { "description": "The agents.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AgentSettingsList" } } } },
           "default": { "$ref": "#/components/responses/Refusal" }
@@ -1149,17 +1149,13 @@
           "code": { "type": "string", "description": "What the line says, such as check-failed or accepted-after-review." },
           "text": { "type": "string", "description": "The line in English, as the server said it before the code was added." },
           "queue": { "type": "string" },
-          "agent": { "type": "string" },
           "model": { "type": "string" },
           "models": { "type": "array", "items": { "type": "string" } },
           "tasks": { "type": "array", "items": { "type": "string" } },
           "files": { "type": "array", "items": { "type": "string" } },
-          "holders": { "type": "array", "items": { "type": "string" } },
           "times": { "type": "integer" },
           "at": { "type": "integer", "description": "A time in milliseconds." },
           "zone": { "type": "string", "description": "The schedule's IANA time zone when it is not this computer's." },
-          "used": { "type": "integer" },
-          "limit": { "type": "integer" },
           "detail": { "type": "string" },
           "id": { "type": "string" },
           "kind": { "type": "string" },
@@ -1784,7 +1780,6 @@
           "answered": { "type": "array", "items": { "$ref": "#/components/schemas/AnsweredQuestion" } },
           "closed": { "type": "array", "items": { "$ref": "#/components/schemas/ClosedQuestion" }, "description": "The questions that ended without an answer. Absent from older servers." },
           "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/Message" }, "description": "The messages that wait for the reply to end, in the order they are sent. Absent from older servers; a chat of a task has none." },
-          "waitsForPlace": { "type": "boolean", "description": "Whether the chat's round waits for a place of its agent now: its agent has not started, so no time counts. Absent from older servers." },
           "task": { "$ref": "#/components/schemas/TaskSummary" },
           "lastEventId": { "type": "string", "description": "Send as Last-Event-ID when opening the chat's events, to get only what came after this read." }
         },
@@ -2033,14 +2028,6 @@
         "required": ["type", "message", "reason"],
         "additionalProperties": false
       },
-      "ChatInclude": { "type": "string", "enum": ["waiting", "place"], "description": "The events a chat's stream sends only to a client that asks." },
-      "PlaceEvent": {
-        "type": "object",
-        "description": "Whether the chat's round waits for a place of its agent now, and whether one runs that has its place; neither when the chat has no round. A round that waited and now runs starts its agent. Only with include=place: sent at each connect and at each change. Place events have no id.",
-        "properties": { "type": { "type": "string", "enum": ["place"] }, "waits": { "type": "boolean" }, "runs": { "type": "boolean" } },
-        "required": ["type", "waits", "runs"],
-        "additionalProperties": false
-      },
       "QuestionEvent": {
         "type": "object",
         "description": "The agent asks the person a question.",
@@ -2090,7 +2077,7 @@
         "additionalProperties": false
       },
       "ChatEvent": {
-        "description": "One event of a chat's stream, by type: message, question, question-end, waiting, waiting-edit, waiting-end, place, task, item (a step of the agent's running reply; see ItemEvent), and output (the agent's reply while it is written; see OutputEvent).",
+        "description": "One event of a chat's stream, by type: message, question, question-end, waiting, waiting-edit, waiting-end, task, item (a step of the agent's running reply; see ItemEvent), and output (the agent's reply while it is written; see OutputEvent).",
         "oneOf": [
           { "$ref": "#/components/schemas/MessageEvent" },
           { "$ref": "#/components/schemas/QuestionEvent" },
@@ -2098,7 +2085,6 @@
           { "$ref": "#/components/schemas/WaitingEvent" },
           { "$ref": "#/components/schemas/WaitingEditEvent" },
           { "$ref": "#/components/schemas/WaitingEndEvent" },
-          { "$ref": "#/components/schemas/PlaceEvent" },
           { "$ref": "#/components/schemas/TaskEvent" },
           { "$ref": "#/components/schemas/ItemEvent" },
           { "$ref": "#/components/schemas/OutputEvent" }
@@ -2167,7 +2153,7 @@
         "type": "object",
         "properties": {
           "name": { "type": "string" },
-          "sessions": { "type": "integer", "description": "How many of this agent run at once." },
+          "sessions": { "type": "integer", "deprecated": true, "description": "Not used: operad sets no limit on how many sessions run at once. It is always 1, for a client built when the field was required, and is removed once no such client is in use." },
           "wallTimeSecs": { "type": "integer" },
           "stallSecs": { "type": "integer" },
           "model": { "type": "string" },

@@ -116,7 +116,7 @@ function openRepo(repo: Repo, clock: ManualClock) {
     clock: () => clock.now(),
     timerClock: clock,
     agents: {
-      agents: { fake: { sessions: 20, wallTimeSecs: 600, stallSecs: 600 } },
+      agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
     },
   });
   return { store, projects };

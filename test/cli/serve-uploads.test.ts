@@ -19,7 +19,7 @@ describe("a file uploaded to a bot's chat on a served home", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { folder: join(root, "helper"), agent: "fake" } } }));
     const store = openStore({ path: join(home, "store.sqlite") });
     const token = createClientToken(store, { client: "desktop" }).token;

@@ -103,6 +103,18 @@ describe("doctor", () => {
     });
   });
 
+  test("an agents file that still has sessions is valid, is told of in one line, and is not rewritten", async () => {
+    const root = await tempRoot();
+    const text = JSON.stringify({ agents: { claude: { sessions: 2 }, pi: {}, fake: { sessions: 1 } } });
+    writeFileSync(join(root, "agents.json"), text);
+    expect((await lines(root)).get("agents settings")).toEqual({
+      ok: true,
+      check: "agents settings",
+      detail: 'valid; "sessions" has no effect, so it can be removed (claude, fake)',
+    });
+    expect(readFileSync(join(root, "agents.json"), "utf8")).toBe(text);
+  });
+
   test("a broken agents file and an unknown agent name are reported", async () => {
     const root = await tempRoot();
     writeFileSync(join(root, "agents.json"), "{");

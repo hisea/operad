@@ -52,7 +52,7 @@ async function botRunner(input: Parameters<Bots["apply"]>[0], injected?: () => n
     projects: [],
     adapters: [adapter],
     bots,
-    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
     clock: injected ?? (() => 0),
     log: () => undefined,
   });
@@ -69,7 +69,7 @@ describe("bots from the home settings", () => {
     const home = join(root, "home");
     const folder = join(root, "helper");
     mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     writeFileSync(
       join(home, "bots.json"),
       JSON.stringify({
@@ -126,7 +126,7 @@ describe("the models the agents say they have", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(home, { recursive: true });
-    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 1, model: "small" } } }));
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { model: "small" } } }));
     const store = openStore({ path: join(home, "store.sqlite") });
     const token = createClientToken(store, { client: "desktop" }).token;
     store.close();
@@ -153,7 +153,7 @@ describe("a bot's credentials", () => {
     const root = await tempRoot();
     const home = join(root, "home");
     mkdirSync(join(home, "bot-credentials"), { recursive: true });
-    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+    writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
     const store = openStore({ path: join(home, "store.sqlite") });
     const left = createSessionToken(store, { session: "bot:old", projects: [], bot: "old" }).token;
     const lead = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
@@ -404,7 +404,7 @@ describe("a bot's chat memory and tasks", () => {
       projects: [],
       adapters: [adapter],
       bots,
-      agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+      agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
       clock,
       watchOptions: { watch: () => () => undefined, pollMs: 60_000 },
       log: (line) => {
@@ -455,7 +455,7 @@ describe("a bot's chat memory and tasks", () => {
         projects: [],
         adapters: [adapter],
         bots,
-        agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+        agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
         clock: () => 0,
         log: () => undefined,
       });

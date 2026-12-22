@@ -28,7 +28,7 @@ async function setup(checks: TaskCheckRunner) {
     newId: () => `t${next++}`,
     checks,
     projectSettings: { defaultQueue: "default", queues: { default: { agents: ["fake"], places: 100 } } },
-    agents: { agents: { fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 } } },
+    agents: { agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } } },
   });
   tasks.open(
     {

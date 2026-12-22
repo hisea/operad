@@ -473,6 +473,19 @@ describe("chats and their messages", () => {
   });
 });
 
+test("the line about a tool server that is off is said once in a round, and again in the next", async () => {
+  const line = 'Tool server "x" is off: gone.';
+  const f = await setup({ chats: { mcpFor: () => Promise.resolve({ servers: [], lines: [line], secrets: [] }) } });
+  f.chats.open({ id: "c", agent: "fake", folder: f.root });
+  const said = async (): Promise<number> => (await f.chats.messages("c")).filter((message) => message.role === "note" && message.text === line).length;
+  for (const round of [1, 2]) {
+    const answered = f.chats.sendMessage("c", { text: `round ${round}` });
+    (await f.adapter.session()).end("done");
+    await answered;
+    expect(await said()).toBe(round);
+  }
+});
+
 describe("the chat's live stream", () => {
   test("a reconnect after a reply ended gets the reply and no old steps, and a new reply starts at index 0", async () => {
     const f = await setup();
