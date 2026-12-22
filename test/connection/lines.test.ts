@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { noteLine, taskReasonLine } from "../../src/connection/lines.ts";
+import { checkFailureText, conflictText } from "../../src/projects/merge.ts";
+import { conflictMessage } from "../../src/projects/worktree.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { httpFixture, toAcceptance } from "./http-support.ts";
 
@@ -1662,6 +1664,52 @@ describe("the codes and data of the server's lines in chats", () => {
       text: 't1 "one" is pending: something new\n\nBody',
     });
     expect(noteLine("Which branch?")).toEqual({ code: "text", text: "Which branch?" });
+  });
+
+  test("a reason with blank lines of its own is read whole from a task feed line", () => {
+    const reasons = [
+      checkFailureText("ci failed", "first part\n\nsecond part"),
+      conflictText(["a.ts", "b.ts"], "main"),
+      conflictMessage(["a.ts", "b.ts"]),
+    ];
+    for (const reason of reasons) {
+      const read = taskReasonLine(reason);
+      expect(read.code).not.toBe("text");
+      for (const body of [undefined, "I changed the parser.\n\nThen I stopped."]) {
+        const text = `t1 "one" is pending: ${reason}${body === undefined ? "" : `\n\n${body}`}`;
+        expect(noteLine(text)).toEqual({
+          code: "task-status",
+          text,
+          id: "t1",
+          title: "one",
+          state: "pending",
+          reasonLines: [read],
+          ...(body === undefined ? {} : { detail: body }),
+        });
+      }
+    }
+  });
+
+  test("a raw detail over two paragraphs keeps all its text", () => {
+    const text = 't1 "one" is pending: ci failed: first paragraph\n\nsecond paragraph';
+    expect(noteLine(text)).toEqual({
+      code: "task-status",
+      text,
+      id: "t1",
+      title: "one",
+      state: "pending",
+      reasonLines: [{ code: "link-failed", text: "ci failed: first paragraph", kind: "ci", detail: "first paragraph" }],
+      detail: "second paragraph",
+    });
+  });
+
+  test("words of a title are not read as the head's state or report", () => {
+    for (const title of ["it is done", "it is pending: x", 'say "no" to it', "who reports:", 'a" b is closed']) {
+      const head = { id: "t1", title };
+      expect(noteLine(`t1 "${title}" is pending: paused`)).toMatchObject({ ...head, code: "task-status", state: "pending" });
+      expect(noteLine(`t1 "${title}" is closed`)).toMatchObject({ ...head, code: "task-status", state: "closed" });
+      expect(noteLine(`t1 "${title}" reports:\n\nnews`)).toMatchObject({ ...head, code: "task-reports", detail: "news" });
+    }
   });
 
   test("Review, Reflect and Reflection beginnings keep the same codes", () => {

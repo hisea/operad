@@ -170,7 +170,27 @@ function namedTask(value: string): { readonly id: string; readonly title?: strin
   return undefined;
 }
 
+/** The reasons the server writes with a blank line of their own: how each begins and its fixed last sentence. */
+const REASONS_WITH_BLANK_LINES: readonly (readonly [string, string])[] = [
+  ["The check of the merged branch failed: ", "\n\nFix the failure and continue."],
+  ["The task conflicts with the latest ", "\n\nMerge the latest main into the task branch, resolve the conflict, and continue."],
+];
+
+/**
+ * Splits what follows `is pending: ` into the reason and what the task said.
+ * A reason that ends in a program's own output is not marked: when that output
+ * has a blank line, its first part is read as the reason's detail and the rest
+ * as the body. No text is lost, so it is not parsed further.
+ */
 function knownReasonAndRest(payload: string): { readonly reason: ServerLine; readonly rest: string } | undefined {
+  for (const [start, end] of REASONS_WITH_BLANK_LINES) {
+    if (!payload.startsWith(start)) continue;
+    const at = payload.indexOf(end);
+    const after = at + end.length;
+    if (at < 0 || (after !== payload.length && !payload.startsWith("\n\n", after))) continue;
+    const reason = taskReasonLine(payload.slice(0, after));
+    if (reason.code !== "text") return { reason, rest: payload.slice(after + 2) };
+  }
   const cuts: number[] = [];
   for (let at = payload.indexOf("\n\n"); at >= 0; at = payload.indexOf("\n\n", at + 1)) cuts.push(at);
   cuts.push(payload.length);
@@ -186,7 +206,7 @@ function knownReasonAndRest(payload: string): { readonly reason: ServerLine; rea
 
 /** The server-written head of a line a bot is told about a task, with the task's own words after it. */
 function feedTaskLine(text: string): ServerLine | undefined {
-  const report = /^([^\n]+?) reports:(?:$|\n\n([\s\S]*))$/.exec(text);
+  const report = /^(\S+(?: "[^\n]*?")?) reports:(?:$|\n\n([\s\S]*))$/.exec(text);
   if (report !== null) {
     const name = namedTask(report[1] ?? "");
     if (name === undefined) return undefined;
@@ -197,7 +217,7 @@ function feedTaskLine(text: string): ServerLine | undefined {
       ...(body === undefined ? {} : { detail: body }),
     });
   }
-  const status = /^([^\n]+?) is (pending|done|closed)([\s\S]*)$/.exec(text);
+  const status = /^(\S+(?: "[^\n]*?")?) is (pending|done|closed)(?=$|: |\n\n)([\s\S]*)$/.exec(text);
   if (status === null) return undefined;
   const name = namedTask(status[1] ?? "");
   if (name === undefined) return undefined;
