@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { request as httpRequest } from "node:http";
 import {
   forwardedAddress,
@@ -158,40 +158,17 @@ test("an IPv6 serve target is forwarded to without brackets", async () => {
   expect(await response.text()).toBe("v6");
 });
 
-test(
-  "a quiet event stream stays open past Bun's default idle timeout",
-  async () => {
-    const upstream = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      // Only the proxy's idle timeout is under test; serve keeps its own streams
-      // alive, and this stand-in must not end the quiet stream itself.
-      idleTimeout: 0,
-      fetch() {
-        const stream = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            controller.enqueue(new TextEncoder().encode("first\n"));
-            await new Promise((resolve) => setTimeout(resolve, 10_800));
-            controller.enqueue(new TextEncoder().encode("second\n"));
-            controller.close();
-          },
-        });
-        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
-      },
-    });
-    stops.push(() => upstream.stop(true));
-    const proxy = await proxyTo(upstream);
-    const response = await fetch(proxy.url);
-    const reader = response.body?.getReader();
-    if (reader === undefined) throw new Error("the stream has a body");
-    const first = await reader.read();
-    expect(new TextDecoder().decode(first.value)).toBe("first\n");
-    const second = await reader.read();
-    expect(new TextDecoder().decode(second.value)).toBe("second\n");
-  },
-  // The stream stays quiet for longer than Bun's 5 s default.
-  20_000,
-);
+// Bun ends a connection that is quiet for its idle timeout, 10 s unless told otherwise, by a timer of its
+// own that no injected clock moves: what is checked is the limit the proxy gives it.
+test("a quiet event stream is not ended: the proxy listens with no idle timeout", async () => {
+  const serve = spyOn(Bun, "serve");
+  try {
+    await proxyTo({});
+    expect(serve.mock.calls.map(([options]) => options.idleTimeout)).toEqual([0]);
+  } finally {
+    serve.mockRestore();
+  }
+});
 
 test("the forward to serve does not use HTTP_PROXY", async () => {
   const upstream = Bun.serve({

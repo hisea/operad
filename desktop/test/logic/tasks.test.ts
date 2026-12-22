@@ -3,7 +3,7 @@ import type { TaskSummary } from "../../src/api/operad-api";
 import { setWordsLanguage } from "../../src/logic/words";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
+import { answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
@@ -271,4 +271,11 @@ describe("waitingForTask and waitingTasksText", () => {
     expect(index("t1").map((task) => task.id)).toEqual(["t2", "t3", "t6"]);
     expect(index("t7")).toEqual([]);
   });
+});
+
+test("an answer carries what was written beside what was picked, and shows both", () => {
+  const one = { id: "q1", text: "Which?" } as Parameters<typeof answerFor>[0];
+  expect(answerFor(one, { choice: "Add", text: " and test it " })).toEqual({ body: { choice: "Add", text: "and test it" }, shown: "Add" });
+  expect(answerFor(one, { choice: "Add", text: "  " })).toEqual({ body: { choice: "Add" }, shown: "Add" });
+  expect(answerFor({ ...one, multiple: true }, { choices: ["a", "b"], text: "c" })).toEqual({ body: { choices: ["a", "b"], text: "c" }, shown: "a, b, c" });
 });

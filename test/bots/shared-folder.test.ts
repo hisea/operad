@@ -15,16 +15,18 @@ import {
   botSkills,
   botsSettingsPath,
   changeBotInHome,
-  createBot,
+  saveBot,
   createBotInHome,
   match,
   openBots,
   openStore,
+  type Store,
   readHomeBots,
-  sessionMemoryFor,
+  loadMemorySnapshot,
   type Bot,
   type BotManageContext,
   type Bots,
+  getBot,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -33,6 +35,7 @@ afterAll(cleanupTempRoots);
 interface Home {
   readonly home: string;
   readonly bots: Bots;
+  readonly store: Store;
   readonly close: () => void;
 }
 
@@ -43,7 +46,7 @@ async function started(home: string, root: string): Promise<Home> {
   const read = await readHomeBots(home);
   if (!read.ok) throw new Error(read.message);
   for (const bot of read.bots) bots.apply({ ...bot });
-  return { home, bots, close: () => store.close() };
+  return { home, bots, store, close: () => store.close() };
 }
 
 async function freshHome(text: string): Promise<{ root: string; home: string }> {
@@ -80,8 +83,8 @@ describe("a bot that names no folder", () => {
   test("works in the shared folder, and its memory and skills are in its own subfolder", async () => {
     const { root, home } = await freshHome(JSON.stringify({ bots: { ada: { agent: "fake" }, bob: { agent: "fake" } } }));
     const h = await started(home, root);
-    const ada = h.bots.get("ada");
-    const bob = h.bots.get("bob");
+    const ada = getBot(h.store, "ada");
+    const bob = getBot(h.store, "bob");
     expect(ada.folder).toBe(join(home, "bots"));
     expect(bob.folder).toBe(join(home, "bots"));
     expect(ada.ownFolder).toBe(join(home, "bots", "ada"));
@@ -102,13 +105,12 @@ describe("a bot that names no folder", () => {
     write(join(home, "bots", "ada", "skills", "pdf", "SKILL.md"), "---\nname: pdf\n---\n");
     // A file of the shared folder is a note every bot sees, not anyone's memory.
     write(join(home, "bots", "memory", "index.md"), "SHARED_NOTE\n");
-    const memory = sessionMemoryFor(h.bots.get("ada"));
-    expect(memory.folder).toBe(join(home, "bots", "ada"));
+    const memory = loadMemorySnapshot(getBot(h.store, "ada"));
     expect(memory.prompt).toContain("ADA_MEMORY");
     expect(memory.prompt).not.toContain("BOB_MEMORY");
     expect(memory.prompt).not.toContain("SHARED_NOTE");
-    expect(botSkills(h.bots.get("ada"))).toEqual([join(home, "bots", "ada", "skills", "pdf")]);
-    expect(botSkills(h.bots.get("bob"))).toEqual([]);
+    expect(botSkills(getBot(h.store, "ada"))).toEqual([join(home, "bots", "ada", "skills", "pdf")]);
+    expect(botSkills(getBot(h.store, "bob"))).toEqual([]);
     h.close();
   });
 
@@ -135,7 +137,7 @@ describe("a bot that names no folder", () => {
     ];
     expect(h.bots.list().map((bot) => bot.ownFolder).sort()).toEqual([join(home, "bots", "ada"), ...others].sort());
     for (const background of [false, true]) {
-      const profile = botAccessProfile(h.bots.get("ada"), background, home, h.bots.list());
+      const profile = botAccessProfile(getBot(h.store, "ada"), background, home, h.bots.list());
       const verdict = (tool: string, input: Record<string, unknown>): string => {
         const found = match(profile, { tool, input, cwd: join(home, "bots") });
         return found.allow ? "allow" : found.ask === true ? "ask" : "deny";
@@ -151,7 +153,7 @@ describe("a bot that names no folder", () => {
       expect(verdict("write", { path: join(home, "bots", "team", "notes.md") })).not.toBe("deny");
     }
     // A chat opened for the bot carries the same profile.
-    expect(botChatInput(h.bots.get("ada"), home, h.bots.list()).access?.denyPaths).toEqual(
+    expect(botChatInput(getBot(h.store, "ada"), home, h.bots.list()).access?.denyPaths).toEqual(
       expect.arrayContaining([join(home, "bots", "team", "cyd", "memory"), join(home, "bots", "Team Notes", "skills")]),
     );
     h.close();
@@ -165,11 +167,11 @@ describe("a bot that names its own folder", () => {
     writeFileSync(botsSettingsPath(home), JSON.stringify({ bots: { ada: { agent: "fake", folder: outside } } }));
     write(join(outside, "memory", "index.md"), "OWN_FOLDER_MEMORY\n");
     const h = await started(home, root);
-    const ada = h.bots.get("ada");
+    const ada = getBot(h.store, "ada");
     expect(ada.folder).toBe(outside);
     expect(ada.ownFolder).toBe(outside);
     expect(botChatInput(ada, home).folder).toBe(outside);
-    expect(sessionMemoryFor(ada).prompt).toContain("OWN_FOLDER_MEMORY");
+    expect(loadMemorySnapshot(ada).prompt).toContain("OWN_FOLDER_MEMORY");
     // Nothing of its is made in the shared folder, which no bot uses here.
     expect(existsSync(join(home, "bots"))).toBe(false);
     h.close();
@@ -178,7 +180,7 @@ describe("a bot that names its own folder", () => {
   test("naming the shared folder itself is the same as naming none", async () => {
     const { root, home } = await freshHome(JSON.stringify({ bots: { ada: { agent: "fake", folder: "bots" } } }));
     const h = await started(home, root);
-    expect(h.bots.get("ada")).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
+    expect(getBot(h.store, "ada")).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
     h.close();
   });
 });
@@ -200,10 +202,10 @@ describe("the home as it is laid out before the folder was shared", () => {
     const before = tree(home);
 
     const h = await started(home, root);
-    const lead: Bot = h.bots.get("tech-lead");
+    const lead: Bot = getBot(h.store, "tech-lead");
     expect(lead.folder).toBe(join(home, "bots"));
     expect(lead.ownFolder).toBe(own);
-    const memory = sessionMemoryFor(lead);
+    const memory = loadMemorySnapshot(lead);
     expect(memory.prompt).toContain("LEAD_INSTRUCTIONS");
     expect(memory.prompt).toContain("LEAD_MEMORY");
     expect(memory.prompt).toContain("release");
@@ -261,17 +263,6 @@ describe("the bot form", () => {
 });
 
 describe("a bot being made, beside an earlier <home>/bot/<id>", () => {
-  test("gets <home>/bots/<id>, and the earlier folder is left as it is", async () => {
-    const { root, home } = await freshHome("{}");
-    write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
-    const store = openStore({ path: join(root, "store.sqlite") });
-    const ada = createBot({ store, home }, { name: "ada", agent: "fake" });
-    expect(ada).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
-    expect(sessionMemoryFor(ada).prompt).not.toContain("EARLIER_MEMORY");
-    expect(tree(join(home, "bot"))).toEqual({ "ada/": "", "ada/memory/": "", "ada/memory/index.md": "EARLIER_MEMORY\n" });
-    store.close();
-  });
-
   test("made by the form, it gets <home>/bots/<id>, and reading bots.json back finds the same place", async () => {
     const { root, home } = await freshHome("{}");
     write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
@@ -287,7 +278,8 @@ describe("a bot being made, beside an earlier <home>/bot/<id>", () => {
     expect(made).toMatchObject({ id: "ada", folder: join(home, "bots"), ownFolder: join(home, "bots", "ada") });
     const read = await readHomeBots(home);
     expect(read.ok && read.bots.map((bot) => bot.ownFolder)).toEqual([join(home, "bots", "ada")]);
-    expect(readFileSync(join(home, "bot", "ada", "memory", "index.md"), "utf8")).toBe("EARLIER_MEMORY\n");
+    expect(loadMemorySnapshot(made).prompt).not.toContain("EARLIER_MEMORY");
+    expect(tree(join(home, "bot"))).toEqual({ "ada/": "", "ada/memory/": "", "ada/memory/index.md": "EARLIER_MEMORY\n" });
     h.close();
   });
 
@@ -295,8 +287,8 @@ describe("a bot being made, beside an earlier <home>/bot/<id>", () => {
     const { root, home } = await freshHome(JSON.stringify({ bots: { ada: { agent: "fake" } } }));
     write(join(home, "bot", "ada", "memory", "index.md"), "EARLIER_MEMORY\n");
     const h = await started(home, root);
-    expect(h.bots.get("ada")).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bot", "ada") });
-    expect(sessionMemoryFor(h.bots.get("ada")).prompt).toContain("EARLIER_MEMORY");
+    expect(getBot(h.store, "ada")).toMatchObject({ folder: join(home, "bots"), ownFolder: join(home, "bot", "ada") });
+    expect(loadMemorySnapshot(getBot(h.store, "ada")).prompt).toContain("EARLIER_MEMORY");
     h.close();
   });
 });

@@ -4,18 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, type Store } from "../../src/store/index.ts";
 import {
-  botSkillDirectories,
-  createBot,
+  answerProposalWith,
+  botSkillList,
+  botSkills,
+  finishProposal,
+  saveBot,
   getProposal,
   listProposals,
   pendingProposals,
   proposeMemoryChange,
-  proposeMemoryFile,
   proposeSkillChange,
   rejectProposal,
-  reviewProposal,
-  approveProposal,
   type Bot,
+  type FinishedProposal,
+  type ProposeOptions,
 } from "../../src/bots/index.ts";
 
 const roots: string[] = [];
@@ -39,8 +41,18 @@ function rig(): Rig {
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const bot = createBot({ store, home }, { name: "default", agent: "pi" });
+  const bot = saveBot({ store, home }, { name: "default", agent: "pi" });
   return { root, home, store, bot };
+}
+
+/** What the person's yes does (`bot-own-tools.ts`): the answer is stored, then the files are written. */
+function accept(store: Store, id: string, options: ProposeOptions = {}): FinishedProposal {
+  expect(answerProposalWith(store, getProposal(store, id), true, [], options.clock)).toBe(true);
+  return finishProposal(store, id, options);
+}
+
+function proposeMemoryFile(store: Store, bot: string, path: string, content: string, options: ProposeOptions = {}) {
+  return proposeMemoryChange(store, bot, [{ path, content }], options);
 }
 
 function memoryPath(bot: Bot, path: string): string {
@@ -70,13 +82,13 @@ describe("memory changes only through a proposal a person accepts", () => {
     expect(existsSync(path)).toBe(false);
     expect(pendingProposals(r.store, r.bot.id).map((item) => item.id)).toEqual([proposal.id]);
 
-    const applied = approveProposal(r.store, proposal.id, { clock: () => 600 });
+    const applied = accept(r.store, proposal.id, { clock: () => 600 }).proposal;
     expect(applied.state).toBe("applied");
     expect(applied.decidedAt).toBe(600);
     expect(readFileSync(path, "utf8")).toBe("# Tea\n\nBrew at 80 degrees.\n");
     expect(pendingProposals(r.store, r.bot.id)).toEqual([]);
     expect(getProposal(r.store, proposal.id).state).toBe("applied");
-    expect(() => approveProposal(r.store, proposal.id)).toThrow("already applied");
+    expect(answerProposalWith(r.store, applied, true, [])).toBe(false);
   });
 
   test("rejecting leaves the file as it was, and a later approval is refused", () => {
@@ -89,7 +101,7 @@ describe("memory changes only through a proposal a person accepts", () => {
     expect(rejected.state).toBe("rejected");
     expect(rejected.decidedAt).toBe(700);
     expect(readFileSync(path, "utf8")).toBe("ORIGINAL\n");
-    expect(() => approveProposal(r.store, proposal.id)).toThrow("already rejected");
+    expect(answerProposalWith(r.store, rejected, true, [])).toBe(false);
     expect(listProposals(r.store, { state: "rejected" }).map((item) => item.id)).toEqual([
       proposal.id,
     ]);
@@ -106,7 +118,7 @@ describe("memory changes only through a proposal a person accepts", () => {
       { path: "topics/new.md", content: "NEW\n" },
     ].slice(0, 2));
     expect(proposal.changes).toHaveLength(2);
-    approveProposal(r.store, proposal.id);
+    accept(r.store, proposal.id);
     expect(readFileSync(memoryPath(r.bot, "topics/new.md"), "utf8")).toBe("NEW\n");
     expect(existsSync(oldPath)).toBe(false);
   });
@@ -129,54 +141,21 @@ describe("memory changes only through a proposal a person accepts", () => {
     ).toThrow("cannot be removed");
   });
 
-  test("proposal review shows before and after without touching the file", () => {
-    const r = rig();
-    const path = memoryPath(r.bot, "index.md");
-    writeFileSync(path, "OLD_TEXT\n");
-    const proposal = proposeMemoryFile(r.store, r.bot.id, "index.md", "NEW_TEXT\n");
-    const review = reviewProposal(proposal);
-    expect(review).toContain("OLD_TEXT");
-    expect(review).toContain("NEW_TEXT");
-    expect(readFileSync(path, "utf8")).toBe("OLD_TEXT\n");
-  });
-
-  test("proposal review shows the body of new, removed and changed files", () => {
-    const r = rig();
-    const oldPath = memoryPath(r.bot, "topics/old.md");
-    mkdirSync(join(oldPath, ".."), { recursive: true });
-    writeFileSync(oldPath, "REMOVED BODY LINE\n");
-    const memory = proposeMemoryChange(r.store, r.bot.id, [
-      { path: "topics/new.md", content: "NEW TOPIC BODY LINE\n" },
-      { path: "topics/old.md", content: null },
-    ]);
-    const memoryReview = reviewProposal(memory);
-    expect(memoryReview).toContain("NEW TOPIC BODY LINE");
-    expect(memoryReview).toContain("REMOVED BODY LINE");
-
-    const skill = proposeSkillChange(r.store, r.bot.id, "brain", {
-      "SKILL.md": "NEW SKILL BODY\n",
-      "scripts/save.sh": "echo SCRIPT BODY\n",
-    });
-    const skillReview = reviewProposal(skill);
-    expect(skillReview).toContain("NEW SKILL BODY");
-    expect(skillReview).toContain("echo SCRIPT BODY");
-  });
-
-  test("approving a stale proposal is refused and overwrites nothing", () => {
+  test("an accepted proposal that is stale writes nothing", () => {
     const r = rig();
     const path = memoryPath(r.bot, "index.md");
     writeFileSync(path, "ORIGINAL\n");
     const first = proposeMemoryFile(r.store, r.bot.id, "index.md", "FIRST\n");
     const second = proposeMemoryFile(r.store, r.bot.id, "index.md", "SECOND\n");
-    approveProposal(r.store, first.id);
-    expect(() => approveProposal(r.store, second.id)).toThrow("stale");
+    accept(r.store, first.id);
+    expect(accept(r.store, second.id)).toMatchObject({ outcome: "out-of-date", reason: expect.stringContaining("stale") });
     expect(readFileSync(path, "utf8")).toBe("FIRST\n");
-    expect(getProposal(r.store, second.id).state).toBe("pending");
+    expect(getProposal(r.store, second.id).state).toBe("out-of-date");
 
     writeFileSync(path, "EXTERNAL EDIT\n");
     const third = proposeMemoryFile(r.store, r.bot.id, "index.md", "THIRD\n");
     writeFileSync(path, "ANOTHER EXTERNAL EDIT\n");
-    expect(() => approveProposal(r.store, third.id)).toThrow("stale");
+    expect(accept(r.store, third.id).outcome).toBe("out-of-date");
     expect(readFileSync(path, "utf8")).toBe("ANOTHER EXTERNAL EDIT\n");
   });
 
@@ -191,7 +170,7 @@ describe("memory changes only through a proposal a person accepts", () => {
       { path: "topics/second.md", content: "SECOND AFTER\n" },
     ]);
     writeFileSync(secondPath, "SECOND EXTERNAL\n");
-    expect(() => approveProposal(r.store, proposal.id)).toThrow("stale");
+    expect(accept(r.store, proposal.id).outcome).toBe("out-of-date");
     expect(existsSync(firstPath)).toBe(false);
     expect(readFileSync(secondPath, "utf8")).toBe("SECOND EXTERNAL\n");
   });
@@ -202,7 +181,7 @@ describe("memory changes only through a proposal a person accepts", () => {
     writeFileSync(singlePath, "BEFORE\n");
     const single = proposeMemoryFile(r.store, r.bot.id, "index.md", "AFTER\n");
     writeFileSync(singlePath, "AFTER\n");
-    expect(approveProposal(r.store, single.id).state).toBe("applied");
+    expect(accept(r.store, single.id).proposal.state).toBe("applied");
     expect(readFileSync(singlePath, "utf8")).toBe("AFTER\n");
 
     const firstPath = memoryPath(r.bot, "topics/first.md");
@@ -214,7 +193,7 @@ describe("memory changes only through a proposal a person accepts", () => {
       { path: "topics/second.md", content: "SECOND AFTER\n" },
     ]);
     writeFileSync(firstPath, "FIRST AFTER\n");
-    const applied = approveProposal(r.store, multi.id);
+    const applied = accept(r.store, multi.id).proposal;
     expect(applied.state).toBe("applied");
     expect(readFileSync(firstPath, "utf8")).toBe("FIRST AFTER\n");
     expect(readFileSync(secondPath, "utf8")).toBe("SECOND AFTER\n");
@@ -232,7 +211,7 @@ describe("memory changes only through a proposal a person accepts", () => {
     });
     expect(approved.chat).toBe("C-1");
     expect(getProposal(r.store, approved.id).chat).toBe("C-1");
-    const applied = approveProposal(r.store, approved.id);
+    const applied = accept(r.store, approved.id).proposal;
     expect(applied.chat).toBe("C-1");
     expect(getProposal(r.store, approved.id).chat).toBe("C-1");
 
@@ -278,7 +257,7 @@ describe("memory changes only through a proposal a person accepts", () => {
     expect(nested.changes).toEqual([
       { path: "memory/a.md", before: "NESTED OLD\n", after: "NESTED NEW\n" },
     ]);
-    approveProposal(r.store, nested.id);
+    accept(r.store, nested.id);
     expect(readFileSync(nestedPath, "utf8")).toBe("NESTED NEW\n");
     expect(existsSync(memoryPath(r.bot, "a.md"))).toBe(false);
 
@@ -286,7 +265,7 @@ describe("memory changes only through a proposal a person accepts", () => {
     writeFileSync(rootPath, "ROOT OLD\n");
     const dot = proposeMemoryFile(r.store, r.bot.id, "./memory/a.md", "ROOT NEW\n");
     expect(dot.changes).toEqual([{ path: "a.md", before: "ROOT OLD\n", after: "ROOT NEW\n" }]);
-    approveProposal(r.store, dot.id);
+    accept(r.store, dot.id);
     expect(readFileSync(rootPath, "utf8")).toBe("ROOT NEW\n");
 
     expect(() =>
@@ -308,12 +287,12 @@ describe("skill changes only through a proposal a person accepts", () => {
     });
     expect(proposal).toMatchObject({ kind: "skill", skill: "brain", state: "pending" });
     expect(existsSync(join(directory, "SKILL.md"))).toBe(false);
-    expect(botSkillDirectories(r.bot)).toEqual([]);
+    expect(botSkillList(r.bot)).toEqual([]);
 
-    approveProposal(r.store, proposal.id);
+    accept(r.store, proposal.id);
     expect(readFileSync(join(directory, "SKILL.md"), "utf8")).toContain("Write notes.");
     expect(readFileSync(join(directory, "scripts", "save.sh"), "utf8")).toBe("echo saved\n");
-    expect(botSkillDirectories(r.bot)).toEqual([directory]);
+    expect(botSkills(r.bot)).toEqual([directory]);
   });
 
   test("changing an existing skill records the before text, deletes a removed file, and reject keeps it", () => {
@@ -336,7 +315,7 @@ describe("skill changes only through a proposal a person accepts", () => {
       "SKILL.md": "NEW SKILL\n",
       "old.md": null,
     });
-    approveProposal(r.store, second.id);
+    accept(r.store, second.id);
     expect(readFileSync(join(directory, "SKILL.md"), "utf8")).toBe("NEW SKILL\n");
     expect(existsSync(join(directory, "old.md"))).toBe(false);
   });
@@ -363,13 +342,8 @@ describe("skill changes only through a proposal a person accepts", () => {
     ).toThrow();
   });
 
-  test("only a person may accept a proposal", () => {
+  test("a proposal that is not there is refused", () => {
     const r = rig();
-    const proposal = proposeMemoryFile(r.store, r.bot.id, "index.md", "x\n");
-    expect(() =>
-      approveProposal(r.store, proposal.id, { actor: "agent" as "person" }),
-    ).toThrow("only a person");
-    expect(pendingProposals(r.store)).toHaveLength(1);
     expect(() => getProposal(r.store, "missing")).toThrow("no proposal");
   });
 });

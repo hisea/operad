@@ -11,11 +11,9 @@ import {
   type TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
 import { FILE_LIMIT_BYTES } from "../../../src/connection/telegram/files.ts";
-import { FakeApi, createTelegramWorld, type TelegramTestWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, type TelegramTestWorld, instant } from "./support.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 function source(
   w: TelegramTestWorld,

@@ -3,9 +3,9 @@
 // buttons, the message field, the keyboard, the themes and Chinese. The server
 // is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 
@@ -17,24 +17,11 @@ interface Options {
 }
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./App.tsx", {
-    platform: "ios",
+  return openPhone("./App.tsx", w, {
     clock: { time: NOW },
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
     network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages: options.languages,
   });
 }
 

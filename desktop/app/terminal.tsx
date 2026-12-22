@@ -18,7 +18,7 @@ import { shadow } from "./raised";
 import { currentTheme } from "./theme";
 import { interfaceScale } from "./fontchoice";
 import { cellWidth, codeStyle, terminalFont } from "./typeface";
-import { Button, Icon, LoadFailed, Problem as Refusal, Weak as Muted } from "./ui";
+import { Button, Icon, LoadFailed, Problem, Weak } from "./ui";
 
 /** One terminal on the screen: the output kept and what follows, the keys sent back, its size told to the server. */
 function TerminalScreenView(props: { readonly terminals: Terminals; readonly id: string }) {
@@ -228,12 +228,12 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
       {() => {
         props.version();
         const line = props.terminals().refused();
-        return line === undefined ? null : <Refusal text={line} />;
+        return line === undefined ? null : <Problem text={line} />;
       }}
       {() => {
         props.version();
         const load = props.terminals().load();
-        if (load.state === "loading") return <Muted text="…" />;
+        if (load.state === "loading") return <Weak text="…" />;
         if (load.state === "failed") {
           return (
             <View class="px-[calc(var(--u)*16)]">
@@ -241,7 +241,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             </View>
           );
         }
-        if (shownOf(props.terminals().list(), chosen()) === undefined) return <Muted text={WORDS.empty} />;
+        if (shownOf(props.terminals().list(), chosen()) === undefined) return <Weak text={WORDS.empty} />;
         return null;
       }}
       {() => {
@@ -252,7 +252,7 @@ export function TerminalPage(props: { readonly terminals: () => Terminals; reado
             {() => {
               props.version();
               const failure = props.terminals().failureOf(id);
-              return failure === undefined ? null : <Refusal text={failure} />;
+              return failure === undefined ? null : <Problem text={failure} />;
             }}
             <View testID="screen-pad" class="flex-1 px-[calc(var(--u)*26)] py-[calc(var(--u)*6)]">
               <TerminalScreenView terminals={props.terminals()} id={id} />

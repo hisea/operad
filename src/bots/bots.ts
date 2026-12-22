@@ -9,7 +9,7 @@
  */
 
 import { dropPins } from "./mcp-pins.ts";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isKeepRunsDays } from "../tasks/retention.ts";
@@ -24,9 +24,6 @@ import {
   expandMemoryPath,
   memoryDirectory,
   skillsDirectory,
-  type MemorySnapshot,
-  type SnapshotOptions,
-  loadMemorySnapshot,
 } from "./memory.ts";
 import { readKnowledgeBase } from "./settings.ts";
 import { canonicalPath } from "../platform/support.ts";
@@ -104,12 +101,6 @@ export interface CreateBotInput {
   readonly autoReview?: boolean | undefined;
   /** True when the bot tidies its memory by itself once a night (Dreaming, ADR 0002 D12); off when absent. */
   readonly dreaming?: boolean | undefined;
-}
-
-export interface BotUpdateInput {
-  readonly agent?: string | undefined;
-  readonly model?: string | null | undefined;
-  readonly effort?: string | null | undefined;
 }
 
 /** What the bot functions need to know: the store, the home and a clock. */
@@ -277,18 +268,21 @@ export function listBots(store: Store): readonly Bot[] {
   return found;
 }
 
-/** Creates a bot, the folder it works in, its own folder with its memory layout, and the shared knowledge base. */
-export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
+// The one place a bot's list of servers is written: a server that is no longer
+// in the list forgets what it offered and what was asked about it, so the same
+// server added again is a first start.
+function writeBot(store: Store, bot: Bot, cause: string): void {
+  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), cause);
+  dropPins(store, bot.id, bot.mcpServers ?? []);
+}
+
+/** Creates or replaces a bot from the home's settings, making its folders and memory layout. */
+export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   const id = input.id ?? input.name;
   validateBotName(id);
-  const store = options.store;
-  if (findBot(store, id) !== undefined) {
-    throw new BotError(`there is already a bot "${id}"`);
-  }
+  const existing = findBot(options.store, id);
   const agent = requireName(input.agent, "agent");
-  if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  // A bot being made gets <home>/bots/<id>, even when an earlier <home>/bot/<id> of the same name is there.
-  const { folder, ownFolder } = botFolders(options.home, id, input.folder, true);
+  const { folder, ownFolder } = botFolders(options.home, id, input.folder);
   const now = (options.clock ?? Date.now)();
   const bot: Bot = {
     id,
@@ -304,56 +298,8 @@ export function createBot(options: BotsOptions, input: CreateBotInput): Bot {
     ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
     ...(input.autoReview === true ? { autoReview: true } : {}),
     ...(input.dreaming === true ? { dreaming: true } : {}),
-    createdAt: now,
-    updatedAt: now,
-  };
-  mkdirSync(folder, { recursive: true });
-  mkdirSync(ownFolder, { recursive: true });
-  ensureMemoryLayout(memoryDirectory(ownFolder));
-  // This bot's own profile from before first, then any other bot's: the first that is not the template is the person's.
-  ensureSharedProfile(options.home, [
-    join(memoryDirectory(ownFolder), PROFILE_FILE),
-    ...earlierProfiles(options.home, listBots(options.store).map((one) => one.ownFolder)),
-  ]);
-  mkdirSync(skillsDirectory(ownFolder), { recursive: true });
-  mkdirSync(readKnowledgeBase(options.home).directory, { recursive: true });
-  writeBot(store, bot, `bot.create:${bot.id}`);
-  return bot;
-}
-
-// The one place a bot's list of servers is written: a server that is no longer
-// in the list forgets what it offered and what was asked about it, so the same
-// server added again is a first start.
-function writeBot(store: Store, bot: Bot, cause: string): void {
-  store.put(BOT_OBJECT_TYPE, bot.id, encodeBot(bot), cause);
-  dropPins(store, bot.id, bot.mcpServers ?? []);
-}
-
-/** Creates or replaces a bot from the home's settings, making its folders and memory layout. */
-export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
-  const id = input.id ?? input.name;
-  validateBotName(id);
-  const existing = findBot(options.store, id);
-  const agent = requireName(input.agent, "agent");
-  if (agent.trim().length === 0) throw new BotError("a new bot needs an agent");
-  const { folder, ownFolder } = botFolders(options.home, id, input.folder);
-  const now = (options.clock ?? Date.now)();
-  const next: Bot = {
-    id,
-    name: input.name,
-    folder,
-    ownFolder,
-    agent,
-    ...(input.model === undefined ? {} : { model: requireName(input.model, "model") }),
-    ...(input.effort === undefined ? {} : { effort: requireName(input.effort, "effort") }),
-    ...(input.access === undefined ? {} : { access: input.access }),
-    skillPaths: [...(input.skillPaths ?? [])],
-    ...((input.mcpServers ?? []).length === 0 ? {} : { mcpServers: [...(input.mcpServers ?? [])] }),
-    ...(input.keepRunsDays === undefined ? {} : { keepRunsDays: input.keepRunsDays }),
-    ...(input.autoReview === true ? { autoReview: true } : {}),
-    ...(input.dreaming === true ? { dreaming: true } : {}),
     createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
+    updatedAt: existing?.updatedAt ?? now,
   };
   mkdirSync(folder, { recursive: true });
   mkdirSync(ownFolder, { recursive: true });
@@ -365,48 +311,8 @@ export function saveBot(options: BotsOptions, input: CreateBotInput): Bot {
   ]);
   mkdirSync(skillsDirectory(ownFolder), { recursive: true });
   mkdirSync(readKnowledgeBase(options.home).directory, { recursive: true });
-  const bot: Bot = existing === undefined ? next : { ...next, updatedAt: existing.updatedAt };
   writeBot(options.store, bot, existing === undefined ? `bot.create:${bot.id}` : `bot.update:${bot.id}`);
   return bot;
-}
-
-/** Changes a bot's settings; memory and skills change only by approved proposals. */
-export function updateBot(store: Store, id: string, changes: BotUpdateInput, now: number = Date.now()): Bot {
-  const bot = getBot(store, id);
-  const next: Bot = {
-    ...bot,
-    ...(changes.agent === undefined ? {} : { agent: requireName(changes.agent, "agent") }),
-    ...(changes.model === undefined
-      ? {}
-      : changes.model === null
-        ? { model: undefined }
-        : { model: requireName(changes.model, "model") }),
-    ...(changes.effort === undefined
-      ? {}
-      : changes.effort === null
-        ? { effort: undefined }
-        : { effort: requireName(changes.effort, "effort") }),
-    updatedAt: now,
-  };
-  const clean: Bot = {
-    id: next.id,
-    name: next.name,
-    folder: next.folder,
-    ownFolder: next.ownFolder,
-    agent: next.agent,
-    ...(next.model === undefined ? {} : { model: next.model }),
-    ...(next.effort === undefined ? {} : { effort: next.effort }),
-    ...(next.access === undefined ? {} : { access: next.access }),
-    skillPaths: next.skillPaths,
-    ...(next.mcpServers === undefined ? {} : { mcpServers: next.mcpServers }),
-    ...(next.keepRunsDays === undefined ? {} : { keepRunsDays: next.keepRunsDays }),
-    ...(next.autoReview === true ? { autoReview: true } : {}),
-    ...(next.dreaming === true ? { dreaming: true } : {}),
-    createdAt: next.createdAt,
-    updatedAt: next.updatedAt,
-  };
-  writeBot(store, clean, `bot.update:${clean.id}`);
-  return clean;
 }
 
 /** Removes a bot's object; its folders stay on disk. */
@@ -417,49 +323,6 @@ export function removeBot(store: Store, id: string): void {
   dropPins(store, id, []);
 }
 
-/** The skill directories a bot mounts: its own approved skills and its listed paths. */
-export function botSkillDirectories(bot: Bot): readonly string[] {
-  const found: string[] = [];
-  const root = skillsDirectory(bot.ownFolder);
-  if (existsSync(root)) {
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const directory = join(root, entry.name);
-      if (existsSync(join(directory, "SKILL.md"))) found.push(resolve(directory));
-    }
-  }
-  for (const path of bot.skillPaths) {
-    const directory = resolve(path);
-    try {
-      if (statSync(directory).isDirectory()) found.push(directory);
-    } catch {
-      // A listed skill path that is missing is skipped.
-    }
-  }
-  return found.sort();
-}
-
-/** The snapshot of a bot's memory for the start of a new session. */
-export function botMemorySnapshot(bot: Bot, options: SnapshotOptions = {}): MemorySnapshot {
-  return loadMemorySnapshot(bot, options);
-}
-
-/** What the agents module needs to put a bot's memory snapshot into a new session. */
-export interface SessionMemory {
-  readonly bot: string;
-  /** The bot's own folder, where the memory was read. */
-  readonly folder: string;
-  /** The snapshot text, ready to prepend to the session's first prompt. */
-  readonly prompt: string;
-  readonly snapshot: MemorySnapshot;
-}
-
-/** Builds the session-start memory for one bot, giving the agents module its prompt and snapshot. */
-export function sessionMemoryFor(bot: Bot, options: SnapshotOptions = {}): SessionMemory {
-  const snapshot = loadMemorySnapshot(bot, options);
-  return { bot: bot.id, folder: bot.ownFolder, prompt: snapshot.prompt, snapshot };
-}
-
 /** A service wrapper over the bot functions, for callers that hold one home. */
 export class Bots {
   private readonly options: BotsOptions;
@@ -468,29 +331,12 @@ export class Bots {
     this.options = options;
   }
 
-  create(input: CreateBotInput): Bot {
-    return createBot(this.options, input);
-  }
-
-  get(id: string): Bot {
-    return getBot(this.options.store, id);
-  }
-
   find(id: string): Bot | undefined {
     return findBot(this.options.store, id);
   }
 
   list(): readonly Bot[] {
     return listBots(this.options.store);
-  }
-
-  update(id: string, changes: BotUpdateInput): Bot {
-    return updateBot(
-      this.options.store,
-      id,
-      changes,
-      (this.options.clock ?? Date.now)(),
-    );
   }
 
   remove(id: string): void {

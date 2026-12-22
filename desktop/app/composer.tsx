@@ -19,8 +19,7 @@ import { addFiles, heldOf, incomingOfPaste, removeFile } from "./botfiles";
 import { shadow } from "./raised";
 import { CommandList, ModelMenu } from "./botmenu";
 import { MessageCard } from "./messagefield";
-import { Refusal } from "./pages";
-import { Icon, IconButton } from "./ui";
+import { Icon, IconButton, Problem } from "./ui";
 import { WaitingList, type WaitingActions } from "./waiting";
 
 /**
@@ -306,7 +305,7 @@ export function BotField(props: {
         </View>
         {() => {
           const line = props.refusal();
-          return line === undefined ? null : <Refusal text={line} />;
+          return line === undefined ? null : <Problem text={line} />;
         }}
       </View>
     </View>

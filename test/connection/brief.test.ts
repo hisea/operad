@@ -19,14 +19,19 @@ function unrelatedTaskBranch(folder: string, taskId: string): void {
   git(folder, ["update-ref", `refs/heads/work/${taskId}`, commit]);
 }
 
+/** The two projects, alpha with a brief of this name in its folder. */
+function briefed(name: string, text: string) {
+  return fixture({
+    prepareFolder: (folder) => {
+      mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
+      writeFileSync(join(folder, ".operad", "brief", `${name}.md`), text);
+    },
+  });
+}
+
 describe("the brief in a task's first message", () => {
   test("open_task adds the project's work brief after the opener's text; read_task names it", async () => {
-    const f = await fixture({
-      prepareFolder: (folder) => {
-        mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
-        writeFileSync(join(folder, ".operad", "brief", "work.md"), "WORK RULES\n");
-      },
-    });
+    const f = await briefed("work", "WORK RULES\n");
     const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });
     const task = String(opened.task);
     expect(f.alpha.tasks.get(task)?.messages[0]?.text).toBe("do one\n\n---\n\nWORK RULES\n");
@@ -38,12 +43,7 @@ describe("the brief in a task's first message", () => {
   });
 
   test("editing the brief after a task opened leaves that task's first message unchanged", async () => {
-    const f = await fixture({
-      prepareFolder: (folder) => {
-        mkdirSync(join(folder, ".operad", "brief"), { recursive: true });
-        writeFileSync(join(folder, ".operad", "brief", "work.md"), "WORK RULES\n");
-      },
-    });
+    const f = await briefed("work", "WORK RULES\n");
     const opened = await ok(f, "open_task", { project: "alpha", title: "one", text: "do one" });
     const task = String(opened.task);
     writeFileSync(join(f.alpha.projectPath, ".operad", "brief", "work.md"), "CHANGED RULES\n");

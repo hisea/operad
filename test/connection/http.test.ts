@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { API, routesOf } from "../../src/connection/api.ts";
-import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken } from "../../src/index.ts";
+import { BRIEF_WORK_PATH, revokeClientToken, verifyClientToken, getBot } from "../../src/index.ts";
 import { holdMessages } from "../fixtures/held-session.ts";
 import { until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -409,7 +409,7 @@ describe("chats", () => {
     const f = await httpFixture();
     await f.api.sendMessage("bot-helper", { text: "hello" });
     await f.adapter.session();
-    expect(f.adapter.lastSession?.request).toMatchObject({ cwd: f.bots.get("helper").folder, model: "small" });
+    expect(f.adapter.lastSession?.request).toMatchObject({ cwd: getBot(f.store, "helper").folder, model: "small" });
     f.adapter.lastSession?.end();
     expect((await refusedWith(f.api.readChat("bot-nope"))).status).toBe(404);
     expect((await refusedWith(f.api.chatEvents("bot-nope"))).status).toBe(404);
@@ -470,7 +470,7 @@ describe("the inbox", () => {
   test("a chat a bot has beside its own (a Telegram topic) is read and answered, and its question is in the inbox", async () => {
     const f = await httpFixture();
     const topic = "bot-helper.telegram-555-7";
-    f.chats.open({ id: topic, agent: "fake", folder: f.bots.get("helper").folder });
+    f.chats.open({ id: topic, agent: "fake", folder: getBot(f.store, "helper").folder });
     expect((await f.api.readChat(topic)).id).toBe(topic);
     const round = f.chats.sendMessage(topic, { text: "start" });
     await f.adapter.session();

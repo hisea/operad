@@ -8,6 +8,7 @@ import { expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  OperadApiError,
   operadClient,
   readEvents,
   type ChatEvent,
@@ -99,7 +100,7 @@ export async function httpFixture(
   const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
   // The home the bots live in: the one the test gives the server, so the shared folder of a made bot is the same one.
   const bots = openBots({ store, home: extra.home ?? root, clock });
-  bots.create({ name: "helper", agent: "fake", model: "small" });
+  bots.apply({ name: "helper", agent: "fake", model: "small" });
   const logged: string[] = [];
   const projects = [{ id: "alpha", projects: alpha }];
   const log = (line: string): void => void logged.push(line);
@@ -249,4 +250,15 @@ export function outputReaches(f: HttpFixture, chat: string, text: string): Promi
     if (sofar === text) reached.resolve();
   });
   return reached.promise.finally(stop);
+}
+
+/** The refusal a request of the client ends with. */
+export async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
+  try {
+    await call;
+  } catch (error) {
+    if (error instanceof OperadApiError) return error;
+    throw error;
+  }
+  throw new Error("the request was not refused");
 }

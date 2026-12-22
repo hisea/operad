@@ -33,27 +33,17 @@ function checkHomeFiles(profile: AccessProfile, home: string, cwd: string): void
 }
 
 describe("a project's own chat", () => {
-  test("is opened with the files of the home protected, and what was denied before is still denied", async () => {
+  test.each([
+    ["is opened with the files of the home protected, and what was denied before is still denied", false],
+    ["opened before the rule, takes it at its next message", true],
+  ])("%s", async (_, openedBefore) => {
     const home = await tempRoot();
     const f = await httpFixture({ home });
     try {
-      await f.api.sendMessage(projectChatId("alpha"), { text: "hello" });
-      const session = await f.adapter.session();
-      checkHomeFiles(session.request.access, home, session.request.cwd);
-      session.text("ok");
-      session.end("done", { sessionId: "s-1" });
-      await chatEvent(f, projectChatId("alpha"), "message", 2);
-    } finally {
-      await f.stop();
-    }
-  });
-
-  test("opened before the rule, takes it at its next message", async () => {
-    const home = await tempRoot();
-    const f = await httpFixture({ home });
-    try {
-      f.chats.open({ id: projectChatId("alpha"), agent: "fake", folder: join(f.root, "alpha") });
-      expect((await f.chats.get(projectChatId("alpha")))?.access.denyPaths).not.toContain(botsSettingsPath(home));
+      if (openedBefore) {
+        f.chats.open({ id: projectChatId("alpha"), agent: "fake", folder: join(f.root, "alpha") });
+        expect((await f.chats.get(projectChatId("alpha")))?.access.denyPaths).not.toContain(botsSettingsPath(home));
+      }
       await f.api.sendMessage(projectChatId("alpha"), { text: "hello" });
       const session = await f.adapter.session();
       checkHomeFiles(session.request.access, home, session.request.cwd);

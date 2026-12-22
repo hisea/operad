@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { botFolder, botsFolder, listedBotFolder } from "../../src/bots/bots.ts";
 import { validateBotsSettings } from "../../src/bots/settings.ts";
-import { botMemoryDirectories, botWorkingDirectories } from "../../src/bots/search/sources.ts";
+import { botMemoryDirectories } from "../../src/bots/search/sources.ts";
 import { MemorySearch, searchDatabasePath } from "../../src/bots/search/service.ts";
 
 const roots: string[] = [];
@@ -74,7 +74,6 @@ describe("the search of memories reads the old and the new place", () => {
     const expected = [join(h, "bot", "old", "memory"), join(h, "bots", "new", "memory")].sort();
     expect(botMemoryDirectories(h)).toEqual(expected);
     expect(botMemoryDirectories(h, [join(h, "bots", "new"), join(h, "bot", "old")])).toEqual(expected);
-    expect(botWorkingDirectories(h, [join(h, "bots", "new")])).toEqual([join(h, "bot", "old"), join(h, "bots", "new")].sort());
   });
 
   test("a bot named memory has its memory at bots/memory/memory; the old default bot/memory is still a memory folder", async () => {
@@ -99,7 +98,6 @@ describe("the search of memories reads the old and the new place", () => {
     symlinkSync(join(h, "bot", "same"), join(h, "bots", "same"));
     const named = [join(h, "bots", "same")];
     expect(botMemoryDirectories(h, named)).toHaveLength(1);
-    expect(botWorkingDirectories(h, named)).toHaveLength(1);
   });
 
   test("of two names for one folder, the one the caller gives for its bot is kept", () => {
