@@ -56,8 +56,9 @@ export function searchRows(found: readonly WikiFoundNote[], hits: readonly WikiH
     rows.set(note.path, { path: note.path, name: note.name, marks: note.marks, ...(hit === undefined ? {} : { snippet: hit.snippet }) });
   };
   found.slice(0, NAMES_FIRST).forEach(named);
+  const marks = new Map(found.map((note) => [note.path, note.marks]));
   for (const hit of hits) {
-    if (!rows.has(hit.path)) rows.set(hit.path, { path: hit.path, name: hit.name, marks: [], snippet: hit.snippet });
+    if (!rows.has(hit.path)) rows.set(hit.path, { path: hit.path, name: hit.name, marks: marks.get(hit.path) ?? [], snippet: hit.snippet });
   }
   for (const note of found.slice(NAMES_FIRST)) {
     if (!rows.has(note.path)) named(note);

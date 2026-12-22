@@ -44,7 +44,7 @@ import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { changeOf, type MenuList } from "../src/logic/botmenu";
 import type { WaitingActions } from "./waiting";
-import { outgoing, replyRuns } from "../src/logic/botfield";
+import { outgoing, replyRuns, turnStartIn } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
@@ -254,7 +254,7 @@ function BriefFold(props: {
 function AgentWho(props: { readonly id?: string; readonly agent: string; readonly botName?: string; readonly time?: number }) {
   return (
     <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="mb-[calc(var(--u)*-2)] flex-row items-center gap-[calc(var(--u)*8)]">
-      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} />
+      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} decorative={props.botName !== undefined} />
       {props.botName === undefined ? null : (
         <Text class="min-w-0 shrink text-(length:--fs-ui-13) leading-[18px] font-semibold text-ink line-clamp-1">{props.botName}</Text>
       )}
@@ -1070,8 +1070,7 @@ export function ChatPage(props: ChatPageProps) {
   // A turn runs in a chat with no task: the app notes when it saw it begin, on its own clock, until it ends.
   const turnStartedAt = computed((previous: number | null | undefined): number | null => {
     const now = view();
-    if (now === undefined || now.task !== undefined || !replyRuns(now, stoppedAt())) return null;
-    return previous ?? Date.now();
+    return now === undefined ? null : turnStartIn(chat, now, stoppedAt(), previous, Date.now());
   });
 
   const sendBot = async (): Promise<void> => {

@@ -1528,6 +1528,8 @@ class ChatService implements Chats {
       this.closeQuestions(chatId, active);
       const finalText = this.maskFor(replyText.trim());
       const failed = reason !== "done";
+      // A failed round never moves the chat to another session than the one it asked for.
+      if (failed && sessionId !== undefined && endSessionId !== undefined) endSessionId = sessionId;
       const replyId = this.newMessageId();
       const tookMs =
         turnStart === undefined || lastPiece === undefined

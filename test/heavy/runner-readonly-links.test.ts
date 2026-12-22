@@ -322,8 +322,9 @@ test("a full plan queue holds the link task, not the chain task", async () => {
     expect(w.runner.tasks.queuePlacesUsed("code")).toBe(0);
     expect(w.runner.tasks.queuePlacesUsed("plan")).toBe(1);
     plan.text("Plan."); plan.end("done");
+    // The first link's task gives its place up at its check, so this one may start before that check ends.
     await w.reach(childId, (item) => item.state === "working");
-    expect(w.runner.tasks.get(first.id)?.links?.[0]?.state).toBe("passed");
+    await w.reach(first.id, (item) => item.links?.[0]?.state === "passed");
   } finally { await w.runner.stop(); w.store.close(); }
 });
 

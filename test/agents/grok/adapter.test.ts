@@ -517,8 +517,21 @@ describe("the grok adapter", () => {
       await other.adapter.resume({ ...request(other, { level: "full" }), sessionId: "session-7" }),
     );
     expect(failed.end.reason).toBe("failed");
-    expect(failed.end.message).toContain("session-7");
+    expect(failed.end.message).toBe("grok did not continue the session session-7; it answered with fresh-session");
+    expect(failed.end.sessionId).toBe("session-7");
+    expect(other.methods()).not.toContain("session/set_config_option");
+    expect(other.methods()).not.toContain("session/prompt");
   });
+
+  for (const mode of ["no-stop-reason", "bad-stop-reason"]) {
+    test(`a prompt answer of the kind ${mode} fails the run and keeps the text`, async () => {
+      const env = await setup(mode);
+      const { events, end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+      expect(events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("")).toBe("grok says hello");
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe("grok failed while answering: the agent ended the turn without a stop reason");
+    });
+  }
 
   test("a grok that is not on PATH fails with a clear reason", async () => {
     const root = await tempRoot();

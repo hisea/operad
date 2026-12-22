@@ -15,7 +15,8 @@
  * `edit-permission`, `read-permission`,
  * `mcp-permission`, `unknown-tool`, `tool-detail`, `text-blocks` (two streamed
  * text blocks with a tool call between them), `gated`, `cancel`, `stall`,
- * `wall`, `no-load`, `signed-out`, `config-error`.
+ * `wall`, `no-load`, `signed-out`, `config-error`, `no-stop-reason` and
+ * `bad-stop-reason` (text, then a prompt answer without a usable stop reason).
  */
 
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -381,6 +382,10 @@ async function prompted(id: number, params: Record<string, unknown>): Promise<vo
   }
 
   update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
+  if (mode === "no-stop-reason" || mode === "bad-stop-reason") {
+    result(id, mode === "bad-stop-reason" ? { stopReason: 1 } : {});
+    return;
+  }
   finish(id, "end_turn");
 }
 

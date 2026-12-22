@@ -25,22 +25,22 @@ function opaque(theme: ResolvedTheme, token: ColorToken): Rgba {
   return color;
 }
 
-/** The card with the hover tint on it: 3% of `ink` over `sheet`. */
+/** The card (the panel is on the `menu` surface) with the hover tint on it: 3% of `ink` over `menu`. */
 function hovered(theme: ResolvedTheme): Rgba {
-  const sheet = opaque(theme, "sheet");
+  const menu = opaque(theme, "menu");
   const ink = opaque(theme, "ink");
   const mix = (a: number, b: number): number => a * 0.97 + b * 0.03;
-  return { r: mix(sheet.r, ink.r), g: mix(sheet.g, ink.g), b: mix(sheet.b, ink.b), a: 1 };
+  return { r: mix(menu.r, ink.r), g: mix(menu.g, ink.g), b: mix(menu.b, ink.b), a: 1 };
 }
 
 describe("the panel's surfaces", () => {
-  test("its text is at 4.5:1 on the card (sheet) and on a hovered row (3% ink over it), in all four themes", () => {
+  test("its text is at 4.5:1 on the card (menu) and on a hovered row (3% ink over it), in all four themes", () => {
     for (const id of IDS) {
       const theme = themeOf(id);
       // Titles and names ink, the reason and shares mid, ages, times, notes and shortcuts weak, a low share warn.
       for (const text of ["ink", "mid", "weak", "warn"] as const) {
-        const onCard = ratio(theme, text, "sheet");
-        expect(`${id} ${text} on sheet: ${onCard >= 4.5}`).toBe(`${id} ${text} on sheet: true`);
+        const onCard = ratio(theme, text, "menu");
+        expect(`${id} ${text} on menu: ${onCard >= 4.5}`).toBe(`${id} ${text} on menu: true`);
         const onHover = contrastRatio(opaque(theme, text), hovered(theme));
         expect(`${id} ${text} on a hovered row: ${onHover >= 4.5}`).toBe(`${id} ${text} on a hovered row: true`);
       }
@@ -57,17 +57,17 @@ describe("the panel's surfaces", () => {
     }
   });
 
-  test("the track itself shows against the card: faint on sheet is at least 1.2:1 in every theme", () => {
+  test("the track itself shows against the card: faint on menu is at least 1.2:1 in every theme", () => {
     for (const id of IDS) {
-      const value = ratio(themeOf(id), "faint", "sheet");
-      expect(`${id} faint on sheet: ${value >= 1.2}`).toBe(`${id} faint on sheet: true`);
+      const value = ratio(themeOf(id), "faint", "menu");
+      expect(`${id} faint on menu: ${value >= 1.2}`).toBe(`${id} faint on menu: true`);
     }
   });
 
   test("the focus ring (now) is at 3:1 on the card and on a hovered row", () => {
     for (const id of IDS) {
       const theme = themeOf(id);
-      expect(`${id} now on sheet: ${ratio(theme, "now", "sheet") >= 3}`).toBe(`${id} now on sheet: true`);
+      expect(`${id} now on menu: ${ratio(theme, "now", "menu") >= 3}`).toBe(`${id} now on menu: true`);
       expect(`${id} now on hover: ${contrastRatio(opaque(theme, "now"), hovered(theme)) >= 3}`).toBe(`${id} now on hover: true`);
     }
   });

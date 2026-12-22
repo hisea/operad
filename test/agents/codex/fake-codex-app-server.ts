@@ -372,6 +372,10 @@ async function runTurn(): Promise<void> {
       finish();
       return;
     }
+    case "no-status":
+      agentDelta("m1", "half a reply");
+      notify("turn/completed", { threadId: SESSION, turn: { id: TURN, items: [], error: null } });
+      return;
     case "exited-early":
       process.exit(1);
       return;
@@ -591,7 +595,7 @@ function handle(message: Record<string, unknown>): void {
       notify("item/agentMessage/delta", { threadId: String(params.threadId), turnId: "old-turn", itemId: "old-m", delta: "an earlier message" });
       respond(id, {
         thread: {
-          id: String(params.threadId),
+          id: process.env.FAKE_CODEX_RESUME_THREAD ?? String(params.threadId),
           sessionId: String(params.threadId),
           cwd: params.cwd ?? "/w",
           ...(process.env.FAKE_CODEX_BIG_IMAGE === "1" && params.excludeTurns !== true

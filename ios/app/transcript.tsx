@@ -105,7 +105,7 @@ export function Markdown(props: { readonly text: string; readonly streaming?: bo
 function AgentWho(props: { readonly id?: string; readonly agent: string; readonly botName?: string; readonly time?: number }) {
   return (
     <View {...(props.id === undefined ? {} : { testID: `who:${props.id}` })} class="flex-row items-center gap-2">
-      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} />
+      <AgentCircle {...(props.id === undefined ? {} : { testID: `mark:${props.id}` })} agent={props.agent} decorative={props.botName !== undefined} />
       {props.botName === undefined ? null : <Text class="min-w-0 shrink text-sm leading-[22px] font-semibold text-ink line-clamp-1">{props.botName}</Text>}
       {props.time === undefined ? null : <Text class="text-sm leading-[22px] tabular-nums text-weak">{formatMessageTime(props.time)}</Text>}
     </View>
