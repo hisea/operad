@@ -316,6 +316,7 @@ export class SessionRuntime implements AgentSession {
     readonly text: string;
     readonly resolve: (taken: boolean) => void;
   }> = [];
+  private readonly openAnswers = new Set<(taken: boolean) => void>();
   private stopHandler: (() => Promise<void> | void) | undefined;
   private stopRequested = false;
   private stopping: Promise<void> | undefined;
@@ -349,6 +350,7 @@ export class SessionRuntime implements AgentSession {
     if (event.type === "end") {
       this.ended = true;
       this.resolveEarly(false);
+      this.refuseOpen();
       this.bridge.close("stop");
       this.stream.push(event);
       this.stream.close();
@@ -389,13 +391,28 @@ export class SessionRuntime implements AgentSession {
     }
   }
 
-  private async deliver(text: string): Promise<boolean> {
-    try {
-      const answer = await this.handler?.(text);
-      return answer !== false;
-    } catch {
-      return false;
-    }
+  private deliver(text: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const answer = (taken: boolean): void => {
+        if (this.openAnswers.delete(answer)) resolve(taken);
+      };
+      this.openAnswers.add(answer);
+      void (async () => {
+        try {
+          answer((await this.handler?.(text)) !== false);
+        } catch {
+          answer(false);
+        }
+      })();
+    });
+  }
+
+  /** The run is over: a handler that has not answered took nothing. */
+  private refuseOpen(): void {
+    // After what a handler already answered has been passed on.
+    setImmediate(() => {
+      for (const answer of [...this.openAnswers]) answer(false);
+    });
   }
 
   private resolveEarly(taken: boolean): void {
@@ -432,6 +449,7 @@ export class SessionRuntime implements AgentSession {
     if (this.stopping !== undefined) return this.stopping;
     this.stopRequested = true;
     this.resolveEarly(false);
+    this.refuseOpen();
     this.bridge.close("stop");
     this.controller.abort();
     this.stopping = this.runStop();

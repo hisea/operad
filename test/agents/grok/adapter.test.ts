@@ -573,3 +573,14 @@ test("the grok adapter clean-up ends a fake server left by a failed test", async
     }
   }
 });
+
+describe("a message sent to grok mid-run", () => {
+  test("is not taken", async () => {
+    const env = await setup("done");
+    const session = await env.adapter.start(request(env, {}));
+    // Said at once, not only when the run ends.
+    const soon = new Promise<string>((resolve) => setImmediate(() => resolve("no answer")));
+    expect(await Promise.race([session.sendMessage("do not commit yet"), soon])).toBe(false);
+    await session.stop();
+  });
+});

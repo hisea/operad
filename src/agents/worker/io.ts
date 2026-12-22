@@ -42,17 +42,27 @@ export interface WorkerIo<TLine = unknown> {
   useGrant?(waitId: string): Promise<boolean>;
   ask?(call: CallQuestion): Promise<CallAnswer>;
   askForm?(form: FormQuestionRequest): Promise<FormAnswer>;
-  onMessage?(handler: (text: string) => void): void;
+  /**
+   * Registers what takes a message sent mid-run. The handler answers for each
+   * one: true once the agent's SDK has taken it into the running turn, false
+   * when it refused it or the turn ended without reading it.
+   */
+  onMessage?(handler: (text: string) => Promise<boolean>): void;
 }
 
-/** The text of a `message` stdin line, or undefined for any other line. */
-export function messageText(line: string): string | undefined {
+/**
+ * The id and text of a `message` stdin line, or undefined for any other line.
+ * The child answers each with a `message_ack` line that carries the id and
+ * whether the message was taken.
+ */
+export function readMessageLine(line: string): { readonly id: number; readonly text: string } | undefined {
   try {
     const value: unknown = JSON.parse(line);
     if (typeof value !== "object" || value === null) return undefined;
     if (Reflect.get(value, "type") !== "message") return undefined;
+    const id: unknown = Reflect.get(value, "id");
     const text: unknown = Reflect.get(value, "text");
-    return typeof text === "string" ? text : undefined;
+    return typeof id === "number" && typeof text === "string" ? { id, text } : undefined;
   } catch {
     return undefined;
   }

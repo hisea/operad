@@ -112,6 +112,12 @@ export interface WorkerHooks {
   observeResources?(seen: SeenResources): void;
 }
 
+/** A message sent while the run goes on, and where its answer goes. */
+interface MidRunMessage {
+  readonly text: string;
+  readonly answer: (taken: boolean) => void;
+}
+
 /** The text of an assistant message, thinking and tool calls left out. */
 function textOf(content: unknown, join = " "): string {
   if (typeof content === "string") return content;
@@ -769,6 +775,14 @@ export async function runWorker(
       settle = resolve;
     });
   let settled = arm();
+  // Messages sent mid-run: `early` came before the initial prompt started,
+  // `unread` are queued in pi and the run has not read them yet.
+  const early: MidRunMessage[] = [];
+  const unread: MidRunMessage[] = [];
+  const refuse = (messages: MidRunMessage[]): void => {
+    for (const message of messages.splice(0)) message.answer(false);
+  };
+  let cancelled = cancel.aborted;
   session.subscribe((event) => {
     switch (event.type) {
       case "message_update": {
@@ -861,8 +875,21 @@ export async function runWorker(
         });
         break;
       }
+      case "message_start": {
+        // pi starts a user message when the turn reads it, not when it is queued.
+        if (event.message.role !== "user") break;
+        const said = textOf(event.message.content, "");
+        const at = unread.findIndex((message) => message.text === said);
+        if (at !== -1) unread.splice(at, 1)[0]?.answer(true);
+        break;
+      }
       case "agent_settled":
         io.line({ type: "agent_settled", aborted: event.aborted });
+        // What the run did not read would stay queued for a later prompt: it was not taken.
+        if (!quiet) {
+          refuse(unread);
+          session.clearQueue();
+        }
         settle();
         break;
       default:
@@ -1012,6 +1039,8 @@ export async function runWorker(
   // Every way this run ends writes its Result here: text still held back as a
   // possible secret prefix is released first.
   const finish = (line: WorkerResult, code: number): number => {
+    refuse(early);
+    refuse(unread);
     increments.release();
     io.line(line);
     return code;
@@ -1021,26 +1050,52 @@ export async function runWorker(
   // the tool call that is running. Messages that arrive before the initial
   // prompt has started wait here instead of racing it.
   let initialPromptStarted = false;
-  const waitingMessages: string[] = [];
-  const steer = (text: string): void => {
+  const steer = (message: MidRunMessage): void => {
     if (!initialPromptStarted) {
-      waitingMessages.push(text);
+      early.push(message);
+      return;
+    }
+    // With no run streaming, `prompt` would start a run of its own; the memory
+    // save turn shows nothing, so a message must not go into it either.
+    if (quiet || cancelled || !session.isStreaming) {
+      message.answer(false);
       return;
     }
     io.log("a message from the host is given to pi");
-    session.prompt(text, { streamingBehavior: "steer", expandPromptTemplates: false }).catch((error: unknown) => {
-      io.log(`a message to pi was not delivered: ${messageOf(error)}`);
-    });
+    unread.push(message);
+    const drop = (): void => {
+      const at = unread.indexOf(message);
+      if (at === -1) return;
+      unread.splice(at, 1);
+      message.answer(false);
+    };
+    // This resolves as soon as pi has queued the message, so it is no answer.
+    session
+      .prompt(message.text, {
+        streamingBehavior: "steer",
+        expandPromptTemplates: false,
+        preflightResult: (disposition) => {
+          if (disposition === "queued") return;
+          drop();
+          // The run ended while pi prepared the message: no run is started for it.
+          if (disposition === "started") void session.abort();
+        },
+      })
+      .catch((error: unknown) => {
+        io.log(`a message to pi was not delivered: ${messageOf(error)}`);
+        drop();
+      });
   };
-  io.onMessage?.((text) => steer(text));
+  io.onMessage?.((text) => new Promise<boolean>((answer) => steer({ text, answer })));
   const startInitialPrompt = (): void => {
     initialPromptStarted = true;
-    for (const text of waitingMessages.splice(0)) steer(text);
+    for (const message of early.splice(0)) steer(message);
   };
 
-  let cancelled = cancel.aborted;
   const onCancel = (): void => {
     cancelled = true;
+    refuse(early);
+    refuse(unread);
     session.abortCompaction();
     void session.abort();
     void killDetached();
@@ -1125,6 +1180,8 @@ export async function runWorker(
     return finish(result("done"), 0);
   } finally {
     cancel.removeEventListener("abort", onCancel);
+    refuse(early);
+    refuse(unread);
     session.dispose();
     await settleRuntimeCredentials(runtime);
   }
