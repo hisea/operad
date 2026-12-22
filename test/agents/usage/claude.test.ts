@@ -196,6 +196,10 @@ describe("a shape the usage module does not know is one row with a reason", () =
     { fails: new Error("boom"), error: "claude's usage answer could not be read" },
     { fails: new ClaudeAskError("start", "missing"), error: "claude could not be started" },
     { fails: new ClaudeAskError("sdk", "missing"), error: "claude's usage reader is not installed" },
+    {
+      fails: new ClaudeAskError("sdk", "claude could not be started: its files could not be downloaded: offline"),
+      error: "claude could not be started: its files could not be downloaded: offline",
+    },
   ])("an ask that fails reports its reason and never throws: $error", async ({ fails, error }) => {
     const env = testEnv({ claudeCommand: await fakeClaudeFile() });
     const source = createClaudeSource(() => Promise.reject(fails));
