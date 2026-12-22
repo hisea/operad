@@ -24,6 +24,10 @@ export function openPhone(page: "./App.tsx" | "./tab-check.tsx", w: StandIn, opt
     network: network ?? routes(w),
     ...(languages === undefined ? {} : { localeSettings: { languages } }),
     modules: {
+      "nsh-appicon": {
+        "AppIcon.chosen": () => null,
+        "AppIcon.choose": () => undefined,
+      },
       "nsh-keychain": {
         "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
         "Keychain.set": (service: string, account: string, value: string) => {

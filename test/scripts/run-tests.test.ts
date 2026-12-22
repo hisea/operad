@@ -55,6 +55,39 @@ function junit(name: string, file: string): string {
 }
 
 describe("the test runner", () => {
+  test("passes on the output of the serial step while it runs, so a long one is not silent", async () => {
+    const serialFile = SERIAL_TEST_FILES[0];
+    if (serialFile === undefined) throw new Error("no serial test file is named");
+    const root = await makeTree([serialFile]);
+    const heard = join(root, "heard");
+    const support = pathToFileURL(join(import.meta.dir, "../support.ts")).href;
+    // The test ends only once the runner has passed on what it wrote.
+    writeFileSync(
+      join(root, serialFile),
+      `import { test } from "bun:test";
+import { waitForFile } from ${JSON.stringify(support)};
+test("says where it is and waits to be heard", async () => {
+  process.stderr.write("still at work\\n");
+  await waitForFile(${JSON.stringify(heard)});
+});
+`,
+    );
+    const written: string[] = [];
+    const outcome = await runTests({
+      cwd: root,
+      env: process.env,
+      files: [serialFile],
+      findAgents: () => [],
+      write: (text) => {
+        written.push(text);
+        if (written.join("").includes("still at work\n")) writeFileSync(heard, "");
+      },
+      writeError: () => {},
+    });
+    expect(outcome.exitCode).toBe(0);
+    expect(written.join("").split("still at work\n")).toHaveLength(2);
+  });
+
   test("starts light and heavy together with their worker counts and runs serial alone", async () => {
     const serialFile = SERIAL_TEST_FILES[0];
     if (serialFile === undefined) throw new Error("no serial test file is named");
