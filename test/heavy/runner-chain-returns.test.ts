@@ -14,6 +14,7 @@ import {
   openChainWorld,
   says,
 } from "../fixtures/chain-world.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
@@ -305,8 +306,11 @@ describe("a reply", () => {
       const task = w.open("one");
       commits(await w.adapter.session(), "image.txt", "Drawn.");
       const code = await w.adapter.session();
+      const agent = holdMessages(code);
       await w.runner.reply(task.id, "use blue");
-      expect(code.messages).toEqual(["use blue"]);
+      await agent.offered(1);
+      agent.answer(0, true);
+      expect(agent.texts).toEqual(["use blue"]);
       expect(code.stopCalls).toBe(0);
       expect(w.links(task.id)).toEqual(["1 image passed", "2 code open"]);
       commits(code, "code.txt", "Blue.");

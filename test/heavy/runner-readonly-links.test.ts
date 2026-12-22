@@ -5,6 +5,8 @@ import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 import { commitFile, git, makeProject, openWorld } from "../fixtures/runner-world.ts";
 import { runProjectChecks } from "../../src/projects/projects.ts";
 import { saveTask } from "../../src/tasks/persistence.ts";
+import { replyToTask } from "../../src/tasks/reply.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -214,8 +216,11 @@ test("a reply while planning reaches that agent", async () => {
   try {
     const task = w.open("reply");
     const plan = await w.adapter.session();
-    await w.runner.reply(task.id, "also consider tests");
-    expect(plan.messages).toEqual(["also consider tests"]);
+    const agent = holdMessages(plan);
+    // The agent of the link's own task is offered it, so the next round is not said to get it.
+    expect((await replyToTask(w.runner.tasks, w.runner.chats, task.id, "also consider tests")).offered).toBe(true);
+    await agent.offered(1);
+    expect(agent.texts).toEqual(["also consider tests"]);
     expect(plan.stopCalls).toBe(0);
   } finally { await w.runner.stop(); w.store.close(); }
 });

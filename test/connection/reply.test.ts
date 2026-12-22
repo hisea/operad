@@ -1,22 +1,34 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { defaultBrief } from "../../src/index.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
+import { until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { fixture, ok, open, refused, runningChat } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
 describe("what a reply returns", () => {
-  test("the running session takes it, and goes on", async () => {
+  test("it answers and is read at once, and the running session takes it later and goes on", async () => {
     const f = await fixture();
     const task = await open(f, "one");
     const { session, round } = await runningChat(f, task);
+    const agent = holdMessages(session);
     expect(await ok(f, "reply_to_task", { task, text: "also the docs" })).toEqual({
       task,
       state: "working",
       step: "work",
-      delivery: "running session",
+      delivery: "running session, or next round if it ends first",
     });
-    expect(session.messages).toEqual(["also the docs"]);
+    const read = await ok(f, "read_task", { task });
+    expect(read.chat).toEqual([
+      { from: "person", text: "start" },
+      { from: "opener", text: "also the docs" },
+    ]);
+    expect(read.chat_total).toBe(2);
+    await agent.offered(1);
+    agent.answer(0, true);
+    await until(f.store, () => f.alpha.tasks.get(task), (now) => now.messages.at(-1)?.delivered === true);
+    expect((await ok(f, "read_task", { task })).chat).toEqual(read.chat);
     expect(session.stopCalls).toBe(0);
     expect(f.alpha.tasks.get(task)?.messages.map((message) => message.text)).toEqual([
       `do one\n\n---\n\n${defaultBrief("work")}`,

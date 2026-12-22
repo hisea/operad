@@ -23,9 +23,8 @@ describe("MCP over running tasks", () => {
     const task = String(receipt.task);
     const session = await w.adapter.session();
 
-    expect(await ok(client, "reply_to_task", { task, text: "also two" })).toMatchObject({
-      delivery: "running session",
-    });
+    await ok(client, "reply_to_task", { task, text: "also two" });
+    await w.reach(task, (now) => now.messages.at(-1)?.delivered === true);
     expect(session.messages).toEqual(["also two"]);
     const read = await ok(client, "read_task", { task });
     expect((read.chat as { text: string }[]).map((message) => message.text)).toContain("also two");

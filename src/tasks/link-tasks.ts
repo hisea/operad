@@ -17,7 +17,8 @@ import { latestCheck } from "../projects/work.ts";
 import type { Store } from "../store/index.ts";
 import { linkTaskAgain, linkTaskMayChange, linkTaskText } from "./chain-run.ts";
 import { nextLinkToRun, taskLinks } from "./links.ts";
-import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
+import { replyToTask } from "./reply.ts";
+import { serverCommitLink,serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskMessage, Tasks } from "./types.ts";
 import type { ServedProjects, Site } from "./served-projects.ts";
 import { oneVisibleLine } from "./one-line.ts";
@@ -81,18 +82,7 @@ export class LinkTasks {
   async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
     const child = this.tasks.get(id);
     if (child === undefined || child.state === "done" || child.state === "closed") return;
-    const offered = child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined;
-    // Stored on the link before its agent is waited for: the person was already told the reply is in.
-    const replied = this.tasks.reply(id, message.text, { offered, sender: message.sender });
-    // A task's messages only grow, so the index stays this message's.
-    const at = replied.messages.length - 1;
-    if (replied.messages[at]?.offered !== true) return;
-    let taken = false;
-    try {
-      taken = await this.chats.deliver(id, message.text, { sender: message.sender });
-    } finally {
-      this.tasks.settleOffer(id, at, taken);
-    }
+    await replyToTask(this.tasks, this.chats, id, message.text, message.sender);
   }
 
   changedTree(id: string, projects: Projects): boolean {

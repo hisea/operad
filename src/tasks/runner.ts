@@ -49,6 +49,7 @@ import {
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
 import { nextLinkToRun, reviewLinkToOpen, taskLinks } from "./links.ts";
+import { replyToTask, settleLeftOffers } from "./reply.ts";
 import type { Task, Tasks } from "./types.ts";
 import {
   clearStopMarker,
@@ -389,19 +390,7 @@ class TaskRunner implements Runner {
   }
 
   async reply(taskId: string, text: string): Promise<Task> {
-    const task = this.tasks.get(taskId);
-    const running = task === undefined ? undefined : taskLinks(task).find((link) => link.state === "open")?.taskId;
-    if (task?.state === "working" && running !== undefined) {
-      await this.reply(running, text);
-      return this.tasks.reply(taskId, text, { delivered: true });
-    }
-    let delivered = false;
-    if (task?.state === "working" && task.step === "work") {
-      if ((await this.chats.get(taskId)) !== undefined) {
-        delivered = await this.chats.deliver(taskId, text);
-      }
-    }
-    return this.tasks.reply(taskId, text, { delivered });
+    return (await replyToTask(this.tasks, this.chats, taskId, text)).task;
   }
 
   sweepEnded(): Promise<void> {
@@ -684,6 +673,8 @@ class TaskRunner implements Runner {
 
   private async work(task: Task, site: Site): Promise<void> {
     const id = task.id;
+    // No round runs here. The next pass reads the task again, with its offers settled.
+    if (await settleLeftOffers(this.tasks, this.chats, task)) return;
     const commit = site.kind === "project" ? this.workTree(task, site.projects) : undefined;
     const agent = this.agentOf(task, site);
     const record = readRecord(this.store, id);
