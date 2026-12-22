@@ -2765,7 +2765,7 @@ test("an agent that lists no models and takes no efforts has only access in the 
   expect(app.shows("id:menu:effort")).toBe(false);
 });
 
-test("the slash at the start of the line lists /model, /effort, /new and /review only, with the keys; text that follows narrows the list", async () => {
+test("the slash at the start of the line lists /model, /effort, /new and /reflect only, with the keys; text that follows narrows the list", async () => {
   const w = menuWorld();
   const { app } = await openChat(w);
   await app.waitFor("id:draft");
@@ -2774,8 +2774,9 @@ test("the slash at the start of the line lists /model, /effort, /new and /review
   await app.waitFor("id:commands");
   expect(app.shows("id:command:/model")).toBe(true);
   expect(app.shows("id:command:/effort")).toBe(true);
-  expect(app.shows("id:command:/review")).toBe(true);
+  expect(app.shows("id:command:/reflect")).toBe(true);
   expect(app.shows("id:command:/new")).toBe(true);
+  expect(app.shows("id:command:/review")).toBe(false);
   expect(app.shows("text:/retry")).toBe(false);
   expect(app.shows("text:/status")).toBe(false);
   expect(app.accessibility("id:commands")?.label).toBe("Commands");
@@ -2812,7 +2813,7 @@ test("the arrows move the mark and Return confirms it: /effort opens the menu at
   await app.keyboard.press("up");
   await app.waitUntil(() => app.accessibility("id:command:/model")?.selected === true);
   await app.keyboard.press("up");
-  await app.waitUntil(() => app.accessibility("id:command:/review")?.selected === true);
+  await app.waitUntil(() => app.accessibility("id:command:/reflect")?.selected === true);
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.waitUntil(() => app.accessibility("id:command:/effort")?.selected === true);
@@ -2872,23 +2873,37 @@ test("/new that is refused says why and opens nothing", async () => {
   expect(app.shows("id:session-begins")).toBe(false);
 });
 
-test("/review starts a review of the bot and sends nothing; a refusal says why", async () => {
+test("/reflect starts reflecting on the bot and sends nothing; a refusal says why", async () => {
   const w = menuWorld();
   w.answers["startReview"] = () => ({ value: { started: true } });
   const { app, named } = await openChat(w);
   await app.waitFor("id:draft");
-  await app.type("id:draft", "/rev");
-  await app.waitFor("id:command:/review");
+  await app.type("id:draft", "/refl");
+  await app.waitFor("id:command:/reflect");
   await app.submit("id:draft");
   await app.waitUntil(() => named("startReview").length === 1);
   expect(named("startReview").map((call) => call.args[0])).toEqual(["scout"]);
   expect(app.value("id:draft")).toBe("");
   expect(named("sendMessage")).toHaveLength(0);
-  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "this server does not review bots" } });
-  await app.type("id:draft", "/review");
-  await app.waitFor("id:command:/review");
+  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "this server does not reflect bots" } });
+  await app.type("id:draft", "/reflect");
+  await app.waitFor("id:command:/reflect");
   await app.submit("id:draft");
-  await app.waitFor("text:this server does not review bots");
+  await app.waitFor("text:this server does not reflect bots");
+});
+
+test("/review is no command: it sends the line as text and starts nothing", async () => {
+  const w = menuWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: person("m-review", "/review") } });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "/review");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-review");
+  expect(named("sendMessage").map((call) => call.args)).toEqual([["chat-task-aaaa", { text: "/review" }]]);
+  expect(named("startReview")).toHaveLength(0);
+  expect(named("makeTopic")).toHaveLength(0);
 });
 
 test("text that starts with a slash and is no command is sent as text", async () => {

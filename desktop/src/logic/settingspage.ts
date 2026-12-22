@@ -5,15 +5,15 @@ import { cleanLine, cleanName } from "./untrusted";
 import { WORDS } from "./words";
 
 /** The sections of the page's list, in order. Each step of the page adds its own. */
-export const SECTIONS = ["language", "theme", "fonts", "notifications", "tailnet", "nodes"] as const;
+export const SECTIONS = ["language", "theme", "appIcon", "fonts", "notifications", "tailnet", "nodes"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /**
  * The sections the list shows: Tailnet only when the paired server has the tailnet routes,
- * Worker nodes only when a worker node has joined it, Notifications only on a Mac.
+ * Worker nodes only when a worker node has joined it, Notifications and App icon only on a Mac.
  */
-export function listedSections(tailnet: boolean, nodes = false, notifications = false): readonly Section[] {
-  return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes) && (section !== "notifications" || notifications));
+export function listedSections(tailnet: boolean, nodes = false, notifications = false, appIcon = false): readonly Section[] {
+  return SECTIONS.filter((section) => (section !== "tailnet" || tailnet) && (section !== "nodes" || nodes) && (section !== "notifications" || notifications) && (section !== "appIcon" || appIcon));
 }
 
 export const SECTION_WORDS: Readonly<Record<Section, string>> = {
@@ -22,6 +22,9 @@ export const SECTION_WORDS: Readonly<Record<Section, string>> = {
   },
   get theme() {
     return WORDS.theme;
+  },
+  get appIcon() {
+    return WORDS.appIcon;
   },
   get fonts() {
     return WORDS.fonts;

@@ -97,6 +97,8 @@ export interface NoticeState {
   readonly shown: ReadonlyMap<string, string>;
   /** The items the one line for the rest stands for. */
   readonly rest: ReadonlySet<string>;
+  /** Whether that line is shown; taken away, it leaves its items in `rest` for the next one to count. */
+  readonly restShown: boolean;
 }
 
 export interface NoticeChange {
@@ -109,8 +111,9 @@ export interface NoticeChange {
 /**
  * What changes from the inbox before (`before`; undefined for the first one, whose items are not told) to `items`. An
  * item is told once while it waits; one that left and is back is new. The notification of an item that left is taken
- * away. The line for the rest counts what of it still waits, and goes once all it stood for left. An item that comes
- * while `quiet` holds for it is not told later either.
+ * away. So is the line for the rest once any item it counts left: a notification shown with the id of another alerts
+ * anew, so its number cannot be corrected quietly. Only new items over the limit show a line again, which counts the
+ * earlier ones that still wait too. An item that comes while `quiet` holds for it is not told later either.
  */
 export function compareInboxes(
   before: NoticeState | undefined,
@@ -119,17 +122,19 @@ export function compareInboxes(
   nameOf: (chat: string) => string | undefined,
 ): NoticeChange {
   const waiting = new Set(items.map(noticeKey));
-  if (before === undefined) return { state: { waiting, shown: new Map(), rest: new Set() }, close: [], show: [] };
+  if (before === undefined) return { state: { waiting, shown: new Map(), rest: new Set(), restShown: false }, close: [], show: [] };
   const fresh = items.filter((item) => !before.waiting.has(noticeKey(item)) && !quiet(item));
   const single = fresh.slice(0, NOTICES_AT_ONCE);
   const over = fresh.slice(NOTICES_AT_ONCE);
   const close = [...before.shown].filter(([key]) => !waiting.has(key)).map(([, id]) => id);
-  const rest = new Set([...[...before.rest].filter((key) => waiting.has(key)), ...over.map(noticeKey)]);
-  if (before.rest.size > 0 && rest.size === 0) close.push(MORE_ID);
+  const stayed = [...before.rest].filter((key) => waiting.has(key));
+  const rest = new Set([...stayed, ...over.map(noticeKey)]);
+  const stale = before.restShown && stayed.length < before.rest.size && over.length === 0;
+  if (stale) close.push(MORE_ID);
+  const restShown = over.length > 0 || (before.restShown && !stale);
   const shown = new Map([...before.shown].filter(([key]) => waiting.has(key)));
   for (const item of single) shown.set(noticeKey(item), noticeId(item));
   const show = single.map((item) => noticeOf(item, nameOf));
-  // Shown again under its id, which replaces it, when more come to it or some of what it stood for left.
-  if (rest.size > 0 && (over.length > 0 || rest.size < before.rest.size)) show.push({ id: MORE_ID, title: WORDS.moreWaiting(rest.size) });
-  return { state: { waiting, shown, rest }, close, show };
+  if (over.length > 0) show.push({ id: MORE_ID, title: WORDS.moreWaiting(rest.size) });
+  return { state: { waiting, shown, rest, restShown }, close, show };
 }

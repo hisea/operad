@@ -38,7 +38,7 @@ export interface BotDraft {
   readonly access: BotAccess;
   readonly folder: string | undefined;
   readonly skillPaths: readonly string[];
-  /** The bot reviews its recent chats by itself; a bot's settings show it, a new bot starts without. */
+  /** The bot reflects on its recent chats by itself; a bot's settings show it, a new bot starts without. */
   readonly autoReview: boolean;
 }
 
@@ -766,7 +766,7 @@ export class BotSettingsForm {
     this.onChange();
   }
 
-  /** Review now: the bot reviews its recent chats; its chat says when the review starts and ends. A refusal shows under Memory. */
+  /** Reflect now: the bot reflects on its recent chats; its chat says when reflecting starts and ends. A refusal shows under Memory. */
   async reviewNow(): Promise<void> {
     const fields: Partial<Record<FormField, string>> = { ...this.problems.fields };
     delete fields.memory;

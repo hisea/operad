@@ -8,6 +8,7 @@ import { CHAT_OBJECT_TYPE, QUESTION_FACT, type Chats } from "../chats/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import type { JsonValue, Store } from "../store/index.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
+import { TOLD_OBJECT_TYPE } from "../tasks/told.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { grantSees, type SessionGrant } from "./tokens.ts";
@@ -33,8 +34,6 @@ export interface ChannelNotification {
 }
 
 /** What the session was already told, so a reconnect repeats nothing. */
-const TOLD_OBJECT_TYPE = "mcp-told";
-
 interface Told {
   readonly key: string;
   readonly reports: number;

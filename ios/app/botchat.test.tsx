@@ -497,8 +497,8 @@ for (const [language, field, other] of [
     expect(app.shows(`text:${other}`)).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
     expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
-    // Beside the bot's name the circle is decoration: a screen reader hears no agent.
-    expect(app.accessibility("id:mark:m2")?.label ?? "").not.toBe("pi");
+    // Beside the bot's name the circle is decoration: it is not in the accessibility tree.
+    expect(app.accessibility("id:mark:m2")).toBeNull();
     expect(app.shows("id:who:m2 >> text:T")).toBe(false);
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });

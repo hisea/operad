@@ -1135,7 +1135,7 @@ export function ChatPage(props: ChatPageProps) {
     }, refuse);
   };
 
-  /** /review: the bot reviews its recent chats now; its own chat says when the review starts and ends. */
+  /** /reflect: the bot reflects on its recent chats now; its own chat says when reflecting starts and ends. */
   const review = (): void => {
     const now = untracked(view);
     if (now === undefined || now.kind !== "bot") return;

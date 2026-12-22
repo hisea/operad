@@ -102,6 +102,13 @@ describe("the search of memories reads the old and the new place", () => {
     expect(botWorkingDirectories(h, named)).toHaveLength(1);
   });
 
+  test("of two names for one folder, the one the caller gives for its bot is kept", () => {
+    const h = home();
+    mkdirSync(join(h, "bots", "same", "memory"), { recursive: true });
+    symlinkSync(join(h, "bots", "same"), join(h, "linked"));
+    expect(botMemoryDirectories(h, [join(h, "linked")])).toEqual([join(h, "linked", "memory")]);
+  });
+
   test("a hit in each place is found, and a bot folder named twice gives no double hit", async () => {
     const h = home();
     mkdirSync(join(h, "bot", "old", "memory"), { recursive: true });
