@@ -49,7 +49,6 @@ export interface WorkerInput {
   readonly bashTimeoutSecs?: number | undefined;
   /** Secret values of the operad secret store; a log line shows `***` where one appears. */
   readonly secretValues?: readonly string[] | undefined;
-  /** Images sent with the prompt, read from these files. */
   /** Skill directories to load; no other skills are discovered. */
   readonly skills?: readonly string[] | undefined;
   /** Load the owner's own agent settings; off unless true. */

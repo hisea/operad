@@ -400,18 +400,24 @@ describe("the codex adapter", () => {
     expect(env.methods()).toContain("turn/steer");
   });
 
-  test("a message before a turn that never starts is reported not taken", async () => {
-    const env = await setup("done", {
-        FAKE_CODEX_HOLD_TURN_START: "1",
-        FAKE_CODEX_TURN_START_ERROR: "the turn could not start",
-    });
+  test.each<{ title: string; vars: Readonly<Record<string, string>>; stop: boolean; ends: string }>([
+    { title: "before a turn that never starts", vars: { FAKE_CODEX_TURN_START_ERROR: "the turn could not start" }, stop: false, ends: "failed" },
+    { title: "and still waiting when the session is stopped", vars: {}, stop: true, ends: "cancelled" },
+  ])("a message sent $title is reported not taken", async ({ vars, stop, ends }) => {
+    const clock = manualClock();
+    const env = await setup("done", { FAKE_CODEX_HOLD_TURN_START: "1", ...vars }, { clock });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     await waitForFile(env.marker);
     const early = session.sendMessage("keep me for the next round");
-    writeFileSync(env.release, "");
-    const { end } = await running;
-    expect(end.reason).toBe("failed");
+    if (stop) {
+      const stopping = session.stop();
+      // The held fake outlives the signal to end: the grace after it passes by hand.
+      await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 10_000));
+      clock.fireTimeoutsOf(10_000);
+      await stopping;
+    } else writeFileSync(env.release, "");
+    expect((await running).end.reason).toBe(ends);
     expect(await early).toBe(false);
     expect(env.methods()).not.toContain("turn/steer");
   });

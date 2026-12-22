@@ -297,6 +297,12 @@ describe("the claude adapter session", () => {
     expect(end.message).toBeTruthy();
   });
 
+  test("a worker process that exits without a result says the exit code it ended with", async () => {
+    const adapter = new ClaudeAdapter({ env: { ...process.env }, workerProgram: { command: process.execPath, args: ["-e", "process.exit(3)"] } });
+    const { end } = await runSession(await adapter.start(request(tempDir())));
+    expect(end).toMatchObject({ reason: "failed", message: "the agent process ended without a result (exit code 3)" });
+  });
+
   test("a resumed session reports this turn's cost, not the saved total", async () => {
     const script: FakeScript = {
       steps: [
