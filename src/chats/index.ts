@@ -10,5 +10,6 @@ export { isPicture, MAX_UPLOAD_BYTES, MAX_UPLOADS, MAX_UPLOADS_TOTAL_BYTES, UPLO
 export * from "./items.ts";
 export { SecretMask, type SecretMaskOptions } from "./secret-mask.ts";
 export { chatContext, contextOfUsage } from "./context.ts";
-export { promptFor, openChats } from "./chats.ts";
+export { openChats } from "./chats.ts";
+export { promptFor } from "./round-start.ts";
 export { maskedFactPayload } from "./mask-fact.ts";
