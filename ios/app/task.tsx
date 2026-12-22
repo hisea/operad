@@ -146,7 +146,6 @@ function TaskBody(props: {
   const { connection, opened, session } = props;
   // A project's or a bot's own chat has its name at the top and no title, state or card of a task.
   const topicChat = isTopicChat(opened.chat);
-  const own = opened.owner !== undefined || topicChat;
   // The bot whose chat this is, its own or a topic: its "⋯" is the sheet of ./topics.tsx. A bot's own chat opened from
   // a question of the Inbox names no owner: the chat says whose it is once it is read.
   const topicBot = topicChat ? botOfTopic(opened.chat) : undefined;
@@ -156,6 +155,8 @@ function TaskBody(props: {
     const read = session.view();
     return read?.kind === "bot" ? read.owner : undefined;
   });
+  // A project's or a bot's own chat, also one that only the read chat says is a bot's.
+  const own = computed(() => opened.owner !== undefined || topicChat || session.view()?.kind === "bot");
   // A topic's title, mark and state come from the bot's list, which follows the server.
   const topics = topicBot === undefined ? undefined : topicsFeed(connection, topicBot);
   queueMicrotask(() => topics?.reload());
@@ -311,7 +312,7 @@ function TaskBody(props: {
   const chainDetail = computed((): TaskDetail | undefined => {
     const task = taskNow();
     const loadedDetail = detailValue();
-    return own || task?.progress === undefined || loadedDetail?.links === undefined ? undefined : loadedDetail;
+    return own() || task?.progress === undefined || loadedDetail?.links === undefined ? undefined : loadedDetail;
   });
   const tabs = computed(
     () => {
@@ -430,6 +431,7 @@ function TaskBody(props: {
             {...(shown.took === undefined ? {} : { checkTook: shown.took })}
             {...(shown.review === undefined ? {} : { review: shown.review })}
             dependents={shown.dependents}
+            env={chipEnv}
           />
         );
       }}
@@ -517,9 +519,9 @@ function TaskBody(props: {
               </Text>
               {() => (topic()?.fromTelegram === true ? <TelegramMark testID="topic-telegram" /> : null)}
             </>
-          ) : own ? (
+          ) : own() ? (
             <Text testID="owner-name" class="min-w-0 shrink font-mono text-xs text-weak line-clamp-1">
-              {opened.title}
+              {opened.owner === undefined && !topicChat ? connection.ownerName({ type: "bot", id: bot() ?? "" }) : opened.title}
             </Text>
           ) : opened.task === undefined ? null : (
             <Text testID="task-id" class="font-mono text-xs text-weak">
@@ -532,7 +534,7 @@ function TaskBody(props: {
         }
       />
       <Problem line={() => (sheet() === "rename" ? undefined : problem())} />
-      {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} />)}
+      {() => (bot() === undefined ? null : <TopicSheet mode={sheet} choices={choices} draft={renamed} onSave={save} problem={problem} onDismiss={() => problem.set(undefined)} />)}
       {props.tabs === undefined ? null : (
         <TextTabs
           tabs={[
@@ -554,6 +556,7 @@ function TaskBody(props: {
             detail={chainDetail}
             link={shown}
             content={content}
+            env={chipEnv}
             cut={() => cutKinds().has(shown()?.kind ?? "")}
             now={runningNow}
             onRun={chooseEarlier}
@@ -569,7 +572,7 @@ function TaskBody(props: {
           if (failed !== undefined) {
             return (
               <View class="gap-3 px-5 pt-[6px]">
-                {own ? null : <Title text={titleNow()} />}
+                {own() ? null : <Title text={titleNow()} />}
                 <View testID="chat-error" class="flex-row flex-wrap items-center gap-3">
                   <Text role="alert" class="text-sm text-err">
                     {failed}
@@ -581,7 +584,7 @@ function TaskBody(props: {
           }
           if (!loaded()) {
             return (
-              <View class="px-5 pt-[6px]">{own ? null : <Title text={titleNow()} />}</View>
+              <View class="px-5 pt-[6px]">{own() ? null : <Title text={titleNow()} />}</View>
             );
           }
           if (blank()) {
@@ -607,7 +610,7 @@ function TaskBody(props: {
               keyboardShouldPersistTaps="handled"
               each={ordered()}
               keyExtractor={(item) => item.key}
-              {...(own ? {} : { header: header() })}
+              {...(own() ? {} : { header: header() })}
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.

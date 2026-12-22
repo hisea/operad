@@ -4368,3 +4368,22 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-s2sk-M2 | ios/app/ui.tsx | the back label is never left out for the arrow alone | ios/app/navbar.test.tsx: a title that needs the room shortens the back label first |
 | 261221-s2sk-M3 | ios/app/ui.tsx | the width of what stands at the right is not measured | ios/app/navbar.test.tsx: a wider right side keeps the title centred and clear of it |
 | 261221-sqcb-M1 | desktop/app/chat.tsx | coming back from another link's page to the chat drops the saved place again (the `fromChat` condition removed) | desktop/app/App.test.tsx: a press on Review in the strip shows the review at its top, and Code returns to the place in the chat where the person was, from the header's pills too |
+| 261221-tcea-M1 | ios/app/connection.ts | leaving the server does not stop the node | ios/app/tailnet.test.tsx: Unpair stops the node and keeps the person's choice; pairing again starts it |
+| 261221-tcea-M2 | ios/app/connection.ts | a token refused at opening does not stop the node | ios/app/tailnet.test.tsx: a refused token stops the node, when the app opens |
+| 261221-tcea-M3 | ios/app/connection.ts | pairing again does not start the node | ios/app/tailnet.test.tsx: Unpair stops the node and keeps the person's choice; pairing again starts it |
+| 261221-tcea-M4 | ios/app/topics.tsx | the Closed page says nothing of a failed read | ios/app/topics.test.tsx: a read of the topics that fails says why on the list and on Closed, and Try again reads it |
+| 261221-tcea-M5 | ios/app/task.tsx | a dismissed Rename leaves its refusal on the page | ios/app/topics.test.tsx: a refused change says why and keeps what is shown |
+| 261221-tcea-M6 | ios/app/topics.tsx | a note of the server's is Main's line | ios/app/topics.test.tsx: Main's line is the first line of the last thing the person or the bot said, not a note of the server's |
+| 261221-tcea-M7 | ios/app/topics.tsx | a message with no text draws an empty line | ios/app/topics.test.tsx: Main has no line when the last message has no text |
+| 261221-tcea-M8 | ios/app/task.tsx | a bot's chat opened from the Inbox is drawn as a task's | ios/app/botmenu.test.tsx: a bot's own chat opened from a question of the Inbox has the topic sheet |
+| 261221-tcea-M9 | ios/app/task.tsx | that chat is named Chat, not by its bot | ios/app/botmenu.test.tsx: a bot's own chat opened from a question of the Inbox has the topic sheet |
+| 261221-tcea-M10 | ios/app/transcript.tsx | a finding's fix has no chips | ios/app/taskchip.test.tsx: an id in the summary or the fix of a finding in a message is a chip |
+| 261221-tcea-M11 | ios/app/task.tsx | the card of a pending task gets no chips | ios/app/taskchip.test.tsx: an id in a finding of the card of a pending task is a chip |
+| 261221-tcea-M12 | ios/app/steps.tsx | a review step's findings have no chips | ios/app/steps.test.tsx: an id of a task in an approval's result and in a review step's findings is a chip |
+| 261221-tcea-M13 | ios/app/steps.tsx | an approval's result has no chips | ios/app/steps.test.tsx: an id of a task in an approval's result and in a review step's findings is a chip |
+| 261221-tcea-M14 | ios/app/wiki.tsx | a refused text search drops the matches by name | ios/app/wiki.test.tsx: a server with no search of the text still finds notes by name |
+| 261221-tcea-M15 | ios/app/wiki.tsx | a refused refresh of the notes is hidden while old ones are shown | ios/app/wiki.test.tsx: a server that begins to refuse after the notes were read says so above what is shown |
+| 261221-tcea-M16 | ios/app/wiki.tsx | a folder says nothing of a refusal | ios/app/wiki.test.tsx: a server that begins to refuse after the notes were read says so above what is shown |
+| 261221-tcea-M17 | ios/app/wiki.tsx | a refused refresh of a note is hidden | ios/app/wiki.test.tsx: a note the server refuses to read again says so above what is shown |
+| 261221-tcea-M18 | ios/app/wiki.tsx | a refusal under the search results is indented twice | ios/app/wiki.test.tsx: a server with no search of the text still finds notes by name, and says why beneath them at the list's margin |
+| 261221-tcea-M19 | ios/app/topics.tsx | the Rename sheet stands below the screen's edge (the row the 261220-n8mf review found missing) | ios/app/topics.test.tsx: the Rename sheet stands above the keyboard |

@@ -24,6 +24,10 @@ export interface ConnectionPorts extends SessionPorts {
     readonly running: () => boolean;
     /** Calls back whenever the node's state changes; returns the way to stop. */
     readonly onChange: (listener: () => void) => () => void;
+    /** The pairing is gone: the node stops, and the person's on/off choice stays. */
+    readonly stopForUnpair?: () => void;
+    /** A pairing begins: a node the person has on starts again. */
+    readonly startForPairing?: () => void;
   };
 }
 
@@ -138,6 +142,7 @@ export class Connection {
 
   /** Pairs with an address and a token; the token is kept only once the server takes it. */
   async pair(input: PairInput): Promise<void> {
+    this.ports.node?.startForPairing?.();
     await this.connect(() => this.session.pair(input), false);
   }
 
@@ -215,6 +220,7 @@ export class Connection {
     }
     if (saved && state.state === "unpaired" && state.address !== undefined && state.message !== undefined) {
       // The server refused the saved token: both the token and the address go.
+      this.ports.node?.stopForUnpair?.();
       await this.ports.forget(state.address);
       if (generation !== this.generation) return;
     } else if (saved && state.state === "failed" && (await this.ports.readChoice()).kind === "remote") {
@@ -327,6 +333,7 @@ export class Connection {
     this.waiting.set(false);
     this.client.set(undefined);
     this.state.set({ state: "unpaired", ...(message === undefined ? {} : { message }) });
+    this.ports.node?.stopForUnpair?.();
     this.forgetting = this.ports.forget(address).catch(() => undefined);
   }
 

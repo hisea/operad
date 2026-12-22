@@ -253,6 +253,30 @@ test("an approval shows what it asks, and the foot has Done as the task page has
   expect(app.shows("id:message-field")).toBe(false);
 });
 
+test("an id of a task in an approval's result and in a review step's findings is a chip", async () => {
+  const id = "261220-3zrd";
+  const named = task(id, { state: "done", title: "Fix the pairing" });
+  const w = makeStandIn();
+  const progress = [
+    { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
+    { kind: "approve", doer: "person", state: "waiting", runs: 1, failures: 0, sentBack: 0, startedAt: 2_100 },
+  ];
+  const links = [
+    { number: 1, kind: "code", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
+    { number: 2, kind: "approve", state: "open", startedAt: 2_100, asks: { result: `It follows ${id}.`, commit: "c1", files: [] } },
+  ];
+  chained(w, "done", { state: "pending", chain: APPROVAL_CHAIN, progress, links, detail: { mayAccept: true } });
+  w.tasks = [named];
+  const app = await openTask(w);
+  await app.waitFor(`id:approval >> id:chip:${id}`);
+  const other = makeStandIn();
+  chained(other, "done", { links: withFindings([{ severity: "major", file: "src/a.ts", line: 12, summary: `Breaks ${id}`, fix: "" }]) });
+  other.tasks = [named];
+  const review = await openTask(other);
+  await review.press("id:step:review");
+  await review.waitFor(`id:finding:0 >> id:chip:${id}`);
+});
+
 const MANY = ["code", "check", "Screenshots in four themes", "review", "look", "merge", "ship", "close"];
 const LONG = "Screenshots in four themes";
 /** Eight steps, the long one among them; `present` says how many have begun (the last of them is the present one). */

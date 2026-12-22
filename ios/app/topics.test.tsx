@@ -298,6 +298,8 @@ test("a refused change says why and keeps what is shown", async () => {
   await app.waitFor("text:Telegram did not take the name");
   expect(app.shows("id:rename-input")).toBe(true);
   await app.press("id:rename-cancel");
+  // What was said in the sheet goes with it: the page does not say it again.
+  expect(app.shows("id:topic-problem")).toBe(false);
   await app.press("id:more");
   await app.press("id:choice:close");
   await app.waitFor("text:the topic cannot be closed now");
@@ -334,4 +336,41 @@ test("a question of a topic in the Inbox opens the topic under its name, with it
   expect(app.texts()).toContain("Tea");
   await app.press("id:more");
   expect(app.shows("id:choice:close")).toBe(true);
+});
+
+test("Main's line is the first line of the last thing the person or the bot said, not a note of the server's", async () => {
+  const w = world();
+  chatOf(w, MAIN, [says("m1", "person", "Plan the week\r\nand the next", 9), { id: "m2", from: "note", text: "A note of the server", attachments: [], time: NOW - MINUTE }]);
+  const app = await openList(w);
+  await app.waitFor("id:topic-row:main >> text:Plan the week");
+  expect(app.shows("id:topic-row:main >> text:A note of the server")).toBe(false);
+  expect(app.shows("id:topic-row:main >> text:and the next")).toBe(false);
+});
+
+test("Main has no line when the last message has no text", async () => {
+  const w = world();
+  chatOf(w, MAIN, [says("m1", "person", " \n ", 9)]);
+  const app = await openList(w);
+  await app.waitFor("id:topic-row:main >> text:9m");
+  // No empty line under the title: it stands in the middle of its row.
+  const row = app.layout("id:topic-row:main");
+  const title = app.layout("id:topic-row:main >> text:Main");
+  if (row === null || title === null) throw new Error("no layout");
+  expect(title.y - row.y).toBe(row.y + row.height - (title.y + title.height));
+});
+
+test("a read of the topics that fails says why on the list and on Closed, and Try again reads it", async () => {
+  const w = world();
+  w.streams.push({ body: "", parts: [{ body: event(1, { type: "topics", bot: "b1" }), delay: 1_000 }] });
+  const app = await openList(w);
+  w.topicsHook = () => ({ status: 500, body: { message: "the topics cannot be read" } });
+  await app.clock?.runFor(1_000);
+  await app.waitFor("id:topics-failed >> text:the topics cannot be read");
+  expect(app.shows(`id:topic-row:${NOTES}`)).toBe(true);
+  await app.press("id:closed-topics");
+  await app.waitFor("id:closed-page >> id:topics-failed");
+  w.topicsHook = undefined;
+  await app.press("id:closed-page >> id:retry-topics");
+  await app.waitFor(`id:closed-row:${OLD}`);
+  expect(app.shows("id:closed-page >> id:topics-failed")).toBe(false);
 });

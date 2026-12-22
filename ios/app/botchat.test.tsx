@@ -170,6 +170,25 @@ test("a chip is taken back with Remove: an upload on its way stops and what the 
   expect(callsTo(w, "POST", `/v1/chats/${CHAT}/messages`)).toHaveLength(0);
 });
 
+test("Remove while a file is still uploading takes the chip away, and the upload brings nothing back", async () => {
+  const w = botWorld({}, [agent("m1", "A review at ten.")]);
+  w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ delay: 2_000, body: kept("u1", "notes.txt", 4) });
+  w.answers[`/v1/chats/${CHAT}/uploads/u1`] = () => ({ body: kept("u1", "notes.txt", 4) });
+  const app = await openBot(w);
+  app.onPick(() => [textFile("notes.txt")]);
+  await app.press("id:add-file");
+  await app.waitFor("text:uploading…");
+  await app.press("id:remove:file-1");
+  await app.waitFor("id:chips", { state: "gone" });
+  // The answer comes after the chip went: it stays gone, and the next message carries no file.
+  await clockOf(app).runFor(2_000);
+  expect(app.shows("id:chips")).toBe(false);
+  await app.type("id:draft", "without");
+  await app.press("id:send");
+  await app.waitUntil(() => w.posts.some((post) => post.path === `/v1/chats/${CHAT}/messages`));
+  expect(JSON.parse(w.posts.find((post) => post.path === `/v1/chats/${CHAT}/messages`)?.body ?? "{}")).toEqual({ text: "without" });
+});
+
 test("a file over 25 MB is not uploaded and says why; a refusal of the server is said in its words; the message goes without them", async () => {
   const w = botWorld({}, [agent("m1", "A review at ten.")]);
   w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ status: 415, body: { message: "this kind of file is not taken" } });
@@ -413,6 +432,10 @@ test("Chinese typed into the field of a waiting message is saved once it is comm
   await app.type("id:waiting-edit:w2", " 你");
   await app.compose("id:waiting-edit:w2", "hao");
   await app.press("id:save:w2");
+  expect(callsTo(w, "PATCH", `/v1/chats/${CHAT}/waiting/w2`)).toHaveLength(0);
+  expect(app.shows("id:waiting-edit:w2")).toBe(true);
+  // Return does nothing either while the input method composes.
+  await app.keyboard.press("Enter");
   expect(callsTo(w, "PATCH", `/v1/chats/${CHAT}/waiting/w2`)).toHaveLength(0);
   expect(app.shows("id:waiting-edit:w2")).toBe(true);
   await app.compose("id:waiting-edit:w2", "");

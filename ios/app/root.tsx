@@ -28,7 +28,15 @@ import { WikiPage } from "./wiki";
 const connection = new Connection({
   ...sessionPorts,
   forget: clearSavedPairing,
-  node: { through: isTailnetUrl, running: () => tailnetManager.isRunning, onChange: (listener) => tailnetManager.subscribe(listener) },
+  node: {
+    through: isTailnetUrl,
+    running: () => tailnetManager.isRunning,
+    onChange: (listener) => tailnetManager.subscribe(listener),
+    stopForUnpair: () => void tailnetManager.stopForUnpair(),
+    startForPairing: () => {
+      if (tailnetManager.isEnabled) void tailnetManager.setEnabled(true);
+    },
+  },
 });
 
 /** The system's tab bar: the Inbox's tab carries a dot while something waits. */
