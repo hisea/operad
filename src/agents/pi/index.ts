@@ -26,7 +26,6 @@ import {
 import { accessForNode, createNodeSession } from "../worker/node-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
-import type { ImageInput } from "../worker/images.ts";
 import type {
   WorkerCompact,
   WorkerInput,
@@ -96,7 +95,6 @@ export interface PiAdapterOptions {
   readonly prune?: WorkerPrune | undefined;
   readonly skills?: readonly string[] | undefined;
   readonly secretValues?: readonly string[] | undefined;
-  readonly images?: readonly ImageInput[] | undefined;
   readonly now?: (() => number) | undefined;
   readonly pruneNow?: (() => number) | undefined;
   /** Replaces the loaded pi library; the tests use it for a fake runtime. */
@@ -213,7 +211,6 @@ export class PiAdapter implements AgentAdapter {
       ...(options.prune === undefined ? {} : { prune: options.prune }),
       ...(skills === undefined ? {} : { skills }),
       ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
-      ...(options.images === undefined ? {} : { images: options.images }),
     };
     const hooks: WorkerHooks = {
       ...(options.pi === undefined ? {} : { pi: options.pi }),
