@@ -314,6 +314,28 @@ describe("the agent of one bot's chat", () => {
     await f.stop();
   });
 
+  test("while a reply runs, a message and Save memory for a chosen agent that is gone are refused and do not wait", async () => {
+    const { f, claude, codex, installed, chat } = await world({ access: "full" });
+    await f.api.sendMessage(chat, { text: "one" });
+    const running = await claude.session();
+    running.sendMessage = () => Promise.resolve(false);
+    await f.api.sendMessage(chat, { text: "held" });
+    await f.api.changeChatSettings(chat, { agent: "codex" });
+    installed.delete("codex");
+
+    for (const call of [f.api.sendMessage(chat, { text: "two" }), f.api.saveMemory(chat)]) {
+      const said = await refusal(call);
+      expect(said.message).toBe('this server does not run an agent named "codex"');
+      expect(said.field).toBe("agent");
+    }
+    const read = await f.api.readChat(chat);
+    expect(read.messages.map((message) => message.text)).toEqual(["one"]);
+    expect(read.waiting?.map((message) => message.text)).toEqual(["held"]);
+    expect(codex.starts).toHaveLength(0);
+    running.end("done", { sessionId: "s-1" });
+    await f.stop();
+  });
+
   test("the skills the field offers are those of the chat's agent", async () => {
     const root = await tempRoot();
     const skill = join(root, "tea");
