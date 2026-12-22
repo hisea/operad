@@ -394,7 +394,6 @@ function listQueues(args: Record<string, unknown>, context: ToolContext): unknow
   const served = only === undefined ? visible(context) : [projectNamed(context, only)];
   return queueStatus({
     served,
-    ...(context.tasks === undefined ? {} : { tasks: context.tasks }),
     store: context.store,
     agentNames: context.agentNames ?? [],
     ...(context.workerNodes === undefined ? {} : { workerNodes: context.workerNodes }),

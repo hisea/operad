@@ -63,7 +63,7 @@ function tasksOf(store: Store): Tasks {
     newId: () => `m${String(next++).padStart(5, "0")}`,
     projectSettings: { defaultQueue: "q", queues: { q: { agents: ["fake"], places: 2 } }, checks: [] },
     queuePlaces: { q: 2 },
-    agents: { agents: { fake: { sessions: 4, wallTimeSecs: 60, stallSecs: 10 } } },
+    agents: { agents: { fake: { wallTimeSecs: 60, stallSecs: 10 } } },
     checks: { run: () => ({ passed: true }) },
     merge: { merge: () => ({ ok: true }) },
   });

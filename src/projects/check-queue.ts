@@ -319,15 +319,6 @@ export function checkQueueEntries(projectPath: string): readonly CheckPlaceEntry
   return entries;
 }
 
-/** How many places of each queue a project's checks and command steps hold now. */
-export function checkQueueUsed(projectPath: string): Readonly<Record<string, number>> {
-  const used: Record<string, number> = {};
-  for (const entry of checkQueueEntries(projectPath)) {
-    used[entry.queue] = (used[entry.queue] ?? 0) + 1;
-  }
-  return used;
-}
-
 /** Applies a project's changed settings to the queues its command runs wait in. */
 export function setCheckQueueForProject(projectPath: string, settings: ProjectSettings): void {
   const key = canonicalPath(projectPath);

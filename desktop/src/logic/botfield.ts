@@ -99,14 +99,9 @@ export function fieldEmpty(text: string, chips: readonly Chip[]): boolean {
 
 /**
  * Whether a reply runs now: the stream brings its words or steps, or the last message is the person's and nothing
- * answered it, or a round that waited has got its place. `quiet` is the message a stop ended the reply to: its reply is
- * over.
+ * answered it. `quiet` is the message a stop ended the reply to: its reply is over.
  */
-export function replyRuns(
-  view: { readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[]; readonly gotPlace?: true },
-  quiet: string | undefined,
-): boolean {
-  if (view.gotPlace === true) return true;
+export function replyRuns(view: { readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[] }, quiet: string | undefined): boolean {
   if (view.output !== "" || view.steps.length > 0) return true;
   const last = view.messages.at(-1);
   return last !== undefined && speakerKindOf(last) === "person" && last.id !== quiet;
@@ -118,16 +113,16 @@ const turns = new Map<string, { readonly after: string; readonly at: number }>()
 /**
  * When the turn of a chat with no task began, on the app's clock: the moment it was first seen to run; null while none
  * runs. `previous` is what the page had. It is kept by chat until the turn is seen to have ended, or the person's last
- * message is another one. None runs while the round waits for a place: its time begins when it has one.
+ * message is another one.
  */
 export function turnStartIn(
   chat: string,
-  view: { readonly task?: unknown; readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[]; readonly waitsForPlace?: true; readonly gotPlace?: true },
+  view: { readonly task?: unknown; readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[] },
   quiet: string | undefined,
   previous: number | null | undefined,
   now: number,
 ): number | null {
-  if (view.task !== undefined || view.waitsForPlace === true || !replyRuns(view, quiet)) {
+  if (view.task !== undefined || !replyRuns(view, quiet)) {
     turns.delete(chat);
     return null;
   }

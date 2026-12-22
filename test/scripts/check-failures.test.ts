@@ -66,6 +66,7 @@ async function verdictOf(scenario: Scenario): Promise<Verdict> {
   const result = await runCheck({
     cwd: root,
     env: { OPERAD_CHECK_ALL: "1" },
+    lockPath: join(root, "check.lock"),
     log: (line) => lines.push(line),
     run: (command) => {
       if (scenario.throws?.includes(command) === true) throw new Error(`${command} blew up`);
@@ -222,6 +223,7 @@ describe("the line a failure that is not a test prints", () => {
     const result = await runCheck({
       cwd: await tempRoot(),
       env: { OPERAD_CHECK_ALL: "1" },
+      lockPath: join(await tempRoot(), "check.lock"),
       log: (line) => lines.push(line),
       run: () => 0,
       serverSuite: async () => ({ exitCode: 1, tests: [], testsOnly: true }),
@@ -242,6 +244,7 @@ describe("the line a failure that is not a test prints", () => {
       const result = await runCheck({
         cwd: root,
         env: {},
+        lockPath: join(root, "check.lock"),
         log: (line) => lines.push(line),
         run: async (_command, _cwd, env) => {
           if (child === undefined) {

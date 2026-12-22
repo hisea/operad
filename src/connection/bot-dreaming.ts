@@ -32,7 +32,7 @@ import {
   type DreamingState,
 } from "../bots/index.ts";
 import { messageOf } from "../platform/support.ts";
-import { messagesSince, openBotApart, replyingNow, type ApartOutcome, type BotApartOptions } from "./bot-apart.ts";
+import { messagesSince, openBotApart, replyingNow, unaskedLine, type ApartOutcome, type BotApartOptions } from "./bot-apart.ts";
 
 export interface BotDreamingOptions extends BotApartOptions {
   /** Whether a review of the bot runs. */
@@ -81,6 +81,9 @@ export function openBotDreaming(options: BotDreamingOptions): BotDreaming {
   const apart = openBotApart(options);
   const runs = new Map<string, Promise<void>>();
   let stopped = false;
+  /** The nights' runs waiting for their turn, each with the mark of that wait. */
+  const waiting = new Map<string, symbol>();
+  const unasked = unaskedLine(chats);
 
   const busy = (bot: string): boolean => options.reviewing(bot) || replyingNow(chats, bot);
   const proposalsWait = (bot: string): boolean => pendingProposals(store, bot).some((proposal) => proposal.dreaming === true);
@@ -136,10 +139,32 @@ export function openBotDreaming(options: BotDreamingOptions): BotDreaming {
   };
 
   const begin = (bot: Bot): void => {
-    const run = dream(bot)
-      .catch((error: unknown) => log(`bot ${bot.id}: its Dreaming failed: ${messageOf(error)}`))
-      .finally(() => runs.delete(bot.id));
-    runs.set(bot.id, run);
+    const keep = (begun: Promise<void>): void => {
+      const run: Promise<void> = begun
+        .catch((error: unknown) => log(`bot ${bot.id}: its Dreaming failed: ${messageOf(error)}`))
+        .finally(() => {
+          // A night's that the person's start took the place of leaves that run where it is.
+          if (runs.get(bot.id) !== run) return;
+          runs.delete(bot.id);
+          waiting.delete(bot.id);
+        });
+      runs.set(bot.id, run);
+    };
+    // One the person asked for starts now.
+    if (readDreamingState(store, bot.id).requested === true) {
+      waiting.delete(bot.id);
+      return keep(dream(bot));
+    }
+    // A night's waits its turn, and stays due when the bot is busy by then.
+    const turn = Symbol(bot.id);
+    waiting.set(bot.id, turn);
+    keep(
+      unasked(async () => {
+        if (waiting.get(bot.id) !== turn) return;
+        waiting.delete(bot.id);
+        if (!stopped && !busy(bot.id)) await dream(bot);
+      }),
+    );
   };
 
   /** Whether Dreaming of the bot is due; a switch just turned on, or off, is noted, so no night before it is made up. */
@@ -156,7 +181,7 @@ export function openBotDreaming(options: BotDreamingOptions): BotDreaming {
   return {
     request(id) {
       const bot = options.bots().find((one) => one.id === id);
-      if (bot === undefined || stopped || runs.has(id)) return false;
+      if (bot === undefined || stopped || (runs.has(id) && !waiting.has(id))) return false;
       if (proposalsWait(id)) throw new DreamingRefused(DREAMING_WAITS_LINE);
       const state = readDreamingState(store, id);
       if (state.requested === true) return false;

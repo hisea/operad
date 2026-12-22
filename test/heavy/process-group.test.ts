@@ -10,6 +10,8 @@ import {
   runLine,
   type Clock,
 } from "../../src/platform/index.ts";
+import { CHECK_MACHINE_WAIT_PREFIX } from "../../src/platform/support.ts";
+import { runCommandLine } from "../../src/projects/commands.ts";
 import {
   alive,
   checkedPid,
@@ -1216,6 +1218,138 @@ describe("a command's output log", () => {
       expect(lines.join("")).toBe("seen::given\nsaid:hello\n");
     } finally {
       delete process.env.OPERAD_LINE_TEST;
+    }
+  });
+
+  test("a line that says it waits for the machine lock spends no timeout while it waits", async () => {
+    const root = await tempRoot();
+    const ready = join(root, "ready");
+    const release = join(root, "release");
+    const script = join(root, "wait.sh");
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${CHECK_MACHINE_WAIT_PREFIX} held by another check'`,
+        `touch '${ready}'`,
+        waitLine(release),
+        "printf 'resumed\\n'",
+        waitLine(join(root, "never")),
+      ].join("\n") + "\n",
+    );
+    const lines: string[] = [];
+    const waiters: (() => void)[] = [];
+    const waitForLines = async (count: number): Promise<void> => {
+      while (lines.length < count) {
+        await new Promise<void>((resolve) => waiters.push(resolve));
+      }
+    };
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      live: true,
+      timeoutMs: 1000,
+      clock,
+      timeoutHold: (line) => line.startsWith(CHECK_MACHINE_WAIT_PREFIX),
+      signal: new AbortController().signal,
+      logger: {
+        path: join(root, "run.log"),
+        write: (text) => {
+          for (const line of text.split("\n").filter((item) => item.length > 0)) lines.push(line);
+          for (const resolve of waiters.splice(0)) resolve();
+          return Promise.resolve(join(root, "run.log"));
+        },
+      },
+    });
+    try {
+      await waitForFile(ready);
+      await waitForLines(1);
+      clock.advance(10_000);
+      writeFileSync(release, "go\n");
+      const next = await Promise.race([
+        waitForLines(2).then(() => "line" as const),
+        running.then(() => "ended" as const),
+      ]);
+      expect(next).toBe("line");
+      expect(lines).toEqual([`${CHECK_MACHINE_WAIT_PREFIX} held by another check`, "resumed"]);
+      clock.advance(1000);
+      const outcome = await running;
+      expect(outcome.timedOut).toBe(true);
+    } finally {
+      writeFileSync(release, "go\n");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("a command line's timeout does not count the time it waits for the machine lock", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const script = join(root, "wait.sh");
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${CHECK_MACHINE_WAIT_PREFIX} held by another check'`,
+        waitLine(release),
+        "printf 'done\\n'",
+      ].join("\n") + "\n",
+    );
+    const clock = manualClock();
+    const logger = {
+      path: join(root, "command.log"),
+      write: (text: string): Promise<string> => Promise.resolve(text),
+      cap: (): Promise<number> => Promise.resolve(0),
+    };
+    const running = runCommandLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      logger,
+      timeoutSecs: 10,
+      timerClock: clock,
+      signal: new AbortController().signal,
+    });
+    try {
+      await clock.when(() => clock.scheduled >= 2);
+      clock.advance(20_000);
+      writeFileSync(release, "go\n");
+      const outcome = await running;
+      expect(outcome.passed).toBe(true);
+      expect(outcome.timedOut).toBe(false);
+    } finally {
+      writeFileSync(release, "go\n");
+      await running.catch(() => undefined);
+    }
+  });
+
+  test("a line too long to hold the timeout is treated as a non-match", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const script = join(root, "long.sh");
+    const long = "x".repeat(20_000);
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${CHECK_MACHINE_WAIT_PREFIX} held by another check'`,
+        `printf '%s' '${long}'`,
+        waitLine(release),
+      ].join("\n") + "\n",
+    );
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      timeoutMs: 1000,
+      clock,
+      timeoutHold: (line) => line.startsWith(CHECK_MACHINE_WAIT_PREFIX),
+      signal: new AbortController().signal,
+    });
+    try {
+      await clock.when(() => clock.scheduled >= 2);
+      clock.advance(1000);
+      const outcome = await running;
+      expect(outcome.timedOut).toBe(true);
+    } finally {
+      writeFileSync(release, "go\n");
+      await running.catch(() => undefined);
     }
   });
 });

@@ -163,7 +163,7 @@ export function openWorld(options: WorldOptions) {
   hookTaskSaves(store);
   const adapter = new AwaitedAdapter("fake");
   const names = options.projects ?? ["p"];
-  const agents = options.agents ?? { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } };
+  const agents = options.agents ?? { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } };
   const projects = names.map((id) => ({ id, path: join(options.root, id) }));
   const home = join(options.root, "home");
   mkdirSync(home, { recursive: true });

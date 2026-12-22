@@ -37,7 +37,7 @@ afterAll(cleanupTempRoots);
 const PROJECT = { type: "project", id: "p1" } as const;
 const OPENER = { type: "chat", id: "c" } as const;
 const AGENTS: AgentsSettings = {
-  agents: { fake: { sessions: 5, wallTimeSecs: 600, stallSecs: 600 } },
+  agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
 };
 
 function settingsOf(extra: Record<string, unknown>): ResolvedProjectSettings {
@@ -377,7 +377,7 @@ describe("the queues answer on made states", () => {
     );
   });
 
-  test("waiting for an agent", async () => {
+  test("the count of running task sessions", async () => {
     await withWorld(
       {
         settings: {
@@ -385,18 +385,15 @@ describe("the queues answer on made states", () => {
           queues: { default: { agents: ["fake"], places: 2 } },
           checks: ["true"],
         },
-        agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } },
       },
       async (w) => {
         openTask(w.tasks, "a");
-        w.tasks.start("a");
         openTask(w.tasks, "b");
-        w.tasks.tick();
+        w.tasks.start("a");
+        w.tasks.start("b");
         const answer = readStatus(w);
-        const b = answer.projects[0]?.queues[0]?.tasks.find((task) => task.id === "b");
-        expect(b?.reason).toContain('waiting for an agent in queue "default"');
-        expect(b?.reasonLine).toMatchObject({ code: "waiting-for-agent", queue: "default", agent: "fake" });
-        expect(answer.agents).toEqual([{ name: "fake", used: 1 }]);
+        expect(answer.projects[0]?.queues[0]?.tasks.map((task) => task.id)).toEqual(["a", "b"]);
+        expect(answer.agents).toEqual([{ name: "fake", used: 2 }]);
       },
     );
   });
@@ -566,9 +563,9 @@ describe("the queues answer on made states", () => {
         ] as const;
         const answer = readStatus(w, () => nodes);
         const queues = answer.projects[0]?.queues ?? [];
-        expect(queues.find((queue) => queue.name === "linux")).toMatchObject({ used: 0, tasks: [] });
-        expect(queues.find((queue) => queue.name === "default")?.tasks).toMatchObject([
-          { id: "a", queue: "default", state: "working", step: "merge" },
+        expect(queues).toEqual([
+          { name: "default", places: 1, used: 0, tasks: [] },
+          { name: "linux", places: 2, used: 0, workerNode: "linux", tasks: [] },
         ]);
       },
     );
@@ -1187,7 +1184,7 @@ async function serverWorld() {
   });
   const store = openStore({ path: join(root, "store.sqlite"), clock: () => 1_000 });
   const agents: AgentsSettings = {
-    agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
+    agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
   };
   const alpha = openProjects({ store, projectPath: alphaPath, projectId: "alpha", home: join(root, "home"), clock: () => 1_000, agents });
   const beta = openProjects({ store, projectPath: betaPath, projectId: "beta", home: join(root, "home"), clock: () => 1_000, agents });
@@ -1348,7 +1345,7 @@ describe("the queues answer over HTTP, through the tool, and its rights", () => 
       store,
       clock: () => 1_000,
       projectSettings: { p1: settings1, p2: settings2 },
-      agents: { agents: { fake: { sessions: 3, wallTimeSecs: 600, stallSecs: 60 } } },
+      agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 60 } } },
     });
     const project = (id: string, path: string, settings: ResolvedProjectSettings): ServedProject => ({
       id,
@@ -1385,6 +1382,53 @@ describe("the queues answer over HTTP, through the tool, and its rights", () => 
       store.close();
     }
   });
+  test("waitsFor comes from all visible projects, and leaves a hidden project out", async () => {
+    const root = await tempRoot();
+    const settings = settingsOf({
+      defaultQueue: "default",
+      queues: { default: { agents: ["fake"], places: 1 } },
+      checks: ["true"],
+    });
+    const store = openStore({ path: join(root, "store.sqlite") });
+    const tasks = openTasks({
+      store,
+      clock: () => 1_000,
+      projectSettings: { p1: settings, p2: settings },
+      agents: AGENTS,
+    });
+    const project = (id: string): ServedProject => ({
+      id,
+      projects: {
+        projectPath: join(root, id),
+        tasks,
+        settings: () => settings,
+      } as unknown as ServedProject["projects"],
+    });
+    try {
+      tasks.open({ id: "dep", owner: { type: "project", id: "p2" }, opener: OPENER, message: "do dep", rules: { queue: "default", checks: ["true"], doneBy: "accept" } });
+      tasks.open({ id: "wait", owner: { type: "project", id: "p1" }, opener: OPENER, message: "do wait", rules: { queue: "default", checks: ["true"], doneBy: "accept", after: ["dep"] } });
+      const both = summary(queueStatus({
+        served: [project("p1"), project("p2")],
+        store,
+        agentNames: ["fake"],
+        workerNodes: () => [],
+      }));
+      const seen = both.projects.find((item) => item.project === "p1")?.queues[0]?.tasks.find((item) => item.id === "wait");
+      expect(seen?.waitsFor).toEqual(["dep"]);
+      const one = summary(queueStatus({
+        served: [project("p1")],
+        store,
+        agentNames: ["fake"],
+        workerNodes: () => [],
+      }));
+      const hidden = one.projects[0]?.queues[0]?.tasks.find((item) => item.id === "wait");
+      expect(hidden?.waitsFor).toEqual([]);
+      expect(hidden?.reason).toBe("waiting for tasks: dep");
+    } finally {
+      store.close();
+    }
+  });
+
 });
 
 describe("the queues event", () => {

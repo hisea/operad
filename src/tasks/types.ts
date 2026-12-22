@@ -1,6 +1,6 @@
 /** The public shapes of the tasks module: a task as ADR 0002 D3 to D7. */
 
-import type { AgentLimiter, AgentPlace, AgentsSettings } from "../agents/index.ts";
+import type { AgentsSettings, SessionClaim } from "../agents/index.ts";
 import type { Store } from "../store/index.ts";
 import type { ChainLink } from "./chain.ts";
 import type { TaskLink } from "./links.ts";
@@ -470,8 +470,8 @@ export interface TasksOptions {
   readonly servedProjects?: readonly string[] | undefined;
   /** The home's agent settings. */
   readonly agents?: AgentsSettings | undefined;
-  /** The agent places shared with sessions; without it the module makes its own from `agents`. */
-  readonly agentLimiter?: AgentLimiter | undefined;
+  /** Whether this computer has an agent's program; a queue passes over one it lacks. Unset: all are here. */
+  readonly installed?: ((agent: string) => boolean) | undefined;
 }
 
 /** The tasks module on one store. */
@@ -487,8 +487,8 @@ export interface Tasks {
   agentOf(task: Task): string | undefined;
   /** The steps a task with no chain goes through, in order. */
   barSteps(task: Task): readonly TaskBarStep[];
-  /** The agent place a task holds, to hand to its AgentSessions session. */
-  agentPlace(id: string): AgentPlace | undefined;
+  /** The claim a task holds on its session, to hand to AgentSessions. */
+  sessionClaim(id: string): SessionClaim | undefined;
   updateRules(id: string, changes: TaskRuleChanges): Task;
   setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */
@@ -543,12 +543,8 @@ export interface Tasks {
   ): Task | undefined;
   /** How many places of a queue are held now (working and checking, not merging). */
   queuePlacesUsed(queue: string): number;
-  /** How many places of one queue the tasks of one owner hold now. */
-  queuePlacesUsedFor(owner: TaskOwner, queue: string): number;
   /** The tasks of one owner that hold a place of their own queue now. */
   activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[];
-  /** Whether this task holds a place of its queue now. */
-  taskHoldsPlace(id: string): boolean;
   /** How many sessions of each agent the tasks run now, on every machine, for the owners named. */
   agentSessionCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>>;
   /** Opens due repeat runs and starts every task that can start now. */
@@ -596,8 +592,6 @@ export interface Tasks {
   reviewStarted(id: string, reviewTaskId?: string): Task;
   /** Records the commit the task's own link begins on; `fresh` when the branch has no commits of its own. */
   ownLinkStarted(id: string, commit: string, fresh: boolean): Task;
-  /** A round of the task got its place after it waited this long: the time of its link does not count the wait. */
-  roundWaited(id: string, waited: number): void;
   agentLinkStarted(id: string, taskId: string, commit: string): Task;
   agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string, work?: WorkResult): Task;
   /** Stores one move of a chain in one write; `move` is a function of `chain-run.ts`. */

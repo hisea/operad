@@ -12,7 +12,6 @@ import {
   operadClient,
   readEvents,
   type ChatEvent,
-  type ChatInclude,
   type OperadClient,
   type StreamEvent,
 } from "../../desktop/src/api/operad-api.ts";
@@ -111,7 +110,7 @@ export async function httpFixture(
   const given = {
     tasks: alpha.tasks,
     bots,
-    agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 60, model: "small" } } },
     agentNames: ["fake", "pi"],
     readUsage: () => Promise.resolve(USAGE),
     ...withoutSearch,
@@ -197,9 +196,9 @@ export function raw(f: HttpFixture, method: string, path: string, token?: string
 }
 
 /** A chat's stream; `next` waits for its next event, and `until` for one that fits. */
-export async function follow(f: HttpFixture, chat: string, lastEventId?: string, include: readonly ChatInclude[] = []) {
+export async function follow(f: HttpFixture, chat: string, lastEventId?: string, waiting = false) {
   const abort = new AbortController();
-  const response = await f.api.chatEvents(chat, lastEventId, include.length === 0 ? undefined : { include }, abort.signal);
+  const response = await f.api.chatEvents(chat, lastEventId, waiting ? { include: "waiting" } : undefined, abort.signal);
   expect(response.headers.get("content-type")).toContain("text/event-stream");
   const events = readEvents<ChatEvent>(response);
   const next = async (): Promise<StreamEvent<ChatEvent> | undefined> => {

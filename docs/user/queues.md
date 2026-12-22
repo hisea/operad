@@ -1,29 +1,29 @@
 # Agents and queues
 
-Answers: which agents operad uses, how many run at once, which agent a task gets, how work is limited or put in order, and why a task waits.
+Answers: which agents operad uses, how many tasks run at once, which agent a task gets, how work is limited or put in order, and why a task waits.
 
 ## Agents
 
 The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). claude and pi can also run on [a worker node](worker-nodes.md).
 
-`agents.json` in the home (`~/.operad`) names the ones to use and how many sessions of each the tasks may run at once, over all projects:
+`agents.json` in the home (`~/.operad`) names the ones to use, with the model and the time limits of each:
 
 ```json agents.json
 {
   "agents": {
-    "claude": { "sessions": 2, "model": "sonnet" },
-    "pi": { "sessions": 3, "wallTimeSecs": 7200 }
+    "claude": { "model": "sonnet" },
+    "pi": { "wallTimeSecs": 7200 }
   }
 }
 ```
 
-A message of the person in a chat of a bot or a project is not counted: it is answered at once, also while tasks use every session.
+An agent has no limit of its own on how many sessions of it run at once: the places of the queues limit the tasks, and a message in a chat is answered at once. The automatic reflections and the nightly Dreaming of the bots run one at a time.
 
-Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every field and name is in [Agents settings](settings-agents.md).
+Only the agents named there are used. With no file, those are claude, pi and codex. Every field and name is in [Agents settings](settings-agents.md).
 
 ## Queues
 
-Every task of a project is in one queue, set in `.operad/project.json`. `agents` are tried in their order; `places` is how many of its tasks run at once, default 1.
+Every task of a project is in one queue, set in `.operad/project.json`. A task takes the first of its `agents` whose program is on the server's computer, and on a worker node the first of them; `places` is how many of its tasks run at once, default 1.
 
 ```json .operad/project.json
 {
@@ -48,15 +48,15 @@ A change to either file counts at once. Every field is in [Project settings](set
 
 `GET /v1/queues` reads them, and the read-only tool `queue_status` gives the same answer to an agent session, for only the projects its token may see. An optional `project` narrows it to one project.
 
-For each project it lists the queues in the order of the settings, including empty ones: the queue's name, its places, how many are taken, and the [worker node](worker-nodes.md) it names, when it names one. Each queue lists its open tasks in queue order, what holds a place first: id, title, state, step, model, the task's own queue, when it entered the step, the same reason and reason line a task shows in `GET /v1/tasks` while it waits, and the ids of the tasks it waits for. A task whose check or review runs is listed in the queue where it takes a place now, and names its own queue. A task whose checks run in two queues at once is listed in both, with the check that runs or waits in each; its places are still counted once in each queue. The same answer gives each agent how many sessions of tasks run now on every machine, with no limit, and each worker node's state from `GET /v1/worker-nodes`. What is left of an agent's allowance is in [Agents settings](settings-agents.md) usage, not here.
+For each project it lists the queues in the order of the settings, including empty ones: the queue's name, its places, how many are taken, and the [worker node](worker-nodes.md) it names, when it names one. Each queue lists its open tasks in queue order, what holds a place first: id, title, state, step, model, the task's own queue, when it entered the step, the same reason and reason line a task shows in `GET /v1/tasks` while it waits, and the ids of the tasks it waits for. A task whose check or review runs is listed in the queue where it takes a place now, and names its own queue. A task whose checks run in two queues at once is listed in both, with the check that runs or waits in each; its places are still counted once in each queue. The same answer gives each agent how many sessions of tasks run now on every machine, and each worker node's state from `GET /v1/worker-nodes`. What is left of an agent's allowance is in [Agents settings](settings-agents.md) usage, not here.
 
 A queue on a worker node lists its checks, command steps, reviews and agents. When the node does not answer the queue stays in the answer with its places, and its tasks say why they wait (`worker node "linux" does not answer`). A queue that names a node the server does not know keeps its name in the answer and its tasks say so. The change stream says `queues` when a place changes or a worker node connects or goes away, so a client reads this again.
 
 ## Why a task waits
 
-A task starts when the tasks it comes after are done, its time has come, and its queue has a free place with a free agent. Until then it is queued and says why:
+A task starts when the tasks it comes after are done, its time has come, and its queue has a free place. Until then it is queued and says why:
 
-- `queue "default" is full`: raise `places` of the queue, or `sessions` of the agent.
+- `queue "default" is full`: raise `places` of the queue.
 - `queue "checks" has no agents`: the queue is for commands. Name another for the task.
 
 A task holds its place while its agent works, not while it waits for the person, for a review or for its merge. At its checks it depends on where they run:

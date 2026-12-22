@@ -112,6 +112,26 @@ export interface BotApart {
   run(bot: Bot, chat: string, prompt: string, startedAt: number, mine: (proposal: BotProposal) => boolean): Promise<ApartOutcome>;
 }
 
+type OneAtATime = <T>(run: () => Promise<T>) => Promise<T>;
+
+// By the chats of a server, which its reviews and its Dreaming share.
+const LINES = new WeakMap<Chats, OneAtATime>();
+
+// Where what nobody asked for runs: one session at a time on a server, in the order it came.
+export function unaskedLine(chats: Chats): OneAtATime {
+  let line = LINES.get(chats);
+  if (line === undefined) {
+    let last: Promise<unknown> = Promise.resolve();
+    line = <T>(run: () => Promise<T>): Promise<T> => {
+      const next = last.then(run);
+      last = next.catch(() => undefined);
+      return next;
+    };
+    LINES.set(chats, line);
+  }
+  return line;
+}
+
 export function openBotApart(options: BotApartOptions): BotApart {
   const { store, chats, home, log } = options;
   const clock = { clock: options.clock ?? Date.now };
@@ -151,7 +171,7 @@ export function openBotApart(options: BotApartOptions): BotApart {
     cannotPropose: (bot) => (canPropose(bot.agent) ? undefined : `${bot.agent} cannot take operad's tools, so it cannot propose`),
     async run(bot, chat, prompt, startedAt, mine) {
       await prepared(bot, chat);
-      // The server's own message, not the person's: its round takes a place under the limit of sessions.
+      // The server's own message, not the person's.
       await chats.sendMessage(chat, { text: prompt, newSession: true }, { sender: { type: "server" } });
       const reply = (await chats.messages(chat)).at(-1);
       const proposed = listProposals(store, { bot: bot.id, kind: "memory" }).filter((proposal) => mine(proposal) && proposal.createdAt >= startedAt).length;

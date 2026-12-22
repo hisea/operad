@@ -12,18 +12,14 @@ export interface ServerLine {
   readonly code: string;
   readonly text: string;
   readonly queue?: string;
-  readonly agent?: string;
   readonly model?: string;
   readonly models?: readonly string[];
   readonly tasks?: readonly string[];
   readonly files?: readonly string[];
-  readonly holders?: readonly string[];
   readonly times?: number;
   readonly at?: number;
   /** The schedule's IANA time zone when it is not this computer's. */
   readonly zone?: string;
-  readonly used?: number;
-  readonly limit?: number;
   readonly detail?: string;
   readonly id?: string;
   readonly kind?: string;
@@ -335,16 +331,6 @@ export function taskReasonLine(reason: string, zone?: string): ServerLine {
   found = matched(/^queue "(.*)" names worker node "([^"]*)", which the home does not know$/);
   if (found !== undefined) {
     return line("queue-names-unknown-node", reason, { queue: found[1] ?? "", node: found[2] ?? "" });
-  }
-  found = matched(/^waiting for an agent in queue "(.*)": waiting for (.*): (\d+) of (\d+) sessions? in use(?: \(running: (.*)\))?$/);
-  if (found !== undefined) {
-    return line("waiting-for-agent", reason, {
-      queue: found[1] ?? "",
-      agent: found[2] ?? "",
-      used: Number(found[3]),
-      limit: Number(found[4]),
-      holders: list(found[5] ?? ""),
-    });
   }
   found = matched(/^no agent in queue "(.*)" allows model "(.*)"; allowed models: (.*)$/);
   if (found !== undefined) {

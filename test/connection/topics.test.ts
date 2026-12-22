@@ -131,7 +131,7 @@ function resourcesOf(w: TelegramTestWorld, api: FakeApi, logged: string[]): Reso
     projects: [],
     bots: w.bots,
     home: w.home,
-    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
     agentNames: ["fake"],
     readUsage: () => Promise.resolve([]),
     log: (line) => void logged.push(line),

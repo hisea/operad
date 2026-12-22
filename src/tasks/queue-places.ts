@@ -1,20 +1,19 @@
 /**
  * Queue places (ADR 0002 D8): which working tasks hold a place of their queue
- * and an agent, whether a task that wants one can have it, who is next, and the
- * line a task waits with. The one owner of the queue settings and of the agent
- * places held now; both are in memory, so it writes no stored object. A place
+ * and a session claim, whether a task that wants one can have it, who is next, and
+ * the line a task waits with. The one owner of the queue settings and of the
+ * session claims held now; both are in memory, so it writes no stored object. A place
  * is counted from the stored tasks each time, never kept beside them.
  */
 
 import {
-  AgentLimiter,
   DEFAULT_AGENT_NAMES,
-  agentPlaceClaimed,
+  createSessionClaim,
   agentSettingsFor,
   defaultAgentNames,
-  stopAgentPlace,
-  waitingLine,
-  type AgentPlace,
+  sessionClaimTaken,
+  stopClaimedSession,
+  type SessionClaim,
   type AgentsSettings,
 } from "../agents/index.ts";
 import { isRecord } from "../platform/support.ts";
@@ -75,10 +74,9 @@ export function compareQueueTasks(left: Task, right: Task): number {
 export class QueuePlaces {
   private readonly store: Store;
   private readonly queueCapacities: Readonly<Record<string, number>>;
-  private readonly limiter: AgentLimiter;
   private homeAgents: AgentsSettings;
-  private readonly agentPlaces = new Map<string, AgentPlace>();
-  private readonly agentOwners = new Map<string, TaskOwner>();
+  private readonly claims = new Map<string, SessionClaim>();
+  private readonly installed: (agent: string) => boolean;
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
   private readonly unservedProjects = new Set<string>();
   private globalProjectSettings: ProjectSettings | undefined;
@@ -96,8 +94,7 @@ export class QueuePlaces {
       }
     }
     this.homeAgents = options.agents ?? { agents: {} };
-    this.limiter =
-      options.agentLimiter ?? new AgentLimiter({ settings: this.homeAgents });
+    this.installed = options.installed ?? (() => true);
   }
 
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
@@ -114,11 +111,9 @@ export class QueuePlaces {
     this.unservedProjects.add(projectId);
   }
 
-  /** Counts the agent a task had before a restart as its own again. */
-  restore(id: string, agent: string, owner?: TaskOwner): void {
-    const place = this.limiter.restore(agent, id);
-    this.agentPlaces.set(id, place);
-    if (owner !== undefined) this.agentOwners.set(id, owner);
+  // Gives a task its claim on a session of its agent: at its start, and again after a restart.
+  claim(id: string, agent: string): void {
+    this.claims.set(id, createSessionClaim(agent));
   }
 
   private applyProjectSource(source: ProjectSettingsSource): void {
@@ -223,9 +218,9 @@ export class QueuePlaces {
     return agent === undefined ? undefined : this.modelForAgent(task, agent);
   }
 
-  agentPlace(id: string): AgentPlace | undefined {
-    const place = this.agentPlaces.get(id);
-    return place !== undefined && place.held ? place : undefined;
+  sessionClaim(id: string): SessionClaim | undefined {
+    const claim = this.claims.get(id);
+    return claim !== undefined && claim.held ? claim : undefined;
   }
 
   /** Whether every check command of the task runs in a place of its own queue. */
@@ -250,12 +245,6 @@ export class QueuePlaces {
     return listTasks(this.store, { queue }).filter((task) => this.takesPlace(task)).length;
   }
 
-  /** How many places of one queue the tasks of one owner hold now. */
-  queuePlacesUsedFor(owner: TaskOwner, queue: string): number {
-    assertName(queue, "queue");
-    return listTasks(this.store, { owner, queue }).filter((task) => this.takesPlace(task)).length;
-  }
-
   /** The tasks of one owner that hold a place of their own queue now. */
   activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[] {
     return listTasks(this.store, { owner }).filter((task) => this.takesPlace(task)).map((task) => ({
@@ -269,21 +258,23 @@ export class QueuePlaces {
     const allowed = owners === undefined
       ? undefined
       : new Set(owners.map((owner) => `${owner.type}:${owner.id}`));
+    const taskOwners = allowed === undefined
+      ? undefined
+      : new Map(listTasks(this.store).map((task) => [task.id, task.owner]));
     const counts: Record<string, number> = {};
-    for (const [id, place] of this.agentPlaces) {
-      if (!place.held) continue;
-      if (allowed !== undefined) {
-        const owner = this.agentOwners.get(id);
+    for (const [id, claim] of this.claims) {
+      if (!claim.held) continue;
+      if (allowed !== undefined && taskOwners !== undefined) {
+        const owner = taskOwners.get(id);
         if (owner === undefined || !allowed.has(`${owner.type}:${owner.id}`)) continue;
       }
-      counts[place.agent] = (counts[place.agent] ?? 0) + 1;
+      counts[claim.agent] = (counts[claim.agent] ?? 0) + 1;
     }
     return counts;
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
     this.homeAgents = settings;
-    this.limiter.setSettings(settings);
   }
 
   refreshDependencyState(
@@ -406,35 +397,10 @@ export class QueuePlaces {
       };
     }
     const entries = this.agentEntriesFor(task);
-    if (entries === undefined && task.model !== undefined) {
+    if (entries === undefined ? task.model !== undefined : entries.length === 0) {
       return { ok: false, reason: this.noModelAgentReason(task), blockedBy: "agent" };
     }
-    if (entries !== undefined) {
-      if (entries.length === 0) {
-        return { ok: false, reason: this.noModelAgentReason(task), blockedBy: "agent" };
-      }
-      const agents = entries.map((entry) => entry.agent);
-      if (!agents.some((agent) => this.limiter.hasRoom(agent))) {
-        return {
-          ok: false,
-          reason: this.agentWaitReason(task, agents),
-          blockedBy: "agent",
-        };
-      }
-    }
     return { ok: true };
-  }
-
-  private agentWaitReason(task: Task, agents: readonly string[]): string {
-    const first = agents[0];
-    if (first === undefined) return `waiting for a place in queue "${task.rules.queue}"`;
-    const detail = waitingLine(
-      first,
-      this.limiter.used(first),
-      this.limiter.limitOf(first),
-      this.limiter.holders(first),
-    );
-    return `waiting for an agent in queue "${task.rules.queue}": ${detail}`;
   }
 
   private noModelAgentReason(task: Task): string {
@@ -443,40 +409,25 @@ export class QueuePlaces {
     return `no agent in queue "${task.rules.queue}" allows model "${task.model ?? ""}"; allowed models: ${list}`;
   }
 
+  // The first agent of the queue whose program is here; when none is, the first, whose round then says why it cannot run.
+  // What a worker node's queue can run is the node's to say, so this computer's programs pass over nothing there.
   acquireAgent(
     task: Task,
   ): { readonly agent: string; readonly model?: string | undefined } | undefined {
     const entries = this.agentEntriesFor(task);
     if (entries === undefined) return undefined;
-    if (entries.length === 0) {
-      throw new TaskStartRefusedError(this.noModelAgentReason(task), "agent");
-    }
-    const all = this.queueAgentsOf(task);
-    for (const entry of entries) {
-      const place = this.limiter.tryAcquire(entry.agent, { holder: task.id });
-      if (place !== undefined) {
-        this.agentPlaces.set(task.id, place);
-        this.agentOwners.set(task.id, task.owner);
-        const model = this.modelForAgent(task, entry.agent, all);
-        return {
-          agent: entry.agent,
-          ...(model === undefined ? {} : { model }),
-        };
-      }
-    }
-    throw new TaskStartRefusedError(
-      this.agentWaitReason(
-        task,
-        entries.map((entry) => entry.agent),
-      ),
-      "agent",
-    );
+    const onNode = this.queueConfigFor(task)?.workerNode !== undefined;
+    const entry = (onNode ? undefined : entries.find((item) => this.installed(item.agent))) ?? entries[0];
+    if (entry === undefined) throw new TaskStartRefusedError(this.noModelAgentReason(task), "agent");
+    this.claim(task.id, entry.agent);
+    const model = this.modelForAgent(task, entry.agent, this.queueAgentsOf(task));
+    return { agent: entry.agent, ...(model === undefined ? {} : { model }) };
   }
 
   stopTaskSession(id: string): void {
-    const place = this.agentPlaces.get(id);
-    if (place === undefined) return;
-    void stopAgentPlace(place).catch(() => undefined);
+    const claim = this.claims.get(id);
+    if (claim === undefined) return;
+    void stopClaimedSession(claim).catch(() => undefined);
   }
 
   /** Whether the task counts against its queue's places now: a wait for a quiet machine does not (D3). */
@@ -487,18 +438,14 @@ export class QueuePlaces {
   }
 
   leaveWorking(id: string): void {
-    const place = this.agentPlaces.get(id);
-    if (place === undefined) return;
+    const claim = this.claims.get(id);
+    if (claim === undefined) return;
     this.stopTaskSession(id);
-    if (agentPlaceClaimed(place)) {
-      if (!place.held) {
-        this.agentPlaces.delete(id);
-        this.agentOwners.delete(id);
-      }
+    if (sessionClaimTaken(claim)) {
+      if (!claim.held) this.claims.delete(id);
       return;
     }
-    place.release();
-    this.agentPlaces.delete(id);
-    this.agentOwners.delete(id);
+    claim.release();
+    this.claims.delete(id);
   }
 }
