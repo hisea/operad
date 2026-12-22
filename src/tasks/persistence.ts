@@ -801,7 +801,7 @@ function withStepAt(task: Task, before: Task | undefined): Task {
   }
   if (task.stepAt !== undefined) return task;
   if (before === undefined) return { ...task, stepAt: task.updatedAt };
-  return { ...task, stepAt: before.stepAt ?? before.updatedAt ?? task.createdAt };
+  return task;
 }
 
 export function saveTasks(store: Store, tasks: readonly Task[], cause: string): readonly Task[] {
