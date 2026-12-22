@@ -1440,13 +1440,15 @@ class TaskRunner implements Runner {
     if (child === undefined || child.state === "done" || child.state === "closed") return;
     const offered = child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined;
     // Stored on the link before its agent is waited for: the person was already told the reply is in.
-    this.tasks.reply(id, message.text, { offered, sender: message.sender });
-    if (!offered) return;
+    const replied = this.tasks.reply(id, message.text, { offered, sender: message.sender });
+    // A task's messages only grow, so the index stays this message's.
+    const at = replied.messages.length - 1;
+    if (replied.messages[at]?.offered !== true) return;
     let taken = false;
     try {
       taken = await this.chats.deliver(id, message.text, { sender: message.sender });
     } finally {
-      this.tasks.settleOffer(id, message.text, taken);
+      this.tasks.settleOffer(id, at, taken);
     }
   }
 

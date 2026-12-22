@@ -1362,12 +1362,10 @@ class TaskService implements Tasks {
     return changeTask(queued, now, { reason: decision.reason });
   }
 
-  settleOffer(id: string, text: string, taken: boolean): void {
+  settleOffer(id: string, at: number, taken: boolean): void {
     const task = this.requireTask(id);
-    // By text, the latest first: answers need not come in the order of the offers.
-    const at = task.messages.findLastIndex((message) => message.offered === true && message.text === text.trim());
     const offered = task.messages[at];
-    if (offered === undefined) return;
+    if (offered?.offered !== true) return;
     const { offered: _offered, ...message } = offered;
     const messages = task.messages.with(at, taken ? { ...message, delivered: true } : message);
     if (!taken) {

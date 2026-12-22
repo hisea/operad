@@ -285,6 +285,11 @@ export interface PostOptions {
    * answered by the next round; `run` starts one.
    */
   readonly toRunning?: boolean | undefined;
+  /**
+   * Called once the message is stored, before the running reply is given it,
+   * for what has to be written down before any agent has the message.
+   */
+  readonly stored?: (() => void) | undefined;
 }
 
 /** Who is sending a message to a running session. */

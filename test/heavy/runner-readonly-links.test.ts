@@ -274,6 +274,58 @@ for (const taken of [true, false]) {
   });
 }
 
+test("a forwarded reply with space around it, once taken, is not given again", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("padded reply");
+    const plan = await w.adapter.session();
+    const settled = new Promise<void>((resolve) => {
+      const stop = w.store.watch((fact) => {
+        if (fact.cause === "tasks:offer") { stop(); resolve(); }
+      });
+    });
+    w.runner.tasks.reply(task.id, "  include constraints\n");
+    await settled;
+    const link = w.runner.tasks.list().find((item) => item.treeOf === task.id);
+    expect(link?.messages.slice(1).map((message) => [message.delivered, message.offered])).toEqual([[true, undefined]]);
+    expect(plan.messages).toEqual(["  include constraints\n"]);
+    expect(plan.stopCalls).toBe(0);
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
+test("of two forwarded replies with the same text, the one the agent took is the one marked", async () => {
+  const w = await setup();
+  try {
+    const task = w.open("same reply");
+    const plan = await w.adapter.session();
+    const asked: ((taken: boolean) => void)[] = [];
+    const both = Promise.withResolvers<void>();
+    plan.sendMessage = () =>
+      new Promise<boolean>((resolve) => {
+        asked.push(resolve);
+        if (asked.length === 2) both.resolve();
+      });
+    w.runner.tasks.reply(task.id, "again");
+    w.runner.tasks.reply(task.id, "again");
+    await both.promise;
+    const settle = async (at: number, taken: boolean): Promise<void> => {
+      const settled = new Promise<void>((resolve) => {
+        const stop = w.store.watch((fact) => {
+          if (fact.cause === "tasks:offer") { stop(); resolve(); }
+        });
+      });
+      asked[at]?.(taken);
+      await settled;
+    };
+    const marks = () =>
+      w.runner.tasks.list().find((item) => item.treeOf === task.id)?.messages.slice(1).map((message) => [message.delivered, message.offered]);
+    await settle(0, true);
+    expect(marks()).toEqual([[true, undefined], [undefined, true]]);
+    await settle(1, false);
+    expect(marks()).toEqual([[true, undefined], [undefined, undefined]]);
+  } finally { await w.runner.stop(); w.store.close(); }
+});
+
 test("a read-only task that commits fails its link", async () => {
   const w = await setup();
   try {

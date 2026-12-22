@@ -5,6 +5,7 @@ import { cleanupTempRoots, waitForFile } from "../../support.ts";
 import {
   TelegramSource,
   readOffset,
+  wasHandled,
   writeBindings,
   type BotApi,
   type TelegramUpdate,
@@ -316,4 +317,41 @@ describe("a message sent while a reply runs", () => {
     await stopping;
     store.close();
   });
+
+  for (const kind of ["text", "media"] as const) {
+    test(`has its update marked before any agent or reaction, as ${kind}`, async () => {
+      const { w, api, source, session } = await replying();
+      api.files.set("file-1", { path: "docs/notes.txt", bytes: new TextEncoder().encode("notes") });
+      const seen: [string, boolean][] = [];
+      const given = Promise.withResolvers<void>();
+      session.sendMessage = async () => {
+        seen.push(["running reply", wasHandled(w.home, "101")]);
+        given.resolve();
+        return true;
+      };
+      const run = w.chats.run.bind(w.chats);
+      w.chats.run = (chatId) => {
+        seen.push(["round", wasHandled(w.home, "101")]);
+        return run(chatId);
+      };
+      api.beforeReaction = () => {
+        seen.push(["reaction", wasHandled(w.home, "101")]);
+      };
+      const plain = update(101, 42, 42, "do not commit yet");
+      if (plain.message === undefined) throw new Error("no message");
+      const { text: said = "", ...bare } = plain.message;
+      api.updates = [
+        kind === "text"
+          ? plain
+          : { ...plain, message: { ...bare, caption: said, document: { file_id: "file-1", file_name: "notes.txt" } } },
+      ];
+      await source.poll();
+      await given.promise;
+      expect(seen.map(([what]) => what).toSorted()).toEqual(["reaction", "round", "running reply"]);
+      expect(seen.map(([, marked]) => marked)).toEqual([true, true, true]);
+      session.end("done");
+      await w.chats.run("bot-default");
+      w.close();
+    });
+  }
 });

@@ -529,9 +529,9 @@ export interface Tasks {
   reply(id: string, text: string, options?: ReplyOptions): Task;
   /**
    * Says whether the running session took the message `reply` stored as
-   * offered. Not taken, it is a message the session does not have, as any other.
+   * offered, at this index of the task's messages. Not taken, it is a message the session does not have, as any other.
    */
-  settleOffer(id: string, text: string, taken: boolean): void;
+  settleOffer(id: string, at: number, taken: boolean): void;
   /**
    * Changes a task's title in any state, without changing anything else.
    * Renaming a repeating task changes the title of the runs opened after it,
