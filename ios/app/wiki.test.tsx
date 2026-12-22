@@ -265,6 +265,47 @@ test("in Chinese the wiki's words are Chinese", async () => {
   expect(app.texts()).toContain("agent-memory 链接到了它。可以让 bot 写这篇笔记。");
 });
 
+test("a server with no search of the text still finds notes by name, and says why beneath them at the list's margin", async () => {
+  const w = world();
+  w.wiki.unsearchable = "this server does not search the wiki";
+  const app = await openWiki(w);
+  await app.waitFor("id:folder:学习");
+  await app.type("id:wiki-search", "mem");
+  await app.waitFor("id:found:学习/笔记/xMemory.md");
+  await app.waitFor("text:this server does not search the wiki");
+  expect(top(app, "id:wiki-failed")).toBeGreaterThan(top(app, "id:found:学习/笔记/xMemory.md"));
+  expect(app.layout("id:retry-wiki")?.x).toBe(20);
+  delete w.wiki.unsearchable;
+  await app.press("id:retry-wiki");
+  await app.waitFor("id:wiki-failed", { state: "gone" });
+  expect(app.shows("id:found:学习/笔记/xMemory.md")).toBe(true);
+});
+
+test("a server that begins to refuse after the notes were read says so above what is shown: a folder and the first page", async () => {
+  const w = world();
+  const app = await openWiki(w);
+  await app.waitFor("id:folder:学习");
+  w.wiki.broken = "this server has no wiki";
+  await app.press("id:folder:学习");
+  await app.waitFor("id:wiki-folder >> id:wiki-failed");
+  expect(app.shows(`id:note:${MEMORY}`)).toBe(true);
+  await app.press("id:back");
+  await app.waitFor("id:wiki >> id:wiki-failed");
+  expect(app.shows("id:folder:学习")).toBe(true);
+});
+
+test("a note the server refuses to read again says so above what is shown", async () => {
+  const w = world();
+  const app = await openWiki(w);
+  await openMemory(app);
+  await app.press("id:wiki-note-search");
+  await app.waitFor("id:wiki-search");
+  w.wiki.broken = "this server has no wiki";
+  await app.press("id:back");
+  await app.waitFor("id:wiki-note >> id:wiki-failed");
+  expect(app.shows("id:linked-from")).toBe(true);
+});
+
 // The sheet and ink of each theme (desktop/themes).
 const LOOK = {
   light: ["#ffffffff", "#1a1a1eff"],
