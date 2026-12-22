@@ -17,6 +17,7 @@ import { dirname, join, parse, relative, resolve, sep } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import type { AccessProfile } from "../access/index.ts";
 import { AGY_TOOL_TABLE, readOnlyToolsProblem } from "./tools.ts";
+import { absolutePath, within } from "../access/base.ts";
 
 /** The file tools whose paths a deny rule covers. */
 const FILE_TOOLS = ["read_file", "write_file", "edit_file"] as const;
@@ -31,18 +32,6 @@ export const MAX_GIT_WALK_DIRS = 20_000;
 export interface AgyPermissionRules {
   readonly deny: readonly string[];
   readonly ask: readonly string[];
-}
-
-/** One profile path as the absolute path Antigravity's settings read. */
-function absolutePath(path: string, cwd: string): string | undefined {
-  if (path.length === 0) return undefined;
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return resolve(cwd, path);
-}
-
-function within(path: string, parent: string): boolean {
-  return path === parent || path.startsWith(`${parent}${sep}`);
 }
 
 /** Whether a read path is already readable through another one, so it needs no walk of its own. */

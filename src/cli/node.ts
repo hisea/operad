@@ -32,6 +32,7 @@ import {
   takeVersion,
   type DaemonClock,
   type NodeConfig,
+  messageOfResponse,
 } from "./node-daemon.ts";
 import { installService, realServiceHost, type ServiceHost, type ServiceSpec } from "./service.ts";
 
@@ -88,17 +89,6 @@ function writeNew(path: string, text: string): void {
   }
 }
 
-async function refusal(response: Response): Promise<string> {
-  const text = await response.text();
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === "object" && parsed !== null && "message" in parsed && typeof parsed.message === "string") return parsed.message;
-  } catch {
-    // Not JSON.
-  }
-  return `the server answered ${response.status}`;
-}
-
 /** The service that runs the daemon from the folder's `current`. */
 export function nodeServiceSpec(dir: string, platform: NodeJS.Platform, env: Env): ServiceSpec {
   return {
@@ -146,7 +136,7 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
     if (code === undefined || fingerprint === undefined) throw new UsageError(USAGE);
     const base = server.replace(/\/+$/, "");
     const identity = await fetch(`${base}${NODE_PATHS.identity}`);
-    if (!identity.ok) throw new Error(`the server at ${server}: ${await refusal(identity)}`);
+    if (!identity.ok) throw new Error(`the server at ${server}: ${await messageOfResponse(identity)}`);
     const serverKey: unknown = ((await identity.json()) as { serverKey?: unknown } | null)?.serverKey;
     if (!isPublicKey(serverKey)) throw new Error(`the server at ${server} shows no key`);
     if (fingerprintOf(serverKey) !== fingerprint) {
@@ -160,7 +150,7 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, publicKey: keys.publicKey }),
     });
-    if (!joined.ok) throw new NodeRefusal(`the server refused to join: ${await refusal(joined)}`);
+    if (!joined.ok) throw new NodeRefusal(`the server refused to join: ${await messageOfResponse(joined)}`);
     const answer = (await joined.json()) as { node?: unknown; serverKey?: unknown } | null;
     if (typeof answer?.node !== "string" || answer.serverKey !== serverKey) throw new Error("the server's answer to the join is not one this node reads");
     config = { server: base, node: answer.node, serverKey };

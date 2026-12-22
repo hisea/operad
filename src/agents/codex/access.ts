@@ -10,7 +10,7 @@
 
 import { findGrant, match, type AccessProfile } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
-import type { CallAnswer, CallQuestion } from "../runtime/session.ts";
+import type { CallAnswer, CallQuestion } from "../worker/io.ts";
 
 /** One call in the words `access-match` takes. */
 export interface JudgedCall {

@@ -16,7 +16,8 @@ import {
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import { saveTask, taskMap } from "./persistence.ts";
 import type { Task } from "./types.ts";
-import { listTasks, oneLine } from "./task-record.ts";
+import { listTasks } from "./task-record.ts";
+import { oneLine } from "./one-line.ts";
 import type { QueuePlaces } from "./queue-places.ts";
 
 function isOpenReview(task: Task | undefined): boolean {

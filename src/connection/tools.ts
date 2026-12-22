@@ -8,6 +8,7 @@ import type { SecretMask } from "../chats/secret-mask.ts";
 import type { AgentAnswer } from "../agents/index.ts";
 import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
+import { BotError } from "../bots/index.ts";
 import {
   acceptProjectTask,
   approvalAsked,
@@ -76,6 +77,16 @@ export class ToolRefused extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ToolRefused";
+  }
+}
+
+/** Runs a call into the bots module; what it refuses is a refused tool call. */
+export function refusing<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof BotError) throw new ToolRefused(error.message);
+    throw error;
   }
 }
 

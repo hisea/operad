@@ -10,8 +10,8 @@ import {
   type AccessProfile,
 } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
-import { maskSecrets, type SessionRuntime } from "../runtime/session.ts";
-import { TextBlocks } from "../worker/lines.ts";
+import type { SessionRuntime } from "../runtime/session.ts";
+import { maskSecrets, TextBlocks } from "../worker/lines.ts";
 
 const TOOL_ITEMS = new Set([
   "commandExecution",

@@ -12,15 +12,7 @@
 
 import { MCP_TOOL, match, type AccessProfile, type ToolCall, type Verdict } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
-
-/** The first string among `names`. */
-function field(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
-  for (const name of names) {
-    const value = args[name];
-    if (typeof value === "string" && value.length > 0) return value;
-  }
-  return undefined;
-}
+import { firstString } from "../access/base.ts";
 
 /** An MCP tool call as Grok writes it: the qualified `server__tool` name and its input. */
 export interface GrokMcpCall {
@@ -31,7 +23,7 @@ export interface GrokMcpCall {
 
 /** The MCP call one raw input is, when it is one. */
 export function mcpCallOf(args: Record<string, unknown>): GrokMcpCall | undefined {
-  const qualified = field(args, "tool_name", "toolName");
+  const qualified = firstString(args, "tool_name", "toolName");
   if (qualified === undefined) return undefined;
   const split = qualified.indexOf("__");
   if (split <= 0 || split + 2 >= qualified.length) return undefined;
@@ -60,7 +52,7 @@ const PATH_KEYS = [
 
 /** The path a Grok file call names, as the shared path keys (`path`). */
 function pathInput(args: Record<string, unknown>): Record<string, unknown> {
-  const path = field(args, ...PATH_KEYS);
+  const path = firstString(args, ...PATH_KEYS);
   return path === undefined ? args : { ...args, path };
 }
 

@@ -5,17 +5,8 @@
  * reads is the manual of the server that runs. They only read.
  */
 
-import { BotError, readManual, searchManual } from "../bots/index.ts";
-import { schema, string, text, ToolRefused, type ToolDefinition } from "./tools.ts";
-
-function refusing<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof BotError) throw new ToolRefused(error.message);
-    throw error;
-  }
-}
+import { readManual, searchManual } from "../bots/index.ts";
+import { schema, string, text, refusing, type ToolDefinition } from "./tools.ts";
 
 export const MANUAL_TOOLS: readonly ToolDefinition[] = [
   {

@@ -5,12 +5,14 @@
  * answerQuestion calls into the answers the runner waits for.
  */
 
+import type { AgentAnswer } from "../adapter.ts";
 import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
 
 export const EXIT_FAILED = 1;
 export const EXIT_INVALID_INPUT = 2;
 export const EXIT_CANCELLED = 143;
 
+/** One call the access profile says must ask a person about. */
 export interface CallQuestion {
   readonly kind: "command" | "path";
   readonly value: string;
@@ -20,20 +22,25 @@ export interface CallQuestion {
   readonly outward?: OutwardWrite | undefined;
 }
 
+/** A person's answer to one call question. */
 export interface CallAnswer {
   readonly decision: "allow" | "deny" | "stop";
   readonly reason?: string | undefined;
 }
 
+/** A person's answer to a form. */
 export interface FormAnswer {
   readonly decision: "answered" | "rejected" | "stop";
   readonly answers?: readonly AskQuestionAnswer[] | undefined;
   readonly note?: string | undefined;
 }
 
+/** A form an agent asked a person to fill in. */
 export interface FormQuestionRequest {
   readonly questions: readonly AskQuestion[];
   readonly session: string | null;
+  /** Refuses one answer with a reason before it is stored; the question stays open. */
+  readonly validate?: ((questionId: string, answer: AgentAnswer) => string | undefined) | undefined;
 }
 
 export interface WorkerIo<TLine = unknown> {

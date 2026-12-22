@@ -4,9 +4,40 @@
  * and takes the host's answers, mid-run messages and stop line on stdin.
  */
 
-import { messageOf } from "../../platform/support.ts";
+import { isRecord, messageOf } from "../../platform/support.ts";
+import { isPassingFailureMessage } from "../failures.ts";
 import { EXIT_FAILED, EXIT_INVALID_INPUT, readMessageLine, type CallAnswer, type FormAnswer, type WorkerIo } from "./io.ts";
 import type { AskQuestionAnswer } from "../access/index.ts";
+
+/** The input object a child program starts from; both read these two fields alike. */
+export function readChildInput<T>(value: unknown): { ok: true; input: T } | { ok: false; message: string } {
+  if (!isRecord(value)) return { ok: false, message: "the input must be a JSON object" };
+  const prompt = value["prompt"];
+  const cwd = value["cwd"];
+  if (typeof prompt !== "string" || prompt.length === 0) {
+    return { ok: false, message: "prompt must be a non-empty string" };
+  }
+  if (typeof cwd !== "string" || cwd.length === 0) {
+    return { ok: false, message: "cwd must be a non-empty string" };
+  }
+  return { ok: true, input: value as unknown as T };
+}
+
+/** The result line of a child that could not run; `extra` holds the fields only one program writes. */
+export function failedChildResult(reason: string, message: string, extra: Readonly<Record<string, null>> = {}): unknown {
+  return {
+    type: "result",
+    result: "failed",
+    sessionId: null,
+    usage: {},
+    cost: null,
+    finalMessage: null,
+    ...extra,
+    reason,
+    message,
+    ...(reason === "model_error" && isPassingFailureMessage(message) ? { retryable: true } : {}),
+  };
+}
 
 function isEmpty(value: unknown): boolean {
   return typeof value !== "object" || value === null;

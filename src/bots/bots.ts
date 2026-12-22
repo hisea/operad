@@ -15,7 +15,7 @@ import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isKeepRunsDays } from "../tasks/retention.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
-import { decodeMcpServers, type BotMcpServer } from "./mcp.ts";
+import { copyMcpServer, decodeMcpServers, type BotMcpServer } from "./mcp.ts";
 import {
   PROFILE_FILE,
   ensureMemoryLayout,
@@ -250,13 +250,7 @@ function encodeBot(bot: Bot): JsonObject {
     autoReview: bot.autoReview === true,
     dreaming: bot.dreaming === true,
     skillPaths: [...bot.skillPaths],
-    mcpServers: (bot.mcpServers ?? []).map((server) => ({
-      name: server.name,
-      command: server.command,
-      args: [...server.args],
-      envNames: [...server.envNames],
-      ...(server.off === true ? { off: true } : {}),
-    })),
+    mcpServers: (bot.mcpServers ?? []).map(copyMcpServer),
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
   };

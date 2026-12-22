@@ -17,6 +17,7 @@ import type {
 import { messageOf } from "../../platform/support.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import { createLocalSession, createRefusedSession } from "../worker/local.ts";
+import { GrantTracker } from "../runtime/session.ts";
 import { workerEnvironmentEntries } from "../worker/environment.ts";
 import {
   createWorkerProcessSession,
@@ -113,10 +114,11 @@ export interface PiAdapterOptions {
 export class PiAdapter implements AgentAdapter {
   readonly name = "pi";
   private options: PiAdapterOptions;
-  private readonly usedGrants = new Set<string>();
+  private readonly grants: GrantTracker;
 
   constructor(options: PiAdapterOptions) {
     this.options = options;
+    this.grants = new GrantTracker(options.useGrant);
   }
 
   setModel(model: string | undefined): void {
@@ -129,19 +131,6 @@ export class PiAdapter implements AgentAdapter {
 
   resume(request: AgentResumeRequest): Promise<AgentSession> {
     return Promise.resolve(this.open(request, request.sessionId));
-  }
-
-  private async grantUsed(waitId: string): Promise<boolean> {
-    if (this.usedGrants.has(waitId)) return false;
-    if (this.options.useGrant !== undefined) {
-      try {
-        if (!(await this.options.useGrant(waitId))) return false;
-      } catch {
-        return false;
-      }
-    }
-    this.usedGrants.add(waitId);
-    return true;
   }
 
   /**
@@ -173,7 +162,7 @@ export class PiAdapter implements AgentAdapter {
       node,
       input: { ...input },
       ...(resume === undefined ? {} : { resume }),
-      useGrant: (waitId) => this.grantUsed(waitId),
+      useGrant: (waitId) => this.grants.use(waitId),
     });
   }
 
@@ -240,7 +229,7 @@ export class PiAdapter implements AgentAdapter {
     if (local) {
       return createLocalSession({
         grants: request.access.grants,
-        useGrant: (waitId) => this.grantUsed(waitId),
+        useGrant: (waitId) => this.grants.use(waitId),
         run: async (io, cancel) => {
           const previous = new Map<string, string | undefined>();
           const remember = (name: string): void => {
@@ -271,7 +260,7 @@ export class PiAdapter implements AgentAdapter {
       input,
       cwd: request.cwd,
       ...(options.env === undefined ? {} : { env: options.env }),
-      useGrant: (waitId) => this.grantUsed(waitId),
+      useGrant: (waitId) => this.grants.use(waitId),
       ...(options.workerProgram === undefined ? {} : { workerProgram: options.workerProgram }),
     });
   }

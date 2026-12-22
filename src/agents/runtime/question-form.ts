@@ -11,7 +11,7 @@
  */
 
 import { cut } from "../access/base.ts";
-import type { AskQuestion, AskQuestionAnswer, AskQuestionChoice } from "../access/base.ts";
+import type { AskQuestion, AskQuestionAnswer, AskQuestionChoice, AskRequest } from "../access/base.ts";
 
 /** The kernel's longest question text, mirrored here so a long one is cut. */
 const MAX_QUESTION_TEXT = 500;
@@ -96,12 +96,36 @@ export function askQuestions(questions: readonly HarnessQuestion[]): AskQuestion
   return form;
 }
 
+/** The request `ctx.ask` gets for a form: its text, and the answer's way back. */
+export function formRequest(
+  form: readonly AskQuestion[],
+  resume: unknown,
+  options: {
+    readonly graceSecs?: number | undefined;
+    readonly onTimeout?: "waiting" | "reject_once" | undefined;
+  } = {},
+): AskRequest {
+  return {
+    prompt: form.map((question) => question.text).join("\n\n"),
+    questions: form,
+    ...(options.graceSecs === undefined ? {} : { graceSecs: options.graceSecs }),
+    ...(options.onTimeout === undefined ? {} : { onTimeout: options.onTimeout }),
+    resume: resume as AskRequest["resume"],
+  };
+}
+
 /** The person's answer to one question, or undefined when they gave none. */
 export function answerFor(
   answers: readonly AskQuestionAnswer[] | undefined,
   id: string,
 ): AskQuestionAnswer | undefined {
   return answers?.find((answer) => answer.id === id);
+}
+
+/** The labels and free text of one answer, in one string; empty when skipped. */
+export function answerText(answer: AskQuestionAnswer | undefined): string {
+  if (answer === undefined || answer.skipped === true) return "";
+  return [...(answer.choices ?? []), ...(answer.text === undefined ? [] : [answer.text])].join(", ");
 }
 
 /** True when the person left this question alone. */

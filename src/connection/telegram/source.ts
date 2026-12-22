@@ -10,14 +10,14 @@ import type { AttachmentInput, ChatMessageSender, Chats, SendMessageInput } from
 import { unansweredMessages } from "../../chats/persistence.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
-import { isThreadGone, type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
+import { type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
 import {
   bindChat,
   bindTopic,
   botForChat,
   botForTopic,
   topicChatId,
-  unbindTopic,
+  dropGoneTopic,
   type TelegramTarget,
 } from "./bindings.ts";
 import { downloadMedia, failedLine, mediaOf, tooLargeLine } from "./files.ts";
@@ -390,17 +390,6 @@ export class TelegramSource {
     return chatId;
   }
 
-  /** A send refused because the topic is gone: log once, drop the binding, send nothing to the main chat. */
-  private async refused(target: TelegramTarget, error: unknown): Promise<boolean> {
-    if (target.threadId === undefined || !isThreadGone(error)) return false;
-    if (unbindTopic(this.home, target)) {
-      await this.log(
-        `the topic ${target.threadId} of Telegram chat ${target.chatId} is gone; its binding is dropped: ${messageOf(error)}`,
-      );
-    }
-    return true;
-  }
-
   private async sendText(message: TelegramMessage, text: string, key: string): Promise<void> {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
@@ -557,7 +546,7 @@ export class TelegramSource {
       return true;
     } catch (error) {
       if (this.controller.signal.aborted) return false;
-      if (await this.refused(target, error)) return false;
+      if (await dropGoneTopic(this.home, target, error, (line) => this.log(line))) return false;
       await this.log(`could not tell chat ${target.chatId} about a file: ${messageOf(error)}`);
       return true;
     }
@@ -580,7 +569,7 @@ export class TelegramSource {
       });
     } catch (error) {
       if (this.controller.signal.aborted) return;
-      if (await this.refused(targetOfMessage(message), error)) return;
+      if (await dropGoneTopic(this.home, targetOfMessage(message), error, (line) => this.log(line))) return;
       await this.log(`could not react to message ${message.message_id}: ${messageOf(error)}`);
     }
   }

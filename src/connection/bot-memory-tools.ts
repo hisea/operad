@@ -23,7 +23,7 @@ import { isPersonsOwn, type ChatMessage } from "../chats/index.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { ownBot } from "./bot-own-tools.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
-import { optionalText, schema, string, ToolRefused, type ToolContext, type ToolDefinition } from "./tools.ts";
+import { optionalText, schema, string, refusing, ToolRefused, type ToolContext, type ToolDefinition } from "./tools.ts";
 
 /** The fewest characters of the person's words a bot quotes. */
 const FEWEST_QUOTED = 2;
@@ -57,15 +57,6 @@ function ownChat(context: ToolContext, bot: Bot): string {
 function homeOf(context: ToolContext): string {
   if (context.home === undefined) throw new ToolRefused("memory cannot be written on this server");
   return context.home;
-}
-
-function refusing<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof BotError) throw new ToolRefused(error.message);
-    throw error;
-  }
 }
 
 function readFile(args: Record<string, unknown>, context: ToolContext): unknown {

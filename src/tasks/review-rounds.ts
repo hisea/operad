@@ -30,29 +30,19 @@ import {
   linkPassed,
   returnLimit,
 } from "./chain-run.ts";
-import { reviewLinkToOpen, waitsForReview } from "./links.ts";
+import { latestAutomaticReviewOf, reviewLinkToOpen, waitsForReview } from "./links.ts";
 import type { Task, Tasks } from "./types.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import type { ServedProjects } from "./served-projects.ts";
-import { oneLine } from "./one-line.ts";
+import { oneVisibleLine } from "./one-line.ts";
 
 /** How many findings one review reply names. */
 export const MAX_FINDINGS_PER_REPLY = 20;
 
 export const MAX_FINDING_FIELD_CHARS = 200;
 
-function newerReviewTask(candidate: Task, latest: Task): boolean {
-  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
-    return candidate.createdOrder > latest.createdOrder;
-  }
-  if (candidate.createdAt !== latest.createdAt) {
-    return candidate.createdAt > latest.createdAt;
-  }
-  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
-}
-
 function findingField(text: string): string {
-  const line = oneLine(text);
+  const line = oneVisibleLine(text);
   if (line.length <= MAX_FINDING_FIELD_CHARS) return line;
   return `${line.slice(0, MAX_FINDING_FIELD_CHARS - 1)}…`;
 }
@@ -73,7 +63,7 @@ export class ReviewRounds {
     } catch (error) {
       this.log(`review of task ${task.id} failed: ${messageOf(error)}`);
       if (task.reviewAutomatic === true) {
-        this.releaseReviewed(task, `review failed: ${oneLine(messageOf(error))}`);
+        this.releaseReviewed(task, `review failed: ${oneVisibleLine(messageOf(error))}`);
       }
     }
   }
@@ -90,18 +80,9 @@ export class ReviewRounds {
       return;
     }
     if (task.state === "pending") {
-      const why = task.reason === undefined ? "the review stopped" : oneLine(task.reason);
+      const why = task.reason === undefined ? "the review stopped" : oneVisibleLine(task.reason);
       this.releaseReviewed(task, `review failed: ${why}`);
     }
-  }
-
-  private latestAutomaticReview(reviewed: Task): Task | undefined {
-    let latest: Task | undefined;
-    for (const candidate of this.tasks.list({ owner: reviewed.owner })) {
-      if (candidate.review?.of !== reviewed.id || candidate.reviewAutomatic !== true) continue;
-      if (latest === undefined || newerReviewTask(candidate, latest)) latest = candidate;
-    }
-    return latest;
   }
 
   private releaseReviewed(reviewTask: Task, reason: string): void {
@@ -112,7 +93,7 @@ export class ReviewRounds {
       return;
     }
     if (!waitsForReview(reviewed, reviewTask.id)) return;
-    const latest = this.latestAutomaticReview(reviewed);
+    const latest = latestAutomaticReviewOf(this.tasks.list({ owner: reviewed.owner }), reviewed.id);
     if (latest !== undefined && latest.id !== reviewTask.id) return;
     this.tasks.reviewWait(reviewed.id, reason);
     this.schedule();
@@ -140,11 +121,11 @@ export class ReviewRounds {
     try {
       acceptProjectTask(this.tasks, projects.projectPath, task.id, "server");
     } catch (error) {
-      const why = oneLine(messageOf(error));
+      const why = oneVisibleLine(messageOf(error));
       this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : `waiting for review: ${why}`);
       return;
     }
-    const review = reviewed ? this.latestAutomaticReview(task) : undefined;
+    const review = reviewed ? latestAutomaticReviewOf(this.tasks.list({ owner: task.owner }), task.id) : undefined;
     if (review !== undefined) this.chats.note(task.id, `Accepted after review ${review.id}.`);
     this.schedule();
   }
@@ -251,7 +232,7 @@ export class ReviewRounds {
       reviewed.chainRun === undefined &&
       reviewed.state === "pending" && isWaitingReason(reviewed.reason);
     if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
-    const latest = this.latestAutomaticReview(reviewed);
+    const latest = latestAutomaticReviewOf(this.tasks.list({ owner: reviewed.owner }), reviewed.id);
     if (latest === undefined || latest.id !== task.id) return;
     if (findings === undefined) {
       this.tasks.reviewWait(reviewed.id, "review gave no findings");
@@ -295,7 +276,7 @@ export class ReviewRounds {
         } catch (error) {
           this.tasks.reviewWait(
             reviewed.id,
-            `could not accept after review: ${oneLine(messageOf(error))}`,
+            `could not accept after review: ${oneVisibleLine(messageOf(error))}`,
           );
           return;
         }

@@ -98,7 +98,8 @@ import type {
   TickResult,
   WorkResult,
 } from "./types.ts";
-import { changeTask, listTasks, oneLine, requireTask, requireText } from "./task-record.ts";
+import { changeTask, listTasks, requireTask, requireText } from "./task-record.ts";
+import { oneLine } from "./one-line.ts";
 import {
   closedReason,
   mergeInProgress,

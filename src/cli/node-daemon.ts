@@ -118,7 +118,8 @@ function base(server: string): string {
   return server.replace(/\/+$/, "");
 }
 
-async function messageOfResponse(response: Response): Promise<string> {
+/** What the server said it refused with, or its status. */
+export async function messageOfResponse(response: Response): Promise<string> {
   const text = await response.text();
   try {
     const parsed: unknown = JSON.parse(text);

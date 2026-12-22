@@ -39,7 +39,7 @@ import {
   askQuestions,
   isSkipped,
   type HarnessQuestion,
-} from "../worker/question-form.ts";
+} from "../runtime/question-form.ts";
 import { holdsSecretValue } from "../worker/ask-tool.ts";
 import {
   findProgram,

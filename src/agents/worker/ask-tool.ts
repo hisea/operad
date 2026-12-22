@@ -10,7 +10,7 @@
 import { isRecord } from "../../platform/support.ts";
 import { answerLines, quotedNote } from "./ask-note.ts";
 import type { AskQuestion, AskQuestionAnswer } from "../access/base.ts";
-import { askQuestions, type HarnessQuestion, type HarnessQuestionChoice } from "./question-form.ts";
+import { askQuestions, type HarnessQuestion, type HarnessQuestionChoice } from "../runtime/question-form.ts";
 
 /** The tool's name among operad's tools; pi calls it `operad_ask`. */
 export const ASK_TOOL_NAME = "ask";

@@ -4,7 +4,7 @@
  */
 
 import type { AgentEvent, AgentModelError, AgentUsage } from "../adapter.ts";
-import { isPassingFailureMessage } from "../failures.ts";
+import { isPassingFailureMessage, retryAfterSecsOf, UNAVAILABLE, USAGE_LIMIT } from "../failures.ts";
 import { isRecord } from "../../platform/support.ts";
 import type { AgentProcessExit } from "../runtime/process.ts";
 import type { AppServerEnd, AppServerError } from "./app-server.ts";
@@ -56,46 +56,12 @@ function passingFailure(info: string | undefined, message: string, usage = false
   return isPassingFailureMessage(message);
 }
 
-const UNAVAILABLE = /\b429\b|\b(?:503|529)\b|overloaded|rate[ _-]?limit|too many requests/i;
-const USAGE_LIMIT =
-  /usage[ _-]?limit|quota|exceeded your (?:current )?(?:usage|plan|quota)|insufficient[ _-]credit|out of credits/i;
-const RETRY_AFTER =
-  /\b(?:retry[- ]after|try again (?:in|after)|retry in|available(?: again)? in|resets? in)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo(?:nths?)?)?(?![a-z])/i;
-
-function retryAfterSecs(message: string): number | undefined {
-  const found = RETRY_AFTER.exec(message);
-  if (found === null) return undefined;
-  const unit = found[2];
-  if (unit === undefined && /^\s*[a-z]/i.test(message.slice(found.index + found[0].length))) {
-    return undefined;
-  }
-  const value = Number(found[1]);
-  if (!Number.isFinite(value) || value <= 0) return undefined;
-  const unitName = (unit ?? "s").toLowerCase();
-  const factor =
-    unitName.startsWith("millisecond") || unitName === "ms"
-      ? 1 / 1000
-      : unitName.startsWith("min") || unitName === "m"
-        ? 60
-        : unitName.startsWith("h")
-          ? 60 * 60
-          : unitName.startsWith("mo")
-            ? 30 * 24 * 60 * 60
-            : unitName.startsWith("w")
-              ? 7 * 24 * 60 * 60
-              : unitName.startsWith("d")
-                ? 24 * 60 * 60
-                : 1;
-  const seconds = Math.ceil(value * factor);
-  return seconds > 0 ? seconds : undefined;
-}
-
 function modelErrorFrom(kind: string, message: string): LegacyModelError {
   const status = /\b(429|503|529)\b/.exec(message);
   return {
     kind,
     status: status === null ? null : Number(status[1]),
-    retry_after_secs: retryAfterSecs(message) ?? null,
+    retry_after_secs: retryAfterSecsOf(message) ?? null,
   };
 }
 
@@ -107,7 +73,7 @@ function modelErrorOf(message: string): LegacyModelError {
   return {
     kind,
     status: status === null ? null : Number(status[1]),
-    retry_after_secs: retryAfterSecs(message) ?? null,
+    retry_after_secs: retryAfterSecsOf(message) ?? null,
   };
 }
 

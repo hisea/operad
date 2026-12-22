@@ -22,6 +22,7 @@ import type {
 import { uncommittedStatus } from "./exec-record.ts";
 import { baseRef, changedAgainstMain, commitOf, git } from "./git.ts";
 import { resolveRemote, workBranch, worktreePath } from "./worktree.ts";
+import { newerTask } from "../tasks/links.ts";
 
 /** The commit of a task's branch, the one a merge would take. */
 export function taskCommit(projectPath: string, taskId: string): string | undefined {
@@ -367,7 +368,7 @@ export function latestReview(tasks: Tasks, task: Task): Task | undefined {
   let latest: Task | undefined;
   for (const candidate of tasks.list({ owner: task.owner })) {
     if (candidate.review?.of !== task.id || candidate.state === "closed") continue;
-    if (latest === undefined || newerReview(candidate, latest)) latest = candidate;
+    if (latest === undefined || newerTask(candidate, latest)) latest = candidate;
   }
   return latest;
 }
@@ -382,19 +383,9 @@ export function latestReviews(tasks: readonly Task[]): ReadonlyMap<string, Task>
     const of = candidate.review?.of;
     if (of === undefined || candidate.state === "closed") continue;
     const latest = found.get(of);
-    if (latest === undefined || newerReview(candidate, latest)) found.set(of, candidate);
+    if (latest === undefined || newerTask(candidate, latest)) found.set(of, candidate);
   }
   return found;
-}
-
-function newerReview(candidate: Task, latest: Task): boolean {
-  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
-    return candidate.createdOrder > latest.createdOrder;
-  }
-  if (candidate.createdAt !== latest.createdAt) {
-    return candidate.createdAt > latest.createdAt;
-  }
-  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
 }
 
 /** Accepts a task as done unless its latest review read an older commit. */

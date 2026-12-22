@@ -14,6 +14,7 @@ import type {
   AgentStartRequest,
   AgentUsage,
 } from "./adapter.ts";
+import { EventStream } from "./runtime/session.ts";
 
 /** What a fake adapter may be told. */
 export interface FakeAdapterOptions {
@@ -30,8 +31,7 @@ export class FakeSession implements AgentSession {
   readonly answers: { readonly questionId: string; readonly answer: AgentAnswer }[] = [];
   stopCalls = 0;
   private readonly supportsMessages: boolean;
-  private readonly queue: AgentEvent[] = [];
-  private readonly waiters: ((event: AgentEvent | undefined) => void)[] = [];
+  private readonly stream = new EventStream();
   private readonly openQuestions = new Set<string>();
   private ended = false;
 
@@ -65,12 +65,12 @@ export class FakeSession implements AgentSession {
     if (this.ended) throw new Error("the fake session already ended");
     if (event.type === "question") this.openQuestions.add(event.question.id);
     if (event.type === "question-end") this.openQuestions.delete(event.id);
-    this.queue.push(event);
+    this.stream.push(event);
     if (event.type === "end") {
       this.ended = true;
       this.openQuestions.clear();
+      this.stream.close();
     }
-    this.flush();
   }
 
   /** Emits a text chunk. */
@@ -111,42 +111,8 @@ export class FakeSession implements AgentSession {
     });
   }
 
-  private flush(): void {
-    while (this.waiters.length > 0 && this.queue.length > 0) {
-      const waiter = this.waiters.shift();
-      const event = this.queue.shift();
-      if (waiter === undefined) break;
-      if (event === undefined) {
-        this.waiters.unshift(waiter);
-        break;
-      }
-      waiter(event);
-    }
-    if (this.queue.length === 0 && this.ended) {
-      for (const waiter of this.waiters.splice(0)) waiter(undefined);
-    }
-  }
-
-  private async *stream(): AsyncGenerator<AgentEvent> {
-    for (;;) {
-      const event = this.queue.shift();
-      if (event !== undefined) {
-        yield event;
-        if (event.type === "end") return;
-        continue;
-      }
-      if (this.ended) return;
-      const next = await new Promise<AgentEvent | undefined>((resolve) => {
-        this.waiters.push(resolve);
-      });
-      if (next === undefined) return;
-      yield next;
-      if (next.type === "end") return;
-    }
-  }
-
   get events(): AsyncIterable<AgentEvent> {
-    return this.stream();
+    return this.stream.stream();
   }
 
   sendMessage(text: string): Promise<boolean> {

@@ -337,3 +337,14 @@ export function decodeMcpServers(value: unknown): readonly BotMcpServer[] {
   }
   return found;
 }
+
+/** A copy of one server's definition that shares no list with the stored one. */
+export function copyMcpServer(server: BotMcpServer) {
+  return {
+    name: server.name,
+    command: server.command,
+    args: [...server.args],
+    envNames: [...server.envNames],
+    ...(server.off === true ? { off: true } : {}),
+  };
+}

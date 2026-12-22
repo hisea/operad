@@ -5,7 +5,8 @@
  */
 
 import { liveAccess, summarizeCall, type AccessProfile } from "../access/index.ts";
-import type { CallAnswer, CallQuestion, GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import type { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import type { CallAnswer, CallQuestion } from "../worker/io.ts";
 import { answerFor, askQuestions, isSkipped } from "../runtime/question-form.ts";
 import { decideAccess } from "./access.ts";
 import {

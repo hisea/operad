@@ -19,7 +19,8 @@ import type {
 import type { AccessProfile } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
-import { GrantTracker, maskSecrets, SessionRuntime } from "../runtime/session.ts";
+import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import { maskSecrets } from "../worker/lines.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import { answerFor, askQuestions } from "../runtime/question-form.ts";
 import type { AcpClient, AcpPermissionAnswer, AcpPermissionOption, AcpPermissionRequest } from "../acp/acp.ts";
