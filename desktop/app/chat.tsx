@@ -88,7 +88,8 @@ import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar
 import { BotField, ContextRing } from "./composer";
 import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
-import { addFiles, heldOf, incomingOfDrop, sentFiles } from "./botfiles";
+import { addFiles, heldOf, incomingOfDrop } from "./botfiles";
+import { takeForSend } from "../src/logic/sendfield";
 
 export interface ChatPageProps {
   readonly client: OperadClient;
@@ -1085,10 +1086,10 @@ export function ChatPage(props: ChatPageProps) {
     collapseMessageBox();
     sending.set(true);
     refusal.set(undefined);
+    // What is sent leaves the field at once, and comes back only if the server does not take it, the page left or not.
+    const putBack = takeForSend(held.text, held.chips, out.uploads);
     try {
       const receipt = await client.sendMessage(chat, { ...(out.text === undefined ? {} : { text: out.text }), ...(out.uploads.length === 0 ? {} : { uploads: out.uploads }) });
-      // What was sent leaves the field whether the page is still open or not.
-      sentFiles(chat, out.uploads);
       if (stop.signal.aborted) return;
       if (receipt.chat !== chat) {
         props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
@@ -1100,7 +1101,7 @@ export function ChatPage(props: ChatPageProps) {
       const waits = receipt.waiting;
       if (waits !== undefined) change((current) => withWaiting(current, waits));
     } catch (error) {
-      // The text and the files stay in the field.
+      putBack();
       if (!stop.signal.aborted) {
         const line = messageOf(error);
         refusal.set(line);
@@ -1234,11 +1235,11 @@ export function ChatPage(props: ChatPageProps) {
     refusal.set(undefined);
     const wasPending = view()?.task?.state === "pending";
     const agentName = view()?.agent ?? WORDS.agent;
+    const putBack = takeForSend(draft);
     try {
       const receipt = await client.sendMessage(chat, { text });
       // The page was left while the reply was sent: nothing here is shown any more.
       if (stop.signal.aborted) return;
-      draft.set("");
       if (receipt.chat !== chat) {
         // A reply to a done task opened a new task: follow it there, keeping this task's origin.
         props.go({ page: "chat", chat: receipt.chat, ...(props.origin === undefined ? {} : { from: props.origin }) });
@@ -1248,6 +1249,7 @@ export function ChatPage(props: ChatPageProps) {
       if (sent !== undefined) change((now) => withSent(now, sent));
       if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
     } catch (error) {
+      putBack();
       if (!stop.signal.aborted) {
         const line = messageOf(error);
         refusal.set(line);

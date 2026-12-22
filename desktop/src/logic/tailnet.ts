@@ -3,8 +3,8 @@
  * classification, foreground/background lifecycle, network-change recovery,
  * and fetch routing over the native loopback forwarder.
  *
- * Ported from ios/Operad/Tailscale/ so the phone app shares its logic in
- * TypeScript with bun:test tests and an injected clock.
+ * The phone app's logic, in TypeScript with bun:test tests and an injected
+ * clock.
  */
 import { messageOf } from "./host";
 import type { Fetch } from "./request";
@@ -1090,8 +1090,7 @@ export interface NativeTailnetModule {
 
 /**
  * Adapts the native `nsh-tailnet` module into a `TailnetNodeBackend`, polling
- * status every 400 ms while starting and every 2 s while running (matching
- * `TailscaleKitNode.swift`), with generation guards so a stopped node never
+ * status every 400 ms while starting and every 2 s while running, with generation guards so a stopped node never
  * speaks for a newer one.
  */
 export class PollingTailnetBackend implements TailnetNodeBackend {

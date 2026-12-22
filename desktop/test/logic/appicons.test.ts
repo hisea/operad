@@ -1,5 +1,4 @@
-// The icons of the three apps: the desktop's and the phone's nsh.json and the
-// Swift app's asset catalog. It runs with the desktop's tests and, for a change
+// The icons of the two apps: the desktop's and the phone's nsh.json. It runs with the desktop's tests and, for a change
 // to the phone alone, from scripts/verify-ios-nsh.sh.
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "fs";
@@ -9,7 +8,6 @@ import { APP_ICONS } from "../../src/logic/appicon.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const PHONE_ICONS = join(ROOT, "ios", "icon");
-const SWIFT_SET = join(ROOT, "ios", "Operad", "Assets.xcassets", "AppIcon.appiconset");
 
 /** The width and height in a PNG's header; throws when the file is missing or not a PNG. */
 function pngSize(path: string): { width: number; height: number } {
@@ -67,11 +65,4 @@ describe("app icons", () => {
       expect(readFileSync(shippedOf(look)).equals(readFileSync(shapedOf(look)))).toBe(true);
     });
   }
-
-  test("the Swift app's set has the dark look alone, for every appearance of the system", () => {
-    const { images } = JSON.parse(readFileSync(join(SWIFT_SET, "Contents.json"), "utf8")) as { images: { filename: string; appearances?: unknown }[] };
-    expect(images.map((image) => [image.filename, image.appearances])).toEqual([["AppIcon-1024.png", undefined]]);
-    expect(readdirSync(SWIFT_SET).sort()).toEqual(["AppIcon-1024.png", "Contents.json"]);
-    expect(readFileSync(join(SWIFT_SET, "AppIcon-1024.png")).equals(readFileSync(sourceOf("dark")))).toBe(true);
-  });
 });

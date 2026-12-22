@@ -113,6 +113,8 @@ async function pairNow(): Promise<void> {
   pairing.set(true);
   try {
     const state = await session.pair({ address: address(), token: token() });
+    // A newer choice of server won: nothing here changes.
+    if (state === undefined) return;
     if (state.state === "running") token.set("");
     await applyServer(state);
   } finally {
@@ -365,7 +367,7 @@ function InboxCard() {
 function App() {
   void startPlatformObservers(() => activeChatId() !== undefined)
     .then(() => session.start(false))
-    .then((state) => applyServer(state));
+    .then((state) => (state === undefined ? undefined : applyServer(state)));
   return (
     <Scroll
       class="flex-1 bg-ground"

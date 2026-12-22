@@ -99,7 +99,6 @@ export const CHECK_TABLE: CheckTable = {
   shared: [
     "src/connection/api.json",
     "desktop/src/api/**",
-    "ios/Operad/API/OperadAPI.swift",
   ],
 };
 
@@ -180,9 +179,7 @@ export const MAC_TEST_FILES: readonly string[] = [
 export const REQUIRE_TOOLS_FLAG = "--require-tools";
 
 export const DESKTOP_COMMAND = "bash scripts/verify-desktop.sh";
-export const PHONE_COMMAND = "bash scripts/verify-ios.sh";
-export const PHONE_NSH_COMMAND = "bash scripts/verify-ios-nsh.sh";
-export const PHONE_NSH_SCRIPT = join("scripts", "verify-ios-nsh.sh");
+export const PHONE_COMMAND = "bash scripts/verify-ios-nsh.sh";
 export const CHECK_ALL_ENV = "OPERAD_CHECK_ALL";
 
 const globCache = new Map<string, RegExp>();
@@ -396,7 +393,6 @@ export interface PlanOptions {
   readonly all?: boolean | undefined;
   readonly allReason?: string | undefined;
   readonly base?: string | undefined;
-  readonly phoneNshExists?: boolean | undefined;
 }
 
 export function planForClassification(
@@ -505,24 +501,6 @@ export function planForClassification(
       ? "phone files changed"
       : "shared or generated files changed";
   addOrSkip("phone", PHONE_COMMAND, phoneReason, "no phone files changed");
-  const nshExists = options.phoneNshExists ?? false;
-  if (server && selected.has("phone") && nshExists) {
-    left.push({ command: PHONE_NSH_COMMAND, reason: "left to the apps part" });
-  } else if (selected.has("phone") && nshExists) {
-    commands.push({
-      command: apps ? `${PHONE_NSH_COMMAND} ${REQUIRE_TOOLS_FLAG}` : PHONE_NSH_COMMAND,
-      reason: all
-        ? `${forcedReason}; the nsh phone check script is present`
-        : "phone files changed and the nsh phone check script is present",
-    });
-  } else {
-    skipped.push({
-      command: PHONE_NSH_COMMAND,
-      reason: selected.has("phone")
-        ? "scripts/verify-ios-nsh.sh is not present"
-        : "no phone files changed",
-    });
-  }
   skipped.push({
     command: REAL_TEST_COMMAND,
     reason: REAL_TEST_SKIP_REASON,
@@ -558,20 +536,16 @@ export interface DecideOptions {
   readonly side?: CheckSide | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly git?: GitRunner | undefined;
-  readonly phoneNshExists?: boolean | undefined;
 }
 
 export function decideCheck(options: DecideOptions): CheckPlan {
   const env = options.env ?? process.env;
   const override = overrideEnabled(env);
-  const phoneNshExists =
-    options.phoneNshExists ?? existsSync(join(options.cwd, PHONE_NSH_SCRIPT));
   const changed = readChangedFiles(options.cwd, options.git ?? realGit);
   if (changed.kind === "fallback") {
     return planForClassification(classifyChanges([]), {
       all: true,
       allReason: override ? `${CHECK_ALL_ENV} is set` : changed.reason,
-      phoneNshExists,
       side: options.side,
     });
   }
@@ -581,13 +555,11 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       base: changed.base,
       all: true,
       allReason: `${CHECK_ALL_ENV} is set`,
-      phoneNshExists,
       side: options.side,
     });
   }
   return planForClassification(classification, {
     base: changed.base,
-    phoneNshExists,
     side: options.side,
   });
 }
@@ -1267,7 +1239,6 @@ export interface RunOptions {
   readonly serverSuite?: ServerSuiteRunner | undefined;
   /** Replaces the search for processes this run left alive. */
   readonly findLeftovers?: (() => Promise<readonly LeftoverProcess[]>) | undefined;
-  readonly phoneNshExists?: boolean | undefined;
   readonly log?: ((line: string) => void) | undefined;
 }
 
