@@ -2,12 +2,12 @@
 
 import {
   agentSettingsFor,
-  createAgyAdapter,
-  createClaudeAdapter,
-  createCodexAdapter,
-  createGrokAdapter,
-  createPiAdapter,
-  createRadianAdapter,
+  AgyAdapter,
+  ClaudeAdapter,
+  CodexAdapter,
+  GrokAdapter,
+  PiAdapter,
+  RadianAdapter,
   type AgentAdapter,
   type AgentsSettings,
 } from "../agents/index.ts";
@@ -39,21 +39,21 @@ export function makeAdapter(name: string, config: AdapterConfig = {}): AgentAdap
   const model = config.model === undefined ? {} : { model: config.model };
   switch (name) {
     case "claude":
-      return createClaudeAdapter(model);
+      return new ClaudeAdapter(model);
     case "codex":
-      return createCodexAdapter(model);
+      return new CodexAdapter(model);
     case "grok":
-      return createGrokAdapter(model);
+      return new GrokAdapter(model);
     case "agy":
-      return createAgyAdapter({
+      return new AgyAdapter({
         ...model,
         ...(config.readOnlyTools === undefined ? {} : { readOnlyTools: config.readOnlyTools }),
       });
     case "radian":
-      return createRadianAdapter(model);
+      return new RadianAdapter(model);
     case "pi":
       if (config.home === undefined) throw new Error("the pi agent needs the home");
-      return createPiAdapter({
+      return new PiAdapter({
         home: config.home,
         ...model,
       });

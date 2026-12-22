@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { firstErrorLine, messageSummary, secretValuesOf, summarizeCall } from "../../../src/agents/access/index.ts";
+import { firstErrorLine, messageSummary, summarizeCall } from "../../../src/agents/access/index.ts";
 
 const CWD = "/work";
 
@@ -107,15 +107,6 @@ test("the process environment is the default", () => {
   } finally {
     delete process.env["OPERAD_TEST_SUMMARY_TOKEN"];
   }
-});
-
-test("a store's values are read, and an unreadable store has none", async () => {
-  const store = {
-    names: async () => ["a", "b"],
-    get: async (name: string) => (name === "a" ? { reveal: () => "va" } : undefined),
-  };
-  expect(await secretValuesOf(store)).toEqual(["va"]);
-  expect(await secretValuesOf({ names: async () => { throw new Error("x"); }, get: async () => undefined })).toEqual([]);
 });
 
 test("a call the profile denies is logged as denied, never its arguments or reason", () => {

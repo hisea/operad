@@ -4,7 +4,6 @@
  */
 
 import { messageOf } from "../../platform/support.ts";
-import { readImage } from "../worker/images.ts";
 import type { WorkerCompact, WorkerCompaction } from "./protocol.ts";
 import { isCancelled, type PiRun, type PiSession } from "./run.ts";
 import type { Tally } from "./tally.ts";
@@ -66,7 +65,6 @@ export class PiTurns {
   async reply(started: () => void): Promise<string | undefined> {
     const { input } = this.run;
     try {
-      const images = await Promise.all((input.images ?? []).map((image) => readImage(image)));
       // The prompt is operad's text, not a line at pi's terminal: a leading
       // `/` is never one of pi's commands or a prompt template.
       await this.session.prompt(input.prompt, {
@@ -74,9 +72,6 @@ export class PiTurns {
         preflightResult: (disposition) => {
           if (disposition === "started") started();
         },
-        ...(images.length === 0
-          ? {}
-          : { images: images.map((image) => ({ type: "image" as const, data: image.data, mimeType: image.mediaType })) }),
       });
     } catch (error) {
       if (!isCancelled(this.run)) return messageOf(error);

@@ -368,10 +368,3 @@ async function runCodex(plan: CodexPlan): Promise<void> {
     settle();
   }
 }
-
-/** Creates a codex adapter with the given configuration. */
-export function createCodexAdapter(options: CodexAdapterOptions = {}): CodexAdapter {
-  return new CodexAdapter(options);
-}
-
-export default createCodexAdapter();
