@@ -22,10 +22,10 @@
     "verify": "bash scripts/verify.sh"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.319"
+    "@anthropic-ai/claude-agent-sdk": "0.3.319",
+    "@earendil-works/pi-coding-agent": "1.10.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.10.0",
     "@types/bun": "1.3.1",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",

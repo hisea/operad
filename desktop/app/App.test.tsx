@@ -31,6 +31,8 @@ const task = (id: string, state: string, extra: Record<string, unknown> = {}) =>
 });
 
 interface World {
+  /** The Resources folder of the app's bundle; empty when it runs from none. */
+  resources: string;
   readonly files: Map<string, string>;
   readonly items: Map<string, string>;
   /** The pictures the running app's icon was set to, in order. */
@@ -146,6 +148,7 @@ interface World {
 
 function world(): World {
   return {
+    resources: "",
     files: new Map(),
     items: new Map(),
     icons: [],
@@ -510,7 +513,11 @@ async function openApp(
         env: {},
         run: (command: string, args: string[]) => {
           w.ran.push([command, ...args]);
-          if (args[1] === "install") {
+          if (args.includes("--from")) {
+            const copy = `${HOME}/Library/Application Support/io.operad.desktop/server/1.0.1`;
+            return { code: 0, stdout: `${JSON.stringify({ bun: `${copy}/bun`, script: `${copy}/bin/operad.ts`, service: "none", restarted: false })}\n`, stderr: "" };
+          }
+          if (args.includes("install")) {
             w.files.set(SERVE, JSON.stringify({ url: LOCAL }));
             return { code: 0, stdout: "installed", stderr: "" };
           }
@@ -518,6 +525,7 @@ async function openApp(
         },
       },
       "nsh-appicon": {
+        "AppBundle.resources": () => w.resources,
         "AppIcon.set": (picture: Uint8Array) => {
           if (w.iconFails) throw new Error("the icon is not an image");
           // A stand-in is given the bytes as a record of their places.
@@ -585,6 +593,23 @@ test("on first open with no server, asks once, registers the service and waits f
   expect(w.items.get(LOCAL)).toBe("t-local");
   expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
   await app.waitUntil(() => w.trays.at(-1) === "2");
+});
+
+test("a build that carries the server copies it out first and runs every command with the copy's Bun", async () => {
+  const w = world();
+  w.resources = "/Applications/operad.app/Contents/Resources";
+  const app = await openApp(w);
+  await app.waitFor("id:nav:inbox");
+  expect(w.asked).toBe(1);
+  const bundled = `${w.resources}/server`;
+  const copy = `${HOME}/Library/Application Support/io.operad.desktop/server/1.0.1`;
+  const flags = ["--no-env-file", "--config=/dev/null"];
+  const operad = ["/usr/bin/env", `${copy}/bun`, ...flags, `${copy}/bin/operad.ts`];
+  expect(w.ran).toEqual([
+    ["/usr/bin/env", `${bundled}/bun`, ...flags, `${bundled}/src/cli/app-server.ts`, "--from", bundled],
+    [...operad, "serve", "install"],
+    [...operad, "serve", "token", "--client", "operad desktop"],
+  ]);
 });
 
 test("asks only once: declined, it shows pairing now and on the next open", async () => {

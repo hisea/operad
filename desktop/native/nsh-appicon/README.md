@@ -5,6 +5,10 @@ Dock and the app switcher show the image it is given until the app quits. nsh
 0.10.1 sets that icon once, from `nsh.json`, and has no call that changes it.
 It exports `AppIcon.set(image)`; TSX imports it from `nsh-appicon`.
 
+It also exports `AppBundle.resources()`: the `Contents/Resources` folder of the
+app's bundle, or an empty text for an app that does not run from one. nsh does
+not tell it, and a release build of the desktop app finds its server there.
+
 ```tsx
 import { AppIcon } from "nsh-appicon";
 import light from "./light.png";
