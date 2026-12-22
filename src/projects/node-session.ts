@@ -139,7 +139,7 @@ export interface WorkerNodeAgents {
   /** Whether the node is connected and runs the server's version. */
   ready(): boolean;
   bring(request: TaskBringRequest): Promise<TaskBringResult>;
-  /** Runs pi in the tree with the node's own sign-in. */
+  /** Runs the agent in the tree with the node's own sign-in. */
   run(request: NodeAgentRequest): AgentNodeRun;
   /** Says that the project's prepare commands ran in the tree. */
   prepared(tree: string): void;

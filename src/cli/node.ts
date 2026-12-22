@@ -33,7 +33,9 @@ import {
   type DaemonClock,
   type NodeConfig,
   messageOfResponse,
+  OPEN_TIMEOUT_MS,
 } from "./node-daemon.ts";
+import { nodeAgentVersions } from "./node-agents.ts";
 import { installService, realServiceHost, type ServiceHost, type ServiceSpec } from "./service.ts";
 
 /** The label of the daemon's service. */
@@ -56,6 +58,8 @@ export interface NodeMainOptions {
   readonly clock?: DaemonClock | undefined;
   /** Ends `run`; production ends it on SIGTERM and SIGINT. */
   readonly signal?: AbortSignal | undefined;
+  /** What this node has of the agents; a test says, so that no program of its machine is asked. */
+  readonly agentVersions?: typeof nodeAgentVersions | undefined;
 }
 
 class UsageError extends Error {
@@ -164,7 +168,8 @@ async function join_(args: readonly string[], env: Env, io: NodeIo, options: Nod
     writeNew(configPath, `${JSON.stringify({ $schema: "https://operad.io/schemas/node.schema.json", ...config }, null, 2)}\n`);
     io.write(`joined ${base} as ${config.node}; server key ${fingerprintOf(serverKey)}\n`);
   }
-  const connection = await openConnection(config, privatePem, undefined);
+  const agents = await (options.agentVersions ?? nodeAgentVersions)(dir, AbortSignal.timeout(OPEN_TIMEOUT_MS));
+  const connection = await openConnection(config, privatePem, undefined, undefined, agents);
   try {
     await takeVersion(dir, config, connection);
   } finally {

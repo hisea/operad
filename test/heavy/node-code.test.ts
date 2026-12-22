@@ -7,7 +7,7 @@ import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
 import { WAITING_FOR_ACCEPTANCE } from "../../src/tasks/waiting.ts";
 import type { ModelRequest } from "../fixtures/fake-model.ts";
-import { chatOf, connected, dropped, noRuns, reach, SERVER, stopAgentWorld, tasksFolder, world, type World } from "../fixtures/node-agent-world.ts";
+import { AGENTS, chatOf, connected, dropped, noRuns, reach, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
 import { holdingScript, joinedFolder, startDaemon, startProxy, startServer, type Served } from "../fixtures/node-world.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, groupOf, tempRoot, waitForGone, waitForPid, waitUntil } from "../support.ts";
@@ -37,7 +37,9 @@ function commits(file: string, text = file): { readonly command: string } {
   return { command: `echo '${text}' > '${file}' && git add '${file}' && git commit -qm 'add ${file}' && echo committed-${file}` };
 }
 
-describe("code on a worker node", () => {
+describe.each(AGENTS)("code on a worker node, with %s", (agent) => {
+  const world = (settings: Readonly<Record<string, unknown>> = {}): Promise<World> => worldOf(settings, agent);
+
   test("its commits land on the task's branch here and the files it left in the task's tree; checks and merge stay here", async () => {
     const where = await world(NO_REVIEW);
     const served = await startServer(SERVER, where, 0, "linux");
