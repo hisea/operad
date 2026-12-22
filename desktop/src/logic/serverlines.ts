@@ -81,6 +81,8 @@ const zh = {
   nodeNoAnswer: (node: string): string => `Worker 节点 “${node}” 没有应答`,
   nodeCouldNotTake: (node: string): string => `Worker 节点 “${node}” 无法接收要检查的内容`,
   agentStopped: (detail: string): string => `Agent 已停止：${detail}`,
+  claudeDownloadFailed: (reason: string): string =>
+    `无法启动 Claude：所需文件下载失败${reason === "" ? "" : `：${reason}`}`,
   linkClosed: (kind: string): string => `${kind} 已关闭`,
   linkFailed: (kind: string, detail: string): string => `${kind} 失败：${detail}`,
   linkChanged: (kind: string, files: readonly string[]): string =>
@@ -447,8 +449,17 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.nodeNoAnswer(line.node ?? "");
     case "worker-node-could-not-take":
       return zh.nodeCouldNotTake(line.node ?? "");
-    case "agent-stopped":
-      return zh.agentStopped(line.detail ?? "");
+    case "agent-stopped": {
+      const detail = line.detail ?? "";
+      const nested = line.reasonLines?.[0];
+      if (nested !== undefined && detail.endsWith(nested.text)) {
+        const translated = serverLineText(nested, reading);
+        return zh.agentStopped(`${detail.slice(0, detail.length - nested.text.length)}${translated}`);
+      }
+      return zh.agentStopped(detail);
+    }
+    case "claude-download-failed":
+      return zh.claudeDownloadFailed(line.detail ?? "");
     case "link-closed":
       return zh.linkClosed(line.kind ?? "");
     case "link-failed":

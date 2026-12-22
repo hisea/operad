@@ -1379,16 +1379,20 @@ async function readAgentUsage(_input: HandlerInput, options: ResourcesOptions): 
     ...optional("limited", item.limited),
   });
   return {
-    usage: rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      ...optional("plan", row.plan),
-      windows: row.windows.map(window),
-      ...(row.tightest === undefined ? {} : { tightest: window(row.tightest) }),
-      ...optional("checkedAt", row.checkedAt),
-      stale: row.stale,
-      ...optional("error", row.error),
-    })),
+    usage: rows.map((row) => {
+      const errorLine = row.error === undefined ? undefined : noteLine(row.error);
+      return {
+        id: row.id,
+        title: row.title,
+        ...optional("plan", row.plan),
+        windows: row.windows.map(window),
+        ...(row.tightest === undefined ? {} : { tightest: window(row.tightest) }),
+        ...optional("checkedAt", row.checkedAt),
+        stale: row.stale,
+        ...optional("error", row.error),
+        ...(errorLine === undefined || errorLine.code === "text" ? {} : { errorLine }),
+      };
+    }),
   };
 }
 

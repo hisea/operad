@@ -2251,7 +2251,8 @@
           "tightest": { "$ref": "#/components/schemas/UsageWindow" },
           "checkedAt": { "type": "integer" },
           "stale": { "type": "boolean" },
-          "error": { "type": "string" }
+          "error": { "type": "string" },
+          "errorLine": { "$ref": "#/components/schemas/ServerLine", "description": "The same error as a code with its data and the English text. Absent from older servers." }
         },
         "required": ["id", "title", "windows", "stale"],
         "additionalProperties": false

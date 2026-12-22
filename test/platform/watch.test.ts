@@ -14,7 +14,9 @@ import { join } from "node:path";
 import {
   DEFAULT_POLL_MS,
   openFileWatchCount,
+  openWaitHandleCount,
   resolveSubscriptionWatch,
+  waitForChange,
   watchDirectory,
   watchFile,
 } from "../../src/platform/index.ts";
@@ -325,6 +327,21 @@ test("watchFile reports an in-place edit that keeps size and mtime from the dire
   } finally {
     stop();
   }
+});
+
+test("waitForChange ends with the abort error and closes its handles when its signal aborts", async () => {
+  const directory = temporary();
+  const { counts, watch } = recordedWatch();
+  const clock = manualClock();
+  const controller = new AbortController();
+  const reason = new Error("stop waiting");
+  const waiting = waitForChange(directory, "entry.txt", 500, { watch, clock, signal: controller.signal });
+  expect(openWaitHandleCount()).toBe(2);
+  controller.abort(reason);
+  const failed = await waiting.catch((error: unknown) => error);
+  expect(failed).toBe(reason);
+  expect(openWaitHandleCount()).toBe(0);
+  expect(counts).toEqual({ opened: 1, closed: 1 });
 });
 
 test("watchFile re-arms after its directory is replaced", () => {

@@ -1,12 +1,15 @@
-// Settings (board Settings): the server in use, the theme as four swatches, and leaving the server. A group is a
+// Settings (board Settings): the server in use, the theme as four swatches, the app's icon as four pictures in the
+// same row, and leaving the server. A group is a
 // `well` of radius 20 with a hairline between rows that starts at the row's text. The tailnet node's group (the
 // switch, its state, the login link while Tailscale waits for one, Log out and a caption) goes between the theme and
 // Unpair. The theme is kept on the phone and drawn at once.
-import { computed, Text, token, View, Scroll, network } from "nsh";
+import { computed, Image, Text, token, View, Scroll, network } from "nsh";
 import { Button as BaseButton, Switch } from "nsh/base";
 import type { JSX } from "nsh/types";
+import { APP_ICONS, appIconName } from "../../desktop/src/logic/appicon";
 import { type BuiltInId } from "../../desktop/src/logic/theme";
 import { WORDS } from "../../desktop/src/logic/words";
+import { APP_ICON_PICTURES, appIcon, appIconRefused, chooseAppIcon, readAppIcon } from "./appicon";
 import type { Connection } from "./connection";
 import { leaveLogin, nodeEnabled, nodeLoggedIn, nodeMessage, nodeState, openLoginLink, tailnetManager } from "./node";
 import { chosenScale, keepScale, stepScale } from "./textscale";
@@ -77,6 +80,47 @@ function Swatches() {
             </BaseButton>
           );
         })
+      }
+    </View>
+  );
+}
+
+/** The four looks of the app's icon, in the themes' order and names; the chosen one has a ring of `now`. */
+function AppIconSection() {
+  void readAppIcon();
+  return (
+    <View testID="section:appIcon">
+      <GroupHeading text={WORDS.appIcon} testID="heading:appIcon" below="mb-2" />
+      <View testID="app-icons" role="radiogroup" accessibilityLabel={WORDS.appIcon} class="flex-row gap-[10px]">
+        {APP_ICONS.map((look) => {
+          const on = (): boolean => appIcon() === look;
+          return (
+            <BaseButton
+              testID={`app-icon:${look}`}
+              role="radio"
+              accessibilityLabel={appIconName(look)}
+              accessibilityState={{ checked: on() }}
+              onPress={() => void chooseAppIcon(look)}
+              class="min-h-11 flex-1 items-center gap-2 focus-visible:ring-2 focus-visible:ring-now"
+            >
+              <View
+                testID={`app-icon-ring:${look}`}
+                class="rounded-(--radius-16) p-1"
+                style={{ boxShadow: on() ? `inset 0 0 0 2px ${token("now")}` : `inset 0 0 0 1px ${token("edge")}` }}
+              >
+                <Image testID={`app-icon-picture:${look}`} src={APP_ICON_PICTURES[look]} class="size-14 rounded-(--radius-12)" />
+              </View>
+              <Text testID={`app-icon-name:${look}`} class={swatchNameClass(on())}>{appIconName(look)}</Text>
+            </BaseButton>
+          );
+        })}
+      </View>
+      {() =>
+        appIconRefused() ? (
+          <Text testID="app-icon-refused" role="alert" class="mx-5 mt-2 text-sm leading-[18px] text-err">
+            {WORDS.joined([WORDS.appIcon, WORDS.failed])}
+          </Text>
+        ) : null
       }
     </View>
   );
@@ -270,6 +314,7 @@ export function SettingsPage(props: { readonly connection: Connection }) {
           <GroupHeading text={WORDS.theme} testID="heading:theme" below="mb-2" />
           <Swatches />
         </View>
+        <AppIconSection />
         <TextSizeSection />
         <NodeSection />
         <Block testID="well:unpair">

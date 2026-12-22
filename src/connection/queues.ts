@@ -45,25 +45,9 @@ function commandText(command: { readonly run: string } | string): string {
 function checkPlacements(
   task: Task,
   settings: ResolvedProjectSettings,
-  projectPath: string,
-  store: Store,
 ): readonly Placement[] {
   const placements: Placement[] = [];
-  if (task.state !== "working" || task.step !== "check") {
-    if (task.state === "working" && task.step === "merge") {
-      const plan = mergeRunPlan([task], settings, { projectPath, store });
-      if (!plan.runsCommands) return placements;
-      for (const group of groupChecks(plan.checkCommands, settings)) {
-        if (group.queue === undefined || settings.queues[group.queue] === undefined) continue;
-        placements.push({
-          queue: group.queue,
-          holds: false,
-          commands: group.commands.map(commandText),
-        });
-      }
-    }
-    return placements;
-  }
+  if (task.state !== "working" || task.step !== "check") return placements;
   const exec = workTreeLink(task);
   if (exec !== undefined) {
     const queue = exec.link.queue;
@@ -163,13 +147,39 @@ function projectQueues(
       });
     }
   }
+  const mergeTasks = [...map.values()].filter(
+    (task) => task.state === "working" && task.step === "merge",
+  );
+  const mergeWaiting: Placement[] = [];
+  if (mergeTasks.length > 0) {
+    const plan = mergeRunPlan(mergeTasks, settings, { projectPath: path, store });
+    if (plan.runsCommands) {
+      for (const group of groupChecks(plan.checkCommands, settings)) {
+        if (group.queue === undefined || settings.queues[group.queue] === undefined) continue;
+        mergeWaiting.push({
+          queue: group.queue,
+          holds: false,
+          commands: group.commands.map(commandText),
+        });
+      }
+    }
+  }
   for (const task of map.values()) {
     if (task.state === "done" || task.state === "closed") continue;
     const heldQueues = new Set<string>();
     for (const [queue, inQueue] of placements) {
       if (inQueue.get(task.id)?.placement.holds === true) heldQueues.add(queue);
     }
-    const waiting = checkPlacements(task, settings, path, store).filter((item) => !heldQueues.has(item.queue));
+    if (task.state === "working" && task.step === "merge") {
+      if (heldQueues.size > 0) continue;
+      if (mergeWaiting.length > 0) {
+        for (const placement of mergeWaiting) add(placement.queue, task, { ...placement, holds: false });
+      } else {
+        add(task.rules.queue, task, { queue: task.rules.queue, holds: false });
+      }
+      continue;
+    }
+    const waiting = checkPlacements(task, settings).filter((item) => !heldQueues.has(item.queue));
     if (waiting.length > 0) {
       for (const placement of waiting) add(placement.queue, task, { ...placement, holds: false });
     } else if (heldQueues.size === 0) {

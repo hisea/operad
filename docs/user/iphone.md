@@ -14,7 +14,7 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Bots**: each bot's chat and its topics. The book button opens the **Wiki**.
 - **Projects**: each project's **Chat** and **Tasks**.
-- **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
+- **Settings**: the server in use, the theme, the app's icon, the text size, the Tailnet node and **Unpair**.
 
 Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
 
@@ -22,13 +22,14 @@ A bot's chat takes files. The ring beside **Add a file** opens the model, the ef
 
 ## Only in the desktop app
 
-Make or remove a bot, change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
+Make or remove a bot, change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications.
 
 ## Settings on the phone
 
-They are kept on the phone and have no file. Each counts at once.
+They have no file: the phone keeps them. Each counts at once.
 
 - **Theme**: Light, Dark, Paper or Paper dark.
+- **App icon**: Light, Dark, Paper or Paper dark; Dark unless another is chosen, whatever the theme. iOS shows a message of its own after each change. If iOS refuses, the earlier one stays chosen.
 - **Size**, under **Fonts**: smaller or larger text. Until one is chosen, the text follows the size set in iOS; **Follow the system** goes back to that.
 - **Tailnet node**: reach the server from anywhere through Tailscale, without the Tailscale app. It stops when the app goes to the background and starts again on return. Switch it on and press **Log in** once.
 - **Unpair**: leave this server. The app deletes the token.
