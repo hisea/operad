@@ -402,6 +402,12 @@ const en = {
   backToNote: (name: string): string => `Back to ${name}`,
   wikiEmpty: "The wiki is empty",
   wikiEmptyLine: "Notes are written by your bots. Ask one to write the first note.",
+  // The Mac's notifications (ADR 0002 D2, 261221-fmgg): the switch in Settings, its line, the line when the system
+  // refuses them, and the one notification for the rest when many things come at once.
+  notifications: "Notifications",
+  notificationsLine: "Show a notification when something waits for you.",
+  notificationsRefused: "Notifications are off in System Settings.",
+  moreWaiting: (count: number): string => (count === 1 ? "1 more is waiting for you" : `${count} more are waiting for you`),
 };
 
 /** The words of one language: the same keys in every language. */
@@ -707,6 +713,10 @@ const zhHans: Words = {
   backToNote: (name) => `回到 ${name}`,
   wikiEmpty: "知识库是空的",
   wikiEmptyLine: "笔记由你的 bot 来写。让其中一个写第一篇。",
+  notifications: "通知",
+  notificationsLine: "有事情等你处理时弹出通知。",
+  notificationsRefused: "系统设置里关闭了通知。",
+  moreWaiting: (count) => `还有 ${count} 件事在等你`,
 };
 
 /** The words of each language, for a test or a table to read whole. */

@@ -36,8 +36,11 @@ export class HeldInbox implements Tickets {
   /** Counts the servers (and reconnects) the held inbox has been of: a read of an earlier one is not read again. */
   private epoch = 0;
 
-  /** `show` is given every accepted inbox, to every place that shows it at once. */
-  constructor(private readonly show: (inbox: Inbox) => void) {}
+  /**
+   * `show` is given every accepted inbox, to every place that shows it at once, and whether the server has answered
+   * (false for the empty one that stands in for a server's until it does).
+   */
+  constructor(private readonly show: (inbox: Inbox, known: boolean) => void) {}
 
   /** The inbox held now. */
   current(): Inbox | undefined {
@@ -56,7 +59,7 @@ export class HeldInbox implements Tickets {
   give(inbox: Inbox): void {
     this.known = true;
     this.held = withoutReviews(inbox);
-    this.show(this.held);
+    this.show(this.held, true);
   }
 
   /**
@@ -99,6 +102,6 @@ export class HeldInbox implements Tickets {
     this.answers.clear();
     this.known = false;
     this.held = { items: [] };
-    this.show(this.held);
+    this.show(this.held, false);
   }
 }

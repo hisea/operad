@@ -933,8 +933,11 @@ export function ChatPage(props: ChatPageProps) {
   const stop = new AbortController();
   cleanup(() => stop.abort());
   openChats.count += 1;
+  openChats.chats = [...openChats.chats, chat];
   cleanup(() => {
     openChats.count -= 1;
+    const at = openChats.chats.indexOf(chat);
+    openChats.chats = openChats.chats.filter((_, index) => index !== at);
   });
 
   if (props.onBack !== undefined) {
