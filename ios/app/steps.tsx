@@ -8,6 +8,7 @@ import type { JSX, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../desktop/src/api/operad-api";
 import { StateMark } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
+import type { ChipEnv } from "../../desktop/app/taskchip";
 import { codeStyle } from "../../desktop/app/typeface";
 import { asksSomething, imageSource, imageType, kindName, linkCommand, linkRecord, reviewOfLink, stripFade, type LinkView } from "../../desktop/src/logic/chain";
 import { agentMark, orderFindings } from "../../desktop/src/logic/chatpage";
@@ -205,11 +206,11 @@ function Files(props: { readonly client: OperadClient; readonly task: string; re
 }
 
 /** What a person link asks approval of: the result before it, and the files that changed, the images in place. */
-export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked }) {
+export function Approval(props: { readonly client: OperadClient; readonly task: string; readonly asks: ApprovalAsked; readonly env: ChipEnv }) {
   const { asks } = props;
   return (
     <View testID="approval" class="gap-5">
-      {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} />}
+      {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} env={props.env} />}
       {asks.commit === undefined ? null : (
         <Text style={codeStyle()} testID="approval-commit" class="font-mono text-xs leading-[18px] text-weak line-clamp-1">
           {asks.commit}
@@ -315,6 +316,8 @@ export function StepPanel(props: {
   readonly detail: () => TaskDetail | undefined;
   readonly link: () => TaskLink | undefined;
   readonly content: () => LinkView;
+  /** What the chips of task ids in a review's findings and an approval's result do. */
+  readonly env: ChipEnv;
   /** The shown step's name was cut in its tab: it heads the content whole. */
   readonly cut: () => boolean;
   readonly now: () => number;
@@ -339,6 +342,8 @@ function StepBody(props: {
   readonly detail: TaskDetail;
   readonly link: TaskLink;
   readonly content: () => LinkView;
+  /** What the chips of task ids in a review's findings and an approval's result do. */
+  readonly env: ChipEnv;
   readonly cut: () => boolean;
   readonly now: () => number;
   readonly onRun: (number: number, at: number) => void;
@@ -376,11 +381,11 @@ function StepBody(props: {
         </Text>
       )}
       {content === "exec" ? <LinkLog client={client} task={props.task} number={link.number} open={open} /> : null}
-      {review === undefined || review.findings === undefined || review.findings.length === 0 ? null : <Findings findings={orderFindings(review.findings)} />}
+      {review === undefined || review.findings === undefined || review.findings.length === 0 ? null : <Findings findings={orderFindings(review.findings)} env={props.env} />}
       {review === undefined || link.reviewTaskId === undefined ? null : (
         <ChatRow client={client} task={link.reviewTaskId} onOpen={() => props.onOpenChat(review.id)} />
       )}
-      {content === "person" && asksSomething(link.asks) ? <Approval client={client} task={props.task} asks={link.asks} /> : null}
+      {content === "person" && asksSomething(link.asks) ? <Approval client={client} task={props.task} asks={link.asks} env={props.env} /> : null}
       {content === "agent" || content === "person" ? (
         <View testID="step-record" class="flex-row items-center gap-3">
           <Text style={codeStyle()} testID="record-commit" class="min-w-0 flex-1 font-mono text-xs text-weak line-clamp-1">
@@ -399,7 +404,7 @@ function StepBody(props: {
         const asked = props.detail.asks;
         if (props.detail.state !== "pending" || asked === undefined || !asksSomething(asked)) return null;
         if ((props.detail.links ?? []).some((item) => item.state === "open" && item.asks !== undefined)) return null;
-        return <Approval client={client} task={props.task} asks={asked} />;
+        return <Approval client={client} task={props.task} asks={asked} env={props.env} />;
       }}
       <Runs detail={() => props.detail} link={() => link} now={props.now} onRun={props.onRun} />
     </>

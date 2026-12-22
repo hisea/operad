@@ -186,8 +186,9 @@ export class TailnetNode {
 
   /**
    * Follows the server while the section is open: the change stream says when the
-   * login link appeared or went away, so a login finished in the browser shows by
-   * itself, and a reconnect reads once. It never asks on a timer. Returns what stops it.
+   * login link appeared or went away, or the state, name or address changed, so a
+   * login finished in the browser shows by itself, and a reconnect reads once. It
+   * never asks on a timer. Returns what stops it.
    */
   follow(subscribe: (listener: (change: Change) => void) => () => void, clock: ReadClock): () => void {
     const reading = new CoalescedRead(() => this.read(), clock);

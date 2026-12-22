@@ -13,8 +13,8 @@
       "type": "object",
       "description": "Whether the sidebar's Bots and Projects groups are open. Both are open at first; a missing or unknown value is open. Other keys are kept as they are.",
       "properties": {
-        "bots": { "type": "boolean", "default": true },
-        "projects": { "type": "boolean", "default": true }
+        "bots": { "type": "boolean", "default": true, "description": "Whether the Bots group is open." },
+        "projects": { "type": "boolean", "default": true, "description": "Whether the Projects group is open." }
       }
     },
     "language": { "enum": ["system", "en", "zh-Hans"], "default": "system", "description": "The language of the app: the system's (Simplified Chinese gives zh-Hans, anything else English), English, or Simplified Chinese. A missing or unknown value is system." },
@@ -27,7 +27,7 @@
           "type": "object",
           "description": "Lists, buttons and menus.",
           "properties": {
-            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The name of a font family on this computer." },
             "size": { "type": "integer", "minimum": 12, "maximum": 16, "description": "In points; 13 when not given." }
           }
         },
@@ -35,7 +35,7 @@
           "type": "object",
           "description": "Titles, questions and chat text. The size is the chat text's; titles and questions grow with it.",
           "properties": {
-            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The name of a font family on this computer." },
             "size": { "type": "integer", "minimum": 13, "maximum": 20, "description": "In points; the theme's reading size when not given." },
             "weight": { "enum": [300, 400, 500, 600], "description": "Light, Regular, Medium or Semibold; only a weight the family has is used." }
           }
@@ -44,7 +44,7 @@
           "type": "object",
           "description": "Code, commands and the terminal.",
           "properties": {
-            "family": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "family": { "type": "string", "minLength": 1, "maxLength": 80, "description": "The name of a font family on this computer." },
             "size": { "type": "integer", "minimum": 12, "maximum": 16, "description": "In points; 13 when not given." },
             "weight": { "enum": [300, 400, 500, 600], "description": "Light, Regular, Medium or Semibold; only a weight the family has is used." }
           }
@@ -60,8 +60,8 @@
       "description": "The theme for each appearance of the system: a built-in theme (light, dark, paper, paper-dark) or the id of a <id>.tokens file in the themes folder beside this file. A missing or refused theme falls back to the built-in light or dark.",
       "additionalProperties": false,
       "properties": {
-        "light": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "light" },
-        "dark": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "dark" }
+        "light": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "light", "description": "The theme while the system is light." },
+        "dark": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "default": "dark", "description": "The theme while the system is dark." }
       }
     }
   }

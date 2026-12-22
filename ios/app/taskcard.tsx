@@ -9,6 +9,7 @@ import { logEnd } from "../../desktop/src/logic/phonesteps";
 import { reviewIsOpen } from "../../desktop/src/logic/tasks";
 import { STEP_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { shadow } from "../../desktop/app/raised";
+import type { ChipEnv } from "../../desktop/app/taskchip";
 import { codeStyle } from "../../desktop/app/typeface";
 import { Findings } from "./transcript";
 
@@ -27,6 +28,8 @@ export function TaskCard(props: {
   readonly checkTook?: string;
   readonly review?: Review;
   readonly dependents?: readonly TaskSummary[];
+  /** What the chips of task ids in the review's findings do. */
+  readonly env?: ChipEnv;
 }) {
   const { check, review } = props;
   const dependents = props.dependents ?? [];
@@ -57,7 +60,7 @@ export function TaskCard(props: {
               <Text class="min-w-0 flex-1 text-base leading-[22px] text-ink line-clamp-1">{reviewText}</Text>
             ) : (
               <View class="min-w-0 flex-1">
-                <Findings findings={findings} />
+                <Findings findings={findings} {...(props.env === undefined ? {} : { env: props.env })} />
               </View>
             )}
           </View>

@@ -46,6 +46,8 @@ export interface StandIn {
     reads: string[];
     /** Every read is refused with this line while it is set. */
     broken?: string;
+    /** Only the search of the text is refused with this line while it is set. */
+    unsearchable?: string;
   };
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
@@ -145,7 +147,9 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       return note === undefined ? { status: 404, body: { message: "There is no such note on the server" } } : { body: note };
     }),
     [`GET ${server}/v1/wiki/find*`]: wiki((url) => ({ body: { notes: w.wiki.found[url.searchParams.get("q") ?? ""] ?? [] } })),
-    [`GET ${server}/v1/wiki/search*`]: wiki((url) => ({ body: { notes: w.wiki.hits[url.searchParams.get("q") ?? ""] ?? [] } })),
+    [`GET ${server}/v1/wiki/search*`]: wiki((url) =>
+      w.wiki.unsearchable === undefined ? { body: { notes: w.wiki.hits[url.searchParams.get("q") ?? ""] ?? [] } } : { status: 409, body: { message: w.wiki.unsearchable } },
+    ),
     [`GET ${server}/v1/projects`]: guard(() => ({
       delay: (w.projectsReads += 1) === 1 ? 0 : w.projectsDelay,
       body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },

@@ -29,6 +29,18 @@ describe("a task that waits for acceptance because of the files it changed", () 
     for (const task of [sample(), chain]) expect(taskNote(task)).toBe("等你验收任务");
   });
 
+  test("a list says the same when the server's line carries the files", () => {
+    const reasonLine = { code: "changes-files-only-person-accepts", text: reason, files: ["docs/adr/0002-core-boundary.md"] };
+    // The first one's text does not start as the server's does: only the code says why it waits.
+    for (const task of [sample({ reason: "another wording", reasonLine }), { ...chain, reasonLine }]) {
+      expect(taskNote(task)).toBe("waiting for you to accept the task");
+      setWordsLanguage("zh-Hans");
+      expect(taskNote(task)).toBe("等你验收任务");
+      expect(taskStateLine(task)).toContain("docs/adr/0002-core-boundary.md");
+      setWordsLanguage("en");
+    }
+  });
+
   test("the opened task's state line still names the files", () => {
     for (const task of [sample(), chain]) expect(taskStateLine(task)).toBe(`Pending, ${reason}`);
   });

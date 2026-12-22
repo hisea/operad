@@ -1,0 +1,45 @@
+# Updates
+
+Answers: how the desktop app, the server, worker nodes and the iPhone app get a new version.
+
+## The desktop app
+
+It takes updates from the person's own server. It looks when it starts, when it connects and every hour. With a new version, the menu bar's menu (a secondary click on the icon) has **Restart to update**; it restarts only then.
+
+The server builds an update from the operad repository on its computer each time a task that changed the app is merged there. That needs:
+
+- the operad repository as a [project](projects.md);
+- an updater key. An app takes only updates signed with the key it was built with;
+- `desktop-updates.json` in the home (`~/.operad`), with the project's name and the signing identity. Without it nothing is published. A change counts at the next merge or start of the server:
+
+```json desktop-updates.json
+{ "project": "operad", "sign": "Developer ID Application: <name> (<team>)" }
+```
+
+Make the key once, before the app is packaged for the first time:
+
+```sh
+mkdir -p ~/.operad/secrets && chmod 700 ~/.operad/secrets
+nsh keygen ~/.operad/secrets/desktop-updater
+chmod 600 ~/.operad/secrets/desktop-updater.secret
+bun scripts/desktop-package.ts set-key ~/.operad/secrets/desktop-updater.pub
+```
+
+The last command writes the public key into the app's project; that change must be committed. The person should keep a copy of the secret key: without it, an installed app must be replaced by hand.
+
+When no update comes, look at `logs/<project>/desktop-updates.log` in the home.
+
+## The server
+
+It runs from a clone of the repository. Pull the new version there, then:
+
+```sh
+bun install
+operad serve restart
+```
+
+This manual is part of that clone, so it is always about the version that runs.
+
+## The others
+
+Worker nodes take the server's version by themselves. The iPhone app is built and installed again by hand.

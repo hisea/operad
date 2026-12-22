@@ -5,7 +5,7 @@
  */
 import type { Answer, Done, Inbox, InboxItem, Question, Review, TaskSummary } from "../api/operad-api";
 import { chainIdOf, chainLine, chainStateNote, mayCheckAgain } from "./chain";
-import { withTimesRead } from "./scheduled";
+import { taskReasonText } from "./serverlines";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "./words";
 
 /** Whether the task is working at the review step (its automatic review is open). */
@@ -124,8 +124,11 @@ const PERSON_ACCEPTS_PREFIX = "changes files only the person accepts";
  * where the task is opened (`taskStateLine`).
  */
 function asListed(task: TaskSummary): TaskSummary {
-  if (task.state !== "pending" || task.reason?.startsWith(PERSON_ACCEPTS_PREFIX) !== true) return task;
-  return { ...task, reason: "waiting for you to accept the task" };
+  const byFiles = task.reasonLine?.code === "changes-files-only-person-accepts" || task.reason?.startsWith(PERSON_ACCEPTS_PREFIX) === true;
+  if (task.state !== "pending" || !byFiles) return task;
+  // The server's line carries the files, so it goes too.
+  const { reasonLine, ...rest } = task;
+  return { ...rest, reason: "waiting for you to accept the task" };
 }
 
 /**
@@ -140,15 +143,16 @@ export function taskNote(task: TaskSummary, now: number = Date.now()): string | 
 /** `taskNote` with the server's reason in full. */
 function fullNote(task: TaskSummary, now: number): string | undefined {
   if (task.progress !== undefined) return chainLine(task, now);
+  const reason = taskReasonText(task);
   if (task.state === "working") {
     const step = task.step === undefined ? undefined : STEP_WORDS[task.step];
-    if (task.reason === undefined || task.reason === "") return step;
-    if (step === undefined || step === "") return task.reason;
-    return WORDS.joined([step, task.reason]);
+    if (reason === undefined || reason === "") return step;
+    if (step === undefined || step === "") return reason;
+    return WORDS.joined([step, reason]);
   }
   if (task.state === "queued" || task.state === "pending") {
-    if (task.reason === undefined) return undefined;
-    return task.reason === "waiting for you to accept the task" ? WORDS.waitingForAcceptance : withTimesRead(task.reason);
+    if (task.reason === undefined || reason === undefined) return undefined;
+    return task.reason === "waiting for you to accept the task" ? WORDS.waitingForAcceptance : reason;
   }
   return undefined;
 }
@@ -169,7 +173,8 @@ export function taskStateLine(task: TaskSummary): string {
   if (task.state === "working") {
     if (task.step === "review") {
       const line = WORDS.joined([STATE_WORDS.working, STEP_WORDS.review]);
-      return task.reason === undefined || task.reason === "" ? line : WORDS.joined([line, task.reason]);
+      const reason = taskReasonText(task);
+      return reason === undefined || reason === "" ? line : WORDS.joined([line, reason]);
     }
     return fullNote(task, Date.now()) ?? STATE_WORDS.working;
   }
@@ -251,6 +256,8 @@ export function waitingForTask(
 function waitsFor(candidate: TaskSummary & { readonly after?: readonly string[] }): readonly string[] {
   if (candidate.state !== "queued" && candidate.state !== "pending") return [];
   if (candidate.after !== undefined) return candidate.after;
+  const line = candidate.reasonLine;
+  if (line?.code === "waiting-for-tasks") return line.tasks ?? [];
   const reason = candidate.reason ?? "";
   if (reason.startsWith(WAITING_PREFIX)) {
     return reason

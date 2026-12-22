@@ -90,15 +90,27 @@ function Centered(props: { readonly heading: string; readonly line: string | und
   );
 }
 
-/** Why a read failed, and the button that reads again. */
-function Failed(props: { readonly text: string; readonly onRetry: () => void }) {
+/** Why a read failed, and the button that reads again. `padded` is off where the list around it has the margin already. */
+function Failed(props: { readonly text: string; readonly onRetry: () => void; readonly padded?: boolean }) {
   return (
-    <View testID="wiki-failed" class="shrink-0 items-start gap-2 px-5 py-2">
+    <View testID="wiki-failed" class={`shrink-0 items-start gap-2 py-2 ${props.padded === false ? "" : "px-5"}`}>
       <Text role="alert" class="text-sm leading-5 text-err">
         {props.text}
       </Text>
       <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-wiki" onPress={props.onRetry} />
     </View>
+  );
+}
+
+/** Why the list of notes was not read, also above an older list that is still shown. */
+function NotesFailed(props: { readonly connection: Connection }) {
+  return (
+    <>
+      {() => {
+        const failure = props.connection.wikiNotes.failure();
+        return failure === undefined ? null : <Failed text={failure} onRetry={() => props.connection.wikiNotes.reload()} />;
+      }}
+    </>
   );
 }
 
@@ -161,8 +173,8 @@ function FoundRow(props: { readonly row: SearchRow; readonly query: string; read
 }
 
 type Search =
-  | { readonly state: "found"; readonly query: string; readonly rows: readonly SearchRow[] }
-  | { readonly state: "failed"; readonly message: string };
+  /** `refused`: why one of the two reads of a search did not answer; the rows are what the other found. */
+  { readonly query: string; readonly rows: readonly SearchRow[]; readonly refused: string | undefined };
 
 /** The wiki's first page (board Wiki), and the same while searching (board WikiSearch). */
 function Home(props: PageProps & { readonly client: OperadClient }) {
@@ -183,14 +195,13 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
       search.set(undefined);
       return;
     }
-    Promise.all([props.client.findWikiNotes({ q: words }), props.client.searchWiki({ q: words })]).then(
-      ([found, hits]) => {
-        if (ticket === asked) search.set({ state: "found", query: words, rows: searchRows(found.notes, hits.notes) });
-      },
-      (error: unknown) => {
-        if (ticket === asked) search.set({ state: "failed", message: messageOf(error) });
-      },
-    );
+    // Each on its own: a server that cannot search the text still finds notes by name.
+    void Promise.allSettled([props.client.findWikiNotes({ q: words }), props.client.searchWiki({ q: words })]).then(([found, hits]) => {
+      if (ticket !== asked) return;
+      const rows = searchRows(found.status === "fulfilled" ? found.value.notes : [], hits.status === "fulfilled" ? hits.value.notes : []);
+      const failed = [found, hits].find((one) => one.status === "rejected");
+      search.set({ query: words, rows, refused: failed === undefined ? undefined : messageOf(failed.reason) });
+    });
   };
   const open = (row: SearchRow): void => props.onOpen(wikiOpened({ at: "note", path: row.path }, row.name, props.opened.title));
 
@@ -199,9 +210,13 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
       {() => {
         const now = search();
         if (now === undefined) return null;
-        if (now.state === "failed") return <Failed text={now.message} onRetry={() => ask(untracked(query))} />;
-        if (now.rows.length === 0) return <Text testID="wiki-nothing" class="text-base leading-6 text-mid">{WORDS.empty}</Text>;
-        return now.rows.map((row, at) => <FoundRow row={row} query={now.query} last={at === now.rows.length - 1} onPress={() => open(row)} />);
+        if (now.rows.length === 0 && now.refused === undefined) return <Text testID="wiki-nothing" class="text-base leading-6 text-mid">{WORDS.empty}</Text>;
+        return (
+          <View>
+            {now.rows.map((row, at) => <FoundRow row={row} query={now.query} last={at === now.rows.length - 1} onPress={() => open(row)} />)}
+            {now.refused === undefined ? null : <Failed text={now.refused} padded={false} onRetry={() => ask(untracked(query))} />}
+          </View>
+        );
       }}
     </Scroll>
   );
@@ -211,7 +226,10 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
       <Bar {...props} />
       {() =>
         empty() ? (
-          <Centered testID="wiki-empty" heading={WORDS.wikiEmpty} line={WORDS.wikiEmptyLine} />
+          <View class="min-h-0 flex-1">
+            <NotesFailed connection={props.connection} />
+            <Centered testID="wiki-empty" heading={WORDS.wikiEmpty} line={WORDS.wikiEmptyLine} />
+          </View>
         ) : (
           <View class="min-h-0 flex-1">
             <BigTitle text={WORDS.wiki} />
@@ -231,10 +249,7 @@ function Home(props: PageProps & { readonly client: OperadClient }) {
                 />
               </View>
             </View>
-            {() => {
-              const failure = props.connection.wikiNotes.failure();
-              return failure === undefined || notes() !== undefined ? null : <Failed text={failure} onRetry={() => props.connection.wikiNotes.reload()} />;
-            }}
+            <NotesFailed connection={props.connection} />
             {() => (searching() ? untracked(results) : <FolderList {...props} entries={entries} />)}
           </View>
         )
@@ -254,6 +269,7 @@ function Folder(props: PageProps & { readonly path: string }) {
     <View testID="wiki-folder" class="flex-1 bg-sheet">
       <Bar {...props} />
       <BigTitle text={props.opened.title} />
+      <NotesFailed connection={props.connection} />
       {() => (props.connection.wikiNotes.value() !== undefined && entries().length === 0 ? <Text class="mx-5 text-base leading-6 text-mid">{WORDS.empty}</Text> : null)}
       <FolderList {...props} entries={entries} />
     </View>
@@ -398,7 +414,7 @@ function Note(props: PageProps & { readonly client: OperadClient; readonly path:
       {() => (gone() ? <Centered testID="wiki-gone" heading={WORDS.noNoteNamed(name)} line={undefined} /> : null)}
       {() => {
         const failure = feed.failure();
-        return failure === undefined || gone() || note() !== undefined ? null : <Failed text={failure} onRetry={() => feed.reload()} />;
+        return failure === undefined || gone() ? null : <Failed text={failure} onRetry={() => feed.reload()} />;
       }}
       <Scroll testID="wiki-scroll" class={gone() ? "hidden" : "min-h-0 flex-1"} contentClass="px-5 pt-[6px] pb-10">
         {() => {

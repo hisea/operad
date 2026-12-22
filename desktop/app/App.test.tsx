@@ -3191,6 +3191,12 @@ test("Theme files: each file of the folder with its theme's name, its file and R
   expect(app.shows("id:theme-file:night.tokens >> text:VS Code theme")).toBe(true);
   expect(app.shows("id:theme-file:dim.tokens >> text:Not used: weak on ground is 2.10:1, below 4.5:1")).toBe(true);
   expect(app.shows("id:theme-file:huge.tokens >> text:Not used:")).toBe(true);
+  // A file whose name shows nothing is named by what is shown of it, once.
+  w.files.set(themeFile("\u202E.tokens"), "{nope");
+  const hidden = await openApp(w);
+  await hidden.press("id:nav:settings");
+  await hidden.waitFor("id:theme-files");
+  expect(hidden.texts().filter((line) => line === ".tokens")).toHaveLength(1);
   // A refused file has no swatch, a used one has.
   expect(app.shows("id:swatch:light:dawn")).toBe(true);
   expect(app.shows("id:swatch:light:dim")).toBe(false);
@@ -4234,6 +4240,26 @@ test("a queued task's row in the Inbox says the time it waits for as a time, not
   expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
 });
 
+test("a queued task's server reasonLine with a time shows the readable time, not milliseconds", async () => {
+  const w = running();
+  const at = new Date(2026, 11, 22, 9, 5).getTime();
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const written = `starts at ${date.getDate()} ${months[date.getMonth()]}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const queued = task("t3", "queued", {
+    title: "Waits for its time",
+    reason: `starts at ${at}`,
+    reasonLine: { code: "starts-at", text: `starts at ${at}`, at },
+  });
+  w.inbox = [{ kind: "task", task: queued }];
+  w.tasks = [queued];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t3");
+  expect(app.texts()).toContain(written);
+  expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
+});
+
 test("every row beside the sheet is 88 high whatever it holds, with the steps on one line", async () => {
   const app = await openApp(rowsWorld());
   await app.waitFor("id:row:task:t4");
@@ -4664,8 +4690,8 @@ test("fonts: a missing, broken or unknown value is the theme's, and the app star
 });
 
 // The shipped themes' font lists, which a family the person chose is put in front of. Reading's is the Interface's.
-const THEME_SANS = "Geist, 'PingFang SC', 'Noto Sans SC', sans-serif";
-const THEME_MONO = "'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', monospace";
+const THEME_SANS = "Geist, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif";
+const THEME_MONO = "'JetBrains Mono', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', monospace";
 
 test("fonts: a family the system no longer has falls back to the theme's font, in the window and in the sample", async () => {
   const w = fontsFile({ fonts: { reading: { family: "Gone Sans" } } });
@@ -4900,6 +4926,22 @@ test("language: the notice of Done on a failed check says Checks failed in the l
   await app.press("id:confirm:t1");
   await app.waitUntil(() => w.sentDone.length === 1);
   expect(JSON.parse(w.sentDone[0] ?? "{}")).toEqual({ pastFailedChecks: true });
+});
+
+test("language: the notice of Done on a failed chain says its reason from the server's Chinese line", async () => {
+  const made = chainWorld("pending", [link("Test", "exec", "failed")], [], {
+    reason: "check failed 3 times: boom",
+    reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+  });
+  made.w.done = () => ({ body: task("t1", "done", { progress: [link("Test", "exec", "failed")] }) });
+  const app = await openApp(made.w, { languages: ["zh-CN"] });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  expect(app.shows("id:risk-done:t1 >> text:失败 3 次：boom")).toBe(true);
+  expect(app.shows("id:risk-done:t1 >> text:check failed 3 times: boom")).toBe(false);
 });
 
 test("radios say checked: a language row, a swatch and a scale are radios, as the terminal's choices are", async () => {
@@ -9142,7 +9184,8 @@ for (const [language, field, other] of [
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
     expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
     expect(app.shows("id:mark:m2 >> text:T")).toBe(false);
-    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
+    // Beside the bot's name the circle is decoration: it is not in the accessibility tree.
+    expect(app.accessibility("id:mark:m2")).toBeNull();
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
 
@@ -9201,6 +9244,13 @@ test("the names of the steps in Chinese", async () => {
   made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language: "zh-Hans" }));
   const app = await openStripWorld(made);
   expect([1, 2, 3].map((number) => app.accessibility(`id:link-strip >> id:link:${number}`)?.label)).toEqual(["代码", "测试", "审查"]);
+});
+
+test("in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling", async () => {
+  const made = stripWorld(["code", "Review", "merge", "Merge", "look"], 40);
+  made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language: "zh-Hans" }));
+  const app = await openStripWorld(made);
+  expect([1, 2, 3, 4, 5].map((number) => app.accessibility(`id:link-strip >> id:link:${number}`)?.label)).toEqual(["代码", "Review", "合并", "Merge", "look"]);
 });
 
 test("the opened row of a chain on the Tasks page has the names of the built-in steps, merge too, and a project's own as it named it", async () => {
@@ -10454,6 +10504,157 @@ for (const agent of MARKED) {
   });
 }
 
+// --- The server's lines in the app's language (261221-qhd6) ---------------------------------
+
+test("language: a task's waiting reason comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = speaking("zh-Hans");
+  const failed = task("t1", "pending", {
+    title: "Failed",
+    reason: "check failed 3 times: boom",
+    reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+  });
+  const future = task("t2", "queued", {
+    title: "Future",
+    reason: "a future reason",
+    reasonLine: { code: "future-reason", text: "a future reason" },
+  });
+  const conflict = task("t3", "pending", {
+    title: "Conflict",
+    reason: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+    reasonLine: {
+      code: "task-conflicts",
+      text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+      branch: "main",
+    },
+  });
+  w.inbox = [
+    { kind: "task", task: failed },
+    { kind: "task", task: future },
+    { kind: "task", task: conflict },
+  ];
+  w.tasks = [failed, future, conflict];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  expect(app.shows("text:失败 3 次：boom")).toBe(true);
+  expect(app.shows("text:a future reason")).toBe(true);
+  expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
+  expect(app.shows("text:check failed 3 times: boom")).toBe(false);
+});
+
+test("language: a note in a chat comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = speaking("zh-Hans");
+  w.chats.set("chat-p1", {
+    id: "chat-p1",
+    kind: "project",
+    owner: "p1",
+    agent: "claude",
+    messages: [
+      {
+        id: "m1",
+        from: "note",
+        text: "Accepted after review r1.",
+        line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+        attachments: [],
+        time: 1_000,
+      },
+      { id: "m2", from: "note", text: "A future line.", line: { code: "future-note", text: "A future line." }, attachments: [], time: 2_000 },
+      {
+        id: "m3",
+        from: "note",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        line: {
+          code: "task-conflicts",
+          text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+          branch: "main",
+        },
+        attachments: [],
+        time: 3_000,
+      },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "2",
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("text:已按审查 r1 验收。");
+  expect(app.shows("text:A future line.")).toBe(true);
+  expect(app.shows("text:任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。")).toBe(true);
+  expect(app.shows("text:Accepted after review r1.")).toBe(false);
+});
+
+test("language: a person's message sent by the server uses its line code in Chinese, falls back to English, and stays English in English", async () => {
+  for (const [language, known] of [
+    ["zh-Hans", "已按审查 r1 验收。"],
+    ["en", "Accepted after review r1."],
+  ] as const) {
+    const w = speaking(language);
+    w.chats.set("chat-p1", {
+      id: "chat-p1",
+      kind: "project",
+      owner: "p1",
+      agent: "claude",
+      messages: [
+        {
+          id: "m1",
+          from: "person",
+          sender: { type: "server" },
+          text: "Accepted after review r1.",
+          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+          attachments: [],
+          time: 1_000,
+        },
+        {
+          id: "m2",
+          from: "person",
+          sender: { type: "server" },
+          text: "A future line.",
+          line: { code: "future-note", text: "A future line." },
+          attachments: [],
+          time: 2_000,
+        },
+        {
+          id: "m3",
+          from: "person",
+          sender: { type: "server" },
+          text: 't1 "one" is closed',
+          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
+          attachments: [],
+          time: 3_000,
+        },
+      ],
+      questions: [],
+      answered: [],
+      lastEventId: "2",
+    });
+    const app = await openApp(w);
+    await app.waitFor("id:nav:project:p1");
+    await app.press("id:nav:project:p1");
+    await app.waitFor(`text:${known}`);
+    expect(app.shows("text:A future line.")).toBe(true);
+    expect(app.shows("text:t1 “one” 已关闭")).toBe(language === "zh-Hans");
+    expect(app.shows("text:t1 \"one\" is closed")).toBe(language === "en");
+    if (language === "zh-Hans") expect(app.shows("text:Accepted after review r1.")).toBe(false);
+    else expect(app.shows("text:已按审查 r1 验收。")).toBe(false);
+  }
+});
+
+test("language: Chinese titles fall back to the system font in the paper theme too", async () => {
+  const w = themed({ light: "paper", dark: "paper-dark" });
+  openedTask(w);
+  const app = await openApp(w, { colorScheme: "light" });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t-one");
+  await app.waitFor("id:title");
+  const title = app.spanStyle("id:title >> text:Plan the release");
+  expect(title.fontFamily?.startsWith("Newsreader")).toBe(true);
+  expect(title.fontFamily).toContain("PingFang SC");
+  expect(title.fontFamily).toContain("Microsoft YaHei");
+  expect(title.fontFamily).not.toContain("Songti");
+});
+
 for (const language of ["en-US", "zh-CN"] as const) {
   test(`${language}: an agent with no mark keeps the circle with its first letter, under its name for a screen reader`, async () => {
     const app = await openAgentTaskChat("newcomer", [language]);
@@ -10690,4 +10891,41 @@ test("a task that changed files only the person accepts is short in the Inbox an
   await app.waitFor("id:subline:t1");
   expect(says(app, "subline:t1", short)).toBe(true);
   expect(says(app, "subline:t1", reason)).toBe(false);
+});
+
+test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.clock?.runFor(5_000);
+  await app.waitUntil(() => says(app, "working-time", "5s"));
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:working-line", { state: "gone" });
+  await app.clock?.runFor(3_000);
+  await app.press("id:nav:bot:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:working-line");
+  await app.waitUntil(() => says(app, "working-time", "8s"));
+});
+
+test("a task event read with its detail keeps a held review task's chip at one bar", async () => {
+  const w = running();
+  const own = task("t9", "working", { title: "Own task", step: "work" });
+  const B = "261219-bbbb";
+  const review =task(B, "working", { title: "Review of Own task", step: "work", reviewOf: "t9", updatedAt: 2 });
+  w.tasks = [own, review];
+  w.chats.set("chat-t9", { id: "chat-t9", kind: "task", owner: "t9", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: `See ${B}.`, attachments: [], time: 1 }] });
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
+  const app = await openApp(w, { time: 0 });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t9");
+  await app.waitFor(`id:chip:${B} >> id:bar:now`);
+  expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
+  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
+  expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
+  expect(app.count(`id:chip:${B} >> id:bar:done`)).toBe(0);
 });

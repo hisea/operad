@@ -68,16 +68,24 @@ describe("built-in themes", () => {
     }
   });
 
-  test("paper themes set titles, questions and chat text in Newsreader with Songti SC, one size larger", () => {
+  test("paper themes set titles, questions and chat text in Newsreader one size larger, and Chinese falls back to the system font in every theme", () => {
     const { themes } = only({});
     const paper = themes.get("paper");
     const light = themes.get("light");
-    expect(paper?.font.read).toBe("Newsreader, 'Songti SC', 'Noto Serif SC', serif");
+    expect(paper?.font.read).toBe("Newsreader, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif");
     expect(paper?.size["reading-line"]).toBe(28);
     expect(light?.font.read.startsWith("Geist")).toBe(true);
     expect([paper?.size.title, paper?.size.question, paper?.size.reading]).toEqual([27, 18, 17]);
     expect([light?.size.title, light?.size.question, light?.size.reading]).toEqual([26, 16, 15]);
     expect(themes.get("paper-dark")?.name).toBe("Paper dark");
+    for (const id of BUILT_IN_IDS) {
+      const theme = themes.get(id);
+      expect(theme?.font.read).toContain("'PingFang SC'");
+      expect(theme?.font.read).toContain("'Microsoft YaHei'");
+      expect(theme?.font.read).not.toContain("Songti");
+      expect(theme?.font.sans).toContain("'Microsoft YaHei'");
+      expect(theme?.font.mono).toContain("'Microsoft YaHei'");
+    }
   });
 });
 
