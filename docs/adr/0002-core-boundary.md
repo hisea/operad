@@ -58,7 +58,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
   - The question that asks again: "The tools of the server "files" of ada changed. It stays off until you agree." and under it one line for each change, at most twelve and then "(3 more)" (ada 的工具服务 "files" 的工具变了。你同意之前它保持关闭。; 另外 3 项). The lines are: "new tool "x", description "y"" (新工具 "x",说明 "y"), "tool "x": description was "y", is now "z"" (工具 "x":说明原为 "y",现为 "z"), "tool "x": its input changed" (工具 "x":输入变了) and "tool "x" is gone" (工具 "x" 已没有). A name and a description are the server's own words, shown in quotes, on one line and cut short.
   - The two choices are the words of a settings change (D2, above).
   - What the bot is told: "Added: tool server "files"." (已添加:工具服务 "files"。), "Not added: tool server "files"." (未添加:工具服务 "files"。), "Not added: tool server "files": <reason>" and "Not added: the server started again before an answer." (未添加:服务重新启动前没有得到回答。).
-  - The line the chat says for a server that stays off: "Tool server "files" is off: <reason>." (工具服务 "files" 已关闭:<原因>。) with one of these reasons: "its tools changed; the inbox asks whether to allow them" (它的工具变了;收件箱会问是否允许), "its tools changed and wait for you in the inbox" (它的工具变了,等你在收件箱里决定), "its tools changed and you did not agree" (它的工具变了,你没有同意), "<NAME> has no value kept" (<NAME> 没有保存值), "it could not be started" (它无法启动), "it could not be started: <why>", "it did not list its tools in time" (它没有及时列出工具), "it did not answer the start of the protocol" (它没有回应协议的开始), "it did not list its tools" (它没有列出工具), "it ended with status N before it listed its tools" (它在列出工具前以状态 N 结束), "it did not start" (它没有启动) and "it could not be looked at" (它无法被查看).
+  - The line the chat says for a server that stays off: "Tool server "files" is off: <reason>." (工具服务 "files" 已关闭:<原因>。) with one of these reasons: "its tools changed; the inbox asks whether to allow them" (它的工具变了;收件箱会问是否允许), "its tools changed and wait for you in the inbox" (它的工具变了,等你在收件箱里决定), "its tools changed and you did not agree" (它的工具变了,你没有同意), "<NAME> has no value kept" (<NAME> 没有保存值), "it could not be started" (它无法启动), "it could not be started: <why>" (它无法启动：<原因>), "it did not list its tools in time" (它没有及时列出工具), "it did not answer the start of the protocol" (它没有回应协议的开始), "it did not list its tools" (它没有列出工具), "it ended with status N before it listed its tools" (它在列出工具前以状态 N 结束), "it did not start" (它没有启动) and "it could not be looked at" (它无法被查看).
   - The line for all of them: "Tool servers of other makers are off: <reason>." (其他来源的工具服务已关闭:<原因>。) where the reason is "<agent> is not given them" (<agent> 不使用它们), "they could not be looked at" (无法查看它们), "the file of secrets cannot be read" (无法读取密钥文件), "the file of secrets is not valid JSON, so nothing in it is used" (密钥文件不是有效的 JSON,其中的内容都不使用) or "the file of secrets is not an object, so nothing in it is used" (密钥文件不是对象,其中的内容都不使用).
   - The lines for an entry of the file of secrets that breaks its schema (`mcp-secrets.schema.json`), said as the reason of "Tool servers of other makers are off: <reason>." and in the answer to a settings change; each names a name, never a value: "the file of secrets has a name that is not allowed: "x", so the secrets of this bot are not used" (密钥文件里有不允许的名字:"x",所以这个 bot 的密钥都不使用), the same ending "so it is not used" for a bot's name (…所以不使用), "the file of secrets has no list of values under "files", so the secrets of this bot are not used" (密钥文件里 "files" 下没有值的列表,所以这个 bot 的密钥都不使用), "the file of secrets has no list of servers for this bot, so its secrets are not used" (密钥文件里没有这个 bot 的服务列表,所以它的密钥不使用) and "the file of secrets has a value of NAME that is not a text of 6 to 20000 characters, so the secrets of this bot are not used" (密钥文件里 NAME 的值不是 6 到 20000 个字符的文字,所以这个 bot 的密钥都不使用).
   - What a bot's tool says when it refuses: "name a server" (写上服务的名字) and "you already have a server named "files"" (你已经有名为 "files" 的服务).
@@ -380,6 +380,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | review could not be opened | 审查无法打开 |
 | the review was closed | 审查已关闭 |
 | waiting for tasks: t1, t2 | 等待任务：t1, t2 |
+| project "tkrs" is not served | 项目 “tkrs” 未由这台服务器提供 |
 | starts at 12月22日 09:05 (a time) | 在 12月22日 09:05 开始 |
 | next at 12月22日 09:05 (a time) | 下一次：12月22日 09:05 |
 | skipped 2 times, next at 12月22日 09:05 (2 times, a time) | 跳过 2 次，下一次：12月22日 09:05 |
@@ -404,8 +405,10 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | worker node "linux" could not take the content | Worker 节点 “linux” 无法接收要检查的内容 |
 | the agent stopped (failed): detail | Agent 已停止：failed: detail |
 | code was closed (a kind) | code 已关闭 |
+| the plan was closed (a kind) | plan 已关闭 |
 | code failed: detail (a kind) | code 失败：detail |
 | code changed files (a kind) | code 改了文件 |
+| code changed files: a.txt, b.txt (a kind and files) | code 改了文件：a.txt, b.txt |
 | code could not be opened (a kind) | code 无法打开 |
 | Review started: reading the recent chats. | 回顾开始：正在读最近的对话。 |
 | nothing to do | 没有要做的事。 |
