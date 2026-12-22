@@ -25,6 +25,7 @@ import {
   type Bot,
   type BotDreaming,
 } from "../../src/index.ts";
+import { unaskedLine } from "../../src/connection/bot-apart.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
 import { call, fixture, ok, refused, type Fixture } from "./support.ts";
 
@@ -289,6 +290,48 @@ describe("it waits", () => {
     await tick(f);
     expect(starts(f)).toBe(2);
     await sleep(f);
+  });
+});
+
+describe("a night's waits for what else nobody asked for", () => {
+  /** Holds the one-at-a-time line, as an automatic review of another bot does. */
+  function hold(f: World): () => Promise<void> {
+    let free = (): void => undefined;
+    const gate = new Promise<void>((done) => (free = done));
+    const held = unaskedLine(f.chats)(() => gate);
+    return async () => {
+      free();
+      await held;
+    };
+  }
+
+  test("it starts when the one before it has ended", async () => {
+    const f = await world();
+    await tick(f);
+    const release = hold(f);
+    f.time.now = NIGHT;
+    f.dreaming.check();
+    expect(f.dreaming.running("ada")).toBeDefined();
+    expect(starts(f)).toBe(0);
+    await release();
+    await waitUntil(() => starts(f) === 1);
+    await sleep(f);
+  });
+
+  test("the person's start does not wait, and the night's is not run beside it", async () => {
+    const f = await world();
+    await tick(f);
+    const release = hold(f);
+    f.time.now = NIGHT;
+    f.dreaming.check();
+    expect(f.dreaming.request("ada")).toBe(true);
+    await waitUntil(() => starts(f) === 1);
+    await release();
+    expect(f.dreaming.running("ada")).toBeDefined();
+    await sleep(f);
+    // Behind the night's turn, so it has been taken by now.
+    await unaskedLine(f.chats)(() => Promise.resolve());
+    expect([starts(f), await notes(f), f.logged]).toEqual([1, [], []]);
   });
 });
 

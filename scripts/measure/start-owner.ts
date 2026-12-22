@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     );
     writeFileSync(
       join(home, "agents.json"),
-      JSON.stringify({ agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } }),
+      JSON.stringify({ agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } }),
     );
 
     const store = openStore({ path: join(home, "store.sqlite") });

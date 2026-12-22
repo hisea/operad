@@ -13,7 +13,6 @@
  */
 
 import {
-  AgentLimiter,
   AgentSessions,
   sessionIsOn,
   withDefaultAccess,
@@ -152,7 +151,6 @@ class TaskRunner implements Runner {
   /** Stops a task's running prepare command, by task id. */
   private readonly prepareStops = new Map<string, AbortController>();
   private readonly unwatch: () => void;
-  private readonly unwatchPlaces: () => void;
   private scheduling = false;
   private closed = false;
   private stopping: Promise<void> | undefined;
@@ -171,7 +169,6 @@ class TaskRunner implements Runner {
     const time = <T>(name: string, run: () => T): T =>
       options.timeStep === undefined ? run() : options.timeStep(name, run);
     const agents = options.agents ?? { agents: {} };
-    const limiter = new AgentLimiter({ settings: agents });
     const projectOf = (task: Task): Projects => {
       const found = this.projects.of(task);
       if (found === undefined) throw new Error(`there is no project "${task.owner.id}"`);
@@ -194,7 +191,7 @@ class TaskRunner implements Runner {
     );
     this.tasks = time("restoring tasks", () => openTasks({
       store: options.store,
-      agentLimiter: limiter,
+      ...(options.installed === undefined ? {} : { installed: options.installed }),
       agents,
       projectSettings: settings,
       servedProjects: Object.keys(settings),
@@ -266,9 +263,8 @@ class TaskRunner implements Runner {
       store: options.store,
       adapters,
       ...(options.installed === undefined ? {} : { installed: options.installed }),
-      sessions: new AgentSessions({ limiter, settings: agents }),
-      placeFor: (id) => this.tasks.agentPlace(id),
-      taskChat: (id) => this.tasks.get(id) !== undefined,
+      sessions: new AgentSessions({ settings: agents }),
+      claimFor: (id) => this.tasks.sessionClaim(id),
       nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),
       memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),
@@ -326,9 +322,7 @@ class TaskRunner implements Runner {
       this.trees,
       (id) => this.drivers.has(id),
     );
-    // A place can free after the last task fact, and a queued task may wait for it.
     const watches = time("settings changes", () => {
-      const unwatchPlaces = limiter.onRelease(() => this.schedule());
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;
         const id = fact.object.id;
@@ -339,10 +333,9 @@ class TaskRunner implements Runner {
       this.settings.watchHome();
       for (const project of this.served) this.settings.watchProject(project);
       options.nodes?.onConnected?.((node) => this.nodeFolders.keepOnConnected(node));
-      return { unwatchPlaces, unwatch };
+      return unwatch;
     });
-    this.unwatchPlaces = watches.unwatchPlaces;
-    this.unwatch = watches.unwatch;
+    this.unwatch = watches;
     time("reviews", () => {
       for (const project of this.served) {
         for (const task of this.tasks.list({
@@ -433,7 +426,6 @@ class TaskRunner implements Runner {
     this.stopController.abort();
     this.tasks.stopActive();
     this.unwatch();
-    this.unwatchPlaces();
     this.settings.unwatch();
     const roundIds = [...new Set(this.rounds.keys())];
     const sessionStops = roundIds.map((id) => this.chats.stop(id));
@@ -832,11 +824,6 @@ class TaskRunner implements Runner {
     }
     this.rounds.set(id, sent);
     if (node !== undefined) this.nodeFolders.nodeRounds.set(id, node);
-    let waitsFrom: number | undefined;
-    const unwatch = this.chats.watchPlace(id, ({ waits, runs }) => {
-      if (runs && waitsFrom !== undefined) this.tasks.roundWaited(id, this.nowMs() - waitsFrom);
-      waitsFrom = waits ? this.nowMs() : undefined;
-    });
     try {
       await this.chats.run(id);
     } catch (error) {
@@ -844,7 +831,6 @@ class TaskRunner implements Runner {
       this.log(`the reply of task ${id} failed: ${messageOf(error)}`);
       if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
     } finally {
-      unwatch();
       this.rounds.delete(id);
       const ended = this.nodeFolders.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
       if (ended?.state === "closed" || ended?.state === "done") this.nodeFolders.dropNodeFolders(ended);

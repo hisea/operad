@@ -34,7 +34,7 @@ async function setup(onQuery?: (sql: string) => void): Promise<{ store: Store; t
     newId: () => `t${next++}`,
     projectSettings: { defaultQueue: "q", queues: { q: { agents: ["fake"], places: 2 } }, checks: [] },
     queuePlaces: { q: 2 },
-    agents: { agents: { fake: { sessions: 4, wallTimeSecs: 60, stallSecs: 10 } } },
+    agents: { agents: { fake: { wallTimeSecs: 60, stallSecs: 10 } } },
     checks: { run: () => ({ passed: true }) },
     merge: { merge: () => ({ ok: true }) },
   });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OperadApiError, type ChatSettings } from "../../src/api/operad-api";
-import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowLine, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withSettings, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
@@ -146,12 +146,12 @@ describe("the waiting messages", () => {
     const calls: unknown[][] = [];
     const client = { ...fake.client, chatEvents: async (...args: unknown[]) => (calls.push(args), stream.response) };
     const stop = new AbortController();
-    void followChat({ client: client as typeof fake.client, chat: "c1", from: "5", include: ["waiting"], onEvent: () => undefined, signal: stop.signal });
+    void followChat({ client: client as typeof fake.client, chat: "c1", from: "5", include: "waiting", onEvent: () => undefined, signal: stop.signal });
     void followChat({ client: client as typeof fake.client, chat: "c2", from: "5", onEvent: () => undefined, signal: stop.signal });
     await Promise.resolve();
     stop.abort();
     expect(calls.map((call) => call.slice(0, 3))).toEqual([
-      ["c1", "5", { include: ["waiting"] }],
+      ["c1", "5", { include: "waiting" }],
       ["c2", "5", undefined],
     ]);
   });
@@ -227,6 +227,48 @@ describe("the model list", () => {
     expect(providerOf("anthropic/opus")).toBe("anthropic");
     expect(providerOf("bare")).toBeUndefined();
     expect(providerOf("/odd")).toBeUndefined();
+  });
+
+  test("model rows: no name, a name, and two models with one name", () => {
+    const rowsOf = (ids: string[], modelOptions?: readonly { readonly value: string; readonly displayName?: string }[]) =>
+      modelRowsOf(
+        modelGroups(
+          settings({ options: { models: ids, ...(modelOptions === undefined ? {} : { modelOptions }), typed: false, efforts: [], access: ["full"] } }),
+          "",
+        ),
+      ).filter((row) => row.value !== null);
+    const cases = [
+      {
+        what: "no name",
+        rows: rowsOf(["xai/grok-4.7"], [{ value: "xai/grok-4.7" }]),
+        expect: [{ label: "grok-4.7", detail: undefined, displayName: undefined, line: undefined }],
+      },
+      {
+        what: "a name",
+        rows: rowsOf(["anthropic/claude-opus-5"], [{ value: "anthropic/claude-opus-5", displayName: "Opus 5.6" }]),
+        expect: [{ label: "Opus 5.6", detail: undefined, displayName: "Opus 5.6", line: "anthropic/claude-opus-5" }],
+      },
+      {
+        what: "two models with one name",
+        rows: rowsOf(
+          ["a/one", "b/two"],
+          [
+            { value: "a/one", displayName: "Opus" },
+            { value: "b/two", displayName: "Opus" },
+          ],
+        ),
+        expect: [
+          { label: "Opus", detail: "a/one", displayName: "Opus", line: "a/one" },
+          { label: "Opus", detail: "b/two", displayName: "Opus", line: "b/two" },
+        ],
+      },
+    ];
+    for (const one of cases) {
+      expect([
+        one.what,
+        one.rows.map((row) => ({ label: row.label, detail: row.detail, displayName: row.displayName, line: modelRowLine(row) })),
+      ]).toEqual([one.what, one.expect]);
+    }
   });
 
   test("Default first, then the models grouped by provider in the order each first appears", () => {

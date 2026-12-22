@@ -41,7 +41,7 @@ const projects = openProjects({
   projectId: "p1",
   home,
   nodes: link.host,
-  agents: { agents: { fake: { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 } } },
+  agents: { agents: { fake: { wallTimeSecs: 6000, stallSecs: 6000 } } },
 });
 store.watch((fact) => {
   if (fact.cause !== "tasks:waiting" || fact.object === undefined) return;

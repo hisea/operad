@@ -27,7 +27,6 @@ import {
   withPage,
   type Month,
 } from "../src/logic/scheduled";
-import { shortModel } from "../src/logic/steps";
 import { modelTextFrom } from "../src/logic/modelnames";
 import { stateIcon } from "../src/logic/stateicon";
 import { STATE_WORDS, WORDS } from "../src/logic/words";

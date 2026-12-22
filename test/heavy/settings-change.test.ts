@@ -33,7 +33,7 @@ const CHILD = join(import.meta.dir, "..", "fixtures", "settings-kill-child.ts");
 const RECORD_CHILD = join(import.meta.dir, "..", "fixtures", "settings-record-kill-child.ts");
 
 const FAKE_AGENTS: AgentsSettings = {
-  agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } },
+  agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
 };
 
 const SETTINGS = {

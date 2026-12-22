@@ -274,18 +274,6 @@ const LINE_CASES: readonly LineCase[] = [
     expected: "队列 “q” 指定了 Worker 节点 “linux”，但这台服务器不知道它",
   },
   {
-    name: "waiting-for-agent with a holder",
-    line: line("waiting-for-agent", "waiting", { queue: "q", agent: "claude", used: 1, limit: 1, holders: ["a"] }),
-    reading: ZH,
-    expected: "在队列 “q” 里等待 Agent：等待 claude：1/1 个会话正在使用（正在运行：a）",
-  },
-  {
-    name: "waiting-for-agent with no holder",
-    line: line("waiting-for-agent", "waiting", { queue: "q", agent: "claude", used: 1, limit: 2, holders: [] }),
-    reading: ZH,
-    expected: "在队列 “q” 里等待 Agent：等待 claude：1/2 个会话正在使用",
-  },
-  {
     name: "no-agent-for-model with models",
     line: line("no-agent-for-model", "no model", { queue: "q", model: "m", models: ["a", "b"] }),
     reading: ZH,

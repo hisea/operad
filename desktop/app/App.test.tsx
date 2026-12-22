@@ -325,9 +325,9 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       // Without a stream of its own a test has a server that has none: the app keeps reading as it did.
       return next ?? { status: 404, body: { message: "there is no such stream" } };
     }),
-    // A chat asks for its waiting messages and the state of its place too, as far as the read showed that the server knows them.
+    // A bot's chat asks for its waiting messages too.
     ...Object.fromEntries(
-      ["events", "events?include=waiting", "events?include=waiting&include=place"].map((path) => [
+      ["events", "events?include=waiting"].map((path) => [
         `GET ${origin}/v1/chats/*/${path}`,
         guard((request) => {
           const id = request.url.split("/").at(-2) ?? "";
@@ -9208,29 +9208,6 @@ for (const [language, thinking, reading, five, eight] of [
     // Nothing arrives, the time goes on.
     await app.clock?.runFor(3_000);
     await app.waitUntil(() => says(app, "working-time", eight));
-  });
-}
-
-for (const [language, waits, thinking, three] of [
-  ["en-US", "waiting for a place", "Thinking", "3s"],
-  ["zh-CN", "等待空位", "思考中", "3 秒"],
-] as const) {
-  test(`${language}: a round that waits for a place says so with no time, and the time starts when its agent does`, async () => {
-    const w = running();
-    w.botsResponse = () => namedBot("Tech Lead");
-    w.chats.set("chat-b1", { ...turnChat(), waitsForPlace: true });
-    w.chatStreams.set("chat-b1", { body: "", open: true, parts: [{ delay: 60_000, body: `data: ${JSON.stringify({ type: "place", waits: false, runs: true })}\n\n` }] });
-    const app = await openRunningBot(w, { languages: [language] });
-    await app.waitFor("id:working-line");
-    expect(says(app, "working-word", waits)).toBe(true);
-    await app.clock?.runFor(59_000);
-    expect(says(app, "working-word", waits)).toBe(true);
-    expect(app.count("id:working-time")).toBe(0);
-    await app.clock?.runFor(1_000);
-    await app.waitUntil(() => says(app, "working-word", thinking));
-    expect(says(app, "working-time", "0")).toBe(true);
-    await app.clock?.runFor(3_000);
-    await app.waitUntil(() => says(app, "working-time", three));
   });
 }
 

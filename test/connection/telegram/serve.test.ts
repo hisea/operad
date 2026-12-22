@@ -49,7 +49,7 @@ describe("Telegram in serve", () => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(
       join(home, "agents.json"),
-      JSON.stringify({ agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60 } } }),
+      JSON.stringify({ agents: { fake: { wallTimeSecs: 600, stallSecs: 60 } } }),
     );
     writeFileSync(
       join(home, "bots.json"),
@@ -83,7 +83,7 @@ describe("Telegram in serve", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(
       join(home, "agents.json"),
-      JSON.stringify({ agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 60 } } }),
+      JSON.stringify({ agents: { fake: { wallTimeSecs: 600, stallSecs: 60 } } }),
     );
     writeFileSync(join(home, "telegram.json"), JSON.stringify({ users: [42], bot: "helper" }));
     const api = new QueuedApi();

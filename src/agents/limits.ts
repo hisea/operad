@@ -1,9 +1,9 @@
 /**
- * The limits of agent sessions: how many sessions of each agent may run at
- * once, and how long one may run or stay silent. A session waits for a free
- * place and says in one line why it waits; one that answers a person in a chat
- * starts at once and is not counted (ADR 0002 D8). Time limits stop a session
- * that runs too long or prints nothing while no tool call is open.
+ * How an agent session is held and watched. A claim is what a task holds for
+ * its session: one session takes it, and a stop through it reaches that
+ * session even while it is still starting. Time limits stop a session that
+ * runs too long or prints nothing while no tool call is open. How many
+ * sessions run at once is not limited here (ADR 0002 D8).
  */
 
 import type { Clock } from "../platform/index.ts";
@@ -24,286 +24,80 @@ import {
   type AgentsSettings,
 } from "./settings.ts";
 
-/** Who took a place, for the one-line reason a waiter sees. */
-export interface AcquireOptions {
-  /** A label for what holds the place, such as a task id. */
-  readonly holder?: string | undefined;
-  /** Cancels the wait; the acquire resolves undefined. */
-  readonly signal?: AbortSignal | undefined;
-  /** Receives the one-line reason once when the session starts waiting. */
-  readonly onWait?: ((line: string) => void) | undefined;
-  /** Called as a session that waited is given its place, before anything else can run. */
-  readonly onPlace?: (() => void) | undefined;
-  /** A round a person started in a chat: it never waits, and its place is counted nowhere. */
-  readonly person?: boolean | undefined;
-}
-
-/** One held place, released exactly once. */
-export interface AgentPlace {
+/** A task's hold on its one agent session, released once. */
+export interface SessionClaim {
   readonly agent: string;
   readonly held: boolean;
   release(): void;
 }
 
-/** Refused when a place object was already handed to a session. */
-export class AgentPlaceTakenError extends Error {
+/** Refused when a claim was already handed to a session. */
+export class SessionClaimTakenError extends Error {
   constructor() {
-    super("the agent place was already handed to a session");
+    super("the session claim was already handed to a session");
     this.name = new.target.name;
   }
 }
 
-interface PlaceState {
-  readonly agent: string;
+interface ClaimState {
   held: boolean;
-  claimed: boolean;
+  taken: boolean;
   stopRequested: boolean;
   stop?: (() => Promise<void>) | undefined;
 }
 
-const PLACE_STATES = new WeakMap<AgentPlace, PlaceState>();
-const CLAIMED_PLACES = new WeakSet<AgentPlace>();
+const CLAIM_STATES = new WeakMap<SessionClaim, ClaimState>();
 
-/** True once the place object was handed to a session. */
-export function agentPlaceClaimed(place: AgentPlace): boolean {
-  return CLAIMED_PLACES.has(place) || PLACE_STATES.get(place)?.claimed === true;
+/** A new claim for a session of an agent. */
+export function createSessionClaim(agent: string): SessionClaim {
+  const state: ClaimState = { held: true, taken: false, stopRequested: false };
+  const claim: SessionClaim = {
+    agent,
+    get held() {
+      return state.held;
+    },
+    release: () => {
+      state.held = false;
+      state.stop = undefined;
+      state.stopRequested = false;
+    },
+  };
+  CLAIM_STATES.set(claim, state);
+  return claim;
 }
 
-/** Hands a place object to one session; a second claim is refused. */
-export function claimAgentPlace(place: AgentPlace): boolean {
-  if (CLAIMED_PLACES.has(place)) return false;
-  const state = PLACE_STATES.get(place);
-  if (state !== undefined && (!state.held || state.claimed)) return false;
-  CLAIMED_PLACES.add(place);
-  if (state !== undefined) state.claimed = true;
+/** True once the claim was handed to a session. */
+export function sessionClaimTaken(claim: SessionClaim): boolean {
+  return CLAIM_STATES.get(claim)?.taken === true;
+}
+
+/** Hands a claim to one session; a second take, or one after its release, is refused. */
+export function takeSessionClaim(claim: SessionClaim): boolean {
+  const state = CLAIM_STATES.get(claim);
+  if (state === undefined || !state.held || state.taken) return false;
+  state.taken = true;
   return true;
 }
 
-/** Asks the session owning a place to stop, even before its session is bound. */
-export async function stopAgentPlace(place: AgentPlace): Promise<void> {
-  const state = PLACE_STATES.get(place);
+/** Asks the session owning a claim to stop, even before its session is bound. */
+export async function stopClaimedSession(claim: SessionClaim): Promise<void> {
+  const state = CLAIM_STATES.get(claim);
   if (state === undefined) return;
   const stop = state.stop;
   if (stop !== undefined) {
     await stop();
     return;
   }
-  if (state.claimed && state.held) state.stopRequested = true;
+  if (state.taken && state.held) state.stopRequested = true;
 }
 
-function bindAgentPlaceSession(place: AgentPlace, stop: () => Promise<void>): void {
-  const state = PLACE_STATES.get(place);
+function bindClaimSession(claim: SessionClaim, stop: () => Promise<void>): void {
+  const state = CLAIM_STATES.get(claim);
   if (state === undefined) return;
   state.stop = stop;
   if (state.stopRequested) {
     state.stopRequested = false;
     void stop().catch(() => undefined);
-  }
-}
-
-interface Waiter {
-  readonly agent: string;
-  readonly holder?: string | undefined;
-  readonly resolve: (place: AgentPlace | undefined) => void;
-  readonly signal?: AbortSignal | undefined;
-  readonly onPlace?: (() => void) | undefined;
-  onAbort?: (() => void) | undefined;
-  settled: boolean;
-}
-
-/** The one-line reason a session waits for a free place. */
-export function waitingLine(
-  agent: string,
-  used: number,
-  limit: number,
-  holders: readonly string[],
-): string {
-  const named = holders.map((holder) => holder.replace(/\s+/g, " ").trim()).filter((holder) => holder.length > 0);
-  const who = named.length === 0 ? "" : ` (running: ${named.join(", ")})`;
-  const noun = limit === 1 ? "session" : "sessions";
-  return `waiting for ${agent}: ${used} of ${limit} ${noun} in use${who}`;
-}
-
-/** The places one server holds in memory, per agent, with waiting and waking. */
-export class AgentLimiter {
-  private settings: AgentsSettings;
-  private readonly limitsOf: ((agent: string) => AgentSettings) | undefined;
-  private readonly held = new Map<string, Map<number, string | undefined>>();
-  private readonly waiters: Waiter[] = [];
-  private readonly releaseListeners = new Set<() => void>();
-  private nextToken = 1;
-
-  constructor(
-    options: {
-      readonly settings?: AgentsSettings | undefined;
-      readonly limitsOf?: ((agent: string) => AgentSettings) | undefined;
-    } = {},
-  ) {
-    this.settings = options.settings ?? emptyAgentsSettings();
-    this.limitsOf = options.limitsOf;
-  }
-
-  /** Replaces the settings used by later acquires and wakes any waiter with room. */
-  setSettings(settings: AgentsSettings): void {
-    this.settings = settings;
-    this.wake();
-  }
-
-  /** Calls `listener` after each place given back; returns how to stop. */
-  onRelease(listener: () => void): () => void {
-    this.releaseListeners.add(listener);
-    return () => void this.releaseListeners.delete(listener);
-  }
-
-  /** The settings in force for an agent. */
-  settingsFor(agent: string): AgentSettings {
-    return this.limitsOf?.(agent) ?? agentSettingsFor(this.settings, agent);
-  }
-
-  /** How many sessions of an agent may run at once. */
-  limitOf(agent: string): number {
-    return this.settingsFor(agent).sessions;
-  }
-
-  /** How many sessions of an agent are running now. */
-  used(agent: string): number {
-    return this.held.get(agent)?.size ?? 0;
-  }
-
-  /** How many waiters are waiting for any agent, or for one agent. */
-  waiting(agent?: string): number {
-    return agent === undefined
-      ? this.waiters.length
-      : this.waiters.filter((waiter) => waiter.agent === agent).length;
-  }
-
-  /** Who currently holds the places of one agent, in the order they took them. */
-  holders(agent: string): readonly string[] {
-    const places = this.held.get(agent);
-    if (places === undefined) return [];
-    return [...places.values()].filter((holder): holder is string => holder !== undefined);
-  }
-
-  private take(
-    agent: string,
-    holder: string | undefined,
-    force = false,
-  ): AgentPlace | undefined {
-    if (!force && this.used(agent) >= this.limitOf(agent)) return undefined;
-    const token = this.nextToken;
-    this.nextToken += 1;
-    let places = this.held.get(agent);
-    if (places === undefined) {
-      places = new Map();
-      this.held.set(agent, places);
-    }
-    places.set(token, holder);
-    return this.placeOf(agent, () => {
-      const current = this.held.get(agent);
-      if (current === undefined || !current.delete(token)) return;
-      if (current.size === 0) this.held.delete(agent);
-      this.wake();
-      for (const listener of this.releaseListeners) listener();
-    });
-  }
-
-  /** A place object; `givenBack` runs once, when it is released. */
-  private placeOf(agent: string, givenBack: () => void): AgentPlace {
-    const state: PlaceState = { agent, held: true, claimed: false, stopRequested: false };
-    const place: AgentPlace = {
-      agent,
-      get held() {
-        return state.held;
-      },
-      release: () => {
-        if (!state.held) return;
-        state.held = false;
-        state.stop = undefined;
-        state.stopRequested = false;
-        givenBack();
-      },
-    };
-    PLACE_STATES.set(place, state);
-    return place;
-  }
-
-  /** Takes a place for a task already working, even above a lowered limit. */
-  restore(agent: string, holder: string): AgentPlace {
-    const place = this.take(agent, holder, true);
-    if (place === undefined) throw new Error(`could not restore a ${agent} place`);
-    return place;
-  }
-
-  /** Whether the agent has a free place right now. */
-  hasRoom(agent: string): boolean {
-    return this.used(agent) < this.limitOf(agent);
-  }
-
-  /**
-   * Takes a place for an agent now, or returns undefined when it is full. It
-   * never waits and reports no wait line; callers that cannot start use it.
-   */
-  tryAcquire(agent: string, options: Pick<AcquireOptions, "holder" | "signal"> = {}): AgentPlace | undefined {
-    if (options.signal?.aborted === true) return undefined;
-    return this.take(agent, options.holder);
-  }
-
-  /**
-   * Takes a place for an agent, waiting until one is free. The waiter hears
-   * one reason line when it starts waiting. An aborted wait resolves undefined.
-   * A person's round is given a place of its own at once, whatever runs: it is
-   * neither used nor held by anyone, so nobody waits for it.
-   */
-  acquire(agent: string, options: AcquireOptions = {}): Promise<AgentPlace | undefined> {
-    const aborted = (): boolean => options.signal?.aborted === true;
-    if (aborted()) return Promise.resolve(undefined);
-    if (options.person === true) return Promise.resolve(this.placeOf(agent, () => undefined));
-    const immediate = this.tryAcquire(agent, options);
-    if (immediate !== undefined) return Promise.resolve(immediate);
-    options.onWait?.(
-      waitingLine(agent, this.used(agent), this.limitOf(agent), this.holders(agent)),
-    );
-    // Who hears that it waits may end the wait there and then.
-    if (aborted()) return Promise.resolve(undefined);
-    return new Promise<AgentPlace | undefined>((resolve) => {
-      const waiter: Waiter = {
-        agent,
-        holder: options.holder,
-        resolve,
-        signal: options.signal,
-        onPlace: options.onPlace,
-        settled: false,
-      };
-      if (options.signal !== undefined) {
-        const onAbort = (): void => {
-          if (waiter.settled) return;
-          waiter.settled = true;
-          const at = this.waiters.indexOf(waiter);
-          if (at >= 0) this.waiters.splice(at, 1);
-          resolve(undefined);
-        };
-        waiter.onAbort = onAbort;
-        options.signal.addEventListener("abort", onAbort, { once: true });
-      }
-      this.waiters.push(waiter);
-      this.wake();
-    });
-  }
-
-  private wake(): void {
-    for (const waiter of [...this.waiters]) {
-      if (waiter.settled) continue;
-      const place = this.take(waiter.agent, waiter.holder);
-      if (place === undefined) continue;
-      waiter.settled = true;
-      const at = this.waiters.indexOf(waiter);
-      if (at >= 0) this.waiters.splice(at, 1);
-      if (waiter.signal !== undefined && waiter.onAbort !== undefined) {
-        waiter.signal.removeEventListener("abort", waiter.onAbort);
-      }
-      waiter.onPlace?.();
-      waiter.resolve(place);
-    }
   }
 }
 
@@ -317,7 +111,7 @@ export interface SessionTimeLimits {
   readonly clock?: Clock | undefined;
   /** The fixed back-off after a rejected stop; defaults to STOP_RETRY_MS. */
   readonly stopRetryMs?: number | undefined;
-  /** Called once when the adapter's session has really ended and its place may be given back. */
+  /** Called once when the adapter's session has really ended. */
   readonly onFinish?: (() => void) | undefined;
 }
 
@@ -325,8 +119,8 @@ export interface SessionTimeLimits {
  * Wraps a session with its wall and stall limits. The adapter's events are read
  * in the background, so a slow reader does not look like a stall, open tools
  * and unanswered questions pause the stall timer, and every buffered event and
- * the adapter's end event reach the reader, including after a stop. A place is
- * released only when the adapter's end event (or its stream's end) arrives.
+ * the adapter's end event reach the reader, including after a stop. The session
+ * has finished only when the adapter's end event (or its stream's end) arrives.
  */
 export function limitSession(session: AgentSession, limits: SessionTimeLimits): AgentSession {
   const clock = limits.clock ?? systemClock;
@@ -369,7 +163,7 @@ function watchEvents(
   let streamLossMessage = "the session stream ended without an end event";
   let suppressedStuck = 0;
   let finished = false;
-  let released = false;
+  let reported = false;
   let streamDone = false;
   let iteratorClosed = false;
 
@@ -408,9 +202,9 @@ function watchEvents(
     });
     flush();
   };
-  const releasePlace = (): void => {
-    if (released) return;
-    released = true;
+  const reportFinish = (): void => {
+    if (reported) return;
+    reported = true;
     limits.onFinish?.();
   };
   const clearStallTimer = (): void => {
@@ -451,7 +245,7 @@ function watchEvents(
     clearAllTimers();
     streamDone = true;
     pushEvent(event);
-    releasePlace();
+    reportFinish();
     closeIterator();
     resolveEnded();
   };
@@ -644,50 +438,44 @@ function watchEvents(
 }
 
 /** What a caller may set when opening a session through `AgentSessions`. */
-export interface OpenSessionOptions extends AcquireOptions {
+export interface OpenSessionOptions {
+  /** A stop before the session starts: none is started. */
+  readonly signal?: AbortSignal | undefined;
   readonly clock?: Clock | undefined;
-  /** A place already taken by a task; this session takes ownership of it. */
-  readonly place?: AgentPlace | undefined;
+  /** The claim of the task whose session this is; the session takes it. */
+  readonly claim?: SessionClaim | undefined;
 }
 
 /** What a caller gives when opening any session through `AgentSessions`. */
 export interface AgentSessionsOptions {
   readonly settings?: AgentsSettings | undefined;
-  readonly limiter?: AgentLimiter | undefined;
   readonly clock?: Clock | undefined;
-  readonly onWait?: ((line: string) => void) | undefined;
 }
 
 /**
- * Starts and resumes sessions through one home's limits: waits for a free
- * place of the adapter's agent, applies that agent's wall and stall limits,
- * and gives the place back when the session ends.
+ * Starts and resumes sessions under one home's settings: applies the agent's
+ * wall and stall limits, and ties the session to the claim of its task.
  */
 export class AgentSessions {
-  readonly limiter: AgentLimiter;
   private settings: AgentsSettings;
   private readonly clock: Clock;
-  private readonly onWait: ((line: string) => void) | undefined;
 
   constructor(options: AgentSessionsOptions = {}) {
     this.settings = options.settings ?? emptyAgentsSettings();
-    this.limiter = options.limiter ?? new AgentLimiter({ settings: this.settings });
     this.clock = options.clock ?? systemClock;
-    this.onWait = options.onWait;
   }
 
-  /** Uses new settings for later starts; a running session keeps its place. */
+  /** Uses new settings for later starts; a running session keeps its limits. */
   setSettings(settings: AgentsSettings): void {
     this.settings = settings;
-    this.limiter.setSettings(settings);
   }
 
-  /** The time limits in force for one agent. */
+  /** The settings in force for one agent. */
   limitsFor(agent: string): AgentSettings {
     return agentSettingsFor(this.settings, agent);
   }
 
-  /** Starts a new session after waiting for a free place of its agent. */
+  /** Starts a new session; undefined when it was stopped before. */
   start(
     adapter: AgentAdapter,
     request: AgentStartRequest,
@@ -696,7 +484,7 @@ export class AgentSessions {
     return this.open(adapter.name, () => adapter.start(request), options);
   }
 
-  /** Resumes an earlier session after waiting for a free place of its agent. */
+  /** Resumes an earlier session; undefined when it was stopped before. */
   resume(
     adapter: AgentAdapter,
     request: AgentResumeRequest,
@@ -710,29 +498,18 @@ export class AgentSessions {
     create: () => Promise<AgentSession>,
     options: OpenSessionOptions,
   ): Promise<AgentSession | undefined> {
-    const onWait = options.onWait ?? this.onWait;
-    let place: AgentPlace | undefined;
-    if (options.place !== undefined) {
-      if (options.place.agent !== agent) {
-        throw new Error(`the place is for ${options.place.agent}, not ${agent}`);
-      }
-      if (!claimAgentPlace(options.place)) throw new AgentPlaceTakenError();
-      place = options.place;
-    } else {
-      place = await this.limiter.acquire(agent, {
-        ...(options.holder === undefined ? {} : { holder: options.holder }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-        ...(onWait === undefined ? {} : { onWait }),
-        ...(options.onPlace === undefined ? {} : { onPlace: options.onPlace }),
-        ...(options.person === undefined ? {} : { person: options.person }),
-      });
-      if (place === undefined) return undefined;
+    const { claim } = options;
+    if (claim !== undefined) {
+      if (claim.agent !== agent) throw new Error(`the claim is for ${claim.agent}, not ${agent}`);
+      if (!takeSessionClaim(claim)) throw new SessionClaimTakenError();
+    } else if (options.signal?.aborted === true) {
+      return undefined;
     }
     let session: AgentSession;
     try {
       session = await create();
     } catch (error) {
-      place.release();
+      claim?.release();
       throw error;
     }
     const limits = this.limitsFor(agent);
@@ -740,9 +517,9 @@ export class AgentSessions {
       wallTimeSecs: limits.wallTimeSecs,
       stallSecs: limits.stallSecs,
       clock: options.clock ?? this.clock,
-      onFinish: () => place.release(),
+      onFinish: () => claim?.release(),
     });
-    bindAgentPlaceSession(place, () => limited.stop());
+    if (claim !== undefined) bindClaimSession(claim, () => limited.stop());
     return {
       events: limited.events,
       sendMessage: (text: string): Promise<boolean> => limited.sendMessage(text),

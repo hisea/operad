@@ -48,13 +48,11 @@ describe("the name shown for a model", () => {
     for (const one of cases) expect([one.what, modelLabel(one.value, one.entries)]).toEqual([one.what, one.expect]);
   });
 
-  test("the entries read modelOptions, parallel display names or a map of names, and older options with values alone", () => {
+  test("the entries read modelOptions, and the plain models of an older server without names", () => {
     expect(modelEntriesOf({ models: ["opus", "sonnet"], modelOptions: [{ value: "opus", displayName: "Opus 5.6" }] })).toEqual([
       { value: "opus", displayName: "Opus 5.6" },
       { value: "sonnet" },
     ]);
-    expect(modelEntriesOf({ models: ["opus", "sonnet"], modelNames: ["Opus 5.6", ""] })).toEqual([{ value: "opus", displayName: "Opus 5.6" }, { value: "sonnet" }]);
-    expect(modelEntriesOf({ models: ["opus"], names: { opus: "Opus 5.6" } })).toEqual([{ value: "opus", displayName: "Opus 5.6" }]);
     expect(modelEntriesOf({ models: ["opus", "sonnet"] })).toEqual([{ value: "opus" }, { value: "sonnet" }]);
   });
 

@@ -225,7 +225,7 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "queue": "q",
   "agent": "claude",
   "first": "claude",
-  "detail": "waiting for claude: 1 of 1 session in use",
+  "detail": "the program is missing",
   "list": "a, b",
   "failure": "boom",
   "reason": "boom",
@@ -1194,15 +1194,6 @@ describe("the codes and data of task waiting reasons", () => {
       text: 'queue "q" names worker node "linux", which the home does not know',
       queue: "q",
       node: "linux",
-    });
-    expect(taskReasonLine('waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a)')).toEqual({
-      code: "waiting-for-agent",
-      text: 'waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a)',
-      queue: "q",
-      agent: "claude",
-      used: 1,
-      limit: 1,
-      holders: ["a"],
     });
     expect(taskReasonLine('no agent in queue "q" allows model "m"; allowed models: a, b')).toEqual({
       code: "no-agent-for-model",

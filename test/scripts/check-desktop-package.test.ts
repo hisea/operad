@@ -4,6 +4,7 @@ import { dirname, join, relative } from "node:path";
 import {
   ALWAYS_COMMANDS,
   CHECK_ALL_ENV,
+  CHECK_LOCK_ENV,
   DESKTOP_PACKAGE_COMMAND,
   DESKTOP_PACKAGE_INPUTS,
   DESKTOP_PACKAGE_TEST_FILE,
@@ -268,6 +269,7 @@ describe("the desktop packaging test table and its triggers", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
+      lockPath: join(repo, "..", "check.lock"),
       log: () => undefined,
       run: () => 0,
       serverSuite: async (cwd, env, output): Promise<ServerSuiteOutcome> => {
@@ -434,7 +436,7 @@ describe("the desktop packaging test table and its triggers", () => {
     const script = join(ROOT, "scripts", "rerun-test.ts");
     const child = Bun.spawn([process.execPath, script, "^packages the real desktop app$"], {
       cwd: root,
-      env: { ...process.env },
+      env: { ...process.env, [CHECK_LOCK_ENV]: join(root, "check.lock") },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

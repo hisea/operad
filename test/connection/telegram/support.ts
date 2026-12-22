@@ -275,7 +275,7 @@ export function openTelegramChats(store: Store, home: string): { readonly adapte
   const chats = openChats({
     store,
     adapters: [adapter],
-    sessions: new AgentSessions({ settings: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } } }),
+    sessions: new AgentSessions({ settings: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } } }),
     attachmentsDir: join(home, "attachments"),
     clock: () => 1_700_000_000_000,
   });
@@ -306,7 +306,7 @@ export async function createTelegramWorld(options: {
   const tasks = openTasks({
     store,
     clock: () => 1_700_000_000_000,
-    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
   });
   writeFileSync(
     join(home, "telegram.json"),
