@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beginExecRun, endExecRun, resolveProjectSettings, validateProjectSettings } from "../../src/index.ts";
+import { beginExecRun, endExecRun, resolveProjectSettings, TASK_OBJECT_TYPE, validateProjectSettings } from "../../src/index.ts";
 import { TOOLS } from "../../src/connection/tools.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -132,7 +132,7 @@ describe("an open person link", () => {
       commitFile(tree, "a.png", "png");
       f.alpha.tasks.finishWork(id, { result: "A draft.", changed: true, commit: git(tree, ["rev-parse", "HEAD"]) });
       const inbox = (await call("list_inbox", {}))["inbox"] as Record<string, unknown>[];
-      expect(inbox).toEqual([expect.objectContaining({ waits_for: "person", reason: "waiting for acceptance" })]);
+      expect(inbox).toEqual([expect.objectContaining({ waits_for: "person", reason: "waiting for you to approve the look link" })]);
       const refused = call("accept_task", { task: id });
       await expect(refused).rejects.toThrow("or its opener may relay the person's decision with relayed: true");
       expect((await links()).at(-1)).toMatchObject({ kind: "look", state: "open" });
@@ -145,4 +145,81 @@ describe("an open person link", () => {
       await f.stop();
     }
   });
+});
+
+describe("a task waiting for acceptance", () => {
+  async function waited(chain: boolean) {
+    const f = await httpFixture();
+    const path = f.alpha.projectPath;
+    git(path, ["init", "-q", "-b", "main"]);
+    git(path, ["config", "user.name", "test"]);
+    git(path, ["config", "user.email", "test@example.com"]);
+    writeFileSync(join(path, ".gitignore"), ".operad/\n.operad-worktrees/\n");
+    git(path, ["add", ".gitignore"]);
+    git(path, ["commit", "-qm", "start"]);
+    const briefs = join(path, ".operad", "brief");
+    mkdirSync(briefs, { recursive: true });
+    writeFileSync(join(briefs, "work.md"), "Work.");
+    f.alpha.applySettings(
+      resolveProjectSettings(
+        validateProjectSettings({
+          remote: null,
+          defaultQueue: "default",
+          queues: { default: { agents: ["fake"], places: 1 } },
+          checks: [],
+          ...(chain
+            ? { kinds: { code: { queue: "default", brief: "work.md" } }, defaultKind: "code" }
+            : {}),
+        }),
+      ),
+    );
+    const task = chain
+      ? f.alpha.openTask({
+          owner: { type: "project", id: "alpha" },
+          opener: { type: "session", id: "lead" },
+          message: "do it",
+        })
+      : f.alpha.tasks.open({
+          owner: { type: "project", id: "alpha" },
+          opener: { type: "session", id: "lead" },
+          message: "do it",
+          rules: { queue: "default", checks: [], doneBy: "accept" },
+        });
+    if (!chain) {
+      const stored = f.store.get(TASK_OBJECT_TYPE, task.id);
+      if (stored === undefined) throw new Error("task was not stored");
+      const { chain: _chain, links: _links, ...data } = stored.data;
+      f.store.put(TASK_OBJECT_TYPE, task.id, data, "test:no-chain");
+    }
+    f.alpha.tasks.start(task.id);
+    const ready = f.alpha.ensureWorktree(task.id);
+    if (ready.kind !== "ready") throw new Error(ready.message);
+    return { f, id: task.id, tree: ready.path };
+  }
+
+  for (const chain of [true, false]) {
+    test(chain ? "an ended chain asks approval of its result, commit, files and pictures" : "a task with no chain asks the same and serves its picture", async () => {
+      const { f, id, tree } = await waited(chain);
+      try {
+        expect(await f.api.readTask(id)).not.toHaveProperty("asks");
+        mkdirSync(join(tree, "art"));
+        commitFile(tree, "art/icon.png", "png bytes");
+        commitFile(tree, "notes.txt", "notes");
+        const commit = git(tree, ["rev-parse", "HEAD"]);
+        f.alpha.tasks.finishWork(id, { result: "The page.", changed: true, commit });
+        if (!chain) f.alpha.tasks.checkPassed(id);
+        const read = await f.api.readTask(id);
+        expect(read).toMatchObject({
+          state: "pending",
+          reason: "waiting for you to accept the task",
+          asks: { result: "The page.", commit, files: ["art/icon.png", "notes.txt"] },
+        });
+        expect(read.links?.some((link) => link.asks !== undefined) ?? false).toBe(false);
+        const picture = await f.api.readTaskFile(id, { commit, path: "art/icon.png" });
+        expect(Buffer.from(picture.data, "base64").toString()).toBe("png bytes");
+      } finally {
+        await f.stop();
+      }
+    });
+  }
 });

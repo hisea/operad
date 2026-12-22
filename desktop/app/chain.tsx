@@ -453,6 +453,11 @@ export function Approval(props: { readonly client: OperadClient; readonly task: 
   return (
     <View testID="approval" class="gap-[calc(var(--u)*20)]">
       {asks.result === undefined || asks.result === "" ? null : <Markdown text={asks.result} {...(props.env === undefined ? {} : { env: props.env })} />}
+      {asks.commit === undefined ? null : (
+        <Text style={codeStyle()} testID="approval-commit" class="font-mono text-(length:--fs-code-12) leading-[18px] text-weak line-clamp-1">
+          {asks.commit}
+        </Text>
+      )}
       {asks.files.length === 0 ? null : <Files client={props.client} task={props.task} commit={asks.commit} files={asks.files} {...(asks.notCommitted === undefined ? {} : { notCommitted: asks.notCommitted })} />}
     </View>
   );

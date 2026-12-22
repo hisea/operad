@@ -127,7 +127,10 @@ export function taskNote(task: TaskSummary, now: number = Date.now()): string | 
     if (step === undefined || step === "") return task.reason;
     return WORDS.joined([step, task.reason]);
   }
-  if (task.state === "queued" || task.state === "pending") return task.reason === undefined ? undefined : withTimesRead(task.reason);
+  if (task.state === "queued" || task.state === "pending") {
+    if (task.reason === undefined) return undefined;
+    return task.reason === "waiting for you to accept the task" ? WORDS.waitingForAcceptance : withTimesRead(task.reason);
+  }
   return undefined;
 }
 

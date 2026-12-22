@@ -104,7 +104,7 @@ async function pendingTask(
   return w.reach(
     task.id,
     (found) =>
-      (found.state === "pending" && found.reason === "waiting for acceptance") ||
+      (found.state === "pending" && found.reason === "waiting for you to accept the task") ||
       (found.state === "working" && found.step === "review"),
   );
 }
@@ -117,7 +117,7 @@ async function recheckPending(
   return w.reach(
     taskId,
     (found) =>
-      (found.state === "pending" && found.reason === "waiting for acceptance") ||
+      (found.state === "pending" && found.reason === "waiting for you to accept the task") ||
       (found.state === "working" && found.step === "review"),
   );
 }
@@ -456,7 +456,7 @@ describe("automatic review", () => {
       const waited = await w.reach(
         task.id,
         (found) =>
-          found.state === "pending" && found.reason !== "waiting for acceptance",
+          found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.state).toBe("pending");
       expect(waited.reason).toBe("review gave no findings");
@@ -525,7 +525,7 @@ describe("automatic review", () => {
       await Promise.resolve();
       expect(reviewsOf(w, task.id)).toHaveLength(0);
       expect(w.adapter.sessions).toHaveLength(1);
-      expect(w.runner.tasks.get(task.id)?.reason).toBe("waiting for acceptance");
+      expect(w.runner.tasks.get(task.id)?.reason).toBe("waiting for you to accept the task");
     } finally {
       await w.runner.stop();
       w.store.close();
@@ -565,7 +565,7 @@ describe("automatic review", () => {
       work.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason === "waiting for you to accept the task",
       );
       await Promise.resolve();
       await Promise.resolve();
@@ -705,7 +705,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.reason).toBe("review gave no findings");
       expect(waited.messages).toHaveLength(1);
@@ -727,7 +727,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.reason).toBe("review gave no findings");
       expect(waited.messages).toHaveLength(1);
@@ -796,7 +796,7 @@ describe("automatic review", () => {
         const waited = await w.reach(
           task.id,
           (found) =>
-            (found.state === "pending" && found.reason !== "waiting for acceptance") ||
+            (found.state === "pending" && found.reason !== "waiting for you to accept the task") ||
             found.state === "done",
         );
         expect(waited.state).toBe("pending");
@@ -822,7 +822,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.reason).toBe("review gave no findings");
       expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
@@ -843,7 +843,7 @@ describe("automatic review", () => {
       reviewer.end("done");
       const waited = await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason !== "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason !== "waiting for you to accept the task",
       );
       expect(waited.reason).toBe("review gave no findings");
       expect(w.runner.tasks.get(review.id)?.findings).toBeUndefined();
@@ -954,7 +954,7 @@ describe("automatic review", () => {
       work.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason === "waiting for you to accept the task",
       );
       const reviewer = await w.adapter.session();
       reviewer.text(findingsText([MAJOR]));
@@ -967,7 +967,7 @@ describe("automatic review", () => {
       await Promise.resolve();
       const after = w.runner.tasks.get(task.id);
       expect(after?.state).toBe("pending");
-      expect(after?.reason).toBe("waiting for acceptance");
+      expect(after?.reason).toBe("waiting for you to accept the task");
       expect(after?.messages).toHaveLength(1);
       expect(reviewsOf(w, task.id)).toHaveLength(1);
     } finally {
@@ -1294,7 +1294,7 @@ describe("automatic review", () => {
       const settled = await w.reach(
         task.id,
         (found) =>
-          (found.state === "pending" && found.reason === "waiting for acceptance") ||
+          (found.state === "pending" && found.reason === "waiting for you to accept the task") ||
           (found.state === "working" && found.step === "review"),
       );
       expect(reviewsOf(w, task.id).map((review) => review.id)).toEqual([manual.id]);
@@ -1417,7 +1417,7 @@ describe("automatic review", () => {
       work.end("done");
       await w.reach(
         task.id,
-        (found) => found.state === "pending" && found.reason === "waiting for acceptance",
+        (found) => found.state === "pending" && found.reason === "waiting for you to accept the task",
       );
       const reviewer = await w.adapter.session();
       reviewer.text(findingsText([]));
@@ -1427,7 +1427,7 @@ describe("automatic review", () => {
         (found) => found.state === "done" && found.reviewHandled === true,
       );
       const current = w.runner.tasks.get(task.id);
-      expect(current).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(current).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
       expect(current?.accepted).toBe(false);
     } finally {
       await w.runner.stop();
@@ -1493,7 +1493,7 @@ describe("automatic review", () => {
       git(w.folder, ["branch", "work/bot-task", commit]);
       for (let index = 0; index < 10; index += 1) await Promise.resolve();
       const waited = w.runner.tasks.get(botTask.id);
-      expect(waited).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(waited).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
       expect(reviewsOf(w, botTask.id)).toEqual([]);
     } finally {
       await w.runner.stop();
@@ -2191,7 +2191,7 @@ describe("automatic review", () => {
       await Promise.resolve();
       expect(w.runner.tasks.get(task.id)).toMatchObject({
         state: "pending",
-        reason: "waiting for acceptance",
+        reason: "waiting for you to accept the task",
       });
       expect(w.runner.tasks.get(task.id)?.step).toBeUndefined();
       expect(reviewsOf(w, task.id)).toHaveLength(0);
@@ -2224,7 +2224,7 @@ describe("automatic review", () => {
       expect(line).toContain("review start failed");
       expect(tasks.get(task.id)).toMatchObject({
         state: "pending",
-        reason: "waiting for acceptance",
+        reason: "waiting for you to accept the task",
       });
       expect(tasks.get(task.id)?.step).toBeUndefined();
       const reviews = reviewsOf(w, task.id);

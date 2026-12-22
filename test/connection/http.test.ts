@@ -494,7 +494,7 @@ describe("the inbox", () => {
     const inbox = await f.api.readInbox();
     const waits = expect.objectContaining({
       kind: "task",
-      task: expect.objectContaining({ id: pending, state: "pending", reason: "waiting for acceptance" }),
+      task: expect.objectContaining({ id: pending, state: "pending", reason: "waiting for you to accept the task" }),
     });
     const asks = expect.objectContaining({
       kind: "question",
@@ -839,7 +839,7 @@ describe("the stream", () => {
     f.alpha.tasks.checkPassed(task);
     expect((await stream.until((event) => event.type === "task")).data).toMatchObject({
       type: "task",
-      task: { id: task, state: "pending", reason: "waiting for acceptance" },
+      task: { id: task, state: "pending", reason: "waiting for you to accept the task" },
     });
     stream.close();
     const bad = await raw(f, "GET", `/v1/chats/${task}/events`, f.token);
