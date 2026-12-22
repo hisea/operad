@@ -2154,11 +2154,3 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
 
   return <ListAndSheet list={list} sheet={sheet} open={opened} backLabel={props.name} onBack={() => opened.set(false)} />;
 }
-
-/** The names the chat page (./chat.tsx) imports, in the design's components. */
-export function Button(props: { readonly label: string; readonly onPress: () => void; readonly testID?: string; readonly quiet?: boolean }) {
-  return <UiButton label={props.label} onPress={props.onPress} kind={props.quiet === true ? "fill" : "pri"} {...(props.testID === undefined ? {} : { testID: props.testID })} />;
-}
-export const Muted = Weak;
-export const Refusal = Problem;
-export { Title };

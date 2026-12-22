@@ -54,14 +54,11 @@ import { messageLineText, serverLineText } from "../src/logic/serverlines";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
-  Muted,
   QuestionCard,
-  Refusal,
   useQuestionDrafts,
   StateLine,
   TaskBreadcrumb,
   TaskMetadata,
-  Title,
   hasTaskMetadata,
   useTaskControls,
   type ChatOrigin,
@@ -81,7 +78,7 @@ import { noteDetail, noteTasks, openChats, readEnded } from "./taskbook";
 import { TaskId } from "./taskid";
 import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
-import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
+import { Button, Icon, IconButton, LoadFailed, Notice, Problem, StateMark, Steps, Title, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
 import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
@@ -858,7 +855,7 @@ function ChatFoot(props: {
         </MessageCard>
         {() => {
           const line = props.refusal();
-          return line === undefined ? null : <Refusal text={line} />;
+          return line === undefined ? null : <Problem text={line} />;
         }}
       </View>
     </View>
@@ -1442,7 +1439,7 @@ export function ChatPage(props: ChatPageProps) {
           <View testID="title-wrap" class="min-w-0 flex-1" onLayout={({ bounds }) => titleHeight.set(bounds.size.height)}>
             {() => <Title text={titleNow()} />}
           </View>
-          {() => (live() === "reconnecting" ? <Muted text={WORDS.reconnecting} /> : null)}
+          {() => (live() === "reconnecting" ? <Weak text={WORDS.reconnecting} /> : null)}
         </View>
         {() => {
           const task = taskNow();
@@ -1701,7 +1698,7 @@ export function ChatPage(props: ChatPageProps) {
           if (!loaded()) {
             return (
               <View class={`w-full self-center px-[calc(var(--u)*32)] pt-[calc(var(--u)*20)] ${columnClass}`}>
-                <Muted text="…" />
+                <Weak text="…" />
               </View>
             );
           }

@@ -140,11 +140,6 @@ export function fontChoiceFrom(value: unknown): FontChoice {
   return out;
 }
 
-/** Whether the person has set anything. */
-export function hasFontChoice(choice: FontChoice): boolean {
-  return FONT_PARTS.some((part) => choice[part] !== undefined);
-}
-
 function withPart(choice: FontChoice, part: FontPart, change: PartChoice): FontChoice {
   const next: PartChoice = { ...choice[part], ...change };
   const clean: PartChoice = {

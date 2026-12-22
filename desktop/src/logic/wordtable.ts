@@ -59,7 +59,6 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     failedCount: [["2", words.failedCount(2)]],
     refusedCount: [["1", words.refusedCount(1)]],
     notCurrentLine: [["a reason", words.notCurrentLine("grok is not logged in")]],
-    inboxCount: [["3", words.inboxCount(3)]],
     endedLine: [
       ["no exit code", words.endedLine(undefined)],
       ["exit code 1", words.endedLine(1)],
