@@ -12,7 +12,6 @@ import { CHAT_OBJECT_TYPE } from "../chats/types.ts";
 import {
   AgentLimiter,
   AgentSessions,
-  agentCapabilities,
   agentSettingsFor,
   agentsSettingsPath,
   defaultAgentNames,
@@ -29,34 +28,19 @@ import {
   withHomeFilesProtected,
   botChatInput,
   botSessionSettings,
-  botOfChat,
-  botSkills,
   botsSettingsPath,
   botsSignature,
-  findBot,
   listBots,
   readHomeBots,
   removeBot,
   saveBot,
-  keepMemorySafe,
-  botOfReviewChat,
-  sessionMemoryPrefix,
-  memoryAfterCompaction,
-  MEMORY_COMPACT_AT,
-  MEMORY_SAVE_PROMPT,
-  knowledgeBasePrompt,
-  MANUAL_PROMPT,
-  readKnowledgeBase,
-  readMemoryCaps,
-  type SnapshotOptions,
   takeBotOut,
   type Bot,
   type BotEffects,
-  type Bots,
 } from "../bots/index.ts";
 import { openChats } from "../chats/chats.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
-import type { ChatMcp, ChatMemoryKeeping, ChatMessage, ChatSessionTools, Chats } from "../chats/types.ts";
+import type { ChatMcp, ChatMessage, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import { watchFile, type FileWatchOptions } from "../platform/watch.ts";
@@ -110,7 +94,6 @@ import {
   projectSettingsPath,
   readProjectSettings,
   readProjectSettingsSync,
-  type ProjectSettings,
   type ResolvedProjectSettings,
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
@@ -141,6 +124,7 @@ import {
   writeRecord,
 } from "./run-record.ts";
 import type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
+import { BotSessions, isBotArray } from "./bot-sessions.ts";
 
 export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 
@@ -254,31 +238,13 @@ type Site =
   | { readonly kind: "project"; readonly projects: Projects }
   | { readonly kind: "bot"; readonly bot: Bot };
 
-function isBotArray(value: Bots | readonly Bot[]): value is readonly Bot[] {
-  return Array.isArray(value);
-}
-
-function botQueueSettings(bot: Bot): ProjectSettings {
-  const agent = {
-    agent: bot.agent,
-    ...(bot.model === undefined ? {} : { models: [bot.model] }),
-  };
-  return {
-    defaultQueue: "default",
-    queues: { default: { agents: [agent], places: 1 } },
-    doneBy: "accept",
-  };
-}
-
 class TaskRunner implements Runner {
   readonly tasks: Tasks;
   readonly chats: Chats;
   readonly served: Served[] = [];
   private readonly store: Store;
-  private readonly skillsNoted = new Set<string>();
-  private readonly toolsNoted = new Set<string>();
   private mcpSource: ((chatId: string, agent: string) => Promise<ChatMcp | undefined>) | undefined;
-  private readonly botTools: RunnerOptions["botTools"];
+  private readonly bots: BotSessions;
   private readonly home: string;
   private readonly watchOptions: FileWatchOptions | undefined;
   private readonly env: Readonly<Record<string, string | undefined>> | undefined;
@@ -291,11 +257,9 @@ class TaskRunner implements Runner {
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
-  private botsSource: Bots | readonly Bot[] | undefined;
   private adapters: AgentAdapter[];
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
-  private readonly memoryRepaired: RunnerOptions["memoryRepaired"];
   private readonly byId = new Map<string, Served>();
   /** Removed projects kept only for tasks that were already working. */
   private readonly retiredTasks = new Map<string, Served>();
@@ -347,11 +311,8 @@ class TaskRunner implements Runner {
     this.clock = timeOf(options.clock);
     this.timers = isClock(options.clock) ? options.clock : systemClock;
     this.adaptersFor = options.adaptersFor;
-    this.botsSource = options.bots;
-    this.botTools = options.botTools;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
-    this.memoryRepaired = options.memoryRepaired;
     const time = <T>(name: string, run: () => T): T =>
       options.timeStep === undefined ? run() : options.timeStep(name, run);
     const agents = options.agents ?? { agents: {} };
@@ -391,7 +352,7 @@ class TaskRunner implements Runner {
               return commit === undefined ? result : { ...result, commit };
             });
           }
-          const bot = this.botOf(task.owner.id);
+          const bot = this.bots.botOf(task.owner.id);
           if (bot === undefined) {
             return { passed: false, reason: `there is no bot "${task.owner.id}"` };
           }
@@ -420,6 +381,7 @@ class TaskRunner implements Runner {
         ? {}
         : { maxCheckFailures: options.maxCheckFailures }),
     }));
+    this.bots = new BotSessions(options, this.store, this.tasks, this.clock, this.log);
     time("project checks and merges", () => {
       for (const { project, settings: projectSettings } of initial) {
         const served = this.openServedProject(project, projectSettings);
@@ -428,7 +390,7 @@ class TaskRunner implements Runner {
       }
     });
     time("bot settings", () => {
-      for (const bot of this.botsList()) this.applyBotSettings(bot);
+      for (const bot of this.bots.botsList()) this.bots.applyBotSettings(bot);
     });
     time("stopped tasks", () => {
       clearTerminalStopMarkers(this.store, this.tasks);
@@ -439,16 +401,16 @@ class TaskRunner implements Runner {
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       nodeFor: (id) => this.nodeRounds.get(id),
-      memoryFor: (chatId, text) => this.memoryFor(chatId, text),
-      memoryKeepingFor: (chatId) => this.memoryKeepingFor(chatId),
+      memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
+      memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),
       settingsFor: (chatId) => {
-        const bot = this.botOfChat(chatId);
+        const bot = this.bots.botOfChat(chatId);
         if (bot === undefined) return undefined;
-        this.noteSkillsUnused(bot);
+        this.bots.noteSkillsUnused(bot);
         // The person writes in a bot's chats and in its tasks' chats, and may type a skill in either.
         return { ...botSessionSettings(bot), typedSkills: true };
       },
-      toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
+      toolsFor: (chatId, agent) => this.bots.toolsFor(chatId, agent),
       mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),
       ...(options.mask === undefined ? {} : { mask: options.mask }),
       ...(options.attachmentsDir === undefined ? {} : { attachmentsDir: options.attachmentsDir }),
@@ -497,7 +459,7 @@ class TaskRunner implements Runner {
           if (task.treeOf !== undefined) this.agentLinkChanged(task);
         }
       }
-      for (const bot of this.botsList()) {
+      for (const bot of this.bots.botsList()) {
         for (const task of this.tasks.list({
           owner: { type: "bot", id: bot.id },
           state: "working",
@@ -535,107 +497,16 @@ class TaskRunner implements Runner {
 
   /** A bot made or changed through HTTP: its task queue now, and its chat when it already has one. */
   private async botApplied(bot: Bot, before: Bot | undefined): Promise<void> {
-    this.applyBotSettings(bot);
+    this.bots.applyBotSettings(bot);
     if (before === undefined) return;
     const chat = await this.chats.get(`bot-${bot.id}`);
     if (chat === undefined) return;
     try {
       // A reply in progress keeps what it started with; the next message gets the new settings.
-      this.chats.configure(chat.id, botChatInput(bot, this.home, this.botsList()));
+      this.chats.configure(chat.id, botChatInput(bot, this.home, this.bots.botsList()));
     } catch (error) {
       this.log(`bot ${bot.id}: its chat keeps its earlier settings: ${messageOf(error)}`);
     }
-  }
-
-  private botsList(): readonly Bot[] {
-    const given = this.botsSource;
-    if (given === undefined) return listBots(this.store);
-    if (isBotArray(given)) return given;
-    return given.list();
-  }
-
-  private botOf(id: string): Bot | undefined {
-    const given = this.botsSource;
-    if (given === undefined) return findBot(this.store, id);
-    if (isBotArray(given)) return given.find((bot) => bot.id === id);
-    return given.find(id);
-  }
-
-  private applyBotSettings(bot: Bot): void {
-    this.tasks.setProjectSettings(`bot:${bot.id}`, botQueueSettings(bot));
-    this.noteSkillsUnused(bot);
-  }
-
-  /** Says once that a bot's agent cannot take the skills it has, so they do nothing. */
-  private noteSkillsUnused(bot: Bot): void {
-    if (agentCapabilities(bot.agent).skills || botSkills(bot).length === 0) return;
-    const key = `${bot.id}:${bot.agent}`;
-    if (this.skillsNoted.has(key)) return;
-    this.skillsNoted.add(key);
-    this.log(`bot ${bot.id}: ${bot.agent} cannot take skills, so the skills of this bot are not used`);
-  }
-
-  /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
-  private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
-    // A review's session has its own short list of tools (`issueBotTools`).
-    const botName = botOfChat(chatId) ?? botOfReviewChat(chatId);
-    if (this.botTools === undefined || botName === undefined) return undefined;
-    const bot = this.botOf(botName);
-    if (bot === undefined) return undefined;
-    if (!agentCapabilities(agent).mcp) {
-      const key = `${bot.id}:${agent}`;
-      if (!this.toolsNoted.has(key)) {
-        this.toolsNoted.add(key);
-        this.log(`bot ${bot.id}: ${agent} cannot take tools, so this bot works without the tools for tasks`);
-      }
-      return undefined;
-    }
-    return this.botTools(bot.id, chatId);
-  }
-
-  /** The bot a chat belongs to: its own chat, or the chat of a task it owns. */
-  private botOfChat(chatId: string): Bot | undefined {
-    const own = botOfChat(chatId);
-    if (own !== undefined) return this.botOf(own);
-    const task = this.tasks.get(chatId);
-    return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
-  }
-
-  /**
-   * How memory is read now: the home's shared profile and the caps the bots
-   * settings give. The manual is told of only where its tools are: in the bot's
-   * own chats, with an agent that takes tools.
-   */
-  private snapshotOptions(bot: Bot, chatId: string): SnapshotOptions {
-    const wiki = knowledgeBasePrompt(readKnowledgeBase(this.home));
-    const hasTools = botOfChat(chatId) !== undefined && agentCapabilities(bot.agent).mcp;
-    return {
-      home: this.home,
-      caps: readMemoryCaps(this.home),
-      knowledge: hasTools ? `${wiki}\n\n${MANUAL_PROMPT}` : wiki,
-      ...(this.clock === undefined ? {} : { clock: this.clock }),
-    };
-  }
-
-  private memoryFor(chatId: string, text: string): string | undefined {
-    const bot = this.botOfChat(chatId);
-    if (bot === undefined) return undefined;
-    // Damaged files are put back and today's snapshot taken before the session reads its memory.
-    const repaired = keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
-    if (repaired.length > 0) this.memoryRepaired?.(bot.id, repaired);
-    return sessionMemoryPrefix(bot, text, this.snapshotOptions(bot, chatId));
-  }
-
-  /** A bot's own chat or a chat beside it (not its tasks) keeps its memory across a compaction (ADR 0002 D12). */
-  private memoryKeepingFor(chatId: string): ChatMemoryKeeping | undefined {
-    const id = botOfChat(chatId);
-    const bot = id === undefined ? undefined : this.botOf(id);
-    if (bot === undefined) return undefined;
-    return {
-      again: () => memoryAfterCompaction(bot, this.snapshotOptions(bot, chatId)),
-      save: MEMORY_SAVE_PROMPT,
-      compactAt: MEMORY_COMPACT_AT,
-    };
   }
 
   private openServedProject(project: RunnerProject, settings: ResolvedProjectSettings): Served {
@@ -826,7 +697,7 @@ class TaskRunner implements Runner {
       return;
     }
     this.noteGoodRead(path);
-    if (botsSignature(read.bots) === botsSignature(this.botsList())) return;
+    if (botsSignature(read.bots) === botsSignature(this.bots.botsList())) return;
     const options = {
       store: this.store,
       home,
@@ -846,7 +717,7 @@ class TaskRunner implements Runner {
         skillPaths: given.skillPaths,
         ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
       });
-      this.applyBotSettings(saved);
+      this.bots.applyBotSettings(saved);
     }
     // A bot taken out of the file by hand is taken out of the lists, as DELETE does.
     const wanted = new Set(read.bots.map((bot) => bot.id));
@@ -855,8 +726,8 @@ class TaskRunner implements Runner {
       const stays = await takeBotOut({ remove: (id) => removeBot(this.store, id) }, this.botEffects, bot.id);
       if (stays !== undefined) this.log(`${path}: ${stays}, so it stays although the file no longer names it`);
     }
-    if (this.botsSource !== undefined && isBotArray(this.botsSource)) {
-      this.botsSource = undefined;
+    if (this.bots.botsSource !== undefined && isBotArray(this.bots.botsSource)) {
+      this.bots.botsSource = undefined;
     }
     this.log(`settings changed: ${path}`);
     this.schedule();
@@ -982,7 +853,7 @@ class TaskRunner implements Runner {
   private keptDays(run: Task): number {
     const said =
       run.owner.type === "bot"
-        ? this.botOf(run.owner.id)?.keepRunsDays
+        ? this.bots.botOf(run.owner.id)?.keepRunsDays
         : this.byId.get(run.owner.id)?.projects.settings().keepRunsDays;
     return said ?? KEEP_RUNS_DAYS.default;
   }
@@ -1624,7 +1495,7 @@ class TaskRunner implements Runner {
           this.log(`starting queued tasks of ${project.id} failed: ${messageOf(error)}`);
         }
       }
-      for (const bot of this.botsList()) {
+      for (const bot of this.bots.botsList()) {
         try {
           this.tasks.startQueued(undefined, { owner: { type: "bot", id: bot.id } });
         } catch (error) {
@@ -1636,7 +1507,7 @@ class TaskRunner implements Runner {
 
   private siteFor(task: Task): Site | undefined {
     if (task.owner.type === "bot") {
-      const bot = this.botOf(task.owner.id);
+      const bot = this.bots.botOf(task.owner.id);
       return bot === undefined ? undefined : { kind: "bot", bot };
     }
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
@@ -1683,7 +1554,7 @@ class TaskRunner implements Runner {
     for (;;) {
       // A bot changed meanwhile gives this round its new settings.
       const site: Site =
-        driven.kind === "bot" ? { kind: "bot", bot: this.botOf(driven.bot.id) ?? driven.bot } : driven;
+        driven.kind === "bot" ? { kind: "bot", bot: this.bots.botOf(driven.bot.id) ?? driven.bot } : driven;
       const task = this.tasks.get(id);
       if (this.closed || task === undefined || task.state !== "working" || task.step === "review") return;
       if (task.step === "work" && site.kind === "project" && nextLinkToRun(task)?.ownTask === true) {
@@ -1729,7 +1600,7 @@ class TaskRunner implements Runner {
       folder: this.folderOf(task, site),
       access:
         site.kind === "bot"
-          ? botAccessProfile(site.bot, true, this.home, this.botsList())
+          ? botAccessProfile(site.bot, true, this.home, this.bots.botsList())
           : withHomeFilesProtected(taskAccess(site.projects.settings(), task.review === undefined && !this.mayWrite(task)), this.home),
       ...(model === undefined ? {} : { model }),
     };
