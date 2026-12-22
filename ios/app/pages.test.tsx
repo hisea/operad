@@ -691,3 +691,23 @@ test("the Tasks filter stands 10 under the title and 12 under a project's tabs, 
   await app.waitFor("id:tasks-empty");
   expect(top("id:tasks-empty") - bottom("id:tasks-filter")).toBe(12);
 });
+
+test("a task that changed files only the person accepts is short in the Inbox and Tasks, and names the files when opened", async () => {
+  const reason = "changes files only the person accepts: docs/adr/0002-core-boundary.md";
+  const w = makeStandIn();
+  const waiting = row("t1", "pending", "Keep the core fixed", { reason });
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: waiting }] } });
+  w.tasks = [waiting];
+  withChats(w);
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  expect(app.texts()).toContain("waiting for you to accept the task");
+  expect(app.texts().some((line) => line.includes("docs/adr"))).toBe(false);
+  await goTo(app, "tasks");
+  await app.waitFor("text:Keep the core fixed");
+  expect(app.texts()).toContain("opus, waiting for you to accept the task");
+  expect(app.texts().some((line) => line.includes("docs/adr"))).toBe(false);
+  await app.press("text:Keep the core fixed");
+  await app.waitFor("id:state-line:t1");
+  expect(app.texts()).toContain(`Pending, ${reason}`);
+});
