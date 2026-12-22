@@ -201,7 +201,7 @@ describe("a failed check judged by the task's change", () => {
       prepareTask(projects, "t1", "test/widget.test.ts");
       const checked = await projects.runChecks("t1");
       expect(checked.state).toBe("pending");
-      expect(checked.reason).toBe("waiting for acceptance");
+      expect(checked.reason).toBe("waiting for you to accept the task");
       expect(invokeCount(root)).toBe(2);
       const flaky = projects.flakyTests();
       expect(flaky).toHaveLength(1);
@@ -594,7 +594,7 @@ describe("a failed check judged by the task's change", () => {
       prepareTask(projects, "b", "other.txt", ["true"]);
       const checkedB = await projects.runChecks("b");
       expect(checkedB.state).toBe("pending");
-      expect(checkedB.reason).toBe("waiting for acceptance");
+      expect(checkedB.reason).toBe("waiting for you to accept the task");
 
       projects.tasks.close("a");
       await runningA;

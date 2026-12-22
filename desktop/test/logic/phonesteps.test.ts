@@ -185,7 +185,7 @@ describe("the words of a step's line are the desktop's, for every kind and state
       const passed = run(kind, "passed", {});
       const open = run(kind, "open", {});
       expect(stepLine({ chain, links: [passed] }, passed, 5_000).text).toBe("approved by you");
-      expect(stepLine({ chain, links: [open] }, open, 5_000).text).toBe("waiting for you");
+      expect(stepLine({ chain, links: [open] }, open, 5_000).text).toBe(`waiting for you to approve the ${kind} link`);
     }
   });
 });

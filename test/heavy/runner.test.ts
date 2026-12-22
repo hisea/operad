@@ -93,7 +93,7 @@ describe("a started task", () => {
     commitFile(session.request.cwd, "feature.txt");
     session.text("I wrote it.");
     session.end("done");
-    expect((await w.reach(task.id, pending)).reason).toBe("waiting for acceptance");
+    expect((await w.reach(task.id, pending)).reason).toBe("waiting for you to accept the task");
 
     w.runner.done(task.id, { by: "person" });
     await w.reach(task.id, done);
@@ -192,7 +192,7 @@ describe("a started task", () => {
     const session = await w.adapter.session();
     commitFile(session.request.cwd, "doc.md");
     session.end("done");
-    expect((await w.reach(task.id, pending)).reason).toBe("waiting for acceptance");
+    expect((await w.reach(task.id, pending)).reason).toBe("waiting for you to accept the task");
     w.runner.done(task.id, { by: "person" });
     await w.reach(task.id, done);
     expect(onMain(w.folder, "doc.md")).toBe("work");
@@ -537,7 +537,7 @@ describe("after the server is stopped", () => {
       const again = openWorld({ root });
       try {
         const checked = await again.reach(task.id, (current) => current.state === "pending");
-        expect(checked.reason).toBe("waiting for acceptance");
+        expect(checked.reason).toBe("waiting for you to accept the task");
         expect(checked.checked).toBe(checked.head);
         expect(readFileSync(ran, "utf8")).toBe("ran\n");
       } finally {

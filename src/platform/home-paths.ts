@@ -32,6 +32,7 @@ const PATH_KEYS = new Set([
   "sessionId",
   "skillPaths",
   "skills",
+  "writePaths",
 ]);
 
 /** Whether a field of stored JSON holds a path, so its row may differ from what is read. */

@@ -304,7 +304,7 @@ describe("a bot's chat memory and tasks", () => {
         await until(store, () => runner.tasks.get("bot-task"), (task) => task.state === "pending");
         expect(readFileSync(join(bot.folder, "check-ran.txt"), "utf8")).toBe("ran");
         expect(runner.tasks.get("bot-task")).toMatchObject({
-          reason: "waiting for acceptance",
+          reason: "waiting for you to accept the task",
           merged: -1,
         });
         expect(runner.tasks.get("bot-task")?.checked).toBe(1);
@@ -360,7 +360,7 @@ describe("a bot's chat memory and tasks", () => {
         await until(store, () => runner.tasks.get("no-checks"), (task) => task.state === "pending");
         expect(runner.tasks.get("no-checks")).toMatchObject({
           state: "pending",
-          reason: "waiting for acceptance",
+          reason: "waiting for you to accept the task",
           checked: -1,
           merged: -1,
         });
@@ -405,7 +405,7 @@ describe("a bot's chat memory and tasks", () => {
         expect(proposed).toMatchObject({
           state: "pending",
           proposed: true,
-          reason: "waiting for acceptance",
+          reason: "waiting for you to accept the task",
           owner: { type: "bot", id: "helper" },
           opener: { type: "chat", id: "bot-helper" },
           model: "small",
@@ -590,7 +590,7 @@ describe("a bot's chat memory and tasks", () => {
         await until(store, () => runner.tasks.get("bot-task"), (task) => task.state === "pending");
         expect(runner.tasks.get("bot-task")).toMatchObject({
           state: "pending",
-          reason: "waiting for acceptance",
+          reason: "waiting for you to accept the task",
           accepted: false,
           merged: -1,
         });

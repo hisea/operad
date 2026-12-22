@@ -92,6 +92,42 @@ test("a task with no chain, and a server that sends none, has no tabs", async ()
   expect(app.shows("id:message-field")).toBe(true);
 });
 
+test("a task waiting for acceptance shows the result, commit, files and pictures", async () => {
+  const w = makeStandIn();
+  const summary = task("t1", { title: "Task t1", state: "pending", reason: "waiting for you to accept the task", model: "anthropic/sonnet", updatedAt: NOW - MINUTE });
+  const asks = { result: "The page is **done**.", commit: "c1", files: ["art/icon.png", "notes.txt"] };
+  w.chats["chat-t1"] = { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: summary, messages: [person("m1", "Do the work"), agent("m2", "Built it.")], questions: [], answered: [], lastEventId: "5" };
+  w.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], asks };
+  w.details["t1/file?commit=c1&path=art/icon.png"] = { path: "art/icon.png", commit: "c1", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" };
+  w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
+  const app = await openTask(w);
+  await app.waitFor("id:task-approval");
+  expect(app.texts()).toContain("The page is done.");
+  expect(app.texts()).toContain("c1");
+  await app.waitFor("id:picture:art/icon.png");
+  expect(app.shows("id:file:notes.txt")).toBe(true);
+});
+
+test("a task waiting for acceptance whose shown step has no chat shows the approval there", async () => {
+  const w = makeStandIn();
+  const chain = [{ kind: "review", doer: "agent", changes: false, reviews: true }];
+  const progress = [{ kind: "review", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 }];
+  const asks = { result: "The change is ready.", commit: "c1", files: ["notes.txt"] };
+  chained(w, "done", {
+    state: "pending",
+    chain,
+    progress,
+    links: [{ number: 1, kind: "review", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1", findings: [] }],
+    detail: { reason: "waiting for you to accept the task", asks },
+  });
+  const app = await openTask(w);
+  await app.waitFor("id:step-panel");
+  await app.waitFor("id:approval");
+  expect(app.texts()).toContain("The change is ready.");
+  expect(app.texts()).toContain("c1");
+  expect(app.shows("id:file:notes.txt")).toBe(true);
+});
+
 test("a failed check that ran again: its line is red, its command and the end of its log are shown, and the earlier run is a row", async () => {
   const w = makeStandIn();
   failedCheck(w);
@@ -247,7 +283,9 @@ test("an approval shows what it asks, and the foot has Done as the task page has
   chained(w, "done", { state: "pending", chain: APPROVAL_CHAIN, progress, links, detail: { mayAccept: true } });
   const app = await openTask(w);
   await app.waitFor("id:approval");
-  expect(app.texts()).toContain("waiting for you");
+  expect(app.texts()).toContain("waiting for you to approve the approve link");
+  expect(app.texts()).toContain("c1");
+  expect(app.shows("id:approval-commit")).toBe(true);
   expect(app.shows("id:file:desktop/native/mod.rs")).toBe(true);
   expect(app.shows("id:done")).toBe(true);
   expect(app.shows("id:message-field")).toBe(false);
@@ -581,8 +619,8 @@ test("the chat of an agent step opens above the task too, and back returns to th
   expect(shownTab(app, KINDS)).toBe("check");
 });
 
-test("an approval that was given says what the desktop says: approved by you; one that waits says waiting for you", async () => {
-  for (const [state, words] of [["passed", "approved by you"], ["open", "waiting for you"]] as const) {
+test("an approval that was given says what the desktop says: approved by you; one that waits names the link", async () => {
+  for (const [state, words] of [["passed", "approved by you"], ["open", "waiting for you to approve the approve link"]] as const) {
     const w = makeStandIn();
     const progress = [
       { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0, startedAt: 1_000, endedAt: 2_000 },
