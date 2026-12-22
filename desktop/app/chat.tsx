@@ -1644,7 +1644,6 @@ export function ChatPage(props: ChatPageProps) {
       // The present link is followed as the chain goes on; another one stays.
       chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
       scrollOffset.set(0);
-      if (linkBody() === "own") savedPlace = undefined;
     };
     const list = listRef;
     if (linkBody() !== "own" || list === undefined) {

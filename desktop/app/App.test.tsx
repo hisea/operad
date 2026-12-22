@@ -3,6 +3,7 @@
 // server (network routes). The app's clock is manual: waits move it.
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { firstFamily } from "../src/logic/fonts";
 import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import { builds } from "./pages";
@@ -4626,7 +4627,7 @@ test("fonts: a family the system no longer has falls back to the theme's font, i
   // The family is asked for first; for what it lacks, the theme's font follows it.
   expect(app.spanStyle(SAMPLE).fontFamily).toBe("'Gone Sans', Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
   // The window's own reading text is asked in it too: nsh reports the first family it is asked for.
-  expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily).toBe("Geist");
+  expect(firstFamily(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily ?? "")).toBe("Geist");
   // It is listed as the choice, so that it can be chosen again or replaced.
   expect(app.accessibility("id:family:reading")?.value).toBe("Gone Sans");
   await app.press("id:family:reading");
@@ -4735,16 +4736,16 @@ test("fonts: the person's Reading and Code reach the open page's title, chat tex
   await app.waitFor("id:title");
   // The title grows with the reading size (26 of 15 is 31.2 of 18) and keeps its semibold; its face is the person's.
   const title = app.spanStyle("id:title >> text:Plan the release");
-  expect(title.fontFamily).toBe("Newsreader");
+  expect(firstFamily(title.fontFamily ?? "")).toBe("Newsreader");
   expect(Math.round(title.fontSize * 10)).toBe(312);
   expect(title.fontWeight).toBe(600);
   // The id is in the Code face and size, 12 of 13 on 15.
   const id = app.spanStyle("text:t-one");
-  expect(id.fontFamily).toBe("monospace");
+  expect(firstFamily(id.fontFamily ?? "")).toBe("monospace");
   expect(Math.round(id.fontSize * 100)).toBe(1385);
   // The Interface: the sidebar's labels.
   const nav = app.spanStyle("id:nav:tasks >> text:Tasks");
-  expect(nav.fontFamily).toBe("JetBrains Mono");
+  expect(firstFamily(nav.fontFamily ?? "")).toBe("JetBrains Mono");
   expect(Math.round(nav.fontSize * 100)).toBe(1500);
 });
 

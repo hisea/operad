@@ -1,6 +1,7 @@
 // `nsh test`: the task id pill alone (the pages' own use of it is in App.test.tsx).
 // The clock is the test's: a second passes when the test waits it.
 import { expect, open, test } from "nsh/test";
+import { firstFamily } from "../src/logic/fonts";
 import { MOTION_MS } from "../src/logic/motion";
 
 const options = { platform: "macos", width: 600, height: 700, clock: {}, colorScheme: "light" } as const;
@@ -22,7 +23,8 @@ for (const scheme of ["light", "dark"] as const) {
     expect(app.layout(`${BAR} >> text:${ID}`)?.x).toBe((app.layout(BAR)?.x ?? 0) + 6);
     expect(app.layout(BAR)?.width).toBe((app.layout(`${BAR} >> text:${ID}`)?.width ?? 0) + 12);
     expect(app.viewStyle(BAR)).toMatchObject({ backgroundColor: colors.tint, cornerRadii: [5, 5, 5, 5] });
-    expect(app.spanStyle(`${BAR} >> text:${ID}`)).toMatchObject({ fontFamily: "JetBrains Mono", fontSize: 12, color: `${colors.mid}ff` });
+    const idStyle = app.spanStyle(`${BAR} >> text:${ID}`);
+    expect({ ...idStyle, fontFamily: firstFamily(idStyle.fontFamily ?? "") }).toMatchObject({ fontFamily: "JetBrains Mono", fontSize: 12, color: `${colors.mid}ff` });
     await app.hover(BAR);
     expect(app.viewStyle(BAR)?.backgroundColor).toBe(colors.hover);
     expect(app.spanStyle(`${BAR} >> text:${ID}`).color).toBe(`${colors.ink}ff`);

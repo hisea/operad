@@ -4345,3 +4345,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-22hq-M8 | ios/app/steps.tsx | an approval on the phone shows no commit | ios/app/steps.test.tsx: an approval shows what it asks, and the foot has Done as the task page has it |
 | 261221-22hq-M9 | ios/app/task.tsx | a waiting task shows no approval on its page | ios/app/steps.test.tsx: a task waiting for acceptance shows the result, commit, files and pictures |
 | 261221-22hq-M10 | ios/app/steps.tsx | a waiting task whose shown step has no chat shows no approval | ios/app/steps.test.tsx: a task waiting for acceptance whose shown step has no chat shows the approval there |
+| 261221-22hq-M11 | desktop/app/chat.tsx | returning to the chat after another link cleared the saved reading place | desktop/app/App.test.tsx: a press on Review in the strip shows the review at its top, and Code returns to the place in the chat where the person was, from the header's pills too |
