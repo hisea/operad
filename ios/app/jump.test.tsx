@@ -1,27 +1,15 @@
 // Headless tests of the button that jumps to the end of a chat or a running output on the phone (`nsh test
 // jump.test.tsx`), boards ios/design/boards/ChatJump*. The rules of when it shows and wears its dot are
 // desktop/test/logic/jump.test.ts.
-import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { event, makeStandIn, type StandIn } from "./stand-in";
 import { chained, longChat, NOW, withFindings } from "./steps-fixture";
 
-const SERVICE = "io.operad.ios.next";
-
 async function openTask(w: StandIn, options: { readonly languages?: string[] } = {}): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  const app = await open("./App.tsx", {
-    platform: "ios",
+  const app = await openPhone("./App.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": () => undefined,
-        "Keychain.delete": () => undefined,
-      },
-    },
+    languages: options.languages,
   });
   await app.waitFor("id:row:task:t1");
   await app.press("id:row:task:t1");
