@@ -644,6 +644,15 @@ describe("the Folder field's text", () => {
     expect(folderTyped("settings", "", BASE, present)).toBeUndefined();
   });
 
+  test("~ stands for the home of the folder shown, not of a default folder with another home or none", () => {
+    for (const base of ["/srv/operad/bots", "/home/other/.operad/bots"]) {
+      expect(folderTyped("settings", "~/work", base, "/home/me/work")).toBe("/home/me/work");
+      expect(folderTyped("new", "~/work", base, "/home/me/work")).toBe("/home/me/work");
+    }
+    // A present folder outside any home shows no `~`: a typed one is the default folder's home.
+    expect(folderTyped("settings", "~/work", "/home/me/.operad/bots", "/srv/work")).toBe("/home/me/work");
+  });
+
   test("options that come while the field is open and nothing is typed fill it with the default, caret at the end; what was typed stays", () => {
     expect(folderField(undefined, "new", undefined, undefined)).toEqual({ text: "", caret: 0 });
     expect(folderField(undefined, "new", undefined, BASE)).toEqual({ text: "~/.operad/bots/", caret: 15 });

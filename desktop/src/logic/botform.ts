@@ -405,7 +405,8 @@ export function folderField(
 export function folderTyped(mode: "new" | "settings", typed: string, defaultFolder: string | undefined, present: string | undefined): string | undefined {
   const text = typed.trim();
   if (text === "") return undefined;
-  const folder = expandedPath(text, defaultFolder ?? present);
+  // `~` in the field stands for the home of the folder it showed: the present or chosen one, else the default.
+  const folder = expandedPath(text, present !== undefined && homeOf(present) !== undefined ? present : defaultFolder);
   if (mode === "new" && defaultFolder !== undefined && withoutSlashes(folder) === withoutSlashes(defaultFolder)) return undefined;
   return folder;
 }

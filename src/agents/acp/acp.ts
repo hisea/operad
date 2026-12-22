@@ -63,6 +63,8 @@ export type AcpEnd =
       readonly configId?: string;
       readonly error: AcpError;
       readonly sessionId: string | null;
+      /** The session the agent answered a load with, when it is not the one asked for. */
+      readonly otherSession?: string;
     };
 
 /** One permission option the agent offers. */
@@ -450,10 +452,21 @@ export class AcpClient {
             return;
           }
           this.session = sessionId;
-        } else if (typeof result.sessionId === "string" && result.sessionId.length > 0) {
-          // An agent may answer a load with the id it loaded. A different id
-          // means it opened another session, which the caller reports.
-          this.session = result.sessionId;
+        } else if (
+          // The protocol lets a load be answered without an id. A different id
+          // means the agent is in another session, where nothing may be sent.
+          typeof result.sessionId === "string" &&
+          result.sessionId.length > 0 &&
+          result.sessionId !== this.options.resumeSession
+        ) {
+          this.end({
+            kind: "error",
+            stage: "session",
+            error: { code: -32603, message: "the agent answered with another session" },
+            sessionId: this.session,
+            otherSession: result.sessionId,
+          });
+          return;
         }
         const ready = this.session;
         if (ready !== null) this.options.onReady?.(ready);
@@ -465,7 +478,12 @@ export class AcpClient {
         this.nextStage();
         return;
       case "prompt": {
-        const stopReason = typeof result.stopReason === "string" ? result.stopReason : "end_turn";
+        const stopReason = result.stopReason;
+        // The protocol requires it: an answer without one does not say the reply is complete.
+        if (typeof stopReason !== "string") {
+          this.fail("prompt", { code: -32603, message: "the agent ended the turn without a stop reason" });
+          return;
+        }
         const usage = addUsage(
           this.accumulatedUsage,
           isRecord(result.usage) ? (result.usage as AcpUsage) : null,

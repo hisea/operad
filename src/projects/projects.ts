@@ -35,9 +35,9 @@ import type {
   TasksOptions,
 } from "../tasks/types.ts";
 import { openTasks } from "../tasks/tasks.ts";
+import { taskCheckDefinitions } from "../tasks/project-settings.ts";
 import {
   runPrepareCommands,
-  taskCheckDefinitions,
   type CheckRunOutcome,
   type CommandOutcome,
   type PrepareResult,
@@ -912,13 +912,13 @@ export function openProjects(options: ProjectsOptions): Projects {
     settings: () => settings,
     applySettings(next) {
       settings = resolveProjectSettings(next);
-      setCheckQueueForProject(projectPath, settings);
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
+      setCheckQueueForProject(projectPath, settings);
     },
     async reloadSettings() {
       settings = resolveProjectSettings(await loadProjectSettings(projectPath));
-      setCheckQueueForProject(projectPath, settings);
       if (options.tasks === undefined) tasks.setProjectSettings(undefined, settings);
+      setCheckQueueForProject(projectPath, settings);
       return settings;
     },
     openTask(input, openOptions) {

@@ -472,7 +472,9 @@ describe("the radian adapter", () => {
     const { end } = await runSession(
       await env.adapter.resume({ ...request(env, {}), sessionId: "session-7" }),
     );
+    // This radian answers the load without an id, as the protocol allows.
     expect(end.reason).toBe("done");
+    expect(end.sessionId).toBe("session-7");
     expect(env.recordOf().loadedSession).toBe("session-7");
     expect(env.methods()).toContain("session/load");
     expect(env.methods()).not.toContain("session/new");

@@ -221,4 +221,10 @@ describe("convertVsCodeTheme", () => {
     expect(named(42)).toBe("the-id");
     expect(named(undefined)).toBe("the-id");
   });
+
+  test("the menu colour is the file's menu.background, else its editor widget's", () => {
+    const menu = (colors: Record<string, string>): string | undefined => loaded({ ...DARK, colors: { ...DARK.colors, ...colors } }).theme?.color.menu;
+    expect(menu({ "menu.background": "#22262F", "editorWidget.background": "#1B1F27" })).toBe("#22262f");
+    expect(menu({ "editorWidget.background": "#1B1F27" })).toBe("#1b1f27");
+  });
 });

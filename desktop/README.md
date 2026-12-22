@@ -31,13 +31,15 @@ asked).
   on this computer (`serve.json` in `OPERAD_HOME`, else `~/.operad`), it
   asks once and registers the server as the person's service with
   `operad serve install`, then waits for it to answer, and makes its token
-  with `operad serve token --client "operad desktop"`. Until operad is packaged
-  into the app, it runs `operad` from PATH, in the home folder
-  (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
+  with `operad serve token --client "operad desktop"`. The app does not carry
+  `operad`: a packaged app (`scripts/desktop-package.ts`) runs it through
+  `/usr/bin/env` with the PATH stored when it was packaged
+  (`app/launchpath.ts`), and a run from source runs `operad` from the host's
+  PATH, both in the home folder (`app/operad.ts`). nsh looks the name up in PATH's absolute folders only, in
   order, passing over empty and relative entries; `operad-path-check/` checks
   that for real. When none of them has `operad` the app says so. nsh 0.10
-  gives a child no environment of its own, so `operad` itself runs with the
-  host's PATH as it is, relative entries included. A person who said no
+  gives a child no environment of its own, so `operad` itself runs from source
+  with the host's PATH as it is, relative entries included. A person who said no
   pairs, or presses This computer on the server page.
 - **Pairing.** By the pasted link or an address and a token. The token is kept
   in the keychain through `nsh-keychain` (service `io.operad.desktop`, account
@@ -55,7 +57,11 @@ asked).
   sheet. Done's confirmation for the server's two refusal lines is a risky
   notice. The inbox's login link opens only if the server gave it and it is
   https. Below 900 points the window is narrow: icons only in the sidebar,
-  the list alone, and a back button from the sheet. Packaging is a later task.
+  the list alone, and a back button from the sheet.
+- **Updates** (`src/logic/update.ts`, `app/updates.ts`). A packaged app looks
+  for its update at `/updates/desktop/latest.json` of the server it uses; when
+  one is downloaded and checked, it offers "Restart to update". A run from
+  source finds none.
 - **Themes** (`src/logic/theme.ts`). A theme is a file in the W3C Design
   Tokens format (`$value`, `$type`, `$description`, aliases such as
   `{color.now}`) checked by `theme.schema.json`: the colors (with the
@@ -206,7 +212,8 @@ again when the app is reopened. The app's one owner of the held inbox
 (`src/logic/heldinbox.ts`) orders every inbox read and gives what it accepts to
 the sidebar, the pages and the menu bar. A secondary click, and a system that
 does not say where its icon is (always Linux), show a native menu with the
-waiting items and the three entries instead.
+waiting items and the three entries instead, with "Restart to update" above
+Quit when an update waits.
 
 In the Native Shell app (`app/menubar.ts`) the clock is the app's own
 `setTimeout`, which `nsh test` runs on a manual clock; the inbox page hands

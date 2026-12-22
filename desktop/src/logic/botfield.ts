@@ -106,6 +106,32 @@ export function replyRuns(view: { readonly messages: readonly Message[]; readonl
   return last !== undefined && speakerKindOf(last) === "person" && last.id !== quiet;
 }
 
+// When each chat's running turn began, and the person's message it answers: a page opened again counts on.
+const turns = new Map<string, { readonly after: string; readonly at: number }>();
+
+/**
+ * When the turn of a chat with no task began, on the app's clock: the moment it was first seen to run; null while none
+ * runs. `previous` is what the page had. It is kept by chat until the turn is seen to have ended, or the person's last
+ * message is another one.
+ */
+export function turnStartIn(
+  chat: string,
+  view: { readonly task?: unknown; readonly messages: readonly Message[]; readonly output: string; readonly steps: readonly unknown[] },
+  quiet: string | undefined,
+  previous: number | null | undefined,
+  now: number,
+): number | null {
+  if (view.task !== undefined || !replyRuns(view, quiet)) {
+    turns.delete(chat);
+    return null;
+  }
+  const after = view.messages.findLast((message) => speakerKindOf(message) === "person")?.id ?? "";
+  const kept = turns.get(chat);
+  const at = previous ?? (kept?.after === after ? kept.at : now);
+  turns.set(chat, { after, at });
+  return at;
+}
+
 /** The path a `file:` URL names, or undefined for any other URL. */
 export function pathOfFileUrl(url: string): string | undefined {
   if (!url.toLowerCase().startsWith("file:")) return undefined;

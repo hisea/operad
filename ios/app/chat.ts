@@ -4,7 +4,7 @@
 // the page was left is dropped.
 import { computed, signal, untracked } from "nsh";
 import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
-import { outgoing, replyRuns, type Chip } from "../../desktop/src/logic/botfield";
+import { outgoing, replyRuns, turnStartIn, type Chip } from "../../desktop/src/logic/botfield";
 import { changeOf, type MenuList } from "../../desktop/src/logic/botmenu";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
@@ -73,8 +73,7 @@ export class ChatSession {
   /** When a turn that runs in a chat with no task began, on the app's clock: the moment it was first seen to run. */
   readonly turnStartedAt = computed((previous: number | null | undefined): number | null => {
     const now = this.view();
-    if (now === undefined || now.task !== undefined || !replyRuns(now, this.stoppedAt())) return null;
-    return previous ?? Date.now();
+    return now === undefined ? null : turnStartIn(this.chat, now, this.stoppedAt(), previous, Date.now());
   });
 
   private readonly stop = new AbortController();

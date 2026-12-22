@@ -598,6 +598,7 @@ describe("the project's checks queue", () => {
       commitIn(ensured.path, "m.txt");
       projects.tasks.finishWork("m");
       projects.tasks.checkFailed("m", "red");
+      projects.tasks.start("m");
       projects.tasks.finishWork("m");
       projects.tasks.checkFailed("m", "red");
       const accepted = projects.tasks.accept("m", "person", {

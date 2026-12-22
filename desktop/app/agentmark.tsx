@@ -27,15 +27,14 @@ export function AgentIcon(props: { readonly agent: string | undefined; readonly 
 
 /**
  * The circle before who wrote a reply: the agent's mark, or its first letter
- * when it has none. A screen reader hears the agent's name.
+ * when it has none. A screen reader hears the agent's name, unless the circle is
+ * `decorative`: a bot's chat names the bot beside it.
  */
-export function AgentCircle(props: { readonly testID?: string; readonly agent: string }) {
+export function AgentCircle(props: { readonly testID?: string; readonly agent: string; readonly decorative?: boolean }) {
   return (
     <View
       {...(props.testID === undefined ? {} : { testID: props.testID })}
-      role="image"
-      accessible
-      accessibilityLabel={props.agent}
+      {...(props.decorative === true ? { accessibilityElementsHidden: true } : { role: "image", accessible: true, accessibilityLabel: props.agent })}
       class="size-[22px] shrink-0 items-center justify-center rounded-full bg-fill"
     >
       {() =>
