@@ -38,6 +38,7 @@ describe("a review over HTTP", () => {
     const f = await httpFixture();
     const refused = await f.api.startReview("helper").catch((error: unknown) => error);
     expect(refused instanceof OperadApiError && refused.status).toBe(409);
+    expect(refused instanceof Error && refused.message).toBe("this server does not reflect bots");
     await f.stop();
   });
 

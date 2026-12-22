@@ -8,7 +8,7 @@ import { shortModel } from "./steps";
 import { WORDS } from "./words";
 
 /** The commands that are built: the board's `/retry` and `/status` are not. */
-export type CommandName = "/model" | "/effort" | "/new" | "/review";
+export type CommandName = "/model" | "/effort" | "/new" | "/reflect";
 
 export interface Command {
   readonly name: CommandName;
@@ -27,7 +27,7 @@ export function commandsFor(text: string, settings: ChatSettings | undefined): r
     { name: "/model", line: WORDS.chooseModel },
     { name: "/effort", line: WORDS.chooseEffort },
     { name: "/new", line: WORDS.newTopic },
-    { name: "/review", line: WORDS.reviewCommandLine },
+    { name: "/reflect", line: WORDS.reviewCommandLine },
   ];
   return all.filter((command) => command.name.startsWith(typed) && (command.name !== "/model" || hasList(settings, "model")) && (command.name !== "/effort" || hasList(settings, "effort")));
 }

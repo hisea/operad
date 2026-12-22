@@ -3,6 +3,7 @@
 // a proposal for the bot's memory, answered in the chat. The words and the logic are the desktop's. The server is a
 // stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App, type LayoutTreeNode } from "nsh/test";
+import { WORD_TABLES } from "../../desktop/src/logic/words";
 import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
@@ -180,9 +181,15 @@ test('"/" lists the commands above the field, what is typed narrows it, and noth
   const app = await openBot(w);
   await app.type("id:draft", "/");
   await app.waitFor("id:commands");
+  expect(app.shows("id:command:/model")).toBe(true);
+  expect(app.shows("id:command:/effort")).toBe(true);
+  expect(app.shows("id:command:/new")).toBe(true);
+  expect(app.shows("id:command:/reflect")).toBe(true);
+  expect(app.shows("id:command:/review")).toBe(false);
   expect(app.texts()).toContain("Choose the model");
   expect(app.texts()).toContain("Choose the effort");
   expect(app.texts()).toContain("New topic");
+  expect(app.texts()).toContain("Read the recent chats and propose what to remember.");
   await app.type("id:draft", "e");
   await app.waitFor("id:command:/model", { state: "gone" });
   expect(app.shows("id:command:/effort")).toBe(true);
@@ -213,6 +220,47 @@ test('a line that only begins with "/" is sent', async () => {
   expect(app.shows("id:commands")).toBe(false);
   await app.submit("id:draft");
   await app.waitFor("id:message:m3");
+  expect(app.shows("id:list:effort")).toBe(false);
+});
+
+test('"/reflect" starts reflecting on the bot and sends nothing; "/review" and an unknown command are ordinary text, not effort', async () => {
+  const w = world();
+  w.answers["/v1/bots/b1/review"] = () => ({ body: { started: true } });
+  w.answers[`/v1/chats/${CHAT}/messages`] = (body) => {
+    const text = (JSON.parse(body) as { text?: string }).text ?? "";
+    return { body: { chat: CHAT, delivered: true, message: person("m-sent", text) } };
+  };
+  const app = await openBot(w);
+  await app.type("id:draft", "/ref");
+  await app.waitFor("id:command:/reflect");
+  await app.press("id:command:/reflect");
+  await app.waitUntil(() => w.posts.some((post) => post.path === "/v1/bots/b1/review"));
+  expect(w.posts.filter((post) => post.path === `/v1/chats/${CHAT}/messages`)).toHaveLength(0);
+  expect(app.shows("id:list:effort")).toBe(false);
+  expect(app.value("id:draft") ?? "").toBe("");
+  await app.type("id:draft", "/review");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-sent");
+  expect(app.shows("id:list:effort")).toBe(false);
+  expect(w.posts.filter((post) => post.path === `/v1/chats/${CHAT}/messages`).map((post) => JSON.parse(post.body))).toEqual([{ text: "/review" }]);
+  await app.type("id:draft", "/zzz");
+  expect(app.shows("id:commands")).toBe(false);
+  await app.submit("id:draft");
+  await app.waitUntil(() => w.posts.filter((post) => post.path === `/v1/chats/${CHAT}/messages`).length === 2);
+  expect(app.shows("id:list:effort")).toBe(false);
+  expect(w.posts.filter((post) => post.path === "/v1/bots/b1/review")).toHaveLength(1);
+});
+
+test('"/reflect" refused says why under the field', async () => {
+  const w = world();
+  w.answers["/v1/bots/b1/review"] = () => ({ status: 409, body: { message: "this server does not reflect bots" } });
+  const app = await openBot(w);
+  await app.type("id:draft", "/reflect");
+  await app.submit("id:draft");
+  await app.waitFor("id:send-refusal");
+  expect(app.texts()).toContain("this server does not reflect bots");
+  expect(app.shows("id:list:effort")).toBe(false);
 });
 
 test('"/new" makes a topic of the bot and opens it', async () => {
@@ -278,8 +326,25 @@ test("in Chinese the sheet and the commands say the desktop's words", async () =
   await app.type("id:draft", "/");
   await app.waitFor("text:选择模型");
   await app.clear("id:draft");
+  await app.type("id:draft", "/reflect");
+  await app.waitFor("id:command:/reflect");
+  expect(app.texts()).toContain("读最近的对话，提议该记住什么。");
+  await app.clear("id:draft");
   await app.press("id:chat-menu");
   await app.waitFor("text:已用上下文");
+});
+
+test("the memory settings words are the desktop's in English and the same Chinese on the phone", () => {
+  expect([WORD_TABLES.en.reviewAutomatically, WORD_TABLES.en.reviewAutomaticallyLine, WORD_TABLES.en.reviewNow]).toEqual([
+    "Reflect automatically",
+    "Reflecting reads the recent chats and proposes what to remember. At most 4 times a day.",
+    "Reflect now",
+  ]);
+  expect([WORD_TABLES["zh-Hans"].reviewAutomatically, WORD_TABLES["zh-Hans"].reviewAutomaticallyLine, WORD_TABLES["zh-Hans"].reviewNow]).toEqual([
+    "自动回顾",
+    "回顾会读最近的对话，提议该记住什么。每天最多 4 次。",
+    "立即回顾",
+  ]);
 });
 
 test("an event of the stream changes the context used on the ring", async () => {
