@@ -1,7 +1,7 @@
 /**
  * What the desktop's views draw from a task, apart from how: the step bars
  * (of prepare, work, check, merge, or a chain's links), the short time since a
- * change, the model's short name, the Tasks table's columns, and its groups by state.
+ * change, the Tasks table's columns, and its groups by state.
  */
 import type { CheckResult, TaskDetail, TaskState, TaskSummary } from "../api/operad-api";
 import { chainBars } from "./chain";
@@ -78,13 +78,6 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
  */
 export function barPulses(task: Pick<TaskSummary, "state" | "step">, options: { readonly asking?: boolean } = {}): boolean {
   return task.state === "working" && options.asking !== true;
-}
-
-/** The model's short name: the part after its last slash, or empty when absent. */
-export function shortModel(model: string | undefined): string {
-  if (model === undefined || model === "") return "";
-  const slash = model.lastIndexOf("/");
-  return slash < 0 ? model : model.slice(slash + 1);
 }
 
 /**

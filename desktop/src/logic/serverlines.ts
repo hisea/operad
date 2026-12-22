@@ -4,7 +4,7 @@
  * the server's English text, as an older server that sends no code does.
  */
 import type { Message, ServerLine } from "../api/operad-api";
-import { dateTimeText, nextLine, shownZone, whenText, withTimesRead, type Reading } from "./scheduled";
+import { nextLine, shownZone, whenText, withTimesRead, type Reading } from "./scheduled";
 import { wordsLanguage } from "./words";
 
 const zh = {

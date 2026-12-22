@@ -10,7 +10,7 @@ import { parsePiModels } from "../../src/agents/pi/models.ts";
 import type { CommandResult, CommandRunner, StartCommandOptions, StartedCommand } from "../../src/agents/usage/model.ts";
 import { manualClock } from "../manual-clock.ts";
 
-// What each program printed on this computer (claude 2.1.353, codex-cli 0.177.4, pi 1.10.0, agy 1.6.1, grok 2.0.25),
+// What each program printed on this computer (claude 2.1.355, codex-cli 0.177.4, pi 1.10.0, agy 1.6.1, grok 2.0.25),
 // cut to a few entries and with the account left out. One model of codex's is marked hidden by hand.
 
 const CLAUDE_INITIALIZE = {
