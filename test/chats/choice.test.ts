@@ -77,6 +77,38 @@ describe("what a person chose for one chat", () => {
     }
   });
 
+  test("a chosen agent is kept over a restart and over a change of the chat's own settings, with what was chosen for it", async () => {
+    const f = await setup();
+    const other = new AwaitedAdapter("claude");
+    f.chats.setAdapters([f.adapter, other]);
+    f.chats.choose("c1", { model: "large", effort: "high", access: "full" });
+    // Another agent: what was chosen for the earlier one is dropped.
+    expect(f.chats.choose("c1", { agent: "claude" })).toEqual({ agent: "claude" });
+    expect(f.chats.choose("c1", { model: "haiku" })).toEqual({ agent: "claude", model: "haiku" });
+    f.store.close();
+    const again = f.open();
+    try {
+      again.chats.setAdapters([f.adapter, other]);
+      again.chats.configure("c1", { agent: "fake", model: "newer", folder: "/work", access: EDITS });
+      expect(await again.chats.chosen("c1")).toEqual({ agent: "claude", model: "haiku" });
+      const session = await turn(again.chats, other, "one");
+      expect(session.request).toMatchObject({ model: "haiku", access: { level: "edits" } });
+      expect(session.request.effort).toBeUndefined();
+    } finally {
+      again.store.close();
+    }
+  });
+
+  test("an agent the server does not run is not chosen", async () => {
+    const f = await setup();
+    try {
+      expect(() => f.chats.choose("c1", { agent: "nobody" })).toThrow('there is no agent "nobody"');
+      expect(await f.chats.chosen("c1")).toEqual({});
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("the choice is kept over a restart and over a change to the chat's own settings", async () => {
     const f = await setup();
     f.chats.choose("c1", { model: "large", access: "full" });

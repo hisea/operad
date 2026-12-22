@@ -198,7 +198,11 @@ export function withFresh(view: ChatView): ChatView {
 
 /** What the chat runs with now, as the server said. */
 export function withSettings(view: ChatView, settings: ChatSettings): ChatView {
-  return { ...view, settings };
+  const agent = settings.agent?.value;
+  if (agent === undefined || agent === view.agent) return { ...view, settings };
+  // The model the chat named is the earlier agent's.
+  const { model: _earlier, ...rest } = view;
+  return { ...rest, agent, settings };
 }
 
 /** Records the answer this window gave, so the question shows it once it ends. */

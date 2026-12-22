@@ -1550,7 +1550,8 @@ public struct Chat: Codable, Sendable, Equatable {
 public struct ChatSettingValue: Codable, Sendable, Equatable {
     /// The value in force; absent when the agent's own is used.
     public var value: String?
-    /// True when it is the bot's own, not one chosen for this chat.
+    /// True when none is chosen for this chat: it is the bot's own, or on another agent than the
+    /// bot's that agent's own.
     public var isDefault: Bool
 
     public init(value: String? = nil, isDefault: Bool) {
@@ -1559,9 +1560,25 @@ public struct ChatSettingValue: Codable, Sendable, Equatable {
     }
 }
 
+public struct ChatAgentChoice: Codable, Sendable, Equatable {
+    public var name: String
+    /// The access levels the agent can carry.
+    public var access: [BotAccess]
+    /// False when the agent cannot carry the bot's access level: it is shown and refused.
+    public var choosable: Bool
+
+    public init(name: String, access: [BotAccess], choosable: Bool) {
+        self.name = name
+        self.access = access
+        self.choosable = choosable
+    }
+}
+
 public struct ChatChoices: Codable, Sendable, Equatable {
-    /// The models of the bot's agent: what it says it has, then the settings' model and the bot's
-    /// own when they are not among them.
+    /// The agents of the server that are installed on this computer.
+    public var agents: [ChatAgentChoice]?
+    /// The models of the chat's agent: what it says it has, then the settings' model, and on the
+    /// bot's agent the bot's own, when they are not among them.
     public var models: [String]
     /// True when the agent has no way to list its models, or did not answer: any model's name is
     /// accepted.
@@ -1571,7 +1588,8 @@ public struct ChatChoices: Codable, Sendable, Equatable {
     /// The access levels the agent can carry.
     public var access: [BotAccess]
 
-    public init(models: [String], typed: Bool, efforts: [String], access: [BotAccess]) {
+    public init(agents: [ChatAgentChoice]? = nil, models: [String], typed: Bool, efforts: [String], access: [BotAccess]) {
+        self.agents = agents
         self.models = models
         self.typed = typed
         self.efforts = efforts
@@ -1581,12 +1599,14 @@ public struct ChatChoices: Codable, Sendable, Equatable {
 
 /// What a bot's chat runs with and what can be chosen. Only a bot's chat has it.
 public struct ChatSettings: Codable, Sendable, Equatable {
+    public var agent: ChatSettingValue?
     public var model: ChatSettingValue
     public var effort: ChatSettingValue
     public var access: ChatSettingValue
     public var options: ChatChoices
 
-    public init(model: ChatSettingValue, effort: ChatSettingValue, access: ChatSettingValue, options: ChatChoices) {
+    public init(agent: ChatSettingValue? = nil, model: ChatSettingValue, effort: ChatSettingValue, access: ChatSettingValue, options: ChatChoices) {
+        self.agent = agent
         self.model = model
         self.effort = effort
         self.access = access
@@ -1634,14 +1654,18 @@ public struct ChatTools: Codable, Sendable, Equatable {
     }
 }
 
-/// What to set for the chat; what is not named stays, and null puts the bot's own back.
+/// What to set for the chat; what is not named stays, and null puts the bot's own back. When
+/// the agent changes, the model, effort and access chosen for the earlier one are dropped.
 public struct ChatSettingsChange: Codable, Sendable, Equatable {
+    /// An agent of the options' `agents` whose `choosable` is true.
+    public var agent: String?
     public var model: String?
     public var effort: String?
     /// One of plan, edits and full.
     public var access: String?
 
-    public init(model: String? = nil, effort: String? = nil, access: String? = nil) {
+    public init(agent: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil) {
+        self.agent = agent
         self.model = model
         self.effort = effort
         self.access = access

@@ -1,4 +1,4 @@
-// The model, effort and access of a bot's chat on the phone, and the context used (board BotChatControls): the ring
+// The agent, model, effort and access of a bot's chat on the phone, and the context used (board BotChatControls): the ring
 // beside "Add a file" opens a sheet at the foot with a row for each, and the context used under them. A row turns the
 // sheet into its choices, drawn as the radio rows of the board BotSettingsAccess; the list of models has the search of
 // the desktop's. What can be chosen, the groups, the search and the words are the desktop's (desktop/src/logic/botmenu.ts,
@@ -7,6 +7,7 @@
 import { computed, Image, linkedSignal, safeAreaInsets, Scroll, Text, token, untracked, View, windowSize, type Signal } from "nsh";
 import { Button as BaseButton, Input, Sheet } from "nsh/base";
 import type { BotAccess, ChatSettings, Context } from "../../desktop/src/api/operad-api";
+import { AgentIcon } from "../../desktop/app/agentmark";
 import { shadow } from "../../desktop/app/raised";
 import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, reasonFor, valueText, type MenuList } from "../../desktop/src/logic/botmenu";
 import { contextColumns, contextRing, contextRingSource, type ContextRing } from "../../desktop/src/logic/context";
@@ -17,15 +18,15 @@ import { Glyph } from "./ui";
 /** What the sheet shows: its three rows, the choices of one, or nothing while it is closed. */
 export type ChatMenu = "menu" | MenuList | undefined;
 
-const LISTS: readonly MenuList[] = ["model", "effort", "access"];
+const LISTS: readonly MenuList[] = ["agent", "model", "effort", "access"];
 
 function listName(list: MenuList): string {
-  return list === "model" ? WORDS.model : list === "effort" ? WORDS.effort : WORDS.access;
+  return list === "agent" ? WORDS.agent : list === "model" ? WORDS.model : list === "effort" ? WORDS.effort : WORDS.access;
 }
 
 /** The name of the ring's button and of the sheet, of words the app has. */
 export function chatMenuName(): string {
-  return WORDS.joined([WORDS.model, WORDS.effort, WORDS.access]);
+  return WORDS.joined(LISTS.map(listName));
 }
 
 /** The ring of the context used, at 18: `now`, and `warn` when nearly used up (boards BotContext75, BotContext90). */
@@ -84,6 +85,8 @@ function ChoiceRow(props: {
   readonly line?: string | undefined;
   readonly chosen: boolean;
   readonly dimmed?: boolean;
+  /** On a row of the agent list: whose mark stands before the name; empty leaves its room. */
+  readonly mark?: string | undefined;
   readonly onPress: () => void;
 }) {
   return (
@@ -96,6 +99,7 @@ function ChoiceRow(props: {
       onPress={props.onPress}
       class={`min-h-[52px] w-full flex-row items-center gap-3 rounded-(--radius-16) py-2 pr-3 pl-4 focus-visible:ring-2 focus-visible:ring-now ${props.dimmed === true ? "opacity-45" : ""}`}
     >
+      {props.mark === undefined ? null : <AgentIcon agent={props.mark} color={token("ink")} />}
       <View class="min-w-0 flex-1">
         <Text class={`text-base leading-[22px] text-ink ${props.chosen ? "font-semibold" : "font-medium"}`}>
           {props.runs === undefined ? props.label : props.runs.map((run) => (run.marked ? <Text class="font-semibold underline">{run.text}</Text> : run.text))}
@@ -153,7 +157,12 @@ export function ChatMenuSheet(props: {
               class="min-h-[52px] w-full flex-row items-center gap-3 pr-3 pl-4 focus-visible:ring-2 focus-visible:ring-now"
             >
               <Text class="shrink-0 text-base text-ink">{listName(list)}</Text>
-              <Text testID={`menu-value:${list}`} class="min-w-0 flex-1 text-right text-base text-mid line-clamp-1">
+              {list === "agent" ? (
+                <View class="min-w-0 flex-1 flex-row justify-end">
+                  <AgentIcon agent={settings.agent?.value} color={token("ink")} />
+                </View>
+              ) : null}
+              <Text testID={`menu-value:${list}`} class={`min-w-0 text-right ${list === "agent" ? "shrink" : "flex-1"} text-base text-mid line-clamp-1`}>
                 {valueText(settings, list, props.model())}
               </Text>
               <Glyph name="right" color={token("weak")} />
@@ -218,7 +227,7 @@ export function ChatMenuSheet(props: {
     );
   };
 
-  const otherRows = (settings: ChatSettings, list: "effort" | "access") => (
+  const otherRows = (settings: ChatSettings, list: "agent" | "effort" | "access") => (
     <View>
       {choicesOf(settings, list).map((choice, at) => (
         <View>
@@ -226,6 +235,7 @@ export function ChatMenuSheet(props: {
           <ChoiceRow
             testID={`choice:${list}:${choice.value ?? "default"}`}
             label={choice.label}
+            mark={list === "agent" ? (choice.agent ?? "") : undefined}
             line={reasonFor(settings, props.agent(), choice) ?? (list === "access" && choice.value !== null ? accessLine(choice.value as BotAccess) : undefined)}
             chosen={choice.chosen}
             dimmed={choice.dimmed}

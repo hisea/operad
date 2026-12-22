@@ -998,14 +998,27 @@ export interface Chat {
 export interface ChatSettingValue {
   /** The value in force; absent when the agent's own is used. */
   readonly value?: string;
-  /** True when it is the bot's own, not one chosen for this chat. */
+  /**
+   * True when none is chosen for this chat: it is the bot's own, or on another agent than the
+   * bot's that agent's own.
+   */
   readonly isDefault: boolean;
 }
 
+export interface ChatAgentChoice {
+  readonly name: string;
+  /** The access levels the agent can carry. */
+  readonly access: readonly BotAccess[];
+  /** False when the agent cannot carry the bot's access level: it is shown and refused. */
+  readonly choosable: boolean;
+}
+
 export interface ChatChoices {
+  /** The agents of the server that are installed on this computer. */
+  readonly agents?: readonly ChatAgentChoice[];
   /**
-   * The models of the bot's agent: what it says it has, then the settings' model and the bot's
-   * own when they are not among them.
+   * The models of the chat's agent: what it says it has, then the settings' model, and on the
+   * bot's agent the bot's own, when they are not among them.
    */
   readonly models: readonly string[];
   /**
@@ -1021,6 +1034,7 @@ export interface ChatChoices {
 
 /** What a bot's chat runs with and what can be chosen. Only a bot's chat has it. */
 export interface ChatSettings {
+  readonly agent?: ChatSettingValue;
   readonly model: ChatSettingValue;
   readonly effort: ChatSettingValue;
   readonly access: ChatSettingValue;
@@ -1048,8 +1062,13 @@ export interface ChatTools {
   readonly toolServers: readonly ChatToolServer[];
 }
 
-/** What to set for the chat; what is not named stays, and null puts the bot's own back. */
+/**
+ * What to set for the chat; what is not named stays, and null puts the bot's own back. When
+ * the agent changes, the model, effort and access chosen for the earlier one are dropped.
+ */
 export interface ChatSettingsChange {
+  /** An agent of the options' `agents` whose `choosable` is true. */
+  readonly agent?: string | null;
   readonly model?: string | null;
   readonly effort?: string | null;
   /** One of plan, edits and full. */

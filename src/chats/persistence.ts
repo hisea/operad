@@ -136,8 +136,9 @@ function decodeSessionStart(value: unknown): SessionStart | undefined {
 
 function decodeChosen(value: unknown): ChatChoice | undefined {
   if (!isRecord(value)) return undefined;
-  const { model, effort, access } = value;
+  const { agent, model, effort, access } = value;
   const chosen: ChatChoice = {
+    ...(typeof agent === "string" && agent.length > 0 ? { agent } : {}),
     ...(typeof model === "string" && model.length > 0 ? { model } : {}),
     ...(typeof effort === "string" && effort.length > 0 ? { effort } : {}),
     ...(isAccessLevel(access) ? { access } : {}),

@@ -1,9 +1,10 @@
 // What a bot's message field offers beside the text (board Composer, states 4 and 5): the menu on the model's name
-// (model, effort and access for this chat only) and the list of commands that "/" at the start of the line opens.
+// (agent, model, effort and access for this chat only) and the list of commands that "/" at the start of the line opens.
 // What can be chosen comes from the server (`ChatSettings.options`); a server that sends none offers none of it.
-import type { BotAccess, ChatSettings, ChatSkill, ChatSettingsChange, Message } from "../api/operad-api";
-import { ACCESS_LEVELS } from "./botform";
+import { OperadApiError, type BotAccess, type ChatSettings, type ChatSkill, type ChatSettingsChange, type Message } from "../api/operad-api";
+import { ACCESS_LEVELS, refusalLine } from "./botform";
 import { entryScore, matchPositions } from "./fuzzy";
+import { messageOf } from "./host";
 import { shortModel } from "./steps";
 import { WORDS } from "./words";
 
@@ -19,8 +20,8 @@ export interface Command {
   readonly skill?: string;
 }
 
-/** The menu's three lists. */
-export type MenuList = "model" | "effort" | "access";
+/** The menu's lists. */
+export type MenuList = "agent" | "model" | "effort" | "access";
 
 /** The names of the field's own commands: a skill of the same name is not listed. */
 const COMMAND_NAMES: readonly string[] = ["/model", "/effort", "/new", "/reflect"];
@@ -65,6 +66,7 @@ export function moved(index: number, count: number, key: "up" | "down"): number 
 
 /** Whether the menu has a list to choose from: a model the agent lists, an effort it takes, and always the levels of access. */
 export function hasList(settings: ChatSettings, list: MenuList): boolean {
+  if (list === "agent") return (settings.options.agents?.length ?? 0) > 0;
   if (list === "model") return settings.options.models.length > 0;
   if (list === "effort") return settings.options.efforts.length > 0;
   return true;
@@ -77,6 +79,8 @@ export interface Choice {
   readonly chosen: boolean;
   /** The agent cannot carry it: shown dimmed and not chosen. */
   readonly dimmed: boolean;
+  /** The agent a row of the agent list is, for its mark. */
+  readonly agent?: string;
 }
 
 /** The word of an access level, as the bot's settings page says it. */
@@ -84,10 +88,16 @@ export function accessWord(level: BotAccess): string {
   return level === "plan" ? WORDS.accessAsk : level === "edits" ? WORDS.accessEdits : WORDS.accessFull;
 }
 
-/** Each list's choices: Default first (the bot's own), then what the server says the agent carries; access has the three levels, those the agent cannot carry dimmed. */
+/**
+ * Each list's choices: Default first (the bot's own), then what the server says can be chosen; access has the three
+ * levels, those the agent cannot carry dimmed, and an agent that cannot carry the bot's access is dimmed.
+ */
 export function choicesOf(settings: ChatSettings, list: MenuList): readonly Choice[] {
-  const own: Choice = { value: null, label: WORDS.defaultChoice, chosen: settings[list].isDefault, dimmed: false };
-  const now = settings[list];
+  const now = settings[list] ?? { isDefault: true };
+  const own: Choice = { value: null, label: WORDS.defaultChoice, chosen: now.isDefault, dimmed: false };
+  if (list === "agent") {
+    return [own, ...(settings.options.agents ?? []).map((agent) => ({ value: agent.name, label: agent.name, chosen: !now.isDefault && now.value === agent.name, dimmed: !agent.choosable, agent: agent.name }))];
+  }
   if (list === "access") {
     return [own, ...ACCESS_LEVELS.map((level) => ({ value: level, label: accessWord(level), chosen: !now.isDefault && now.value === level, dimmed: !settings.options.access.includes(level) }))];
   }
@@ -98,7 +108,7 @@ export function choicesOf(settings: ChatSettings, list: MenuList): readonly Choi
 
 /** What a list's row at the top of the menu shows as its value: the value in force (the bot's own too), or Default when the agent's own is used. */
 export function valueText(settings: ChatSettings, list: MenuList, model: string | undefined): string {
-  const value = settings[list].value;
+  const value = settings[list]?.value;
   if (list === "model") return shortModel(value ?? model) || WORDS.defaultChoice;
   if (value === undefined) return WORDS.defaultChoice;
   const level = ACCESS_LEVELS.find((one) => one === value);
@@ -110,11 +120,20 @@ export function changeOf(list: MenuList, value: string | null): ChatSettingsChan
   return { [list]: value };
 }
 
-/** Why a dimmed level cannot be chosen, when one line says it: the agent carries only full access. */
+/** Why a dimmed level or agent cannot be chosen, when one line says it: the agent carries only full access. */
 export function reasonFor(settings: ChatSettings, agent: string | undefined, choice: Choice): string | undefined {
   if (!choice.dimmed) return undefined;
-  const only = settings.options.access.length === 1 && settings.options.access[0] === "full";
-  return only && agent !== undefined ? WORDS.onlyFull(agent) : undefined;
+  const of = choice.agent ?? agent;
+  const levels = choice.agent === undefined ? settings.options.access : settings.options.agents?.find((one) => one.name === choice.agent)?.access;
+  const only = levels?.length === 1 && levels[0] === "full";
+  return only && of !== undefined ? WORDS.onlyFull(of) : undefined;
+}
+
+/** The line under the field for a refused call: an agent this computer does not have is said in the app's words. */
+export function chatRefusalLine(error: unknown): string {
+  const message = messageOf(error);
+  if (!(error instanceof OperadApiError) || error.field !== "agent") return message;
+  return refusalLine("agent", message, /"(.*)"/.exec(message)?.[1] ?? "");
 }
 
 /** One row of the model list. */

@@ -2721,6 +2721,56 @@ test("a choice of the menu is sent for this chat and shows as the server says it
   expect(named("changeChatSettings")[1]?.args).toEqual(["chat-task-aaaa", { effort: null }]);
 });
 
+const AGENT_SETTINGS = {
+  ...SETTINGS,
+  agent: { value: "claude", isDefault: true },
+  options: {
+    ...SETTINGS.options,
+    agents: [
+      { name: "claude", access: ["plan", "edits", "full"], choosable: true },
+      { name: "pi", access: ["plan", "edits", "full"], choosable: true },
+      { name: "codex", access: ["full"], choosable: false },
+    ],
+  },
+};
+
+test("Agent is the first list, above Model, with the marks; an agent that cannot carry the access is dimmed with why, and a choice shows at once", async () => {
+  const w = menuWorld({}, AGENT_SETTINGS);
+  w.answers["changeChatSettings"] = () => ({
+    value: { ...AGENT_SETTINGS, agent: { value: "pi", isDefault: false }, model: { isDefault: true } },
+  });
+  const { app, named } = await openChat(w);
+  await app.waitFor("id:model-menu");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu:agent");
+  expect(app.layout("id:menu:agent")?.y ?? 0).toBeLessThan(app.layout("id:menu:model")?.y ?? 0);
+  expect(app.shows("id:agent-mark:claude")).toBe(true);
+  await app.press("id:menu:agent");
+  await app.waitFor("id:choice:agent:codex");
+  expect(app.shows("id:agent-mark:pi")).toBe(true);
+  expect(app.accessibility("id:choice:agent:codex")?.disabled).toBe(true);
+  expect(app.texts()).toContain("codex works only with full access.");
+  await app.press("id:choice:agent:pi");
+  await app.waitUntil(() => named("changeChatSettings").length === 1);
+  expect(named("changeChatSettings")[0]?.args).toEqual(["chat-task-aaaa", { agent: "pi" }]);
+  // The earlier agent's model is not said of the new one.
+  await app.waitUntil(() => app.accessibility("id:model-menu")?.label === "Model, Model");
+  await app.press("id:model-menu");
+  await app.waitFor("id:menu-value:agent");
+  expect(app.texts()).toContain("pi");
+});
+
+test("a message refused for an agent this computer does not have says so in the app's words", async () => {
+  const w = menuWorld({}, AGENT_SETTINGS);
+  w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: 'this server does not run an agent named "codex"', field: "agent" } });
+  const { app } = await openChat(w);
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "hello");
+  await app.press("id:send");
+  await app.waitFor("text:codex is not installed on this computer.");
+  expect(app.value("id:draft")).toBe("hello");
+});
+
 test("access has the three levels in the words of the bot's settings; what the agent cannot carry is dimmed and not chosen", async () => {
   const w = menuWorld({}, { ...SETTINGS, options: { ...SETTINGS.options, access: ["plan", "edits"] } });
   const { app, named } = await openChat(w);

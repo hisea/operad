@@ -86,7 +86,7 @@ function takes(w: StandIn, answer: Record<string, unknown>): void {
 test("the ring beside Add a file opens a sheet with the model, the effort, the access and the context used", async () => {
   const app = await openBot(world());
   expect(app.shows("id:context-ring")).toBe(true);
-  expect(app.accessibility("id:chat-menu")?.label).toBe("Model, Effort, Access, Context used: 38%");
+  expect(app.accessibility("id:chat-menu")?.label).toBe("Agent, Model, Effort, Access, Context used: 38%");
   await app.press("id:chat-menu");
   await app.waitFor("id:chat-sheet");
   expect(app.accessibility("id:menu:model")?.label).toBe("Model, claude-opus-5");
@@ -173,7 +173,7 @@ test("without settings from the server the ring only shows, and without numbers 
   old.dispose();
   const app = await openBot(world({ context: undefined }));
   expect(app.shows("id:context-ring")).toBe(false);
-  expect(app.accessibility("id:chat-menu")?.label).toBe("Model, Effort, Access");
+  expect(app.accessibility("id:chat-menu")?.label).toBe("Agent, Model, Effort, Access");
 });
 
 test('"/" lists the commands above the field, what is typed narrows it, and nothing is sent', async () => {
@@ -376,4 +376,48 @@ test('"/" lists the skills after the commands, choosing one only puts its name i
   await app.keyboard.press("x");
   expect(app.value("id:draft")).toBe("/pdf x");
   expect(w.posts).toHaveLength(0);
+});
+
+const AGENT_SETTINGS = {
+  ...SETTINGS,
+  agent: { value: "claude", isDefault: true },
+  options: {
+    ...SETTINGS.options,
+    agents: [
+      { name: "claude", access: ["plan", "edits", "full"], choosable: true },
+      { name: "pi", access: ["plan", "edits", "full"], choosable: true },
+      { name: "codex", access: ["full"], choosable: false },
+    ],
+  },
+};
+
+test("Agent is the first row of the sheet; its choices have the marks, one the access cannot be carried by is dimmed with why", async () => {
+  const w = world({ settings: AGENT_SETTINGS });
+  w.answers[`/v1/chats/${CHAT}/settings`] = () => ({ body: { ...AGENT_SETTINGS, agent: { value: "pi", isDefault: false } } });
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:menu:agent");
+  expect(app.layout("id:menu:agent")?.y ?? 0).toBeLessThan(app.layout("id:menu:model")?.y ?? 0);
+  expect(app.accessibility("id:menu:agent")?.label).toBe("Agent, claude");
+  await app.press("id:menu:agent");
+  await app.waitFor("id:list:agent");
+  expect(app.shows("id:agent-mark:pi")).toBe(true);
+  expect(app.accessibility("id:choice:agent:codex")?.disabled).toBe(true);
+  expect(app.texts()).toContain("codex works only with full access.");
+  await app.press("id:choice:agent:pi");
+  await app.waitFor("id:chat-sheet", { state: "gone" });
+  expect(patches(w)).toEqual([{ agent: "pi" }]);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:menu:agent");
+  expect(app.accessibility("id:menu:agent")?.label).toBe("Agent, pi");
+});
+
+test("on the phone a message refused for an agent this computer does not have says so in the app's words", async () => {
+  const w = world({ settings: AGENT_SETTINGS });
+  w.answers[`/v1/chats/${CHAT}/messages`] = () => ({ status: 409, body: { message: 'this server does not run an agent named "codex"', field: "agent" } });
+  const app = await openBot(w);
+  await app.type("id:draft", "hello");
+  await app.press("id:send");
+  await app.waitFor("text:codex is not installed on this computer.");
+  expect(app.value("id:draft")).toBe("hello");
 });

@@ -42,7 +42,7 @@ import {
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
 import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../src/logic/chatstate";
-import { changeOf, type MenuList } from "../src/logic/botmenu";
+import { changeOf, chatRefusalLine, type MenuList } from "../src/logic/botmenu";
 import type { WaitingActions } from "./waiting";
 import { outgoing, replyRuns, turnStartIn } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
@@ -1097,7 +1097,7 @@ export function ChatPage(props: ChatPageProps) {
     } catch (error) {
       // The text and the files stay in the field.
       if (!stop.signal.aborted) {
-        const line = messageOf(error);
+        const line = chatRefusalLine(error);
         refusal.set(line);
         props.onRefusal?.(line);
       }
@@ -1109,7 +1109,7 @@ export function ChatPage(props: ChatPageProps) {
   /** A refusal of the menu, a command or a waiting message: the server's line under the field; what was asked stays as it was. */
   const refuse = (error: unknown): void => {
     if (stop.signal.aborted) return;
-    const line = messageOf(error);
+    const line = chatRefusalLine(error);
     refusal.set(line);
     props.onRefusal?.(line);
   };
@@ -1212,7 +1212,7 @@ export function ChatPage(props: ChatPageProps) {
       await client.saveMemory(chat, stop.signal);
     } catch (error) {
       if (!stop.signal.aborted) {
-        const line = saveMemoryRefusal(error, messageOf(error));
+        const line = saveMemoryRefusal(error, chatRefusalLine(error));
         refusal.set(line);
         props.onRefusal?.(line);
       }

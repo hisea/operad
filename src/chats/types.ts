@@ -232,8 +232,10 @@ export interface Chat {
   readonly updatedAt: number;
 }
 
-/** The model, effort and access a person chose for one chat, over the defaults of its owner. */
+/** The agent, model, effort and access a person chose for one chat, over the defaults of its owner. */
 export interface ChatChoice {
+  /** The agent of the chat's later rounds; the model, effort and access beside it are chosen for this agent. */
+  readonly agent?: string | undefined;
   readonly model?: string | undefined;
   readonly effort?: string | undefined;
   readonly access?: AccessLevel | undefined;
@@ -241,6 +243,7 @@ export interface ChatChoice {
 
 /** A change to a chat's choice: a value sets it, null puts the default back, absent leaves it. */
 export interface ChatChoiceChange {
+  readonly agent?: string | null | undefined;
   readonly model?: string | null | undefined;
   readonly effort?: string | null | undefined;
   readonly access?: AccessLevel | null | undefined;
@@ -566,9 +569,11 @@ export interface Chats {
   /** What a person chose for the chat over its defaults. */
   chosen(id: string): Promise<ChatChoice>;
   /**
-   * Sets or puts back the model, effort and access of the chat's later rounds,
-   * kept over a restart and over changes to the owner's defaults. A reply that
-   * runs keeps what it started with. Returns the choice now.
+   * Sets or puts back the agent, model, effort and access of the chat's later
+   * rounds, kept over a restart and over changes to the owner's defaults. A reply
+   * that runs keeps what it started with. When the chat's agent changes by it,
+   * the model, effort and access chosen for the earlier one are dropped. Returns
+   * the choice now.
    */
   choose(id: string, change: ChatChoiceChange): ChatChoice;
   /** The next message of a person starts a new session; the messages so far stay. */

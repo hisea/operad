@@ -27,7 +27,7 @@ host.on("ask-selection", () => {
 });
 
 /** What the test answers a request with. */
-type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string } };
+type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string; readonly field?: string } };
 
 /** A piece of a chat stream the test sends: its text, or its end. */
 interface Piece {
@@ -71,7 +71,7 @@ async function told(arg: unknown): Promise<unknown> {
 async function request(name: string, args: readonly unknown[]): Promise<unknown> {
   const sent = await Promise.all(args.filter((arg) => !(arg instanceof AbortSignal)).map(told));
   const answer = (await host.call("call", { name, args: sent })) as Answer;
-  if ("refusal" in answer) throw new OperadApiError(answer.refusal.status, answer.refusal.message);
+  if ("refusal" in answer) throw new OperadApiError(answer.refusal.status, answer.refusal.message, answer.refusal.field);
   return answer.value;
 }
 

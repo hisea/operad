@@ -15,7 +15,9 @@ Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot
 - **Memory**, only after it was made: **Reflect automatically** and **Reflect now**. See [Memory and reflecting](memory.md).
 - **Remove**, the last row, takes the bot out of the list. Its folder stays.
 
-For one chat only, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.
+For one chat only, the agent, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.
+
+The agents offered are those installed on this computer, and one that cannot work with the bot's access is dimmed. A chat on another agent starts on that agent's own model and effort, at the bot's access, and is given the recent messages; the change holds from the next message. It keeps its agent when the bot's agent is changed later, until **Default** is chosen.
 
 The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
 

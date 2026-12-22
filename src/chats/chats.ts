@@ -903,16 +903,19 @@ class ChatService implements Chats {
     if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
     const model = input.model === undefined ? undefined : requireText(input.model, "model");
     const meta = decodeChatMeta(stored);
+    // A chat that chose its own agent keeps it, and what it chose with it, whatever the owner's becomes.
+    const own = meta.chosen?.agent;
+    const moved = own === undefined && agent !== meta.agent;
     // What was chosen for one agent is not carried to another.
-    const chosen = agent === meta.agent ? meta.chosen : undefined;
+    const chosen = moved ? undefined : meta.chosen;
     const next: ChatMeta = {
       agent,
       ...(model === undefined ? {} : { model }),
       folder: requireText(input.folder, "folder"),
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
-      ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
-      ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
+      ...(meta.sessionId === undefined || moved ? {} : { sessionId: meta.sessionId }),
+      ...(sessionStartOf(meta, moved) === undefined ? {} : { session: sessionStartOf(meta, moved) }),
       ...(chosen === undefined ? {} : { chosen }),
       ...(meta.fresh === true ? { fresh: true } : {}),
       ...(meta.title === undefined ? {} : { title: meta.title }),
@@ -939,18 +942,24 @@ class ChatService implements Chats {
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
     if (stored === undefined) throw new ChatNotFoundError(id);
     const meta = decodeChatMeta(stored);
-    const before = meta.chosen ?? {};
-    const pick = <T>(given: T | null | undefined, kept: T | undefined): T | undefined =>
-      given === undefined ? kept : given === null ? undefined : given;
+    const kept = meta.chosen ?? {};
+    const pick = <T>(given: T | null | undefined, held: T | undefined): T | undefined =>
+      given === undefined ? held : given === null ? undefined : given;
+    const agent = pick(change.agent, kept.agent);
+    if (agent !== undefined && change.agent !== undefined && !this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    // The model, effort and access chosen for one agent are not carried to another.
+    const moved = (agent ?? meta.agent) !== agentOfChat(meta);
+    const before: ChatChoice = moved ? {} : kept;
     const model = pick(change.model, before.model);
     const effort = pick(change.effort, before.effort);
     const access = pick(change.access, before.access);
     const chosen: ChatChoice = {
+      ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
     };
-    if (JSON.stringify(chosen) === JSON.stringify(before)) return chosen;
+    if (JSON.stringify(chosen) === JSON.stringify(kept)) return chosen;
     const { chosen: _dropped, ...rest } = meta;
     const next: ChatMeta = {
       ...rest,
@@ -1402,8 +1411,9 @@ class ChatService implements Chats {
       const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
       if (stored === undefined) throw new ChatNotFoundError(chatId);
       const meta = decodeChatMeta(stored);
-      const adapter = this.adapters.get(meta.agent);
-      if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+      const agent = agentOfChat(meta);
+      const adapter = this.adapters.get(agent);
+      if (adapter === undefined) throw new UnknownAgentError(agent);
       const access = accessChosen(meta.access, meta.chosen?.access);
       // The servers of other makers: one that is off does not stop the reply, the chat says it in a line.
       let mcp: ChatMcp | undefined;
@@ -1436,8 +1446,9 @@ class ChatService implements Chats {
           (!goesOn || !sessionIsOn(earlier, node?.name) || !sessionFits(sessionStartOf(meta, true), adapter.name, skills)))
           ? undefined
           : earlier;
-      const model = meta.chosen?.model ?? meta.model;
-      const effort = meta.chosen?.effort ?? given?.effort;
+      // The owner's model and effort are those of its agent: another agent starts with its own.
+      const model = meta.chosen?.model ?? (agent === meta.agent ? meta.model : undefined);
+      const effort = meta.chosen?.effort ?? (agent === meta.agent ? given?.effort : undefined);
       const keeping = this.memoryKeepingFor?.(chatId);
       // What the person typed stays in the chat; the agent may be given a skill's text before it. A message
       // sent during the reply is read with the same skills.
@@ -1856,6 +1867,11 @@ function requireText(value: unknown, label: string): string {
   return value;
 }
 
+/** The agent a chat's next round runs: the one chosen for the chat, else its owner's. */
+function agentOfChat(meta: ChatMeta): string {
+  return meta.chosen?.agent ?? meta.agent;
+}
+
 /** A chat's access at the level a person chose for it, built from its own profile; the profile as it is when none is chosen. */
 function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): AccessProfile {
   if (level === undefined) return profile;
@@ -1871,7 +1887,7 @@ function accessChosen(profile: AccessProfile, level: AccessLevel | undefined): A
  */
 function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart | undefined {
   if (meta.session !== undefined) return meta.session;
-  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: meta.agent, skills: [] };
+  return meta.sessionId === undefined && !mayHaveSession ? undefined : { agent: agentOfChat(meta), skills: [] };
 }
 
 /**
