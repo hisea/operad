@@ -239,7 +239,16 @@ describe("the packages a release installs", () => {
         devDependencies: { development },
       }),
     );
-    const locked = Bun.spawnSync({ cmd: [process.execPath, "install", "--lockfile-only"], cwd: server, stdout: "ignore", stderr: "ignore" });
+    // Bun leaves the folders it unpacked the archives into: its temporary folder and cache are ones this test removes.
+    // The environment is given, or the child has the TMPDIR this run started with and not this file's.
+    const scratch = await tempRoot();
+    const locked = Bun.spawnSync({
+      cmd: [process.execPath, "install", "--lockfile-only"],
+      cwd: server,
+      env: { ...process.env, TMPDIR: scratch, BUN_TMPDIR: scratch, BUN_INSTALL_CACHE_DIR: join(scratch, "cache") },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
     expect(locked.exitCode).toBe(0);
     installPackages(server);
     const modules = join(server, "node_modules");
