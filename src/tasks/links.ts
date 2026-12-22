@@ -525,7 +525,7 @@ export function latestAutomaticReviewOf(
 
 /** A task that waits for a person, with its review fields cleared. */
 export function waitingForReview(task: Task, now: number, reason: string): Task {
-  return { ...pendingWith(task, now, reason), agentModel: undefined };
+  return pendingWith(task, now, reason);
 }
 
 /** The chain fixed at opening. A bot task and a review task have none. */

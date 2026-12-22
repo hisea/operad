@@ -28,6 +28,7 @@ import type { Store } from "../store/index.ts";
 import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { onlyPersonEnds } from "../tasks/person-link.ts";
+import { offeredMessages, replyToTask } from "../tasks/reply.ts";
 import { isWaitingReason } from "../tasks/waiting.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { readStart } from "../tasks/schedule.ts";
@@ -226,7 +227,7 @@ function summaryOf(project: ServedProject, task: Task): Record<string, string> {
 }
 
 /** Who a chat message reads as from, without counting a session as the person. */
-function fromOf(task: Task, message: ChatMessage): Record<string, string> {
+function fromOf(task: Task, message: Pick<ChatMessage, "role" | "sender">): Record<string, string> {
   if (message.role === "agent") return { from: "agent" };
   if (message.role === "note") return { from: "note" };
   if (message.sender?.type === "session") {
@@ -345,7 +346,10 @@ async function chatPart(
   context: ToolContext,
 ): Promise<Record<string, unknown>> {
   const chat = await context.chats.get(task.id);
-  const messages = chat?.messages ?? [];
+  const held = chat?.messages ?? [];
+  // The chat holds an offered message once the session took it, under the same id.
+  const offered = offeredMessages(task).filter((one) => !held.some((message) => message.id === one.id));
+  const messages: readonly Omit<ChatMessage, "seq">[] = [...held, ...offered];
   const before = optionalIndex(args.before, messages.length);
   const shown =
     before === undefined
@@ -579,22 +583,23 @@ function openReview(args: Record<string, unknown>, context: ToolContext): unknow
   return { ...receipt(project, review.id), reviews: task.id, commit };
 }
 
+/** Who gets a stored message, as far as it is known when the call answers. */
+function deliveryOf(offered: boolean): string {
+  return offered ? "running session, or next round if it ends first" : "next round";
+}
+
 async function reply(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const own = ownBotTask(context, text(args.task));
   if (own !== undefined && context.tasks !== undefined) {
     const message = text(args.text);
     const sender = sessionSender(context);
-    let delivered = false;
-    if (own.state === "working" && own.step === "work" && (await context.chats.get(own.id)) !== undefined) {
-      delivered = await context.chats.deliver(own.id, message, { sender });
-    }
-    const after = context.tasks.reply(own.id, message, { delivered, sender });
+    const { task: after, offered } = await replyToTask(context.tasks, context.chats, own.id, message, sender);
     context.tasks.startQueued(undefined, { owner: own.owner });
     const now = context.tasks.get(after.id) ?? after;
     return {
       task: now.id,
       ...whereIs(now),
-      delivery: delivered ? "running session" : "next round",
+      delivery: deliveryOf(offered),
       ...(after.id === own.id ? {} : { follows: own.id }),
     };
   }
@@ -602,15 +607,11 @@ async function reply(args: Record<string, unknown>, context: ToolContext): Promi
   const message = text(args.text);
   const tasks = project.projects.tasks;
   const sender = sessionSender(context);
-  let delivered = false;
-  if (task.state === "working" && task.step === "work" && (await context.chats.get(task.id)) !== undefined) {
-    delivered = await context.chats.deliver(task.id, message, { sender });
-  }
-  const after = tasks.reply(task.id, message, { delivered, sender });
+  const { task: after, offered } = await replyToTask(tasks, context.chats, task.id, message, sender);
   startWaiting(context, project);
   return {
     ...receipt(project, after.id),
-    delivery: delivered ? "running session" : "next round",
+    delivery: deliveryOf(offered),
     ...(after.id === task.id ? {} : { follows: task.id }),
   };
 }
@@ -987,7 +988,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "reply_to_task",
     description:
-      "Send a message to a task; it changes what the task does. Says whether the running session got it or it waits for the next round. A reply to a done task opens a new task that follows it.",
+      "Send a message to a task; it changes what the task does. It is stored when this answers: do not send it again. Says whether the running session gets it, at its next step, or it waits for the next round. A reply to a done task opens a new task that follows it.",
     inputSchema: schema({ ...TASK, text: string("The message.") }, ["task", "text"]),
     run: reply,
   },

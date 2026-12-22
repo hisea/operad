@@ -464,6 +464,8 @@ export interface TasksOptions {
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   /** The project's queues, for one project or a map keyed by project id. */
   readonly projectSettings?: ProjectSettingsSource | undefined;
+  /** The ids of the projects served now; without it no project counts as not served. */
+  readonly servedProjects?: readonly string[] | undefined;
   /** The home's agent settings. */
   readonly agents?: AgentsSettings | undefined;
   /** The agent places shared with sessions; without it the module makes its own from `agents`. */
@@ -559,6 +561,8 @@ export interface Tasks {
   prepareFailed(id: string, reason: string, run?: number): Task;
   /** A prepare merge conflicted; the task goes to work with the conflict as a message. */
   prepareConflicted(id: string, conflict: string, run?: number): Task;
+  /** Tells a preparing task's agent, once, that the changes its last round left were committed. */
+  unfinishedCommitted(id: string, line: string): Task;
   /** Moves a working task back to prepare for its next round. */
   restartPrepare(id: string): Task;
   finishWork(id: string, result?: WorkResult): Task;

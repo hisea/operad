@@ -1378,6 +1378,11 @@ describe("the codes and data of the server's lines in chats", () => {
       text: "Accepted after review r1.",
       id: "r1",
     });
+    expect(noteLine("Your unfinished changes were committed as 0a1b2c3d4e5f.")).toEqual({
+      code: "unfinished-committed",
+      text: "Your unfinished changes were committed as 0a1b2c3d4e5f.",
+      id: "0a1b2c3d4e5f",
+    });
     expect(noteLine("Applied: memory file topics/tea.md.")).toEqual({
       code: "proposal-applied",
       text: "Applied: memory file topics/tea.md.",

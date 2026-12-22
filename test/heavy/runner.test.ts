@@ -1,7 +1,7 @@
 /** Tasks run end to end over a real git repository, with the fake agent. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DRAIN_GRACE_MS,
@@ -235,6 +235,7 @@ describe("a started task", () => {
     const task = w.open("one");
     const session = await w.adapter.session();
     await w.runner.reply(task.id, "also the docs");
+    await w.reach(task.id, (now) => now.messages.at(-1)?.delivered === true);
     expect(session.messages).toEqual(["also the docs"]);
     expect(session.stopCalls).toBe(0);
     commitFile(session.request.cwd, "feature.txt");
@@ -295,6 +296,45 @@ describe("a started task", () => {
     await w.runner.reply(task.id, "signed in now");
     const again = await w.adapter.session();
     expect(again.request.prompt).toContain("signed in now");
+    await w.runner.stop();
+  });
+
+  test("cut off with work not committed goes on after main moved, is told once, and loses nothing", async () => {
+    const w = await world({ prepare: ["true"], checks: ["true"] });
+    commitFile(w.folder, "shared.txt", "1\n2\n3\n4\n5\n");
+    const task = w.open("one");
+    const session = await w.adapter.session();
+    const tree = session.request.cwd;
+    writeFileSync(join(tree, "shared.txt"), "1\n2\n3\n4\nfive\n");
+    writeFileSync(join(tree, "new.txt"), "new\n");
+    session.end("wall");
+    await w.reach(task.id, pending);
+    commitFile(w.folder, "shared.txt", "one\n2\n3\n4\n5\n");
+    await w.runner.reply(task.id, "Go on.");
+    const again = await w.adapter.session();
+    expect(again.request.prompt).toContain("Go on.");
+    expect(again.request.prompt.match(/Your unfinished changes were committed as [0-9a-f]{12}\./g)).toHaveLength(1);
+    again.end("done");
+    await w.reach(task.id, pending);
+    w.runner.done(task.id, { by: "person" });
+    await w.reach(task.id, done);
+    expect(onMain(w.folder, "shared.txt")).toBe("one\n2\n3\n4\nfive");
+    expect(onMain(w.folder, "new.txt")).toBe("new");
+    await w.runner.stop();
+  });
+
+  test("whose preparation fails gives its agent's place to the next task", async () => {
+    const w = await world(
+      { prepare: ["test ! -f ../../block"], checks: ["true"], queues: { default: { agents: ["fake"], places: 2 } } },
+      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+    );
+    writeFileSync(join(w.folder, "block"), "");
+    const first = w.open("one");
+    await w.reach(first.id, pending);
+    rmSync(join(w.folder, "block"));
+    const second = w.open("two");
+    const session = await w.adapter.session();
+    expect(session.request.cwd).toBe(w.project().worktreePath(second.id));
     await w.runner.stop();
   });
 
@@ -1077,24 +1117,24 @@ describe("after the server is stopped", () => {
 });
 
 describe("after the server is killed", () => {
-  async function killed(rounds: number, extra?: string) {
+  /** A server on this project killed where `runner-child.ts` says it stands, with what its marker held. */
+  async function killedAt(settings: Record<string, unknown> | ((root: string) => Record<string, unknown>), ...args: string[]) {
     const root = await tempRoot();
-    makeProject(join(root, "p"), {});
+    makeProject(join(root, "p"), typeof settings === "function" ? settings(root) : settings);
     const child = Bun.spawn({
-      cmd: [
-        process.execPath,
-        join(import.meta.dir, "../fixtures/runner-child.ts"),
-        root,
-        `${rounds}`,
-        ...(extra === undefined ? [] : [extra]),
-      ],
+      cmd: [process.execPath, join(import.meta.dir, "../fixtures/runner-child.ts"), root, ...args],
       env: { ...process.env },
       stdout: "inherit",
       stderr: "inherit",
     });
-    const cwd = await waitForContent(join(root, "working"));
+    const marked = await waitForContent(join(root, "working"));
     child.kill("SIGKILL");
     await child.exited;
+    return { root, folder: join(root, "p"), marked };
+  }
+
+  async function killed(rounds: number, extra?: string) {
+    const { root, marked: cwd } = await killedAt({}, `${rounds}`, ...(extra === undefined ? [] : [extra]));
     const w = openWorld({ root });
     const task = w.runner.tasks.list()[0];
     if (task === undefined) throw new Error("no task");
@@ -1147,6 +1187,85 @@ describe("after the server is killed", () => {
     expect(rerun?.appended).toContain("The checks failed");
     expect(rerun?.appended).toContain("Work in this folder");
     next.end("done");
+    await w.runner.stop();
+  });
+
+  // One session at a time, so a place held by a task that does not work stops the next one.
+  const ONE_SESSION = { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } };
+
+  for (const [point, mode, cause, nth] of [
+    ["before a cut-off task starts again", "before", "tasks:start", "2"],
+    ["between the commit of its unfinished work and the line that says so", "before", "tasks:unfinished-committed", "1"],
+    ["after that line, before main is merged in", "after", "tasks:unfinished-committed", "1"],
+    ["after that line, before its preparation ends", "before", "tasks:prepared", "2"],
+  ] as const) {
+    test(`${point}: its work is committed once, told once and merged`, async () => {
+      const { root, folder } = await killedAt({ prepare: ["true"], checks: ["true"] }, mode, cause, nth);
+      const w = openWorld({ root, agents: ONE_SESSION });
+      const [task] = w.runner.tasks.list();
+      if (task === undefined) throw new Error("no task");
+      const session = await w.adapter.session();
+      expect(session.request.prompt.match(/Your unfinished changes were committed as/g)).toHaveLength(1);
+      session.end("done");
+      await w.reach(task.id, pending);
+      expect(w.runner.tasks.agentPlace(task.id)).toBeUndefined();
+      const subjects = git(folder, ["log", "--format=%s", `work/${task.id}`]).split("\n");
+      expect(subjects.filter((line) => line.startsWith("Unfinished work of"))).toHaveLength(1);
+      w.runner.done(task.id, { by: "person" });
+      await w.reach(task.id, done);
+      expect(onMain(folder, "left.txt")).toBe("left");
+      await w.runner.stop();
+    });
+  }
+
+  for (const mode of ["before", "after"] as const) {
+    test(`${mode} a failed preparation is stored: the task waits for a person and holds no place`, async () => {
+      const prepare = { prepare: ["test -f ../../ready"], checks: ["true"] };
+      const { root, folder } = await killedAt(prepare, mode, "tasks:prepare-failed", "1");
+      const w = openWorld({ root, agents: ONE_SESSION });
+      const [task] = w.runner.tasks.list();
+      if (task === undefined) throw new Error("no task");
+      const failed = await w.reach(task.id, pending);
+      expect(failed.reason).toContain("prepare failed");
+      expect(failed.agent).toBeUndefined();
+      expect(w.runner.tasks.queuePlacesUsed("default")).toBe(0);
+      writeFileSync(join(folder, "ready"), "");
+      const next = w.open("two");
+      const session = await w.adapter.session();
+      expect(session.request.cwd).toBe(w.project().worktreePath(next.id));
+      await w.runner.stop();
+    });
+  }
+
+  test("while one task merges and another waits for it: the line stays true and both merge", async () => {
+    const { root, folder, marked } = await killedAt(
+      (at) => ({ checks: ["true"], doneBy: "checks", mergedCheck: { commands: [waitLine(join(at, "release"))], batch: 1 } }),
+      "merges",
+    );
+    const [first = "", second = ""] = marked.split(" ");
+    const w = openWorld({ root, agents: ONE_SESSION });
+    expect(w.runner.tasks.get(first)).toMatchObject({ state: "working", step: "merge" });
+    expect(w.runner.tasks.get(second)).toMatchObject({ state: "queued", reason: "waiting to merge" });
+    writeFileSync(join(root, "release"), "");
+    await w.reach(first, done);
+    await w.reach(second, done);
+    expect([onMain(folder, "one.txt"), onMain(folder, "two.txt")]).toEqual(["work", "work"]);
+    await w.runner.stop();
+  });
+
+  test("and starts without the task's project: it waits in its queue, holds no place, and goes on once it is served", async () => {
+    const { root } = await killedAt({}, "1");
+    const without = openWorld({ root, projects: [] });
+    const [task] = without.runner.tasks.list();
+    expect(task).toMatchObject({ state: "queued", reason: 'project "p" is not served' });
+    expect(task?.agent).toBeUndefined();
+    expect(without.runner.tasks.agentPlace(task?.id ?? "")).toBeUndefined();
+    await without.runner.stop();
+    without.store.close();
+    const w = openWorld({ root });
+    const session = await w.adapter.session();
+    expect(session.request.prompt).toContain("do one");
+    expect(w.runner.tasks.list()[0]).toMatchObject({ state: "working", step: "work", agent: "fake" });
     await w.runner.stop();
   });
 });

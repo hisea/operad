@@ -32,6 +32,15 @@ describe("paths under the home", () => {
     expect(now.read("/code/repo/.operad/brief/code.md")).toBe("/code/repo/.operad/brief/code.md");
   });
 
+  test("stored JSON is read with its paths, whether they are relative, under an old home or under this one's own name", () => {
+    const now = homePaths("/two/.operad");
+    expect(now.parse('{"log":"$OPERAD_HOME/a.log","text":"$OPERAD_HOME"}')).toEqual({ log: "/two/.operad/a.log", text: "$OPERAD_HOME" });
+    expect(now.parse('{"log":"/one/.operad/a.log"}')).toEqual({ log: "/two/.operad/a.log" });
+    expect(now.parse('{"log":"/one/.operad-next/a.log"}')).toEqual({ log: "/two/.operad/a.log" });
+    // A dot in a home's name is that character alone.
+    expect(homePaths("/two/a+b.c").parse('{"log":"$OPERAD_HOME/a.log"}')).toEqual({ log: "/two/a+b.c/a.log" });
+  });
+
   test("an old path under a project's own .operad stays, its logs too", async () => {
     const root = await tempRoot();
     const own = join(root, "repo", ".operad");

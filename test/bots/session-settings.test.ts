@@ -219,6 +219,7 @@ describe("a bot's effort and skills go with each session it starts or resumes", 
     expect(prompt).toContain(`The skill "tea" (SKILL.md at ${file}) follows.\n\nfor two`);
     // And one sent while the work runs.
     await h.runner.reply(task.id, "/tea now");
+    await until(h.store, () => h.runner.tasks.get(task.id), (t) => t.messages.at(-1)?.delivered === true);
     expect(session?.messages).toEqual([`The skill "tea" (SKILL.md at ${file}) follows.\n\nnow`]);
   });
 

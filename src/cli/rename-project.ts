@@ -36,7 +36,7 @@ import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord } from "../platform/support.ts";
 import { homeProjectsPath } from "../projects/home-projects.ts";
 import { projectLogDirectory } from "../projects/log.ts";
-import { SCHEMA_VERSION } from "../store/schema.ts";
+import { SCHEMA_VERSION, toldId } from "../store/schema.ts";
 import { lockPath, runFilePath, storePath } from "./home.ts";
 import { readRunFile, readServeStopping } from "./serve.ts";
 
@@ -283,9 +283,10 @@ function changeObject(context: Context, type: string, id: string, data: Record<s
       break;
     }
     case "mcp-told": {
-      const session = sessionOf(context, id);
+      const slash = id.lastIndexOf("/");
+      const session = sessionOf(context, id.slice(0, slash));
       if (session !== undefined) {
-        nextId = session;
+        nextId = toldId(session, id.slice(slash + 1));
         add(counts, "session notes");
       }
       break;
