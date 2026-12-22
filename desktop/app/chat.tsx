@@ -1642,10 +1642,12 @@ export function ChatPage(props: ChatPageProps) {
     if (linkNow()?.number === number) return;
     const apply = (): void => {
       const now = chain();
+      const wasOwn = linkBody() === "own";
       // The present link is followed as the chain goes on; another one stays.
       chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
       scrollOffset.set(0);
-      if (linkBody() === "own") savedPlace = undefined;
+      // Coming back to the chat keeps the place it was left at for its list; a link that stays in the chat leaves no place saved.
+      if (wasOwn && linkBody() === "own") savedPlace = undefined;
     };
     const list = listRef;
     if (linkBody() !== "own" || list === undefined) {
