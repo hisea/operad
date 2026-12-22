@@ -355,6 +355,7 @@ describe("events", () => {
       return get(type, id);
     };
     f.store.list = (type, options) => {
+      if (type === "mcp-told") reads.told += 1;
       if (type === "mcp-token") reads.tokens += 1;
       return list(type, options);
     };
@@ -367,9 +368,11 @@ describe("events", () => {
     // The check of the stream's request, one of the stream, and one of the call that opened the task.
     expect(reads.tokens).toBeLessThanOrEqual(4);
     // What another writer took out is seen: the task is told as if new.
-    f.store.put("mcp-told", "lead", { tasks: {} }, "test");
+    f.store.remove("mcp-told", `lead/${last}`, "test");
     f.alpha.tasks.rename(last, "seven");
     expect((await again.next())?.content).toStartWith(`${last} "seven" is closed`);
+    // After a write only the row of the task that changed is read: one for each of the two changes since.
+    expect(reads.told).toBeLessThanOrEqual(3);
     again.close();
     await f.stop();
   });
@@ -382,11 +385,11 @@ describe("events", () => {
     f.alpha.tasks.close(task);
     expect((await stream.next())?.meta.id).toBe(task);
     // The feed goes in order: the other task was looked at first.
-    const told = f.store.get("mcp-told", "lead");
-    expect(told?.version).toBe(1);
-    expect(Object.keys(told?.data["tasks"] ?? {})).toEqual([task]);
+    expect([...f.store.versions("mcp-told")]).toEqual([[`lead/${task}`, 1]]);
     f.alpha.tasks.close(quiet);
     expect((await stream.next())?.meta.id).toBe(quiet);
+    // Told of another task: the first one's row is not written again.
+    expect(new Map(f.store.versions("mcp-told"))).toEqual(new Map([[`lead/${task}`, 1], [`lead/${quiet}`, 1]]));
     stream.close();
     await f.stop();
   });
