@@ -4,7 +4,7 @@ Answers: how the desktop app, the server, worker nodes and the iPhone app get a 
 
 ## The desktop app
 
-It takes updates from the person's own server. It looks when it starts, when it connects and every hour. With a new version, the menu bar's menu (a secondary click on the icon) has **Restart to update**; it restarts only then.
+An app packaged from source takes updates from the person's own server. A release of the app whose server publishes none is offered nothing: it is updated by putting a newer app in its place. It looks when it starts, when it connects and every hour. With a new version, the menu bar's menu (a secondary click on the icon) has **Restart to update**; it restarts only then.
 
 The server builds an update from the operad repository on its computer each time a task that changed the app is merged there. That needs:
 
@@ -31,14 +31,16 @@ When no update comes, look at `logs/<project>/desktop-updates.log` in the home.
 
 ## The server
 
-It runs from a clone of the repository. Pull the new version there, then:
+A server installed by the app is updated with the app: a newer app copies its server and restarts it when it is opened, or at the next `operad` command.
+
+A server from source runs from a clone of the repository. Pull the new version there, then:
 
 ```sh
 bun install
 operad serve restart
 ```
 
-This manual is part of that clone, so it is always about the version that runs.
+This manual comes with the server, so it is always about the version that runs.
 
 ## The others
 

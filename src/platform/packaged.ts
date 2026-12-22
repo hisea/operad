@@ -1,7 +1,7 @@
 /**
  * The server as the desktop app's release build carries it (ADR 0002 D10):
  * a folder with its own Bun, told apart from a source checkout by the
- * `server.json` the packaging writes at its root (`packaged-server.schema.json`).
+ * `server.json` the packaging writes at its root: `{ "version": "1.2.3" }`.
  */
 
 import { readFileSync } from "node:fs";

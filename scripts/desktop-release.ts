@@ -17,6 +17,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -83,7 +84,8 @@ function sha256(file: string): string {
  */
 export function placeBun(cache: string, to: string, given: string | undefined): void {
   if (given !== undefined) {
-    cpSync(given, to);
+    // The program itself: a link would leave the app pointing outside it.
+    cpSync(realpathSync(given), to);
   } else {
     mkdirSync(cache, { recursive: true });
     const archive = join(cache, `${BUN_ARCHIVE}-${BUN_VERSION}.zip`);
