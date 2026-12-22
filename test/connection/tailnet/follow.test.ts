@@ -255,3 +255,44 @@ test("a login that expires again after running asks for a new link", async () =>
     expect(stored(w).state).toBe("running");
   }
 });
+
+test("a node that becomes stopped while it is followed is not read again", async () => {
+  const w = await world({ backend: "NeedsLogin", authUrl: LINK });
+  expect(armed(w)).toEqual([FOLLOW_MS]);
+  w.node.currentStatus = { backend: "Stopped" };
+  await readAgain(w);
+  expect(armed(w)).toEqual([]);
+});
+
+test("a follow read that fails is followed by another", async () => {
+  const w = await world({ backend: "NeedsLogin", authUrl: LINK });
+  const status = w.node.status.bind(w.node);
+  let failed = 0;
+  w.node.status = async () => {
+    failed += 1;
+    throw new Error("the node is not answering");
+  };
+  expect(w.timers.fireTimeouts()).toBe(1);
+  await waitUntil(() => failed === 1);
+  await w.tailnet.status();
+  expect(armed(w)).toEqual([FOLLOW_MS]);
+  w.node.status = status;
+  w.node.currentStatus = RUNNING;
+  await readAgain(w);
+  expect(armed(w)).toEqual([]);
+});
+
+test("a login a person asked for is not asked for again by the follow read, and a failed ask keeps reading", async () => {
+  const w = await world(RUNNING);
+  expect(armed(w)).toEqual([]);
+  w.node.currentStatus = { backend: "NeedsLogin" };
+  w.node.loginInteractive = async () => {
+    w.node.loginCount += 1;
+    throw new Error("the control server is unreachable");
+  };
+  expect(await w.tailnet.runtime.login()).toStartWith("Tailscale could not show a login link");
+  expect(w.node.loginCount).toBe(1);
+  expect(armed(w)).toEqual([FOLLOW_MS]);
+  await readAgain(w);
+  expect(w.node.loginCount).toBe(1);
+});

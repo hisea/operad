@@ -80,7 +80,7 @@ export type QueueAgentEntry = string | QueueAgent;
 export interface QueueSettings {
   readonly agents: readonly QueueAgentEntry[];
   readonly places: number;
-  /** The worker node this queue's checks run on; absent means the server's machine. */
+  /** The worker node this queue's checks, exec links and agents run on; absent means the server's machine. */
   readonly workerNode?: string | undefined;
 }
 
@@ -1301,3 +1301,45 @@ export async function loadProjectSettings(projectPath: string): Promise<Resolved
 /** Older names kept as aliases. */
 export const validateDevSettings = validateProjectSettings;
 export const readDevSettings = loadProjectSettings;
+
+/** The check definitions a task gets: its command strings matched to the project's rerun settings. */
+export function taskCheckDefinitions(
+  task: { readonly rules: { readonly checks: readonly string[] } },
+  settings: { readonly checks: readonly CheckCommand[] },
+): readonly CheckCommand[] {
+  // A command the task names twice takes the settings entries of that command in
+  // order, so each keeps its own queue and rerun; one more than the settings
+  // have, or one the settings do not have, stays as the task wrote it.
+  const entries = new Map<string, CheckCommand[]>();
+  for (const candidate of settings.checks) {
+    const run = typeof candidate === "string" ? candidate : candidate.run;
+    entries.set(run, [...(entries.get(run) ?? []), candidate]);
+  }
+  const taken = new Map<string, number>();
+  return task.rules.checks.map((command) => {
+    const seen = taken.get(command) ?? 0;
+    taken.set(command, seen + 1);
+    return entries.get(command)?.[seen] ?? command;
+  });
+}
+
+/**
+ * Whether every check command of a task runs in a place of its own queue
+ * (ADR 0002 D8): its entry names one, or the project has a checks queue. A check
+ * with no commands still runs the prepare commands, in the checks queue.
+ */
+export function checksHavePlaces(
+  task: { readonly rules: { readonly checks: readonly string[] } },
+  settings: {
+    readonly checks?: readonly CheckCommand[] | undefined;
+    readonly checksQueue?: string | undefined;
+    readonly queues: Readonly<Record<string, unknown>>;
+  },
+): boolean {
+  const placed = (name: string | undefined): boolean => name !== undefined && settings.queues[name] !== undefined;
+  const definitions = taskCheckDefinitions(task, { checks: settings.checks ?? [] });
+  if (definitions.length === 0) return placed(settings.checksQueue);
+  return definitions.every((entry) =>
+    placed((typeof entry === "string" ? undefined : entry.queue) ?? settings.checksQueue),
+  );
+}

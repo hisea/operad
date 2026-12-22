@@ -67,7 +67,7 @@ describe("paths under the home", () => {
     const data = {
       folder: join(home, "bots"),
       text: join(home, "bots"),
-      access: { denyPaths: [join(home, "bots.json"), "**/.env"], grants: [{ kind: "path", value: join(home, "wiki") }] },
+      access: { denyPaths: [join(home, "bots.json"), "**/.env"], writePaths: [join(home, "wiki", "a")], grants: [{ kind: "path", value: join(home, "wiki") }] },
       session: { skills: [join(home, "bots", "ada", "skills")] },
     };
     const store = openStore({ path: join(home, "store.sqlite") });
@@ -89,7 +89,7 @@ describe("paths under the home", () => {
     expect(JSON.parse(row?.data ?? "")).toEqual({
       folder: "$OPERAD_HOME/bots",
       text: join(home, "bots"),
-      access: { denyPaths: ["$OPERAD_HOME/bots.json", "**/.env"], grants: [{ kind: "path", value: "$OPERAD_HOME/wiki" }] },
+      access: { denyPaths: ["$OPERAD_HOME/bots.json", "**/.env"], writePaths: ["$OPERAD_HOME/wiki/a"], grants: [{ kind: "path", value: "$OPERAD_HOME/wiki" }] },
       session: { skills: ["$OPERAD_HOME/bots/ada/skills"] },
     });
     expect(facts[1]?.payload).toBe('{"sessionId":"$OPERAD_HOME/s.jsonl"}');

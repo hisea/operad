@@ -44,7 +44,6 @@ import {
   linkFailedCheck,
   newerTask,
   preparedReadOnly,
-  recheckLinks,
   replyLinks,
   restartedTaskLinks,
   reviewLinkToOpen,
@@ -73,7 +72,8 @@ import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
-import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
+import { checksHavePlaces } from "./project-settings.ts";
+import { saveTask, saveTasks, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait, readCheckWait } from "./check-wait.ts";
 import {
   DEFAULT_MAX_CHECK_FAILURES,
@@ -93,9 +93,10 @@ import {
   normalizeAfter,
   normalizeTitle,
   startDueAt,
+  latestStartTime,
+  startRuleProblem,
 } from "./rules.ts";
-import { latestCalendarTime } from "./schedule.ts";
-import { checkRunNow, runOpening, lastRunWorking } from "./run-now.ts";
+import { checkRunNow, runOpening, lastRunWorking, unrecordedRun } from "./run-now.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
   queueAgentEntries,
@@ -242,9 +243,11 @@ function mergesOnStart(task: Task): boolean {
   );
 }
 
-/** Working and checking hold a queue place; a merge and a review do not (D8). */
+/** Working holds a queue place, and so does a check whose commands have no place of their own; a merge and a review do not (D8). */
 function holdsPlace(task: Task): boolean {
-  return task.state === "working" && task.step !== "merge" && task.step !== "review" && !startsWithoutPlace(task);
+  if (task.state !== "working" || task.step === "merge" || task.step === "review") return false;
+  if (task.step === "check" && task.checkUnplaced === true) return false;
+  return !startsWithoutPlace(task);
 }
 
 function isOpenReview(task: Task | undefined): boolean {
@@ -287,6 +290,15 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
   return waiting;
 }
 
+/** What the server itself says of a task it opens. */
+interface OpeningOptions {
+  readonly seriesId?: string | undefined;
+  readonly waived?: readonly string[] | undefined;
+  readonly proposed?: boolean | undefined;
+  readonly localOnly?: true | undefined;
+  readonly confirmed?: true | undefined;
+}
+
 function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
   return isRepeatingStart(task.rules.start) ? nextStartTime(task) : undefined;
 }
@@ -298,6 +310,8 @@ function repeatTemplateReason(
 ): string {
   if (task.confirmed !== true) return "waiting for confirmation";
   if (task.paused === true) return "paused";
+  const problem = startRuleProblem(task.rules.start);
+  if (problem !== undefined) return `could not open repeat: ${problem}`;
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   const next = nextTemplateTime(task) ?? task.createdAt;
@@ -327,6 +341,11 @@ function queueOrderKey(task: Task): string {
   return `${task.owner.type}:${task.owner.id}\u0000${task.rules.queue}`;
 }
 
+/** Whether an agent has had the task: it has finished work, or an agent took it. */
+function hasBegun(task: Task): boolean {
+  return task.head > 0 || task.lastAgent !== undefined;
+}
+
 function compareQueueTasks(left: Task, right: Task): number {
   const leftFront = left.queueFront;
   const rightFront = right.queueFront;
@@ -335,6 +354,9 @@ function compareQueueTasks(left: Task, right: Task): number {
     if (rightFront === undefined) return -1;
     if (leftFront !== rightFront) return rightFront - leftFront;
   }
+  // Work that goes back to work is finished before new work starts.
+  const leftBegun = hasBegun(left);
+  if (leftBegun !== hasBegun(right)) return leftBegun ? -1 : 1;
   if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
@@ -403,6 +425,8 @@ class TaskService implements Tasks {
   private readonly placedAgain = new Set<string>();
   /** Looks for a free queue place, for each check that waits to take one again. */
   private readonly placeWaits = new Set<() => void>();
+  /** The check runs that have taken a place for a command of theirs. */
+  private readonly begunChecks = new WeakSet<AbortController>();
   private frontCounter = 0;
 
   constructor(options: TasksOptions) {
@@ -650,13 +674,35 @@ class TaskService implements Tasks {
     input: OpenTaskInput,
     at: number | undefined,
     seededMessages?: readonly TaskMessage[],
-    internal: {
-      readonly seriesId?: string | undefined;
-      readonly waived?: readonly string[] | undefined;
-      readonly proposed?: boolean | undefined;
-      readonly localOnly?: true | undefined;
-      readonly confirmed?: true | undefined;
-    } = {},
+    internal: OpeningOptions = {},
+  ): Task {
+    return saveTask(this.store, this.openingTask(input, at, seededMessages, internal), "tasks:open");
+  }
+
+  /**
+   * Opens one run of a repeating task and records it in its template, in one
+   * store write: a server that stops has both or neither.
+   */
+  private openRun(
+    template: Task,
+    now: number,
+    recorded: { readonly repeatAfter?: number | undefined },
+    cause: string,
+  ): { readonly run: Task; readonly template: Task } {
+    const { input, seeded } = runOpening(template, now);
+    const opening = this.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived });
+    const changed = changeTask(template, now, { ...recorded, lastRunId: opening.id });
+    const [run, saved] = saveTasks(this.store, [opening, changed], cause);
+    if (run === undefined || saved === undefined) throw new TaskRuleError(`task "${opening.id}" was not stored`);
+    return { run, template: saved };
+  }
+
+  /** The task an opening makes, not yet saved. */
+  private openingTask(
+    input: OpenTaskInput,
+    at: number | undefined,
+    seededMessages: readonly TaskMessage[] | undefined,
+    internal: OpeningOptions,
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
@@ -762,7 +808,7 @@ class TaskService implements Tasks {
       internal.proposed === true
         ? changeTask(task, now, { reason: WAITING_FOR_ACCEPTANCE })
         : this.refreshDependencyState(task, map, now);
-    return saveTask(this.store, initial, "tasks:open");
+    return initial;
   }
 
   get(id: string): Task | undefined {
@@ -937,11 +983,7 @@ class TaskService implements Tasks {
         changed.state === "working" &&
         (changed.step === "check" || changed.step === "merge")
       ) {
-        const ended = endOpenLink(again, now, "stoppedByPerson");
-        changed = beginCheckLink(
-          changeTask(ended, now, { step: "check", reason: undefined }),
-          now,
-        );
+        changed = this.backToCheck(task, again, map, now, "checks changed, run again");
       } else if (changed.state === "queued") {
         const waitingAtCheck =
           changed.head > 0 && (changed.accepted || changed.step === "check");
@@ -954,7 +996,7 @@ class TaskService implements Tasks {
       }
     }
     const saved = saveTask(this.store, changed, "tasks:rules");
-    if (saved.state !== "working") this.leaveWorking(id);
+    if (saved.state !== "working" || (saved.step === "check" && saved.checkUnplaced === true)) this.leaveWorking(id);
     return saved;
   }
 
@@ -1049,11 +1091,11 @@ class TaskService implements Tasks {
     }
     checkRunNow(template, map);
     const now = this.clock();
-    const { input, seeded } = runOpening(template, now);
-    const child = this.openAt(input, now, seeded, { seriesId: template.id, waived: template.waived });
-    // The next time it is due stays where it was: only the last run changes.
-    saveTask(this.store, changeTask(template, now, { lastRunId: child.id }), "tasks:run-now");
-    return this.requireTask(child.id);
+    // The next time it is due stays where it was: only the last run changes,
+    // and what an earlier run had covered without the template recording it.
+    const covered = unrecordedRun(template, map, now);
+    const recorded = covered === undefined ? {} : { repeatAfter: covered.repeatAfter };
+    return this.openRun(template, now, recorded, "tasks:run-now").run;
   }
 
   reschedule(id: string, start: TaskStart): Task {
@@ -1088,10 +1130,65 @@ class TaskService implements Tasks {
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     if (projectId === undefined) {
       this.globalProjectSettings = settings;
-      return;
+    } else {
+      this.unservedProjects.delete(projectId);
+      this.projectSettingsByOwner.set(projectId, settings);
     }
-    this.unservedProjects.delete(projectId);
-    this.projectSettingsByOwner.set(projectId, settings);
+    this.decideWaitingChecks();
+  }
+
+  /**
+   * A check still waiting for places its commands no longer have leaves the line,
+   * and its task takes its queue place again. A check that runs keeps what it
+   * started with.
+   */
+  private decideWaitingChecks(): void {
+    const waiting: Task[] = [];
+    for (const [id, controller] of this.active) {
+      const task = readTask(this.store, id);
+      if (task?.state !== "working" || task.step !== "check" || task.checkUnplaced !== true) continue;
+      if (!this.begunChecks.has(controller)) waiting.push(task);
+    }
+    for (const task of waiting.sort(compareQueueTasks)) {
+      if (this.settingsFor(task) === undefined || this.checksTakePlaces(task)) continue;
+      this.abortActive(task.id);
+      this.decideCheckPlace(task);
+    }
+  }
+
+  /** Decides again, for a check about to start, whether its task holds a place of its queue. */
+  private decideCheckPlace(task: Task): Task {
+    if (startsWithoutPlace(task) || this.settingsFor(task) === undefined) return task;
+    const unplaced = this.checksTakePlaces(task);
+    if (unplaced === (task.checkUnplaced === true)) return task;
+    if (unplaced) {
+      const saved = saveTask(this.store, this.enterCheck(task), "tasks:check-unplaced");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const now = this.clock();
+    const queued = changeTask(task, now, {
+      state: "queued",
+      reason: undefined,
+      agent: undefined,
+      agentModel: undefined,
+      checkUnplaced: undefined,
+    });
+    const decision = this.placementDecision(queued, taskMap(this.store));
+    if (!decision.ok) {
+      const waiting = changeTask(endOpenLink(queued, now, "stoppedByPerson"), now, { reason: decision.reason });
+      const saved = saveTask(this.store, waiting, "tasks:check-placed");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const acquired = this.acquireAgent(task);
+    const placed = changeTask(task, now, {
+      checkUnplaced: undefined,
+      reason: undefined,
+      agent: acquired?.agent,
+      ...(acquired?.model === undefined ? {} : { agentModel: acquired.model }),
+    });
+    return saveTask(this.store, placed, "tasks:check-placed");
   }
 
   unserveProject(projectId: string): void {
@@ -1174,10 +1271,46 @@ class TaskService implements Tasks {
     const next =
       task.state === "pending"
         ? this.checkAgain(task, invalidated, map, now, "checks run again")
-        : changeTask(invalidated, now, { step: "check", reason: undefined });
-    const saved = saveTask(this.store, recheckLinks(task, next, now), "tasks:recheck");
-    if (saved.state !== "working") this.leaveWorking(id);
+        : this.backToCheck(task, invalidated, map, now, "checks run again");
+    const saved = saveTask(this.store, next, "tasks:recheck");
+    if (saved.state !== "working" || saved.checkUnplaced === true) this.leaveWorking(id);
     return saved;
+  }
+
+  /** Whether every check command of the task runs in a place of its own queue. */
+  private checksTakePlaces(task: Task): boolean {
+    const settings = this.settingsFor(task);
+    return settings !== undefined && checksHavePlaces(task, settings);
+  }
+
+  /** Whether a queued task goes straight to a check that takes no place of its queue. */
+  private startsAtUnplacedCheck(task: Task): boolean {
+    return task.step === "check" && this.checksTakePlaces(task);
+  }
+
+  /** A task at its check step: it holds no place when its commands have places of their own. */
+  private enterCheck(task: Task): Task {
+    if (!this.checksTakePlaces(task)) return { ...task, checkUnplaced: undefined };
+    return { ...task, checkUnplaced: true, agent: undefined, agentModel: undefined };
+  }
+
+  /**
+   * A task at its check or merge step put back at its check, its earlier result
+   * cleared. One that holds no place and needs one for these commands waits for it.
+   */
+  private backToCheck(
+    before: Task,
+    invalidated: Task,
+    map: ReadonlyMap<string, Task>,
+    now: number,
+    note: string,
+  ): Task {
+    const ended = endOpenLink(invalidated, now, "stoppedByPerson");
+    if (holdsPlace(before) || startsWithoutPlace(ended) || this.checksTakePlaces(ended)) {
+      const checking = changeTask(ended, now, { step: "check", reason: undefined });
+      return beginCheckLink(this.enterCheck(checking), now);
+    }
+    return this.checkAgain(before, ended, map, now, note);
   }
 
   /** Sends a pending task with its checks cleared back to where it can be checked. */
@@ -1301,14 +1434,15 @@ class TaskService implements Tasks {
     }
     clearCheckWait(this.store, id);
     this.abortActive(id);
-    if (task.state === "working" && task.step === "review") {
-      // A review holds no place and no agent: a reply returns the task to its queue.
+    const unplacedCheck = task.step === "check" && task.checkUnplaced === true;
+    if (task.state === "working" && (task.step === "review" || unplacedCheck)) {
+      // A review holds no place and no agent, nor does such a check: a reply returns the task to its queue.
       const map = taskMap(this.store);
       const queued = replyLinks(
         task,
         changeTask(withMessage, now, {
           state: "queued",
-          step: undefined,
+          step: unplacedCheck && task.prepareAgain === true ? "prepare" : undefined,
           reason: undefined,
           agent: undefined,
           mergingRevision: undefined,
@@ -1499,7 +1633,7 @@ class TaskService implements Tasks {
       }
       return { ok: true };
     }
-    if (startsWithoutPlace(task)) return { ok: true };
+    if (startsWithoutPlace(task) || this.startsAtUnplacedCheck(task)) return { ok: true };
     const placement = this.placementDecision(task, map);
     if (!placement.ok) {
       return {
@@ -1531,12 +1665,14 @@ class TaskService implements Tasks {
           : "work";
     const preparing = step === "prepare";
     this.leaveWorking(task.id);
-    const acquired = merging || startsWithoutPlace(task) ? undefined : this.acquireAgent(task);
+    const unplaced = step === "check" && this.checksTakePlaces(task);
+    const acquired = merging || unplaced || startsWithoutPlace(task) ? undefined : this.acquireAgent(task);
     const next = changeTask(task, now, {
       state: "working",
       step,
       reason,
       mergingRevision: merging ? task.head : undefined,
+      checkUnplaced: unplaced ? true : undefined,
       ...(acquired === undefined
         ? { agent: undefined, agentModel: undefined }
         : {
@@ -1667,33 +1803,26 @@ class TaskService implements Tasks {
       let template = this.requireTask(initial.id);
       const skippedTimes: number[] = [];
       const failures: { readonly time: number; readonly line: string }[] = [];
+      let skippedCount = 0;
       if (template.confirmed === true && template.paused !== true) {
-        let due = nextTemplateTime(template);
-        while (due !== undefined && due <= at) {
-          const calendar = template.rules.start;
-          if (calendar?.kind === "calendar") {
-            // Times missed while the computer slept are made up with one run.
-            due = latestCalendarTime(calendar, due - 1, at) ?? due;
-          }
+        const covered = unrecordedRun(template, taskMap(this.store), at);
+        if (covered !== undefined) {
+          template = saveTask(this.store, changeTask(template, at, covered), "tasks:repeat-open");
+        }
+        // Times missed while the computer slept are passed over at once and made up with one run.
+        let latest = latestStartTime(template, at);
+        while (latest !== undefined) {
+          const due = latest.time;
           const map = taskMap(this.store);
           if (lastRunWorking(template, map)) {
             skippedTimes.push(due);
+            skippedCount += latest.count;
             template = changeTask(template, at, { repeatAfter: due });
           } else {
-            const { input, seeded } = runOpening(template, at);
             try {
-              const child = this.openAt(
-                input,
-                at,
-                seeded,
-                { seriesId: template.id, waived: template.waived },
-              );
-              opened.push(child);
-              template = saveTask(
-                this.store,
-                changeTask(template, at, { repeatAfter: due, lastRunId: child.id }),
-                "tasks:repeat-open",
-              );
+              const made = this.openRun(template, at, { repeatAfter: due }, "tasks:repeat-open");
+              opened.push(made.run);
+              template = made.template;
             } catch (error) {
               failures.push({
                 time: due,
@@ -1702,19 +1831,19 @@ class TaskService implements Tasks {
               template = changeTask(template, at, { repeatAfter: due });
             }
           }
-          due = nextTemplateTime(template);
+          latest = latestStartTime(template, at);
         }
       }
       const next = nextTemplateTime(template) ?? at;
       const notes: string[] = [];
       if (skippedTimes.length > 0) {
-        const line = `skipped ${skippedTimes.length} times, next at ${next}`;
+        const line = `skipped ${skippedCount} times, next at ${next}`;
         notes.push(line);
         skipped.push({
           taskId: template.id,
           time: skippedTimes[skippedTimes.length - 1] ?? at,
           line,
-          count: skippedTimes.length,
+          count: skippedCount,
         });
         lines.push(line);
       }
@@ -1727,7 +1856,7 @@ class TaskService implements Tasks {
           lines.push(line);
         }
       }
-      const reason = repeatTemplateReason(template, taskMap(this.store), skippedTimes.length);
+      const reason = repeatTemplateReason(template, taskMap(this.store), skippedCount);
       const changes: {
         lastSkip?: string;
         messages?: readonly TaskMessage[];
@@ -1894,7 +2023,7 @@ class TaskService implements Tasks {
       this.leaveWorking(id);
       return saved;
     }
-    const next = changeTask(beginCheckLink(ended, now), now, {
+    const next = this.enterCheck(changeTask(beginCheckLink(ended, now), now, {
       head: task.head + 1,
       unworked: undefined,
       step: "check",
@@ -1902,8 +2031,10 @@ class TaskService implements Tasks {
       mergingRevision: undefined,
       changed,
       result: result.result,
-    });
-    return saveTask(this.store, next, "tasks:work-finished");
+    }));
+    const saved = saveTask(this.store, next, "tasks:work-finished");
+    if (saved.checkUnplaced === true) this.leaveWorking(id);
+    return saved;
   }
 
   checkPassed(id: string, revision?: number): Task {
@@ -1927,7 +2058,7 @@ class TaskService implements Tasks {
   }
 
   async runChecks(id: string): Promise<Task> {
-    const task = this.requireWorkingStep(id, "check");
+    let task = this.requireWorkingStep(id, "check");
     // ADR 0002 D6: the server enforces only the checks. A bot task with no
     // checks has no check that can pass on its behalf, so it never becomes
     // done unseen by a pass that ran nothing; it waits for the person (D3).
@@ -1948,15 +2079,27 @@ class TaskService implements Tasks {
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
     }
+    // The settings may have changed since the task came to its check.
+    task = this.decideCheckPlace(task);
+    if (task.state !== "working") return task;
     const revision = task.head;
     const controller = new AbortController();
     this.abortActive(id);
     this.active.set(id, controller);
     const wait: CheckWaitHooks = {
       onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
-      onStart: () => this.clearWaitReason(id, controller, "check"),
-      onQuietWait: () => this.releaseForQuiet(id, controller),
-      placeAgain: () => this.placeAgain(id, controller),
+      onStart: () => {
+        this.begunChecks.add(controller);
+        this.clearWaitReason(id, controller, "check");
+      },
+      onBegun: () => this.begunChecks.add(controller),
+      // Only a check that holds its task's place gives it up for a quiet machine.
+      ...(holdsPlace(task)
+        ? {
+            onQuietWait: () => this.releaseForQuiet(id, controller),
+            placeAgain: () => this.placeAgain(id, controller),
+          }
+        : {}),
     };
     let result;
     try {
@@ -2567,6 +2710,23 @@ class TaskService implements Tasks {
       return saved;
     }
     const again = task.prepareAgain === true;
+    if (task.checkUnplaced === true) {
+      // It held no place at its check, so it waits for one, as after a review.
+      const queued = changeTask(base, now, {
+        state: "queued",
+        step: again ? "prepare" : undefined,
+        reason: undefined,
+        agent: undefined,
+        mergingRevision: undefined,
+        prepareCancelled: undefined,
+      });
+      const map = taskMap(this.store);
+      map.set(task.id, queued);
+      const waiting = this.refreshDependencyState(linkFailedCheck(task, queued, now, commit), map, now);
+      const saved = saveTask(this.store, waiting, "tasks:check-failed");
+      this.leaveWorking(task.id);
+      return saved;
+    }
     const next = changeTask(base, now, {
       state: "working",
       step: again ? "prepare" : "work",
@@ -2700,7 +2860,7 @@ class TaskService implements Tasks {
     if (unserved !== undefined) {
       return { ok: false, reason: unserved, blockedBy: "queue" };
     }
-    if (mergesOnStart(task) || startsWithoutPlace(task)) return { ok: true };
+    if (mergesOnStart(task) || startsWithoutPlace(task) || this.startsAtUnplacedCheck(task)) return { ok: true };
     if (this.queueConfigFor(task) === undefined) {
       const settings = this.settingsFor(task);
       return {
@@ -2795,6 +2955,12 @@ class TaskService implements Tasks {
     const place = this.agentPlaces.get(id);
     if (place === undefined) return;
     void stopAgentPlace(place).catch(() => undefined);
+  }
+
+  workWaits(id: string, reason: string | undefined): void {
+    const task = readTask(this.store, id);
+    if (task === undefined || task.state !== "working" || task.step !== "work" || task.reason === reason) return;
+    saveTask(this.store, changeTask(task, this.clock(), { reason }), "tasks:waiting");
   }
 
   private setWaitReason(

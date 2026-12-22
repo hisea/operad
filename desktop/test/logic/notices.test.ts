@@ -119,15 +119,28 @@ describe("one inbox after another", () => {
     expect(many.show.at(-1)?.id).toBe(MORE_ID);
   });
 
-  test("the line for the rest goes when all it stood for left, and counts all of them when more come at once", () => {
+  test("the line for the rest goes as soon as one it counts left, as its number is wrong then", () => {
     const items = ["1", "2", "3", "4", "5"].map((id) => task(id));
     const many = next(after([]), items);
+    // One with a notification of its own leaves: the line's number still holds.
+    expect(next(many.state, items.slice(1))).toMatchObject({ close: ["chat:chat-1|task:1"], show: [] });
     const one = next(many.state, items.slice(0, 4));
-    expect(one).toMatchObject({ close: [], show: [] });
-    expect(next(one.state, items.slice(0, 3)).close).toEqual([MORE_ID]);
-    const again = next(one.state, [...items.slice(0, 4), ...["6", "7", "8", "9"].map((id) => task(id))]);
-    expect(titles(again)).toEqual(["task 6", "task 7", "task 8", "2 more are waiting for you"]);
-    expect(again.close).toEqual([]);
+    expect(one).toMatchObject({ close: [MORE_ID], show: [] });
+    expect(next(one.state, items.slice(0, 4))).toMatchObject({ close: [], show: [] });
+    expect(next(many.state, items.slice(0, 3))).toMatchObject({ close: [MORE_ID], show: [] });
+  });
+
+  test("a new line counts the earlier ones that still wait, and takes the place of the one before", () => {
+    const items = ["1", "2", "3", "4", "5"].map((id) => task(id));
+    const more = ["6", "7", "8", "9"].map((id) => task(id));
+    const many = next(after([]), items);
+    const one = next(many.state, items.slice(0, 4));
+    const later = next(one.state, [...items.slice(0, 4), ...more]);
+    expect(titles(later)).toEqual(["task 6", "task 7", "task 8", "2 more are waiting for you"]);
+    // One leaves as others come: the new line replaces the old one, which is not taken away first.
+    const atOnce = next(many.state, [...items.slice(0, 4), ...more]);
+    expect(titles(atOnce)).toEqual(["task 6", "task 7", "task 8", "2 more are waiting for you"]);
+    expect(atOnce.close).toEqual([]);
   });
 });
 

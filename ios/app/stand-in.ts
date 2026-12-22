@@ -152,6 +152,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
+    [`POST ${server}/v1/bots/*/review`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/bots/*`]: guard((request) => called(w, request)),
     [`GET ${server}/v1/inbox`]: guard(() => {
       w.inboxReads += 1;

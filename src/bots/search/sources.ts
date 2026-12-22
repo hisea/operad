@@ -11,9 +11,9 @@ import { isRecord } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { botsFolder, oldBotsFolder } from "../bots.ts";
 
-/** The directory a bot's memory lives in, under its working directory. */
-export function botMemoryDirectory(cwd: string): string {
-  return join(cwd, "memory");
+/** The directory a bot's memory lives in, under its own folder (`Bot.ownFolder`). */
+export function botMemoryDirectory(ownFolder: string): string {
+  return join(ownFolder, "memory");
 }
 
 function directoryExists(path: string): boolean {
@@ -64,6 +64,12 @@ export function botMemoryDirectories(
     const key = folderKey(path);
     if (!found.has(key)) found.set(key, resolve(path));
   };
+  // The callers' folders first: of two names for one folder, the bot's own stays.
+  for (const folder of botFolders) {
+    const memory = botMemoryDirectory(folder);
+    // A memory folder that is a link leading out of the bot's own folder is not the bot's own.
+    if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
+  }
   for (const root of botRoots(home)) {
     if (!directoryExists(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -74,11 +80,6 @@ export function botMemoryDirectories(
     // Only in the old root is `<root>/memory` a memory folder; under `bots` it is the bot named "memory".
     const oldDefault = join(root, "memory");
     if (root === oldBotsFolder(home) && directoryExists(oldDefault)) add(oldDefault);
-  }
-  for (const folder of botFolders) {
-    const memory = botMemoryDirectory(folder);
-    // A memory folder that is a link leading out of the bot's own folder is not the bot's own.
-    if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
   }
   return [...found.values()].sort();
 }

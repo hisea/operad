@@ -63,7 +63,7 @@ function stringEnv(
 }
 
 /** Waits until the look-again time has passed or a node connected; false once `signal` aborted. */
-function lookAgain(clock: Clock, signal: AbortSignal, host: WorkerNodeHost): Promise<boolean> {
+export function lookAgain(clock: Clock, signal: AbortSignal, host: WorkerNodeHost): Promise<boolean> {
   if (signal.aborted) return Promise.resolve(false);
   const done = new AbortController();
   return new Promise<boolean>((resolve) => {

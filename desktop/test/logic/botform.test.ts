@@ -430,7 +430,7 @@ describe("a bot's settings", () => {
     expect(form.bot?.access).toBe("full");
   });
 
-  test("Review automatically is off unless the bot says so, and the switch sends it at once, alone", async () => {
+  test("Reflect automatically is off unless the bot says so, and the switch sends it at once, alone", async () => {
     const { form, sent } = settings();
     await form.load();
     expect(form.draft?.autoReview).toBe(false);
@@ -446,13 +446,13 @@ describe("a bot's settings", () => {
     expect(on.form.draft?.autoReview).toBe(true);
   });
 
-  test("Review now starts a review of the bot; a refusal shows under Memory and the next press clears it", async () => {
+  test("Reflect now starts reflecting on the bot; a refusal shows under Memory and the next press clears it", async () => {
     let refuse = true;
-    const { form, reviewed } = settings({ startReview: () => (refuse ? Promise.reject(refusal("this server does not review bots")) : Promise.resolve({ started: true })) });
+    const { form, reviewed } = settings({ startReview: () => (refuse ? Promise.reject(refusal("this server does not reflect bots")) : Promise.resolve({ started: true })) });
     await form.load();
     await form.reviewNow();
     expect(reviewed).toEqual(["research"]);
-    expect(form.problems.fields.memory).toBe("this server does not review bots");
+    expect(form.problems.fields.memory).toBe("this server does not reflect bots");
     refuse = false;
     await form.reviewNow();
     expect(form.problems.fields.memory).toBeUndefined();

@@ -220,6 +220,8 @@ export interface Task {
   readonly model?: string | undefined;
   /** The model the task's agent runs or last ran with, when one was resolved. */
   readonly agentModel?: string | undefined;
+  /** Internal: the task is at a check whose commands have places of their own, so it holds none. */
+  readonly checkUnplaced?: boolean | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
   /** The agent that last took the task; it stays when the place is given up. */
@@ -358,6 +360,8 @@ export interface CheckWaitHooks {
   readonly onWait?: (reason: string) => void;
   /** The place is taken and the command is about to start. */
   readonly onStart?: () => void;
+  /** One queue's entries have their place, while others may still wait for theirs. */
+  readonly onBegun?: () => void;
   /** The check now waits for a quiet machine, so its task holds no queue place (ADR 0002 D3). */
   readonly onQuietWait?: () => void;
   /** The machine is quiet: resolves true once the task has a queue place again, false when the check was cancelled. */
@@ -572,6 +576,8 @@ export interface Tasks {
   accept(id: string, by: TaskAcceptActor, options?: AcceptOptions): Task;
   completeMerge(id: string, revision?: number): Task;
   mergeConflicted(id: string, conflict: string, revision?: number): Task;
+  /** Says what the work step waits for, such as a worker node that does not answer; undefined once it goes on. */
+  workWaits(id: string, reason: string | undefined): void;
   /** A step could not run; a working task waits for a person with the reason. */
   stepFailed(id: string, reason: string): Task;
   /** Aborts any running check or merge work, without recording it as failed. */

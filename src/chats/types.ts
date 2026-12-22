@@ -6,6 +6,7 @@ import type {
   AgentAnswer,
   AgentEndReason,
   AgentMcpServer,
+  AgentNode,
   AgentOperadServer,
   AgentPlace,
   AgentQuestion,
@@ -405,6 +406,8 @@ export interface ChatsOptions {
   readonly sessions?: AgentSessions | undefined;
   /** The agent place a chat's owner already holds for it, if any. */
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
+  /** The worker node the chat's next session runs on, with the work ready there; undefined runs it on this machine. */
+  readonly nodeFor?: ((chatId: string) => AgentNode | undefined) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
   readonly memoryFor?: ((chatId: string, text: string) => string | undefined) | undefined;
   /** How a bot's chat keeps its memory across a compaction; undefined for a chat that is not a bot's. */

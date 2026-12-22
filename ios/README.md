@@ -88,9 +88,12 @@ its own modules in `ios/native/` (`nsh-tailnet`, the app's tailnet node;
 `nsh-qr`, the pairing page's camera). The Swift app above stays until the owner
 has paired and logged in on a real iPhone with it.
 
-Both apps' icon is in `Operad/Assets.xcassets/AppIcon.appiconset/`. This app
-names its `AppIcon-1024.png` by `icon` in `app/nsh.json`; nsh takes one image,
-so only the Swift app has the dark and tinted ones.
+Both apps' icon is the operad mark in its dark look: `icon/dark/`, named by
+`icon` in `app/nsh.json`, and the same file in the Swift app's
+`Operad/Assets.xcassets/AppIcon.appiconset/`. The other three looks wait in
+`icon/`: a choice of the icon as on the desktop needs what nsh 0.10.1 lacks. It
+packs one icon, refuses `CFBundleIcons` in `ios.infoPlist` (so an app has no
+alternate icons), and has no call that sets the alternate icon's name.
 
 In the simulator (`bun scripts/ios-stand-in.ts` prints a made-up address and
 token to pair with; the simulator has no camera, so Pair shows only the fields):

@@ -102,6 +102,8 @@ export function BotMessageField(props: {
   readonly composing: () => boolean;
   /** /new: a new topic of the bot, opened. */
   readonly onNewTopic: () => void;
+  /** /reflect: the bot reflects on its recent chats now. */
+  readonly onReflect: () => void;
 }) {
   const { session } = props;
   const held = heldOf(session.chat);
@@ -113,8 +115,20 @@ export function BotMessageField(props: {
   const commands = computed((): readonly Command[] => commandsFor(held.text(), settings()));
   const run = (command: Command): void => {
     held.text.set("");
-    if (command.name === "/new") props.onNewTopic();
-    else menu.set(command.name === "/model" ? "model" : "effort");
+    switch (command.name) {
+      case "/new":
+        props.onNewTopic();
+        return;
+      case "/reflect":
+        props.onReflect();
+        return;
+      case "/model":
+        menu.set("model");
+        return;
+      case "/effort":
+        menu.set("effort");
+        return;
+    }
   };
   const send = (): void => {
     const command = untracked(commands)[0];
