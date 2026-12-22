@@ -51,7 +51,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     newId: () => `t${next++}`,
     projectSettings: queueSettings(),
     agentLimiter: limiter,
-    agentsSettings: settings,
+    agents: settings,
     ...options,
   });
   return { tasks, store, limiter, now };

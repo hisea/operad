@@ -762,28 +762,18 @@ export function openProjectTask(
 
 export interface ProjectsOptions {
   readonly store: Store;
-  readonly projectPath?: string | undefined;
-  readonly path?: string | undefined;
-  readonly project?: string | undefined;
-  readonly root?: string | undefined;
+  readonly projectPath: string;
   readonly projectId?: string | undefined;
   /** An already opened tasks module; otherwise one is opened with these runners. */
   readonly tasks?: Tasks | undefined;
   readonly settings?: ProjectSettings | undefined;
   readonly home: string;
-  readonly logDirectory?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly clock?: (() => number) | undefined;
   readonly timerClock?: Clock | undefined;
   readonly log?: ((message: string) => void) | undefined;
   readonly mergeAttempts?: MergeAttempts | undefined;
-  readonly maxCheckFailures?: number | undefined;
-  readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   readonly agents?: TasksOptions["agents"] | undefined;
-  readonly agentsSettings?: TasksOptions["agentsSettings"] | undefined;
-  readonly agentSettings?: TasksOptions["agentSettings"] | undefined;
-  readonly agentLimiter?: TasksOptions["agentLimiter"] | undefined;
-  readonly limiter?: TasksOptions["limiter"] | undefined;
   /** Replaces ssh, so a test can use a fake worker node. */
   readonly nodes?: WorkerNodeHost | undefined;
 }
@@ -804,7 +794,6 @@ export interface Projects {
   worktreePath(taskId: string): string;
   prepare(taskId: string, signal?: AbortSignal): Promise<Task>;
   runPrepare(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
-  prepareTask(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
   /** Runs the prepare commands in a task's tree on a worker node, whose `run` runs a line there. */
   prepareOnNode(
     taskId: string,
@@ -822,12 +811,10 @@ export interface Projects {
 
 /** Opens the projects module for one project folder. */
 export function openProjects(options: ProjectsOptions): Projects {
-  const projectPath = options.projectPath ?? options.path ?? options.project ?? options.root;
-  if (projectPath === undefined) throw new TaskRuleError("openProjects needs a projectPath");
+  const projectPath = options.projectPath;
   let settings = resolveProjectSettings(
     options.settings ?? loadProjectSettingsSync(projectPath),
   );
-  const logDirectory = options.logDirectory;
   const context: MergeContext = {
     projectPath,
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
@@ -835,7 +822,6 @@ export function openProjects(options: ProjectsOptions): Projects {
       return settings;
     },
     store: options.store,
-    ...(logDirectory === undefined ? {} : { logDirectory }),
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -851,7 +837,6 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
         settings,
         store: options.store,
-        ...(logDirectory === undefined ? {} : { logDirectory }),
         home: options.home,
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
@@ -869,17 +854,14 @@ export function openProjects(options: ProjectsOptions): Projects {
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
     settings,
     store: options.store,
-    ...(logDirectory === undefined ? {} : { logDirectory }),
     home: options.home,
     ...(options.env === undefined ? {} : { env: options.env }),
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.timerClock === undefined ? {} : { timerClock: options.timerClock }),
   };
-  const queuePlaces =
-    options.queuePlaces ??
-    Object.fromEntries(
-      Object.entries(settings.queues).map(([name, queue]) => [name, queue.places]),
-    );
+  const queuePlaces = Object.fromEntries(
+    Object.entries(settings.queues).map(([name, queue]) => [name, queue.places]),
+  );
   const taskOptions: TasksOptions = {
     store: options.store,
     checks: checkRunner,
@@ -887,20 +869,7 @@ export function openProjects(options: ProjectsOptions): Projects {
     projectSettings: settings,
     queuePlaces,
     ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(options.maxCheckFailures === undefined
-      ? {}
-      : { maxCheckFailures: options.maxCheckFailures }),
     ...(options.agents === undefined ? {} : { agents: options.agents }),
-    ...(options.agentsSettings === undefined
-      ? {}
-      : { agentsSettings: options.agentsSettings }),
-    ...(options.agentSettings === undefined
-      ? {}
-      : { agentSettings: options.agentSettings }),
-    ...(options.agentLimiter === undefined
-      ? {}
-      : { agentLimiter: options.agentLimiter }),
-    ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
   };
   const tasks = options.tasks ?? openTasks(taskOptions);
   return {
@@ -972,13 +941,6 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...(signal === undefined ? {} : { signal }),
       });
     },
-    async prepareTask(taskId, signal) {
-      return runProjectPrepare(tasks, taskId, {
-        ...runnerOptions,
-        settings,
-        ...(signal === undefined ? {} : { signal }),
-      });
-    },
     async prepareOnNode(taskId, tree, run, signal) {
       return await runPrepareCommands({
         cwd: tree,
@@ -1002,7 +964,7 @@ export function openProjects(options: ProjectsOptions): Projects {
       return tasks.runMerge(taskId);
     },
     linkOutput(task, link) {
-      return linkOutput({ projectPath, projectId: options.projectId, logDirectory, home: options.home }, task, link);
+      return linkOutput({ projectPath, projectId: options.projectId, home: options.home }, task, link);
     },
     flakyTests() {
       return listFlakyTests(options.store, projectPath);
@@ -1012,22 +974,3 @@ export function openProjects(options: ProjectsOptions): Projects {
     },
   };
 }
-
-export function projectErrorText(error: unknown): string {
-  return messageOf(error);
-}
-
-/** Older name of openProjectTask. */
-export const openTask = openProjectTask;
-
-/** Alias of runProjectChecks. */
-export const runProjectCheck = runProjectChecks;
-
-/** Opens just the tasks module wired to a project. */
-export function projectTasks(options: ProjectsOptions): Tasks {
-  return openProjects(options).tasks;
-}
-
-export const projectCheckRunner = createProjectCheckRunner;
-export const projectMerger = createProjectMergerFor;
-export const openProject = openProjects;

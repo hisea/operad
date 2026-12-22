@@ -178,7 +178,7 @@ describe("rework 3: owned places, template reasons and defaults", () => {
     try {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      const place = tasks.takeAgentPlace("a");
+      const place = tasks.agentPlace("a");
       expect(place).toBeDefined();
       if (place === undefined) return;
 

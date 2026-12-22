@@ -35,12 +35,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<{
   const path = join(await tempRoot(), "invariants.sqlite");
   const store = openStore({ path });
   let next = 1;
-  const hasQueueSettings =
-    options.projectSettings !== undefined ||
-    options.queues !== undefined ||
-    options.projectQueues !== undefined ||
-    options.queueSettings !== undefined ||
-    options.projectQueueSettings !== undefined;
+  const hasQueueSettings = options.projectSettings !== undefined;
   const queuePlaces = options.queuePlaces ?? {};
   const queueNames = new Set(["q", ...Object.keys(queuePlaces)]);
   const queues = Object.fromEntries(
@@ -58,11 +53,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<{
     ...(hasQueueSettings
       ? {}
       : { projectSettings: { defaultQueue: "q", queues } }),
-    ...(options.agents === undefined &&
-    options.agentsSettings === undefined &&
-    options.agentSettings === undefined &&
-    options.agentLimiter === undefined &&
-    options.limiter === undefined
+    ...(options.agents === undefined && options.agentLimiter === undefined
       ? {
           agents: {
             agents: {

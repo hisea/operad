@@ -575,7 +575,7 @@ describe("the agent of a task", () => {
 
   test("is the first in line before a run, then the one that takes it, and stays after the place is given up", async () => {
     const path = join(await tempRoot(), "agent-of.sqlite");
-    const options = { clock: () => 1_000, projectSettings: settings(), agentsSettings: agentSettings() };
+    const options = { clock: () => 1_000, projectSettings: settings(), agents: agentSettings() };
     let next = 1;
     const tasks = openTasks({ store: openStore({ path }), newId: () => `t${next++}`, ...options });
     openTask(tasks, "first");
@@ -596,7 +596,7 @@ describe("the agent of a task", () => {
   });
 
   test("goes out in the task's summary; a bot's task with no queue has the bot's agent", async () => {
-    const { tasks } = await setup({ projectSettings: settings(), agentsSettings: agentSettings() });
+    const { tasks } = await setup({ projectSettings: settings(), agents: agentSettings() });
     expect(taskSummary(tasks, openTask(tasks, "a"), undefined)).toMatchObject({ agent: "claude", model: "opus" });
 
     const bare = await setup();

@@ -192,8 +192,8 @@ class TaskRunner implements Runner {
     );
     this.tasks = time("restoring tasks", () => openTasks({
       store: options.store,
-      limiter,
-      agentsSettings: agents,
+      agentLimiter: limiter,
+      agents,
       projectSettings: settings,
       checks: {
         run: (task, signal, wait) => {

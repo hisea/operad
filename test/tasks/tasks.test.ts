@@ -40,12 +40,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
   const path = join(await tempRoot(), "tasks.sqlite");
   const store = openStore({ path });
   let now = 1_000;
-  const hasQueueSettings =
-    options.projectSettings !== undefined ||
-    options.queues !== undefined ||
-    options.projectQueues !== undefined ||
-    options.queueSettings !== undefined ||
-    options.projectQueueSettings !== undefined;
+  const hasQueueSettings = options.projectSettings !== undefined;
   const queuePlaces = options.queuePlaces ?? {};
   const queueNames = new Set([
     "default",
@@ -64,11 +59,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     ]),
   );
   const hasAgentSettings =
-    options.agents !== undefined ||
-    options.agentsSettings !== undefined ||
-    options.agentSettings !== undefined ||
-    options.agentLimiter !== undefined ||
-    options.limiter !== undefined;
+    options.agents !== undefined || options.agentLimiter !== undefined;
   const tasks = openTasks({
     store,
     clock: () => now,

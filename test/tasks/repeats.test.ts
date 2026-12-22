@@ -100,7 +100,7 @@ describe("a repeating task opens a new task at each of its times", () => {
     const { tasks, store, now } = await setup();
     try {
       openRepeat(tasks, "report");
-      tasks.confirmRepeat("report");
+      tasks.confirm("report");
       const firstRun = tasks.tick().opened[0];
       if (firstRun === undefined) throw new Error("no first run");
 

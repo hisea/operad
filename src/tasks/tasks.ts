@@ -233,30 +233,6 @@ class TaskService implements Tasks {
     return this.places.agentPlace(id);
   }
 
-  taskPlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  placeOf(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  placeFor(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  agentPlaceOf(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  takePlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  takeAgentPlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
   /**
    * The steps a task with no chain goes through: a prepare only where its
    * project has prepare commands, a check only with check commands (or one that
@@ -419,14 +395,6 @@ class TaskService implements Tasks {
     return this.schedules.reschedule(id, start, (at, changes) => this.updateRules(at, changes));
   }
 
-  confirmRepeat(id: string): Task {
-    return this.confirm(id);
-  }
-
-  confirmRepeating(id: string): Task {
-    return this.confirm(id);
-  }
-
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     this.places.setProjectSettings(projectId, settings);
     this.running.decideWaitingChecks();
@@ -443,10 +411,6 @@ class TaskService implements Tasks {
       if (task.reason === reason) continue;
       saveTask(this.store, changeTask(task, now, { reason }), "tasks:waiting");
     }
-  }
-
-  setQueues(settings: ProjectSettings): void {
-    this.setProjectSettings(undefined, settings);
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
@@ -1550,8 +1514,6 @@ class TaskService implements Tasks {
 
 /** Opens the tasks module on a store. */
 export function openTasks(options: TasksOptions): Tasks {
-  if (!isRecord(options)) throw new TaskRuleError("openTasks needs an options object");
-  if (options.store === undefined) throw new TaskRuleError("openTasks needs a store");
   return new TaskService(options);
 }
 
