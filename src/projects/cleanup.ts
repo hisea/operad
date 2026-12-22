@@ -141,7 +141,7 @@ export function cleanupEndedTask(options: {
 }): RemovalResult | "wait" | "nothing" {
   const { task, tasks, project, store, chats, inUse, log } = options;
   if (task.state !== "done" && task.state !== "closed") return "nothing";
-  const reviews = tasks.list({ owner: task.owner }).filter((candidate) => candidate.review?.of === task.id);
+  const reviews = tasks.view().namersOf(task.id).filter((candidate) => candidate.review?.of === task.id);
   const decision = decideCleanup({
     ending: task.state === "closed" ? "closed" : task.merged >= 0 ? "merged" : "done",
     ownsTree: task.owner.type === "project" && task.review === undefined,

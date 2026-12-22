@@ -320,20 +320,42 @@ function byTimeThenKey(leftTime: number, leftKey: string, rightTime: number, rig
   return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
 }
 
-export function allTasks(options: ResourcesOptions): FoundTask[] {
+/** The tasks of the served projects and of the bots, oldest first; with `states`, only those in one of them are read. */
+export function allTasks(options: ResourcesOptions, states: readonly string[] = []): FoundTask[] {
   const found: FoundTask[] = [];
+  const listed = (tasks: Tasks, owner: Task["owner"]): readonly Task[] =>
+    states.length === 0
+      ? tasks.list({ owner })
+      : [...new Set(states)].flatMap((state) => tasks.list({ owner, state: state as Task["state"] }));
   for (const project of options.projects) {
-    for (const task of project.projects.tasks.list({ owner: { type: "project", id: project.id } })) {
+    for (const task of listed(project.projects.tasks, { type: "project", id: project.id })) {
       found.push({ task, tasks: project.projects.tasks, project });
     }
   }
   const tasks = options.tasks;
   if (tasks !== undefined) {
     for (const bot of options.bots?.list() ?? []) {
-      for (const task of tasks.list({ owner: { type: "bot", id: bot.id } })) found.push({ task, tasks });
+      for (const task of listed(tasks, { type: "bot", id: bot.id })) found.push({ task, tasks });
     }
   }
   return found.sort((left, right) => byTimeThenKey(left.task.createdAt, left.task.id, right.task.createdAt, right.task.id));
+}
+
+/** The scheduled tasks of the served projects and of the bots; no other task is looked at. */
+function scheduledTasks(options: ResourcesOptions): FoundTask[] {
+  const found: FoundTask[] = [];
+  for (const project of options.projects) {
+    for (const task of project.projects.tasks.view().scheduled()) {
+      if (task.owner.type === "project" && task.owner.id === project.id) found.push({ task, tasks: project.projects.tasks, project });
+    }
+  }
+  const tasks = options.tasks;
+  if (tasks === undefined) return found;
+  const bots = new Set((options.bots?.list() ?? []).map((bot) => bot.id));
+  for (const task of tasks.view().scheduled()) {
+    if (task.owner.type === "bot" && bots.has(task.owner.id)) found.push({ task, tasks });
+  }
+  return found;
 }
 
 type ChatTarget =
@@ -720,7 +742,7 @@ function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: T
   change(found.tasks, found.task.id);
   // A task that starts once, let go on after its time, starts at once.
   startDue(options, found);
-  const all = found.tasks.list({ owner: found.task.owner });
+  const all = found.tasks.view().runsOf(found.task.id);
   const task = found.tasks.get(found.task.id);
   const view = task === undefined ? undefined : scheduledView(task, all, (item) => found.tasks.modelOf(item), (item, model) => {
     const agent = found.tasks.agentOf(item) ?? (item.owner.type === "bot" ? options.bots?.find(item.owner.id)?.agent : undefined);
@@ -741,7 +763,7 @@ function listScheduledRuns(input: HandlerInput, options: ResourcesOptions): Json
   if (limit !== undefined && !Number.isInteger(limit)) throw new HttpRefusal(400, "limit must be a whole number", "limit");
   const after = input.query.get("after") ?? undefined;
   try {
-    const page = scheduledRuns(found.task, found.tasks.list({ owner: found.task.owner }), { after, limit });
+    const page = scheduledRuns(found.task, found.tasks.view().runsOf(found.task.id), { after, limit });
     return { runs: page.runs.map((run) => ({ ...run })), ...optional("next", page.next) };
   } catch (error) {
     if (error instanceof RangeError) throw new HttpRefusal(400, error.message, "after");
@@ -1166,7 +1188,8 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
   // The key orders items of the same time: the task or chat, then the question.
   const items: { time: number; key: string; item: Json }[] = [];
   const open = await options.chats.openQuestions();
-  for (const { task, tasks } of allTasks(options)) {
+  // The inbox shows nothing of a task that is queued or ended.
+  for (const { task, tasks } of allTasks(options, ["pending", "working"])) {
     if (task.state === "pending") {
       items.push({ time: task.updatedAt, key: task.id, item: { kind: "task", task: taskSummary(tasks, task, options.bots, options.models) } });
     } else if (task.state === "working") {
@@ -1310,10 +1333,9 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
   if (project !== null) projectNamed(options, project);
   if (bot !== null) botNamed(options, bot);
   return {
-    tasks: allTasks(options)
+    tasks: allTasks(options, states)
       .filter(({ task }) => project === null || (task.owner.type === "project" && task.owner.id === project))
       .filter(({ task }) => bot === null || (task.owner.type === "bot" && task.owner.id === bot))
-      .filter(({ task }) => states.length === 0 || states.includes(task.state))
       .map(({ task, tasks }) => taskSummary(tasks, task, options.bots, options.models)),
   };
 }
@@ -1500,14 +1522,15 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   }),
   searchWiki: searchWikiJson,
   listScheduled: (_input, options) => {
-    const found = allTasks(options);
+    const found = scheduledTasks(options);
     const owners = new Map(found.map((item) => [item.task.id, item.tasks]));
     const modelOf = (task: Task): string | undefined => owners.get(task.id)?.modelOf(task);
     const agentOf = (task: Task): string | undefined =>
       owners.get(task.id)?.agentOf(task) ?? (task.owner.type === "bot" ? options.bots?.find(task.owner.id)?.agent : undefined);
     const modelDisplayNameOf = (task: Task, model: string | undefined): string | undefined =>
       catalogModelName(options.models, agentOf(task), model);
-    return { scheduled: listScheduled(found.map(({ task }) => task), modelOf, modelDisplayNameOf).map(scheduledJson) };
+    const runsOf = (series: string): readonly Task[] => owners.get(series)?.view().runsOf(series) ?? [];
+    return { scheduled: listScheduled(found.map(({ task }) => task), modelOf, modelDisplayNameOf, runsOf).map(scheduledJson) };
   },
   pauseTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.pause(id)),
   resumeTask: (input, options) => scheduleAction(options, param(input, "task"), (tasks, id) => tasks.resume(id)),

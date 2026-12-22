@@ -184,6 +184,11 @@ export interface Store {
    * a fact there, by id, without reading the facts themselves.
    */
   latestSeqs(type: string, after: number): ReadonlyMap<string, number>;
+  /**
+   * The ids of the objects of a type that have a fact after `after`, also removed ones.
+   * It reads the facts after that place only, so it is cheap for one that is near the end.
+   */
+  changedIds(type: string, after: number): readonly string[];
   /** The version of every object of a type, by id, without reading their data. */
   versions(type: string): ReadonlyMap<string, number>;
   /**

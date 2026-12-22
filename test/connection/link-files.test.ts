@@ -1,5 +1,6 @@
 /** The files of a chain's branch over HTTP: the names a link changed, one file at a commit, and what is refused. */
 
+import { TaskIndex } from "../../src/tasks/task-index.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -257,7 +258,7 @@ describe("the files of a chain", () => {
       } as const;
       const review = { ...real, id: `${id}-3`, findings: [finding] };
       const get = (task: string) => (task === id ? chain : task === review.id ? review : undefined);
-      const projects = [{ id: "alpha", projects: { ...f.alpha, tasks: { ...tasks, get, list: () => [], modelOf: () => undefined, agentOf: () => undefined } } }];
+      const projects = [{ id: "alpha", projects: { ...f.alpha, tasks: { ...tasks, get, list: () => [], view: () => new TaskIndex(), modelOf: () => undefined, agentOf: () => undefined } } }];
       const input: HandlerInput = {
         params: { task: id },
         query: new URLSearchParams(),

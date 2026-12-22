@@ -52,7 +52,7 @@ export class EndedTrees {
     const task = this.tasks.get(id);
     if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
     if (task.treeOf !== undefined) return "nothing";
-    if (this.tasks.list({ owner: task.owner }).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drives(child.id)))) return "wait";
+    if (this.tasks.view().namersOf(task.id).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drives(child.id)))) return "wait";
     const served = this.projects.of(task);
     if (served === undefined) return "nothing";
     try {

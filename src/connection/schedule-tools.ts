@@ -52,16 +52,18 @@ function listScheduledTasks(_args: Record<string, unknown>, context: ToolContext
   const scheduled: Record<string, unknown>[] = [];
   if (bot !== undefined && context.tasks !== undefined) {
     // A bot's own tasks, never another bot's.
-    const all = context.tasks.list({ owner: { type: "bot", id: bot } });
-    for (const view of listScheduled(all)) scheduled.push(scheduledJson(view));
+    const view = context.tasks.view();
+    const own = view.scheduled().filter((task) => task.owner.type === "bot" && task.owner.id === bot);
+    for (const item of listScheduled(own, undefined, undefined, (id) => view.runsOf(id))) scheduled.push(scheduledJson(item));
   }
   for (const project of visible(context)) {
-    const all = project.projects.tasks.list({ owner: { type: "project", id: project.id } });
-    for (const view of listScheduled(all)) {
+    const view = project.projects.tasks.view();
+    const own = view.scheduled().filter((task) => task.owner.type === "project" && task.owner.id === project.id);
+    for (const item of listScheduled(own, undefined, undefined, (id) => view.runsOf(id))) {
       // A bot sees, of a project's, only what it opened.
-      const task = all.find((item) => item.id === view.id);
+      const task = view.get(item.id);
       if (bot !== undefined && (task === undefined || !isOpener(context, task))) continue;
-      scheduled.push(scheduledJson(view));
+      scheduled.push(scheduledJson(item));
     }
   }
   return { scheduled };

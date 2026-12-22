@@ -93,7 +93,7 @@ export class ReviewRounds {
       return;
     }
     if (!waitsForReview(reviewed, reviewTask.id)) return;
-    const latest = latestAutomaticReviewOf(this.tasks.list({ owner: reviewed.owner }), reviewed.id);
+    const latest = latestAutomaticReviewOf(this.tasks.view().namersOf(reviewed.id), reviewed.id);
     if (latest !== undefined && latest.id !== reviewTask.id) return;
     this.tasks.reviewWait(reviewed.id, reason);
     this.schedule();
@@ -125,7 +125,7 @@ export class ReviewRounds {
       this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : `waiting for review: ${why}`);
       return;
     }
-    const review = reviewed ? latestAutomaticReviewOf(this.tasks.list({ owner: task.owner }), task.id) : undefined;
+    const review = reviewed ? latestAutomaticReviewOf(this.tasks.view().namersOf(task.id), task.id) : undefined;
     if (review !== undefined) this.chats.note(task.id, `Accepted after review ${review.id}.`);
     this.schedule();
   }
@@ -173,7 +173,7 @@ export class ReviewRounds {
     }
     const range = rangeResult.range;
     const commit = range.commit;
-    const opened = task.chainRun === undefined && this.tasks.list({ owner: task.owner }).some(
+    const opened = task.chainRun === undefined && this.tasks.view().namersOf(task.id).some(
       (candidate) =>
         candidate.review?.of === task.id &&
         (candidate.review.commit === commit ||
@@ -232,7 +232,7 @@ export class ReviewRounds {
       reviewed.chainRun === undefined &&
       reviewed.state === "pending" && isWaitingReason(reviewed.reason);
     if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
-    const latest = latestAutomaticReviewOf(this.tasks.list({ owner: reviewed.owner }), reviewed.id);
+    const latest = latestAutomaticReviewOf(this.tasks.view().namersOf(reviewed.id), reviewed.id);
     if (latest === undefined || latest.id !== task.id) return;
     if (findings === undefined) {
       this.tasks.reviewWait(reviewed.id, "review gave no findings");

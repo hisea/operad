@@ -40,7 +40,7 @@ function restoreReviewStates(store: Store, clock: () => number): void {
   const changed = new Map<string, Task>();
   for (const task of map.values()) {
     if (task.review !== undefined) continue;
-    const latest = latestAutomaticReviewOf(map.values(), task.id);
+    const latest = latestAutomaticReviewOf(map.namersOf(task.id), task.id);
     if (
       task.state === "pending" &&
       isWaitingReason(task.reason) &&

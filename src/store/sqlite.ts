@@ -646,6 +646,19 @@ class SqliteStore implements Store {
     return new Map(rows.map((row) => [row.id, row.seq]));
   }
 
+  changedIds(type: string, after: number): readonly string[] {
+    assertName(type, "object type");
+    assertPosition(after, "after");
+    this.assertOpen();
+    // Read by sequence: the index by object would be read for every fact of the type there ever was.
+    const sql = "SELECT DISTINCT object_id AS id FROM facts NOT INDEXED WHERE seq > ? AND object_type = ?";
+    this.onQuery?.(sql);
+    return this.database
+      .query<{ readonly id: string }, [number, string]>(sql)
+      .all(after, type)
+      .map((row) => row.id);
+  }
+
   changeStamp(type: string): string {
     assertName(type, "object type");
     this.assertOpen();

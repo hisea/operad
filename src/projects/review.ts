@@ -366,7 +366,7 @@ export function sameTaskChange(
 /** The latest review of a task that was not closed. */
 export function latestReview(tasks: Tasks, task: Task): Task | undefined {
   let latest: Task | undefined;
-  for (const candidate of tasks.list({ owner: task.owner })) {
+  for (const candidate of tasks.view().namersOf(task.id)) {
     if (candidate.review?.of !== task.id || candidate.state === "closed") continue;
     if (latest === undefined || newerTask(candidate, latest)) latest = candidate;
   }

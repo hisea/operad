@@ -24,6 +24,7 @@ import { personLinkAt, waitForPerson } from "./person-link.ts";
 import { checksHavePlaces } from "./project-settings.ts";
 import { readCheckWait } from "./check-wait.ts";
 import { assertName, fullQueueReason } from "./rules.ts";
+import type { TaskLookup, TaskView } from "./task-index.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
   queueAgentEntries,
@@ -144,7 +145,7 @@ export class QueuePlaces {
 
   queuedReasonFor(
     task: Task,
-    map: ReadonlyMap<string, Task>,
+    map: TaskLookup,
     now: number,
   ): string {
     return this.unservedReason(task) ?? queuedReason(task, map, now);
@@ -242,7 +243,8 @@ export class QueuePlaces {
 
   queuePlacesUsed(queue: string): number {
     assertName(queue, "queue");
-    return listTasks(this.store, { queue }).filter((task) => this.takesPlace(task)).length;
+    // Only a working task holds a place.
+    return listTasks(this.store, { queue, state: "working" }).filter((task) => this.takesPlace(task)).length;
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
@@ -251,7 +253,7 @@ export class QueuePlaces {
 
   refreshDependencyState(
     task: Task,
-    map: ReadonlyMap<string, Task>,
+    map: TaskLookup,
     now: number,
     afterChanged = false,
   ): Task {
@@ -313,13 +315,13 @@ export class QueuePlaces {
 
   usedPlaces(
     queue: string,
-    map?: ReadonlyMap<string, Task>,
+    map?: TaskView,
     task?: Task,
   ): number {
     const tasks =
       map === undefined
-        ? listTasks(this.store, { queue })
-        : [...map.values()].filter((item) => item.rules.queue === queue);
+        ? listTasks(this.store, { queue, state: "working" })
+        : map.inState("working").filter((item) => item.rules.queue === queue);
     const scoped =
       task === undefined
         ? tasks
@@ -332,7 +334,7 @@ export class QueuePlaces {
 
   placementDecision(
     task: Task,
-    map: ReadonlyMap<string, Task>,
+    map: TaskView,
   ):
     | { readonly ok: true }
     | {

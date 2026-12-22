@@ -53,6 +53,7 @@ import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink } from "./person-link.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import { saveTask, readTask, taskMap } from "./persistence.ts";
+import { withTask, type TaskView } from "./task-index.ts";
 import { clearCheckWait } from "./check-wait.ts";
 import {
   DEFAULT_MAX_CHECK_FAILURES,
@@ -227,6 +228,10 @@ class TaskService implements Tasks {
 
   list(filter: TaskFilter = {}): readonly Task[] {
     return listTasks(this.store, filter);
+  }
+
+  view(): TaskView {
+    return taskMap(this.store);
   }
 
   updateRules(id: string, changes: TaskRuleChanges): Task {
@@ -448,7 +453,7 @@ class TaskService implements Tasks {
   private backToCheck(
     before: Task,
     invalidated: Task,
-    map: ReadonlyMap<string, Task>,
+    map: TaskView,
     now: number,
     note: string,
   ): Task {
@@ -460,7 +465,7 @@ class TaskService implements Tasks {
     return this.checkAgain(before, ended, map, now, note);
   }
 
-  private checkAgain(task: Task, invalidated: Task, map: ReadonlyMap<string, Task>, now: number, note: string): Task {
+  private checkAgain(task: Task, invalidated: Task, map: TaskView, now: number, note: string): Task {
     return checkedAgainLater(task, invalidated, map, now, note, {
       queuedReason: (queued) => this.places.queuedReasonFor(queued, map, now),
       decide: (queued) => this.starting.startDecision(queued, map, now),
@@ -550,10 +555,12 @@ class TaskService implements Tasks {
     const saved = saveTask(this.store, closed, "tasks:closed");
     this.places.leaveWorking(id);
     this.closeLinkTasks(id);
-    const map = taskMap(this.store);
-    map.set(id, saved);
-    for (const candidate of map.values()) {
+    for (const { id: namer } of taskMap(this.store).namersOf(id)) {
+      // Looked at as it is now: closing an earlier one may have changed it.
+      const map = taskMap(this.store);
+      const candidate = map.get(namer);
       if (
+        candidate === undefined ||
         candidate.id === id ||
         candidate.state === "done" ||
         candidate.state === "closed"
@@ -872,9 +879,8 @@ class TaskService implements Tasks {
       reason: undefined,
       ...(isRepeatingStart(task.rules.start) ? { confirmed: true } : {}),
     });
-    map.set(id, accepting);
     const opened = changeTask(accepting, now, {
-      reason: this.places.queuedReasonFor(accepting, map, now),
+      reason: this.places.queuedReasonFor(accepting, withTask(map, accepting), now),
     });
     return saveTask(this.store, opened, "tasks:proposed-opened");
   }
@@ -952,9 +958,8 @@ class TaskService implements Tasks {
       messages: [...task.messages, posted],
     });
     const map = taskMap(this.store);
-    map.set(task.id, queued);
     const next = changeTask(queued, now, {
-      reason: this.places.queuedReasonFor(queued, map, now),
+      reason: this.places.queuedReasonFor(queued, withTask(map, queued), now),
     });
     const saved = saveTask(this.store, next, cause);
     this.places.leaveWorking(task.id);
@@ -991,7 +996,7 @@ class TaskService implements Tasks {
     }
     const now = this.clock();
     const map = taskMap(this.store);
-    const latest = latestAutomaticReviewOf(map.values(), id);
+    const latest = latestAutomaticReviewOf(map.namersOf(id), id);
     const reviewId = reviewTaskId ?? latest?.id;
     const reviewCommit = reviewId === undefined ? undefined : map.get(reviewId)?.review?.commit;
     const next = inReview(task, now);
@@ -1083,7 +1088,7 @@ class TaskService implements Tasks {
 
   private cancelAutomaticRound(task: Task, now: number): void {
     if (task.review !== undefined) return;
-    for (const candidate of taskMap(this.store).values()) {
+    for (const candidate of taskMap(this.store).namersOf(task.id)) {
       if (candidate.review?.of !== task.id) continue;
       if (candidate.reviewAutomatic !== true) continue;
       if (candidate.reviewCancelled === true) continue;
@@ -1103,7 +1108,7 @@ class TaskService implements Tasks {
 
   closeLinkTasks(id: string, except?: string): void {
     const task = this.requireTask(id);
-    for (const candidate of taskMap(this.store).values()) {
+    for (const candidate of taskMap(this.store).namersOf(id)) {
       if ((candidate.treeOf !== id && !isReviewLinkTask(task, candidate)) || candidate.id === except) continue;
       if (candidate.state === "done" || candidate.state === "closed") continue;
       this.close(candidate.id);
@@ -1206,8 +1211,7 @@ class TaskService implements Tasks {
     const move = afterCheckFailed(task, base, waits, now, this.maxCheckFailures);
     if (move.kind === "requeue") {
       const map = taskMap(this.store);
-      map.set(task.id, move.task);
-      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, move.task, now, commit), map, now);
+      const waiting = this.places.refreshDependencyState(linkFailedCheck(task, move.task, now, commit), withTask(map, move.task), now);
       const saved = saveTask(this.store, waiting, "tasks:check-failed");
       this.places.leaveWorking(task.id);
       return saved;

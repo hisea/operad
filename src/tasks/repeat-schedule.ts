@@ -10,6 +10,7 @@
 
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
+import type { TaskView } from "./task-index.ts";
 import { TaskRuleError, TaskStateError } from "./errors.ts";
 import { saveTask, saveTasks, taskMap } from "./persistence.ts";
 import { isRepeatingStart, latestStartTime } from "./rules.ts";
@@ -74,7 +75,7 @@ export class RepeatSchedule {
   }
 
   /** The template once it says what it had not recorded of its last run (`unrecordedRun`). */
-  private withLastRun(template: Task, map: ReadonlyMap<string, Task>, now: number): Task {
+  private withLastRun(template: Task, map: TaskView, now: number): Task {
     const lost = unrecordedRun(template, map, now);
     if (lost === undefined) return template;
     const changed = changeTask(template, now, lost);
@@ -191,9 +192,8 @@ export class RepeatSchedule {
     const opened: Task[] = [];
     const skipped: RepeatSkip[] = [];
     const lines: string[] = [];
-    const templates = listTasks(this.store)
-      .filter((task) => isRepeatTemplate(task) && task.state === "queued")
-      .slice()
+    const templates = listTasks(this.store, { state: "queued" })
+      .filter(isRepeatTemplate)
       .sort(compareQueueTasks);
     for (const initial of templates) {
       let template = requireTask(this.store, initial.id);

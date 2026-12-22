@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openStore, openTasks, type Tasks } from "../../src/index.ts";
 import { lastRunOf, runWorking } from "../../src/tasks/run-now.ts";
+import { TaskIndex } from "../../src/tasks/task-index.ts";
 import { scheduledRuns } from "../../src/tasks/scheduled.ts";
 import type { Task } from "../../src/tasks/types.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -151,7 +152,7 @@ describe("which run is the last one, and whether one works", () => {
     ["two of one time without the order go by id", [run("b", 900, undefined, "done"), run("a", 900, undefined, "done")], "b", false],
   ] as const) {
     test(name, () => {
-      const map = new Map(runs.map((item) => [item.id, item]));
+      const map = new TaskIndex(runs);
       expect(lastRunOf(template, map)?.id).toBe(last);
       expect(runWorking(template, map)).toBe(working);
       // The list of scheduled tasks agrees.
