@@ -2,8 +2,8 @@
  * Starting a queued task (ADR 0002 D3, D8): whether every rule to start holds,
  * the first line that says why not, which task of a queue goes first, and the
  * change that makes a queued task a working one. `tasks.ts` uses that change
- * too, for a pending task whose checks run again. One other write makes a queued
- * task work without it: `runMerge` in `tasks.ts`, for a merge that waited.
+ * too, for a pending task whose checks run again. Nothing else makes a queued
+ * task work.
  */
 
 import type { Store } from "../store/index.ts";
@@ -186,8 +186,12 @@ export class QueueStart {
       throw new TaskStartRefusedError(decision.reason, decision.blockedBy);
     }
     const now = options.now ?? this.clock();
-    const next = this.startTransition(task, now, options, undefined);
-    return saveTask(this.store, next, "tasks:start");
+    return this.startNow(task, now, options);
+  }
+
+  // The one write that makes a queued task work; `runMerge` in `tasks.ts` asks for it for a merge in one batch with others.
+  startNow(task: Task, now: number, options: StartOptions = {}): Task {
+    return saveTask(this.store, this.startTransition(task, now, options, undefined), "tasks:start");
   }
 
   startNext(

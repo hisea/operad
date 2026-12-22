@@ -8,6 +8,9 @@
 
 import type { Task } from "./types.ts";
 
+/** What a task has only while it works: its agent, the model that runs, and whether its check holds no place. */
+export const NO_AGENT = { agent: undefined, agentModel: undefined, checkUnplaced: undefined } as const;
+
 /** Waits for the person, with the line that says why; it holds no agent. */
 export function pendingWith(task: Task, now: number, reason: string): Task {
   return {
@@ -15,7 +18,7 @@ export function pendingWith(task: Task, now: number, reason: string): Task {
     state: "pending",
     step: undefined,
     reason,
-    agent: undefined,
+    ...NO_AGENT,
     mergingRevision: undefined,
     updatedAt: now,
   };
@@ -31,7 +34,7 @@ export function queuedAgain(task: Task, now: number, step?: "prepare"): Task {
     state: "queued",
     step,
     reason: undefined,
-    agent: undefined,
+    ...NO_AGENT,
     mergingRevision: undefined,
     updatedAt: now,
   };
@@ -57,8 +60,7 @@ export function inReview(task: Task, now: number): Task {
     state: "working",
     step: "review",
     reason: undefined,
-    agent: undefined,
-    agentModel: undefined,
+    ...NO_AGENT,
     mergingRevision: undefined,
     updatedAt: now,
   };
@@ -71,7 +73,7 @@ export function mergingOrWaiting(task: Task, now: number, busy: boolean): Task {
     state: busy ? "queued" : "working",
     step: busy ? undefined : "merge",
     reason: busy ? "waiting to merge" : undefined,
-    agent: undefined,
+    ...NO_AGENT,
     mergingRevision: busy ? undefined : task.head,
     updatedAt: now,
   };
@@ -85,7 +87,7 @@ export function doneWith(task: Task, now: number, result?: string): Task {
     step: undefined,
     reason: undefined,
     ...(result === undefined ? {} : { result }),
-    agent: undefined,
+    ...NO_AGENT,
     mergingRevision: undefined,
     updatedAt: now,
   };

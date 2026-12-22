@@ -68,6 +68,7 @@ import type { Store } from "../store/index.ts";
 import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
+import { offeredMessages, replyToTask } from "../tasks/reply.ts";
 import { noteLine, taskReasonLine } from "./lines.ts";
 import { readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
@@ -99,7 +100,6 @@ import {
   optionalText,
   projectTask,
   refusedAs,
-  replyToTask,
   reviewView,
   showsReason,
   startDue,
@@ -374,6 +374,7 @@ function stepsJson(tasks: Tasks, task: Task): Json {
 }
 
 export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"]): Json {
+  const offered = offeredMessages(task);
   return {
     id: task.id,
     ...optional("title", task.title),
@@ -387,6 +388,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     chat: task.id,
     ...optional("reviewOf", task.review?.of),
     ...stepsJson(tasks, task),
+    ...(offered.length === 0 ? {} : { offered: offered.map(messageJson) }),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
@@ -547,7 +549,7 @@ function messageItemJson(item: ChatMessageItem): Json {
 }
 
 /** A message as a client reads it, with the text the server added and its sender when stored. */
-export function messageJson(message: ChatMessage): Json {
+export function messageJson(message: Omit<ChatMessage, "seq">): Json {
   const sender = message.sender;
   return {
     id: message.id,
@@ -810,10 +812,11 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
   if (target.kind === "task") {
     if (uploads.length > 0) throw new HttpRefusal(409, "a reply to a task takes no files");
     if (text.trim().length === 0) throw new HttpRefusal(400, 'the body needs "text"', "text");
-    const { tasks, project } = target.found;
-    const { after, delivered } = await replyToTask(options.chats, target.found, text);
+    const { task, tasks, project } = target.found;
+    const { task: after } = await replyToTask(tasks, options.chats, task.id, text);
     if (project !== undefined) startWaiting(options, project);
-    return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots) };
+    // Stored; whether a running agent takes it is not known yet.
+    return { chat: after.id, delivered: false, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots) };
   }
   await ensureOwnChat(options, id, target);
   return postToChat(options, id, { text, uploads });
