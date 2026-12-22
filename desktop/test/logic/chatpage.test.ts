@@ -22,6 +22,7 @@ import {
   speakerOf,
   splitMessageBrief,
   svgSource,
+  withOffered,
   withSent,
 } from "../../src/logic/chatpage";
 import type { Message } from "../../src/api/operad-api";
@@ -310,6 +311,15 @@ describe("the transcript helpers", () => {
     expect(formatMessageTime(new Date(2026, 11, 18, 14, 30).getTime())).toBe("14:30");
     expect(formatMessageTime(new Date(2026, 11, 18, 23, 59).getTime())).toBe("23:59");
   });
+});
+
+test("a message the agent has not taken is after the chat's own, and is not there twice when it is taken", () => {
+  const sent = message({ id: "t/1", from: "person", text: "Also this" });
+  const first = message({ id: "m1", from: "person" });
+  const offered = task({ offered: [sent] });
+  expect(withOffered({ messages: [first], task: offered }).map(({ id }) => id)).toEqual(["m1", "t/1"]);
+  expect(withOffered({ messages: [first, sent], task: offered }).map(({ id }) => id)).toEqual(["m1", "t/1"]);
+  expect(withOffered({ messages: [first], task: task() }).map(({ id }) => id)).toEqual(["m1"]);
 });
 
 describe("a queued task's instructions as the chat will show them", () => {
