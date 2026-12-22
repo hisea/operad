@@ -12,7 +12,7 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 
 - **Inbox**: what waits for the person. An open item can be read, answered or ended with **Done**.
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
-- **Bots**: each bot's chat and its topics. The book button opens the **Wiki**.
+- **Bots**: each bot's [page](bots.md#a-bots-page): its chat, tasks, topics and scheduled tasks. The book button opens the **Wiki**.
 - **Projects**: each project's **Chat** and **Tasks**.
 - **Settings**: the server in use, the theme, the app's icon, the text size, the Tailnet node and **Unpair**.
 

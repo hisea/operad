@@ -224,6 +224,8 @@ export function SidebarItem(props: {
   readonly onPress: () => void;
   readonly testID: string;
   readonly count?: number;
+  /** Something of it waits for the person: a dot, said as "waiting for you". */
+  readonly dot?: boolean;
   readonly rail?: boolean;
   readonly initial?: string;
   /** In the 72px sidebar, its name shows as a tooltip under the pointer. */
@@ -241,7 +243,7 @@ export function SidebarItem(props: {
           return (
             <BaseButton
               testID={props.testID}
-              accessibilityLabel={railItemLabel(props.label, props.count)}
+              accessibilityLabel={props.dot === true ? WORDS.joined([props.label, WORDS.waitingForYou]) : railItemLabel(props.label, props.count)}
               {...(props.hint === true ? { tooltip: <Text class="text-xs text-ink">{props.label}</Text> } : {})}
               selected={props.on}
               onPress={props.onPress}
@@ -274,7 +276,7 @@ export function SidebarItem(props: {
                   <Text class={`text-xs leading-none font-semibold ${props.on ? "text-ink" : "text-weak"}`}>{props.initial}</Text>
                 </View>
               )}
-              {hasCount ? <View testID={`dot:${props.testID}`} class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-now" /> : null}
+              {hasCount || props.dot === true ? <View testID={`dot:${props.testID}`} class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-now" /> : null}
             </BaseButton>
           );
         }

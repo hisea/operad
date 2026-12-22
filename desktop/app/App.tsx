@@ -7,6 +7,7 @@
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
 import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
+import type { JSX } from "nsh/types";
 import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import { focusedWindow, Window } from "nsh/desktop";
@@ -31,14 +32,14 @@ import { startNotifications } from "./notifications";
 import { startUpdates } from "./updates";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
-import { InboxPage, isNarrow, OwnerPage, TasksPage, type ChatOrigin, type Route } from "./pages";
+import { InboxPage, isNarrow, ProjectPage, TasksPage, type ChatOrigin, type Route } from "./pages";
 import { ScheduledTaskPage } from "./scheduled";
 import { loadedListWidth } from "./listedge";
 import { mayAsk, readGroupsOpen, readListWidth, readSidebarClosed, sessionPorts, writeGroupOpen, writeListWidth, writeSidebarClosed } from "./ports";
 import { SettingsPage } from "./settings";
-import { SidebarGroup, type ChildItem, type GroupItem } from "./sidebargroup";
-import { newTopic, topicItems, TopicPage, TopicsPage } from "./topics";
-import { sidebarTopics, topicTitle } from "../src/logic/topics";
+import { SidebarGroup, type GroupItem } from "./sidebargroup";
+import { BotShell } from "./botshell";
+import { waitingBots } from "../src/logic/botpage";
 import { TerminalPage } from "./terminal";
 import { WikiPage } from "./wiki";
 import { loadFonts } from "./fontchoice";
@@ -236,10 +237,17 @@ function effectiveRoute(): Route {
   return now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
 }
 
-/** The bot whose page, topic or All topics is open: the sidebar shows its topics. */
+/** The bot a route stands on: its own chat, a topic, All topics, a scheduled task of its, or a chat opened from one of those. */
+function botOfRoute(now: Route): string | undefined {
+  const at = now.page === "chat" && now.from !== undefined ? originPage(now.from) : now;
+  if (at.page === "bot" || at.page === "topic" || at.page === "topics") return at.bot;
+  return at.page === "scheduled" && at.project === undefined ? at.bot : undefined;
+}
+
+/** The bot whose topic or All topics page is open: they read its topics, open and closed. */
 function openBot(): string | undefined {
-  const now = effectiveRoute();
-  return now.page === "bot" || now.page === "topic" || now.page === "topics" ? now.bot : undefined;
+  const now = route();
+  return now.page === "topic" || now.page === "topics" ? now.bot : undefined;
 }
 
 async function readTopics(): Promise<void> {
@@ -265,18 +273,6 @@ function topicsOf(bot: string): readonly Topic[] | undefined {
   return now?.bot === bot ? now.topics : undefined;
 }
 
-/** What a topic's pages and menus need to make, rename, close and open a bot's topics. */
-function topicContext(now: OperadClient, bot: string, name: string, botChat: string) {
-  return {
-    client: now,
-    go: openPage,
-    bot,
-    name,
-    botChat,
-    topics: () => topicsOf(bot),
-    reload: () => topicsReader.request(),
-  };
-}
 
 // The tasks the chips of a chat show follow the server while a chat shows any: the ones a change names are read again.
 const heldTasksChanged = new Set<string>();
@@ -489,36 +485,13 @@ function openNewBot(): void {
 function Sidebar() {
   const at = (page: Route["page"], id?: string): boolean => {
     const now = effectiveRoute();
-    // One scheduled task is a page of the Tasks.
-    if (page === "tasks" && now.page === "scheduled") return true;
+    if (page === "bot" && id !== undefined) return botOfRoute(now) === id;
+    // One scheduled task is a page of the Tasks, unless it is a bot's.
+    if (page === "tasks" && now.page === "scheduled") return botOfRoute(now) === undefined;
     if (now.page !== page) return false;
-    if (id === undefined) return true;
-    return (
-      (now.page === "project" && now.project === id) ||
-      (now.page === "bot" && now.bot === id) ||
-      (now.page === "topic" && now.chat === id) ||
-      (now.page === "topics" && now.bot === id)
-    );
+    return id === undefined || (now.page === "project" && now.project === id);
   };
-  // The rows under the bot whose page is open: its three most recently used open topics (and the open one), then All topics.
-  const topicRows = (now: OperadClient, one: Bot): readonly ChildItem[] | undefined => {
-    const topics = topicsOf(one.id);
-    if (topics === undefined) return undefined;
-    const here = effectiveRoute();
-    const context = topicContext(now, one.id, one.name, one.chat);
-    const shown = sidebarTopics(topics, here.page === "topic" ? here.chat : undefined).map((topic) => ({
-      testID: `nav:topic:${topic.chat}`,
-      label: topicTitle(topic),
-      on: at("topic", topic.chat),
-      telegram: topic.fromTelegram,
-      menu: topicItems(context, topic, () => {
-        // The closed topic leaves the sidebar: its own page goes back to the bot's.
-        if (at("topic", topic.chat)) openPage({ page: "bot", bot: one.id, name: one.name, chat: one.chat });
-      }),
-      onPress: () => openPage({ page: "topic", bot: one.id, name: one.name, chat: topic.chat }),
-    }));
-    return [...shown, { testID: `nav:topics:${one.id}`, label: WORDS.allTopics, on: at("topics", one.id), onPress: () => openPage({ page: "topics", bot: one.id, name: one.name }) }];
-  };
+  const waits = computed(() => waitingBots(inboxView()));
   return (
     <View
       testID="sidebar"
@@ -559,19 +532,13 @@ function Sidebar() {
               const bot = group === "bots";
               const items = (): readonly GroupItem[] =>
                 bot
-                  ? bots().map((one) => {
-                      const now = client();
-                      const open = now !== undefined && openBot() === one.id;
-                      const children = open ? topicRows(now, one) : undefined;
-                      return {
-                        testID: `nav:bot:${one.id}`,
-                        label: one.name,
-                        on: at("bot", one.id),
-                        onPress: () => openPage({ page: "bot", bot: one.id, name: one.name, chat: one.chat }),
-                        ...(open ? { add: { testID: `new-topic:${one.id}`, label: WORDS.newTopic, onPress: () => newTopic(topicContext(now, one.id, one.name, one.chat)) } } : {}),
-                        ...(children === undefined ? {} : { children }),
-                      };
-                    })
+                  ? bots().map((one) => ({
+                      testID: `nav:bot:${one.id}`,
+                      label: one.name,
+                      on: at("bot", one.id),
+                      dot: waits().has(one.id),
+                      onPress: () => openPage({ page: "bot", bot: one.id, name: one.name, chat: one.chat }),
+                    }))
                   : projects().map((project) => {
                       const label = project.name ?? project.id;
                       return {
@@ -591,6 +558,7 @@ function Sidebar() {
                     rail
                     {...(bot ? {} : { initial: projectInitial(item.label) })}
                     on={item.on}
+                    dot={item.dot === true}
                     onPress={item.onPress}
                   />
                 ));
@@ -675,7 +643,7 @@ function botChatOf(id: string): string {
 }
 
 function Page(props: { readonly client: OperadClient }) {
-  // The topics of the bot whose page is open: read when another bot's page opens, and again on each change of them.
+  // The topics for a topic's page and All topics: read when another bot's opens, and again on each change of them.
   effect(() => {
     const bot = openBot();
     if (bot === undefined) return;
@@ -688,21 +656,58 @@ function Page(props: { readonly client: OperadClient }) {
     // A topic's message field names its own chat; a bot's settings go back to the bot's.
     route.set(next.page === "botsettings" ? { ...next, chat: botChatOf(next.bot) } : next);
   };
+  // The bot's sheet is made once for a bot, so its column stays while what is beside it changes.
+  const shown = computed(() => botOfRoute(route()));
+  const common = {
+    client: props.client,
+    go,
+    ownerName,
+    inbox: () => inboxView(),
+    reset: pageReset,
+    sidebarClosed: isSidebarClosed,
+    saveListWidth: (width: number) => void writeListWidth(width),
+    onConnectionChange: (state: FollowState) => streamReconnecting.set(state === "reconnecting"),
+    onQuestionClosed: questionClosed,
+  };
+  const botSheet = (bot: string): JSX.Element => {
+    const opened = untracked(route);
+    const given = "name" in opened ? opened.name : bot;
+    return (
+      <BotShell
+        {...common}
+        bot={bot}
+        name={() => presentName(bot, given)}
+        botChat={() => botChatOf(bot)}
+        route={route}
+        ofThisBot={(next) => botOfRoute(next) === bot}
+        topics={() => topicsOf(bot)}
+        reloadTopics={() => topicsReader.request()}
+        reset={pageReset}
+        chatProps={(now) => ({
+          ownerName,
+          onConnectionChange: common.onConnectionChange,
+          onQuestionClosed: questionClosed,
+          isAsking: (task) => taskIsAsking(task, { inbox: inboxView() }),
+          reset: pageReset,
+          ...(now.from === undefined ? {} : { origin: now.from, backLabel: originLabel(now.from), onBack: () => go(originRoute(now.from ?? { page: "inbox" })) }),
+          ...(now.risk === undefined ? {} : { initialRisk: now.risk }),
+        })}
+      />
+    );
+  };
   return (
     <View class="flex-1 flex-row">
       {() => {
+        const bot = shown();
+        if (bot !== undefined) return untracked(() => botSheet(bot));
+        return <View class="flex-1 flex-row">{() => other()}</View>;
+      }}
+    </View>
+  );
+
+  function other(): JSX.Element {
         const now = route();
-        const common = {
-          client: props.client,
-          go,
-          ownerName,
-          inbox: () => inboxView(),
-          reset: pageReset,
-          sidebarClosed: isSidebarClosed,
-          saveListWidth: (width: number) => void writeListWidth(width),
-          onConnectionChange: (state: FollowState) => streamReconnecting.set(state === "reconnecting"),
-          onQuestionClosed: questionClosed,
-        };
+        if (botOfRoute(now) !== undefined) return <View />;
         if (now.page === "inbox") {
           return (
             <InboxPage
@@ -713,29 +718,7 @@ function Page(props: { readonly client: OperadClient }) {
             />
           );
         }
-        if (now.page === "project") return <OwnerPage {...common} kind="project" id={now.project} name={now.name} chat={now.chat} />;
-        if (now.page === "bot") {
-          const name = presentName(now.bot, now.name);
-          return <OwnerPage {...common} kind="bot" id={now.bot} name={name} chat={now.chat} onNewTopic={() => newTopic(topicContext(props.client, now.bot, name, now.chat))} />;
-        }
-        if (now.page === "topic") {
-          const name = presentName(now.bot, now.name);
-          return (
-            <TopicPage
-              {...topicContext(props.client, now.bot, name, botChatOf(now.bot))}
-              go={go}
-              chat={now.chat}
-              {...(now.rename === true && now !== renamed ? { rename: true } : {})}
-              onRenameEnd={() => {
-                renamed = now;
-              }}
-              onConnectionChange={common.onConnectionChange}
-              ownerName={ownerName}
-              onQuestionClosed={questionClosed}
-            />
-          );
-        }
-        if (now.page === "topics") return <TopicsPage {...topicContext(props.client, now.bot, presentName(now.bot, now.name), botChatOf(now.bot))} go={go} />;
+        if (now.page === "project") return <ProjectPage {...common} id={now.project} name={now.name} chat={now.chat} />;
         if (now.page === "tasks" || now.page === "projects" || now.page === "bots") {
           const scope: { readonly project?: string; readonly bot?: string } = now.page === "tasks" ? now : {};
           return (
@@ -775,8 +758,7 @@ function Page(props: { readonly client: OperadClient }) {
               created={(bot) => {
                 void readBots().catch(() => undefined);
                 const page = { page: "bot", bot: bot.id, name: bot.name, chat: bot.chat } as const;
-                // In a narrow window the page of a bot is its tasks first: the chat is opened by itself, and Back goes to the bot.
-                go(isNarrow() ? { page: "chat", chat: bot.chat, from: page } : page);
+                go(page);
               }}
             />
           );
@@ -801,8 +783,7 @@ function Page(props: { readonly client: OperadClient }) {
               {...(bot.section === undefined ? {} : { section: bot.section })}
               back={() => {
                 const page = { page: "bot", bot: bot.bot, name: bots().find((one) => one.id === bot.bot)?.name ?? bot.name, chat: bot.chat } as const;
-                // In a narrow window Settings is opened from the bot's chat, which is the sheet: Back goes there, as Create does.
-                go(isNarrow() ? { page: "chat", chat: bot.chat, from: page } : page);
+                go(page);
               }}
               removed={() => {
                 void readBots().catch(() => undefined);
@@ -822,10 +803,9 @@ function Page(props: { readonly client: OperadClient }) {
           );
         }
         return <ServerPage />;
-      }}
-    </View>
-  );
+  }
 }
+
 
 function Main() {
   void loadTheme();

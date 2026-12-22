@@ -40,7 +40,6 @@ import { IdLine, TaskId } from "./taskid";
 import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
-import { TopicMenu } from "./topics";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
@@ -2010,8 +2009,8 @@ export function TasksPage(props: PageProps & { readonly project?: string; readon
   );
 }
 
-/** A project's or a bot's page: its tasks in the list and its actions on the sheet, both inside one sheet. */
-export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot"; readonly id: string; readonly name: string; readonly chat: string; readonly onNewTopic?: () => void }) {
+/** A project's page: its tasks in the list and its actions on the sheet, both inside one sheet. A bot's is `botshell.tsx`. */
+export function ProjectPage(props: PageProps & { readonly id: string; readonly name: string; readonly chat: string }) {
   const opened = signal(false);
   const checks = useCheckCache(props.client);
 
@@ -2022,11 +2021,11 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   const rowFoot = new Map<string, Signal<string | undefined>>();
   const { loaded, reload } = load(
     async () => {
-      const tasks = chainRows((await props.client.listTasks(props.kind === "project" ? { project: props.id } : { bot: props.id })).tasks);
+      const tasks = chainRows((await props.client.listTasks({ project: props.id })).tasks);
       checks.ensure(tasks);
       return { tasks };
     },
-    followTasks(props.kind === "project" ? { project: props.id } : { bot: props.id }),
+    followTasks({ project: props.id }),
     (list) =>
       batch(() => {
         // Which tasks wait for a task: worked out once for the answer, not for each row.
@@ -2059,10 +2058,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
     { equals: (before, next) => before.state === "loaded" && next.state === "loaded" ? before.value.length === next.value.length && before.value.every((id, index) => id === next.value[index]) : before.state === next.state && before.state !== "failed" },
   );
 
-  const from: ChatOrigin =
-    props.kind === "project"
-      ? { page: "project", project: props.id, name: props.name, chat: props.chat }
-      : { page: "bot", bot: props.id, name: props.name, chat: props.chat };
+  const from: ChatOrigin = { page: "project", project: props.id, name: props.name, chat: props.chat };
 
   const ids = computed((): readonly string[] => {
     const now = layout();
@@ -2137,24 +2133,8 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         edge
         actions={
           <View class="flex-row gap-[calc(var(--u)*6)]">
-            {props.kind === "bot" ? (
-              <UiButton
-                label={WORDS.settings}
-                testID={`settings:${props.id}`}
-                kind="gho"
-                onPress={() => props.go({ page: "botsettings", bot: props.id, name: props.name, chat: props.chat })}
-              />
-            ) : null}
-            <UiButton
-              label={WORDS.tasks}
-              testID={`tasks:${props.id}`}
-              kind="gho"
-              onPress={() => props.go({ page: "tasks", ...(props.kind === "project" ? { project: props.id } : { bot: props.id }) })}
-            />
+            <UiButton label={WORDS.tasks} testID={`tasks:${props.id}`} kind="gho" onPress={() => props.go({ page: "tasks", project: props.id })} />
             <UiButton label={WORDS.chat} testID={`chat:${props.id}`} onPress={() => props.go({ page: "chat", chat: props.chat, from })} />
-            {props.kind === "bot" && props.onNewTopic !== undefined ? (
-              <TopicMenu testID={`bot-menu:${props.id}`} edge items={[{ id: "new", label: WORDS.newTopic, onSelect: props.onNewTopic }]} />
-            ) : null}
           </View>
         }
       >
@@ -2162,7 +2142,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
         {backButton !== null ? <View class="w-2.5" /> : null}
         <Text testID="crumb" class="text-(length:--fs-ui-13) text-weak">{props.name}</Text>
       </Toolbar>
-      <ChatPage client={props.client} chat={props.chat} go={props.go} bare opensFrom={props.kind === "project" ? { page: "project", project: props.id, name: props.name, chat: props.chat } : { page: "bot", bot: props.id, name: props.name, chat: props.chat }} {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
+      <ChatPage client={props.client} chat={props.chat} go={props.go} bare opensFrom={from} {...(props.ownerName === undefined ? {} : { ownerName: props.ownerName })} {...(props.onConnectionChange === undefined ? {} : { onConnectionChange: props.onConnectionChange })} {...(props.onQuestionClosed === undefined ? {} : { onQuestionClosed: props.onQuestionClosed })} />
     </View>
   );
 
