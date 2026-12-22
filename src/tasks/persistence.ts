@@ -282,11 +282,12 @@ function encodeChain(chain: readonly ChainLink[]): JsonValue {
 }
 
 /**
- * A task from its row, its long texts put in, and its message rows. A row written before messages had
- * rows of their own (or left so by the store's migration) still holds them,
- * and those are read instead.
+ * A task from its row and what is beside it. A row the store's migration left
+ * as it was still holds its messages or a long text, and those are read instead.
  */
-function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValue[]): Task {
+function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
+  const textOf = (field: (typeof TASK_TEXT_FIELDS)[number]): unknown =>
+    data[field] === undefined ? beside.texts.get(taskTextId(id, field))?.value : data[field];
   const after = strings(data.after, "after");
   const checks = strings(data.checks, "checks");
   const start = decodeStart(data.start);
@@ -302,7 +303,7 @@ function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValu
   const step = optionalText(data.step) as TaskStep | undefined;
   const lastFailure = optionalText(data.lastFailure);
   const acceptedBy = optionalText(data.acceptedBy) as AcceptedBy | undefined;
-  const result = optionalText(data.result);
+  const result = optionalText(textOf("result"));
   const mergingRevision = optionalNumber(data.mergingRevision);
   const prepareRun = optionalNumber(data.prepareRun) ?? 0;
   const failures = optionalNumber(data.failures);
@@ -329,10 +330,10 @@ function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValu
   const chainRun = decodeChainRun(data.chainRun);
   const title = optionalText(data.title);
   const brief = optionalText(data.brief);
-  const openerText = optionalText(data.openerText);
+  const openerText = optionalText(textOf("openerText"));
   const review = decodeReview(data.review);
   const treeOf = optionalText(data.treeOf);
-  const findings = decodeFindings(data.findings);
+  const findings = decodeFindings(textOf("findings"));
   const reviewSeries = optionalNumber(data.reviewSeries);
   const createdOrder = optionalNumber(data.createdOrder);
   const reports = decodeReports(data.reports);
@@ -361,7 +362,7 @@ function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValu
     },
     rules,
     state: text(data.state, "state") as TaskState,
-    messages: data.messages === undefined ? messageRows.map(decodeMessage) : decodeMessages(data.messages),
+    messages: data.messages === undefined ? [...beside.messages.values()].map(decodeMessage) : decodeMessages(data.messages),
     head: number(data.head, "head"),
     checked: number(data.checked, "checked"),
     merged: number(data.merged, "merged"),
@@ -663,14 +664,8 @@ interface Entry {
 }
 
 function entryOf(id: string, version: number, data: JsonObject, beside: Beside): Entry {
-  const texts: { [field: string]: JsonValue } = {};
-  for (const field of TASK_TEXT_FIELDS) {
-    const value = beside.texts.get(taskTextId(id, field))?.value;
-    if (value !== undefined) texts[field] = value;
-  }
   try {
-    // A text still inside the row is one the store's migration left there.
-    return { version, data, beside, task: decodeTask(id, { ...texts, ...data }, [...beside.messages.values()]) };
+    return { version, data, beside, task: decodeTask(id, data, beside) };
   } catch (error) {
     return { version, data, beside, error };
   }
@@ -721,6 +716,10 @@ class TaskCopy {
     const stamp = this.store.changeStamp(TASK_OBJECT_TYPE);
     if (stamp === this.stamp) return;
     this.store.snapshot(() => {
+      if (this.entries.size === 0) {
+        this.readAll();
+        return;
+      }
       const versions = this.store.versions(TASK_OBJECT_TYPE);
       for (const id of [...this.entries.keys()]) {
         if (!versions.has(id)) {
@@ -743,7 +742,8 @@ class TaskCopy {
     this.stamp = stamp;
   }
 
-  private readAll(wanted: ReadonlySet<string>): void {
+  /** Reads the wanted tasks, or every one, with a few queries for all of them. */
+  private readAll(wanted?: ReadonlySet<string>): void {
     const besideOf = readBeside(this.store);
     let cursor: string | undefined;
     for (;;) {
@@ -752,7 +752,7 @@ class TaskCopy {
         limit: PAGE_LIMIT,
       });
       for (const stored of page.objects) {
-        if (!wanted.has(stored.id)) continue;
+        if (wanted?.has(stored.id) === false) continue;
         this.remember(stored.id, entryOf(stored.id, stored.version, stored.data, besideOf(stored.id)));
       }
       if (page.next === undefined) return;

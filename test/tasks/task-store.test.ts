@@ -181,6 +181,19 @@ describe("one in-memory copy of the tasks", () => {
     store.close();
   });
 
+  test("the first read of a store reads its rows at once, with no look at their versions before", async () => {
+    const { store, tasks, path } = await setup();
+    open(tasks);
+    open(tasks, "another");
+    store.close();
+    const queries: string[] = [];
+    const again = openStore({ path, onQuery: (sql) => queries.push(sql) });
+    expect(readTasks(again)).toHaveLength(2);
+    // The task rows, their messages and their long texts.
+    expect(queries).toHaveLength(3);
+    again.close();
+  });
+
   test("after a write only the changed task is read again", async () => {
     const queries: string[] = [];
     const { store, tasks } = await setup((sql) => queries.push(sql));

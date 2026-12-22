@@ -2,8 +2,9 @@
  * Measures the server at work: its CPU time, its resident memory and the bytes
  * its store grows by, once with no ended task and once with 1,000, on homes
  * made in a temporary folder with filler text only. The store has the shape of
- * the owner's on 2026-12-22: 14 stored copies of an 8 KB row and a result of 7 KB for each task, a
- * chat of about 60 KB, and what a lead was told of each task.
+ * the owner's on 2026-12-22: 14 stored copies of an 8 KB row and a result of
+ * 7 KB for each task, a chat of about 60 KB, and what a lead was told of each
+ * task.
  *
  * An app follows the change stream and one chat and reads its lists again as
  * the desktop app does; a lead follows its MCP stream, asks for the task list
