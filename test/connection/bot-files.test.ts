@@ -108,9 +108,8 @@ describe("a round that changed the bot's memory or skills", () => {
     guard.close();
   });
 
-  test("a round of the bot's review is guarded as the bot's, and the line is in the bot's own chat", async () => {
+  test.each([["review", "review:ada"], ["Dreaming", "dreaming:ada"]])("a round of the bot's %s is guarded as the bot's, and the line is in the bot's own chat", async (_kind, review) => {
     const { f, ada, guard } = await world();
-    const review = "review:ada";
     f.chats.open({ id: review, agent: "fake", folder: ada.folder });
     const sayIn = (role: "person" | "agent", text: string): void => {
       f.store.append([

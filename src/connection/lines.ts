@@ -392,6 +392,10 @@ export function noteLine(text: string): ServerLine {
   if (found !== undefined) {
     return line("bot-review-ended", text, { proposals: 0, expired: Number(found[1] ?? "0") });
   }
+  found = run(/^Dreaming failed: ([\s\S]*)\.$/, text);
+  if (found !== undefined) return line("bot-dreaming-failed", text, { detail: found[1] ?? "" });
+  found = run(/^Dreaming ended: (\d+) proposals?\.$/, text);
+  if (found !== undefined) return line("bot-dreaming-ended", text, { proposals: Number(found[1]) });
   found = run(/^Accepted after review (.*)\.$/, text);
   if (found !== undefined) return line("accepted-after-review", text, { id: found[1] ?? "" });
   found = run(/^Accepted by the person, relayed by (.*)\.$/, text);

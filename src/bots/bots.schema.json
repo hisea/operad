@@ -115,6 +115,11 @@
             "default": false,
             "description": "True when the bot reflects on its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply."
           },
+          "dreaming": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the bot looks at its own memory once a night, at 03:30 in the computer's time zone, and proposes how to tidy it (Dreaming): only when the memory changed since the last time or a file is near its cap, never while a chat of it writes a reply or it reflects, nor while a proposal of an earlier Dreaming waits. A missed night is made up once. It never writes memory itself."
+          },
           "mcpServers": {
             "type": "object",
             "description": "Servers of other makers given to the bot, by name. Each is a program that runs on this computer; a package runner needs the exact version of the package. The values of the secrets are not here: they are kept in mcp-secrets.json.",

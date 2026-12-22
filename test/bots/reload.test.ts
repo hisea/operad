@@ -5,6 +5,7 @@ import {
   botsSettingsPath,
   changeBotInHome,
   createBotInHome,
+  openBotDreaming,
   openBots,
   openRunner,
   openStore,
@@ -133,6 +134,53 @@ describe("a bot taken out of bots.json by hand", () => {
     await reply;
     expect(session.stopped).toBe(true);
     expect(h.bots.find("gone")).toBeUndefined();
+  });
+});
+
+describe("the switches of a bot in bots.json while the server runs", () => {
+  const reload = async (h: Home, bots: Record<string, unknown>): Promise<void> => {
+    const changed = h.logLine("settings changed");
+    h.write(bots);
+    h.clock.advance(60_000);
+    await changed;
+  };
+
+  test("Dreaming and reflecting stay on when another field of the file changes, and go off only when the file says so", async () => {
+    const h = await openHome({ ada: { ...entry(), dreaming: true, autoReview: true } });
+    await reload(h, { ada: { ...entry(), dreaming: true, autoReview: true, model: "m2" } });
+    expect(h.bots.find("ada")).toMatchObject({ model: "m2", dreaming: true, autoReview: true });
+    await reload(h, { ada: { ...entry(), model: "m2" } });
+    expect([h.bots.find("ada")?.dreaming, h.bots.find("ada")?.autoReview]).toEqual([undefined, undefined]);
+  });
+
+  test("Dreaming turned on in the file runs the next night without a restart", async () => {
+    const h = await openHome({ ada: entry() });
+    const own = h.bots.find("ada")?.ownFolder ?? "";
+    writeFileSync(join(own, "memory", "index.md"), "- likes oolong\n- likes oolong tea\n");
+    const evening = new Date(2026, 11, 20, 22, 0, 0).getTime();
+    let now = evening;
+    const dreaming = openBotDreaming({
+      store: h.store,
+      chats: h.runner.chats,
+      home: h.home,
+      bots: () => h.bots.list(),
+      log: (line) => h.logged.push(line),
+      clock: () => now,
+      reviewing: () => false,
+      canPropose: () => true,
+    });
+    dreaming.check();
+    await reload(h, { ada: { ...entry(), dreaming: true } });
+    dreaming.check();
+    expect(dreaming.running("ada")).toBeUndefined();
+    now = new Date(2026, 11, 21, 3, 30, 0).getTime();
+    dreaming.check();
+    const run = dreaming.running("ada");
+    expect(run).toBeDefined();
+    const session = await h.adapter.session();
+    expect(session.request.prompt).toContain("This is Dreaming");
+    session.end("done");
+    await run;
   });
 });
 
