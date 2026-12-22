@@ -170,15 +170,17 @@ describe("a proposal to change memory", () => {
 
   test("only a bot's own session has the tools: a lead's and a project chat's do not", async () => {
     const f = await world();
-    const lead = createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token;
-    for (const name of ["propose_memory_change", "propose_skill_change", "search_memory", "read_memory_result"]) {
-      const response = await fetch(f.server.url, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${lead}` },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
-      });
-      const body = (await response.json()) as { error?: { message: string } };
-      expect(body.error?.message, name).toBe(`unknown tool "${name}"`);
+    for (const session of ["lead", "project-alpha"]) {
+      const token = createSessionToken(f.store, { session, projects: ["alpha"] }).token;
+      for (const name of ["propose_memory_change", "propose_skill_change", "search_memory", "read_memory_result"]) {
+        const response = await fetch(f.server.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
+        });
+        const body = (await response.json()) as { error?: { message: string } };
+        expect(body.error?.message, `${session}: ${name}`).toBe(`unknown tool "${name}"`);
+      }
     }
   });
 });
