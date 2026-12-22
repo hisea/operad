@@ -337,7 +337,7 @@ describe("the machine lock of the check", () => {
       both -= 1;
     }, { lockPath });
     const waits: PromiseWithResolvers<void>[] = [];
-    let nextWait = Promise.withResolvers<void>();
+    const waited = Promise.withResolvers<void>();
     const lines: string[] = [];
     const secondEntered = Promise.withResolvers<void>();
     const second = withServeLaunchdLock(async () => {
@@ -351,19 +351,17 @@ describe("the machine lock of the check", () => {
       wait: () => {
         const deferred = Promise.withResolvers<void>();
         waits.push(deferred);
-        nextWait.resolve();
-        nextWait = Promise.withResolvers<void>();
+        waited.resolve();
         return deferred.promise;
       },
     });
     try {
       await entered.promise;
       const next = await Promise.race([
-        nextWait.promise.then(() => "waiting" as const),
+        waited.promise.then(() => "waiting" as const),
         secondEntered.promise.then(() => "entered" as const),
       ]);
       expect(next).toBe("waiting");
-      while (waits.length < 1) await nextWait.promise;
       expect(lines).toEqual([SHORT_LOCK_WAIT_LINE]);
       release.resolve();
       await first;
