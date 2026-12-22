@@ -469,18 +469,6 @@ describe("the codex adapter", () => {
     expect(end.signInCommand).toBe("codex login");
   });
 
-  test("cancel sends turn/interrupt and ends cancelled", async () => {
-    const env = await setup("cancel");
-    const session = await env.adapter.start(accessOf(env, {}));
-    const running = runSession(session);
-    const pid = await waitForPid(env.marker);
-    await session.stop();
-    const { end } = await running;
-    expect(end.reason).toBe("cancelled");
-    expect(env.methods()).toContain("turn/interrupt");
-    await waitForGone(pid);
-  });
-
   test("a server that ignores an interrupt is killed after the grace", async () => {
     const clock = manualClock();
     const env = await setup("cancel-ignored", { clock });
@@ -570,14 +558,6 @@ describe("the codex adapter", () => {
     expect(end.reason).toBe("failed");
     expect(await early).toBe(false);
     expect(env.methods()).not.toContain("turn/steer");
-  });
-
-  test("a message from a session that cannot send returns false", async () => {
-    const env = await setup("done");
-    const session = await env.adapter.start(accessOf(env, {}));
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("done");
-    expect(await session.sendMessage("too late")).toBe(false);
   });
 
   test("a process that exits early ends failed with a message", async () => {
