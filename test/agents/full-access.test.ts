@@ -59,15 +59,15 @@ function live(root: string, level: string): { readonly access: AccessProfile; wr
 }
 
 describe("a run held below full access is refused before the agent starts", () => {
-  test.each<{ agent: Agent; access: AccessProfile; message: string }>([
-    { agent: "codex", access: { readOnly: true }, message: "full access level" },
-    { agent: "codex", access: { level: "plan" }, message: "full access level" },
-    { agent: "codex", access: { level: "ask" }, message: "full access level" },
-    { agent: "codex", access: { level: "edits" }, message: "full access level" },
-    { agent: "grok", access: { level: "edits" }, message: "full access level" },
-    { agent: "grok", access: { readOnly: true }, message: "read-only" },
-    { agent: "agy", access: { level: "edits" }, message: "full access level" },
-  ])("$agent with $access", async ({ agent, access, message }) => {
+  test.each<{ agent: Agent; asked: string; access: AccessProfile; message: string }>([
+    { agent: "codex", asked: "a read-only directory", access: { readOnly: true }, message: "full access level" },
+    { agent: "codex", asked: "the level plan", access: { level: "plan" }, message: "full access level" },
+    { agent: "codex", asked: "the level ask", access: { level: "ask" }, message: "full access level" },
+    { agent: "codex", asked: "the level edits", access: { level: "edits" }, message: "full access level" },
+    { agent: "grok", asked: "the level edits", access: { level: "edits" }, message: "full access level" },
+    { agent: "grok", asked: "a read-only directory", access: { readOnly: true }, message: "read-only" },
+    { agent: "agy", asked: "the level edits", access: { level: "edits" }, message: "full access level" },
+  ])("$agent asked for $asked", async ({ agent, access, message }) => {
     const { env, adapter } = await run(agent, "done");
     const { end } = await runSession(await adapter.start({ cwd: env.root, prompt: "hello", access }));
     expect(end.reason).toBe("failed");
