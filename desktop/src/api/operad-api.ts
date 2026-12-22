@@ -1503,7 +1503,7 @@ export interface StreamEvent<T> {
   readonly data: T;
 }
 
-/** The most bytes one line of a stream, or the data of one event, may hold (the Swift app's limit). */
+/** The most bytes one line of a stream, or the data of one event, may hold. */
 export const MAX_EVENT_BYTES = 16 * 1024 * 1024;
 
 /** A line or an event past `MAX_EVENT_BYTES`: the stream is dropped. */

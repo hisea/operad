@@ -4,7 +4,8 @@
 // the page was left is dropped.
 import { computed, signal, untracked } from "nsh";
 import type { Answer, ChatEvent, MessageReceipt, OperadClient, Question, StreamEvent, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
-import { outgoing, replyRuns, turnStartIn, type Chip } from "../../desktop/src/logic/botfield";
+import { outgoing, replyRuns, turnStartIn } from "../../desktop/src/logic/botfield";
+import { takeForSend, type FieldValue } from "../../desktop/src/logic/sendfield";
 import { changeOf, chatRefusalLine, type MenuList } from "../../desktop/src/logic/botmenu";
 import { draftToSend, withSent } from "../../desktop/src/logic/chatpage";
 import { applyEvent, chatView, followChat, rememberAnswer, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "../../desktop/src/logic/chatstate";
@@ -13,7 +14,7 @@ import { messageOf } from "../../desktop/src/logic/host";
 import { answerFor, waitingForTask } from "../../desktop/src/logic/tasks";
 import { WORDS } from "../../desktop/src/logic/words";
 import { noteTasks } from "../../desktop/app/taskbook";
-import { sentFiles } from "./files";
+import { heldOf } from "./files";
 
 export type DetailLoad =
   | { readonly state: "loading" }
@@ -172,15 +173,16 @@ export class ChatSession {
     this.loadDetail(task.id);
   }
 
-  /** Sends the person's message. */
-  async send(draft: string, composing: boolean): Promise<Sent> {
-    const text = draftToSend(draft, composing);
+  /** Sends the person's message: it leaves the field at once, and comes back if the server does not take it. */
+  async send(draft: FieldValue<string>, composing: boolean): Promise<Sent> {
+    const text = draftToSend(draft(), composing);
     if (text === undefined || this.sending()) return { kind: "dropped" };
     this.sending.set(true);
     this.refusal.set(undefined);
     const before = this.view();
     const wasPending = before?.task?.state === "pending";
     const agent = before?.agent ?? WORDS.agent;
+    const putBack = takeForSend(draft);
     try {
       const receipt = await this.client.sendMessage(this.chat, { text }, this.stop.signal);
       if (this.aborted) return { kind: "dropped" };
@@ -190,6 +192,7 @@ export class ChatSession {
       if (wasPending) this.status.set(WORDS.sentWorkingAgain(agent));
       return { kind: "sent" };
     } catch (error) {
+      putBack();
       if (this.aborted) return { kind: "dropped" };
       this.refusal.set(chatRefusalLine(error));
       return { kind: "refused" };
@@ -198,19 +201,19 @@ export class ChatSession {
     }
   }
 
-  /** Sends a bot's message: its text and the files kept. What was sent leaves the field; a refusal leaves the text and the files in it. */
-  async sendBot(text: string, composing: boolean, chips: readonly Chip[]): Promise<Sent> {
-    const out = outgoing(text, composing, chips);
+  /** Sends a bot's message: the text and the files kept of this chat's field, as `send` does, whether the page is left or not. */
+  async sendBot(composing: boolean): Promise<Sent> {
+    const held = heldOf(this.chat);
+    const out = outgoing(held.text(), composing, held.chips());
     if (out === undefined || this.sending()) return { kind: "dropped" };
     this.sending.set(true);
     this.refusal.set(undefined);
+    const putBack = takeForSend(held.text, held.chips, out.uploads);
     try {
       const receipt = await this.client.sendMessage(this.chat, {
         ...(out.text === undefined ? {} : { text: out.text }),
         ...(out.uploads.length === 0 ? {} : { uploads: out.uploads }),
       });
-      // What was sent leaves the field whether the page is still open or not.
-      sentFiles(this.chat, out.uploads);
       if (this.aborted) return { kind: "dropped" };
       if (receipt.chat !== this.chat) return { kind: "moved", receipt };
       const sent = receipt.message;
@@ -220,6 +223,7 @@ export class ChatSession {
       if (waits !== undefined) this.change((now) => withWaiting(now, waits));
       return { kind: "sent" };
     } catch (error) {
+      putBack();
       if (this.aborted) return { kind: "dropped" };
       this.refusal.set(chatRefusalLine(error));
       return { kind: "refused" };

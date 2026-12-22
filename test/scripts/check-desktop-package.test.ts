@@ -85,7 +85,6 @@ function planForFiles(
     cwd: tempRootSync(),
     env: {},
     git: gitWithFiles(files),
-    phoneNshExists: false,
     ...options,
   });
 }
@@ -174,7 +173,7 @@ describe("the desktop packaging test table and its triggers", () => {
   test("a server-only change leaves the packaging test out and the other Mac tests still run", async () => {
     const repo = makeRepo();
     branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
-    const plan = decideCheck({ cwd: repo, env: {}, phoneNshExists: false });
+    const plan = decideCheck({ cwd: repo, env: {} });
     expect(plan.desktopPackageTest.runs).toBe(false);
     const lines = formatPlan(plan);
     expect(lines.some((line) => line.startsWith(`check: skip: ${DESKTOP_PACKAGE_TEST_FILE} (`))).toBe(true);
@@ -198,7 +197,6 @@ describe("the desktop packaging test table and its triggers", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       log: () => undefined,
       run: () => 0,
       serverSuite: async (_cwd, _env, output): Promise<ServerSuiteOutcome> => {
@@ -270,7 +268,6 @@ describe("the desktop packaging test table and its triggers", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       log: () => undefined,
       run: () => 0,
       serverSuite: async (cwd, env, output): Promise<ServerSuiteOutcome> => {
@@ -309,7 +306,6 @@ describe("the desktop packaging test table and its triggers", () => {
       cwd: tempRootSync(),
       env: {},
       git: brokenGit,
-      phoneNshExists: false,
     });
     expect(fallback.all).toBe(true);
     expect(fallback.desktopPackageTest.runs).toBe(true);
@@ -348,7 +344,7 @@ describe("the desktop packaging test table and its triggers", () => {
     for (const [name, files] of changes) {
       const classification = classifyChanges(files);
       const planned = (side: "server" | "apps" | undefined): string[] =>
-        planForClassification(classification, { side, phoneNshExists: true }).commands.map(
+        planForClassification(classification, { side }).commands.map(
           (entry) => entry.command,
         );
       const whole = new Set(planned(undefined));

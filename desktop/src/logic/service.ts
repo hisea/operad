@@ -44,6 +44,9 @@ export interface Keychain {
   delete(server: string): Promise<void>;
 }
 
+/** How a token the app made is stored: whoever gives it decides whether it still is, and keeps it apart from other writes. */
+export type KeepToken = (server: string, token: string) => Promise<unknown>;
+
 export interface ServicePorts {
   /** The text of the server home's `serve.json`, undefined when there is none. */
   readonly readServeFile: () => Promise<string | undefined>;
@@ -102,7 +105,7 @@ async function takes(url: string, token: string, fetchImpl: Fetch): Promise<bool
  * app's token from the keychain, or makes one with
  * `operad serve token --client` and keeps it once the server takes it.
  */
-export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean }): Promise<LocalResult> {
+export async function ensureService(ports: ServicePorts, options: { readonly ask: boolean; readonly keep?: KeepToken }): Promise<LocalResult> {
   let url = await answeringServer(ports);
   if (url === undefined) {
     if (!options.ask || !(await ports.ask())) return { state: "declined" };
@@ -146,7 +149,7 @@ export async function ensureService(ports: ServicePorts, options: { readonly ask
     return { state: "failed", message: "the app's token could not be made: the server refused it" };
   }
   try {
-    await ports.keychain.set(url, token);
+    await (options.keep ?? ((server, made) => ports.keychain.set(server, made)))(url, token);
   } catch (error) {
     return { state: "failed", message: messageOf(error) };
   }

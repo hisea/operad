@@ -334,8 +334,10 @@ let heldFor: string | undefined;
 /** Stops following the change stream of the server before this one. */
 let stopChanges: (() => void) | undefined;
 
-async function connect(start: () => Promise<ServerState>): Promise<void> {
+async function connect(start: () => Promise<ServerState | undefined>): Promise<void> {
   const state = await start();
+  // The person chose again meanwhile: the newer choice is the one shown.
+  if (state === undefined) return;
   const now = session.client();
   terminals()?.dispose();
   terminals.set(now === undefined ? undefined : new Terminals(now, () => terminalsVersion.update((count) => count + 1)));

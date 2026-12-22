@@ -351,6 +351,44 @@ test("what is written and the files picked stay when the page is left and opened
   expect(app.shows("id:chip:file-1")).toBe(true);
 });
 
+test("the field is emptied on sending: a refused message comes back in front of what was added, a taken one leaves it, also when the page is left", async () => {
+  const w = botWorld({}, [agent("m1", "A review at ten.")]);
+  let uploaded = 0;
+  w.answers[`/v1/chats/${CHAT}/uploads`] = () => {
+    uploaded += 1;
+    return { body: kept(`u${uploaded}`, `${uploaded}.txt`, 4) };
+  };
+  let refuse = true;
+  w.answers[`/v1/chats/${CHAT}/messages`] = () => (refuse ? { delay: 1_000, status: 503, body: { message: "the server is busy" } } : { delay: 1_000, body: { chat: CHAT, delivered: true } });
+  const app = await openBot(w);
+  app.onPick(() => [textFile("notes.txt")]);
+  await app.press("id:add-file");
+  await app.waitFor("text:4 B");
+  await app.type("id:draft", "with a file");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  expect(app.shows("id:chip:file-1")).toBe(false);
+  await app.press("id:add-file");
+  await app.waitFor("id:chip:file-2");
+  await app.type("id:draft", "more");
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("id:send-refusal");
+  expect(app.value("id:draft")).toBe("with a file\n\nmore");
+  expect(app.shows("id:chip:file-1")).toBe(true);
+  expect(app.shows("id:chip:file-2")).toBe(true);
+  for (const taken of [false, true]) {
+    refuse = !taken;
+    await app.press("id:send");
+    await app.press("id:back");
+    await app.waitFor("id:owner:bot:b1");
+    await clockOf(app).runFor(1_000);
+    await app.press("id:owner:bot:b1");
+    await app.waitFor("id:draft");
+    expect(app.value("id:draft")).toBe(taken ? "" : "with a file\n\nmore");
+    expect(app.shows("id:chip:file-1")).toBe(!taken);
+  }
+});
+
 const waitingOf = (id: string, text: string, extra: Record<string, unknown> = {}) => person(id, text, { time: NOW - MINUTE, ...extra });
 
 function waitingWorld(): StandIn {

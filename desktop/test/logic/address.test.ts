@@ -7,7 +7,7 @@ import { serverFetch } from "../../src/logic/request";
 import { problemOf, Session, type SessionPorts } from "../../src/logic/session";
 import { setWordsLanguage, WORDS } from "../../src/logic/words";
 
-// The Swift app's cases (ios/OperadTests/PairingTests.swift), then the other
+// The rule's cases, then the other
 // spellings `new URL` turns into one, and the ones it leaves alone.
 const PLAIN = [
   "http://127.0.0.1:4242",
