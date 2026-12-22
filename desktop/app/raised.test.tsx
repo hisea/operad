@@ -35,7 +35,7 @@ for (const scheme of ["light", "dark"] as const) {
       expect(lifted?.boxShadow?.some((layer) => layer.inset)).toBe(false);
       expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.inset).toBe(true);
       expect(app.viewStyle("id:pri-by-token")?.boxShadow?.[0]?.color).toBe(now === "light" ? "#ffffff29" : "#ffffff80");
-      expect(app.viewStyle("id:by-class")?.backgroundColor).toBe(now === "light" ? "#f4f4f6ff" : "#111114ff");
+      expect(app.viewStyle("id:by-class")?.backgroundColor).toBe(now === "light" ? "#efeff3ff" : "#111114ff");
     };
     check(scheme);
     await app.setColorScheme(other);
