@@ -1630,6 +1630,14 @@ describe("the codes and data of the server's lines in chats", () => {
       state: "done",
       detail: "First block.\n\nSecond block.",
     });
+    expect(noteLine('t1 "one" is done\n\nThe checks failed. Fix it.')).toEqual({
+      code: "task-status",
+      text: 't1 "one" is done\n\nThe checks failed. Fix it.',
+      id: "t1",
+      title: "one",
+      state: "done",
+      detail: "The checks failed. Fix it.",
+    });
     expect(noteLine("t1 is closed")).toEqual({ code: "task-status", text: "t1 is closed", id: "t1", state: "closed" });
     expect(noteLine('t1 "one" reports:\n\nstill waiting')).toEqual({
       code: "task-reports",

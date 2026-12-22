@@ -351,7 +351,7 @@ export function taskReasonLine(reason: string): ServerLine {
 
 /** A chat note or server line as a line a person reads. /*/
 export function noteLine(text: string): ServerLine {
-  const fixed = fixedTaskLine(text) ?? fixedChatLine(text) ?? feedTaskLine(text);
+  const fixed = fixedTaskLine(text) ?? feedTaskLine(text) ?? fixedChatLine(text);
   if (fixed !== undefined) return fixed;
   if (/^(?:Review|Reflect|Reflection) started: reading the recent chats\.$/.test(text)) {
     return line("bot-review-started", text);
