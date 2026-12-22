@@ -424,6 +424,7 @@ describe("a started task", () => {
     expect(w.runner.tasks.get(two.id)).toMatchObject({ state: "queued", reason });
     // A person's message to a task goes on under the task's place.
     await w.runner.reply(one.id, "and hurry");
+    await w.reach(one.id, (now) => now.messages.at(-1)?.delivered === true);
     expect(first.messages).toEqual(["and hurry"]);
     expect(w.adapter.sessions).toHaveLength(2);
     first.end("done");
