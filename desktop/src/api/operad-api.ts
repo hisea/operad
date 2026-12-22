@@ -1543,9 +1543,9 @@ export interface SessionToken {
 }
 
 /**
- * One open task as a queue shows it: its state and step, when it entered the step, its
- * waiting reason and the ids of the tasks it waits for, and the checks that run or wait in
- * this queue.
+ * One queued or working task as a queue shows it: its state and step, when it entered the
+ * step, its waiting reason and the ids of the tasks it waits for, and the checks that run or
+ * wait in this queue.
  */
 export interface QueueTask {
   readonly id: string;
