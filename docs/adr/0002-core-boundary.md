@@ -441,6 +441,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | The task's checks did not pass on the revision to merge: boom | 任务的测试没有在要合并的版本上通过：boom |
 | The task has no commit to merge. | 任务没有可合并的提交。 |
 | cancelled | 已取消 |
+| could not open repeat: start.everyMs must be a positive whole number | 无法打开重复任务：start.everyMs 必须是正整数 |
 | Continue the task. | 继续任务。 |
 | The last round stopped on a network error. Go on from what is in the worktree. | 上一轮因网络错误停止了。从工作树里已有的内容继续。 |
 | Work in this folder, and commit your changes before you finish. | 在这个文件夹里工作，完成前提交你的改动。 |
