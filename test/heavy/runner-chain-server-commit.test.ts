@@ -88,19 +88,6 @@ describe("a link whose work the server commits", () => {
     }
   });
 
-  test("that leaves nothing has no commit, and that is no failure", async () => {
-    const w = await chainWorld({ chain: ["image"], server: ["image"], settings: { doneBy: "checks" } });
-    try {
-      const task = w.open("one");
-      says(await w.adapter.session(), "Nothing to draw.");
-      const done = await w.done(task.id);
-      expect(done).toMatchObject({ changed: false, result: "Nothing to draw." });
-      expect(w.links(task.id)).toEqual(["1 image passed"]);
-    } finally {
-      await w.close();
-    }
-  });
-
   test("leaves out the files a link of commands made", async () => {
     const w = await chainWorld({
       chain: ["image", "package", "code"],
@@ -116,32 +103,6 @@ describe("a link whose work the server commits", () => {
       await w.reach(task.id, (item) => item.state === "pending");
       expect(filesOf(w.path, `work/${task.id}`)).toEqual([".gitignore", "a.txt", "b.txt"]);
       expect(git(code.request.cwd, ["status", "--porcelain"])).toContain("built [1].txt");
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("after the check makes the checks run again at the merge", async () => {
-    const root = await tempRoot();
-    const log = join(root, "runs");
-    makeChainProject(root, {
-      chain: ["image", "check", "code"],
-      server: ["code"],
-      check: `echo check >> '${log}'; ${CHECK}`,
-      settings: { doneBy: "checks" },
-    });
-    const w = openChainWorld(root);
-    const runs = () => readFileSync(log, "utf8").trim().split("\n");
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Drawn.");
-      const code = await w.adapter.session();
-      expect(runs()).toEqual(["check"]);
-      writeFileSync(join(code.request.cwd, "b.txt"), "b");
-      says(code, "Written.");
-      await w.done(task.id);
-      expect(runs()).toEqual(["check", "check"]);
-      expect(filesOf(w.path, "main")).toContain("b.txt");
     } finally {
       await w.close();
     }

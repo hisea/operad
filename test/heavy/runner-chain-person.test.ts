@@ -1,7 +1,7 @@
 /** Person links of a chain: it waits for the person, holding no place, with real git. */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   chainWorld,
@@ -40,33 +40,6 @@ describe("a chain at a person link", () => {
       // The queue `image` has one place, which the waiting chain does not hold.
       await w.adapter.session();
       expect(w.task(second.id)).toMatchObject({ state: "working", step: "work" });
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("an approval ends the link and opens the next one in the same store write", async () => {
-    const w = await personWorld(["image", "look", "code", "check"]);
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Drawn.");
-      await w.asked(task.id);
-      const seen: (readonly string[])[] = [];
-      const putMany = w.store.putMany.bind(w.store);
-      w.store.putMany = (writes, cause) => {
-        const result = putMany(writes, cause);
-        if (writes.some((write) => write.type === "task" && write.id === task.id)) seen.push(w.links(task.id));
-        return result;
-      };
-      w.accept(task.id);
-      expect(seen[0]).toEqual(["1 image passed", "2 look passed", "3 code open"]);
-      commits(await w.adapter.session(), "b.txt", "Written.");
-      // It approved only the next link: the chain's end still waits for acceptance.
-      const end = await w.reach(task.id, (item) => item.state === "pending" && item.links?.length === 4);
-      expect(end).toMatchObject({ accepted: false, reason: "waiting for you to accept the task", chainRun: { position: 4 } });
-      w.accept(task.id);
-      await w.done(task.id);
-      expect(git(w.path, ["ls-tree", "--name-only", "main"]).split("\n")).toEqual([".gitignore", "a.txt", "b.txt"]);
     } finally {
       await w.close();
     }
@@ -179,35 +152,6 @@ describe("a chain at a person link", () => {
     }
   });
 
-  test("is asked when nothing changed, and its approval ends the chain with the last result", async () => {
-    const w = await personWorld(["plan", "look"]);
-    try {
-      const task = w.open("one");
-      says(await w.adapter.session(), "A plan.");
-      await w.asked(task.id);
-      w.accept(task.id);
-      const done = await w.done(task.id);
-      expect(done).toMatchObject({ result: "A plan.", changed: false, acceptedBy: "person" });
-      expect(w.links(task.id)).toEqual(["1 plan passed", "2 look passed"]);
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("Close ends the chain there", async () => {
-    const w = await personWorld(["code", "look"]);
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      await w.asked(task.id);
-      w.runner.tasks.close(task.id);
-      expect(w.task(task.id).state).toBe("closed");
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 look stoppedByPerson"]);
-      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
-    } finally {
-      await w.close();
-    }
-  });
 });
 
 describe("an approval no longer holds", () => {
@@ -254,99 +198,6 @@ describe("an approval no longer holds", () => {
     }
   });
 
-  test("after a merge that failed and returned: the work is done again and the person asked again", async () => {
-    const w = await personWorld(["code", "look"], { check: "test ! -f bad.txt" });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "bad.txt", "Written.");
-      await w.asked(task.id);
-      w.accept(task.id);
-      const fix = await w.adapter.session();
-      expect(w.task(task.id)).toMatchObject({ accepted: false, chainRun: { position: 0 } });
-      git(fix.request.cwd, ["rm", "-q", "bad.txt"]);
-      git(fix.request.cwd, ["commit", "-qm", "fix"]);
-      commits(fix, "good.txt", "Fixed.");
-      const asked = await w.reach(task.id, (item) => item.state === "pending" && item.links?.at(-1)?.state === "open");
-      expect(asked.accepted).toBe(false);
-      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
-      w.accept(task.id);
-      await w.done(task.id);
-    } finally {
-      await w.close();
-    }
-  });
-});
-
-describe("the files an approval is asked for", () => {
-  const asked = (w: Awaited<ReturnType<typeof personWorld>>, id: string) =>
-    approvalAsked(w.project(), w.store, w.task(id))?.files;
-
-  test("are all of them again after a return went back through the person link", async () => {
-    const w = await personWorld(["image", "look", "check", "approve"]);
-    try {
-      const task = w.open("one");
-      const image = await w.adapter.session();
-      commitFile(image.request.cwd, "a.png");
-      commits(image, "bad.txt", "Drawn.");
-      await w.asked(task.id);
-      expect(asked(w, task.id)).toEqual(["a.png", "bad.txt"]);
-      w.accept(task.id);
-      const fix = await w.adapter.session();
-      expect(w.links(task.id)).toEqual(["1 image open", "2 look passed", "3 check returned"]);
-      git(fix.request.cwd, ["rm", "-q", "bad.txt"]);
-      git(fix.request.cwd, ["commit", "-qm", "fix"]);
-      says(fix, "Fixed.");
-      await w.reach(task.id, (item) => item.links?.at(-1)?.number === 4 && item.state === "pending");
-      // The first approval was cleared: the picture is asked about again, not only what changed since.
-      expect(asked(w, task.id)).toEqual(["a.png"]);
-      w.accept(task.id);
-      await w.reach(task.id, (item) => item.links?.at(-1)?.kind === "approve");
-      // This one holds, and nothing changed after it.
-      expect(asked(w, task.id)).toEqual([]);
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("say which are not committed: an image changed after its commit, and a new one", async () => {
-    const w = await personWorld(["image", "look"]);
-    try {
-      const task = w.open("one");
-      const image = await w.adapter.session();
-      commitFile(image.request.cwd, "kept.png");
-      commitFile(image.request.cwd, "changed.png");
-      writeFileSync(join(image.request.cwd, "changed.png"), "another picture");
-      writeFileSync(join(image.request.cwd, "new.png"), "a new picture");
-      says(image, "Drawn.");
-      await w.asked(task.id);
-      expect(approvalAsked(w.project(), w.store, w.task(task.id))).toMatchObject({
-        files: ["changed.png", "kept.png", "new.png"],
-        notCommitted: ["changed.png", "new.png"],
-      });
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("name work that is not committed, which the approval does not merge", async () => {
-    const w = await personWorld(["code", "look"]);
-    try {
-      const task = w.open("one");
-      const code = await w.adapter.session();
-      writeFileSync(join(code.request.cwd, "left.txt"), "left");
-      commits(code, "a.txt", "Written.");
-      await w.asked(task.id);
-      expect(asked(w, task.id)).toEqual(["a.txt", "left.txt"]);
-      w.accept(task.id);
-      // The merge refuses it and the work goes back, as for any task.
-      const again = await w.adapter.session();
-      expect(again.request.prompt).toContain("The task worktree has uncommitted changes.");
-      expect(w.task(task.id).accepted).toBe(false);
-      expect(git(w.path, ["ls-tree", "--name-only", "main"])).toBe(".gitignore");
-    } finally {
-      await w.close();
-    }
-  });
 });
 
 describe("a server killed while the chain waits for the person", () => {

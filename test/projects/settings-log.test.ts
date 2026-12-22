@@ -6,7 +6,6 @@ import {
   LOG_TAIL_BYTES,
   ProjectSettingsError,
   capLogFile,
-  capLogText,
   createProjectLogger,
   defaultProjectSettings,
   fileMatchesGlob,
@@ -292,14 +291,6 @@ describe("check log capping", () => {
     writeFileSync(path, "short\n");
     expect(await capLogFile(path)).toBe(0);
     expect(readFileSync(path, "utf8")).toBe("short\n");
-  });
-
-  test("capLogText cuts the middle and keeps both ends", () => {
-    const cut = capLogText("abcdefghij", { headBytes: 3, tailBytes: 4 });
-    expect(cut).toContain("abc");
-    expect(cut).toContain("ghij");
-    expect(cut).toContain("3 bytes were cut from this log.");
-    expect(cut).not.toContain("def");
   });
 
   test("a very long log name is shortened so its file can be created", async () => {

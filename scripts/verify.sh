@@ -9,10 +9,15 @@
 #   bash scripts/verify.sh apps      install, lint of the nsh folders, desktop,
 #                                    phone and the server tests that need a Mac;
 #                                    a missing nsh or cargo fails
+#   bash scripts/verify.sh quick     while working: type check, lint and only the
+#                                    light tests that import what changed
+#                                    (scripts/quick.ts); it never replaces the
+#                                    check of a task or a merge
 #
 # Each part prints what it ran, what it skipped, and what it leaves to the
 # other part. The server part may run on a worker node; the apps part runs on
 # the Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = quick ]; then exec bun scripts/quick.ts; fi
 exec bun scripts/check.ts "$@"

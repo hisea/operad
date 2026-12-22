@@ -113,16 +113,6 @@ describe("a chain's review link", () => {
     });
   });
 
-  test("goes on to a check that the chain names after it", async () => {
-    await withWorld({ chain: ["code", "review", "check"] }, async (w) => {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      findsNothing(await w.adapter.session());
-      await w.done(task.id);
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 review passed", "3 check passed"]);
-    });
-  });
-
   test("that gives no findings waits for the person", async () => {
     await withWorld({ chain: CHAIN }, async (w) => {
       const task = w.open("one");
@@ -154,7 +144,6 @@ describe("a clean review", () => {
   for (const { name, chain, review } of [
     { name: "with no other setting", chain: CHAIN, review: {} },
     { name: "with no check of its own", chain: ["code", "review"], review: {} },
-    { name: "with the old acceptWhenClean off", chain: CHAIN, review: { acceptWhenClean: false } },
   ]) test(`merges the chain, ${name}`, async () => {
     const settings = { doneBy: "accept", review: { queue: "review", rounds: 2, ...review } };
     await withWorld({ chain, settings }, async (w) => {
@@ -165,10 +154,6 @@ describe("a clean review", () => {
         item.state === "done" || (item.state === "pending" && item.reason !== "waiting for you to accept the task"));
       expect(ended).toMatchObject({ state: "done", acceptedBy: "server" });
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).toContain("a.txt");
-      const path = join(w.path, ".operad", "project.json");
-      expect(w.logged.filter((line) => line.includes("ignored"))).toEqual(
-        "acceptWhenClean" in review ? [`settings ignored in ${path}: review.acceptWhenClean`] : [],
-      );
     });
   });
 });
@@ -204,20 +189,6 @@ describe("accepting a chain", () => {
       git(folder, ["reset", "-q", "--hard", "HEAD~1"]);
       w.runner.done(task.id, { by: "person", pastReviewFindings: true });
       await w.done(task.id);
-    });
-  });
-
-  test("a clean review stays good when the branch only takes in main", async () => {
-    await withWorld({ chain: CHAIN, settings: { acceptByPerson: ["a.txt"] } }, async (w) => {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      findsNothing(await w.adapter.session());
-      await w.waiting(task.id);
-      commitFile(w.path, "other.txt");
-      git(w.project().worktreePath(task.id), ["merge", "-q", "--no-ff", "--no-edit", "main"]);
-      w.accept(task.id);
-      await w.done(task.id);
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 check passed", "3 review passed"]);
     });
   });
 

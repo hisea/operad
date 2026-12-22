@@ -269,22 +269,10 @@ function finish(deps: SettingsChangeDeps, record: SettingsChangeRecord): Setting
 }
 
 /**
- * Stores the person's answer to a waiting change and writes nothing. `declined`
- * is final; `approved` is stored before anything is written, so a server killed
- * after it still writes the change when it starts again.
- */
-export function answerSettingsChange(
-  deps: SettingsChangeDeps,
-  record: SettingsChangeRecord,
-  apply: boolean,
-): "approved" | "declined" {
-  const clock = deps.clock ?? Date.now;
-  const to = apply ? "approved" : "declined";
-  return move(deps.store, record.id, "pending", to, clock) ? to : "declined";
-}
-
-/**
- * The answer and the facts that record it in the chat, in one write: a server
+ * Stores the person's answer to a waiting change and writes nothing to the file.
+ * `declined` is final; `approved` is stored before anything is written, so a
+ * server killed after it still writes the change when it starts again.
+ * The answer and the facts that record it in the chat are one write: a server
  * killed between the two never leaves an answer the chat does not show. False
  * when the change was no longer waiting, and nothing is written.
  */
