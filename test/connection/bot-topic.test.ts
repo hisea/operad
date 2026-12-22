@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  createBot,
+  saveBot,
   createSessionToken,
   openBotFeeds,
   openBotFileGuard,
@@ -13,7 +13,7 @@ import {
   type Bot,
 } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { fixture, ok, type Fixture } from "./support.ts";
+import { fixture, ok, type Fixture, chatTexts } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -30,29 +30,11 @@ afterEach(async () => {
 async function world(): Promise<{ f: Fixture; ada: Bot; token: string }> {
   const f = await fixture();
   open = f;
-  const ada = createBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
   f.chats.open({ id: TOPIC, agent: "fake", folder: ada.folder });
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
   const token = createSessionToken(f.store, { session: "bot:ada.telegram-555-7", projects: [], bot: "ada" }).token;
   return { f, ada, token };
-}
-
-async function messagesReach(f: Fixture, chat: string, count: number): Promise<void> {
-  let stop: (() => void) | undefined;
-  const reached = new Promise<void>((resolve) => {
-    const check = (): void => {
-      void f.chats.get(chat).then((found) => {
-        if ((found?.messages.length ?? 0) >= count) resolve();
-      });
-    };
-    stop = f.store.watch(check);
-    check();
-  });
-  try {
-    await reached;
-  } finally {
-    stop?.();
-  }
 }
 
 describe("a bot that has only a topic chat", () => {
@@ -60,7 +42,7 @@ describe("a bot that has only a topic chat", () => {
     const { f, token } = await world();
     const receipt = await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, token);
     await f.chats.answerQuestion(TOPIC, String(receipt.proposal), { choices: [APPLY_CHOICE] });
-    await messagesReach(f, TOPIC, 1);
+    await chatTexts(f, TOPIC, 1);
     const texts = ((await f.chats.get(TOPIC))?.messages ?? []).map((message) => message.text);
     expect(texts).toContain("Applied: memory file topics/tea.md.");
     expect(await f.chats.get("bot-ada")).toBeUndefined();
@@ -137,7 +119,7 @@ describe("a bot that has only a topic chat", () => {
       rules: { checks: [] },
     });
     f.home.close(task.id);
-    await messagesReach(f, TOPIC, 1);
+    await chatTexts(f, TOPIC, 1);
     expect(((await f.chats.get(TOPIC))?.messages ?? []).some((message) => message.text.includes(task.id))).toBe(true);
     expect((await f.chats.get(OTHER))?.messages ?? []).toHaveLength(0);
     feeds.close();
@@ -150,7 +132,7 @@ describe("a bot that has only a topic chat", () => {
     const id = String((await ok(f, "open_task", { title: "own", text: "look" }, token)).task);
     expect(f.home.get(id)?.opener).toEqual({ type: "session", id: "bot:ada.telegram-555-7" });
     f.home.close(id);
-    await messagesReach(f, TOPIC, 1);
+    await chatTexts(f, TOPIC, 1);
     expect(((await f.chats.get(TOPIC))?.messages ?? []).some((message) => message.text.includes(id))).toBe(true);
     expect((await f.chats.get(OTHER))?.messages ?? []).toHaveLength(0);
     expect(await f.chats.get("bot-ada")).toBeUndefined();

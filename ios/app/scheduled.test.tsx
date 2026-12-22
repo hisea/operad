@@ -3,33 +3,18 @@
 // milliseconds), the page of one task with its runs, Pause and Resume, and the lines of other tasks that name a time.
 // The server is a stand-in (./stand-in.ts) and the keychain a map. No time zone is fixed: what is expected is worked out
 // from the date with the same calls the phone's zone answers.
-import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { event, makeStandIn, task, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 function openApp(w: StandIn, languages?: string[]): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(languages === undefined ? {} : { localeSettings: { languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages,
   });
 }
 

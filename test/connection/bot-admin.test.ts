@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OperadApiError, readEvents, type ChangeEvent } from "../../desktop/src/api/operad-api.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
-import { botsSettingsPath, type BotEffects } from "../../src/index.ts";
+import { botsSettingsPath, type BotEffects, getBot } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -104,7 +104,7 @@ describe("making, changing and removing a bot over HTTP", () => {
     // The bot made by hand in the fixture has none of effort and shows the defaults.
     expect(await f.api.readBot("helper")).toMatchObject({ access: "edits", skillPaths: [] });
     expect((await f.api.readBot("helper")).effort).toBeUndefined();
-    f.bots.update("helper", { effort: "high" });
+    f.bots.apply({ ...getBot(f.store, "helper"), effort: "high" });
     expect((await f.api.readBot("helper")).effort).toBe("high");
     await f.stop();
   });

@@ -196,8 +196,9 @@ export function nextRepeatTime(
   const start = task.rules.start;
   if (start === undefined || start.kind === "at") return undefined;
   if (start.kind === "calendar") return nextCalendarTime(start, after);
+  if (start.from !== undefined && after < start.from) return start.from;
+  // Without `from`, `after` is before the task was made only once the clock was set back: the same steps go on there.
   const base = start.from ?? task.createdAt;
-  if (after < base) return base;
   const steps = Math.floor((after - base) / start.everyMs) + 1;
   const next = base + steps * start.everyMs;
   // Rounding, or an interval no rule may have now, can give back `after` itself.

@@ -11,7 +11,7 @@ import {
   askToAddServer,
   BOT_OWN_TOOLS,
   botAccessProfile,
-  createBot,
+  saveBot,
   DECLINE_CHOICE,
   findBot,
   openBotMcp,
@@ -20,7 +20,6 @@ import {
   readPin,
   removeBot,
   realProbe,
-  saveBot,
   writeMcpSecrets,
   writePin,
   type BotMcp,
@@ -91,7 +90,7 @@ async function world(
     envNames: ["API_KEY", ...Object.keys(options.secrets ?? {}).filter((name) => name !== "API_KEY")],
     ...options.server,
   };
-  const bot = createBot({ store, home }, { name: "ada", agent: options.agent ?? "claude", mcpServers: [server] });
+  const bot = saveBot({ store, home }, { name: "ada", agent: options.agent ?? "claude", mcpServers: [server] });
   await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET, ...options.secrets } });
   writeFileSync(toolsFile, JSON.stringify([READS]));
   let botMcp: BotMcp | undefined;
@@ -423,7 +422,7 @@ describe("what a server offered is forgotten with the server", () => {
     const w = await world();
     writePin(w.store, "other", "files", { spec: "x", tools: [] }, new SecretMask());
     expect(readPin(w.store, "other", "files")).toBeDefined();
-    createBot({ store: w.store, home: w.home }, { name: "other", agent: "claude" });
+    saveBot({ store: w.store, home: w.home }, { name: "other", agent: "claude" });
     expect(readPin(w.store, "other", "files")).toBeUndefined();
   });
 

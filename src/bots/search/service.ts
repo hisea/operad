@@ -45,7 +45,6 @@ import {
   type DocumentFields,
   type DocumentKey,
   type IndexedNoteLink,
-  type LinkQuery,
   type NoteLinkInfo,
   type NoteLinkTarget,
   type ReadRequest,
@@ -57,7 +56,6 @@ import {
   type SearchScope,
   type StoredNoteLink,
   type TokenizerName,
-  type UnresolvedTarget,
 } from "./types.ts";
 
 /** The index's file name under the operad home's `store/`. */
@@ -575,43 +573,6 @@ export class MemorySearch {
       .map((link) => linkInfo(link, notes));
   }
 
-  /** The links that point at a note, from the notes that write them. */
-  backlinks(id: string): readonly NoteLinkInfo[] {
-    const notes = this.noteKeys();
-    return this.backend
-      .allLinks()
-      .filter((link) => link.targetId === id)
-      .map((link) => linkInfo(link, notes));
-  }
-
-  /** The targets nobody wrote a note for, and how many links name each. */
-  unresolvedTargets(query: LinkQuery = {}): readonly UnresolvedTarget[] {
-    const notes = this.noteKeys();
-    const counts = new Map<string, number>();
-    for (const link of this.backend.allLinks()) {
-      if (link.targetId !== undefined) continue;
-      const source = notes.get(link.docId);
-      if (source === undefined || !inQuery(source, query)) continue;
-      counts.set(link.target, (counts.get(link.target) ?? 0) + 1);
-    }
-    return [...counts.entries()]
-      .map(([target, count]) => ({ target, count }))
-      .sort((left, right) => right.count - left.count || left.target.localeCompare(right.target));
-  }
-
-  /** The notes no other note links to; a note that only links to itself is one. */
-  orphanNotes(query: LinkQuery = {}): readonly DocumentKey[] {
-    const notes = this.noteKeys();
-    const linked = new Set<string>();
-    for (const link of this.backend.allLinks()) {
-      if (link.targetId === undefined || link.targetId === link.docId) continue;
-      linked.add(link.targetId);
-    }
-    return [...notes.values()]
-      .filter((note) => inQuery(note, query) && !linked.has(note.id))
-      .sort((left, right) => (left.path ?? "").localeCompare(right.path ?? ""));
-  }
-
   /** The note documents the index holds, by id; chats write no links. */
   private noteKeys(): ReadonlyMap<string, DocumentKey> {
     const found = new Map<string, DocumentKey>();
@@ -645,13 +606,6 @@ function backlinkPlace(text: string, link: StoredNoteLink): { readonly line: num
     );
   if (place === undefined) return { line: 0, excerpt: "" };
   return linkPlaceAt(text, place.at, link.target);
-}
-
-/** Whether a document is inside the scope a link query names. */
-function inQuery(document: DocumentKey, query: LinkQuery): boolean {
-  if (query.scope !== undefined && document.scope !== query.scope) return false;
-  if (query.owner !== undefined && document.owner !== query.owner) return false;
-  return true;
 }
 
 /** One stored link with the paths of both ends the index knows. */

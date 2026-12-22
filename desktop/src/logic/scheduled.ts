@@ -147,10 +147,9 @@ export function whenLine(task: { readonly paused: boolean; readonly next?: numbe
   return task.paused ? WORDS.paused : nextLine(task.next, now, reading);
 }
 
-/** Whether a scheduled task's last run has not ended: the server refuses a run now then. The runs are newest first. */
+/** Whether one of a scheduled task's latest runs has not ended: the server refuses a run now then. */
 export function lastRunWorking(task: Pick<Scheduled, "runs">): boolean {
-  const last = task.runs[0];
-  return last !== undefined && last.state !== "done" && last.state !== "closed";
+  return task.runs.some((run) => run.state !== "done" && run.state !== "closed");
 }
 
 /** Whether a scheduled task has a Run now: a repeating one a person has confirmed; one that starts once is its own run. */

@@ -9,7 +9,7 @@ import { openChats } from "../../src/chats/index.ts";
 import { openStore, type Store } from "../../src/store/index.ts";
 import {
   answerProposalWith,
-  createBot,
+  saveBot,
   expireProposals,
   finishProposal,
   getProposal,
@@ -22,6 +22,10 @@ import {
   recoverProposals,
   type Bot,
   type MemorySearch,
+  memoryBackupsOf,
+  memoryVersion,
+  readMemoryFile,
+  writeOwnMemory,
 } from "../../src/bots/index.ts";
 
 const roots: string[] = [];
@@ -40,8 +44,8 @@ function rig() {
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const ada = createBot({ store, home }, { name: "ada", agent: "pi" });
-  const bob = createBot({ store, home }, { name: "bob", agent: "pi" });
+  const ada = saveBot({ store, home }, { name: "ada", agent: "pi" });
+  const bob = saveBot({ store, home }, { name: "bob", agent: "pi" });
   return { root, home, store, ada, bob };
 }
 
@@ -161,6 +165,32 @@ describe("a bot's search", () => {
   });
 });
 
+describe("a topic outside the bot's memory is refused by every entry that reads or writes one by its path", () => {
+  test.each<[string, (outside: string, memory: string) => string, string]>([
+    ["by `..`", () => "topics/../../../../outside.md", "leaves the bot folder"],
+    ["by an absolute path", (outside) => outside, "must be relative"],
+    ["by a link", (outside, memory) => (symlinkSync(outside, join(memory, "topics", "l.md")), "topics/l.md"), "symbolic link"],
+  ])("%s", (_, pathTo, why) => {
+    const { root, home, store, ada } = rig();
+    const outside = join(root, "outside.md");
+    writeFileSync(outside, "outside");
+    mkdirSync(join(ada.ownFolder, "memory", "topics"), { recursive: true });
+    const path = pathTo(outside, join(ada.ownFolder, "memory"));
+    const version = memoryVersion("outside");
+    for (const entry of [
+      () => readMemoryFile(home, ada, path),
+      () => writeOwnMemory(home, ada, { op: "add", path, text: "x" }, { version }),
+      // The person's restore of a backup writes any file of the memory folder, and no other.
+      () => writeOwnMemory(home, ada, { op: "restore", path, backup: "any" }, { version, anyFile: true }),
+      () => memoryBackupsOf(home, ada, path),
+      () => proposeMemoryChange(store, ada.id, [{ path, content: "x" }]),
+    ]) {
+      expect(entry).toThrow(why);
+    }
+    expect(readFileSync(outside, "utf8")).toBe("outside");
+  });
+});
+
 describe("the paths of a proposal stay inside the bot's folder", () => {
   test("a note written through a link that leads out is refused when proposed", () => {
     const { root, store, ada } = rig();
@@ -276,6 +306,7 @@ describe("the question about a proposal", () => {
   test("shows what changes, the reason and the changed lines, and counts what it cuts", () => {
     const { store, ada } = rig();
     note(ada, "tea.md", "# Tea\nkeep\nold line\nkeep too\n");
+    note(ada, "gone.md", "removed body line\n");
     const long = Array.from({ length: 50 }, (_, index) => `line ${index}`).join("\n");
     const proposal = proposeMemoryChange(
       store,
@@ -283,15 +314,17 @@ describe("the question about a proposal", () => {
       [
         { path: "topics/tea.md", content: "# Tea\nkeep\nnew line\nkeep too\n" },
         { path: "topics/long.md", content: long },
+        { path: "topics/gone.md", content: null },
       ],
       { chat: "bot-ada" },
     );
     const text = proposalQuestionText(proposal, "to remember", "Ada Lovelace");
-    expect(text).toContain("Change 2 memory files of Ada Lovelace?");
+    expect(text).toContain("Change 3 memory files of Ada Lovelace?");
     expect(text).toContain("to remember");
     expect(text).toContain("topics/tea.md\n- old line\n+ new line");
     expect(text).toContain("topics/long.md");
     expect(text).toContain("+ (10 more lines)");
+    expect(text).toContain("topics/gone.md\n- removed body line");
     expect(text).not.toContain("keep too");
   });
 });

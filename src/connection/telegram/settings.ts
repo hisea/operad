@@ -5,11 +5,11 @@
  * read it and never put in a settings file, a log line or an error.
  */
 
-import { chmod, mkdir, readFile, stat, unlink } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../../platform/atomic-write.ts";
 import { isMissingFile, isRecord, messageOf, trimmedText } from "../../platform/support.ts";
 import { Secret } from "../../store/index.ts";
+import { readSettingsObject } from "../settings-file.ts";
 
 /** The file name of the Telegram settings under the operad home. */
 export const TELEGRAM_SETTINGS_FILE = "telegram.json";
@@ -97,25 +97,9 @@ function invalid(path: string, detail: string): TelegramSettingsRead {
  */
 export async function readTelegramSettings(home: string): Promise<TelegramSettingsRead> {
   const path = telegramSettingsPath(home);
-  let rawText: string;
-  try {
-    rawText = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, settings: telegramSettings({}) };
-    return invalid(path, `cannot be read: ${messageOf(error)}`);
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch (error) {
-    return invalid(path, `is not valid JSON: ${messageOf(error)}`);
-  }
-  if (!isRecord(raw)) return invalid(path, "must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "$schema" && key !== "users" && key !== "bot") {
-      return invalid(path, `has unknown field "${key}"`);
-    }
-  }
+  const raw = await readSettingsObject(path, ["$schema", "users", "bot"]);
+  if (raw === undefined) return { ok: true, settings: telegramSettings({}) };
+  if (typeof raw === "string") return invalid(path, raw);
   if (raw["$schema"] !== undefined && typeof raw["$schema"] !== "string") {
     return invalid(path, "$schema must be a string");
   }
@@ -192,42 +176,9 @@ async function readSecretFile(home: string): Promise<Record<string, string>> {
   return values;
 }
 
-async function writeSecretFile(home: string, values: Record<string, string>): Promise<void> {
-  const directory = secretsDirectory(home);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  await chmod(directory, 0o700);
-  if (Object.keys(values).length === 0) {
-    try {
-      await unlink(telegramSecretPath(home));
-    } catch (error) {
-      if (!isMissingFile(error)) throw error;
-    }
-    return;
-  }
-  await writeJsonAtomic(telegramSecretPath(home), values, { space: 2, mode: 0o600 });
-}
-
 /** The bot token, or undefined when the home has none or it is empty. */
 export async function readTelegramToken(home: string): Promise<Secret<string> | undefined> {
   const values = await readSecretFile(home);
   const value = values[TOKEN_SECRET];
   return typeof value === "string" && value.trim().length > 0 ? new Secret(value) : undefined;
-}
-
-/** Stores the bot token in the home's secret file, never in `telegram.json`. */
-export async function writeTelegramToken(home: string, token: string | Secret<string>): Promise<void> {
-  const value = token instanceof Secret ? token.reveal() : token;
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error("a Telegram token must be a non-empty string");
-  }
-  const values = await readSecretFile(home);
-  values[TOKEN_SECRET] = value;
-  await writeSecretFile(home, values);
-}
-
-/** Removes the bot token; the connection is off afterwards. */
-export async function removeTelegramToken(home: string): Promise<void> {
-  const values = await readSecretFile(home);
-  delete values[TOKEN_SECRET];
-  await writeSecretFile(home, values);
 }

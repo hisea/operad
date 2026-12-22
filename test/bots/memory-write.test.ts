@@ -9,7 +9,7 @@ import {
   BACKUPS_IN_ALL,
   BACKUPS_PER_FILE,
   backUpMemoryFile,
-  createBot,
+  saveBot,
   finishProposal,
   isDamaged,
   keepDailySnapshot,
@@ -44,7 +44,7 @@ function rig() {
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const ada = createBot({ store, home }, { name: "ada", agent: "pi" });
+  const ada = saveBot({ store, home }, { name: "ada", agent: "pi" });
   let now = NOON;
   const clock = (): number => now;
   const logged: string[] = [];

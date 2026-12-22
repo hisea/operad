@@ -7,20 +7,17 @@
 
 import { readStart } from "../tasks/schedule.ts";
 import { listScheduled, type ScheduledView } from "../tasks/scheduled.ts";
-import type { Task, Tasks } from "../tasks/types.ts";
 import {
   isOpener,
   mayManageScheduled,
-  ownBotTask,
-  receipt,
+  receiptOf,
   schema,
-  startWaiting,
+  sessionTask,
+  startDue,
+  type FoundTask,
   string,
-  taskNamed,
   text,
   visible,
-  whereIs,
-  type ServedProject,
   type ToolContext,
   type ToolDefinition,
 } from "./tools.ts";
@@ -70,31 +67,11 @@ function listScheduledTasks(_args: Record<string, unknown>, context: ToolContext
   return { scheduled };
 }
 
-interface Managed {
-  readonly task: Task;
-  readonly tasks: Tasks;
-  readonly project?: ServedProject | undefined;
-}
-
 /** A scheduled task the session may manage: a bot only its own and the ones it opened. */
-function managed(context: ToolContext, id: string): Managed {
-  const own = ownBotTask(context, id);
-  if (own !== undefined && context.tasks !== undefined) return { task: own, tasks: context.tasks };
-  const { task, project } = taskNamed(context, id);
-  mayManageScheduled(context, task);
-  return { task, tasks: project.projects.tasks, project };
-}
-
-/** Starts what can start now: a task that starts once and has no time left to wait. */
-function startDue(context: ToolContext, found: Managed): void {
-  if (found.project !== undefined) startWaiting(context, found.project);
-  else found.tasks.startQueued(undefined, { owner: found.task.owner });
-}
-
-function receiptOf(found: Managed): unknown {
-  if (found.project !== undefined) return receipt(found.project, found.task.id);
-  const task = found.tasks.get(found.task.id) ?? found.task;
-  return { task: task.id, ...whereIs(task) };
+function managed(context: ToolContext, id: string): FoundTask {
+  const found = sessionTask(context, id);
+  if (found.project !== undefined) mayManageScheduled(context, found.task);
+  return found;
 }
 
 function pauseScheduled(args: Record<string, unknown>, context: ToolContext): unknown {

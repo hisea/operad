@@ -16,7 +16,6 @@ import type { TaskState, TaskStep } from "../api/operad-api";
 
 /** The languages the app is in. */
 export type Language = "en" | "zh-Hans";
-export const LANGUAGES: readonly Language[] = ["en", "zh-Hans"];
 
 /** A short time span ahead or behind, by the units it has (a unit left out is not said). */
 export interface SpanParts {
@@ -123,7 +122,6 @@ const en = {
   notCurrentLine: (reason: string): string => `Not current: ${reason}`,
   noNumbers: "no numbers yet",
   /** The menu's first row: `Inbox`, or `Inbox (3)`. */
-  inboxCount: (count: number): string => `Inbox (${count})`,
 
   // ADR 0002 D2: the Terminal page.
   terminal: "Terminal",
@@ -509,7 +507,6 @@ const zhHans: Words = {
   tokenCount: (amount) => `${amount} Token`,
   notCurrentLine: (reason) => `数据不是最新：${reason}`,
   noNumbers: "还没有数据",
-  inboxCount: (count) => `收件箱（${count}）`,
 
   terminal: "终端",
   newTerminal: "新建终端",

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { writeJsonAtomic } from "../../platform/atomic-write.ts";
 import { isMissingFile, isRecord, messageOf, trimmedText } from "../../platform/support.ts";
 import type { JsonValue } from "../../store/index.ts";
+import { readSettingsObject } from "../settings-file.ts";
 
 /** The file name of the tailnet settings under the operad home. */
 export const TAILNET_SETTINGS_FILE = "tailnet.json";
@@ -109,25 +110,9 @@ export async function readTailnetSettings(
   machine: string = machineHostname(),
 ): Promise<TailnetSettingsRead> {
   const path = tailnetSettingsPath(home);
-  let rawText: string;
-  try {
-    rawText = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, settings: tailscaleSettings({}, machine) };
-    return invalid(path, `cannot be read: ${messageOf(error)}`);
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch (error) {
-    return invalid(path, `is not valid JSON: ${messageOf(error)}`);
-  }
-  if (!isRecord(raw)) return invalid(path, "must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "enabled" && key !== "hostname" && key !== "controlUrl" && key !== "allowUsers") {
-      return invalid(path, `has unknown field "${key}"`);
-    }
-  }
+  const raw = await readSettingsObject(path, ["enabled", "hostname", "controlUrl", "allowUsers"]);
+  if (raw === undefined) return { ok: true, settings: tailscaleSettings({}, machine) };
+  if (typeof raw === "string") return invalid(path, raw);
   if (raw["enabled"] !== undefined && typeof raw["enabled"] !== "boolean") {
     return invalid(path, "enabled must be true or false");
   }

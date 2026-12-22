@@ -3,7 +3,7 @@
 // plays (`host.call("call", { name, args })`), which answers with the value or
 // the server's refusal; each chat stream is fed by the test's `event`s, and
 // its `leave` takes the page away.
-import { cleanup, host, mount, signal } from "nsh";
+import { host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
 import { OperadApiError, type OperadClient } from "../src/api/operad-api";
 import { builds, ChatPage, selectedTexts } from "../app/chat";
@@ -26,8 +26,8 @@ host.on("ask-selection", () => {
   void selectedTexts().then((texts) => host.post("selected", texts));
 });
 
-/** What the test answers a request with. */
-type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string; readonly field?: string } };
+/** What the test answers a request with; with a `delay`, the page has it that many milliseconds of its clock later. */
+type Answer = ({ readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string; readonly field?: string } }) & { readonly delay?: number };
 
 /** A piece of a chat stream the test sends: its text, or its end. */
 interface Piece {
@@ -71,6 +71,7 @@ async function told(arg: unknown): Promise<unknown> {
 async function request(name: string, args: readonly unknown[]): Promise<unknown> {
   const sent = await Promise.all(args.filter((arg) => !(arg instanceof AbortSignal)).map(told));
   const answer = (await host.call("call", { name, args: sent })) as Answer;
+  if (answer.delay !== undefined) await new Promise((resolve) => setTimeout(resolve, answer.delay));
   if ("refusal" in answer) throw new OperadApiError(answer.refusal.status, answer.refusal.message, answer.refusal.field);
   return answer.value;
 }
@@ -118,22 +119,12 @@ const shown = signal(true);
 host.on("leave", () => shown.set(false));
 host.on("return", () => shown.set(true));
 
-function Shown() {
-  cleanup(() => {
-    void Promise.resolve().then(() => host.post("left", null));
-  });
-  return (
-    <ChatPage
-      client={client}
-      chat="chat-task-aaaa"
-      go={(route) => host.post("go", route)}
-      onRefusal={(message) => host.post("refusal", message)}
-    />
-  );
-}
-
 mount(() => (
   <Window id="main">
-    {() => (shown() ? <Shown /> : null)}
+    {() =>
+      shown() ? (
+        <ChatPage client={client} chat="chat-task-aaaa" go={(route) => host.post("go", route)} onRefusal={(message) => host.post("refusal", message)} />
+      ) : null
+    }
   </Window>
 ));
