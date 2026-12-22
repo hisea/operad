@@ -218,7 +218,7 @@ and task names on the boards are made up.
 
 From canvas version 1797748253-0c72 and design system version
 1797748256-120a. Copied: `SidebarTree` (the rule for the sidebar),
-`ProjectIcon` (the candidates; C was chosen), `SidebarNoBots`, `BotSettings`,
+`SidebarNoBots`, `BotSettings`,
 the design system's README, its SidebarItem and six icons. Every board
 here was copied again from canvas version 1797748415-db8b, so each shows
 this sidebar and these icons.
@@ -309,8 +309,7 @@ movement. The phone's push and sheet are the system's.
 
 ## The kinds of raised things and their shadows, 2026-12-20
 
-The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`, which stays as the record, its
-other columns headed "Before") for all four themes (owner, 2026-12-20). It replaces what "Raised look" says of shadows
+The owner chose "a border, almost no shadow" for all four themes (owner, 2026-12-20). It replaces what "Raised look" says of shadows
 above. Every board here is copied again from desktop canvas version 1797787854-252c, and every phone board from phone
 canvas version 1797787385-8a77, so the boards show these shadows and grounds; the boards carry the values as `--cardsh`,
 `--liftsh`, `--softsh`, `--pop` and `--menu`.

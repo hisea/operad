@@ -90,7 +90,7 @@ describe("built-in themes", () => {
 });
 
 describe("the raised look's tokens", () => {
-  // The values the owner chose on 2026-12-20 ("a border, almost no shadow", the fourth way of the board DarkShadows).
+  // The values the owner chose on 2026-12-20 ("a border, almost no shadow").
   const BOARD = {
     light: {
       lift: "#FFFFFF", menu: "#FFFFFF", well: "#EFEFF3", prish: "inset 0 1px 0 rgba(255,255,255,.16),0 1px 2px rgba(0,0,0,.22)",
