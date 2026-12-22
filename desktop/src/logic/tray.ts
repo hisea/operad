@@ -6,7 +6,6 @@ import { LOGIN_ITEM, openInboxLink } from "./links";
 import { ago } from "./steps";
 import { questionHeading } from "./serverquestion";
 import { itemChat, taskNote, withoutReviews } from "./tasks";
-import { taskReasonText } from "./serverlines";
 import { WORDS } from "./words";
 
 /** One entry of the native menu (a secondary click, and a system that does not say where its icon is); `nativeMenu` turns it into nsh's tray menu. */
@@ -121,16 +120,11 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
   });
 }
 
-/** Why a task waits: its reason, or for a chain what its row says. */
-function waitLine(task: TaskSummary): string | undefined {
-  return task.progress === undefined ? taskReasonText(task) : taskNote(task);
-}
-
-/** The native menu line of one inbox item and the chat it opens: a chain's says what it waits for, as its row does. */
+/** The native menu line of one inbox item and the chat it opens: a task's says what it waits for, as its row does. */
 export function itemEntry(item: InboxItem): TrayEntry {
   if (item.kind === "task") {
     const title = item.task.title ?? item.task.id;
-    const note = waitLine(item.task);
+    const note = taskNote(item.task);
     const reason = note === undefined ? "" : ` · ${note}`;
     return { type: "normal", label: cut(`${title}${reason}`), action: "open-chat", data: { chat: item.task.chat } };
   }
@@ -268,7 +262,7 @@ export const EMPTY_PANEL: PanelModel = { title: "", waiting: [], agents: [] };
 /** The inbox item as the panel shows it. */
 export function panelItem(item: InboxItem, now: number, taskOfChat?: (chat: string) => TaskSummary | undefined): PanelItem {
   if (item.kind === "task") {
-    const line = waitLine(item.task);
+    const line = taskNote(item.task, now);
     return {
       key: `task:${item.task.id}`,
       title: item.task.title ?? item.task.id,

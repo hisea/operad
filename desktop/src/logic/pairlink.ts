@@ -2,10 +2,11 @@
 // `operad://pair?url=<address>&token=<token>`, and nothing else. A code that
 // is anything else is refused with one line from the word table; no line ever
 // holds what was scanned, as the code carries the token.
+import { needsHttps } from "./address";
 import type { PairInput } from "./host";
 import { WORDS } from "./words";
 
-export type PairLinkRefusal = "notLink" | "notOperad" | "notPairing" | "noAddress" | "badAddress" | "noToken";
+export type PairLinkRefusal = "notLink" | "notOperad" | "notPairing" | "noAddress" | "badAddress" | "plainHttp" | "noToken";
 
 export type ScannedLink = { readonly ok: true; readonly input: PairInput } | { readonly ok: false; readonly refusal: PairLinkRefusal };
 
@@ -22,6 +23,8 @@ export function refusalLine(refusal: PairLinkRefusal): string {
       return WORDS.scanNoAddress;
     case "badAddress":
       return WORDS.scanBadAddress;
+    case "plainHttp":
+      return WORDS.plainHttp;
     case "noToken":
       return WORDS.scanNoToken;
   }
@@ -51,6 +54,7 @@ export function readScannedLink(text: string): ScannedLink {
   const address = (query.get("url") ?? "").trim();
   if (address === "") return { ok: false, refusal: "noAddress" };
   if (!isServerAddress(address)) return { ok: false, refusal: "badAddress" };
+  if (needsHttps(address)) return { ok: false, refusal: "plainHttp" };
   const token = (query.get("token") ?? "").trim();
   if (token === "") return { ok: false, refusal: "noToken" };
   return { ok: true, input: { address, token } };

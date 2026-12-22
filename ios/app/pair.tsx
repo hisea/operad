@@ -7,6 +7,7 @@ import type { PairInput } from "../../desktop/src/logic/host";
 import { pairInputOf } from "../../desktop/src/logic/pairing";
 import { pairKeyboard } from "../../desktop/src/logic/phonefields";
 import { readScannedLink, refusalLine, type PairLinkRefusal } from "../../desktop/src/logic/pairlink";
+import { problemOf } from "../../desktop/src/logic/session";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { Connection } from "./connection";
 import { cameraState, ScannerFrame } from "./scanner";
@@ -24,10 +25,7 @@ export function PairPage(props: { readonly connection: Connection }) {
   // Why the last code the camera read is no pairing link; the line follows the language.
   const refused = signal<PairLinkRefusal | undefined>(undefined);
   const input = () => pairInputOf({ link: "", address: address(), token: token() });
-  const problem = (): string | undefined => {
-    const state = props.connection.state();
-    return state === undefined || state.state === "running" ? undefined : state.message;
-  };
+  const problem = (): string | undefined => problemOf(props.connection.state());
   const pairWith = async (now: PairInput): Promise<void> => {
     if (busy()) return;
     busy.set(true);

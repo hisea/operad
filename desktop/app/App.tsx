@@ -14,7 +14,7 @@ import type { Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api
 import type { OpenTarget, PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
-import { Session } from "../src/logic/session";
+import { problemOf, Session } from "../src/logic/session";
 import { projectInitial, sidebarClosed, sidebarToggleLabel, SidebarLoad, TITLE_BAR_HEIGHT, toggleSidebar, windowTitleBar, type SidebarState } from "../src/logic/sidebar";
 import { GROUP_ORDER, INITIAL_GROUPS, loadedGroups, toggledGroup, type GroupKey } from "../src/logic/sidegroups";
 import { questionItemKey, taskIsAsking } from "../src/logic/tasks";
@@ -395,10 +395,7 @@ function ServerPage(props: { readonly alone?: boolean }) {
     const now = input();
     if (now !== undefined) void connect(() => session.pair(now));
   };
-  const problem = (): string | undefined => {
-    const state = server();
-    return state === undefined || state.state === "running" ? undefined : state.message;
-  };
+  const problem = (): string | undefined => problemOf(server());
   return (
     <View testID="server-page" class="flex-1">
       {/* The one sheet; with no sidebar beside it (not paired yet) it is 8 from the window's left edge too. */}

@@ -11,7 +11,13 @@ export type Choice = { readonly kind: "local" } | { readonly kind: "remote"; rea
 export type ServerState =
   | { readonly state: "running"; readonly kind: "local" | "remote"; readonly url: string }
   /** No token for the server, or the server refused it: pair again. */
-  | { readonly state: "unpaired"; readonly address?: string; readonly message?: string }
+  | {
+      readonly state: "unpaired";
+      readonly address?: string;
+      readonly message?: string;
+      /** The saved address is one plain HTTP is refused for: nothing was sent, and the token is kept. */
+      readonly plainHttp?: true;
+    }
   | { readonly state: "failed"; readonly message: string };
 
 /** A page the menu bar asks the app to show. */

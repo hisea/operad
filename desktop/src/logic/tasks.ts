@@ -115,11 +115,33 @@ export function reviewIsOpen(review: Pick<Review, "state">): boolean {
   return review.state === "queued" || review.state === "working";
 }
 
+/** How the server's reason starts when a task changed files under `acceptByPerson`; the files follow. */
+const PERSON_ACCEPTS_PREFIX = "changes files only the person accepts";
+
 /**
- * The reason beside a queued or pending task, or the step and reason beside a
- * working one (ADR 0002 D3); for a chain, the line of the link it stands at.
+ * A task as a list says it: one that waits to be accepted because of the files
+ * it changed says only that it waits for acceptance. The files are listed
+ * where the task is opened (`taskStateLine`).
+ */
+function asListed(task: TaskSummary): TaskSummary {
+  const byFiles = task.reasonLine?.code === "changes-files-only-person-accepts" || task.reason?.startsWith(PERSON_ACCEPTS_PREFIX) === true;
+  if (task.state !== "pending" || !byFiles) return task;
+  // The server's line carries the files, so it goes too.
+  const { reasonLine, ...rest } = task;
+  return { ...rest, reason: "waiting for you to accept the task" };
+}
+
+/**
+ * The line of a task's row in a list: the reason beside a queued or pending
+ * task, or the step and reason beside a working one (ADR 0002 D3); for a chain,
+ * the line of the link it stands at.
  */
 export function taskNote(task: TaskSummary, now: number = Date.now()): string | undefined {
+  return fullNote(asListed(task), now);
+}
+
+/** `taskNote` with the server's reason in full. */
+function fullNote(task: TaskSummary, now: number): string | undefined {
   if (task.progress !== undefined) return chainLine(task, now);
   const reason = taskReasonText(task);
   if (task.state === "working") {
@@ -154,9 +176,9 @@ export function taskStateLine(task: TaskSummary): string {
       const reason = taskReasonText(task);
       return reason === undefined || reason === "" ? line : WORDS.joined([line, reason]);
     }
-    return taskNote(task) ?? STATE_WORDS.working;
+    return fullNote(task, Date.now()) ?? STATE_WORDS.working;
   }
-  const note = taskNote(task);
+  const note = fullNote(task, Date.now());
   if (note === undefined || note === "") return STATE_WORDS[task.state];
   return WORDS.joined([STATE_WORDS[task.state], note]);
 }

@@ -17,9 +17,12 @@ nsh-core = "0.10.1"
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 keyring = "=4.2.0"
 
-# iOS: generic password items through the Security framework.
+# iOS: generic password items through the Security framework. The last two are
+# security-framework's own dependencies, used to set an item's accessibility.
 [target.'cfg(target_os = "ios")'.dependencies]
+core-foundation = "0.10"
 security-framework = "3"
+security-framework-sys = "2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt"] }

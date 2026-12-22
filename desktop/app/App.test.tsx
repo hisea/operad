@@ -437,6 +437,8 @@ async function openApp(
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
     readonly reducedMotion?: boolean;
+    // Routes beside those of the two servers.
+    readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   } = {},
 ) {
   const app = await open("./App.tsx", {
@@ -448,7 +450,7 @@ async function openApp(
     ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
+    network: { ...routes(w, LOCAL), ...routes(w, REMOTE), ...options.network },
     modules: {
       os: { homedir: () => HOME },
       // The system's notifications: a headless run has none.
@@ -641,6 +643,73 @@ test("pairs by address and token", async () => {
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
 });
+
+const PLAIN_HTTP = "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.";
+
+test("plain HTTP to an address beyond this network is refused on Pair, typed or linked, and nothing is kept", async () => {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  const app = await openApp(w);
+  await app.waitFor("id:pair-button");
+  // The app's runtime reads the odd spellings as Bun does: each is refused with the line, not with "does not answer".
+  for (const address of ["example.com", "203.0.113.7:8766", "0x08080808", "http://[::ffff:8.8.8.8]", "http://8.8.8.8.."]) {
+    await app.type("id:address", address);
+    await app.type("id:token", "good");
+    await app.press("id:pair-button");
+    // The answer draws the page again, with empty fields.
+    await app.waitUntil(() => app.value("id:address") === "");
+    expect(app.texts()).toContain(PLAIN_HTTP);
+  }
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent("http://example.com")}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => app.value("id:link") === "");
+  expect(app.texts()).toContain(PLAIN_HTTP);
+  expect(w.items.size).toBe(0);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+});
+
+test("a saved address beyond this network in plain HTTP gets no request: Pair says why and the token stays", async () => {
+  const stored = "http://example.com";
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, address: stored }));
+  w.items.set(stored, "good");
+  const sent: string[] = [];
+  const app = await openApp(w, {
+    network: {
+      [`GET ${stored}/v1/projects`]: (request) => {
+        sent.push(request.url);
+        return { body: { projects: [] } };
+      },
+    },
+  });
+  await app.waitFor(`text:${PLAIN_HTTP}`);
+  expect(app.shows("id:pair-button")).toBe(true);
+  expect(sent).toEqual([]);
+  expect(w.items.get(stored)).toBe("good");
+});
+
+for (const [given, address] of [
+  ["mac.tail1.ts.net", "http://mac.tail1.ts.net"],
+  ["100.64.0.2:8766", "http://100.64.0.2:8766"],
+] as const) {
+  test(`the desktop pairs with ${given} in plain HTTP, a tailnet address, and opens on it again`, async () => {
+    const w = world();
+    w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+    w.takes.set(address, "good");
+    const network = routes(w, address);
+    const app = await openApp(w, { network });
+    await app.waitFor("id:pair-button");
+    await app.type("id:address", given);
+    await app.type("id:token", "good");
+    await app.press("id:pair-button");
+    await app.waitFor("id:nav:inbox");
+    expect(w.items.get(address)).toBe("good");
+    expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, address });
+    app.dispose();
+    const again = await openApp(w, { network });
+    await again.waitFor("id:nav:inbox");
+  });
+}
 
 test("each task offers the actions its state allows", async () => {
   const w = world();
@@ -1011,6 +1080,16 @@ test("the Terminal page: a tab is 30px tall with radius 8 and a round close butt
   const sheet = box(app, "id:sheet");
   const add = box(app, "id:new-terminal");
   expect(sheet.x + sheet.width - 1 - (add.x + add.width)).toBe(12);
+});
+
+test("language: a terminal stream stopped at an event over 16 MiB says so in Chinese", async () => {
+  const w = running();
+  w.terminals = [terminal("x1")];
+  w.streams.set("x1", { body: `data: ${"a".repeat(16 * 1024 * 1024)}` });
+  const app = await openApp(w, { languages: ["zh-CN"] });
+  await app.press("id:nav:terminal");
+  await app.waitFor("text:收到的一条数据超过 16 MiB，已停止读取");
+  expect(app.texts()).not.toContain("an event of the stream is larger than 16 MiB");
 });
 
 test("an ended terminal keeps its tab and output, across pages, until it is closed; closing it asks nothing of the server", async () => {
@@ -10872,6 +10951,27 @@ test("the Notifications section in Chinese", async () => {
   const app = await noticesPage(themed(undefined), { languages: ["zh-Hans-CN"] });
   expect(app.shows("text:有事情等你处理时弹出通知。")).toBe(true);
   expect(app.accessibility("id:notifications-switch")?.label).toBe("通知");
+});
+
+test("a task that changed files only the person accepts is short in the Inbox and Tasks, and names the files when opened", async () => {
+  const reason = "changes files only the person accepts: docs/adr/0002-core-boundary.md";
+  const short = "waiting for you to accept the task";
+  const w = running();
+  const waiting = task("t1", "pending", { title: "Keep the core fixed", reason });
+  w.inbox = [{ kind: "task", task: waiting }];
+  w.tasks = [waiting];
+  w.taskDetails.set("t1", detailOf(waiting, {}));
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t1");
+  expect(says(app, "row:task:t1", short)).toBe(true);
+  expect(says(app, "row:task:t1", reason)).toBe(false);
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:state-line:t1");
+  expect(says(app, "state-line:t1", `Pending, ${reason}`)).toBe(true);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:subline:t1");
+  expect(says(app, "subline:t1", short)).toBe(true);
+  expect(says(app, "subline:t1", reason)).toBe(false);
 });
 
 test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
