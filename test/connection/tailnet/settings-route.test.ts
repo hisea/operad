@@ -36,6 +36,9 @@ async function world(
   options: {
     readonly binding?: FakeBinding | TailscaleBinding | undefined;
     readonly project?: boolean | undefined;
+    /** Files of the home written before the server starts. */
+    readonly files?: Readonly<Record<string, unknown>> | undefined;
+    readonly serve?: Partial<Parameters<typeof startServe>[0]> | undefined;
     readonly tailnet?: Partial<NonNullable<Parameters<typeof startServe>[0]["tailnet"]>> | undefined;
   } = {},
 ): Promise<World> {
@@ -47,6 +50,7 @@ async function world(
     mkdirSync(alpha);
     writeFileSync(join(home, "projects.json"), JSON.stringify({ projects: { alpha: { path: alpha } } }));
   }
+  for (const [name, content] of Object.entries(options.files ?? {})) writeFileSync(join(home, name), JSON.stringify(content));
   const store = openStore({ path: join(home, "store.sqlite") });
   const { token } = createClientToken(store, { client: "desktop" });
   store.close();
@@ -57,6 +61,7 @@ async function world(
     port: 0,
     log: (line) => logs.push(line),
     tailnet: { binding, machine: "mac-mini", clock: () => 1_000, ...options.tailnet },
+    ...options.serve,
   });
   running.push(serve);
   const origin = serve.origins[0] ?? "";
@@ -113,36 +118,14 @@ function tailnetFile(w: World): Record<string, unknown> {
 }
 
 test("on, off and on again in one running server, keeping the file's other fields and making the same value a no-op", async () => {
-  const root = await tempRoot();
-  const home = join(root, "home");
-  mkdirSync(home);
-  const store = openStore({ path: join(home, "store.sqlite") });
-  const { token } = createClientToken(store, { client: "desktop" });
-  store.close();
   const original: TailscaleSettings & { readonly controlUrl: string } = {
     enabled: false,
     hostname: "operad-serve",
     controlUrl: "https://headscale.example",
     allowUsers: ["other@example.com"],
   };
-  writeFileSync(join(home, "tailnet.json"), JSON.stringify(original));
-  const binding = new FakeBinding();
-  const serve = await startServe({
-    home,
-    port: 0,
-    log: () => undefined,
-    tailnet: { binding, machine: "mac-mini", clock: () => 1_000 },
-  });
-  running.push(serve);
-  const w: World = {
-    home,
-    binding,
-    logs: [],
-    serve,
-    token,
-    origin: serve.origins[0] ?? "",
-    proxy: () => "",
-  };
+  const w = await world({ files: { "tailnet.json": original } });
+  const binding = w.binding as FakeBinding;
 
   expect((await readTailnet(w)).body).toEqual({ enabled: false, state: "stopped" });
   expect(binding.options).toHaveLength(0);
@@ -301,10 +284,10 @@ test("a login that waits does not hold the answer", async () => {
   release.resolve();
 });
 
-async function letWaitingLoginFinish(runtime: TailscaleRuntime, release: () => void): Promise<void> {
+async function letWaitingLoginFinish(release: () => void): Promise<void> {
   release();
-  for (let index = 0; index < 4; index += 1) await Promise.resolve();
-  await runtime.login();
+  // The fake node answers in microtasks only: by the next turn of the loop what follows the login has ended.
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 function waitingLogin() {
@@ -325,37 +308,12 @@ function waitingLogin() {
   return { binding, started, release, url };
 }
 
-test("a waiting login that goes on after the node turned off stays stopped", async () => {
-  const waiting = waitingLogin();
-  const home = await tempRoot();
-  const store = testStore();
-  const tailnet = await startTailnet({
-    home,
-    store,
-    logger: { write: async (text) => text },
-    binding: waiting.binding,
-    machine: "mac-mini",
-    clock: () => 1_000,
-    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
-  });
-  try {
-    expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
-    await waiting.started.promise;
-    expect(await tailnet.setEnabled(false)).toEqual({ enabled: false, state: "stopped" });
-    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
-    const answer = await tailnet.status();
-    expect(answer).toEqual({ enabled: false, state: "stopped" });
-    expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
-    expect(tailnet.runtime.data().authUrl).toBeUndefined();
-    expect(tailnetLoginItem(store)).toBeUndefined();
-    expect(JSON.stringify(answer)).not.toContain(waiting.url);
-  } finally {
-    waiting.release.resolve();
-    await tailnet.stop();
-  }
-});
+type Tailnet = Awaited<ReturnType<typeof startTailnet>>;
 
-test("a waiting login that goes on after logging out stays off with no login item", async () => {
+test.each([
+  ["the node turned off stays stopped", (tailnet: Tailnet) => tailnet.setEnabled(false)],
+  ["logging out stays off with no login item", (tailnet: Tailnet) => tailnet.logOut()],
+])("a waiting login that goes on after %s", async (_, turnOff) => {
   const waiting = waitingLogin();
   const home = await tempRoot();
   const store = testStore();
@@ -371,8 +329,8 @@ test("a waiting login that goes on after logging out stays off with no login ite
   try {
     expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
     await waiting.started.promise;
-    expect(await tailnet.logOut()).toEqual({ enabled: false, state: "stopped" });
-    await letWaitingLoginFinish(tailnet.runtime, () => waiting.release.resolve());
+    expect(await turnOff(tailnet)).toEqual({ enabled: false, state: "stopped" });
+    await letWaitingLoginFinish(() => waiting.release.resolve());
     const answer = await tailnet.status();
     expect(answer).toEqual({ enabled: false, state: "stopped" });
     expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
@@ -538,30 +496,17 @@ test("a change through the tailnet is refused while reading is allowed, and a fo
 });
 
 test("a change over the home network's address stays allowed", async () => {
-  const root = await tempRoot();
-  const home = join(root, "home");
-  mkdirSync(home);
-  writeFileSync(join(home, "listen.json"), JSON.stringify({ addresses: ["192.168.1.20"] }));
-  const store = openStore({ path: join(home, "store.sqlite") });
-  const { token } = createClientToken(store, { client: "desktop" });
-  store.close();
   const injected = injectableListen();
-  const binding = new FakeBinding();
-  const serve = await startServe({
-    home,
-    port: 0,
-    log: () => undefined,
-    interfaces: { en0: [{ address: "192.168.1.20" }] },
-    listen: injected.listen,
-    tailnet: { binding, machine: "mac-mini", clock: () => 1_000 },
+  const w = await world({
+    files: { "listen.json": { addresses: ["192.168.1.20"] } },
+    serve: { interfaces: { en0: [{ address: "192.168.1.20" }] }, listen: injected.listen },
   });
-  running.push(serve);
-  const port = Number(new URL(serve.origins[0] ?? "").port);
+  const port = Number(new URL(w.origin).port);
   const response = await fetch(`http://127.0.0.1:${port}/v1/settings/tailnet`, {
     method: "PUT",
     headers: {
       host: `192.168.1.20:${port}`,
-      authorization: `Bearer ${token}`,
+      authorization: `Bearer ${w.token}`,
       "content-type": "application/json",
     },
     body: JSON.stringify({ enabled: true }),
@@ -571,33 +516,11 @@ test("a change over the home network's address stays allowed", async () => {
 });
 
 test("logging out forgets the node, turns it off and keeps the file's other fields", async () => {
-  const root = await tempRoot();
-  const home = join(root, "home");
-  mkdirSync(home);
-  const store = openStore({ path: join(home, "store.sqlite") });
-  const { token } = createClientToken(store, { client: "desktop" });
-  store.close();
-  writeFileSync(
-    join(home, "tailnet.json"),
-    JSON.stringify({ enabled: true, hostname: "operad-serve", allowUsers: ["other@example.com"] }),
-  );
-  const binding = new FakeBinding();
-  const serve = await startServe({
-    home,
-    port: 0,
-    log: () => undefined,
-    tailnet: { binding, machine: "mac-mini", clock: () => 1_000 },
+  const w = await world({
+    files: { "tailnet.json": { enabled: true, hostname: "operad-serve", allowUsers: ["other@example.com"] } },
   });
-  running.push(serve);
-  const w: World = {
-    home,
-    binding,
-    logs: [],
-    serve,
-    token,
-    origin: serve.origins[0] ?? "",
-    proxy: () => "",
-  };
+  const { home } = w;
+  const binding = w.binding as FakeBinding;
   mkdirSync(join(home, "tailnet"), { recursive: true });
   writeFileSync(join(home, "tailnet", "tailscaled.state"), "node");
 

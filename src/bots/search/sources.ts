@@ -67,27 +67,6 @@ export function botMemoryDirectories(
   return [...found.values()].sort();
 }
 
-/** The bots' own folders under the bot roots and those a caller knows (not the shared folder they work in). */
-export function botWorkingDirectories(
-  home: string,
-  botFolders: readonly string[] = [],
-): readonly string[] {
-  const found = new Map<string, string>();
-  const add = (path: string): void => {
-    const key = canonicalPath(path);
-    if (!found.has(key)) found.set(key, resolve(path));
-  };
-  for (const root of botRoots(home)) {
-    if (!isDirectory(root)) continue;
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      add(join(root, entry.name));
-    }
-  }
-  for (const folder of botFolders) add(folder);
-  return [...found.values()].sort();
-}
-
 /** Every Markdown file under a directory, hidden directories left out but those named in `hiddenKept` at its top. */
 export function markdownFiles(directory: string, hiddenKept: readonly string[] = []): readonly string[] {
   if (!isDirectory(directory)) return [];

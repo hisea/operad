@@ -333,9 +333,7 @@ export class ReplySender {
           );
           return this.sendFileLine(target, refusedLine(file.name), file.name, chatId, key, index);
         }
-        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
-        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
-        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        await this.backOff(attempt, error);
         if (this.stopping) return "stopped";
       }
     }
@@ -389,9 +387,7 @@ export class ReplySender {
         if (this.stopping) throw error;
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (isThreadGone(error) || !retryable || attempt >= this.retry.attempts) throw error;
-        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
-        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
-        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        await this.backOff(attempt, error);
         if (this.stopping) throw error;
       }
     }
@@ -417,12 +413,17 @@ export class ReplySender {
         }
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (isThreadGone(error) || !retryable || attempt >= this.retry.attempts) throw new SendGaveUp(attempt, error);
-        const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
-        const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
-        await this.wait(Math.max(backoff, asked), this.controller.signal);
+        await this.backOff(attempt, error);
         if (this.stopping) throw error;
       }
     }
+  }
+
+  /** Waits before the next try: longer after each, and as long as Telegram asks. */
+  private async backOff(attempt: number, error: unknown): Promise<void> {
+    const backoff = Math.min(this.retry.maxMs, this.retry.baseMs * 2 ** (attempt - 1));
+    const asked = error instanceof BotApiError && error.retryAfterSecs !== undefined ? error.retryAfterSecs * 1_000 : 0;
+    await this.wait(Math.max(backoff, asked), this.controller.signal);
   }
 
   private remember(key: string, record: SentRecord): void {

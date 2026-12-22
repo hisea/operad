@@ -7,9 +7,8 @@ import {
   allMcpSecretValues,
   onMcpSecretsWritten,
   SecretMask,
-  createBot,
-  findBot,
   saveBot,
+  findBot,
   createSessionToken,
   openBotMcp,
   removeBot,
@@ -37,7 +36,7 @@ async function world(secretOnFile = true, sessions = 1) {
   };
   const home = join(f.root, "bot-home");
   homeRef = home;
-  createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   if (secretOnFile) await writeMcpSecrets(home, "ada", { files: { API_KEY: SECRET } });
   const botMcp = openBotMcp({
     store: f.store,

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
-import { createBot, removeBot } from "../../src/bots/bots.ts";
+import { saveBot, removeBot } from "../../src/bots/bots.ts";
 import { validateBotsSettings } from "../../src/bots/settings.ts";
 import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
 import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
@@ -53,6 +53,13 @@ describe("which runs have been kept long enough", () => {
 
   test("the last run stays however old, and so does a task that is no run", () => {
     expect(removed([run("a", 1), task("t")], 100 * DAY)).toEqual([]);
+  });
+
+  test("the last run is the one opened last, not the one with the latest time, after the clock was set back", () => {
+    const all = [run("a", 1000, { createdOrder: 1 }), run("b", 900, { createdOrder: 2 })];
+    expect(removed(all, 100 * DAY)).toEqual([["a"]]);
+    // A run without the order is older than one with it.
+    expect(removed([run("a", 1000), run("b", 900, { createdOrder: 2 })], 100 * DAY)).toEqual([["a"]]);
   });
 
   test("a run that has not ended is never removed", () => {
@@ -157,7 +164,7 @@ async function fixture(): Promise<Fixture> {
     JSON.stringify({ remote: null, keepRunsDays: 7, queues: { default: { agents: ["fake"], places: 5 } } }),
   );
   const store = openStore({ path: join(root, "store.sqlite") });
-  createBot({ store, home }, { name: "ada", agent: "fake", keepRunsDays: 9 });
+  saveBot({ store, home }, { name: "ada", agent: "fake", keepRunsDays: 9 });
   const now = { value: START };
   const runner = openRunner({
     store,

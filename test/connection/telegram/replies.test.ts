@@ -12,11 +12,9 @@ import {
   telegramCaption,
   writeSent,
 } from "../../../src/connection/telegram/index.ts";
-import { FakeApi, createTelegramWorld, type TelegramTestWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, type TelegramTestWorld, instant } from "./support.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 async function bound(): Promise<{ w: TelegramTestWorld; chat: string; api: FakeApi }> {
   const w = await createTelegramWorld({ users: [42], bot: "default" });
@@ -110,7 +108,7 @@ describe("sending a reply", () => {
   test("a chat not bound to Telegram and a reply older than the first start send nothing", async () => {
     const { w, chat, api } = await bound();
     const other = "bot-other";
-    w.bots.create({ name: "other", agent: "fake" });
+    w.bots.apply({ name: "other", agent: "fake" });
     w.chats.open({ id: other, agent: "fake", folder: w.root });
     reply(w, other, "for the app");
     await sender(w, api).sweepAll();

@@ -85,18 +85,6 @@ export interface NoteLinkInfo {
   readonly kind: NoteLinkKind;
 }
 
-/** A target no note resolves to, with how many links name it. */
-export interface UnresolvedTarget {
-  readonly target: string;
-  readonly count: number;
-}
-
-/** The part of the index a link query covers; absent fields mean all of it. */
-export interface LinkQuery {
-  readonly scope?: SearchScope | undefined;
-  readonly owner?: string | undefined;
-}
-
 /** One document as the backend stores it. */
 export interface IndexedDocument {
   readonly id: string;
