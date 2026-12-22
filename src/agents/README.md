@@ -58,8 +58,8 @@ How much of each subscription is left lives in `src/agents/usage/`, with one
 source per provider: Claude (the Agent SDK usage control request, no credential
 read), Codex (`codex app-server` `account/rateLimits/read`), OpenCode Go
 (`GET /zen/go/v1/usage` with the key pi keeps), Antigravity (`agy usage`) and
-Grok (`grok usage --json`, never a Grok credential file). `readAgentUsage` (or a
-`createUsageReader`) returns one row per provider in use, from each agent's
+Grok (`grok usage --json`, never a Grok credential file). `readAgentUsage`
+returns one row per provider in use, from each agent's
 configured model and the models project queues allow for the home's agents:
 each window as share left, its reset time, when it was last read, whether it is
 stale, and the tightest window. A source that cannot answer keeps its row with the last known

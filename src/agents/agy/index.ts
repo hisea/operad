@@ -6,16 +6,13 @@
 
 import { randomBytes } from "node:crypto";
 import type {
-  AgentAdapter,
   AgentMcpServer,
-  AgentResumeRequest,
-  AgentSession,
   AgentStartRequest,
 } from "../adapter.ts";
 import type { AccessLevel, AccessProfile } from "../access/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import { acpMcpServersOf } from "../runtime/mcp.ts";
-import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import { SessionRuntime } from "../runtime/session.ts";
 import { acpEndOf, acpUsageOf, type AcpEndRules, type AcpStopped, type AcpTurnFailure } from "../acp/end.ts";
 import type { AcpRunOptions } from "../acp/session.ts";
 import {
@@ -24,7 +21,7 @@ import {
   acpProfileOf,
   acpRunOf,
   acpServersOf,
-  startAcp,
+  AcpAdapter,
   type AcpAdapterOptions,
 } from "../acp/start.ts";
 import { mapAgyCall, agyVerdict } from "./refusal.ts";
@@ -113,35 +110,14 @@ function silentTurn(end: AcpStopped, text: string): AcpTurnFailure | undefined {
 }
 
 /** The agy adapter. */
-export class AgyAdapter implements AgentAdapter {
+export class AgyAdapter extends AcpAdapter<AgyAdapterOptions> {
   readonly name = "agy";
-  private options: AgyAdapterOptions;
-  private readonly grants: GrantTracker;
 
   constructor(options: AgyAdapterOptions = {}) {
-    this.options = options;
-    this.grants = new GrantTracker(options.useGrant);
+    super(options);
   }
 
-  setModel(model: string | undefined): void {
-    this.options = { ...this.options, model };
-  }
-
-  start(request: AgentStartRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request));
-  }
-
-  resume(request: AgentResumeRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request, request.sessionId));
-  }
-
-  private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
-    const runtime = new SessionRuntime({ supportsMessages: false });
-    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
-    return runtime;
-  }
-
-  private async prepare(
+  protected async prepare(
     runtime: SessionRuntime,
     request: AgentStartRequest,
     resumeSession: string | undefined,
@@ -202,10 +178,3 @@ export class AgyAdapter implements AgentAdapter {
     }
   }
 }
-
-/** Creates an agy adapter with the given configuration. */
-export function createAgyAdapter(options: AgyAdapterOptions = {}): AgyAdapter {
-  return new AgyAdapter(options);
-}
-
-export default createAgyAdapter();

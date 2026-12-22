@@ -9,17 +9,14 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
-  AgentAdapter,
   AgentAnswer,
-  AgentResumeRequest,
-  AgentSession,
   AgentStartRequest,
   AgentUsage,
 } from "../adapter.ts";
 import type { AccessProfile } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
-import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import { SessionRuntime } from "../runtime/session.ts";
 import { maskSecrets } from "../worker/lines.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import { answerFor, askQuestions } from "../runtime/question-form.ts";
@@ -39,7 +36,7 @@ import {
   type AcpRunOptions,
   type AcpUpdateTracker,
 } from "../acp/session.ts";
-import { acpProfileOf, acpRunOf, startAcp, type AcpAdapterOptions } from "../acp/start.ts";
+import { acpProfileOf, acpRunOf, AcpAdapter, type AcpAdapterOptions } from "../acp/start.ts";
 import { mapRadianCall, radianVerdict } from "./refusal.ts";
 
 export * from "./refusal.ts";
@@ -48,15 +45,6 @@ export * from "./refusal.ts";
 export const RADIAN_MAX_MODEL_CALLS = 1000;
 /** The oldest radian this adapter is known to drive over ACP. */
 export const RADIAN_FLOOR = "0.5.1";
-
-/** The model a set of radian arguments names as `<provider>/<model>`. */
-export function radianModel(args: unknown): string | undefined {
-  if (!Array.isArray(args)) return undefined;
-  const value = flagValue(args, "--model");
-  if (value === undefined) return undefined;
-  const provider = flagValue(args, "--provider");
-  return provider === undefined || value.includes("/") ? value : `${provider}/${value}`;
-}
 
 function flagValue(args: readonly unknown[], flag: string): string | undefined {
   for (let index = 0; index < args.length; index += 1) {
@@ -205,7 +193,6 @@ export interface RadianAdapterOptions extends AcpAdapterOptions {
   /** Extra radian arguments, such as `--thinking off` or `--max-model-calls`. */
   readonly args?: readonly string[] | undefined;
   readonly model?: string | undefined;
-  readonly provider?: string | undefined;
 }
 
 /** Puts a request's model into radian's extra arguments, over the one they name. */
@@ -218,13 +205,9 @@ function withModel(args: readonly string[], model: string): readonly string[] {
   return next !== undefined && !next.startsWith("-") ? args.with(at + 1, model) : args.toSpliced(at + 1, 0, model);
 }
 
-/** The person's extra arguments with the provider and the model in force. */
+/** The person's extra arguments with the model in force. */
 function extraArgs(options: RadianAdapterOptions, requested: string | undefined): readonly string[] {
-  const { args = [], provider, model } = options;
-  const extra = [
-    ...args,
-    ...(provider !== undefined && flagValue(args, "--provider") === undefined ? ["--provider", provider] : []),
-  ];
+  const { args: extra = [], model } = options;
   if (requested !== undefined) return withModel(extra, requested);
   return model !== undefined && flagValue(extra, "--model") === undefined ? [...extra, "--model", model] : extra;
 }
@@ -311,35 +294,15 @@ async function askPerson(
 }
 
 /** The radian adapter. */
-export class RadianAdapter implements AgentAdapter {
+export class RadianAdapter extends AcpAdapter<RadianAdapterOptions> {
   readonly name = "radian";
-  private options: RadianAdapterOptions;
-  private readonly grants: GrantTracker;
+  protected override readonly supportsMessages = true;
 
   constructor(options: RadianAdapterOptions = {}) {
-    this.options = options;
-    this.grants = new GrantTracker(options.useGrant);
+    super(options);
   }
 
-  setModel(model: string | undefined): void {
-    this.options = { ...this.options, model };
-  }
-
-  start(request: AgentStartRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request));
-  }
-
-  resume(request: AgentResumeRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request, request.sessionId));
-  }
-
-  private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
-    const runtime = new SessionRuntime({ supportsMessages: true });
-    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
-    return runtime;
-  }
-
-  private prepare(
+  protected prepare(
     runtime: SessionRuntime,
     request: AgentStartRequest,
     resumeSession: string | undefined,
@@ -382,10 +345,3 @@ export class RadianAdapter implements AgentAdapter {
     };
   }
 }
-
-/** Creates a radian adapter with the given configuration. */
-export function createRadianAdapter(options: RadianAdapterOptions = {}): RadianAdapter {
-  return new RadianAdapter(options);
-}
-
-export default createRadianAdapter();
