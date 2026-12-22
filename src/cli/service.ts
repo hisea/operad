@@ -6,9 +6,11 @@
  * service manager is reached only through `ServiceHost`.
  */
 
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
+import { killProcessGroup, systemClock, type Clock } from "../platform/process-group.ts";
 
 export const DEFAULT_SERVICE_LABEL = "io.operad.next";
 
@@ -98,26 +100,223 @@ function escapeXml(text: string): string {
 /** The PATH written into a service when none of the given folders is absolute. */
 export const DEFAULT_SERVICE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
-/** The PATH written into a service: absolute folders only, in order, without duplicates. */
-export function servicePath(path: string, platform: NodeJS.Platform): string {
+/** Folders where agents and developer tools are usually installed. */
+export function usualServiceFolders(home: string, platform: NodeJS.Platform): readonly string[] {
+  if (platform === "win32") return [];
+  return [
+    "/opt/homebrew/bin",
+    "/opt/homebrew/sbin",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/opt/local/bin",
+    "/opt/local/sbin",
+    "/home/linuxbrew/.linuxbrew/bin",
+    "/home/linuxbrew/.linuxbrew/sbin",
+    posix.join(home, ".local", "bin"),
+    posix.join(home, ".bun", "bin"),
+    posix.join(home, ".cargo", "bin"),
+    posix.join(home, ".asdf", "shims"),
+    posix.join(home, ".local", "share", "mise", "shims"),
+    posix.join(home, ".local", "share", "pnpm"),
+    posix.join(home, ".volta", "bin"),
+    posix.join(home, ".deno", "bin"),
+    posix.join(home, "bin"),
+  ];
+}
+
+/** The usual folders that exist on this machine, in order. */
+export function existingServiceFolders(
+  home: string,
+  platform: NodeJS.Platform,
+  exists: (path: string) => boolean,
+): readonly string[] {
+  return usualServiceFolders(home, platform).filter((folder) => exists(folder));
+}
+
+/**
+ * The PATH written into a service: absolute folders only, in order, without
+ * duplicates. From a terminal the caller's PATH stays first; started by an app
+ * the login shell's PATH comes first, so the app's short system PATH cannot
+ * shadow Homebrew's git or an agent.
+ */
+export function servicePath(
+  callerPath: string,
+  shellPath: string,
+  existingFolders: readonly string[],
+  platform: NodeJS.Platform,
+  fromTerminal: boolean,
+): string {
   const windows = platform === "win32";
   const delimiter = windows ? ";" : ":";
   const isAbsolute = windows ? win32.isAbsolute : posix.isAbsolute;
+  const parts = fromTerminal
+    ? [callerPath, shellPath, ...existingFolders]
+    : [shellPath, callerPath, ...existingFolders];
   const seen = new Set<string>();
   const kept: string[] = [];
-  for (const entry of path.split(delimiter)) {
-    if (!isAbsolute(entry) || seen.has(entry)) continue;
-    seen.add(entry);
-    kept.push(entry);
+  for (const part of parts) {
+    for (const entry of part.split(delimiter)) {
+      if (!isAbsolute(entry) || seen.has(entry)) continue;
+      seen.add(entry);
+      kept.push(entry);
+    }
   }
   return kept.length === 0 ? DEFAULT_SERVICE_PATH : kept.join(delimiter);
+}
+
+/** How long the login shell may take to report its PATH. */
+export const LOGIN_SHELL_PATH_TIMEOUT_MS = 2_000;
+
+/** The marks around the PATH in the login shell's answer. */
+export const SHELL_PATH_BEGIN = "__OPERAD_PATH_BEGIN__";
+export const SHELL_PATH_END = "__OPERAD_PATH_END__";
+
+const SHELL_PATH_COMMAND = `printf '%s\\n' '${SHELL_PATH_BEGIN}'; printf '%s\\n' "$PATH"; printf '%s\\n' '${SHELL_PATH_END}'`;
+
+/** Only the PATH between the two marks is kept; whatever the shell printed first is ignored. */
+function pathBetweenMarks(output: string): string | undefined {
+  const start = output.indexOf(SHELL_PATH_BEGIN);
+  if (start < 0) return undefined;
+  const from = start + SHELL_PATH_BEGIN.length;
+  const end = output.indexOf(SHELL_PATH_END, from);
+  if (end < 0) return undefined;
+  return output.slice(from, end).replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+}
+
+/** The variables a login shell needs to find the person's startup files; nothing secret is kept. */
+function shellQuestionEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const names = new Set([
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "SHELL",
+    "PATH",
+    "TMPDIR",
+    "ZDOTDIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+  ]);
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    if (names.has(name) || name.startsWith("LC_")) kept[name] = value;
+  }
+  kept.HOME ??= homedir();
+  kept.TERM = "dumb";
+  return kept;
+}
+
+export interface LoginShellPathOptions {
+  readonly platform?: NodeJS.Platform | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly clock?: Clock | undefined;
+  readonly cwd?: string | undefined;
+}
+
+/**
+ * Asks the person's login shell, interactively, for its PATH. Stdin is closed
+ * so a shell that asks exits instead of waiting; at the limit its whole process
+ * group is ended. A shell that is unset, does not start or fails, and any
+ * answer without both marks, gives undefined.
+ */
+export async function loginShellPath(
+  env: Readonly<Record<string, string | undefined>>,
+  options: LoginShellPathOptions = {},
+): Promise<string | undefined> {
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") return undefined;
+  const shell = env.SHELL;
+  if (shell === undefined || shell.trim() === "") return undefined;
+  const clock = options.clock ?? systemClock;
+  const timeoutMs = options.timeoutMs ?? LOGIN_SHELL_PATH_TIMEOUT_MS;
+  return await new Promise<string | undefined>((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let timer: unknown;
+    let output = "";
+    const finish = (value: string | undefined): void => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      resolve(value);
+    };
+    let child: ChildProcess;
+    try {
+      child = spawn(shell, ["-ilc", SHELL_PATH_COMMAND], {
+        cwd: options.cwd ?? homedir(),
+        env: shellQuestionEnv(env),
+        stdio: ["ignore", "pipe", "ignore"],
+        detached: true,
+      });
+    } catch {
+      resolve(undefined);
+      return;
+    }
+    const stop = (): void => {
+      if (child.pid === undefined || !killProcessGroup(child.pid, "SIGKILL")) {
+        child.kill("SIGKILL");
+      }
+    };
+    child.once("error", () => finish(undefined));
+    const stdout = child.stdout;
+    if (stdout === null) {
+      stop();
+      finish(undefined);
+      return;
+    }
+    stdout.setEncoding("utf8");
+    stdout.on("data", (chunk: string) => {
+      if (!settled) output += chunk;
+    });
+    child.once("close", (code) => {
+      finish(timedOut || code !== 0 ? undefined : pathBetweenMarks(output));
+    });
+    timer = clock.setTimeout(() => {
+      timedOut = true;
+      stop();
+      stdout.destroy();
+      finish(undefined);
+    }, timeoutMs);
+  });
+}
+
+export interface ServicePathForInstallOptions {
+  readonly platform: NodeJS.Platform;
+  readonly home: string;
+  readonly exists: (path: string) => boolean;
+  readonly fromTerminal: boolean;
+  readonly timeoutMs?: number | undefined;
+  readonly clock?: Clock | undefined;
+}
+
+/** The PATH for `serve install`: the login shell once, the caller's PATH, and the usual folders that exist. */
+export async function servicePathForInstall(
+  env: Readonly<Record<string, string | undefined>>,
+  options: ServicePathForInstallOptions,
+): Promise<string> {
+  const shellPath = await loginShellPath(env, {
+    platform: options.platform,
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...(options.clock === undefined ? {} : { clock: options.clock }),
+  });
+  return servicePath(
+    env.PATH ?? "",
+    shellPath ?? "",
+    existingServiceFolders(options.home, options.platform, options.exists),
+    options.platform,
+    options.fromTerminal,
+  );
 }
 
 export function launchAgentText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)];
   const items = command.map((item) => `    <string>${escapeXml(item)}</string>`).join("\n");
   const log = escapeXml(spec.logFile ?? join(spec.home, "serve.log"));
-  const path = escapeXml(servicePath(spec.path, spec.platform));
+  const path = escapeXml(servicePath(spec.path, "", [], spec.platform, true));
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -152,7 +351,7 @@ function systemdQuote(item: string): string {
 
 export function systemdUnitText(spec: ServiceSpec): string {
   const command = [spec.program[0] ?? "", ...serveArguments(spec)].map(systemdQuote).join(" ");
-  const path = servicePath(spec.path, spec.platform).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+  const path = servicePath(spec.path, "", [], spec.platform, true).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return `[Unit]
 Description=${spec.description ?? "operad server"} (${spec.label})
 

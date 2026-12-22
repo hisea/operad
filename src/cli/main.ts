@@ -56,6 +56,7 @@ import {
   installService,
   realServiceHost,
   restartService,
+  servicePathForInstall,
   serviceStatus,
   stopService,
   uninstallService,
@@ -636,10 +637,17 @@ export async function main(
         say("restarted");
         return 0;
       }
-      case "install":
-        await installService(spec, host);
+      case "install": {
+        const path = await servicePathForInstall(env, {
+          platform: spec.platform,
+          home: host.userHome,
+          exists: (candidate) => host.exists(candidate),
+          fromTerminal: options.isTTY ?? isatty(1),
+        });
+        await installService({ ...spec, path }, host);
         say(`installed service ${spec.label} for ${settings.home} on port ${settings.port}`);
         return 0;
+      }
       case "uninstall":
         await uninstallService(spec, host);
         say(`removed service ${spec.label}`);
