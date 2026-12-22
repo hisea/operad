@@ -119,12 +119,18 @@ describe("one inbox after another", () => {
     expect(many.show.at(-1)?.id).toBe(MORE_ID);
   });
 
-  test("the line for the rest goes when all it stood for left, and counts all of them when more come at once", () => {
+  test("the line for the rest counts what still waits, goes when all of it left, and counts all of them when more come at once", () => {
     const items = ["1", "2", "3", "4", "5"].map((id) => task(id));
     const many = next(after([]), items);
     const one = next(many.state, items.slice(0, 4));
-    expect(one).toMatchObject({ close: [], show: [] });
-    expect(next(one.state, items.slice(0, 3)).close).toEqual([MORE_ID]);
+    expect(one.close).toEqual([]);
+    expect(one.show).toEqual([{ id: MORE_ID, title: "1 more is waiting for you" }]);
+    // Nothing of the rest left: it is not shown again.
+    expect(next(one.state, items.slice(0, 4)).show).toEqual([]);
+    expect(next(one.state, items.slice(1, 4)).show).toEqual([]);
+    const none = next(one.state, items.slice(0, 3));
+    expect(none.close).toEqual([MORE_ID]);
+    expect(none.show).toEqual([]);
     const again = next(one.state, [...items.slice(0, 4), ...["6", "7", "8", "9"].map((id) => task(id))]);
     expect(titles(again)).toEqual(["task 6", "task 7", "task 8", "2 more are waiting for you"]);
     expect(again.close).toEqual([]);

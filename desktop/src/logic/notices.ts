@@ -109,8 +109,8 @@ export interface NoticeChange {
 /**
  * What changes from the inbox before (`before`; undefined for the first one, whose items are not told) to `items`. An
  * item is told once while it waits; one that left and is back is new. The notification of an item that left is taken
- * away, and the line for the rest once all it stood for left. An item that comes while `quiet` holds for it is not told
- * later either.
+ * away. The line for the rest counts what of it still waits, and goes once all it stood for left. An item that comes
+ * while `quiet` holds for it is not told later either.
  */
 export function compareInboxes(
   before: NoticeState | undefined,
@@ -129,6 +129,7 @@ export function compareInboxes(
   const shown = new Map([...before.shown].filter(([key]) => waiting.has(key)));
   for (const item of single) shown.set(noticeKey(item), noticeId(item));
   const show = single.map((item) => noticeOf(item, nameOf));
-  if (over.length > 0) show.push({ id: MORE_ID, title: WORDS.moreWaiting(rest.size) });
+  // Shown again under its id, which replaces it, when more come to it or some of what it stood for left.
+  if (rest.size > 0 && (over.length > 0 || rest.size < before.rest.size)) show.push({ id: MORE_ID, title: WORDS.moreWaiting(rest.size) });
   return { state: { waiting, shown, rest }, close, show };
 }

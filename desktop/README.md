@@ -227,7 +227,8 @@ item that is new in the held inbox is a notification: the task's title and its
 inbox line, a question under the name of its task or bot, or the Tailscale
 login. The first inbox after a start or of another server is not told, nor an
 item that comes while the app's window is in front with the inbox or the item's
-chat. One change of the inbox shows at most three, then one line for the rest.
+chat. One change of the inbox shows at most three, then one line for the rest,
+which is shown again with the new count when some of what it stands for leaves.
 An item that leaves the inbox takes its notification away, and one that is back
 is told again. The Dock icon has the count while the switch is on. Turning the
 switch on asks for the system's permission when it was never asked; when the
