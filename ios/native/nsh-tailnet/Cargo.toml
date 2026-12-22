@@ -20,7 +20,7 @@ exclude = [
 [workspace]
 
 [dependencies]
-nsh-core = "0.10.0"
+nsh-core = "0.10.1"
 getrandom = "0.3"
 httparse = "1"
 libc = "0.2"
