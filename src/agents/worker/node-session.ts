@@ -4,7 +4,8 @@
  * the same line protocol, over the node's connection.
  *
  * The result is held until the node says every process of the run has ended,
- * so whoever reads the session's end finds nothing of it still running there.
+ * and what the agent did is on this machine, so whoever reads the session's
+ * end finds nothing of it still running there and its work here.
  */
 
 import { homedir } from "node:os";
@@ -83,6 +84,15 @@ export function createNodeSession(options: NodeSessionOptions): LocalSession {
         io.onMessage?.((text) => run.send(JSON.stringify({ type: "message", text })));
         const end = await run.ended;
         lines.end();
+        if (!end.lost) {
+          const failure = cancel.aborted ? undefined : await node.bringBack?.(cancel);
+          // A stopped agent's work comes back too, as a stopped local agent leaves it in the tree.
+          if (cancel.aborted) await node.bringBack?.(undefined);
+          else if (failure !== undefined && result?.["result"] === "done") {
+            io.line({ type: "result", result: "failed", message: failure.message, ...(failure.retryable ? { retryable: true } : {}) });
+            return 1;
+          }
+        }
         if (result !== undefined) {
           const { signInCommand, message, ...rest } = result;
           // The command signs the node in, not this machine: the words say where to run it.

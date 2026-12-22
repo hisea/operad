@@ -4359,3 +4359,30 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-5naq-M21 | src/tasks/runner.ts | closing a review does not end its wait for the node | test/heavy/node-agents.test.ts: a review closed while it waits for the node |
 | 261221-5naq-M22 | src/tasks/runner.ts | a session the node lost is resumed all the same | test/heavy/node-agents.test.ts: a node that lost the task's folder |
 | 261221-5naq-M23 | src/cli/node-runs.ts | the brings of a project's tasks run at the same time | test/heavy/node-agents.test.ts: several reviews go to the node at once |
+| 261221-5naq-M24 | src/platform/tree-state.ts | a tree that changed meanwhile is overwritten | test/platform/tree-state.test.ts: a tree that is not in the state named |
+| 261221-5naq-M25 | src/platform/tree-state.ts | a merge in progress is not carried | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M26 | src/platform/tree-state.ts | the conflicts of the index are not carried | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M27 | src/platform/tree-state.ts | a merge that ended on the other side goes on here | test/platform/tree-state.test.ts: holds a merge in progress with its conflicts |
+| 261221-5naq-M28 | src/platform/tree-state.ts | new files are not carried | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M29 | src/platform/tree-state.ts | the same state has another id at another time | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M30 | src/platform/tree-state.ts | what is staged is not carried | test/platform/tree-state.test.ts: holds commits, staged, unstaged and new files |
+| 261221-5naq-M31 | src/platform/tree-state.ts | a moved tree stays on the branch it had | test/platform/tree-state.test.ts: puts a tree on the branch it is given |
+| 261221-5naq-M32 | src/agents/worker/node-session.ts | an agent whose work did not come back is done all the same | test/agents/node-session.test.ts: it ends once its work is back |
+| 261221-5naq-M33 | src/agents/worker/node-session.ts | a stopped agent's work stays on the node | test/agents/node-session.test.ts: a stopped agent's work comes back |
+| 261221-5naq-M34 | src/tasks/runner.ts | only reviews run on the node a queue names | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M35 | src/projects/node-agent.ts | the node does not get the main branch | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M36 | src/cli/node-runs.ts | commits on the node are not by the project's author | test/heavy/node-code.test.ts: its commits land on the task's branch |
+| 261221-5naq-M37 | src/cli/node-runs.ts | a bring drops the work the server did not get | test/heavy/node-code.test.ts: a daemon that was killed keeps the work |
+| 261221-5naq-M38 | src/projects/node-agent.ts | the node is not told that its tree is prepared | test/heavy/node-code.test.ts: a next round goes on in the node's tree |
+| 261221-5naq-M39 | src/cli/node-runs.ts | a tree that changed is not prepared again | test/heavy/node-code.test.ts: a next round goes on in the node's tree |
+| 261221-5naq-M40 | src/projects/node-agent.ts | a failed prepare on the node is tried without end | test/heavy/node-code.test.ts: prepare commands that fail on the node |
+| 261221-5naq-M41 | src/connection/node-work.ts | a dropped connection ends the bringing back | test/heavy/node-code.test.ts: a connection that drops while the work comes back |
+| 261221-5naq-M42 | src/tasks/runner.ts | a closed task's folder on the node goes before its work is back | test/heavy/node-code.test.ts: closing the task ends every process |
+| 261221-5naq-M43 | src/tasks/runner.ts | a closed task's folder on the node stays | test/heavy/node-code.test.ts: closing the task ends every process |
+| 261221-5naq-M44 | src/projects/node-agent.ts | work that cannot be put in the tree is kept nowhere | test/heavy/node-code.test.ts: a tree that changed here while |
+| 261221-5naq-M45 | src/cli/node-runs.ts | work on another branch lands on the task's | test/heavy/node-code.test.ts: an agent that leaves its work on another branch |
+| 261221-5naq-M46 | src/tasks/runner.ts | a link that may change no file writes in the task's tree | test/heavy/node-code.test.ts: a link that may change no file |
+| 261221-5naq-M47 | src/tasks/runner.ts | a chain's later link that writes gets a tree of its own | test/heavy/node-code.test.ts: a link that may change no file |
+| 261221-5naq-M48 | src/cli/node-runs.ts | a lock that a killed git command left stops all later ones | test/heavy/node-code.test.ts: a daemon that was killed keeps the work |
+| 261221-5naq-M49 | src/connection/node-work.ts | a stop waits for a node that went away | test/heavy/node-code.test.ts: a stop does not wait for a node |
+| 261221-5naq-M50 | src/cli/node-runs.ts | a review's tree is not prepared | test/heavy/node-agents.test.ts: the project's prepare commands run in the review's tree |

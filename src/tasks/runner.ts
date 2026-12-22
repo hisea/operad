@@ -95,6 +95,7 @@ import {
   taskReviewRange,
 } from "../projects/review.ts";
 import { openReviewLink } from "../projects/review-link.ts";
+import { workBranch } from "../projects/worktree.ts";
 import { failedExecLink } from "./exec-link.ts";
 import { filesExecMade } from "../projects/exec-record.ts";
 import { commitLeftWork } from "../projects/server-commit.ts";
@@ -2211,13 +2212,14 @@ class TaskRunner implements Runner {
       if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
     } finally {
       this.rounds.delete(id);
-      this.nodeRounds.delete(id);
+      const ended = this.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
+      if (ended?.state === "closed" || ended?.state === "done") this.dropNodeFolders(ended);
     }
   }
 
-  /** The worker node a task's agent runs on: a review whose queue names one. */
+  /** The worker node a task's agent runs on, when its queue names one. */
   private agentNodeOf(task: Task, projects: Projects): QueueNode | undefined {
-    return task.review === undefined ? undefined : agentQueueNode(projects.settings(), task.rules.queue);
+    return agentQueueNode(projects.settings(), task.rules.queue);
   }
 
   /** The tasks of a project whose folders a worker node keeps: those that work, and those whose own task has not ended. */
@@ -2228,7 +2230,10 @@ class TaskRunner implements Runner {
       const parent = byId.get(task.review?.of ?? task.treeOf ?? "");
       return parent === undefined ? task.state === "done" || task.state === "closed" : ended(parent);
     };
-    return tasks.filter((task) => task.state === "working" || !ended(task)).map((task) => task.id);
+    // One whose round still ends has work there to bring back.
+    const kept = tasks.filter((task) => task.state === "working" || this.nodeRounds.has(task.id) || !ended(task));
+    // A chain's link that writes works in the chain's own folder.
+    return [...new Set(kept.flatMap((task) => (task.treeOf === undefined ? [task.id] : [task.id, task.treeOf])))];
   }
 
   private dropNodeFolders(task: Task): void {
@@ -2245,26 +2250,30 @@ class TaskRunner implements Runner {
     commit: string | undefined,
     session: string | undefined,
   ): Promise<{ readonly node: AgentNode; readonly sessionLost: boolean } | undefined> {
-    if (commit === undefined) throw new Error("the task has no commit to work on");
+    const folder = this.mayWrite(task) ? (task.treeOf ?? task.id) : undefined;
+    const work = folder === undefined ? commit : { path: projects.worktreePath(folder), branch: workBranch(folder) };
+    if (work === undefined) throw new Error("the task has no commit to work on");
     const wait = new AbortController();
     this.nodeWaits.set(task.id, wait);
     try {
       const opened = await openTaskOnNode({
         at,
         projectPath: projects.projectPath,
-        taskId: task.id,
-        commit,
+        settings: projects.settings(),
+        folder: folder ?? task.id,
+        work,
         session,
         kept: () => this.keptOnNodes(task.owner),
         nodes: this.nodes,
         clock: this.timerClock,
         signal: AbortSignal.any([this.stopController.signal, wait.signal]),
         onWait: (reason) => this.tasks.workWaits(task.id, reason),
+        onStart: () => this.tasks.workWaits(task.id, undefined),
+        prepare: (tree, run, signal) => projects.prepareOnNode(task.id, tree, run, signal),
       });
       if (opened.kind === "failed") throw new Error(opened.reason);
       const current = this.tasks.get(task.id);
       if (opened.kind === "cancelled" || this.closed || current?.state !== "working" || current.step !== "work") return undefined;
-      this.tasks.workWaits(task.id, undefined);
       return opened;
     } finally {
       this.nodeWaits.delete(task.id);

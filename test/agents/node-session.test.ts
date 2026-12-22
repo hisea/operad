@@ -12,6 +12,7 @@ import {
   type AgentNodeRequest,
   type AgentSession,
 } from "../../src/index.ts";
+import type { AgentNodeFailure } from "../../src/agents/adapter.ts";
 import { accessForNode } from "../../src/agents/worker/node-session.ts";
 
 /** A worker node a test plays: it writes the program's lines and ends the run. */
@@ -19,14 +20,16 @@ class PlayedNode implements AgentNode {
   readonly name = "linux";
   request: AgentNodeRequest | undefined;
   readonly sent: unknown[] = [];
-  private finish: (end: AgentNodeEnd) => void = () => undefined;
+  /** Set for an agent that may write: how its work comes back. */
+  bringBack?: (signal: AbortSignal | undefined) => Promise<AgentNodeFailure | undefined>;
+  private over: (end: AgentNodeEnd) => void = () => undefined;
 
   run(request: AgentNodeRequest) {
     this.request = request;
     return {
       send: (line: string): void => void this.sent.push(JSON.parse(line)),
       ended: new Promise<AgentNodeEnd>((resolve) => {
-        this.finish = resolve;
+        this.over = resolve;
       }),
     };
   }
@@ -36,7 +39,7 @@ class PlayedNode implements AgentNode {
   }
 
   end(end: Partial<AgentNodeEnd> = {}): void {
-    this.finish({ exitCode: 0, lost: false, ...end });
+    this.over({ exitCode: 0, lost: false, ...end });
   }
 }
 
@@ -132,6 +135,42 @@ describe("a pi session on a worker node", () => {
       message: 'the agent process on worker node "linux" ended without a result (exit code 1): no pi command was found on PATH',
     });
     expect(end).not.toHaveProperty("retryable");
+  });
+
+  test("it ends once its work is back; work that is not back fails it, and may be tried again when the node still has it", async () => {
+    for (const failure of [undefined, { message: "not back", retryable: true }, { message: "it changed here", retryable: false }]) {
+      const node = new PlayedNode();
+      const order: string[] = [];
+      node.bringBack = (signal) => {
+        order.push(signal === undefined ? "back, once" : "back");
+        return Promise.resolve(failure);
+      };
+      const session = await start(node);
+      node.write(RESULT);
+      node.end();
+      const end = (await eventsOf(session)).at(-1);
+      order.push("end");
+      expect(order).toEqual(["back", "end"]);
+      if (failure === undefined) expect(end).toMatchObject({ reason: "done" });
+      else expect(end).toMatchObject({ reason: "failed", message: failure.message });
+      expect(end !== undefined && "retryable" in end).toBe(failure?.retryable === true);
+    }
+  });
+
+  test("a stopped agent's work comes back before its stop is over, without waiting for a node that is away", async () => {
+    const node = new PlayedNode();
+    const order: string[] = [];
+    node.bringBack = async (signal) => {
+      await Promise.resolve();
+      order.push(signal === undefined ? "back, once" : "back");
+      return undefined;
+    };
+    const session = await start(node);
+    node.request?.signal.addEventListener("abort", () => node.end({ exitCode: null }));
+    await session.stop();
+    order.push("stopped");
+    expect(order).toEqual(["back, once", "stopped"]);
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "cancelled" });
   });
 
   test("a missing sign-in says to sign in on the node, and offers no command for this machine", async () => {

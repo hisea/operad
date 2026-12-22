@@ -42,6 +42,8 @@ describe("the worker node's command", () => {
       "src/platform/process-watch.ts",
       "src/platform/step-reap.ts",
       "src/platform/support.ts",
+      // The state of a work tree as a commit: the server puts the same one in the task's tree.
+      "src/platform/tree-state.ts",
       "src/platform/watch.ts",
       "src/platform/windows-run.ts",
     ]);

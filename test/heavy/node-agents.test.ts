@@ -2,130 +2,18 @@
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { nodeTaskKey, nodeTasksKey } from "../../src/projects/node-session.ts";
+import { join } from "node:path";
+import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
-import { FAKE_MODEL, piHome, startFakeModel, type FakeModel, type ModelRequest } from "../fixtures/fake-model.ts";
-import { holdingScript, joinedFolder, startDaemon, startProxy, startServer, stopNodeWorld, type Daemon, type Served } from "../fixtures/node-world.ts";
-import { git, makeProject } from "../fixtures/runner-world.ts";
+import { chatOf, connected, dropped, findings, MINOR, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world } from "../fixtures/node-agent-world.ts";
+import { holdingScript, joinedFolder, startDaemon, startProxy, startServer } from "../fixtures/node-world.ts";
+import { git } from "../fixtures/runner-world.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
 import { cleanupTempRoots, groupOf, tempRoot, waitForGone, waitForPid, waitUntil } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
-const SERVER = resolve(import.meta.dir, "../fixtures/node-agent-server.ts");
-const models: FakeModel[] = [];
-
-afterEach(async () => {
-  await stopNodeWorld();
-  for (const model of models.splice(0)) model.stop();
-});
-
-interface TaskLine {
-  readonly id: string;
-  readonly state: string;
-  readonly step?: string;
-  readonly reason?: string;
-  readonly result?: string;
-  readonly findings?: readonly { readonly summary: string }[];
-  readonly of?: string;
-  readonly lastFailure?: string;
-}
-
-function taskLine(line: string): TaskLine | undefined {
-  const found = /^task (\S+) (\{.*\})$/.exec(line);
-  if (found?.[1] === undefined || found[2] === undefined) return undefined;
-  return { ...(JSON.parse(found[2]) as Omit<TaskLine, "id">), id: found[1] };
-}
-
-/** The first state of a task the server says, from line `from` on, that matches. */
-async function reach(served: Served, wanted: (task: TaskLine) => boolean, from = 0): Promise<TaskLine> {
-  const line = await served.out.next((one) => {
-    const task = taskLine(one);
-    return task !== undefined && wanted(task);
-  }, from);
-  const task = taskLine(line);
-  if (task === undefined) throw new Error(`not a task line: ${line}`);
-  return task;
-}
-
-interface ChatLine {
-  readonly role: string;
-  readonly text: string;
-  readonly sessionId?: string;
-  readonly failed?: boolean;
-  readonly failureMessage?: string;
-}
-
-async function chatOf(served: Served, id: string): Promise<readonly ChatLine[]> {
-  const from = served.out.seen.length;
-  served.say(`chat ${id}`);
-  const line = await served.out.next((one) => one.startsWith(`chat ${id} `), from);
-  return JSON.parse(line.slice(`chat ${id} `.length)) as readonly ChatLine[];
-}
-
-interface World {
-  readonly home: string;
-  readonly repo: string;
-  readonly model: FakeModel;
-  /** The daemon's environment: a home folder of the test's, with no sign-in. */
-  readonly env: Readonly<Record<string, string>>;
-}
-
-/** A project whose reviews, and whose queue `node`, run on worker node `linux`. */
-async function world(settings: Readonly<Record<string, unknown>> = {}): Promise<World> {
-  const root = await tempRoot("operad-agents-");
-  const repo = join(root, "p1");
-  const home = join(root, "operad");
-  const onNode = { agents: [{ agent: "pi", models: [FAKE_MODEL] }], places: 5, workerNode: "linux" };
-  makeProject(repo, {
-    checks: ["true"],
-    doneBy: "accept",
-    openerMayAccept: true,
-    queues: { default: { agents: ["fake"], places: 5 }, node: onNode, review: onNode },
-    review: { queue: "review" },
-    ...settings,
-  });
-  writeFileSync(join(root, "keep"), "");
-  await Bun.write(join(home, "keep"), "");
-  const model = startFakeModel();
-  models.push(model);
-  return { home, repo, model, env: piHome(root, model) };
-}
-
-async function connected(served: Served, from = 0): Promise<void> {
-  await served.out.next((line) => line.startsWith("worker node linux: online"), from);
-}
-
-function findings(list: readonly unknown[]): string {
-  return `Looked at it.\n\n\`\`\`findings\n${JSON.stringify(list)}\n\`\`\``;
-}
-
-const MINOR = { severity: "minor", file: "a.txt", line: 1, summary: "say more", fix: "add a line" };
-
-function tasksFolder(dir: string, where: World): string {
-  return join(realpathSync(dir), "work", nodeTasksKey(where.repo), "tasks");
-}
-
-/** Every process start of the daemon's runs is over: it keeps no run. */
-async function noRuns(dir: string): Promise<void> {
-  await waitUntil(() => !existsSync(join(dir, "runs")) || readdirSync(join(dir, "runs")).length === 0, 10_000);
-}
-
-/** Opens task `a`, whose review starts on the node, and gives the review's first request. */
-async function reviewing(where: World, served: Served): Promise<{ readonly review: TaskLine; readonly asked: ModelRequest }> {
-  served.say("open a default");
-  const review = await reach(served, (task) => task.of === "a" && task.state === "working" && task.step === "work");
-  return { review, asked: await where.model.next() };
-}
-
-async function dropped(daemon: Daemon, served: Served, drop: () => void): Promise<void> {
-  const from = daemon.err.seen.length;
-  const offline = served.out.seen.length;
-  drop();
-  await daemon.err.next((line) => line.endsWith("the connection to the server dropped"), from);
-  await served.out.next((line) => line.startsWith("worker node linux: offline"), offline);
-}
+afterEach(stopAgentWorld);
 
 describe("a review on a worker node", () => {
   test("runs there with pi on the task's commit, and its findings come back; its folder goes when the task ends", async () => {
@@ -306,6 +194,20 @@ describe("a review on a worker node", () => {
     expect(after.text).toContain(realpathSync(dir));
     after.say(findings([]));
     await reach(served, (task) => task.id === "a" && task.state === "done");
+  });
+
+  test("the project's prepare commands run in the review's tree before its agent starts", async () => {
+    const notes = await tempRoot("operad-prepare-");
+    const where = await world({ prepare: [`pwd >> '${notes}/ran'`] });
+    const served = await startServer(SERVER, where, 0, "linux");
+    const dir = await joinedFolder(served);
+    startDaemon(dir, where.env);
+    await connected(served);
+    const { review, asked } = await reviewing(where, served);
+    const tree = join(tasksFolder(dir, where), nodeTaskKey(review.id), "tree");
+    expect(readFileSync(join(notes, "ran"), "utf8").split("\n").filter((line) => line === tree)).toHaveLength(1);
+    asked.say(findings([]));
+    await reach(served, (task) => task.id === review.id && task.findings !== undefined);
   });
 
   test("a review closed while it waits for the node is not brought there; the next one is", async () => {

@@ -7,9 +7,8 @@
  *
  * It reads commands on stdin, one per line:
  *
- * - `open <task> <queue>`: opens a task in that queue.
+ * - `open <task> [<queue>]`: opens a task, in that queue.
  * - `reply <task> <text>`, `close <task>`, `accept <task>`: the person's.
- * - `answer <task> <choice>`: answers the task's open question.
  * - `remove <node>`: removes the node, as Remove in the apps does.
  * - `chat <task>`: prints `chat <task> <json>` with the task's messages.
  * - `fire <ms>`: ends the waits of that length, which no real time ends.
@@ -107,7 +106,7 @@ async function command(line: string): Promise<void> {
       opener: { type: "chat", id: "c" },
       title: id,
       message: `make-file ${id}`,
-      rules: { queue: text },
+      rules: text.length === 0 ? {} : { queue: text },
     });
     runner.tick();
   } else if (verb === "reply") await runner.reply(id, text);
@@ -115,11 +114,7 @@ async function command(line: string): Promise<void> {
   else if (verb === "accept") runner.done(id, { by: "person" });
   else if (verb === "remove") removeNodeKey(store, id);
   else if (verb === "fire") fire(Number(id));
-  else if (verb === "answer") {
-    const question = (await runner.chats.pending(id))[0];
-    if (question === undefined) throw new Error(`task ${id} has no question`);
-    await runner.chats.answerQuestion(id, question.id, { choices: [text] });
-  } else if (verb === "chat") say(`chat ${id} ${JSON.stringify(await runner.chats.messages(id))}`);
+  else if (verb === "chat") say(`chat ${id} ${JSON.stringify(await runner.chats.messages(id))}`);
   else if (verb === "stop") {
     await runner.stop();
     link.stop();

@@ -80,7 +80,14 @@ export interface TaskBringRequest {
   readonly session?: string | undefined;
   /** The local git directory that holds `commit`. */
   readonly repository: string;
+  /** What the task's tree holds: a commit, or with `branch` the state of a work tree (`src/platform/tree-state.ts`). */
   readonly commit: string;
+  /** The branch the agent works on, when it may write; without one its tree is only read. */
+  readonly branch?: string | undefined;
+  /** Other refs the agent may name, such as the main branch, by their full names. */
+  readonly refs?: Readonly<Record<string, string>> | undefined;
+  /** Whom the agent's commits are by. */
+  readonly author?: { readonly name: string; readonly email: string } | undefined;
   readonly signal: AbortSignal;
 }
 
@@ -88,6 +95,8 @@ export type TaskBringResult =
   | {
       readonly ok: true;
       readonly tree: string;
+      /** The project's prepare commands have not run in this tree since it was made or changed. */
+      readonly unprepared: boolean;
       /** The node no longer has the session the bring named. */
       readonly sessionLost: boolean;
     }
@@ -97,6 +106,29 @@ export interface NodeAgentRequest extends AgentNodeRequest {
   /** The tree a bring of the task returned. */
   readonly tree: string;
 }
+
+export interface TreeTakeRequest {
+  readonly projectKey: string;
+  /** The tree a bring of the task returned, with the branch it was given. */
+  readonly tree: string;
+  readonly branch: string;
+  /** The state the bring gave: what it reaches is not sent. */
+  readonly given: string;
+  readonly signal: AbortSignal;
+  /** Gives up when the connection drops, instead of waiting for the node to be back. */
+  readonly once: boolean;
+  /** The objects the server lacks, as one git pack in parts. */
+  readonly onPack: (bytes: Uint8Array) => void;
+}
+
+export type TreeTakeResult =
+  | { readonly ok: true; readonly state: string }
+  | {
+      readonly ok: false;
+      /** The node lost the request or does not answer; its tree still holds the work. */
+      readonly lost: boolean;
+      readonly detail: string;
+    };
 
 /**
  * What the agent links of a project ask of one worker node: each task has a
@@ -109,6 +141,10 @@ export interface WorkerNodeAgents {
   bring(request: TaskBringRequest): Promise<TaskBringResult>;
   /** Runs pi in the tree with the node's own sign-in. */
   run(request: NodeAgentRequest): AgentNodeRun;
+  /** Says that the project's prepare commands ran in the tree. */
+  prepared(tree: string): void;
+  /** Ends what still runs in the tree and gives the state the agent left it in. */
+  take(request: TreeTakeRequest): Promise<TreeTakeResult>;
   /** Names every task of the project whose folder stays; the node removes the others. */
   keep(projectKey: string, tasks: readonly string[]): void;
 }

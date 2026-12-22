@@ -207,6 +207,19 @@ export interface AgentNode {
   readonly name: string;
   /** Starts the agent's program there. */
   run(request: AgentNodeRequest): AgentNodeRun;
+  /**
+   * Once the run ended there: what the agent left in its tree comes back to
+   * this machine, before the session ends. Without a signal it tries once and
+   * does not wait for a node that is away. Absent when the agent only reads.
+   */
+  bringBack?(signal: AbortSignal | undefined): Promise<AgentNodeFailure | undefined>;
+}
+
+/** Why what an agent did on another machine is not on this one. */
+export interface AgentNodeFailure {
+  readonly message: string;
+  /** Trying again may bring it: the other machine still has it. */
+  readonly retryable: boolean;
 }
 
 export interface AgentNodeRequest {
