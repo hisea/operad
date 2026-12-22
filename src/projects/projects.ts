@@ -39,7 +39,9 @@ import {
   runPrepareCommands,
   taskCheckDefinitions,
   type CheckRunOutcome,
+  type CommandOutcome,
   type PrepareResult,
+  type RunLinePayload,
 } from "./commands.ts";
 import {
   listFlakyTests,
@@ -803,6 +805,13 @@ export interface Projects {
   prepare(taskId: string, signal?: AbortSignal): Promise<Task>;
   runPrepare(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
   prepareTask(taskId: string, signal?: AbortSignal): Promise<ProjectPrepareOutcome>;
+  /** Runs the prepare commands in a task's tree on a worker node, whose `run` runs a line there. */
+  prepareOnNode(
+    taskId: string,
+    tree: string,
+    run: (payload: RunLinePayload) => Promise<CommandOutcome>,
+    signal: AbortSignal,
+  ): Promise<PrepareResult>;
   runChecks(taskId: string): Promise<Task>;
   runMerge(taskId: string): Promise<Task>;
   /** The end of what an exec link's commands wrote, while they run and after. */
@@ -968,6 +977,22 @@ export function openProjects(options: ProjectsOptions): Projects {
         ...runnerOptions,
         settings,
         ...(signal === undefined ? {} : { signal }),
+      });
+    },
+    async prepareOnNode(taskId, tree, run, signal) {
+      return await runPrepareCommands({
+        cwd: tree,
+        commands: settings.prepare,
+        logDirectory: projectLogDirectoryFor(runnerOptions),
+        logName: `task-${taskId}-prepare-node`,
+        timeoutSecs: settings.commandTimeoutSecs,
+        stallSecs: settings.stallSecs,
+        env: options.env,
+        timerClock: options.timerClock,
+        signal,
+        // The server's machine said already that there is something to do.
+        readNothingAnswer: false,
+        runner: run,
       });
     },
     async runChecks(taskId) {

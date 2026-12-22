@@ -31,7 +31,7 @@ export interface Bot {
    */
   readonly mcpServers?: readonly McpServer[];
   /**
-   * True when the bot reviews its recent chats by itself and proposes what to remember: at
+   * True when the bot reflects on its recent chats by itself and proposes what to remember: at
    * most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's)
    * or a message of the person has waited 3 days, never while its chat writes a reply. Absent
    * when it is off.
@@ -158,7 +158,7 @@ export interface BotUpdate {
    * person's consent, as for servers.
    */
   readonly addServersText?: string;
-  /** True turns on the bot's automatic review, false turns it off. */
+  /** True turns on the bot reflecting by itself, false turns it off. */
   readonly autoReview?: boolean;
 }
 
@@ -264,7 +264,7 @@ export interface MemoryRestored {
 }
 
 export interface ReviewStarted {
-  /** False when a review of the bot runs already: nothing new is started. */
+  /** False when the bot is reflecting already: nothing new is started. */
   readonly started: boolean;
 }
 
@@ -1723,11 +1723,11 @@ export interface OperadClient {
    */
   sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
   /**
-   * Start a review of a bot, as the person: a session of the bot apart from its chats, with no
-   * tool that writes memory, reads the messages of its chats since its last review (the newest
-   * 80) and its memory, and proposes memory changes in the bot's chat. First the memory lines
-   * that ended on a day before today are removed, with a backup. The bot's chat says when it
-   * starts and ends. It answers at once; the review goes on.
+   * Start a bot reflecting, as the person: a session of the bot apart from its chats, with no
+   * tool that writes memory, reads the messages of its chats since it last reflected (the
+   * newest 80) and its memory, and proposes memory changes in the bot's chat. First the memory
+   * lines that ended on a day before today are removed, with a backup. The bot's chat says
+   * when it starts and ends. It answers at once; reflecting goes on.
    */
   startReview(bot: string, signal?: AbortSignal): Promise<ReviewStarted>;
   /**

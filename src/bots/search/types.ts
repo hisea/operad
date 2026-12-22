@@ -187,7 +187,7 @@ export interface SearchBackend {
 /** What a person or a bot asks the service. */
 export interface SearchRequest {
   readonly text: string;
-  /** The working directory of the bot asking; absent for a person, who reaches every owner. */
+  /** The own folder of the bot asking; absent for a person, who reaches every owner. */
   readonly owner?: string | undefined;
   readonly scopes?: readonly SearchScope[] | undefined;
   readonly fields?: Readonly<Record<string, string | readonly string[]>> | undefined;
@@ -236,7 +236,7 @@ export interface ReadRequest {
   readonly id: string;
   readonly from?: number | undefined;
   readonly to?: number | undefined;
-  /** The working directory of the bot reading: only a chat or note of that owner is read, never the wiki or another's. */
+  /** The own folder of the bot reading: only a chat or note of that owner is read, never the wiki or another's. */
   readonly owner?: string | undefined;
 }
 

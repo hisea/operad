@@ -15,6 +15,7 @@ import {
   openBotReviews,
   openDesktopPublisher,
   openBotFileGuard,
+  type BotFileGuard,
   openBotMcp,
   openProposalQuestions,
   openProjectQuestions,
@@ -367,6 +368,8 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     let mcpUrl: string | undefined;
     // Worker nodes dial in here; the checks of a queue that names one run over its connection.
     const commit = sourceCommit();
+    // The check after a round is made once the chats are open; until then it has accepted nothing.
+    let guard: BotFileGuard | undefined;
     const nodeLink = startNodeLink({
       store,
       key: loadServerKey(home),
@@ -390,6 +393,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         attachmentsDir: join(home, "attachments"),
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         log,
+        memoryRepaired: (bot, paths) => guard?.acceptFiles(bot, paths),
         timeStep: time,
         nodes: nodeLink.host,
       }),
@@ -401,6 +405,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     const search = time("bots' search", () => openBotSearch(store, home));
     undo.push(() => search.close());
     const fileGuard = openBotFileGuard({ store, home, chats: runner.chats, log });
+    guard = fileGuard;
     undo.push(() => fileGuard.close());
     await time("questions about the list", () =>
       openProjectQuestions({
@@ -413,7 +418,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       }).recover(),
     );
     await time("bots' proposals", () =>
-      openProposalQuestions({ store, chats: runner.chats, log, home, applied: (bot, proposal) => fileGuard.accept(bot, proposal) }).recover(),
+      openProposalQuestions({ store, chats: runner.chats, log, home, applied: (bot, proposal) => fileGuard.accept(bot, proposal), repaired: (bot, paths) => fileGuard.acceptFiles(bot, paths) }).recover(),
     );
     // The servers of other makers a bot's chat is given; a person's own settings call adds one a bot proposed.
     const botMcp = openBotMcp({

@@ -530,15 +530,22 @@ export class TailscaleRuntime {
           : `Log in to Tailscale: ${this.status.authUrl}`;
       }
       const node = this.node;
+      let status: TailscaleStatus | undefined;
       try {
-        let status = await node.status();
+        status = await node.status();
         await this.publishStatus(status);
         if (stateOfStatus(status) === "needs login" && status.authUrl === undefined) {
+          // Recorded as asked, so a follow read does not ask again while the link is on its way.
+          this.loginAskedOf = node;
           await node.loginInteractive();
           status = await node.status();
           await this.publishStatus(status);
         }
-        if (stateOfStatus(status) === "running") await this.configureServe(node, status);
+        if (stateOfStatus(status) === "running") {
+          // A login that expires later asks for a new link.
+          if (this.loginAskedOf === node) this.loginAskedOf = undefined;
+          await this.configureServe(node, status);
+        }
         this.follow(node, status);
         if (status.authUrl !== undefined) return `Log in to Tailscale: ${status.authUrl}`;
         return this.status.state === "needs login"
@@ -546,6 +553,7 @@ export class TailscaleRuntime {
           : `Tailscale is ${this.status.state}.`;
       } catch (error) {
         const reason = this.redact(messageOf(error));
+        this.follow(node, status);
         await this.say(`tailscale: could not show a login link: ${reason}`);
         return `Tailscale could not show a login link: ${reason}`;
       }

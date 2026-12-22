@@ -109,8 +109,9 @@ export interface NoticeChange {
 /**
  * What changes from the inbox before (`before`; undefined for the first one, whose items are not told) to `items`. An
  * item is told once while it waits; one that left and is back is new. The notification of an item that left is taken
- * away, and the line for the rest once all it stood for left. An item that comes while `quiet` holds for it is not told
- * later either.
+ * away. So is the line for the rest once any item it counts left: a notification shown with the id of another alerts
+ * anew, so its number cannot be corrected quietly. Only new items over the limit show a line again, which counts the
+ * earlier ones that still wait too. An item that comes while `quiet` holds for it is not told later either.
  */
 export function compareInboxes(
   before: NoticeState | undefined,
@@ -124,8 +125,9 @@ export function compareInboxes(
   const single = fresh.slice(0, NOTICES_AT_ONCE);
   const over = fresh.slice(NOTICES_AT_ONCE);
   const close = [...before.shown].filter(([key]) => !waiting.has(key)).map(([, id]) => id);
-  const rest = new Set([...[...before.rest].filter((key) => waiting.has(key)), ...over.map(noticeKey)]);
-  if (before.rest.size > 0 && rest.size === 0) close.push(MORE_ID);
+  const stayed = [...before.rest].filter((key) => waiting.has(key));
+  const rest = new Set([...stayed, ...over.map(noticeKey)]);
+  if (stayed.length < before.rest.size && over.length === 0) close.push(MORE_ID);
   const shown = new Map([...before.shown].filter(([key]) => waiting.has(key)));
   for (const item of single) shown.set(noticeKey(item), noticeId(item));
   const show = single.map((item) => noticeOf(item, nameOf));

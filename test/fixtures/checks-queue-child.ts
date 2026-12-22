@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { waitForFile, waitUntil } from "../support.ts";
 import { commitFile, openWorld } from "./runner-world.ts";
 import { waitLine } from "./wait-line.ts";
-import { initialParent } from "./waiting.ts";
+import { initialParent, waitingEnded } from "./waiting.ts";
 
 const root = process.argv[2];
 if (root === undefined) throw new Error("give the test's folder");
@@ -17,8 +17,14 @@ const script = (name: string): string =>
   [
     `echo ${name} >> '${join(root, "runs")}'`,
     `touch '${join(root, `started-${name}`)}'`,
+    // Watches the test, not this process: a restart must find the killed server's command still running.
     waitLine(join(root, `release-${name}`), initialParent),
   ].join("; ");
+
+// Ends with the test's folder or the test itself, at whatever this is waiting for.
+setInterval(() => {
+  if (waitingEnded(join(root, "ready"))) process.exit(0);
+}, 100);
 
 const world = openWorld({ root });
 const one = world.open("one", { checks: [script("a")], doneBy: "accept" });
@@ -39,4 +45,3 @@ await waitUntil(() => {
   );
 }, 5000);
 writeFileSync(join(root, "ready"), "ready\n");
-setInterval(() => undefined, 1000);

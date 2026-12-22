@@ -73,7 +73,7 @@ import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
-import { saveTask, readTask, readTasks, taskMap } from "./persistence.ts";
+import { saveTask, saveTasks, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait, readCheckWait } from "./check-wait.ts";
 import {
   DEFAULT_MAX_CHECK_FAILURES,
@@ -93,9 +93,10 @@ import {
   normalizeAfter,
   normalizeTitle,
   startDueAt,
+  latestStartTime,
+  startRuleProblem,
 } from "./rules.ts";
-import { latestCalendarTime } from "./schedule.ts";
-import { checkRunNow, runOpening, lastRunWorking } from "./run-now.ts";
+import { checkRunNow, runOpening, lastRunWorking, unrecordedRun } from "./run-now.ts";
 import {
   DEFAULT_PROJECT_QUEUE,
   queueAgentEntries,
@@ -287,6 +288,15 @@ function unfinishedAfter(task: Task, map: ReadonlyMap<string, Task>): readonly s
   return waiting;
 }
 
+/** What the server itself says of a task it opens. */
+interface OpeningOptions {
+  readonly seriesId?: string | undefined;
+  readonly waived?: readonly string[] | undefined;
+  readonly proposed?: boolean | undefined;
+  readonly localOnly?: true | undefined;
+  readonly confirmed?: true | undefined;
+}
+
 function nextTemplateTime(task: Pick<Task, "rules" | "createdAt" | "repeatAfter">): number | undefined {
   return isRepeatingStart(task.rules.start) ? nextStartTime(task) : undefined;
 }
@@ -298,6 +308,8 @@ function repeatTemplateReason(
 ): string {
   if (task.confirmed !== true) return "waiting for confirmation";
   if (task.paused === true) return "paused";
+  const problem = startRuleProblem(task.rules.start);
+  if (problem !== undefined) return `could not open repeat: ${problem}`;
   const waiting = unfinishedAfter(task, map);
   if (waiting.length > 0) return `waiting for tasks: ${waiting.join(", ")}`;
   const next = nextTemplateTime(task) ?? task.createdAt;
@@ -650,13 +662,35 @@ class TaskService implements Tasks {
     input: OpenTaskInput,
     at: number | undefined,
     seededMessages?: readonly TaskMessage[],
-    internal: {
-      readonly seriesId?: string | undefined;
-      readonly waived?: readonly string[] | undefined;
-      readonly proposed?: boolean | undefined;
-      readonly localOnly?: true | undefined;
-      readonly confirmed?: true | undefined;
-    } = {},
+    internal: OpeningOptions = {},
+  ): Task {
+    return saveTask(this.store, this.openingTask(input, at, seededMessages, internal), "tasks:open");
+  }
+
+  /**
+   * Opens one run of a repeating task and records it in its template, in one
+   * store write: a server that stops has both or neither.
+   */
+  private openRun(
+    template: Task,
+    now: number,
+    recorded: { readonly repeatAfter?: number | undefined },
+    cause: string,
+  ): { readonly run: Task; readonly template: Task } {
+    const { input, seeded } = runOpening(template, now);
+    const opening = this.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived });
+    const changed = changeTask(template, now, { ...recorded, lastRunId: opening.id });
+    const [run, saved] = saveTasks(this.store, [opening, changed], cause);
+    if (run === undefined || saved === undefined) throw new TaskRuleError(`task "${opening.id}" was not stored`);
+    return { run, template: saved };
+  }
+
+  /** The task an opening makes, not yet saved. */
+  private openingTask(
+    input: OpenTaskInput,
+    at: number | undefined,
+    seededMessages: readonly TaskMessage[] | undefined,
+    internal: OpeningOptions,
   ): Task {
     if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
     assertOwner(input.owner);
@@ -762,7 +796,7 @@ class TaskService implements Tasks {
       internal.proposed === true
         ? changeTask(task, now, { reason: WAITING_FOR_ACCEPTANCE })
         : this.refreshDependencyState(task, map, now);
-    return saveTask(this.store, initial, "tasks:open");
+    return initial;
   }
 
   get(id: string): Task | undefined {
@@ -1049,11 +1083,11 @@ class TaskService implements Tasks {
     }
     checkRunNow(template, map);
     const now = this.clock();
-    const { input, seeded } = runOpening(template, now);
-    const child = this.openAt(input, now, seeded, { seriesId: template.id, waived: template.waived });
-    // The next time it is due stays where it was: only the last run changes.
-    saveTask(this.store, changeTask(template, now, { lastRunId: child.id }), "tasks:run-now");
-    return this.requireTask(child.id);
+    // The next time it is due stays where it was: only the last run changes,
+    // and what an earlier run had covered without the template recording it.
+    const covered = unrecordedRun(template, map, now);
+    const recorded = covered === undefined ? {} : { repeatAfter: covered.repeatAfter };
+    return this.openRun(template, now, recorded, "tasks:run-now").run;
   }
 
   reschedule(id: string, start: TaskStart): Task {
@@ -1667,33 +1701,26 @@ class TaskService implements Tasks {
       let template = this.requireTask(initial.id);
       const skippedTimes: number[] = [];
       const failures: { readonly time: number; readonly line: string }[] = [];
+      let skippedCount = 0;
       if (template.confirmed === true && template.paused !== true) {
-        let due = nextTemplateTime(template);
-        while (due !== undefined && due <= at) {
-          const calendar = template.rules.start;
-          if (calendar?.kind === "calendar") {
-            // Times missed while the computer slept are made up with one run.
-            due = latestCalendarTime(calendar, due - 1, at) ?? due;
-          }
+        const covered = unrecordedRun(template, taskMap(this.store), at);
+        if (covered !== undefined) {
+          template = saveTask(this.store, changeTask(template, at, covered), "tasks:repeat-open");
+        }
+        // Times missed while the computer slept are passed over at once and made up with one run.
+        let latest = latestStartTime(template, at);
+        while (latest !== undefined) {
+          const due = latest.time;
           const map = taskMap(this.store);
           if (lastRunWorking(template, map)) {
             skippedTimes.push(due);
+            skippedCount += latest.count;
             template = changeTask(template, at, { repeatAfter: due });
           } else {
-            const { input, seeded } = runOpening(template, at);
             try {
-              const child = this.openAt(
-                input,
-                at,
-                seeded,
-                { seriesId: template.id, waived: template.waived },
-              );
-              opened.push(child);
-              template = saveTask(
-                this.store,
-                changeTask(template, at, { repeatAfter: due, lastRunId: child.id }),
-                "tasks:repeat-open",
-              );
+              const made = this.openRun(template, at, { repeatAfter: due }, "tasks:repeat-open");
+              opened.push(made.run);
+              template = made.template;
             } catch (error) {
               failures.push({
                 time: due,
@@ -1702,19 +1729,19 @@ class TaskService implements Tasks {
               template = changeTask(template, at, { repeatAfter: due });
             }
           }
-          due = nextTemplateTime(template);
+          latest = latestStartTime(template, at);
         }
       }
       const next = nextTemplateTime(template) ?? at;
       const notes: string[] = [];
       if (skippedTimes.length > 0) {
-        const line = `skipped ${skippedTimes.length} times, next at ${next}`;
+        const line = `skipped ${skippedCount} times, next at ${next}`;
         notes.push(line);
         skipped.push({
           taskId: template.id,
           time: skippedTimes[skippedTimes.length - 1] ?? at,
           line,
-          count: skippedTimes.length,
+          count: skippedCount,
         });
         lines.push(line);
       }
@@ -1727,7 +1754,7 @@ class TaskService implements Tasks {
           lines.push(line);
         }
       }
-      const reason = repeatTemplateReason(template, taskMap(this.store), skippedTimes.length);
+      const reason = repeatTemplateReason(template, taskMap(this.store), skippedCount);
       const changes: {
         lastSkip?: string;
         messages?: readonly TaskMessage[];
@@ -2795,6 +2822,12 @@ class TaskService implements Tasks {
     const place = this.agentPlaces.get(id);
     if (place === undefined) return;
     void stopAgentPlace(place).catch(() => undefined);
+  }
+
+  workWaits(id: string, reason: string | undefined): void {
+    const task = readTask(this.store, id);
+    if (task === undefined || task.state !== "working" || task.step !== "work" || task.reason === reason) return;
+    saveTask(this.store, changeTask(task, this.clock(), { reason }), "tasks:waiting");
   }
 
   private setWaitReason(

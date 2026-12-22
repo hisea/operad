@@ -331,6 +331,10 @@ describe("refusals, each with the field it is about", () => {
     expect(
       await refusal(createBotInHome(w.ctx, { name: "Below", agent: "claude", folder: join(shared, "deeper", "still") })),
     ).toEqual({ field: "folder", message: 'this folder is inside the folder of bot "Owner"' });
+    // A name that starts with two dots is a folder inside like any other.
+    expect(
+      await refusal(createBotInHome(w.ctx, { name: "Dots", agent: "claude", folder: join(shared, "..notes") })),
+    ).toEqual({ field: "folder", message: 'this folder is inside the folder of bot "Owner"' });
     // The same folder given with a `..` and a trailing slash is still the same folder.
     expect(
       await refusal(createBotInHome(w.ctx, { name: "Dots", agent: "claude", folder: `${w.root}/x/../shared/` })),

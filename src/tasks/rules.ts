@@ -2,11 +2,27 @@
 
 import { isRecord } from "../platform/support.ts";
 import type { ChainLink } from "./chain.ts";
-import { assertCalendarRule, nextCalendarTime } from "./schedule.ts";
+import { assertCalendarRule, latestCalendarTime, nextCalendarTime } from "./schedule.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
 import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
 
 export const DEFAULT_MAX_CHECK_FAILURES = 2;
+
+const BAD_INTERVAL = "start.everyMs must be a positive whole number";
+
+/** Whether a value may be an interval rule's `everyMs`. */
+function isInterval(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+/**
+ * Why a stored start rule cannot be followed, or undefined when it can. Old
+ * data may hold an interval no rule may be made with now; its task never
+ * comes due.
+ */
+export function startRuleProblem(start: TaskStart | undefined): string | undefined {
+  return start?.kind === "repeat" && !isInterval(start.everyMs) ? BAD_INTERVAL : undefined;
+}
 
 /** The one line a task waiting for a place in a full queue says. */
 export function fullQueueReason(queue: string): string {
@@ -98,13 +114,7 @@ export function assertStart(value: unknown): asserts value is TaskStart {
     return;
   }
   if (value.kind === "repeat") {
-    if (
-      typeof value.everyMs !== "number" ||
-      !Number.isFinite(value.everyMs) ||
-      value.everyMs <= 0
-    ) {
-      throw new TaskRuleError("start.everyMs must be a positive finite number");
-    }
+    if (!isInterval(value.everyMs)) throw new TaskRuleError(BAD_INTERVAL);
     if (
       value.from !== undefined &&
       (typeof value.from !== "number" || !Number.isFinite(value.from) || value.from < 0)
@@ -199,7 +209,9 @@ export function nextRepeatTime(
   const base = start.from ?? task.createdAt;
   if (after < base) return base;
   const steps = Math.floor((after - base) / start.everyMs) + 1;
-  return base + steps * start.everyMs;
+  const next = base + steps * start.everyMs;
+  // Rounding, or an interval no rule may have now, can give back `after` itself.
+  return next > after ? next : after + Math.max(1, Math.abs(after) * Number.EPSILON * 2);
 }
 
 /**
@@ -213,11 +225,29 @@ export function nextStartTime(
   task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
 ): number | undefined {
   const start = task.rules.start;
-  if (start === undefined) return undefined;
+  if (start === undefined || startRuleProblem(start) !== undefined) return undefined;
   if (start.kind === "at") return start.at;
   if (start.kind === "calendar") return nextCalendarTime(start, task.repeatAfter ?? task.createdAt);
   if (task.repeatAfter === undefined) return start.from ?? task.createdAt;
   return nextRepeatTime(task, task.repeatAfter);
+}
+
+/**
+ * The latest time at or before `at` that a repeating task has come due and not
+ * recorded, with how many times have, found by arithmetic for an interval.
+ */
+export function latestStartTime(
+  task: Pick<Task, "rules" | "createdAt" | "repeatAfter">,
+  at: number,
+): { readonly time: number; readonly count: number } | undefined {
+  const start = task.rules.start;
+  const first = nextStartTime(task);
+  if (start === undefined || first === undefined || first > at) return undefined;
+  // A calendar rule's missed times count as one (ADR 0002 D7).
+  if (start.kind === "calendar") return { time: latestCalendarTime(start, first - 1, at) ?? first, count: 1 };
+  if (start.kind === "at") return { time: first, count: 1 };
+  const passed = Math.floor((at - first) / start.everyMs);
+  return { time: first + passed * start.everyMs, count: passed + 1 };
 }
 
 /** True for an agent link that is not a review (rule 1). */

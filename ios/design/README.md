@@ -190,8 +190,8 @@ approved word or no server call for:
   name, as the board draws none.
 - **The sheet's lists** (no board draws Model or Effort): the radio rows of `BotSettingsAccess` under a back row, with
   the desktop's groups and its "Search models". "For this chat only" is not drawn: the words are not approved.
-- **The commands** are the card of `BotReview` with the desktop's three (`/model`, `/effort`, `/new`); `/review` is not
-  built. The first is marked, and Return or Send runs it.
+- **The commands** are the card of `BotReview` with the desktop's four (`/model`, `/effort`, `/new`, `/reflect`); `/review`
+  is not a command. The first is marked, and Return or Send runs it.
 - **The add buttons** stay two (files and photos); the board draws one paperclip.
 - **Not built:** the hints at 75 and 90 percent ("Save memory"), whose words are not approved.
 - **New chat** is the desktop's line where a new session begins (no phone board).

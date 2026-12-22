@@ -208,6 +208,16 @@ test.skipIf(!ready)("packages the real desktop app with its icon and its themes"
   const namedIcon = readPng(resolve(ROOT, "desktop/app", config.icon));
   expect([packagedIcon.width, packagedIcon.height]).toEqual([namedIcon.width, namedIcon.height]);
   expect(Buffer.from(packagedIcon.pixels).equals(Buffer.from(namedIcon.pixels))).toBe(true);
+  // It is the mark's dark look, and the pictures of the four looks Settings offers are in the app.
+  const looks = readdirSync(join(ROOT, "desktop/assets/icon")).filter((entry) => !entry.startsWith("."));
+  expect(looks.sort()).toEqual(["dark", "light", "paper", "paper-dark"]);
+  const resources = join(contents, "Resources");
+  const packed = new Set(readdirSync(resources, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".png")).map((file) => Bun.hash(readFileSync(join(resources, file)))));
+  for (const look of looks) {
+    const picture = join(ROOT, "desktop/assets/icon", look, "AppIcon-macos-1024.png");
+    expect([look, packed.has(Bun.hash(readFileSync(picture)))]).toEqual([look, true]);
+    expect([look, Buffer.from(readPng(picture).pixels).equals(Buffer.from(packagedIcon.pixels))]).toEqual([look, look === "dark"]);
+  }
 
   // Every built-in theme, compiled into the app's code.
   const bundle = readFileSync(join(contents, "Resources", "nsh", "bundle.nshc")).toString("utf8");
