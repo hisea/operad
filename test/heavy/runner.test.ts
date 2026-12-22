@@ -1195,6 +1195,7 @@ describe("after the server is killed", () => {
   for (const [point, mode, cause, nth] of [
     ["before a cut-off task starts again", "before", "tasks:start", "2"],
     ["between the commit of its unfinished work and the line that says so", "before", "tasks:unfinished-committed", "1"],
+    ["after that line, before main is merged in", "after", "tasks:unfinished-committed", "1"],
     ["after that line, before its preparation ends", "before", "tasks:prepared", "2"],
   ] as const) {
     test(`${point}: its work is committed once, told once and merged`, async () => {
