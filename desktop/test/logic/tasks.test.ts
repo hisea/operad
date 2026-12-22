@@ -47,7 +47,7 @@ describe("a task that waits for acceptance because of the files it changed", () 
 });
 
 /** The server's two refusals of Done that a person may confirm, as its source writes them. */
-const CHECKS_SOURCE = '`task "${id}" has not passed its checks on the latest work${\n        failed ? "; a person can confirm to merge it without them" : ""\n      }`';
+const CHECKS_SOURCE = '`task "${id}" has not passed its checks on the latest work${\n          failed ? "; a person can confirm to merge it without them" : ""\n        }`';
 const REVIEW_SOURCE =
   '`the latest review of task "${taskId}" has major or critical findings; reply to the task to fix them, or a person can confirm to accept past them`';
 
@@ -58,7 +58,7 @@ const reviewLine = (id: string): string =>
 
 describe("confirming a refused Done", () => {
   test("the server still writes the two lines the app matches", () => {
-    expect(readFileSync(join(ROOT, "src/tasks/outcomes.ts"), "utf8")).toContain(CHECKS_SOURCE);
+    expect(readFileSync(join(ROOT, "src/tasks/tasks.ts"), "utf8")).toContain(CHECKS_SOURCE);
     expect(readFileSync(join(ROOT, "src/projects/review.ts"), "utf8")).toContain(REVIEW_SOURCE);
   });
 
