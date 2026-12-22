@@ -69,8 +69,9 @@ if ! command -v xcrun >/dev/null 2>&1 || ! xcrun --sdk iphonesimulator --show-sd
   exit 0
 fi
 
-# Share the same simulator lock as scripts/verify-ios.sh so parallel runs never
-# collide on the simulator.
+# Simulators are shared by every checkout on the machine, and two test runs on one
+# device kill each other: a run takes this lock (the old operad-ios gate's first
+# slot, so the two never run at once).
 cache="${OPERAD_IOS_CACHE:-$HOME/Library/Caches/operad-ios}"
 lock="$cache/locks/slot-1"
 mkdir -p "$cache/locks"

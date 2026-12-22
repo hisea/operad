@@ -40,7 +40,7 @@ bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)
 
 服务器启动不了或没有回应时，`operad doctor` 会说明原因。旧版 operad 留下的 `~/.operad` 会被拒绝，先把它挪开。
 
-**手机。** 用 Xcode 从 [`ios/`](ios/README.md) 构建 iPhone 应用，然后运行 `operad pair --url <手机能访问的地址>`，扫码。服务器默认只响应本机：在家里的网络用，[给它一个地址](CONTRIBUTING.md#addresses)；出门在外，先运行一次 `bash scripts/build-libtailscale.sh` 构建它的库（需要 Go），再打开服务器的 Tailnet 节点（[Tailscale](https://tailscale.com)），用它的 `https://…ts.net` 地址配对。
+**手机。** 在装有 Xcode 和 Native Shell（`nsh`）的 Mac 上，按 [`ios/`](ios/README.md) 里的步骤构建 iPhone 应用，然后运行 `operad pair --url <手机能访问的地址>`，扫码。服务器默认只响应本机：在家里的网络用，[给它一个地址](CONTRIBUTING.md#addresses)；出门在外，先运行一次 `bash scripts/build-libtailscale.sh` 构建它的库（需要 Go），再打开服务器的 Tailnet 节点（[Tailscale](https://tailscale.com)），用它的 `https://…ts.net` 地址配对。
 
 ## 快速上手
 

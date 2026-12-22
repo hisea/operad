@@ -7,8 +7,6 @@ const root = join(import.meta.dir, "..", "..");
 const script = join(root, "scripts", "build-libtailscale.sh");
 const patch = join(root, "ios", "native", "nsh-tailnet", "scripts", "libtailscale-userlog.patch");
 const packageScript = join(root, "ios", "native", "nsh-tailnet", "scripts", "build-libtailscale.sh");
-const iosBuildScript = join(root, "ios", "scripts", "build-tailscalekit.sh");
-const iosBuildJson = join(root, "ios", "Vendor", "build.json");
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -194,17 +192,14 @@ describe("scripts/build-libtailscale.sh", () => {
     expect(readFileSync(calls, "utf8")).toContain("build linux amd64");
   });
 
-  test("the package, the server, the iOS build and the iOS record pin the same libtailscale commit", () => {
+  test("the package and the server pin the same libtailscale commit", () => {
     const commitOf = (path: string): string | undefined => {
       const text = readFileSync(path, "utf8");
-      const match = /^commit="([0-9a-f]+)"$/m.exec(text)?.[1] ?? /"commit": "([0-9a-f]+)"/.exec(text)?.[1];
-      return match;
+      return /^commit="([0-9a-f]+)"$/m.exec(text)?.[1];
     };
     const commit = commitOf(packageScript);
     expect(commit).toMatch(/^[0-9a-f]{40}$/);
     expect(commitOf(script)).toBe(commit);
-    expect(commitOf(iosBuildScript)).toBe(commit);
-    expect(commitOf(iosBuildJson)).toBe(commit);
     expect(existsSync(patch)).toBe(true);
     expect(existsSync(join(root, "scripts", "libtailscale-userlog.patch"))).toBe(false);
     expect(readFileSync(script, "utf8")).toContain(

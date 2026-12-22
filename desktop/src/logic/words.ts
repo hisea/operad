@@ -798,7 +798,7 @@ export function severityWord(severity: "critical" | "major" | "minor" | "nit"): 
   return severity === "minor" ? WORDS.severityMinor : WORDS.severityNit;
 }
 
-/** ADR 0002 D2: the tailnet node's words, from ios/Operad/Tailscale/TailnetWords.swift (owner, 2026-12-17). */
+/** ADR 0002 D2: the tailnet node's words (owner, 2026-12-17). */
 export const TAILNET_WORDS = {
   title: "Tailnet node",
   caption: "Runs the node in this app. It stops when the app goes to the background and starts again when you return.",

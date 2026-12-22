@@ -9,7 +9,6 @@ import {
   LINT_SERVER_COMMAND,
   MAC_TEST_FILES,
   PHONE_COMMAND,
-  PHONE_NSH_COMMAND,
   REQUIRE_TOOLS_FLAG,
   SERVER_COMMAND,
   checkedTestFiles,
@@ -24,25 +23,24 @@ import { cleanupTempRoots, tempRootSync } from "../support.ts";
 afterAll(cleanupTempRoots);
 
 const ROOT = join(import.meta.dir, "..", "..");
-const EVERYTHING = classifyChanges(["src/a.ts", "desktop/src/a.ts", "ios/Operad/A.swift"]);
+const EVERYTHING = classifyChanges(["src/a.ts", "desktop/src/a.ts", "ios/app/a.tsx"]);
 
 function commandsOf(side: "server" | "apps" | undefined): string[] {
-  return planForClassification(EVERYTHING, { side, phoneNshExists: true }).commands.map(
+  return planForClassification(EVERYTHING, { side }).commands.map(
     (entry) => entry.command,
   );
 }
 
 describe("the parts of a check", () => {
   test("no part plans all of it, with nothing left to another part", () => {
-    const plan = planForClassification(EVERYTHING, { phoneNshExists: true });
+    const plan = planForClassification(EVERYTHING);
     expect(plan.left).toEqual([]);
     expect(plan.commands.map((entry) => entry.command)).toEqual([
       ...ALWAYS_COMMANDS,
       SERVER_COMMAND,
       DESKTOP_COMMAND,
       PHONE_COMMAND,
-      PHONE_NSH_COMMAND,
-    ]);
+        ]);
   });
 
   test("the server part runs install, type check, lint and the suite, and leaves the apps to the other part", () => {
@@ -52,7 +50,7 @@ describe("the parts of a check", () => {
       LINT_SERVER_COMMAND,
       SERVER_COMMAND,
     ]);
-    const plan = planForClassification(EVERYTHING, { side: "server", phoneNshExists: true });
+    const plan = planForClassification(EVERYTHING, { side: "server" });
     const left = plan.left.map((entry) => entry.command);
     expect(left).toContain(DESKTOP_COMMAND);
     expect(left).toContain(PHONE_COMMAND);
@@ -69,9 +67,8 @@ describe("the parts of a check", () => {
       SERVER_COMMAND,
       `${DESKTOP_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
       `${PHONE_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
-      `${PHONE_NSH_COMMAND} ${REQUIRE_TOOLS_FLAG}`,
     ]);
-    const plan = planForClassification(EVERYTHING, { side: "apps", phoneNshExists: true });
+    const plan = planForClassification(EVERYTHING, { side: "apps" });
     const left = plan.left.map((entry) => entry.command);
     expect(left).toContain(ALWAYS_COMMANDS[1] ?? "");
     expect(left).toContain(LINT_SERVER_COMMAND);
@@ -92,7 +89,7 @@ describe("the parts of a check", () => {
     for (const [name, files] of Object.entries(changes)) {
       const classification = classifyChanges(files);
       const planned = (side: "server" | "apps" | undefined): string[] =>
-        planForClassification(classification, { side, phoneNshExists: true }).commands.map(
+        planForClassification(classification, { side }).commands.map(
           (entry) => entry.command,
         );
       const whole = new Set(planned(undefined));
@@ -119,6 +116,11 @@ describe("the parts of a check", () => {
     const either = [...testFilesOfSide(whole, "server"), ...testFilesOfSide(whole, "apps")];
     expect(either).toContain("test/new-and-lost.test.ts");
     for (const file of MAC_TEST_FILES) expect(checkedTestFiles(ROOT)).toContain(file);
+  });
+
+  test("the phone check is the nsh script, which is in the repository", () => {
+    expect(PHONE_COMMAND).toBe("bash scripts/verify-ios-nsh.sh");
+    expect(existsSync(join(ROOT, "scripts", "verify-ios-nsh.sh"))).toBe(true);
   });
 
   test("the nsh phone check runs the nsh-tailnet package's own example", () => {

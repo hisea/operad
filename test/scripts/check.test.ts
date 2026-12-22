@@ -11,7 +11,6 @@ import {
   DESKTOP_COMMAND,
   PARTS,
   PHONE_COMMAND,
-  PHONE_NSH_COMMAND,
   SERVER_COMMAND,
   classifyChanges,
   decideCheck,
@@ -101,8 +100,8 @@ function recorder(): {
   };
 }
 
-function commandsOf(repo: string, env: Record<string, string> = {}, phoneNshExists = false): string[] {
-  const plan = decideCheck({ cwd: repo, env, phoneNshExists });
+function commandsOf(repo: string, env: Record<string, string> = {}): string[] {
+  const plan = decideCheck({ cwd: repo, env });
   return plan.commands.map((entry) => entry.command);
 }
 
@@ -131,8 +130,8 @@ describe("scripts/check.ts path table", () => {
       ["desktop/LICENSE", "documents"],
       ["desktop/src/logic/session.ts", "desktop"],
       ["desktop/app/App.tsx", "desktop"],
-      ["ios/Operad/App.swift", "phone"],
-      ["ios/project.yml", "phone"],
+      ["ios/app/App.tsx", "phone"],
+      ["ios/native/nsh-qr/Cargo.toml", "phone"],
       ["src/connection/http.ts", "server"],
       ["package.json", "server"],
       ["bun.lock", "server"],
@@ -164,7 +163,6 @@ describe("scripts/check.ts path table", () => {
     expect(isSharedPath("src/connection/api.json")).toBe(true);
     expect(isSharedPath("desktop/src/api/operad-api.ts")).toBe(true);
     expect(isSharedPath("desktop/src/api/other.ts")).toBe(true);
-    expect(isSharedPath("ios/Operad/API/OperadAPI.swift")).toBe(true);
     expect(isSharedPath("desktop/src/logic/session.ts")).toBe(false);
     expect(isSharedPath("src/connection/http.ts")).toBe(false);
   });
@@ -215,7 +213,6 @@ describe("scripts/check.ts changed files", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       run: seen.run,
       log: (line) => log.push(line),
     });
@@ -244,38 +241,13 @@ describe("scripts/check.ts changed files", () => {
     const trunk = git(repo, ["rev-parse", "trunk"]);
     expect(changed.base).toBe(trunk);
     expect(changed.files).toEqual(["docs/guide.md"]);
-    const plan = decideCheck({ cwd: repo, env: {}, phoneNshExists: false });
+    const plan = decideCheck({ cwd: repo, env: {} });
     expect(plan.all).toBe(false);
     expect(plan.base).toBe(trunk);
     expect(plan.changedFiles).toEqual(["docs/guide.md"]);
     expect(plan.parts).toEqual(["documents"]);
     expect(plan.commands.map((entry) => entry.command)).toEqual([...ALWAYS_COMMANDS]);
     expect(formatPlan(plan)[0]).toBe(`check: changed files against ${trunk}: 1`);
-  });
-
-  test("the nsh phone check script is planned only when the file is in the repository", () => {
-    const withScript = makeRepo({
-      "src/base.ts": "base\n",
-      "scripts/verify-ios-nsh.sh": "#!/bin/sh\n",
-    });
-    branchWith(withScript, { "ios/Operad/App.swift": "// app\n" });
-    const withScriptPlan = decideCheck({ cwd: withScript, env: {} });
-    expect(withScriptPlan.commands.map((entry) => entry.command)).toEqual([
-      ...ALWAYS_COMMANDS,
-      PHONE_COMMAND,
-      PHONE_NSH_COMMAND,
-    ]);
-
-    const withoutScript = makeRepo();
-    branchWith(withoutScript, { "ios/Operad/App.swift": "// app\n" });
-    const withoutScriptPlan = decideCheck({ cwd: withoutScript, env: {} });
-    expect(withoutScriptPlan.commands.map((entry) => entry.command)).toEqual([
-      ...ALWAYS_COMMANDS,
-      PHONE_COMMAND,
-    ]);
-    expect(
-      withoutScriptPlan.skipped.find((entry) => entry.command === PHONE_NSH_COMMAND)?.reason,
-    ).toBe("scripts/verify-ios-nsh.sh is not present");
   });
 
   test("a failed git diff or git ls-files runs everything with its reason", () => {
@@ -304,7 +276,7 @@ describe("scripts/check.ts changed files", () => {
         }
         return { ok: true, out: "", err: "" };
       };
-      const plan = decideCheck({ cwd, env: {}, git: gitRunner, phoneNshExists: false });
+      const plan = decideCheck({ cwd, env: {}, git: gitRunner });
       expect(plan.all).toBe(true);
       expect(plan.allReason).toBe(entry.reason);
       expect(plan.commands.map((item) => item.command)).toEqual([
@@ -334,16 +306,15 @@ describe("scripts/check.ts changed files", () => {
         plan: decideCheck({
           cwd: repo,
           env: { [CHECK_ALL_ENV]: "1" },
-          phoneNshExists: true,
         }),
         reason: `${CHECK_ALL_ENV} is set`,
       },
       {
-        plan: decideCheck({ cwd: noBase, env: {}, phoneNshExists: true }),
+        plan: decideCheck({ cwd: noBase, env: {} }),
         reason: "no merge base with main",
       },
       {
-        plan: decideCheck({ cwd: clean, env: {}, phoneNshExists: true }),
+        plan: decideCheck({ cwd: clean, env: {} }),
         reason: "no changed files against main",
       },
       {
@@ -351,7 +322,6 @@ describe("scripts/check.ts changed files", () => {
           cwd: repo,
           env: {},
           git: failedGit,
-          phoneNshExists: true,
         }),
         reason: "git diff failed: diff broke",
       },
@@ -371,7 +341,6 @@ describe("scripts/check.ts changed files", () => {
         SERVER_COMMAND,
         DESKTOP_COMMAND,
         PHONE_COMMAND,
-        PHONE_NSH_COMMAND,
       ]) {
         const line = lines.find((item) => item.startsWith(`check: run: ${command} (`));
         if (line === undefined) throw new Error(`no run line for ${command}`);
@@ -394,7 +363,6 @@ describe("scripts/check.ts changed files", () => {
     const result = await runCheck({
       cwd: repo,
       env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
-      phoneNshExists: false,
       log: (line) => log.push(line),
     });
     const firstCommand = ALWAYS_COMMANDS[0] ?? "";
@@ -425,7 +393,6 @@ describe("scripts/check.ts changed files", () => {
       const result = await runCheck({
         cwd: repo,
         env: { PATH: process.env.PATH ?? "" },
-        phoneNshExists: false,
         run: () => 0,
         serverSuite: runServerSuite,
         log: (line) => log.push(line),
@@ -504,18 +471,8 @@ describe("scripts/check.ts changed files", () => {
 
   test("a phone-only change runs the phone check", () => {
     const repo = makeRepo();
-    branchWith(repo, { "ios/Operad/App.swift": "// app\n" });
-    expect(commandsOf(repo, {}, false)).toEqual([...ALWAYS_COMMANDS, PHONE_COMMAND]);
-  });
-
-  test("the nsh phone check script runs when present", () => {
-    const repo = makeRepo();
-    branchWith(repo, { "ios/Operad/App.swift": "// app\n" });
-    expect(commandsOf(repo, {}, true)).toEqual([
-      ...ALWAYS_COMMANDS,
-      PHONE_COMMAND,
-      PHONE_NSH_COMMAND,
-    ]);
+    branchWith(repo, { "ios/app/App.tsx": "// app\n" });
+    expect(commandsOf(repo)).toEqual([...ALWAYS_COMMANDS, PHONE_COMMAND]);
   });
 
   test("a change under src runs the whole server check", () => {
@@ -550,7 +507,7 @@ describe("scripts/check.ts changed files", () => {
     git(noBase, ["checkout", "-q", "--orphan", "orphan"]);
     git(noBase, ["rm", "-rf", "-q", "--ignore-unmatch", "."]);
     commitFile(noBase, "docs/new.md", "new\n");
-    const noBasePlan = decideCheck({ cwd: noBase, env: {}, phoneNshExists: false });
+    const noBasePlan = decideCheck({ cwd: noBase, env: {} });
     expect(noBasePlan.all).toBe(true);
     expect(noBasePlan.allReason).toContain("no merge base");
     expect(noBasePlan.commands.map((entry) => entry.command)).toEqual([
@@ -561,13 +518,13 @@ describe("scripts/check.ts changed files", () => {
     ]);
 
     const clean = makeRepo();
-    const cleanPlan = decideCheck({ cwd: clean, env: {}, phoneNshExists: false });
+    const cleanPlan = decideCheck({ cwd: clean, env: {} });
     expect(cleanPlan.all).toBe(true);
     expect(cleanPlan.allReason).toContain("no changed files");
 
     const notGit = join(tempRootSync(), "not-git");
     mkdirSync(notGit, { recursive: true });
-    const failedPlan = decideCheck({ cwd: notGit, env: {}, phoneNshExists: false });
+    const failedPlan = decideCheck({ cwd: notGit, env: {} });
     expect(failedPlan.all).toBe(true);
     expect(failedPlan.commands.map((entry) => entry.command)).toEqual([
       ...ALWAYS_COMMANDS,
@@ -583,7 +540,6 @@ describe("scripts/check.ts changed files", () => {
     const plan = decideCheck({
       cwd: repo,
       env: { [CHECK_ALL_ENV]: "1" },
-      phoneNshExists: false,
     });
     expect(plan.all).toBe(true);
     expect(plan.allReason).toContain(CHECK_ALL_ENV);
@@ -591,7 +547,6 @@ describe("scripts/check.ts changed files", () => {
     const result = await runCheck({
       cwd: repo,
       env: { [CHECK_ALL_ENV]: "1" },
-      phoneNshExists: false,
       run: seen.run,
       log: () => undefined,
     });
@@ -612,7 +567,6 @@ describe("scripts/check.ts changed files", () => {
     await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       log: (line) => log.push(line),
       run: (command) => {
         events.push(command);
@@ -634,12 +588,11 @@ describe("scripts/check.ts changed files", () => {
 
   test("tells Xcode's asset compiler to leave no daemon behind, in every command", async () => {
     const repo = makeRepo();
-    branchWith(repo, { "ios/project.yml": "name: Operad\n" });
+    branchWith(repo, { "ios/app/nsh.json": "{}\n" });
     const seen: (string | undefined)[] = [];
     await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: true,
       log: () => {},
       run: (_command, _cwd, env) => {
         seen.push(env["IBToolNeverDeque"]);
@@ -659,7 +612,6 @@ describe("scripts/check.ts changed files", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       log: (line) => log.push(line),
       run: (command) => {
         ran.push(command);
@@ -690,7 +642,6 @@ describe("scripts/check.ts changed files", () => {
     const result = await runCheck({
       cwd: repo,
       env: {},
-      phoneNshExists: false,
       run: () => 0,
       serverSuite,
       log: (line) => log.push(line),
@@ -733,7 +684,7 @@ describe("scripts/check.ts changed files", () => {
     const repo = makeRepo();
     branchWith(repo, { "src/connection/http.ts": "export const ok = true;\n" });
     const skipLine = `check: skip: ${REAL_TEST_COMMAND} (${REAL_TEST_SKIP_REASON})`;
-    const server = decideCheck({ cwd: repo, env: {}, phoneNshExists: false });
+    const server = decideCheck({ cwd: repo, env: {} });
     expect(server.commands.map((entry) => entry.command)).toEqual([
       ...ALWAYS_COMMANDS,
       SERVER_COMMAND,
@@ -743,7 +694,6 @@ describe("scripts/check.ts changed files", () => {
     const forced = decideCheck({
       cwd: repo,
       env: { [CHECK_ALL_ENV]: "1" },
-      phoneNshExists: false,
     });
     expect(forced.all).toBe(true);
     expect(forced.commands.map((entry) => entry.command)).not.toContain(REAL_TEST_COMMAND);
@@ -1047,7 +997,6 @@ describe("the run's leftover processes", () => {
       const result = await runCheck({
         cwd: repo,
         env: { [CHECK_TEST_FILE_ENV]: "test/scripts/check.test.ts" },
-        phoneNshExists: false,
         log: (line) => log.push(line),
         run: async (command, _cwd, env) => {
           if (command === ALWAYS_COMMANDS[0] && child === undefined) {
