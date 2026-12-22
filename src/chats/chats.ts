@@ -42,6 +42,7 @@ import {
   type RoundGiven,
   type RoundStart,
 } from "./round-start.ts";
+import { LiveMask } from "./live-mask.ts";
 import { SecretMask } from "./secret-mask.ts";
 import type { TypedMessage } from "./typed-skill.ts";
 import {
@@ -243,8 +244,8 @@ class ChatService implements Chats {
   private readonly mask: SecretMask;
   /** The running reply's text so far, by chat; it is not stored until the reply ends. */
   private readonly outputs = new Map<string, string>();
-  // What the agent said so far in the running reply, as it said it: the live output is the masked form of it.
-  private readonly liveRaw = new Map<string, string>();
+  /** What hides the values in each running reply, and the set it last did so with. */
+  private readonly liveMasks = new Map<string, { readonly mask: LiveMask; secrets: readonly string[] }>();
   /** The steps of the running reply sent so far, by chat; one latest form per index, cleared when the reply is stored. */
   private readonly liveItems = new Map<string, Map<number, ChatLiveItem>>();
   private readonly outputListeners = new Map<string, Set<(output: ChatOutput) => void>>();
@@ -774,7 +775,7 @@ class ChatService implements Chats {
   forget(id: string): void {
     this.lastMessages.delete(id);
     this.outputs.delete(id);
-    this.liveRaw.delete(id);
+    this.liveMasks.delete(id);
     this.liveItems.delete(id);
     this.questionClaims.delete(id);
   }
@@ -1126,20 +1127,31 @@ class ChatService implements Chats {
     return copy;
   }
 
-  // Live output: a value split over two pieces is masked too, so the last characters that could start one wait for the next piece.
+  // Live output: a value split over pieces is masked too, so the end that could begin one waits for the next piece.
   private pushOutput(chatId: string, piece: string): void {
     const secrets = this.mask.values();
-    const raw = (this.liveRaw.get(chatId) ?? "") + piece;
-    this.liveRaw.set(chatId, raw);
-    if (secrets.length === 0) {
-      this.addOutput(chatId, piece);
-      return;
+    let live = this.liveMasks.get(chatId);
+    if (live === undefined) {
+      live = { mask: new LiveMask(), secrets };
+      this.liveMasks.set(chatId, live);
     }
-    const masked = this.mask.text(raw);
-    const hold = Math.max(...secrets.map((secret) => secret.length)) - 1;
-    const upto = masked.length - hold;
-    const sent = this.outputs.get(chatId)?.length ?? 0;
-    if (upto > sent) this.addOutput(chatId, masked.slice(sent, upto));
+    if (live.secrets !== secrets) {
+      live.secrets = secrets;
+      this.remaskOutput(chatId);
+    }
+    const out = live.mask.push(piece, secrets);
+    if (out.length > 0) this.addOutput(chatId, out);
+  }
+
+  // The set of values changed: what was sent is kept and told again as the new set has it, so that nobody who
+  // starts to watch now is given a value that became secret after it was sent.
+  private remaskOutput(chatId: string): void {
+    const before = this.outputs.get(chatId);
+    if (before === undefined) return;
+    const masked = this.mask.text(before);
+    if (masked === before) return;
+    this.outputs.set(chatId, masked);
+    for (const listener of [...(this.outputListeners.get(chatId) ?? [])]) listener({ from: 0, text: masked });
   }
 
   private addOutput(chatId: string, text: string): void {
@@ -1448,7 +1460,7 @@ class ChatService implements Chats {
   /** Forgets what of the running reply was sent live. */
   private dropLive(chatId: string): void {
     this.outputs.delete(chatId);
-    this.liveRaw.delete(chatId);
+    this.liveMasks.delete(chatId);
     this.liveItems.delete(chatId);
   }
 
