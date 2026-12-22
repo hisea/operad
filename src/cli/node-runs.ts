@@ -5,7 +5,8 @@
  * Its folder holds `work/<project>/repo.git`, a bare repository that keeps
  * what the server sent, and one work tree per place beside it. A task whose
  * agent runs here has `tasks/<task>/` there instead, with its `tree` and its
- * agent's `sessions`, until the server no longer names the task. A run writes
+ * agent's `sessions`, until the server no longer names the task; one whose
+ * tree holds work the server did not get stays even then. A run writes
  * its output to `runs/<id>/output` first and its end to `runs/<id>/exit.json`;
  * what is in the file goes to the server from where the server says it got
  * to, so a dropped connection loses nothing and runs nothing twice.
@@ -57,6 +58,44 @@ const TREE = "tree";
 const SESSIONS = "sessions";
 /** The empty file beside a task's tree that says the project's prepare commands ran in it. */
 const PREPARED = "prepared";
+/** The file beside the tree of an agent that may write: its branch, and the state of the tree the server holds. */
+const SERVER_HAS = "server.json";
+
+interface ServerHas {
+  readonly branch: string;
+  readonly has: string;
+}
+
+function readServerHas(folder: string): ServerHas | undefined {
+  const path = join(folder, SERVER_HAS);
+  if (!existsSync(path)) return undefined;
+  const { branch, has } = JSON.parse(readFileSync(path, "utf8")) as ServerHas;
+  return { branch, has };
+}
+
+function writeServerHas(folder: string, value: ServerHas): void {
+  const next = join(folder, `${SERVER_HAS}.next`);
+  writeFileSync(next, JSON.stringify(value));
+  renameSync(next, join(folder, SERVER_HAS));
+}
+
+/**
+ * Whether the tree of a task holds work the server did not get: commits or
+ * files beyond the state it holds. A tree that cannot be read is taken to
+ * hold some.
+ */
+async function holdsWork(bare: string, tree: string, server: ServerHas): Promise<boolean> {
+  if (!existsSync(join(tree, ".git"))) return false;
+  try {
+    await unlock(tree);
+    if ((await saveTreeState(tree)) !== server.has) return true;
+    // The branch goes with the folder, also when the tree has left it.
+    const tip = await askGit(bare, ["rev-parse", "-q", "--verify", `refs/heads/${server.branch}`]);
+    return tip !== undefined && (await askGit(bare, ["merge-base", "--is-ancestor", tip, server.has])) === undefined;
+  } catch {
+    return true;
+  }
+}
 
 /** How much of what an agent's program wrote to stderr goes to the server when it ends. */
 const STDERR_TAIL = 4096;
@@ -159,6 +198,8 @@ export class NodeRuns {
   private readonly runs = new Map<string, LocalRun>();
   /** The last work on each project's tasks. */
   private readonly turns = new Map<string, Promise<void>>();
+  /** The kept folders this connection's server was told of. */
+  private readonly toldHeld = new Set<string>();
   private readonly work: string;
   private readonly runsDir: string;
 
@@ -182,6 +223,7 @@ export class NodeRuns {
     this.connection?.abort();
     this.connection = new AbortController();
     this.session = session;
+    this.toldHeld.clear();
     const wanted = new Map(waited.map((one) => [one.id, one.from]));
     for (const run of [...this.runs.values()]) {
       if (!wanted.has(run.id)) this.forget(run);
@@ -212,6 +254,7 @@ export class NodeRuns {
     else if (message.type === "input") this.input(message);
     else if (message.type === "take") this.take(message);
     else if (message.type === "prepared") this.prepared(message);
+    else if (message.type === "taken") void this.taken(message);
     else if (message.type === "keep") void this.keep(message);
     else if (message.type === "stop" && typeof message.id === "string") {
       const run = this.runs.get(message.id);
@@ -276,6 +319,11 @@ export class NodeRuns {
       for (const task of ended) {
         const tree = join(folder, task, TREE);
         await this.stopTree(tree);
+        const server = readServerHas(join(folder, task));
+        if (server !== undefined && (await holdsWork(join(base, "repo.git"), tree, server))) {
+          await this.sayHeld(join(folder, task), server.branch);
+          continue;
+        }
         const branch = existsSync(tree) ? await askGit(tree, ["symbolic-ref", "-q", "HEAD"]) : undefined;
         rmSync(join(folder, task), { recursive: true, force: true });
         for (const ref of [`refs/operad/task-${task}`, `refs/operad/task-${task}-now`, ...(branch === undefined ? [] : [branch])]) {
@@ -285,6 +333,31 @@ export class NodeRuns {
       if (ended.length > 0) await git(["-C", join(base, "repo.git"), "worktree", "prune"]);
     }).catch((error: unknown) => {
       this.options.log(`could not remove the folders of ended tasks: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  private async sayHeld(folder: string, branch: string): Promise<void> {
+    if (this.toldHeld.has(folder)) return;
+    this.options.log(`kept ${folder}: it holds work the server did not get`);
+    try {
+      if ((await this.post(NODE_PATHS.held, { folder, branch })).ok) this.toldHeld.add(folder);
+    } catch {
+      // The connection went: the next keep says it again.
+    }
+  }
+
+  /** The server holds the state a take gave. */
+  private async taken(message: Record<string, unknown>): Promise<void> {
+    const { state } = message;
+    const tree = this.treeOf(message.tree);
+    if (tree === undefined || typeof state !== "string" || !SHA.test(state)) return;
+    const folder = dirname(tree);
+    // The tree is `work/<project>/tasks/<task>/tree`; its turn is the project's, so a later keep sees this.
+    await this.inTurn(dirname(dirname(folder)), async () => {
+      const server = readServerHas(folder);
+      if (server !== undefined) writeServerHas(folder, { branch: server.branch, has: state });
+    }).catch((error: unknown) => {
+      this.options.log(`could not note what the server holds: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
@@ -357,6 +430,7 @@ export class NodeRuns {
       if (typeof branch === "string") {
         const changed = await this.bringState({ bare, tree, isNew, state: commit, given, branch });
         if (changed) rmSync(marker, { force: true });
+        if (isTask) writeServerHas(dirname(tree), { branch, has: commit });
         await answer({ ok: true, tree, sessionLost, unprepared: !existsSync(marker) });
         return;
       }

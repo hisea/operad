@@ -7,8 +7,8 @@
  * environment), `agent` (pi in a task's tree, with its input), `input` (a
  * line for a running agent, numbered, so one sent twice is taken once),
  * `take` (what an agent left in a task's tree), `prepared` (the project's
- * prepare commands ran in it), `keep` (the tasks whose folders stay) and
- * `stop`. The daemon answers with short requests on the same session:
+ * prepare commands ran in it), `taken` (the server holds what a take gave),
+ * `keep` (the tasks whose folders stay) and `stop`. The daemon answers with short requests on the same session:
  *
  * - `pack`: the git objects of the commit that the node lacks. The daemon
  *   names the commits it has; the server packs the commit without what those
@@ -22,6 +22,8 @@
  *   server says it got to, so nothing is run twice and nothing is lost.
  * - `exit`: how the line ended, with the output's length, or that the node
  *   lost the run.
+ * - `held`: a folder the server no longer names stays, as it holds work the
+ *   server did not get.
  *
  * A `take` is answered as a run is: its output is a git pack of what the
  * server lacks and its end names the tree's state, so after a dropped
@@ -91,6 +93,7 @@ export const WORK_PATHS = {
   brought: NODE_PATHS.brought,
   output: NODE_PATHS.output,
   exit: NODE_PATHS.exit,
+  held: NODE_PATHS.held,
 } as const;
 
 interface WorkEnd extends NodeRunResult {
@@ -179,6 +182,7 @@ function packOf(repository: string, commits: readonly string[], haves: readonly 
 export function createNodeWork(link: WorkLink, log: (line: string) => void): NodeWork {
   const works = new Map<string, Work>();
   let waiters: (() => void)[] = [];
+  const listeners: ((node: string) => void)[] = [];
 
   const take = (id: unknown, node: string): Work | undefined => {
     if (typeof id !== "string") return undefined;
@@ -333,6 +337,9 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
       if (end.state !== undefined) return { ok: true, state: end.state };
       return { ok: false, lost: end.dropped, detail: end.dropped ? workerNodeDoesNotAnswer(node) : (end.spawnError ?? "cancelled") };
     },
+    taken: (tree, state) => {
+      if (link.ready(node)) link.send(node, { type: "taken", tree, state });
+    },
     keep: (projectKey, tasks) => {
       if (link.ready(node)) link.send(node, { type: "keep", project: projectKey, tasks });
     },
@@ -342,6 +349,9 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     known: () => link.known(),
     open: session,
     agents,
+    onConnected: (listener) => {
+      listeners.push(listener);
+    },
     changed: (signal) =>
       new Promise((resolve) => {
         if (signal.aborted) {
@@ -430,6 +440,14 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     return json(200, { received: work.received });
   };
 
+  const held = async (node: string, request: Request): Promise<Response> => {
+    const body = await bodyOf(request);
+    const { folder, branch } = body ?? {};
+    if (typeof folder !== "string" || typeof branch !== "string") return json(400, { message: "a kept folder needs its path and its branch" });
+    log(`worker node ${node}: kept ${JSON.stringify(folder)} of branch ${JSON.stringify(branch)}: it holds work the server did not get`);
+    return new Response(null, { status: 204 });
+  };
+
   return {
     host,
     runsOf(node) {
@@ -442,6 +460,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         if (work.kind !== "run" || work.node !== node) continue;
         for (const [at, line] of work.inputs.entries()) link.send(node, { type: "input", id: work.id, at, line });
       }
+      for (const listener of listeners) listener(node);
       for (const waiter of [...waiters]) waiter();
     },
     disconnected(node, removed) {
@@ -460,6 +479,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         if (path === WORK_PATHS.brought) return await brought(node, request);
         if (path === WORK_PATHS.output) return await output(node, request);
         if (path === WORK_PATHS.exit) return await exit(node, request);
+        if (path === WORK_PATHS.held) return await held(node, request);
       } catch (error) {
         log(`worker node ${node}: ${path} failed: ${messageOf(error)}`);
         return json(500, { message: "the request failed" });
