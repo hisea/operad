@@ -12,6 +12,7 @@ import {
   clearBotCredentials,
   issueBotTools,
   openBotFeeds,
+  openBotDreaming,
   openBotReviews,
   openDesktopPublisher,
   openBotFileGuard,
@@ -350,6 +351,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           skillPaths: bot.skillPaths,
           ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
           ...(bot.autoReview === true ? { autoReview: true } : {}),
+          ...(bot.dreaming === true ? { dreaming: true } : {}),
           ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
         });
       }
@@ -449,11 +451,24 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
       ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
     });
+    // Dreaming: the person starts it, or a bot with the switch on has it due once a night.
+    const dreaming = openBotDreaming({
+      store,
+      chats: runner.chats,
+      home,
+      bots: () => bots.list(),
+      log,
+      reviewing: (bot) => reviews.running(bot),
+      memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
+      ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
+    });
+    undo.push(() => dreaming.stop());
     undo.push(
       time("repeating tasks", () =>
         tickTimer(options.clock, () => {
           runner.tick();
-          void reviews.check();
+          // The reviews first: Dreaming waits for one that starts now.
+          void reviews.check().finally(() => dreaming.check());
         }),
       ),
     );
@@ -503,6 +518,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           botEffects: runner.botEffects,
           memoryWritten: (bot: string, paths: readonly string[]) => fileGuard.acceptFiles(bot, paths),
           reviews,
+          dreaming,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
           installed: (agent: string) => agentProgramFound(agent, home),

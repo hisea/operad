@@ -217,3 +217,14 @@ Where the app differs from the boards, or they draw nothing:
 - **A link to a note nobody wrote** is `weak` and underlined like the others, not dashed.
 - **Web links** open outside the app, https only, as in a chat.
 
+
+## A bot's settings: Memory (261222-uz9r, 2026-12-22)
+
+Built in `ios/app/botsettings.tsx`, opened with "Settings" from the "⋯" of a bot's own chat. No board draws a bot's settings
+with only this section, nor Dreaming:
+
+- **Reflect automatically** is drawn as `BotMemory` draws it: the switch in a well, its line under the well. "Reflect now"
+  stands under the line.
+- **Dreaming** follows those rows: its switch, its line and "Dream now". A refusal stands under its own row.
+- **Not built:** the files, topics and backups of `BotMemory`, and the other rows of `BotSettings`; they are on the desktop
+  or have no page yet.

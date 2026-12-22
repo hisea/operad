@@ -39,5 +39,3 @@ export const MANUAL_TOOLS: readonly ToolDefinition[] = [
     run: (args) => refusing(() => readManual(text(args.page), typeof args.from === "number" ? args.from : 1)),
   },
 ];
-
-export const MANUAL_TOOL_NAMES: readonly string[] = MANUAL_TOOLS.map((tool) => tool.name);

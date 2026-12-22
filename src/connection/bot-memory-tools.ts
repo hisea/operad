@@ -166,5 +166,3 @@ export const BOT_MEMORY_TOOLS: readonly ToolDefinition[] = [
     run: writeMemory,
   },
 ];
-
-export const BOT_MEMORY_TOOL_NAMES: readonly string[] = BOT_MEMORY_TOOLS.map((tool) => tool.name);

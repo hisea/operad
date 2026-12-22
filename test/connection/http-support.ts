@@ -69,7 +69,7 @@ export const USAGE: readonly SubscriptionUsage[] = [
 ];
 
 export async function httpFixture(
-  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "agentNames" | "installed">> & {
+  extra: Partial<Pick<ResourcesOptions, "terminals" | "home" | "botEffects" | "userHome" | "models" | "topics" | "memoryWritten" | "reviews" | "dreaming" | "agentNames" | "installed">> & {
     /** The bots' search, made on the fixture's store. */
     readonly search?: (store: Store) => OwnSearch;
   } = {},

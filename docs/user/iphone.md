@@ -18,11 +18,11 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 
 Further than a screen above the end of a chat, a round button with a down arrow takes you to the latest; a dot on it says something new came below.
 
-A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md).
+A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md). **Settings** in the `⋯` menu of a bot's own chat has its **Memory**: **Reflect automatically**, **Dreaming** and the buttons that start each now.
 
 ## Only in the desktop app
 
-Make or remove a bot, change a bot's settings (automatic reflecting is one), close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
+Make or remove a bot, change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
 
 ## Settings on the phone
 

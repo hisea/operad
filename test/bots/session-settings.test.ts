@@ -12,6 +12,7 @@ import {
   createBotInHome,
   match,
   openBots,
+  openBotDreaming,
   openBotReviews,
   openRunner,
   openStore,
@@ -132,12 +133,13 @@ describe("an agent chosen for a bot's chat", () => {
 });
 
 describe("the bot's own work beside a chat that chose another agent", () => {
-  test("a review and a scheduled run use the bot's agent", async () => {
+  test("a review, Dreaming and a scheduled run use the bot's agent", async () => {
     const h = await openHome();
-    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude", access: "full" });
+    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude", model: "opus", access: "full" });
     const chat = `bot-${made.id}`;
     await syncBotChat(h.runner.chats, made, chat);
     h.runner.chats.choose(chat, { agent: "codex" });
+    h.runner.chats.choose(chat, { model: "gpt" });
     await say(h, made, "codex", "one");
 
     const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), canPropose: () => true });
@@ -146,6 +148,15 @@ describe("the bot's own work beside a chat that chose another agent", () => {
     reviewing?.text("ok");
     reviewing?.end("done");
     await review;
+
+    const dreaming = openBotDreaming({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), reviewing: () => false });
+    expect(dreaming.request(made.id)).toBe(true);
+    const tidied = dreaming.running(made.id);
+    const tidying = await h.adapters["claude"]?.session();
+    expect(tidying?.request.prompt).toStartWith("This is Dreaming");
+    expect(tidying?.request.model).toBe("opus");
+    tidying?.end("done");
+    await tidied;
 
     const series = h.runner.tasks.open({
       owner: { type: "bot", id: made.id },
@@ -157,7 +168,7 @@ describe("the bot's own work beside a chat that chose another agent", () => {
     const run = h.runner.tasks.runNow(series.id);
     const running = await h.adapters["claude"]?.session();
     expect(running?.request.prompt).toContain("the daily look");
-    expect(h.adapters["claude"]?.starts).toHaveLength(2);
+    expect(h.adapters["claude"]?.starts).toHaveLength(3);
     expect(h.adapters["codex"]?.starts).toHaveLength(1);
     running?.end("done");
     await until(h.store, () => h.runner.tasks.get(run.id), (now) => now.state !== "working");

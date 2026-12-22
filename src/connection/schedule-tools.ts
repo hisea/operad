@@ -173,5 +173,3 @@ export const SCHEDULE_TOOLS: readonly ToolDefinition[] = [
     run: changeSchedule,
   },
 ];
-
-export const SCHEDULE_TOOL_NAMES: readonly string[] = SCHEDULE_TOOLS.map((tool) => tool.name);

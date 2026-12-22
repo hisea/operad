@@ -223,6 +223,8 @@ describe("the full-text index", () => {
     r.store.put("chat", `review:${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");
     message(r.store, `bot-${bot.id}`, "m-own", "the cardamom in the bot's chat");
     message(r.store, `review:${bot.id}`, "m-review", "the cardamom the review read");
+    r.store.put("chat", `dreaming:${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");
+    message(r.store, `dreaming:${bot.id}`, "m-dreaming", "the cardamom Dreaming read");
     const search = new MemorySearch(r.home, { file: searchDatabasePath(r.home), store: r.store });
     try {
       await search.refresh();

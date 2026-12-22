@@ -16,6 +16,7 @@ import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
 import { backUpMemoryFile, keepMemorySafe, localDate, withMemoryLock } from "./memory-backups.ts";
+import { dreamingRefusal, readDreamingState } from "./dreaming.ts";
 import { recordRejectedChange, rejectedRecently, REJECTED_KEPT_MS } from "./review.ts";
 
 /** The store object type of a bot proposal. */
@@ -64,6 +65,8 @@ export interface BotProposal {
   readonly chat?: string | undefined;
   /** True when a review of the bot made it. */
   readonly review?: boolean | undefined;
+  /** Dreaming of the bot makes it: at most five in a run, of the main memory and the topics only. */
+  readonly dreaming?: boolean | undefined;
 }
 
 /** A memory file to write or remove: `content: null` removes it. */
@@ -83,6 +86,8 @@ export interface ProposeOptions {
   readonly home?: string | undefined;
   /** A review of the bot makes the proposal. */
   readonly review?: boolean | undefined;
+  /** Dreaming of the bot makes it: at most five in a run, of the main memory and the topics only. */
+  readonly dreaming?: boolean | undefined;
   /** Told of the memory files put back from a copy before an accepted proposal wrote. */
   readonly repaired?: ((bot: string, paths: readonly string[]) => void) | undefined;
   readonly log?: ((line: string) => void) | undefined;
@@ -132,6 +137,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
   const decidedAt = typeof data["decidedAt"] === "number" ? data["decidedAt"] : undefined;
   const chat = typeof data["chat"] === "string" ? data["chat"] : undefined;
   const review = data["review"] === true;
+  const dreaming = data["dreaming"] === true;
   return {
     id,
     bot,
@@ -144,6 +150,7 @@ function decodeProposal(id: string, data: Readonly<Record<string, unknown>>): Bo
     ...(decidedAt === undefined ? {} : { decidedAt }),
     ...(chat === undefined ? {} : { chat }),
     ...(review ? { review } : {}),
+    ...(dreaming ? { dreaming } : {}),
   };
 }
 
@@ -164,6 +171,7 @@ function encodeProposal(proposal: BotProposal): JsonObject {
     ...(proposal.skill === undefined ? {} : { skill: proposal.skill }),
     ...(proposal.chat === undefined ? {} : { chat: proposal.chat }),
     ...(proposal.review === true ? { review: true } : {}),
+    ...(proposal.dreaming === true ? { dreaming: true } : {}),
   };
   return data;
 }
@@ -284,6 +292,7 @@ function storeProposal(
     createdAt: (options.clock ?? Date.now)(),
     ...(options.chat === undefined ? {} : { chat: options.chat }),
     ...(options.review === true ? { review: true } : {}),
+    ...(options.dreaming === true ? { dreaming: true } : {}),
   };
   store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(proposal), `bot.proposal:${id}`);
   return proposal;
@@ -298,6 +307,12 @@ export function proposeMemoryChange(
 ): BotProposal {
   const bot = getBot(store, botId);
   const normalized = normalizeMemoryChanges(bot, changes);
+  if (options.dreaming === true) {
+    const since = readDreamingState(store, botId).startedAt ?? 0;
+    const made = listProposals(store, { bot: botId, kind: "memory" }).filter((proposal) => proposal.dreaming === true && proposal.createdAt >= since);
+    const refusal = dreamingRefusal(made, normalized.changes.map((change) => change.path));
+    if (refusal !== undefined) throw new ProposalError(refusal);
+  }
   const rejectedAt = rejectedRecently(store, botId, normalized.changes, (options.clock ?? Date.now)());
   if (rejectedAt !== undefined) {
     throw new ProposalError(

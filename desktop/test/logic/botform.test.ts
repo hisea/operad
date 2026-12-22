@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type NewBot, type ReviewStarted } from "../../src/api/operad-api";
+import { OperadApiError, type Bot, type BotOptions, type BotUpdate, type DreamingStarted, type NewBot, type ReviewStarted } from "../../src/api/operad-api";
 import {
   accessChoices,
   addedSkill,
@@ -75,7 +75,7 @@ const draftOfClaude = (): BotDraft => {
 
 describe("what the form holds", () => {
   test("a new bot starts on the first agent, on Default, with Edit its folder and no skill", () => {
-    expect(draftOfClaude()).toEqual({ name: "", agent: "claude", model: undefined, effort: undefined, access: "edits", folder: undefined, skillPaths: [], autoReview: false });
+    expect(draftOfClaude()).toEqual({ name: "", agent: "claude", model: undefined, effort: undefined, access: "edits", folder: undefined, skillPaths: [], autoReview: false, dreaming: false });
     expect(startingDraft({ ...OPTIONS, agents: [] })).toBeUndefined();
   });
 
@@ -384,8 +384,9 @@ describe("the New bot form", () => {
 });
 
 describe("a bot's settings", () => {
-  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; bot?: Bot } = {}) {
+  function settings(overrides: { changeBot?: (body: BotUpdate) => Promise<Bot>; deleteBot?: () => Promise<Bot>; startReview?: () => Promise<ReviewStarted>; startDreaming?: () => Promise<DreamingStarted>; bot?: Bot } = {}) {
     const reviewed: string[] = [];
+    const dreamt: string[] = [];
     const sent: BotUpdate[] = [];
     const gone: string[] = [];
     let held = overrides.bot ?? BOT;
@@ -405,6 +406,10 @@ describe("a bot's settings", () => {
           return Promise.resolve(held);
         },
         deleteBot: overrides.deleteBot ?? (() => Promise.resolve(BOT)),
+        startDreaming: (id) => {
+          dreamt.push(id);
+          return overrides.startDreaming?.() ?? Promise.resolve({ started: true });
+        },
         startReview: (id) => {
           reviewed.push(id);
           return overrides.startReview?.() ?? Promise.resolve({ started: true });
@@ -414,7 +419,7 @@ describe("a bot's settings", () => {
       () => undefined,
       () => gone.push("research"),
     );
-    return { form, sent, gone, reviewed };
+    return { form, sent, gone, reviewed, dreamt };
   }
 
   /** The changes go one after another: wait until each has been answered. */
@@ -457,6 +462,23 @@ describe("a bot's settings", () => {
     await form.reviewNow();
     expect(form.problems.fields.memory).toBeUndefined();
     expect(reviewed).toEqual(["research", "research"]);
+  });
+
+  test("Dreaming is off unless the bot says so; the switch sends it at once, alone, and Dream now starts it, a refusal under Dreaming", async () => {
+    let refuse = true;
+    const { form, sent, dreamt, reviewed } = settings({ startDreaming: () => (refuse ? Promise.reject(refusal("this server has no Dreaming")) : Promise.resolve({ started: true })) });
+    await form.load();
+    expect(form.draft?.dreaming).toBe(false);
+    form.choose({ dreaming: true });
+    await settled(form);
+    expect(sent).toEqual([{ dreaming: true }]);
+    expect(form.draft?.dreaming).toBe(true);
+    await form.dreamNow();
+    expect(form.problems.fields).toEqual({ dreaming: "this server has no Dreaming" });
+    refuse = false;
+    await form.dreamNow();
+    expect(form.problems.fields).toEqual({});
+    expect([dreamt, reviewed]).toEqual([["research", "research"], []]);
   });
 
   test("a change of agent sends the new agent with what it does not know cleared, in one change", async () => {

@@ -121,6 +121,7 @@ function settings(answer?: (body: BotUpdate) => Promise<Bot> | undefined) {
       },
       deleteBot: () => Promise.resolve(held),
       startReview: () => Promise.resolve({ started: true }),
+      startDreaming: () => Promise.resolve({ started: true }),
     },
     "research",
     () => undefined,

@@ -13,6 +13,7 @@ import {
   addKnowledgeNote,
   answerProposalWith,
   BotError,
+  botOfDreamingChat,
   botOfReviewChat,
   checkMcpServers,
   expireProposals,
@@ -197,14 +198,20 @@ async function proposeMemory(args: Record<string, unknown>, context: ToolContext
   const bot = ownBot(context);
   const chat = await chatOf(context, bot);
   const files = filesOf(args);
+  const dreaming = botOfDreamingChat(context.grant.session) === bot.id;
+  const given = optionalText(args.reason);
+  // Each proposal of Dreaming is asked with its reason, on one line.
+  const reason = dreaming ? given?.replace(/\s+/gu, " ").trim() : given;
+  if (dreaming && (reason === undefined || reason.length === 0)) throw new ToolRefused("say in one line why (reason)");
   const proposal = refusing(() =>
     proposeMemoryChange(context.store, bot.id, files, {
       chat,
       ...(botOfReviewChat(context.grant.session) === bot.id ? { review: true } : {}),
+      ...(dreaming ? { dreaming: true } : {}),
       ...(context.clock === undefined ? {} : { clock: context.clock }),
     }),
   );
-  return askPerson(context, proposal, chat, optionalText(args.reason), bot.name);
+  return askPerson(context, proposal, chat, reason, bot.name);
 }
 
 async function proposeSkill(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
@@ -341,9 +348,6 @@ export const BOT_OWN_TOOLS: readonly ToolDefinition[] = [
     run: proposeServer,
   },
 ];
-
-/** Their names. */
-export const BOT_OWN_TOOL_NAMES: readonly string[] = BOT_OWN_TOOLS.map((tool) => tool.name);
 
 export interface ProposalQuestionsOptions {
   readonly store: Store;

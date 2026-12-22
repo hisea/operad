@@ -18,7 +18,8 @@ export function shownAddress(address: string): string {
   return address.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "");
 }
 
-function Block(props: { readonly children: JSX.Element; readonly testID?: string }) {
+/** A group of rows on `well`, radius 20. */
+export function Block(props: { readonly children: JSX.Element; readonly testID?: string }) {
   return (
     <View testID={props.testID} class="rounded-(--radius-20) bg-well p-1">
       {props.children}
