@@ -29,8 +29,15 @@ export const nextFrame: Schedule = (run) => {
 
 /** The parts of a task's detail the page shows: what differs elsewhere changes nothing shown. */
 function shownOfDetail(detail: TaskDetail): unknown {
-  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt } = detail;
-  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt };
+  const { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt, reports, result } = detail;
+  return { check, review, links, chain, mayAccept, brief, instructions, instructionMessages, createdAt, reports, result };
+}
+
+// Whether an event can stand for a new report: the server sends no event of its own for one, so the task is read
+// again when the agent's report call ends, and when a message arrives.
+function mayHaveReported(event: ChatEvent): boolean {
+  if (event.type === "message") return true;
+  return event.type === "item" && event.item.kind === "tool" && event.item.name.endsWith("report_on_task") && event.item.result !== "running";
 }
 
 export interface ChatSessionOptions {
@@ -133,6 +140,7 @@ export class ChatSession {
             this.events.push(event);
             if (event.data.type === "question-end") this.options.onQuestionEnd?.(event.data.question);
             if (event.data.type === "task") this.loadDetail(event.data.task.id);
+            else if (read.task !== undefined && mayHaveReported(event.data)) this.loadDetail(read.task.id);
           },
           onState: (state) => this.live.set(state),
         });

@@ -40,7 +40,8 @@ import type { Opened } from "./inbox";
 import { StepImages, StepPanel, StepTabs, Approval } from "./steps";
 import { hasCard, TaskCard } from "./taskcard";
 import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, type TopicChoice, type TopicSheetMode } from "./topics";
-import { EndedRow, MessageRow, OutputRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
+import { placeRecords, reportRows, resultRow, type TaskRow } from "./records";
+import { EndedRow, MessageRow, OutputRow, ReportRow, ResultRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
 import { ActionButton, NavBar, ReconnectingLine, RoundButton, TextTabs } from "./ui";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -298,8 +299,28 @@ function TaskBody(props: {
     const newest = rows().find((row) => row.kind === "message");
     return newest?.kind === "message" ? newest.message.id : "";
   });
+  /** What the approval in the header asks about: a pending task's, unless an open person link asks in its own step. */
+  const approvalShown = (): TaskDetail["asks"] => {
+    const now = detailValue();
+    const asked = now?.asks;
+    const openPerson = now?.links?.some((link) => link.state === "open" && link.asks !== undefined) === true;
+    return taskNow()?.state !== "pending" || asked === undefined || !asksSomething(asked) || openPerson ? undefined : asked;
+  };
+  // What the task reported and its result; the rows of the reports are made again only when the detail changes.
+  const reports = computed(() => reportRows(detailValue()));
+  const result = computed(
+    () => {
+      const now = view();
+      const loadedDetail = detailValue();
+      if (now === undefined || loadedDetail === undefined) return undefined;
+      // Said already: by a message of the chat, or by the approval above it.
+      const approval = approvalShown()?.result;
+      return resultRow(loadedDetail.result, [...now.messages.map((message) => message.text), ...(approval === undefined ? [] : [approval])]);
+    },
+    { equals: sameJson },
+  );
   // The list reads from the top: the oldest row first, the newest at the end, where it opens.
-  const ordered = computed((): readonly ChatRow[] => [...rows()].reverse());
+  const ordered = computed((): readonly TaskRow[] => placeRecords([...rows()].reverse(), reports(), result()));
   const blank = computed(() => topicChat && rows().length === 0);
   // What the card of a pending task shows, as a value that changes only when the card does.
   const card = computed(
@@ -445,11 +466,9 @@ function TaskBody(props: {
         );
       }}
       {() => {
-        const now = detailValue();
         const task = taskNow();
-        const asked = now?.asks;
-        const openPerson = now?.links?.some((link) => link.state === "open" && link.asks !== undefined) === true;
-        if (task === undefined || task.state !== "pending" || asked === undefined || !asksSomething(asked) || openPerson) return null;
+        const asked = approvalShown();
+        if (task === undefined || asked === undefined) return null;
         return (
           <View testID="task-approval" class="mt-3">
             <Approval client={session.client} task={task.id} asks={asked} env={chipEnv} />
@@ -471,11 +490,13 @@ function TaskBody(props: {
   };
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */
-  const staticRow = (item: () => ChatRow, listIndex: () => number) => (
+  const staticRow = (item: () => TaskRow, listIndex: () => number) => (
     <>
       {() => {
         const current = item();
         if (current.kind === "working") return <WorkingLineView source={workingSource} />;
+        if (current.kind === "report") return <ReportRow id={current.key} report={current.report} folds={folds} env={chipEnv} />;
+        if (current.kind === "result") return <ResultRow text={current.text} folds={folds} env={chipEnv} />;
         const context = rowContext();
         if (context === undefined) return null;
         if (current.kind === "message") {
@@ -513,7 +534,7 @@ function TaskBody(props: {
   );
 
   /** The reply being written: made once, its pieces follow it as it grows. */
-  const outputRow = (item: () => ChatRow, first: Extract<ChatRow, { readonly kind: "output" }>, listIndex: () => number) => {
+  const outputRow = (item: () => TaskRow, first: Extract<ChatRow, { readonly kind: "output" }>, listIndex: () => number) => {
     const pieces = (): readonly Piece[] => {
       const current = item();
       return current.kind === "output" ? current.pieces : first.pieces;

@@ -4927,3 +4927,14 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-s8cr-M21 | desktop/src/logic/session.ts | a pairing whose link cannot be read counts as a choice | desktop/test/logic/session-order.test.ts: an action that has begun to save > B's link cannot be read: A's token and choice are saved |
 | 261222-s8cr-M22 | desktop/src/logic/service.ts | a token given to `keep` is stored by `ensureService` too | desktop/test/logic/service.test.ts: ensureService > gives a token it made to `keep`, and does not store it itself |
 | 261222-s8cr-M23 | desktop/src/logic/sendfield.ts | a message of spaces alone is dropped when something was written since | desktop/test/logic/sendfield.test.ts: takeForSend > spaces sent with files and not taken come back in front of what was written since |
+| 261222-6xb8-M1 | ios/app/records.ts | a task's reports are rows of its chat | ios/app/task.test.tsx: a report of the task's agent stands among the messages at its time, with its code and its link |
+| 261222-6xb8-M2 | ios/app/records.ts | a report stands among the messages at its time | ios/app/task.test.tsx: a report of the task's agent stands among the messages at its time, with its code and its link |
+| 261222-6xb8-M3 | ios/app/transcript.tsx | a silent report is in the quieter type | ios/app/task.test.tsx: a silent report is shown too, in the quieter type |
+| 261222-6xb8-M4 | ios/app/records.ts | the result is a row after the messages | ios/app/task.test.tsx: the result stands after the chat's messages, and Chinese names the reports 报告 |
+| 261222-6xb8-M5 | ios/app/task.tsx | a result a message says already is not shown again | ios/app/task.test.tsx: a result that is the agent's last message appears once |
+| 261222-6xb8-M6 | ios/app/task.tsx | a result the approval shows is not shown again | ios/app/task.test.tsx: a result the approval of a pending task shows is not shown again |
+| 261222-6xb8-M7 | ios/app/transcript.tsx | a long report or result folds | ios/app/task.test.tsx: a long report and a long result fold like the other long texts and open when pressed |
+| 261222-6xb8-M8 | ios/app/chat.ts | the task is read again when a report call ends | ios/app/task.test.tsx: a report made while the page is open is shown when the agent's report call ends |
+| 261222-6xb8-M9 | ios/app/chat.ts | the task is read again when a message arrives | ios/app/task.test.tsx: a report is read when a message arrives, and the result when the task changes |
+| 261222-6xb8-M10 | ios/app/chat.ts | a detail that differs in its reports or result is shown | ios/app/task.test.tsx: a report made while the page is open is shown when the agent's report call ends |
+| 261222-6xb8-M11 | ios/app/chat.ts | the reports stay when a reply is sent | ios/app/task.test.tsx: the reports stay when a reply is sent |
