@@ -179,6 +179,11 @@ export interface Store {
    * removal (also of an object that was not there, which writes nothing).
    */
   putMany(writes: readonly ObjectWrite[], cause: FactCause): readonly (StoredObject | undefined)[];
+  /**
+   * The latest sequence number after `after` of each object of a type that has
+   * a fact there, by id, without reading the facts themselves.
+   */
+  latestSeqs(type: string, after: number): ReadonlyMap<string, number>;
   /** The version of every object of a type, by id, without reading their data. */
   versions(type: string): ReadonlyMap<string, number>;
   /**

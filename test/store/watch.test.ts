@@ -203,6 +203,22 @@ test("a watch that begins inside a delivery gets its replay before the facts wri
   }
 });
 
+test("the latest facts of a type are told by object after a position", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    store.put("note", "a", {}, "seed");
+    store.put("note", "b", {}, "seed");
+    store.put("book", "a", {}, "seed");
+    store.append([{ kind: "said", payload: {}, cause: "seed", object: { type: "note", id: "a" } }]);
+    expect([...store.latestSeqs("note", 0)]).toEqual([["a", 4], ["b", 2]]);
+    expect([...store.latestSeqs("note", 2)]).toEqual([["a", 4]]);
+    expect(store.latestSeqs("note", 4).size).toBe(0);
+  } finally {
+    store.close();
+  }
+});
+
 test("a watch learns of another connection's append through the injected poll", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const timer = fireableRepeat();

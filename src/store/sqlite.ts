@@ -630,6 +630,21 @@ class SqliteStore implements Store {
     return new Map(rows.map((row) => [row.id, row.version]));
   }
 
+  latestSeqs(type: string, after: number): ReadonlyMap<string, number> {
+    assertName(type, "object type");
+    assertPosition(after, "after");
+    this.assertOpen();
+    // Answered from the index on type, id and sequence alone.
+    const sql =
+      "SELECT object_id AS id, MAX(seq) AS seq FROM facts INDEXED BY facts_by_object " +
+      "WHERE object_type = ? AND seq > ? GROUP BY object_id";
+    this.onQuery?.(sql);
+    const rows = this.database
+      .query<{ readonly id: string; readonly seq: number }, [string, number]>(sql)
+      .all(type, after);
+    return new Map(rows.map((row) => [row.id, row.seq]));
+  }
+
   changeStamp(type: string): string {
     assertName(type, "object type");
     this.assertOpen();
