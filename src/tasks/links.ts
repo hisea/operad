@@ -637,13 +637,6 @@ export function replyLinks(
   return after;
 }
 
-/** The link changes of running checks again outside a pending task. */
-export function recheckLinks(before: Task, next: Task, now: number): Task {
-  if (before.state === "pending") return next;
-  const ended = before.step === "check" ? endOpenLink(next, now, "stoppedByPerson") : next;
-  return beginCheckLink(ended, now);
-}
-
 /** The link changes of a failed check: return to the code link, or fail and wait. */
 export function linkFailedCheck(
   before: Task,
@@ -651,13 +644,14 @@ export function linkFailedCheck(
   now: number,
   commit?: string,
 ): Task {
-  const returning = next.state === "working";
+  // Queued is a return that waits for its place; its work link begins when it starts.
+  const returning = next.state !== "pending";
   const target = returning ? returnTargetLinkNumber(before, "failure") : undefined;
   const ended = endOpenLink(next, now, returning ? "returned" : "failed", {
     ...(commit === undefined ? {} : { commit }),
     ...(returning ? { returnedBy: "failure" as const } : {}),
     ...(target === undefined ? {} : { returnedTo: target }),
   });
-  if (returning && next.step === "work") return beginWorkLink(ended, now);
+  if (next.state === "working" && next.step === "work") return beginWorkLink(ended, now);
   return ended;
 }

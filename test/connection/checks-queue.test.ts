@@ -141,6 +141,7 @@ describe("a working task's checks queue reason over the connection", () => {
       commitFile(rerunTree.path, "rerun.txt");
       projects.tasks.finishWork("rerun");
       projects.tasks.checkFailed("rerun", "red");
+      projects.tasks.start("rerun");
       projects.tasks.finishWork("rerun");
       projects.tasks.checkFailed("rerun", "red");
       expect(projects.tasks.recheck("rerun")).toMatchObject({

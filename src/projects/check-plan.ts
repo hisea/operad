@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject } from "../store/index.ts";
 import type { Task } from "../tasks/types.ts";
-import { taskCheckDefinitions } from "./commands.ts";
+import { taskCheckDefinitions } from "../tasks/project-settings.ts";
 import type { CheckCommand, ResolvedProjectSettings } from "./settings.ts";
 
 export interface CheckPlan {

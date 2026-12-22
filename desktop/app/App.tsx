@@ -44,6 +44,7 @@ import { WikiPage } from "./wiki";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
+import { loadAppIcon } from "./appicon";
 import { loadTransparency, windowLook } from "./transparency";
 import { codeStyle } from "./typeface";
 import { Button, FormField, FRAME, Icon, Problem, Sheet, SidebarItem, Title, Mark } from "./ui";
@@ -808,6 +809,7 @@ function Main() {
   void loadTheme();
   void loadLanguage();
   void loadFonts();
+  void loadAppIcon();
   applyTheme();
   void loadSidebar();
   void loadGroups();

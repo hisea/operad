@@ -5,6 +5,10 @@
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
+import darkIcon from "./icons/dark.png";
+import lightIcon from "./icons/light.png";
+import paperDarkIcon from "./icons/paper-dark.png";
+import paperIcon from "./icons/paper.png";
 import { builds } from "./pages";
 import { framed, indicatorOf } from "./indicator";
 
@@ -29,6 +33,10 @@ const task = (id: string, state: string, extra: Record<string, unknown> = {}) =>
 interface World {
   readonly files: Map<string, string>;
   readonly items: Map<string, string>;
+  /** The pictures the running app's icon was set to, in order. */
+  readonly icons: number[][];
+  /** Whether the system refuses to set the icon. */
+  iconFails: boolean;
   readonly ran: string[][];
   readonly trays: string[];
   /** The tray's icon each time it was set. */
@@ -133,6 +141,8 @@ function world(): World {
   return {
     files: new Map(),
     items: new Map(),
+    icons: [],
+    iconFails: false,
     ran: [],
     trays: [],
     trayIcons: [],
@@ -494,6 +504,13 @@ async function openApp(
             return { code: 0, stdout: "installed", stderr: "" };
           }
           return { code: 0, stdout: "t-local\n", stderr: "" };
+        },
+      },
+      "nsh-appicon": {
+        "AppIcon.set": (picture: Uint8Array) => {
+          if (w.iconFails) throw new Error("the icon is not an image");
+          // A stand-in is given the bytes as a record of their places.
+          w.icons.push(Object.values(picture));
         },
       },
       "nsh-keychain": {
@@ -3155,8 +3172,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons and the four list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the five list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3344,8 +3361,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the four list items, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 26; i += 1) await first.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons, the five list items, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 27; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3356,7 +3373,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 28; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 29; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3472,8 +3489,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons and the four list items to the first row (the 17th stop), then two on to Chinese.
-  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the five list items to the first row (the 18th stop), then two on to Chinese.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4761,8 +4778,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons and the four list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 17; i += 1) await app.keyboard.press("tab");
+  // Tab past the 12 sidebar buttons and the five list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -9449,7 +9466,7 @@ function withTransparency(choice: unknown, transparency: number): World {
 const SLIDER = "id:transparency";
 
 // Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
-const TABS_TO_TRANSPARENCY = 25;
+const TABS_TO_TRANSPARENCY = 26;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");
@@ -9534,6 +9551,106 @@ test("a saved transparency is read before the window draws, and a broken one is 
   expect(saved.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].wash);
   const broken = await openApp(withTransparency(undefined, 250));
   expect(broken.viewStyle("id:root")?.backgroundColor).toBe(FOUR[0].glass);
+});
+
+// --- The app's icon (Settings > App icon) ------------------------------------
+
+const LOOKS = ["light", "dark", "paper", "paper-dark"] as const;
+type Look = (typeof LOOKS)[number];
+
+const PICTURES = { light: lightIcon, dark: darkIcon, paper: paperIcon, "paper-dark": paperDarkIcon };
+
+/** The look whose file a picture is, told by the file's own bytes. */
+async function lookOf(picture: readonly number[] | undefined): Promise<Look | undefined> {
+  for (const look of LOOKS) {
+    const file = new Uint8Array(await (await fetch(PICTURES[look].url)).arrayBuffer());
+    if (picture !== undefined && file.length === picture.length && file.every((byte, at) => byte === picture[at])) return look;
+  }
+  return undefined;
+}
+
+function withAppIcon(appIcon: unknown): World {
+  const w = running();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...(appIcon === undefined ? {} : { appIcon }) }));
+  return w;
+}
+
+async function toAppIcons(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
+  await app.press("id:nav:settings");
+  await app.press("id:section:appIcon:item");
+  await app.waitFor("id:app-icons");
+}
+
+const chosenLooks = (app: Awaited<ReturnType<typeof openApp>>): readonly Look[] => LOOKS.filter((look) => app.accessibility(`id:app-icon:${look}`)?.checked === "true");
+
+test("Settings > App icon offers Light, Dark, Paper and Paper dark, each with its picture, and Dark is chosen at first", async () => {
+  const app = await openApp(withAppIcon(undefined));
+  await toAppIcons(app);
+  expect(app.shows("id:section:appIcon:item >> text:App icon")).toBe(true);
+  expect(app.shows("id:section:app-icon >> text:App icon")).toBe(true);
+  expect(app.accessibility("id:app-icons")?.label).toBe("App icon");
+  const names = ["Light", "Dark", "Paper", "Paper dark"];
+  for (const [at, look] of LOOKS.entries()) {
+    expect(app.accessibility(`id:app-icon:${look}`)?.label).toBe(names[at]);
+    expect(app.shows(`id:app-icon:${look} >> text:${names[at] ?? ""}`)).toBe(true);
+    expect(app.layout(`id:app-icon-picture:${look}`)?.width).toBe(72);
+  }
+  expect(chosenLooks(app)).toEqual(["dark"]);
+  expect(app.texts().some((text) => text.includes("Follow the theme"))).toBe(false);
+});
+
+test("the words of App icon in Chinese", async () => {
+  const app = await openApp(withAppIcon(undefined), { languages: ["zh-CN"] });
+  await toAppIcons(app);
+  expect(app.shows("id:section:app-icon >> text:应用图标")).toBe(true);
+  expect(LOOKS.map((look) => app.accessibility(`id:app-icon:${look}`)?.label)).toEqual(["浅色", "深色", "纸张", "纸张深色"]);
+});
+
+test("choosing a look changes the running app's icon at once and desktop.json keeps it with every other key", async () => {
+  const w = withAppIcon(undefined);
+  const app = await openApp(w);
+  await app.waitUntil(() => w.icons.length === 1);
+  expect(await lookOf(w.icons[0])).toBe("dark");
+  await toAppIcons(app);
+  for (const look of ["light", "paper", "paper-dark", "dark"] as const) {
+    const before = w.icons.length;
+    await app.press(`id:app-icon:${look}`);
+    expect(chosenLooks(app)).toEqual([look]);
+    await app.waitUntil(() => w.icons.length === before + 1);
+    expect(await lookOf(w.icons.at(-1))).toBe(look);
+    await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").appIcon === look);
+  }
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true, unknown: [1], appIcon: "dark" });
+});
+
+test("the saved look is the running app's icon from every start, and an unknown one is dark", async () => {
+  for (const [saved, shown] of [["paper", "paper"], ["theme", "dark"]] as const) {
+    const w = withAppIcon(saved);
+    const app = await openApp(w);
+    await app.waitUntil(() => w.icons.length === 1);
+    expect(await lookOf(w.icons[0])).toBe(shown);
+    await toAppIcons(app);
+    expect(chosenLooks(app)).toEqual([shown]);
+  }
+});
+
+test("an icon the system refuses keeps the choice and the app goes on", async () => {
+  const w = withAppIcon("light");
+  w.iconFails = true;
+  const app = await openApp(w);
+  await toAppIcons(app);
+  await app.press("id:app-icon:paper");
+  await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").appIcon === "paper");
+  expect(chosenLooks(app)).toEqual(["paper"]);
+});
+
+test("App icon is for macOS: on another system Settings has no such section and no icon is set", async () => {
+  const w = withAppIcon("light");
+  const app = await openApp(w, { platform: "linux" });
+  await app.press("id:nav:settings");
+  await app.waitFor("id:section:theme:item");
+  expect(app.shows("id:section:appIcon:item")).toBe(false);
+  expect(w.icons).toEqual([]);
 });
 
 // --- Motion: a menu that closes ------------------------------------------------------------------------------------------------

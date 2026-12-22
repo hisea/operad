@@ -207,6 +207,34 @@ describe("chats and their messages", () => {
     }
   });
 
+  test("a failed round keeps the session it asked for, and a failed first round stores its own", async () => {
+    const f = await setup();
+    try {
+      const chat = f.chats.open({ agent: "fake", folder: "/work" });
+      const first = f.chats.sendMessage(chat.id, { text: "first" });
+      const refused = first.catch((error: unknown) => error);
+      (await waitForSession(f.adapter, 1)).end("failed", { sessionId: "session-1" });
+      expect(await refused).toBeInstanceOf(ChatReplyFailedError);
+      expect((await f.chats.get(chat.id))?.sessionId).toBe("session-1");
+
+      const second = f.chats.sendMessage(chat.id, { text: "second" });
+      const again = second.catch((error: unknown) => error);
+      (await waitForSession(f.adapter, 2)).end("failed", { sessionId: "another" });
+      expect(await again).toBeInstanceOf(ChatReplyFailedError);
+      const kept = await f.chats.get(chat.id);
+      expect(kept?.sessionId).toBe("session-1");
+      expect(kept?.messages.at(-1)?.sessionId).toBe("session-1");
+
+      const third = f.chats.sendMessage(chat.id, { text: "third" });
+      (await waitForSession(f.adapter, 3)).end("done", { sessionId: "session-1" });
+      await third;
+      expect(f.adapter.resumes.map((request) => request.sessionId)).toEqual(["session-1", "session-1"]);
+      expect(f.adapter.starts).toHaveLength(1);
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("messages arriving during a reply go to an agent that takes them mid-run", async () => {
     const f = await setup();
     try {

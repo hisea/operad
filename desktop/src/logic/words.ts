@@ -221,6 +221,8 @@ const en = {
   whenSystemDark: "When the system is dark",
   transparency: "Transparency",
   transparencyLine: "How much of what is behind the window shows through the sidebar.",
+  /** ADR 0002 D2: Settings > App icon (owner, 2026-12-21); its choices are the theme names. */
+  appIcon: "App icon",
   themeFiles: "Theme files",
   importTheme: "Import a theme…",
   remove: "Remove",
@@ -570,6 +572,7 @@ const zhHans: Words = {
   whenSystemDark: "系统为深色时",
   transparency: "透明度",
   transparencyLine: "侧栏透出多少窗口后面的内容。",
+  appIcon: "应用图标",
   themeFiles: "主题文件",
   importTheme: "导入主题…",
   remove: "移除",
