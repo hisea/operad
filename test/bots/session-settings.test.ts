@@ -41,6 +41,7 @@ interface Home {
   readonly runner: Runner;
   readonly adapters: Readonly<Record<string, AwaitedAdapter>>;
   readonly logged: string[];
+  readonly repaired: (readonly string[])[];
   readonly ctx: BotManageContext;
 }
 
@@ -56,8 +57,10 @@ async function openHome(names: readonly string[] = ["claude", "pi", "codex"]): P
   const bots = openBots({ store, home, clock: () => clock.now() });
   const adapters: Record<string, AwaitedAdapter> = {};
   for (const name of names) adapters[name] = new AwaitedAdapter(name);
+  const repaired: (readonly string[])[] = [];
   const logged: string[] = [];
   const runner = openRunner({
+    memoryRepaired: (_bot, paths) => repaired.push(paths),
     store,
     home,
     projects: [],
@@ -78,7 +81,7 @@ async function openHome(names: readonly string[] = ["claude", "pi", "codex"]): P
     effects: runner.botEffects,
     userHome: root,
   };
-  return { root, home, store, bots, runner, adapters, logged, ctx };
+  return { root, home, store, bots, runner, adapters, logged, repaired, ctx };
 }
 
 function skillFolder(root: string, name: string): string {
@@ -467,5 +470,7 @@ describe("a bot's memory is kept safe when a session starts", () => {
     expect(h.adapters["claude"]?.starts[0]?.prompt).toContain("- likes oolong");
     const put = `bot ${made.id}: memory/index.md was damaged and is put back from the backup of`;
     expect(h.logged.some((line) => line.startsWith(put))).toBe(true);
+    // The check after a round is told, so the server's own repair is not reported as a change.
+    expect(h.repaired).toEqual([["index.md"]]);
   });
 });

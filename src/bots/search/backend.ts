@@ -509,7 +509,7 @@ export class SqliteSearchBackend implements SearchBackend {
       query.scopes.some((scope) => scope !== "wiki")
     ) {
       // The wiki is shared; a bot's memory and chats are only the ones whose
-      // owner is the bot's working directory. A person names no owner and
+      // owner is the bot's own folder. A person names no owner and
       // reaches every bot's memory and chats.
       sql.push("(d.scope = 'wiki' OR d.owner = ?)");
       params.push(query.owner);

@@ -419,6 +419,8 @@ describe("everything of a removed run", () => {
         [CHECK_RECORD_TYPE, CHECK_RUN_TYPE, EXEC_RUN_TYPE].map((type) => ({ type, id: `${path}/${id}` })),
       );
       for (const record of records) f.store.put(record.type, record.id, { kept: true }, "test");
+      const told = Object.fromEntries([...ids, "other"].map((id) => [id, { key: "", reports: 0, questions: [] }]));
+      f.store.put("mcp-told", "lead", { tasks: told }, "test");
       f.now.value = START + 8 * DAY;
       await f.runner.expireRuns();
       expect(ids.map((id) => f.runner.tasks.get(id))).toEqual([undefined, undefined, undefined]);
@@ -427,6 +429,8 @@ describe("everything of a removed run", () => {
         messages.map(() => "object.remove"),
       );
       expect(records.map((record) => f.store.get(record.type, record.id))).toEqual(records.map(() => undefined));
+      // What sessions were told of them is gone, what they were told of other tasks stays.
+      expect(Object.keys(f.store.get("mcp-told", "lead")?.data["tasks"] ?? {})).toEqual(["other"]);
       expect(records.flatMap((record) => f.store.readSync({ object: record })).map((fact) => fact.kind)).toEqual(
         records.map(() => "object.remove"),
       );
