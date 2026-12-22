@@ -22,21 +22,12 @@ import {
 import type { ChatMessage } from "../chats/index.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { ownBot } from "./bot-own-tools.ts";
+import { isPersonsOwn } from "./persons-own.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { optionalText, schema, string, ToolRefused, type ToolContext, type ToolDefinition } from "./tools.ts";
 
 /** The fewest characters of the person's words a bot quotes. */
 const FEWEST_QUOTED = 2;
-
-/** A message of the person's own: sent in an app, or in Telegram by the person of the private chat; never "Save memory". */
-export function isPersonsOwn(message: ChatMessage): boolean {
-  if (message.role !== "person" || message.saveMemory === true) return false;
-  const sender = message.sender;
-  if (sender === undefined) return true;
-  if (sender.type !== "person") return false;
-  if (sender.telegram === undefined) return true;
-  return sender.telegram.from !== undefined && sender.telegram.from === sender.telegram.chat;
-}
 
 function plain(text: string): string {
   return text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
@@ -176,5 +167,3 @@ export const BOT_MEMORY_TOOLS: readonly ToolDefinition[] = [
     run: writeMemory,
   },
 ];
-
-export const BOT_MEMORY_TOOL_NAMES: readonly string[] = BOT_MEMORY_TOOLS.map((tool) => tool.name);

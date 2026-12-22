@@ -349,9 +349,6 @@ export const BOT_OWN_TOOLS: readonly ToolDefinition[] = [
   },
 ];
 
-/** Their names. */
-export const BOT_OWN_TOOL_NAMES: readonly string[] = BOT_OWN_TOOLS.map((tool) => tool.name);
-
 export interface ProposalQuestionsOptions {
   readonly store: Store;
   readonly chats: Chats;

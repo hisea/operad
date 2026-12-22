@@ -6,7 +6,7 @@ export { openBotFeeds, type BotFeeds, type BotFeedsOptions } from "./bot-feed.ts
 export { openBotFileGuard, type BotFileGuard } from "./bot-files.ts";
 export { askToAddServer, openBotMcp, MCP_AGENTS, type AddServer, type BotMcp, type BotMcpOptions } from "./bot-mcp.ts";
 export { realProbe, scrubbed, type McpProbe, type ProbeResult, type ProbeSpec } from "./mcp-probe.ts";
-export { BOT_OWN_TOOLS, BOT_OWN_TOOL_NAMES, openProposalQuestions, type ProposalQuestions, type ProposalQuestionsOptions } from "./bot-own-tools.ts";
+export { BOT_OWN_TOOLS, openProposalQuestions, type ProposalQuestions, type ProposalQuestionsOptions } from "./bot-own-tools.ts";
 export * from "./link.ts";
 export * from "./server.ts";
 export * from "./listen.ts";
@@ -36,7 +36,8 @@ export {
   type TerminalProcess,
   type TerminalsOptions,
 } from "./terminals.ts";
-export { toolsOffered, REVIEW_TOOL_NAMES } from "./offered.ts";
+export { toolsOffered } from "./offered.ts";
+export { BOT_OWN_TOOL_NAMES, REVIEW_TOOL_NAMES } from "./tool-names.ts";
 export {
   dreamingLine,
   DreamingRefused,

@@ -246,9 +246,6 @@ export const PROJECT_TOOLS: readonly ToolDefinition[] = [
   },
 ];
 
-/** The names of the two. */
-export const PROJECT_TOOL_NAMES: readonly string[] = PROJECT_TOOLS.map((tool) => tool.name);
-
 /** Options for answering the questions of these tools. */
 export interface ProjectQuestionsOptions {
   readonly store: Store;

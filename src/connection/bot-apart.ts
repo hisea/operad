@@ -23,7 +23,7 @@ import {
 import { CHAT_OBJECT_TYPE, type ChatMessage, type Chats } from "../chats/index.ts";
 import { unansweredMessages } from "../chats/persistence.ts";
 import type { Store } from "../store/index.ts";
-import { isPersonsOwn } from "./bot-memory-tools.ts";
+import { isPersonsOwn } from "./persons-own.ts";
 
 export interface BotApartOptions {
   readonly store: Store;
