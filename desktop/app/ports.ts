@@ -21,6 +21,7 @@ import {
   fontChoiceOf,
   groupsOpenOf,
   languageChoiceOf,
+  notificationsOf,
   scaleOf,
   settingsFileIn,
   settingsFolderOf,
@@ -31,6 +32,7 @@ import {
   withFontChoice,
   withGroupOpen,
   withLanguageChoice,
+  withNotifications,
   withScale,
   withSidebarClosed,
   withThemeChoice,
@@ -217,4 +219,14 @@ export async function readTransparency(): Promise<number> {
 /** Persists the sidebar's transparency in `desktop.json`, keeping every other key. */
 export async function writeTransparency(transparency: number): Promise<void> {
   await updateSettings((current) => withTransparency(current, transparency));
+}
+
+/** Whether notifications are turned on in `desktop.json`; off when it does not say. */
+export async function readNotifications(): Promise<boolean> {
+  return notificationsOf(await readSettings());
+}
+
+/** Persists the notifications switch in `desktop.json`, keeping every other key. */
+export async function writeNotifications(on: boolean): Promise<void> {
+  await updateSettings((current) => withNotifications(current, on));
 }

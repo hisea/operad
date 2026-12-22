@@ -6,12 +6,12 @@
 // starts `operad serve`: on first open, when no server answers on this
 // computer, it asks once and registers the server as the person's service
 // (`src/logic/service.ts`).
-import { computed, effect, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
+import { computed, effect, lifecycle, linkedSignal, mount, network, openUrl, platform, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { focusedWindow, Window } from "nsh/desktop";
 import type { Bot, Inbox, OperadClient, Owner, Project, Topic } from "../src/api/operad-api";
-import type { PairInput, ServerState } from "../src/logic/host";
+import type { OpenTarget, PairInput, ServerState } from "../src/logic/host";
 import { LOGIN_ITEM, openInboxLink } from "../src/logic/links";
 import { pairInputOf } from "../src/logic/pairing";
 import { Session } from "../src/logic/session";
@@ -26,7 +26,8 @@ import type { FollowState } from "../src/logic/chatstate";
 import { Answers, CoalescedRead, touchesInbox, touchesProjects } from "../src/logic/changes";
 import { changes, readClock } from "./changes";
 import { changedHeld, forgetEnded, forgetTasks, heldClient, openChats } from "./taskbook";
-import { startMenuBar } from "./menubar";
+import { closeWindow, showWindow, startMenuBar } from "./menubar";
+import { startNotifications } from "./notifications";
 import { startUpdates } from "./updates";
 import { BotSettingsPage, NewBotPage } from "./botform";
 import { ChatPage } from "./chat";
@@ -113,16 +114,35 @@ function onToggleSidebar(): void {
     void writeSidebarClosed(next.persist);
   }
 }
-/** The one owner of the held inbox: whatever it accepts reaches the view, the sidebar's count and the menu bar at once. */
-const held = new HeldInbox((inbox) => {
+
+/** Opens what the menu bar or a notification names; a chat's Back leads to the inbox. */
+function openTarget(target: OpenTarget): void {
+  openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target);
+}
+
+/** The Mac's notifications of what waits, and the Dock's count (undefined on other systems). It has its switch before the first inbox is read. */
+const notifier = await startNotifications({
+  view: () =>
+    untracked(() => (focusedWindow()?.main === true && lifecycle() === "active" ? { inbox: route().page === "inbox", chats: openChats.chats } : undefined)),
+  nameOf: (chat) =>
+    untracked(() => (bots().find((bot) => chat === bot.chat || chat.startsWith(`${bot.chat}.`)) ?? projects().find((project) => project.chat === chat))?.name),
+  open: (target) => {
+    openTarget(target);
+    showWindow();
+  },
+});
+
+/** The one owner of the held inbox: whatever it accepts reaches the view, the sidebar's count, the menu bar and the notifications at once. */
+const held = new HeldInbox((inbox, known) => {
   inboxView.set(inbox);
   waiting.set(inbox.items.length);
   menuBar.inboxRead(inbox);
+  notifier?.inbox(inbox, known);
 });
 
 const menuBar = startMenuBar({
   client: () => client(),
-  open: (target) => openPage(target.page === "chat" ? { page: "chat", chat: target.chat, from: { page: "inbox" } } : target),
+  open: openTarget,
   readInbox: () =>
     held.read(() => {
       const now = client();
@@ -822,8 +842,11 @@ function Main() {
 // The sidebar's transparency is read before the window opens, so its first draw is the chosen look.
 await loadTransparency();
 
+// On a Mac a closed window is only hidden: the app goes on in the menu bar, and a notification brings the window back.
+const closing = platform.os === "macos" ? { closeOnPress: false, onClosePress: closeWindow } : {};
+
 mount(() => (
-  <Window id="main" title="operad" titleBar={windowTitleBar(platform.os, isSidebarClosed())} backdrop={windowLook().windowBackdrop} transparent={windowLook().transparent}>
+  <Window id="main" title="operad" {...closing} titleBar={windowTitleBar(platform.os, isSidebarClosed())} backdrop={windowLook().windowBackdrop} transparent={windowLook().transparent}>
     {Main}
   </Window>
 ));

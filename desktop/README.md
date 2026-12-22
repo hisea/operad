@@ -119,8 +119,8 @@ asked).
 - **Terminal.** The Terminal page below, on nsh's own terminal element
   (`app/terminal.tsx`).
 
-`nsh.json` grants what this needs: the tray (`application`), windows, the home
-folder's path, http to any host but only under `/v1/`, reading and writing
+`nsh.json` grants what this needs: the tray (`application`), windows,
+notifications, the home folder's path, http to any host but only under `/v1/`, reading and writing
 under the home folder (the settings and `serve.json`; nsh also needs the home
 folder as a write root to run `operad` there), running `operad` with
 `OPERAD_HOME`, and opening https links.
@@ -211,6 +211,33 @@ of `Tray.set` gets its options without their functions), so the app listens
 for the host messages `tray-click` and `tray-choose` and the tests send them;
 `nsh test` opens the popup as a headless window (`app.windowIds()`), and the
 panel alone is tested in `app/panel.test.tsx` in both languages.
+
+## Notifications
+
+macOS only (`docs/backlog/notifications.md`). `desktop.json`'s `notifications`,
+off by default, is the switch in Settings > Notifications. While it is on, an
+item that is new in the held inbox is a notification: the task's title and its
+inbox line, a question under the name of its task or bot, or the Tailscale
+login. The first inbox after a start or of another server is not told, nor an
+item that comes while the app's window is in front with the inbox or the item's
+chat. One change of the inbox shows at most three, then one line for the rest.
+An item that leaves the inbox takes its notification away, and one that is back
+is told again. The Dock icon has the count while the switch is on. Turning the
+switch on asks for the system's permission when it was never asked; when the
+system refuses, a line under the switch says so, read again each time the app
+comes to the front.
+
+The rules are plain functions (`src/logic/notices.ts`); `src/logic/notifier.ts`
+tells them to the system through a port, which `app/notifications.ts` makes of
+nsh's `Notifications`. The id of a notification holds what a press opens, so a
+press that starts the app opens it too. macOS shows notifications only for the
+packaged app: run from its source the permission is `unavailable` and the
+switch is disabled. `nsh test` has none either: the tests stand in for
+`Notifications` and send a press as the host message `notification-press`.
+
+Closing the window on macOS hides it (`src/logic/mainwindow.ts`), so the app
+goes on following the inbox, and the Dock, the menu bar or a press brings the
+window back as it was. The app must be running: after Quit there are none.
 
 ## The Terminal page
 

@@ -95,8 +95,8 @@ export function noteDetail(detail: TaskDetail): void {
   place.set(held(now.task));
 }
 
-/** How many chat pages are open: the app follows the tasks it holds only while there are some, whether or not a chip is on screen. */
-export const openChats = { count: 0 };
+/** How many chat pages are open, and the desktop's by their chats: the app follows the tasks it holds only while there are some, whether or not a chip is on screen. */
+export const openChats: { count: number; chats: readonly string[] } = { count: 0, chats: [] };
 
 // The ended tasks are read once for the app, when a chat shows an id the app does not know; a task that ends later is held already.
 let endedRead: Promise<void> | undefined;
