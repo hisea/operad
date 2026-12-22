@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OperadApiError, type ChatSettings } from "../../src/api/operad-api";
-import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowDetail, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowLine, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withSettings, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
@@ -229,23 +229,46 @@ describe("the model list", () => {
     expect(providerOf("/odd")).toBeUndefined();
   });
 
-  test("a model row's second line is its full value only when it differs from the label", () => {
-    expect(modelRowDetail("grok-4.7", "grok-4.7")).toBeUndefined();
-    expect(modelRowDetail("grok-4.7", "xai/grok-4.7")).toBe("xai/grok-4.7");
-    expect(modelRowDetail("Opus 5.6", "anthropic/claude-opus-5")).toBe("anthropic/claude-opus-5");
-    expect(modelRowDetail("Default", undefined)).toBeUndefined();
-    const list = settings({
-      options: {
-        models: ["grok-4.7", "anthropic/claude-opus-5"],
-        modelOptions: [{ value: "grok-4.7" }, { value: "anthropic/claude-opus-5", displayName: "Opus 5.6" }],
-        typed: false,
-        efforts: [],
-        access: ["full"],
+  test("model rows: no name, a name, and two models with one name", () => {
+    const rowsOf = (ids: string[], modelOptions?: readonly { readonly value: string; readonly displayName?: string }[]) =>
+      modelRowsOf(
+        modelGroups(
+          settings({ options: { models: ids, ...(modelOptions === undefined ? {} : { modelOptions }), typed: false, efforts: [], access: ["full"] } }),
+          "",
+        ),
+      ).filter((row) => row.value !== null);
+    const cases = [
+      {
+        what: "no name",
+        rows: rowsOf(["xai/grok-4.7"], [{ value: "xai/grok-4.7" }]),
+        expect: [{ label: "grok-4.7", detail: undefined, displayName: undefined, line: undefined }],
       },
-    });
-    const rows = modelRowsOf(modelGroups(list, ""));
-    expect(rows.find((row) => row.id === "grok-4.7")?.detail).toBeUndefined();
-    expect(rows.find((row) => row.id === "anthropic/claude-opus-5")?.detail).toBe("anthropic/claude-opus-5");
+      {
+        what: "a name",
+        rows: rowsOf(["anthropic/claude-opus-5"], [{ value: "anthropic/claude-opus-5", displayName: "Opus 5.6" }]),
+        expect: [{ label: "Opus 5.6", detail: undefined, displayName: "Opus 5.6", line: "anthropic/claude-opus-5" }],
+      },
+      {
+        what: "two models with one name",
+        rows: rowsOf(
+          ["a/one", "b/two"],
+          [
+            { value: "a/one", displayName: "Opus" },
+            { value: "b/two", displayName: "Opus" },
+          ],
+        ),
+        expect: [
+          { label: "Opus", detail: "a/one", displayName: "Opus", line: "a/one" },
+          { label: "Opus", detail: "b/two", displayName: "Opus", line: "b/two" },
+        ],
+      },
+    ];
+    for (const one of cases) {
+      expect([
+        one.what,
+        one.rows.map((row) => ({ label: row.label, detail: row.detail, displayName: row.displayName, line: modelRowLine(row) })),
+      ]).toEqual([one.what, one.expect]);
+    }
   });
 
   test("Default first, then the models grouped by provider in the order each first appears", () => {

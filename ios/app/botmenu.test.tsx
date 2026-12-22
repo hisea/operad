@@ -92,7 +92,7 @@ test("the model sheet and its list show the agent's names, search both name and 
   expect(app.shows("id:choice:model:anthropic/claude-opus-5")).toBe(false);
 });
 
-test("a model without a name of its own shows its value once, not on both lines of its row", async () => {
+test("model rows: no name, a name, and two models with one name", async () => {
   const w = world();
   const chat = w.chats[CHAT] as Record<string, unknown>;
   w.chats[CHAT] = {
@@ -101,8 +101,13 @@ test("a model without a name of its own shows its value once, not on both lines 
       ...SETTINGS,
       options: {
         ...SETTINGS.options,
-        models: ["grok-4.7", "anthropic/claude-opus-5"],
-        modelOptions: [{ value: "grok-4.7" }, { value: "anthropic/claude-opus-5", displayName: "Opus 5.6" }],
+        models: ["xai/grok-4.7", "anthropic/claude-opus-5", "a/one", "b/two"],
+        modelOptions: [
+          { value: "xai/grok-4.7" },
+          { value: "anthropic/claude-opus-5", displayName: "Opus 5.6" },
+          { value: "a/one", displayName: "Opus" },
+          { value: "b/two", displayName: "Opus" },
+        ],
       },
     },
   };
@@ -111,8 +116,11 @@ test("a model without a name of its own shows its value once, not on both lines 
   await app.waitFor("id:chat-sheet");
   await app.press("id:menu:model");
   await app.waitFor("id:list:model");
-  expect(app.accessibility("id:choice:model:grok-4.7")?.label).toBe("grok-4.7");
+  expect(app.texts()).toContain("xai");
+  expect(app.accessibility("id:choice:model:xai/grok-4.7")?.label).toBe("grok-4.7");
   expect(app.accessibility("id:choice:model:anthropic/claude-opus-5")?.label).toBe("Opus 5.6, anthropic/claude-opus-5");
+  expect(app.accessibility("id:choice:model:a/one")?.label).toBe("Opus, a/one");
+  expect(app.accessibility("id:choice:model:b/two")?.label).toBe("Opus, b/two");
 });
 
 test("two models with the same name both show their value too", async () => {

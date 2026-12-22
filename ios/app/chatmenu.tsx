@@ -9,7 +9,7 @@ import { Button as BaseButton, Input, Sheet } from "nsh/base";
 import type { BotAccess, ChatSettings, Context } from "../../desktop/src/api/operad-api";
 import { AgentIcon } from "../../desktop/app/agentmark";
 import { shadow } from "../../desktop/app/raised";
-import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, reasonFor, valueText, type MenuList } from "../../desktop/src/logic/botmenu";
+import { choicesOf, hasList, markedRuns, modelGroups, modelRowLine, modelRowsOf, reasonFor, valueText, type MenuList } from "../../desktop/src/logic/botmenu";
 import { contextColumns, contextRing, contextRingSource, type ContextRing } from "../../desktop/src/logic/context";
 import { iconSource } from "../../desktop/src/logic/icons";
 import { WORDS } from "../../desktop/src/logic/words";
@@ -219,7 +219,7 @@ export function ChatMenuSheet(props: {
                 {group.rows.map((row, at) => (
                   <View>
                     {at === 0 ? null : <Hairline />}
-                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} {...(row.detail === undefined ? {} : { line: row.detail })} chosen={row.chosen} onPress={() => choose("model", row.value)} />
+                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} line={modelRowLine(row)} chosen={row.chosen} onPress={() => choose("model", row.value)} />
                   </View>
                 ))}
               </View>

@@ -5,7 +5,7 @@ import { OperadApiError, type BotAccess, type ChatSettings, type ChatSkill, type
 import { ACCESS_LEVELS, refusalLine } from "./botform";
 import { entryScore, matchPositions } from "./fuzzy";
 import { messageOf } from "./host";
-import { modelEntriesOf, modelLabel } from "./modelnames";
+import { modelEntriesOf, modelEntryOf, modelLabel } from "./modelnames";
 import { WORDS } from "./words";
 
 /** The commands that are built: the board's `/retry` and `/status` are not. */
@@ -162,8 +162,10 @@ export interface ModelRow {
   readonly value: string | null;
   /** The name the row shows: the model's display name, or its short value without a name, or Default. */
   readonly label: string;
-  /** The full value to show beside the label when it differs from the label; undefined otherwise and on Default. */
+  /** The full value to show beside the name when two models share the name; undefined otherwise and on Default. */
   readonly detail?: string;
+  /** The display name the agent gave the model, when it gave one; undefined when the row shows its value. */
+  readonly displayName?: string;
   /** The model's full value, which the search reads too and a tooltip shows; undefined on Default. */
   readonly id: string | undefined;
   readonly chosen: boolean;
@@ -206,11 +208,12 @@ export function modelGroups(settings: ChatSettings, query: string): readonly Mod
     const provider = providerOf(model.id);
     const group = groups.get(provider ?? "") ?? { provider, rows: [] };
     groups.set(provider ?? "", group);
-    const detail = modelRowDetail(model.label.label, model.id);
+    const displayName = modelEntryOf(entries, model.id)?.displayName;
     const row: ModelRow = {
       value: model.id,
       label: model.label.label,
-      ...(detail === undefined ? {} : { detail }),
+      ...(model.label.detail === undefined ? {} : { detail: model.label.detail }),
+      ...(displayName === undefined ? {} : { displayName }),
       id: model.id,
       chosen: !now.isDefault && now.value === model.id,
       marked: searching ? matchPositions(query, model.entry) : [],
@@ -225,9 +228,9 @@ export function modelGroups(settings: ChatSettings, query: string): readonly Mod
   return [own, ...listed];
 }
 
-/** The second line of a model row: its full value, only when it differs from the label. */
-export function modelRowDetail(label: string, id: string | undefined): string | undefined {
-  return id === undefined || id === label ? undefined : id;
+/** The second line of a model row on the phone: its full value only when the agent gave the model a name of its own. */
+export function modelRowLine(row: Pick<ModelRow, "id" | "label" | "displayName">): string | undefined {
+  return row.displayName === undefined || row.id === undefined || row.id === row.label ? undefined : row.id;
 }
 
 /** The rows of the groups in the order the arrows go through them. */
