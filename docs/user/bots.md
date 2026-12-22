@@ -40,7 +40,7 @@ The list on a bot's page has, from the top:
 
 - **Main**: the bot's own chat.
 - **Tasks**: the open tasks that do not repeat. Three show, those waiting for you first; a row under them says how many more there are and shows them.
-- **Topics**: the open [topics](#topics), and **All topics**.
+- **Topics**: the open topics, and **All topics**. What a topic is, is said under Topics below.
 - **Scheduled**: each [repeating task](scheduled.md), with its next time or **Paused** and how it went last. Its runs are on its own page; a run that waits for you is said on its row.
 
 On the computer the list stands beside what is open. In a narrow window, press the bot's name in the toolbar to open it. **Tasks** in the `⋯` menu of the bot's chat lists every task of the bot, done ones too.
