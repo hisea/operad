@@ -44,7 +44,6 @@ import {
   linkFailedCheck,
   newerTask,
   preparedReadOnly,
-  recheckLinks,
   replyLinks,
   restartedTaskLinks,
   reviewLinkToOpen,
@@ -73,6 +72,7 @@ import { execLinkEnded, execRuns, workTreeLink } from "./exec-link.ts";
 import { approvalWentStale, personApproved } from "./approval.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink, personLinkAt, waitForPerson } from "./person-link.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
+import { checksHavePlaces } from "./project-settings.ts";
 import { saveTask, saveTasks, readTask, readTasks, taskMap } from "./persistence.ts";
 import { clearCheckWait, readCheckWait } from "./check-wait.ts";
 import {
@@ -243,9 +243,11 @@ function mergesOnStart(task: Task): boolean {
   );
 }
 
-/** Working and checking hold a queue place; a merge and a review do not (D8). */
+/** Working holds a queue place, and so does a check whose commands have no place of their own; a merge and a review do not (D8). */
 function holdsPlace(task: Task): boolean {
-  return task.state === "working" && task.step !== "merge" && task.step !== "review" && !startsWithoutPlace(task);
+  if (task.state !== "working" || task.step === "merge" || task.step === "review") return false;
+  if (task.step === "check" && task.checkUnplaced === true) return false;
+  return !startsWithoutPlace(task);
 }
 
 function isOpenReview(task: Task | undefined): boolean {
@@ -339,6 +341,11 @@ function queueOrderKey(task: Task): string {
   return `${task.owner.type}:${task.owner.id}\u0000${task.rules.queue}`;
 }
 
+/** Whether an agent has had the task: it has finished work, or an agent took it. */
+function hasBegun(task: Task): boolean {
+  return task.head > 0 || task.lastAgent !== undefined;
+}
+
 function compareQueueTasks(left: Task, right: Task): number {
   const leftFront = left.queueFront;
   const rightFront = right.queueFront;
@@ -347,6 +354,9 @@ function compareQueueTasks(left: Task, right: Task): number {
     if (rightFront === undefined) return -1;
     if (leftFront !== rightFront) return rightFront - leftFront;
   }
+  // Work that goes back to work is finished before new work starts.
+  const leftBegun = hasBegun(left);
+  if (leftBegun !== hasBegun(right)) return leftBegun ? -1 : 1;
   if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
@@ -415,6 +425,8 @@ class TaskService implements Tasks {
   private readonly placedAgain = new Set<string>();
   /** Looks for a free queue place, for each check that waits to take one again. */
   private readonly placeWaits = new Set<() => void>();
+  /** The check runs that have taken a place for a command of theirs. */
+  private readonly begunChecks = new WeakSet<AbortController>();
   private frontCounter = 0;
 
   constructor(options: TasksOptions) {
@@ -971,11 +983,7 @@ class TaskService implements Tasks {
         changed.state === "working" &&
         (changed.step === "check" || changed.step === "merge")
       ) {
-        const ended = endOpenLink(again, now, "stoppedByPerson");
-        changed = beginCheckLink(
-          changeTask(ended, now, { step: "check", reason: undefined }),
-          now,
-        );
+        changed = this.backToCheck(task, again, map, now, "checks changed, run again");
       } else if (changed.state === "queued") {
         const waitingAtCheck =
           changed.head > 0 && (changed.accepted || changed.step === "check");
@@ -988,7 +996,7 @@ class TaskService implements Tasks {
       }
     }
     const saved = saveTask(this.store, changed, "tasks:rules");
-    if (saved.state !== "working") this.leaveWorking(id);
+    if (saved.state !== "working" || (saved.step === "check" && saved.checkUnplaced === true)) this.leaveWorking(id);
     return saved;
   }
 
@@ -1122,10 +1130,65 @@ class TaskService implements Tasks {
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     if (projectId === undefined) {
       this.globalProjectSettings = settings;
-      return;
+    } else {
+      this.unservedProjects.delete(projectId);
+      this.projectSettingsByOwner.set(projectId, settings);
     }
-    this.unservedProjects.delete(projectId);
-    this.projectSettingsByOwner.set(projectId, settings);
+    this.decideWaitingChecks();
+  }
+
+  /**
+   * A check still waiting for places its commands no longer have leaves the line,
+   * and its task takes its queue place again. A check that runs keeps what it
+   * started with.
+   */
+  private decideWaitingChecks(): void {
+    const waiting: Task[] = [];
+    for (const [id, controller] of this.active) {
+      const task = readTask(this.store, id);
+      if (task?.state !== "working" || task.step !== "check" || task.checkUnplaced !== true) continue;
+      if (!this.begunChecks.has(controller)) waiting.push(task);
+    }
+    for (const task of waiting.sort(compareQueueTasks)) {
+      if (this.settingsFor(task) === undefined || this.checksTakePlaces(task)) continue;
+      this.abortActive(task.id);
+      this.decideCheckPlace(task);
+    }
+  }
+
+  /** Decides again, for a check about to start, whether its task holds a place of its queue. */
+  private decideCheckPlace(task: Task): Task {
+    if (startsWithoutPlace(task) || this.settingsFor(task) === undefined) return task;
+    const unplaced = this.checksTakePlaces(task);
+    if (unplaced === (task.checkUnplaced === true)) return task;
+    if (unplaced) {
+      const saved = saveTask(this.store, this.enterCheck(task), "tasks:check-unplaced");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const now = this.clock();
+    const queued = changeTask(task, now, {
+      state: "queued",
+      reason: undefined,
+      agent: undefined,
+      agentModel: undefined,
+      checkUnplaced: undefined,
+    });
+    const decision = this.placementDecision(queued, taskMap(this.store));
+    if (!decision.ok) {
+      const waiting = changeTask(endOpenLink(queued, now, "stoppedByPerson"), now, { reason: decision.reason });
+      const saved = saveTask(this.store, waiting, "tasks:check-placed");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const acquired = this.acquireAgent(task);
+    const placed = changeTask(task, now, {
+      checkUnplaced: undefined,
+      reason: undefined,
+      agent: acquired?.agent,
+      ...(acquired?.model === undefined ? {} : { agentModel: acquired.model }),
+    });
+    return saveTask(this.store, placed, "tasks:check-placed");
   }
 
   unserveProject(projectId: string): void {
@@ -1208,10 +1271,46 @@ class TaskService implements Tasks {
     const next =
       task.state === "pending"
         ? this.checkAgain(task, invalidated, map, now, "checks run again")
-        : changeTask(invalidated, now, { step: "check", reason: undefined });
-    const saved = saveTask(this.store, recheckLinks(task, next, now), "tasks:recheck");
-    if (saved.state !== "working") this.leaveWorking(id);
+        : this.backToCheck(task, invalidated, map, now, "checks run again");
+    const saved = saveTask(this.store, next, "tasks:recheck");
+    if (saved.state !== "working" || saved.checkUnplaced === true) this.leaveWorking(id);
     return saved;
+  }
+
+  /** Whether every check command of the task runs in a place of its own queue. */
+  private checksTakePlaces(task: Task): boolean {
+    const settings = this.settingsFor(task);
+    return settings !== undefined && checksHavePlaces(task, settings);
+  }
+
+  /** Whether a queued task goes straight to a check that takes no place of its queue. */
+  private startsAtUnplacedCheck(task: Task): boolean {
+    return task.step === "check" && this.checksTakePlaces(task);
+  }
+
+  /** A task at its check step: it holds no place when its commands have places of their own. */
+  private enterCheck(task: Task): Task {
+    if (!this.checksTakePlaces(task)) return { ...task, checkUnplaced: undefined };
+    return { ...task, checkUnplaced: true, agent: undefined, agentModel: undefined };
+  }
+
+  /**
+   * A task at its check or merge step put back at its check, its earlier result
+   * cleared. One that holds no place and needs one for these commands waits for it.
+   */
+  private backToCheck(
+    before: Task,
+    invalidated: Task,
+    map: ReadonlyMap<string, Task>,
+    now: number,
+    note: string,
+  ): Task {
+    const ended = endOpenLink(invalidated, now, "stoppedByPerson");
+    if (holdsPlace(before) || startsWithoutPlace(ended) || this.checksTakePlaces(ended)) {
+      const checking = changeTask(ended, now, { step: "check", reason: undefined });
+      return beginCheckLink(this.enterCheck(checking), now);
+    }
+    return this.checkAgain(before, ended, map, now, note);
   }
 
   /** Sends a pending task with its checks cleared back to where it can be checked. */
@@ -1335,14 +1434,15 @@ class TaskService implements Tasks {
     }
     clearCheckWait(this.store, id);
     this.abortActive(id);
-    if (task.state === "working" && task.step === "review") {
-      // A review holds no place and no agent: a reply returns the task to its queue.
+    const unplacedCheck = task.step === "check" && task.checkUnplaced === true;
+    if (task.state === "working" && (task.step === "review" || unplacedCheck)) {
+      // A review holds no place and no agent, nor does such a check: a reply returns the task to its queue.
       const map = taskMap(this.store);
       const queued = replyLinks(
         task,
         changeTask(withMessage, now, {
           state: "queued",
-          step: undefined,
+          step: unplacedCheck && task.prepareAgain === true ? "prepare" : undefined,
           reason: undefined,
           agent: undefined,
           mergingRevision: undefined,
@@ -1533,7 +1633,7 @@ class TaskService implements Tasks {
       }
       return { ok: true };
     }
-    if (startsWithoutPlace(task)) return { ok: true };
+    if (startsWithoutPlace(task) || this.startsAtUnplacedCheck(task)) return { ok: true };
     const placement = this.placementDecision(task, map);
     if (!placement.ok) {
       return {
@@ -1565,12 +1665,14 @@ class TaskService implements Tasks {
           : "work";
     const preparing = step === "prepare";
     this.leaveWorking(task.id);
-    const acquired = merging || startsWithoutPlace(task) ? undefined : this.acquireAgent(task);
+    const unplaced = step === "check" && this.checksTakePlaces(task);
+    const acquired = merging || unplaced || startsWithoutPlace(task) ? undefined : this.acquireAgent(task);
     const next = changeTask(task, now, {
       state: "working",
       step,
       reason,
       mergingRevision: merging ? task.head : undefined,
+      checkUnplaced: unplaced ? true : undefined,
       ...(acquired === undefined
         ? { agent: undefined, agentModel: undefined }
         : {
@@ -1921,7 +2023,7 @@ class TaskService implements Tasks {
       this.leaveWorking(id);
       return saved;
     }
-    const next = changeTask(beginCheckLink(ended, now), now, {
+    const next = this.enterCheck(changeTask(beginCheckLink(ended, now), now, {
       head: task.head + 1,
       unworked: undefined,
       step: "check",
@@ -1929,8 +2031,10 @@ class TaskService implements Tasks {
       mergingRevision: undefined,
       changed,
       result: result.result,
-    });
-    return saveTask(this.store, next, "tasks:work-finished");
+    }));
+    const saved = saveTask(this.store, next, "tasks:work-finished");
+    if (saved.checkUnplaced === true) this.leaveWorking(id);
+    return saved;
   }
 
   checkPassed(id: string, revision?: number): Task {
@@ -1954,7 +2058,7 @@ class TaskService implements Tasks {
   }
 
   async runChecks(id: string): Promise<Task> {
-    const task = this.requireWorkingStep(id, "check");
+    let task = this.requireWorkingStep(id, "check");
     // ADR 0002 D6: the server enforces only the checks. A bot task with no
     // checks has no check that can pass on its behalf, so it never becomes
     // done unseen by a pass that ran nothing; it waits for the person (D3).
@@ -1975,15 +2079,27 @@ class TaskService implements Tasks {
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
     }
+    // The settings may have changed since the task came to its check.
+    task = this.decideCheckPlace(task);
+    if (task.state !== "working") return task;
     const revision = task.head;
     const controller = new AbortController();
     this.abortActive(id);
     this.active.set(id, controller);
     const wait: CheckWaitHooks = {
       onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
-      onStart: () => this.clearWaitReason(id, controller, "check"),
-      onQuietWait: () => this.releaseForQuiet(id, controller),
-      placeAgain: () => this.placeAgain(id, controller),
+      onStart: () => {
+        this.begunChecks.add(controller);
+        this.clearWaitReason(id, controller, "check");
+      },
+      onBegun: () => this.begunChecks.add(controller),
+      // Only a check that holds its task's place gives it up for a quiet machine.
+      ...(holdsPlace(task)
+        ? {
+            onQuietWait: () => this.releaseForQuiet(id, controller),
+            placeAgain: () => this.placeAgain(id, controller),
+          }
+        : {}),
     };
     let result;
     try {
@@ -2594,6 +2710,23 @@ class TaskService implements Tasks {
       return saved;
     }
     const again = task.prepareAgain === true;
+    if (task.checkUnplaced === true) {
+      // It held no place at its check, so it waits for one, as after a review.
+      const queued = changeTask(base, now, {
+        state: "queued",
+        step: again ? "prepare" : undefined,
+        reason: undefined,
+        agent: undefined,
+        mergingRevision: undefined,
+        prepareCancelled: undefined,
+      });
+      const map = taskMap(this.store);
+      map.set(task.id, queued);
+      const waiting = this.refreshDependencyState(linkFailedCheck(task, queued, now, commit), map, now);
+      const saved = saveTask(this.store, waiting, "tasks:check-failed");
+      this.leaveWorking(task.id);
+      return saved;
+    }
     const next = changeTask(base, now, {
       state: "working",
       step: again ? "prepare" : "work",
@@ -2727,7 +2860,7 @@ class TaskService implements Tasks {
     if (unserved !== undefined) {
       return { ok: false, reason: unserved, blockedBy: "queue" };
     }
-    if (mergesOnStart(task) || startsWithoutPlace(task)) return { ok: true };
+    if (mergesOnStart(task) || startsWithoutPlace(task) || this.startsAtUnplacedCheck(task)) return { ok: true };
     if (this.queueConfigFor(task) === undefined) {
       const settings = this.settingsFor(task);
       return {
