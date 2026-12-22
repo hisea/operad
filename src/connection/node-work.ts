@@ -23,7 +23,7 @@
  * - `exit`: how the line ended, with the output's length, or that the node
  *   lost the run.
  * - `held`: a folder the server no longer names stays, as it holds work the
- *   server did not get.
+ *   server did not get, or has no record of what the server holds of it.
  *
  * A `take` is answered as a run is: its output is a git pack of what the
  * server lacks and its end names the tree's state, so after a dropped
@@ -443,8 +443,11 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
   const held = async (node: string, request: Request): Promise<Response> => {
     const body = await bodyOf(request);
     const { folder, branch } = body ?? {};
-    if (typeof folder !== "string" || typeof branch !== "string") return json(400, { message: "a kept folder needs its path and its branch" });
-    log(`worker node ${node}: kept ${JSON.stringify(folder)} of branch ${JSON.stringify(branch)}: it holds work the server did not get`);
+    if (typeof folder !== "string") return json(400, { message: "a kept folder needs its path" });
+    const why = typeof branch === "string"
+      ? `of branch ${JSON.stringify(branch)}: it holds work the server did not get`
+      : "which has no record of what the server holds of it; a person may remove it";
+    log(`worker node ${node}: kept ${JSON.stringify(folder)} ${why}`);
     return new Response(null, { status: 204 });
   };
 

@@ -1,7 +1,7 @@
 /** Which folders a worker node keeps: a real server child, a real daemon child and a real pi, with a model service of the test's own. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { WAITING_FOR_ACCEPTANCE } from "../../src/tasks/waiting.ts";
@@ -149,6 +149,24 @@ describe("the folders of a worker node", () => {
     await waitUntil(() => folders(dir, where).length === 0, 10_000);
   });
 
+  test("a folder with no record of what the server holds, as an older daemon left it, stays and the log says so", async () => {
+    const where = await world(NO_REVIEW);
+    const node = await running(where);
+    const { served, dir } = node;
+    await written(where, served);
+    await offline(node);
+    rmSync(join(tasksFolder(dir, where), nodeTaskKey("a"), "server.json"));
+    served.say("accept a");
+    await reach(served, (task) => task.id === "a" && task.state === "done");
+
+    const from = served.out.seen.length;
+    startDaemon(dir, where.env);
+    const said = await saidKept(served, from);
+    expect(said).toContain(nodeTaskKey("a"));
+    expect(said).toContain("no record");
+    expect(folders(dir, where)).toEqual([nodeTaskKey("a")]);
+  });
+
   test("a folder with work the server did not get stays, and the server's log says so", async () => {
     const where = await world(NO_REVIEW);
     const node = await running(where);
@@ -201,7 +219,8 @@ describe("the folders of a worker node", () => {
 
     git(where.repo, ["update-ref", "-d", "refs/operad/worker-node/a"]);
     other.say("nothing to do");
-    served.say("close b");
+    // The round ends once its work is back on the server's machine: only then may the test end.
+    await reach(served, (task) => task.id === "b" && task.state === "done", from);
     await waitUntil(() => !folders(dir, where).includes(nodeTaskKey("a")), 10_000);
   });
 });
