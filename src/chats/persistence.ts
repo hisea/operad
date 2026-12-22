@@ -16,6 +16,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  NEW_AGENT_FACT,
   WAITING_EDIT_FACT,
   WAITING_END_FACT,
   WAITING_FACT,
@@ -549,6 +550,13 @@ export function readChatFacts(facts: readonly Fact[]): ChatFactRead {
       if (message !== undefined) messages.push(message);
       continue;
     }
+    if (fact.kind === NEW_AGENT_FACT && isRecord(fact.payload)) {
+      const id = fact.payload.id;
+      const at = messages.findIndex((message) => message.id === id);
+      const held = messages[at];
+      if (held !== undefined) messages[at] = { ...held, newAgent: true };
+      continue;
+    }
     if (fact.kind === QUESTION_FACT) {
       const decoded = decodeQuestion(fact);
       if (decoded === undefined) continue;
@@ -641,8 +649,9 @@ export function chatEventOfFact(fact: Fact): ChatEvent | undefined {
       ? { type: "waiting-end", seq: fact.seq, messageId: id, reason: reason === "sent" ? "sent" : "withdrawn" }
       : undefined;
   }
-  if (fact.kind === MESSAGE_FACT) {
-    const message = decodeMessage(fact);
+  if (fact.kind === MESSAGE_FACT || fact.kind === NEW_AGENT_FACT) {
+    // A message marked later is told again: a client that has it takes the mark.
+    const message = decodeMessage(fact, fact.kind);
     return message === undefined ? undefined : { type: "message", seq: fact.seq, message };
   }
   if (fact.kind === QUESTION_FACT) {

@@ -95,7 +95,7 @@ export async function httpFixture(
   // The timers that delete an upload no message takes.
   const uploadClock = manualClock();
   const attachmentsDir = join(root, "attachments");
-  const chats = openChats({ store, adapters: [adapter], clock: chatClock, attachmentsDir, timers: uploadClock });
+  const chats = openChats({ store, adapters: [adapter], clock: chatClock, attachmentsDir, timers: uploadClock, ...(extra.installed === undefined ? {} : { installed: extra.installed }) });
   const alpha = openProjects({ store, projectPath: alphaPath, home: root, clock });
   // The home the bots live in: the one the test gives the server, so the shared folder of a made bot is the same one.
   const bots = openBots({ store, home: extra.home ?? root, clock });

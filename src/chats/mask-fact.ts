@@ -3,7 +3,7 @@
 // equals one of those words ("reason", "answered", "text") cannot change what a fact means.
 
 import type { JsonObject, JsonValue, NewFact } from "../store/index.ts";
-import { MESSAGE_FACT, QUESTION_END_FACT, QUESTION_FACT, WAITING_EDIT_FACT, WAITING_FACT } from "./types.ts";
+import { MESSAGE_FACT, NEW_AGENT_FACT, QUESTION_END_FACT, QUESTION_FACT, WAITING_EDIT_FACT, WAITING_FACT } from "./types.ts";
 
 type Text = (text: string) => string;
 
@@ -61,6 +61,7 @@ export function maskedFactPayload(fact: NewFact, mask: Text): NewFact {
   if (!isObject(payload)) return fact;
   switch (fact.kind) {
     case MESSAGE_FACT:
+    case NEW_AGENT_FACT:
     case WAITING_FACT:
       return { ...fact, payload: messagePayload(payload, mask) };
     case WAITING_EDIT_FACT:

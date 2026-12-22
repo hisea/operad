@@ -39,6 +39,9 @@ export const WAITING_EDIT_FACT = "chat.waiting-edit";
 /** The fact kind that ends a waiting message: withdrawn, or sent as a message. */
 export const WAITING_END_FACT = "chat.waiting-end";
 
+/** A stored message again, marked as the first a newly chosen agent reads; written by the round that takes it. */
+export const NEW_AGENT_FACT = "chat.new-agent";
+
 /** Who wrote a message; a note is a line the server adds, which no agent answers. */
 export type ChatMessageRole = "person" | "agent" | "note";
 
@@ -423,6 +426,8 @@ export interface ChatsOptions {
   readonly adapters: readonly AgentAdapter[];
   /** Where stored attachments live; required only when a message carries one. */
   readonly attachmentsDir?: string | undefined;
+  /** Whether this computer has an agent's program; a chat's chosen agent that it lacks takes no message of the person. Unset: all are here. */
+  readonly installed?: ((agent: string) => boolean) | undefined;
   /** The limits and places sessions run under; defaults to a new AgentSessions. */
   readonly sessions?: AgentSessions | undefined;
   /** The agent place a chat's owner already holds for it, if any. */

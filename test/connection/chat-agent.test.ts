@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { chatEvent, httpFixture, type HttpFixture } from "./http-support.ts";
+import { chatEvent, follow, httpFixture, type HttpFixture } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -167,6 +167,68 @@ describe("the agent of one bot's chat", () => {
     await f.stop();
   });
 
+  // What Telegram and a bot's task feed post: stored at once, and given to a reply that runs.
+  const senders = [
+    ["Telegram", { type: "person", telegram: { chat: 42 } }],
+    ["the bot feed", { type: "server" }],
+  ] as const;
+  for (const [from, sender] of senders) {
+    const post = async (f: HttpFixture, chat: string, text: string): Promise<void> => {
+      await f.chats.post(chat, { text }, { sender, toRunning: true });
+      void f.chats.run(chat);
+    };
+
+    test(`from ${from} with no reply running, the line stands before the message the new agent reads first`, async () => {
+      const { f, claude, codex, chat } = await world({ access: "full" });
+      await turn(f, claude, chat, "one", 1);
+      await f.api.changeChatSettings(chat, { agent: "codex" });
+      await post(f, chat, "two");
+      const session = await codex.session();
+      expect(await lines(f, chat)).toEqual(["two"]);
+      await post(f, chat, "three");
+      session.end("done", { sessionId: "s-2" });
+      await chatEvent(f, chat, "message", 6);
+      expect(await lines(f, chat)).toEqual(["two"]);
+      await f.stop();
+    });
+
+    test(`from ${from}, a message the earlier agent's reply takes has no line, and the next one that starts a round has it`, async () => {
+      const { f, claude, codex, chat } = await world({ access: "full" });
+      await f.api.sendMessage(chat, { text: "one" });
+      const running = await claude.session();
+      await f.api.changeChatSettings(chat, { agent: "codex" });
+      await post(f, chat, "two");
+      running.end("done", { sessionId: "s-1" });
+      await chatEvent(f, chat, "message", 3);
+      expect(running.messages).toHaveLength(1);
+      expect(await lines(f, chat)).toEqual([]);
+      await post(f, chat, "three");
+      await codex.session();
+      expect(await lines(f, chat)).toEqual(["three"]);
+      await f.stop();
+    });
+
+    test(`from ${from}, a message the running reply did not take has the line when the new agent reads it`, async () => {
+      const { f, claude, codex, chat } = await world({ access: "full" });
+      await f.api.sendMessage(chat, { text: "one" });
+      const running = await claude.session();
+      running.sendMessage = () => Promise.resolve(false);
+      await f.api.changeChatSettings(chat, { agent: "codex" });
+      await post(f, chat, "two");
+      await post(f, chat, "three");
+      expect(await lines(f, chat)).toEqual([]);
+      const stream = await follow(f, chat);
+      running.end("done", { sessionId: "s-1" });
+      await codex.session();
+      expect(await lines(f, chat)).toEqual(["two"]);
+      // A client that already holds the message is told of it again, with the mark.
+      const told = await stream.until((event) => event.type === "message" && event.message.newSession === true);
+      expect(told.data).toMatchObject({ type: "message", message: { text: "two" } });
+      stream.close();
+      await f.stop();
+    });
+  }
+
   test("no line is drawn for a choice taken back before a message, nor for a change in the bot's settings", async () => {
     const { f, claude, agy, chat } = await world({ access: "full" });
     await turn(f, claude, chat, "one", 1);
@@ -220,6 +282,35 @@ describe("the agent of one bot's chat", () => {
     expect((await f.api.readChat(chat)).messages).toHaveLength(0);
     expect((await f.api.readChat(chat)).settings?.agent).toEqual({ value: "codex", isDefault: false });
     expect((await f.api.changeChatSettings(chat, { agent: null })).agent).toEqual({ value: "claude", isDefault: true });
+    await f.stop();
+  });
+
+  test("waiting messages of a chat whose chosen agent is gone are not sent, by hand or when the reply ends", async () => {
+    const { f, claude, codex, installed, chat } = await world({ access: "full" });
+    await f.api.sendMessage(chat, { text: "one" });
+    const running = await claude.session();
+    running.sendMessage = () => Promise.resolve(false);
+    const held = (await f.api.sendMessage(chat, { text: "two" })).waiting;
+    if (held === undefined) throw new Error("not waiting");
+    await f.api.changeChatSettings(chat, { agent: "codex" });
+    installed.delete("codex");
+
+    const said = await refusal(f.api.sendWaiting(chat, held.id));
+    expect(said.message).toBe('this server does not run an agent named "codex"');
+    // The round the message would start, had it gone.
+    const next = codex.session();
+    running.end("done", { sessionId: "s-1" });
+    await Promise.race([f.chats.run(chat), next]);
+    const read = await f.api.readChat(chat);
+    expect(read.messages.map((message) => message.text)).toEqual(["one", ""]);
+    expect(read.waiting?.map((message) => message.text)).toEqual(["two"]);
+    expect(codex.starts).toHaveLength(0);
+
+    // With the agent back, it goes.
+    installed.add("codex");
+    await f.api.sendWaiting(chat, held.id);
+    await next;
+    expect((await f.api.readChat(chat)).waiting).toEqual([]);
     await f.stop();
   });
 

@@ -50,6 +50,7 @@ import {
   ChatInputError,
   ChatNotFoundError,
   ChatReplyFailedError,
+  MissingAgentError,
   UnknownAgentError,
 } from "./errors.ts";
 import {
@@ -71,6 +72,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  NEW_AGENT_FACT,
   WAITING_EDIT_FACT,
   WAITING_END_FACT,
   WAITING_FACT,
@@ -219,6 +221,7 @@ class ChatService implements Chats {
   private readonly attachmentsDir: string | undefined;
   private readonly uploads: Uploads | undefined;
   private readonly sessions: AgentSessions;
+  private readonly installed: ((agent: string) => boolean) | undefined;
   private readonly clock: () => number;
   private readonly newId: () => string;
   private readonly newMessageId: () => string;
@@ -267,6 +270,7 @@ class ChatService implements Chats {
         ? undefined
         : new Uploads(join(options.attachmentsDir, UPLOADS_FOLDER), options.timers, options.uploadTtlMs);
     this.sessions = options.sessions ?? new AgentSessions();
+    this.installed = options.installed;
     this.placeFor = options.placeFor;
     this.nodeFor = options.nodeFor;
     this.memoryFor = options.memoryFor;
@@ -400,15 +404,15 @@ class ChatService implements Chats {
 
   async post(id: string, input: SendMessageInput, options: PostOptions = {}): Promise<ChatMessage> {
     await this.requireChat(id);
+    const sender: ChatMessageSender = options.sender ?? { type: "person" };
+    if (sender.type === "person") this.requireChosenAgent(id);
     const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
     const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
-    const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
     // The person's request for a new session waits for a message of the person; the server's own is for its own message.
     const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
-    const newAgent = options.toRunning !== true && this.firstForNewAgent(id);
     const payload = messageFactPayload({
       id: messageId,
       role: "person",
@@ -417,7 +421,6 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
-      ...(newAgent ? { newAgent: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
     });
     // The person's next message takes the waiting ones before it, in the same write.
@@ -441,7 +444,6 @@ class ChatService implements Chats {
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
-      ...(newAgent ? { newAgent: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
       time: fact.time,
       seq: fact.seq,
@@ -537,6 +539,7 @@ class ChatService implements Chats {
   async enqueue(id: string, input: SendMessageInput): Promise<ChatMessage | undefined> {
     await this.requireChat(id);
     if (!this.busy(id)) return undefined;
+    this.requireChosenAgent(id);
     const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
     const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
@@ -613,6 +616,7 @@ class ChatService implements Chats {
     await this.requireChat(id);
     const found = this.findWaiting(id, messageId);
     if (!found.ok) return found;
+    this.requireChosenAgent(id);
     const message = found.message;
     const key = this.waiterKey(id, messageId);
     this.sending.add(key);
@@ -695,9 +699,7 @@ class ChatService implements Chats {
 
   /** The writes that turn waiting messages into messages of the chat: each message, then the end of its waiting. */
   private releasedFacts(id: string, messages: readonly ChatMessage[]): NewFact[] {
-    // A waiting message takes the agent of the time it is sent, and only the first of them begins its session.
-    const newAgent = this.firstForNewAgent(id);
-    return messages.flatMap((message, index) => [
+    return messages.flatMap((message) => [
       {
         kind: MESSAGE_FACT,
         payload: messageFactPayload({
@@ -707,7 +709,6 @@ class ChatService implements Chats {
           attachments: message.attachments,
           ...(message.sender === undefined ? {} : { sender: message.sender }),
           ...(message.newSession === true ? { newSession: true } : {}),
-          ...(newAgent && index === 0 ? { newAgent: true } : {}),
           ...(message.saveMemory === true ? { saveMemory: true } : {}),
         }),
         cause: "chats:waiting-sent",
@@ -719,6 +720,8 @@ class ChatService implements Chats {
 
   /** The writes that send every waiting message not being sent already, in their order. */
   private releaseFacts(id: string): NewFact[] {
+    // They stay waiting while the chosen agent is gone: none could be read.
+    if (this.missingChosenAgent(id) !== undefined) return [];
     const waiting = this.readWaiting(id).waiting.filter((item) => !this.sending.has(this.waiterKey(id, item.id)));
     return this.releasedFacts(id, waiting);
   }
@@ -978,12 +981,42 @@ class ChatService implements Chats {
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
   }
 
-  /** Whether the next message is the first for an agent chosen for the chat, in place of one that had a session. */
-  private firstForNewAgent(id: string): boolean {
+  /**
+   * The line "New chat" of a changed agent stands before the first message that
+   * agent reads, whichever way it came. Only the round that takes its messages
+   * knows which that is: one sent while the earlier agent replied may have gone
+   * to that reply.
+   */
+  private markNewAgent(id: string, first: ChatMessage | undefined, agent: string): void {
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
-    if (stored === undefined) return false;
+    if (stored === undefined || first === undefined) return;
     const meta = decodeChatMeta(stored);
-    return meta.switched === true && meta.session !== undefined && meta.session.agent !== agentOfChat(meta);
+    const { switched, ...rest } = meta;
+    // A choice made since the round was prepared is for the next round.
+    if (switched !== true || agentOfChat(meta) !== agent || meta.session === undefined || meta.session.agent === agent) return;
+    this.appendFacts([
+      {
+        kind: NEW_AGENT_FACT,
+        payload: messageFactPayload({ ...first, newAgent: true }),
+        cause: "chats:new-agent",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(rest), "chats:session");
+  }
+
+  /** The agent chosen for a chat that this server or computer no longer has. */
+  private missingChosenAgent(id: string): string | undefined {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    const agent = stored === undefined ? undefined : decodeChatMeta(stored).chosen?.agent;
+    if (agent === undefined || (this.adapters.has(agent) && (this.installed?.(agent) ?? true))) return undefined;
+    return agent;
+  }
+
+  /** Every way a message of the person comes in asks this before it stores or releases one. */
+  private requireChosenAgent(id: string): void {
+    const agent = this.missingChosenAgent(id);
+    if (agent !== undefined) throw new MissingAgentError(agent);
   }
 
   /** Whether the next message of a person starts a new session. The request stays until a round has started one. */
@@ -1394,6 +1427,7 @@ class ChatService implements Chats {
     let reply: ChatMessage | undefined;
     try {
       const round = await this.prepareRound(active, pending, messages);
+      this.markNewAgent(chatId, pending[0], round.start.session.agent);
       const session = await this.openSession(active, round);
       active.session = session;
       const startedAt = this.clock();

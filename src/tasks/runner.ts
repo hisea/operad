@@ -188,6 +188,8 @@ export interface RunnerOptions {
   /** The home's bots, or a bot service; without it the bots in the store are used. */
   readonly bots?: Bots | readonly Bot[] | undefined;
   readonly home: string;
+  /** Whether this computer has an agent's program; unset, all are here. */
+  readonly installed?: ((agent: string) => boolean) | undefined;
   readonly watchOptions?: FileWatchOptions | undefined;
   readonly attachmentsDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -585,6 +587,7 @@ class TaskRunner implements Runner {
     this.chats = time("reading chats", () => openChats({
       store: options.store,
       adapters: this.adapters,
+      ...(options.installed === undefined ? {} : { installed: options.installed }),
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
       nodeFor: (id) => this.nodeRounds.get(id),

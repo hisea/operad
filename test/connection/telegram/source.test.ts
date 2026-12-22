@@ -11,6 +11,7 @@ import {
   type TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
 import { FakeApi, createTelegramWorld, openTelegramChats, update } from "./support.ts";
+import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -190,6 +191,42 @@ describe("reading updates", () => {
     await source.poll();
     await w.adapter.session();
     expect((await w.chats.get("bot-default"))?.messages[0]?.text).toBe("hello");
+    w.close();
+  });
+});
+
+describe("a bot's chat whose chosen agent is gone", () => {
+  test("answers the person with the refusal, stores nothing, and does not read the update again", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+    });
+    api.updates = [update(100, 42, 42, "start")];
+    await source.poll();
+    (await w.adapter.session()).end("done");
+    await w.chats.run("bot-default");
+    const codex = new AwaitedAdapter("codex");
+    w.chats.setAdapters([w.adapter, codex]);
+    await w.chats.choose("bot-default", { agent: "codex" });
+    w.chats.setAdapters([w.adapter]);
+    const before = (await w.chats.get("bot-default"))?.messages.length;
+
+    api.updates = [update(101, 42, 42, "are you there?")];
+    await source.poll();
+    await source.poll();
+
+    expect(api.sent.map((message) => message.text)).toEqual(["codex is not installed on this computer."]);
+    expect((await w.chats.get("bot-default"))?.messages).toHaveLength(before ?? -1);
+    expect(readOffset(w.home)).toBe(102);
+    expect(w.adapter.sessions).toHaveLength(1);
     w.close();
   });
 });

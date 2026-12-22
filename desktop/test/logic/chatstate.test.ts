@@ -177,3 +177,24 @@ describe("the chat's events", () => {
     expect(states.slice(0, 3)).toEqual(["live", "reconnecting", "live"]);
   });
 });
+
+describe("a message told again as the start of a new session", () => {
+  const first = message({ id: "m1", from: "person", text: "one" });
+  const reply = message({ id: "m2", from: "agent", text: "ok" });
+  const second = message({ id: "m3", from: "person", text: "two" });
+  const told = (view: ChatView, newSession: boolean): ChatView =>
+    applyEvent(view, { id: "9", data: { type: "message", message: { ...second, ...(newSession ? { newSession: true } : {}) } } });
+
+  test("gets the line before it once, and the message is not there twice", () => {
+    const held = chatView(chat({ messages: [first, reply, second] }));
+    const marked = told(told(held, true), true);
+    expect(marked.begins).toEqual(["m2"]);
+    expect(marked.messages.map((one) => one.id)).toEqual(["m1", "m2", "m3"]);
+    expect(chatView(chat({ messages: marked.messages })).begins).toEqual(["m2"]);
+  });
+
+  test("without the mark changes nothing", () => {
+    const held = chatView(chat({ messages: [first, reply, second] }));
+    expect(told(held, false).begins).toEqual([]);
+  });
+});

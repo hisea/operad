@@ -53,7 +53,7 @@ import {
   mcpServerState,
 } from "../bots/index.ts";
 import { MCP_AGENTS } from "./bot-mcp.ts";
-import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
+import { chatContext, isPicture, MissingAgentError, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -836,11 +836,10 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     return { chat: after.id, delivered, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots) };
   }
   await ensureOwnChat(options, id, target);
-  if (target.kind === "bot") await refuseMissingAgent(options, id);
   // A message sent while a reply runs waits for it to end, with its files.
-  const waiting = await options.chats.enqueue(id, { text, uploads });
+  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, { text, uploads }));
   if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await options.chats.post(id, { text, uploads });
+  const message = await refusingMissingAgent(() => options.chats.post(id, { text, uploads }));
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
@@ -853,11 +852,10 @@ async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promi
   const target = chatTarget(options, id);
   if (target.kind !== "bot") throw new HttpRefusal(409, SAVE_MEMORY_REFUSED);
   await ensureOwnChat(options, id, target);
-  await refuseMissingAgent(options, id);
   const given = { text: SAVE_MEMORY_TEXT, saveMemory: true };
-  const waiting = await options.chats.enqueue(id, given);
+  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, given));
   if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await options.chats.post(id, given);
+  const message = await refusingMissingAgent(() => options.chats.post(id, given));
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
@@ -958,10 +956,14 @@ function checkChoice(options: ResourcesOptions, bot: Bot, given: Json, now: Chat
   }
 }
 
-/** A message for a chat whose chosen agent is gone is refused: the chat does not switch by itself. */
-async function refuseMissingAgent(options: ResourcesOptions, id: string): Promise<void> {
-  const agent = (await options.chats.chosen(id)).agent;
-  if (agent !== undefined && !agentHere(options, agent)) throw missingAgent(agent);
+/** The chats' refusal of a message for a chosen agent that is gone, in the words of the settings' own. */
+async function refusingMissingAgent<T>(act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (error) {
+    if (error instanceof MissingAgentError) throw missingAgent(error.agent);
+    throw error;
+  }
 }
 
 function botOfOwnChat(input: HandlerInput, options: ResourcesOptions, why: string): { readonly id: string; readonly bot: Bot; readonly target: ChatTarget } {
@@ -1073,7 +1075,7 @@ async function withdrawWaiting(input: HandlerInput, options: ResourcesOptions): 
 
 async function sendWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const message = param(input, "message");
-  const { id, outcome } = await waitingAction(input, options, (chat, found) => options.chats.sendWaitingNow(chat, found));
+  const { id, outcome } = await waitingAction(input, options, (chat, found) => refusingMissingAgent(() => options.chats.sendWaitingNow(chat, found)));
   if (outcome.ok) return { chat: id, sent: true, message: messageJson(outcome.message) };
   // The agent could not take it: it still waits, and the answer says so.
   const kept = (await options.chats.waiting(id)).find((item) => item.id === message);

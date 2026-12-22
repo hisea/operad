@@ -1586,11 +1586,13 @@ export interface OperadClient {
    */
   changeBot(bot: string, body: BotUpdate, signal?: AbortSignal): Promise<Bot>;
   /**
-   * Set the model, the effort or the access of one chat of a bot, over the bot's own, which do
-   * not change. It holds from the next turn, a reply that runs keeps what it started with, and
-   * it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot
-   * carry is refused with 409 and the reason, and nothing changes. An app's token only: a
-   * session of a bot or a task can neither raise nor lower the access.
+   * Set the agent, the model, the effort or the access of one chat of a bot, over the bot's
+   * own, which do not change. It holds from the next turn, a reply that runs keeps what it
+   * started with, and it is kept over a restart. A null puts the bot's own back. Another agent
+   * starts a new session, with its own default model and effort and the bot's access. An agent
+   * that is not installed or cannot carry the bot's access, and a value the chat's agent
+   * cannot carry, are refused with 409 and the reason, and nothing changes. An app's token
+   * only: a session of a bot or a task can neither raise nor lower the access.
    */
   changeChatSettings(chat: string, body: ChatSettingsChange, signal?: AbortSignal): Promise<ChatSettings>;
   /**

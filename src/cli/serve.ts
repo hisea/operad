@@ -385,6 +385,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         botTools: (bot, chat) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot, chat),
         store,
         adapters,
+        installed: (agent: string) => agentProgramFound(agent, home),
         adaptersFor,
         agents: agents.settings,
         projects: projects.projects,
