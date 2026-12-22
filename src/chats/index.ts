@@ -8,6 +8,7 @@ export * from "./types.ts";
 export * from "./attachments.ts";
 export { isPicture, MAX_UPLOAD_BYTES, MAX_UPLOADS, MAX_UPLOADS_TOTAL_BYTES, UPLOAD_TTL_MS, type ChatUpload, type UploadClaim } from "./uploads.ts";
 export * from "./items.ts";
+export { isPersonsOwn, typedSkillText, FIELD_COMMANDS } from "./typed-skill.ts";
 export { SecretMask, type SecretMaskOptions } from "./secret-mask.ts";
 export { chatContext, contextOfUsage } from "./context.ts";
 export { openChats } from "./chats.ts";

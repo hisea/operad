@@ -47,7 +47,10 @@ import {
   type Bots,
   type McpServerGiven,
   type NewBot,
+  botSkillList,
+  mcpServerState,
 } from "../bots/index.ts";
+import { MCP_AGENTS } from "./bot-mcp.ts";
 import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
@@ -936,6 +939,17 @@ async function changeChatSettings(input: HandlerInput, options: ResourcesOptions
   return chatSettingsJson(options, bot, chosen);
 }
 
+/** What the sessions of a bot's chat are given besides the agent: its skills and its tool servers, read at each request. */
+function readChatTools(input: HandlerInput, options: ResourcesOptions): Json {
+  const { bot } = botOfOwnChat(input, options, "only the chat of a bot has skills and tool servers");
+  const servers = MCP_AGENTS.includes(bot.agent) ? (bot.mcpServers ?? []) : [];
+  return {
+    skills: botSkillList(bot).map((skill) => ({ name: skill.name, ...optional("description", skill.description) })),
+    // Names and states only: a command line may hold a secret.
+    toolServers: servers.map((server) => ({ name: server.name, state: mcpServerState(options.store, bot.id, server) })),
+  };
+}
+
 async function stopChat(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const id = param(input, "chat");
   const target = chatTarget(options, id);
@@ -1463,7 +1477,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   startReview: (input, options) => {
     const bot = botNamed(options, param(input, "bot"));
     const reviews = options.reviews;
-    if (reviews === undefined) throw new HttpRefusal(409, "this server does not reflect bots");
+    if (reviews === undefined) throw new HttpRefusal(409, "Bots cannot reflect on this server.");
     const run = reviews.start(bot.id, "person");
     void run?.catch((error: unknown) => options.log(`bot ${bot.id}: its review failed: ${messageOf(error)}`));
     return { started: run !== undefined };
@@ -1478,6 +1492,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   saveMemory,
   stopChat,
   changeChatSettings,
+  readChatTools,
   changeWaiting,
   withdrawWaiting,
   sendWaiting,

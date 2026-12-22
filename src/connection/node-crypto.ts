@@ -99,6 +99,7 @@ export const NODE_PATHS = {
   brought: "/worker-node/brought",
   output: "/worker-node/output",
   exit: "/worker-node/exit",
+  held: "/worker-node/held",
 } as const;
 
 /** The header that names a connected node's session on its heartbeats and its code request. */

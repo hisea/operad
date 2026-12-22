@@ -1,7 +1,7 @@
 /**
  * What a round starts from, decided from the stored chat and what its owner
  * gives it. Plain functions: nothing here reads or writes the store, takes a
- * place or starts an agent.
+ * place or starts an agent; the text of a typed skill is read from its folder.
  */
 
 import {
@@ -17,10 +17,15 @@ import {
 import { compactedLast } from "./context.ts";
 import { earlierConversation } from "./history.ts";
 import type { ChatMeta, SessionStart } from "./persistence.ts";
+import { isPersonsOwn, typedSkillText, type TypedMessage } from "./typed-skill.ts";
 import type { ChatAgentSettings, ChatMcp, ChatMemoryKeeping, ChatMessage, ChatSessionTools } from "./types.ts";
 
 /** The prompt for a set of messages: each in its own block, with its files. */
-export function promptFor(messages: readonly ChatMessage[], savePrompt?: string | undefined): string {
+export function promptFor(
+  messages: readonly ChatMessage[],
+  savePrompt?: string | undefined,
+  textFor: (message: TypedMessage) => string = (message) => message.text,
+): string {
   const parts = messages.map((message) => {
     // A person's "Save memory" gives the agent the bot's save prompt, not the words on the button.
     if (message.saveMemory === true && savePrompt !== undefined) return savePrompt;
@@ -28,7 +33,7 @@ export function promptFor(messages: readonly ChatMessage[], savePrompt?: string 
       (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
     );
     const body = [
-      message.text,
+      textFor(message),
       fileLines.length === 0 ? "" : `Attached files:\n${fileLines.join("\n")}`,
     ]
       .filter((part) => part.length > 0)
@@ -101,8 +106,10 @@ export interface RoundStart {
   readonly startsFresh: boolean;
   /** What the chat keeps of how this session was started. */
   readonly session: SessionStart;
-  /** What the messages of the round say to the agent. */
+  /** What the messages of the round say, as they are in the chat; the memory they name is found in it, not in a skill's text. */
   readonly words: string;
+  /** The text of a message as the agent is given it: a typed skill's text comes before the person's words. */
+  readonly textFor: (message: TypedMessage) => string;
   /** The bot's memory it is given: as a new session starts with it, again after a compaction, or none. */
   readonly memory: "start" | "again" | undefined;
   readonly model: string | undefined;
@@ -117,6 +124,12 @@ function memoryOf(
 ): RoundStart["memory"] {
   if (sessionId === undefined) return "start";
   return keepsMemory && compactedLast(messages, sessionId) ? "again" : undefined;
+}
+
+/** How the agent is given a message: what the person typed stays in the chat, the agent may be given a skill's text before it. */
+function textForOf(typedSkills: boolean, skills: readonly string[], agent: string): RoundStart["textFor"] {
+  return (message) =>
+    typedSkills && isPersonsOwn(message) ? typedSkillText(message.text, skills, agent) : message.text;
 }
 
 /** Decides what a round starts from. */
@@ -140,6 +153,7 @@ export function roundStart(given: RoundGiven): RoundStart {
     startsFresh: asked,
     session: { agent, skills, ...(goesOn ? {} : { once: true }) },
     words: promptFor(given.pending, keeping?.save),
+    textFor: textForOf(given.settings?.typedSkills === true, skills, agent),
     memory: memoryOf(sessionId, messages, keeping !== undefined),
     model: meta.chosen?.model ?? meta.model,
     effort: meta.chosen?.effort ?? given.settings?.effort,
@@ -164,9 +178,10 @@ export function roundRequest(given: RoundGiven, start: RoundStart, gifts: RoundG
   const searchTool = tools !== undefined && keeping !== undefined ? "search_memory" : undefined;
   // A new session that takes the place of an earlier one, not asked for, is told what was just said.
   const history = start.replaces ? earlierConversation(given.messages, given.pending, searchTool) : undefined;
+  const words = promptFor(given.pending, keeping?.save, start.textFor);
   return {
     cwd: given.meta.folder,
-    prompt: [gifts.memory, history, start.words].filter((part) => part !== undefined && part.length > 0).join("\n\n"),
+    prompt: [gifts.memory, history, words].filter((part) => part !== undefined && part.length > 0).join("\n\n"),
     access: given.access,
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),

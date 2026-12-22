@@ -42,6 +42,7 @@ import {
   type RoundStart,
 } from "./round-start.ts";
 import { SecretMask } from "./secret-mask.ts";
+import type { TypedMessage } from "./typed-skill.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -100,6 +101,8 @@ import {
 } from "./types.ts";
 
 interface ActiveRun {
+  /** The text of a message as this round's agent is given it. */
+  textFor: (message: TypedMessage) => string;
   readonly chatId: string;
   session: AgentSession | undefined;
   readonly sessionReady: Promise<AgentSession | undefined>;
@@ -485,7 +488,8 @@ class ChatService implements Chats {
       const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
       if (session === undefined || active.ended) return false;
       try {
-        if (!(await session.sendMessage(message))) return false;
+        const given = active.textFor({ role: "person", text: message, sender: options?.sender });
+        if (!(await session.sendMessage(given))) return false;
       } catch {
         return false;
       }
@@ -622,7 +626,7 @@ class ChatService implements Chats {
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
         if (session === undefined || active.ended) return false;
         try {
-          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save)))) return false;
+          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save, active.textFor)))) return false;
         } catch {
           return false;
         }
@@ -1207,7 +1211,7 @@ class ChatService implements Chats {
       const session = active.session ?? (await active.sessionReady);
       if (session === undefined || active.ended) return;
       try {
-        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save));
+        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save, active.textFor));
         if (delivered) active.taken.add(message.id);
       } catch {
         // The message waits for the next round.
@@ -1404,6 +1408,7 @@ class ChatService implements Chats {
       resolveSession,
       taken: new Set(pending.map((message) => message.id)),
       delivering: new Set(),
+      textFor: (message) => message.text,
       questions: new Map(),
       agentClosed: new Set(),
       abort: new AbortController(),
@@ -1466,6 +1471,8 @@ class ChatService implements Chats {
       keeping: this.memoryKeepingFor?.(chatId),
     };
     const start = roundStart(given);
+    // A message sent during the reply is read as the round's own are.
+    active.textFor = start.textFor;
     const memory = this.memoryText(chatId, start, given.keeping);
     // On the run at once: whatever fails after this, the session's credential is ended.
     active.tools = this.toolsFor?.(chatId, adapter.name);

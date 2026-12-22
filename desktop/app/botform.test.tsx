@@ -1053,11 +1053,11 @@ test("Memory: Reflect automatically with its line, a switch that sends the chang
   await app.press("id:review-now");
   await app.waitUntil(() => w.reviewed.length === 1);
   expect(w.reviewed).toEqual(["research"]);
-  w.review = () => refused("this server does not reflect bots");
+  w.review = () => refused("Bots cannot reflect on this server.");
   await app.press("id:review-now");
   await app.waitFor("id:problem:memory");
-  expect(app.texts()).toContain("this server does not reflect bots");
-  expect(app.accessibility("id:review-switch")?.description).toBe("this server does not reflect bots");
+  expect(app.texts()).toContain("Bots cannot reflect on this server.");
+  expect(app.accessibility("id:review-switch")?.description).toBe("Bots cannot reflect on this server.");
 });
 
 test("Memory in Chinese: 记忆, 自动回顾 with its line, and 立即回顾", async () => {

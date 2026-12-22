@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../platform/support.ts";
-import type { Store } from "../../store/index.ts";
+import type { Fact, Store } from "../../store/index.ts";
 import { botsFolder, oldBotsFolder } from "../bots.ts";
 
 /** The directory a bot's memory lives in, under its own folder (`Bot.ownFolder`). */
@@ -168,11 +168,23 @@ export async function chatMessages(
   store: Store,
   chat: string,
 ): Promise<readonly IndexedChatMessage[]> {
+  const facts: Fact[] = [];
+  for await (const fact of store.read({ object: { type: "chat", id: chat } })) facts.push(fact);
+  return messagesOfFacts(store, chat, facts);
+}
+
+/** A chat's messages as they were at one position of the log, read at once. */
+export function chatMessagesAt(store: Store, chat: string, seq: number): readonly IndexedChatMessage[] {
+  const facts = store.readSync({ object: { type: "chat", id: chat } });
+  return messagesOfFacts(store, chat, facts.filter((fact) => fact.seq <= seq));
+}
+
+function messagesOfFacts(store: Store, chat: string, facts: readonly Fact[]): readonly IndexedChatMessage[] {
   const order: string[] = [];
   const messages = new Map<string, IndexedChatMessage>();
   const changes = new Map<string, { readonly text?: string; readonly withdrawn?: true }>();
   let sawFact = false;
-  for await (const fact of store.read({ object: { type: "chat", id: chat } })) {
+  for (const fact of facts) {
     if (fact.kind === MESSAGE_FACT) {
       sawFact = true;
       const message = messageOfPayload(fact.payload);

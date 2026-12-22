@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { changeEventStream } from "../../src/connection/stream.ts";
+import { changeEventStream, chatEventStream } from "../../src/connection/stream.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
 import { BOT_OBJECT_TYPE } from "../../src/bots/bots.ts";
 import { NODE_ID, NODE_TYPE } from "../../src/connection/tailnet/index.ts";
@@ -10,6 +10,7 @@ import {
   revokeClientToken,
   servedProjectsFact,
   verifyClientToken,
+  type Fact,
 } from "../../src/index.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
 import { httpFixture, type HttpFixture } from "./http-support.ts";
@@ -56,6 +57,32 @@ describe("the change stream", () => {
     f.store.purge([{ type: "task", id: task }], "test");
     expect((await stream.next()).data).toEqual({ type: "task", task, owner: { type: "project", id: "alpha" } });
     stream.close();
+    await f.stop();
+  });
+
+  test("the streams ask the store for what they send alone, and for no stored object's data", async () => {
+    const f = await httpFixture();
+    const task = await openTask(f, "one");
+    const facts: Fact[] = [];
+    const watch = f.store.watch.bind(f.store);
+    f.store.watch = (listener, options) =>
+      watch((fact) => {
+        facts.push(fact);
+        listener(fact);
+      }, options);
+    f.store.put("mcp-told", "lead", { tasks: {} }, "test");
+    f.store.put("chat", "another", { agent: "fake" }, "test");
+    const tail = { lastEventId: "0", authorised: () => true, track: () => () => undefined };
+    const changes = changeEventStream(f.resources, tail);
+    expect(new Set(facts.map((fact) => fact.object?.type))).not.toContain("mcp-told");
+    expect(facts.some((fact) => fact.object?.id === task)).toBe(true);
+    expect(facts.filter((fact) => fact.kind === "object.put").every((fact) => fact.payload === null)).toBe(true);
+    facts.length = 0;
+    const chat = chatEventStream(f.resources, { ...tail, chat: "project-alpha" });
+    expect(facts.filter((fact) => fact.object?.type === "chat" && fact.object.id !== "project-alpha")).toEqual([]);
+    expect(facts.filter((fact) => fact.object?.type === "task")).toEqual([]);
+    await changes.body?.cancel();
+    await chat.body?.cancel();
     await f.stop();
   });
 

@@ -1,6 +1,8 @@
 /** What a round starts from, one case a branch: no store, no chat and no agent. */
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { defaultAccess, withAccessLevel, type AgentNode } from "../../src/agents/index.ts";
 import { nodeSessionId } from "../../src/agents/session-place.ts";
 import type { ChatMeta } from "../../src/chats/persistence.ts";
@@ -12,7 +14,10 @@ import {
   type RoundGiven,
   type RoundStart,
 } from "../../src/chats/round-start.ts";
+import { cleanupTempRoots, tempRootSync } from "../support.ts";
 import type { ChatMemoryKeeping, ChatMessage, ChatSessionTools } from "../../src/chats/types.ts";
+
+afterAll(cleanupTempRoots);
 
 const META: ChatMeta = { agent: "claude", folder: "/work", access: defaultAccess(), createdAt: 1, updatedAt: 1 };
 const KEEPING: ChatMemoryKeeping = { again: () => "[AGAIN]", save: "SAVE", compactAt: 0.9 };
@@ -203,6 +208,24 @@ describe("the request of a round", () => {
   test("an empty list of servers and an empty memory leave nothing behind", () => {
     const all = request({}, { memory: "", mcp: { servers: [], lines: ["off"], secrets: [] } });
     expect(all).toEqual({ cwd: "/work", prompt: "says now", access: defaultAccess() });
+  });
+
+  const folder = join(tempRootSync(), "sum");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "SKILL.md"), "---\nname: sum\ndescription: Adds.\n---\n\nAdd the numbers.\n");
+  const typed = person("now", { text: "/sum 1 2" });
+  const bot = { skills: [folder], typedSkills: true };
+  const typedCases: readonly (readonly [string, Partial<RoundGiven>, boolean])[] = [
+    ["a typed skill's text goes to the agent", { settings: bot, pending: [typed] }, true],
+    ["not where skills cannot be typed", { settings: { skills: [folder] }, pending: [typed] }, false],
+    ["nor for a message that is not the person's own", { settings: bot, pending: [{ ...typed, role: "agent" }] }, false],
+  ];
+  test.each(typedCases)("%s, and the round's words stay as typed", (_name, more, reaches) => {
+    const all = given({ messages: [], ...more });
+    const start = roundStart(all);
+    expect(start.words).toBe("/sum 1 2");
+    expect(roundRequest(all, start, {}).prompt.includes("Add the numbers.")).toBe(reaches);
+    expect(start.textFor(all.pending[0] ?? typed).includes("Add the numbers.")).toBe(reaches);
   });
 
   const elsewhere = { meta: { ...META, session: { agent: "codex", skills: [] } } };

@@ -138,6 +138,18 @@ export function dropPins(store: Store, bot: string, keep: readonly BotMcpServer[
   } while (cursor !== undefined);
 }
 
+/** How one of a bot's tool servers stands: given to its sessions, kept off, or off until the person answers. */
+export type McpServerState = "on" | "off" | "waiting";
+
+/** The state of a server by its setting and the tools kept for it; nothing of the server itself is read. */
+export function mcpServerState(store: Store, bot: string, server: BotMcpServer): McpServerState {
+  if (server.off === true) return "off";
+  const pin = readPin(store, bot, server.name);
+  if (pin === undefined || pin.spec !== specOf(server)) return "on";
+  if (pin.asked !== undefined) return "waiting";
+  return pin.declined === undefined ? "on" : "off";
+}
+
 /** A text of outside origin as quoted data, cut short. */
 function quoted(text: string): string {
   const cut = [...text.replace(/\s+/g, " ").trim()];
