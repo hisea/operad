@@ -1143,7 +1143,7 @@ test("the Terminal page: a tab is 30px tall with radius 8 and a round close butt
   await app.waitFor("id:tabcell:x1");
   expect(app.layout("id:tabcell:x1")?.height).toBe(30);
   expect(app.viewStyle("id:tabcell:x1")?.cornerRadii).toEqual([8, 8, 8, 8]);
-  expect(app.viewStyle("id:tabcell:x1")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:tabcell:x1")?.backgroundColor).toBe("#efeff3ff");
   expect(app.viewStyle("id:close:x1")?.cornerRadii).toEqual([9999, 9999, 9999, 9999]);
   expect(app.layout("id:close:x1")?.width).toBe(24);
   await app.waitFor("id:screen:x1");
@@ -1231,7 +1231,7 @@ const THEMES = `${HOME}/Library/Application Support/operad-desktop/themes`;
 
 /** Each built-in theme: how desktop.json chooses it, the appearance it shows in, and its glass ground, sheet, hov, ink and reading face. */
 const FOUR = [
-  { id: "light", wash: "#f4f4f68f", lift: "#ffffffff", menu: "#ffffffff", well: "#f4f4f6ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#ffffffff", edge: "#e6e6eaff", fill: "#f4f4f6ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
+  { id: "light", wash: "#f4f4f68f", lift: "#ffffffff", menu: "#ffffffff", well: "#efeff3ff", scheme: "light", choice: undefined, ground: "#e7e7ecff", glass: "#e7e7ecad", sheet: "#f9f9fbff", edge: "#e2e2e8ff", fill: "#efeff3ff", hov: "#dadae1ff", ink: "#1a1a1eff", mid: "#4d4d56ff", weak: "#5b5b65ff", now: "#35569eff", ok: "#1d7a4bff", err: "#c3242cff", read: "Geist" },
   { id: "dark", wash: "#09090b8c", lift: "#212126ff", menu: "#27272dff", well: "#111114ff", scheme: "dark", choice: undefined, ground: "#09090bff", glass: "#09090bad", sheet: "#1c1c21ff", edge: "#2b2b32ff", fill: "#282830ff", hov: "#222228ff", ink: "#ededf0ff", mid: "#bebec7ff", weak: "#9d9da7ff", now: "#8faef0ff", ok: "#62c795ff", err: "#f58086ff", read: "Geist" },
   { id: "paper", wash: "#f4f1eb8f", lift: "#fffdf9ff", menu: "#fffdf9ff", well: "#f3ece0ff", scheme: "light", choice: { light: "paper", dark: "paper-dark" }, ground: "#e7dfd2ff", glass: "#e7dfd2ad", sheet: "#fbf8f2ff", edge: "#e2d9caff", fill: "#f3ece0ff", hov: "#d9cebbff", ink: "#2b2722ff", mid: "#54493eff", weak: "#5f5446ff", now: "#9a4a2bff", ok: "#3f6b45ff", err: "#a33a2aff", read: "Newsreader" },
   { id: "paper-dark", wash: "#0d0b098c", lift: "#28231dff", menu: "#2f2922ff", well: "#15110eff", scheme: "dark", choice: { light: "paper", dark: "paper-dark" }, ground: "#0d0b09ff", glass: "#0d0b09ad", sheet: "#231e19ff", edge: "#3a3229ff", fill: "#302921ff", hov: "#2b251dff", ink: "#e8e0d4ff", mid: "#c8baa6ff", weak: "#ac9e8bff", now: "#d08a63ff", ok: "#8fbf98ff", err: "#e88a78ff", read: "Newsreader" },
@@ -1522,7 +1522,7 @@ test("a theme file that fails is refused with one line, and the built-in theme s
   w.files.set(`${THEMES}/dim.tokens`, JSON.stringify({ $extensions: { "io.operad.desktop": { extends: "light" } }, color: { weak: { $value: "#A0A0A8" } } }));
   const app = await openApp(w);
   await app.waitFor("text:dim.tokens: weak on ground is 2.10:1, below 4.5:1");
-  expect(app.viewStyle("id:sheet")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("id:sheet")?.backgroundColor).toBe("#f9f9fbff");
 });
 
 test("the Terminal page sits on the sheet and its screen takes the theme's colors", async () => {
@@ -2270,12 +2270,12 @@ test("an inbox question keeps its typed answer and pick after another item is op
 
 const ADD_QUESTION = {
   id: "q1",
-  text: "Add this project?\n\nFolder: code/tkrs\n\nTest command: bun test",
+  text: "Add this project?\n\nFolder: code/harbor\n\nTest command: bun test",
   askedAt: 1,
   freeText: true,
   choices: [{ label: "Add" }, { label: "Don't add" }],
   details: [
-    { label: "Folder", value: "code/tkrs" },
+    { label: "Folder", value: "code/harbor" },
     { label: "Test command", value: "bun test" },
     { label: "Agent", value: "claude · opus" },
     { label: ".operad/project.json", value: '{\n  "checks": ["bun test"]\n}' },
@@ -2288,9 +2288,9 @@ test("a question with rows shows its title, then the folder, the test command, t
   const app = await openApp(w);
   await app.waitFor("id:question-card:q1");
   expect(app.shows("id:question-card:q1 >> text:Add this project?")).toBe(true);
-  expect(app.shows("id:question-card:q1 >> text:Folder: code/tkrs")).toBe(false);
+  expect(app.shows("id:question-card:q1 >> text:Folder: code/harbor")).toBe(false);
   for (const [at, label, value] of [
-    [0, "Folder", "code/tkrs"],
+    [0, "Folder", "code/harbor"],
     [1, "Test command", "bun test"],
     [2, "Agent", "claude · opus"],
     [3, ".operad/project.json", undefined],
@@ -2679,7 +2679,7 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
   expect(app.layout("id:question-dock")?.width).toBe(694);
   expect(app.layout("id:question-card:q1")?.width).toBe(694);
   expect(app.viewStyle("id:answer-box:q1")?.cornerRadii).toEqual([18, 18, 18, 18]);
-  expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#f4f4f6ff");
+  expect(app.viewStyle("id:answer-box:q1")?.backgroundColor).toBe("#efeff3ff");
 
   // A Tasks row is radius-12 in a radius-16 well; the More button is round; its menu radius-16 with radius-8 items.
   await app.press("id:nav:tasks");
@@ -8039,7 +8039,7 @@ const listOf = (kind: "bots" | "projects", names: readonly string[]): ((origin: 
 
 
 const NAMES = ["Assistant", "Research", "Scout"];
-const PROJECT_NAMES = ["operad", "comonad", "tkrs"];
+const PROJECT_NAMES = ["operad", "atlas", "harbor"];
 
 // A server with `count` bots and `count` projects (none, one or many).
 function withLists(w: World, count: number): World {
@@ -11056,7 +11056,7 @@ test("jump: nothing at the end or within one screen of it, the button from more 
   await app.waitFor("id:jump", { state: "gone" });
 });
 
-for (const [id, ground] of [["light", "#ffffffff"], ["dark", "#2d2d32ff"], ["paper", "#fbf8f2ff"], ["paper-dark", "#332e28ff"]] as const) {
+for (const [id, ground] of [["light", "#f9f9fbff"], ["dark", "#2d2d32ff"], ["paper", "#fbf8f2ff"], ["paper-dark", "#332e28ff"]] as const) {
   test(`jump: ${id}: the button's face has the ground the board draws`, async () => {
     const theme = FOUR.find((one) => one.id === id);
     const made = jumpWorld();

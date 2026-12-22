@@ -720,7 +720,7 @@ test("a reply to a done task opens the new task's chat", async () => {
 
 // The ring of the card shadow and of the soft shadow of each theme (owner, 2026-12-20): a card and the question card or the message field are told apart by it.
 for (const [id, ground, lift, cardRing, softRing] of [
-  ["light", "#ffffff", "#ffffffff", "#14141e1a", "#14141e1a"],
+  ["light", "#f9f9fb", "#ffffffff", "#14141e1a", "#14141e1a"],
   ["dark", "#1c1c21", "#212126ff", "#ffffff12", "#ffffff1a"],
   ["paper", "#fbf8f2", "#fffdf9ff", "#3c28141a", "#3c28141a"],
   ["paper-dark", "#231e19", "#28231dff", "#fff0dc12", "#fff0dc1a"],

@@ -33,7 +33,7 @@ operad is a desktop app for one person who talks to bots and gives tasks to codi
 
 Four themes, set with `data-theme`: `light` (first), `dark`, `paper` and `paper-dark`. Layout, sizes and components are the same in all four. Never write a hex in a component.
 
-- **Paper** is comonad's Paper brought to operad, in light and dark: warm paper and brown ink, or dark brown paper and cream ink, with a russet primary button.
+- **Paper** is the earlier Paper theme brought to operad, in light and dark: warm paper and brown ink, or dark brown paper and cream ink, with a russet primary button.
 - In both paper themes, `title`, `question` and `reading` are set in Newsreader with Songti SC for Chinese, one size larger and with a 28px line for reading: `title-paper`, `question-paper`, `reading-paper`. `bundle.css` does this through `--read`. The sidebar, lists, tables and buttons stay in Geist.
 - In both paper themes, `step` is ochre. The russet `now` and the red `err` are too close to tell a running step from a failed one.
 - The terminal follows the theme: it sits on `sheet`, with no dark slab in a light theme.
