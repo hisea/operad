@@ -285,9 +285,9 @@ export function CommandList(props: {
     const at = props.selected();
     void Promise.resolve().then(() => rows.get(at)?.reveal({ vertical: "nearest", animated: false }));
   });
-  const boxStyle = () => {
+  const roomStyle = () => {
     const room = props.room?.();
-    return [{ boxShadow: shadow("pop") }, room === undefined ? {} : { maxHeight: room }, presence.style()];
+    return room === undefined ? {} : { maxHeight: room };
   };
   return (
     <>
@@ -301,7 +301,7 @@ export function CommandList(props: {
             testID="commands"
             role="listbox"
             accessibilityLabel={WORDS.commands}
-            style={boxStyle()}
+            style={[{ boxShadow: shadow("pop") }, roomStyle(), presence.style()]}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
             <Scroll testID="command-rows" class="max-h-[calc(var(--u)*240)] min-h-0 shrink">

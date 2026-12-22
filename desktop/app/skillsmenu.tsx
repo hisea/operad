@@ -203,9 +203,9 @@ export function SkillsMenu(props: {
       </View>
     </View>
   );
-  const popupStyle = () => {
+  const roomStyle = () => {
     const room = props.room();
-    return [...popupMotion("top", "start").popupStyle, room === undefined ? {} : { maxHeight: room }];
+    return room === undefined ? {} : { maxHeight: room };
   };
   return (
     <Popover
@@ -226,7 +226,7 @@ export function SkillsMenu(props: {
         next = undefined;
       }}
       popupClass="w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-      popupStyle={popupStyle()}
+      popupStyle={popupMotion("top", "start").popupStyle.concat(roomStyle())}
       popupStartingStyle={popupMotion("top", "start").popupStartingStyle}
       popupEndingStyle={popupMotion("top", "start").popupEndingStyle}
       trigger={
