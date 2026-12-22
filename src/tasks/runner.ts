@@ -34,9 +34,7 @@ import { git } from "../projects/git.ts";
 import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
 import { resolveRemote } from "../projects/worktree.ts";
 import type { Projects } from "../projects/projects.ts";
-import type { WorkerNodeHost } from "../projects/node-session.ts";
-import { agentQueueNode, keepOnNodes, keptWorkRef, NODE_AGENT, nodeRunsOnlyPi, openTaskOnNode, type QueueNode } from "../projects/node-agent.ts";
-import { nodeTaskKey, nodeTasksKey } from "../projects/node-session.ts";
+import { NODE_AGENT, nodeRunsOnlyPi } from "../projects/node-agent.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
 import { taskRecordRefs } from "../projects/state.ts";
@@ -55,7 +53,6 @@ import {
   taskReviewRange,
 } from "../projects/review.ts";
 import { openReviewLink } from "../projects/review-link.ts";
-import { workBranch } from "../projects/worktree.ts";
 import type { Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
@@ -95,11 +92,10 @@ import { ServedProjects, type Served, type Site } from "./served-projects.ts";
 import { HomeSettings, SettingsNotes } from "./home-settings.ts";
 import { oneLine } from "./one-line.ts";
 import { LinkTasks, mayWrite, serverCommits } from "./link-tasks.ts";
+import { NodeFolders } from "./node-folders.ts";
 
 export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 
-/** A project that has had work on a worker node: its id and folder, and the node's name. */
-const NODE_PROJECT_TYPE = "worker-node-project";
 const TREE_CLEANUP_TYPE = "task-tree-cleanup";
 /** A removed run whose files are still to be deleted. */
 const EXPIRED_TYPE = "task-expired";
@@ -186,6 +182,7 @@ class TaskRunner implements Runner {
   /** What the HTTP changes to a bot do besides writing `bots.json`. */
   readonly botEffects: BotEffects;
   private readonly settings: HomeSettings;
+  private readonly nodeFolders: NodeFolders;
   private readonly links: LinkTasks;
   private readonly projects: ServedProjects;
   private readonly store: Store;
@@ -196,9 +193,6 @@ class TaskRunner implements Runner {
   private readonly clock: (() => number) | undefined;
   private readonly timers: Clock;
   private readonly timerClock: Clock | undefined;
-  private readonly nodes: WorkerNodeHost | undefined;
-  /** The git refs of work from a node that the log named already. */
-  private readonly saidKeptRefs = new Set<string>();
   private readonly log: (message: string) => void;
   private readonly drivers = new Map<string, Promise<void>>();
   private readonly cleanupTried = new Set<string>();
@@ -208,10 +202,6 @@ class TaskRunner implements Runner {
   private readonly restarted = new Set<string>();
   /** Wakes a task's wait after a passing failure, by task id. */
   private readonly retryWaits = new Map<string, () => void>();
-  /** The worker node the running round of a task works on, by task id. */
-  private readonly nodeRounds = new Map<string, AgentNode>();
-  /** Ends a task's wait for its worker node, by task id. */
-  private readonly nodeWaits = new Map<string, AbortController>();
   /** Stops a task's running prepare command, by task id. */
   private readonly prepareStops = new Map<string, AbortController>();
   private readonly unwatch: () => void;
@@ -229,7 +219,6 @@ class TaskRunner implements Runner {
     this.home = options.home;
     const watchClock = isClock(options.clock) ? options.clock : undefined;
     this.timerClock = watchClock;
-    this.nodes = options.nodes;
     this.env = options.env;
     this.clock = timeOf(options.clock);
     this.timers = isClock(options.clock) ? options.clock : systemClock;
@@ -318,12 +307,22 @@ class TaskRunner implements Runner {
     time("stopped tasks", () => {
       clearTerminalStopMarkers(this.store, this.tasks);
     });
+    this.nodeFolders = new NodeFolders(
+      this.store,
+      this.tasks,
+      this.projects,
+      this.log,
+      () => this.closed,
+      this.timerClock,
+      this.stopController.signal,
+      options.nodes,
+    );
     this.chats = time("reading chats", () => openChats({
       store: options.store,
       adapters,
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
-      nodeFor: (id) => this.nodeRounds.get(id),
+      nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),
       memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),
       settingsFor: (chatId) => {
@@ -375,7 +374,7 @@ class TaskRunner implements Runner {
       });
       this.settings.watchHome();
       for (const project of this.served) this.settings.watchProject(project);
-      this.nodes?.onConnected?.((node) => this.keepOnConnected(node));
+      options.nodes?.onConnected?.((node) => this.nodeFolders.keepOnConnected(node));
       return { unwatchPlaces, unwatch };
     });
     this.unwatchPlaces = watches.unwatchPlaces;
@@ -671,7 +670,7 @@ class TaskRunner implements Runner {
       }
     }
     if (task?.state === "closed") this.prepareStops.get(id)?.abort();
-    if (task?.state !== "working" || task.step !== "work") this.nodeWaits.get(id)?.abort();
+    if (task?.state !== "working" || task.step !== "work") this.nodeFolders.nodeWaits.get(id)?.abort();
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -690,7 +689,7 @@ class TaskRunner implements Runner {
       this.cleanupTask(task.id);
       if (task.review !== undefined) this.cleanupTask(task.review.of);
       if (task.treeOf !== undefined) this.cleanupTask(task.treeOf);
-      this.dropNodeFolders(task);
+      this.nodeFolders.dropNodeFolders(task);
     }
     if (schedule) this.schedule();
   }
@@ -1176,7 +1175,7 @@ class TaskRunner implements Runner {
     const stoppedByServer = this.store.get(RUN_STOP_OBJECT_TYPE, id) !== undefined;
     if (stoppedByServer) this.store.remove(RUN_STOP_OBJECT_TYPE, id, "tasks:run-stop");
     const messages = (await this.chats.get(id))?.messages ?? [];
-    const at = site.kind === "project" ? this.agentNodeOf(task, site.projects) : undefined;
+    const at = site.kind === "project" ? this.nodeFolders.agentNodeOf(task, site.projects) : undefined;
     const lastSession = sessionOf(messages);
     // A session goes on only on the machine it is on.
     let session = lastSession !== undefined && sessionIsOn(lastSession, at?.name) ? lastSession : undefined;
@@ -1326,7 +1325,7 @@ class TaskRunner implements Runner {
     let node: AgentNode | undefined;
     if (at !== undefined && site.kind === "project") {
       if (agent !== NODE_AGENT) throw new Error(nodeRunsOnlyPi(at));
-      const opened = await this.openOnNode(task, site.projects, at, commit, session);
+      const opened = await this.nodeFolders.openOnNode(task, site.projects, at, commit, session);
       if (opened === undefined) return;
       node = opened.node;
       if (opened.sessionLost) session = undefined;
@@ -1466,7 +1465,7 @@ class TaskRunner implements Runner {
       return;
     }
     this.rounds.set(id, sent);
-    if (node !== undefined) this.nodeRounds.set(id, node);
+    if (node !== undefined) this.nodeFolders.nodeRounds.set(id, node);
     try {
       await this.chats.run(id);
     } catch (error) {
@@ -1475,125 +1474,8 @@ class TaskRunner implements Runner {
       if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
     } finally {
       this.rounds.delete(id);
-      const ended = this.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
-      if (ended?.state === "closed" || ended?.state === "done") this.dropNodeFolders(ended);
-    }
-  }
-
-  /** The worker node a task's agent runs on, when its queue names one. */
-  private agentNodeOf(task: Task, projects: Projects): QueueNode | undefined {
-    return agentQueueNode(projects.settings(), task.rules.queue);
-  }
-
-  /**
-   * The tasks of a project whose folders a worker node keeps: those that have
-   * not ended, those whose round still ends, and those whose work from a node
-   * is still under its git ref here.
-   */
-  private keptOnNodes(owner: Task["owner"], projectPath: string): readonly string[] {
-    // One whose round still ends has work there to bring back.
-    const open = this.tasks
-      .list({ owner })
-      .filter((task) => (task.state !== "done" && task.state !== "closed") || this.nodeRounds.has(task.id));
-    // A chain's link that writes works in the chain's own folder; a review or a link that only reads has one of its own.
-    const kept = new Set(open.flatMap((task) => (task.treeOf !== undefined && mayWrite(this.tasks, task) ? [task.id, task.treeOf] : [task.id])));
-    const prefix = keptWorkRef("");
-    const refs = git(projectPath, ["for-each-ref", "--format=%(refname)", prefix]);
-    for (const ref of refs.ok ? refs.out.split("\n").filter((line) => line.startsWith(prefix)) : []) {
-      const id = ref.slice(prefix.length);
-      if (kept.has(id)) continue;
-      kept.add(id);
-      if (this.saidKeptRefs.has(ref)) continue;
-      this.saidKeptRefs.add(ref);
-      this.log(`task ${id}: its folder on a worker node stays, as ${ref} still holds work from there`);
-    }
-    return [...kept];
-  }
-
-  /** Remembers that a project has had work on a node, so the node is told what to keep whenever it connects. */
-  private noteNodeProject(node: string, project: string, path: string): void {
-    const id = `${node}:${nodeTasksKey(path)}:${project}`;
-    if (this.store.get(NODE_PROJECT_TYPE, id) === undefined) {
-      this.store.put(NODE_PROJECT_TYPE, id, { node, project, path }, "tasks:node-project");
-    }
-  }
-
-  /**
-   * A node connected: tells it which folders stay, for each project that has
-   * had work there or names it now, also one that is served no more.
-   */
-  private keepOnConnected(node: string): void {
-    if (this.closed) return;
-    // Two ids may share a folder on the node, which is named after the path: one list holds both.
-    const projects = new Map<string, Set<string>>();
-    const add = (path: string, id: string): void => {
-      projects.set(path, (projects.get(path) ?? new Set()).add(id));
-    };
-    let cursor: string | undefined;
-    do {
-      const page = this.store.list(NODE_PROJECT_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
-      for (const { data } of page.objects) {
-        const { node: named, project, path } = data;
-        if (named === node && typeof project === "string" && typeof path === "string") add(path, project);
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
-    for (const served of this.served) {
-      const queues = Object.values(served.projects.settings().queues);
-      if (queues.some((queue) => queue.workerNode === node)) add(served.projects.projectPath, served.id);
-    }
-    for (const [path, ids] of projects) {
-      try {
-        const kept = [...ids].flatMap((id) => this.keptOnNodes({ type: "project", id }, path));
-        this.nodes?.agents?.(node).keep(nodeTasksKey(path), kept.map(nodeTaskKey));
-      } catch (error) {
-        this.log(`worker node ${node}: could not say which folders of ${path} stay: ${messageOf(error)}`);
-      }
-    }
-  }
-
-  private dropNodeFolders(task: Task): void {
-    const site = this.projects.siteFor(task);
-    if (site?.kind !== "project") return;
-    keepOnNodes(this.nodes, site.projects.settings(), site.projects.projectPath, () => this.keptOnNodes(task.owner, site.projects.projectPath));
-  }
-
-  /** Waits for the worker node and brings it the task's work; undefined when the task no longer waits for it. */
-  private async openOnNode(
-    task: Task,
-    projects: Projects,
-    at: QueueNode,
-    commit: string | undefined,
-    session: string | undefined,
-  ): Promise<{ readonly node: AgentNode; readonly sessionLost: boolean } | undefined> {
-    const folder = mayWrite(this.tasks, task) ? (task.treeOf ?? task.id) : undefined;
-    const work = folder === undefined ? commit : { path: projects.worktreePath(folder), branch: workBranch(folder) };
-    if (work === undefined) throw new Error("the task has no commit to work on");
-    this.noteNodeProject(at.name, task.owner.id, projects.projectPath);
-    const wait = new AbortController();
-    this.nodeWaits.set(task.id, wait);
-    try {
-      const opened = await openTaskOnNode({
-        at,
-        projectPath: projects.projectPath,
-        settings: projects.settings(),
-        folder: folder ?? task.id,
-        work,
-        session,
-        kept: () => this.keptOnNodes(task.owner, projects.projectPath),
-        nodes: this.nodes,
-        clock: this.timerClock,
-        signal: AbortSignal.any([this.stopController.signal, wait.signal]),
-        onWait: (reason) => this.tasks.workWaits(task.id, reason),
-        onStart: () => this.tasks.workWaits(task.id, undefined),
-        prepare: (tree, run, signal) => projects.prepareOnNode(task.id, tree, run, signal),
-      });
-      if (opened.kind === "failed") throw new Error(opened.reason);
-      const current = this.tasks.get(task.id);
-      if (opened.kind === "cancelled" || this.closed || current?.state !== "working" || current.step !== "work") return undefined;
-      return opened;
-    } finally {
-      this.nodeWaits.delete(task.id);
+      const ended = this.nodeFolders.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
+      if (ended?.state === "closed" || ended?.state === "done") this.nodeFolders.dropNodeFolders(ended);
     }
   }
 
