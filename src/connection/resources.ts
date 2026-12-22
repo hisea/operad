@@ -132,8 +132,10 @@ export interface ResourcesOptions {
   readonly now?: (() => number) | undefined;
   /** How often a quiet stream is written to (`stream.ts`). */
   readonly heartbeatMs?: number | undefined;
-  /** How much a client may leave unread before its stream is closed (`stream.ts`). */
+  /** How much a client may leave unread without having to keep taking it (`stream.ts`); a terminal's stream closes there. */
   readonly streamLimitBytes?: number | undefined;
+  /** The most a chat's stream or the change stream queues (`stream.ts`). */
+  readonly streamHardLimitBytes?: number | undefined;
   /** The Terminal page's terminals (`terminals.ts`); without them every terminal request is refused. */
   readonly terminals?: Terminals | undefined;
   /** The worker nodes with whether each is connected (`node-link.ts`); without it every node is listed as offline. */
