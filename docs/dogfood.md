@@ -100,7 +100,10 @@ The models can instead be left out to use each agent's own default. Only the
 agents named in `agents.json` are started; when the file is missing the server
 uses `claude`, `pi` and `codex` with their defaults.
 
-## Start the server beside the old one
+## Start the server
+
+Stop the earlier operad's server and remove its service first, and move its home
+aside (see the top of this page).
 
 Run it in the foreground for a first look (from the repository):
 
@@ -240,23 +243,20 @@ checks and the merged check, the queue a check names, a person or review link in
 
 ## Move a task over
 
-1. Pick one task that is waiting in the old system and has no half-finished
-   work running.
-2. In the Claude Code session with the lead skill, call `list_projects` and
-   `read_task` or read the old task's brief. Open the same task in the new
-   server with `open_task`: use project `operad`, copy the title and the
+1. Pick one task that was waiting in the earlier operad. Its records are in the
+   home that was moved aside.
+2. In the Claude Code session with the lead skill, call `list_projects`, read
+   the old task's brief, and open the same task in the new server with
+   `open_task`: use project `operad`, copy the title and the
    full brief into `text`, and give any tasks it must wait for in `after`.
    Omit `queue` for the default queue; use `"review"` for a review. A project
    whose settings set `checksQueue` runs each check entry that names no queue of
    its own in that queue's places (an entry that names a queue runs in that
    queue's) and shows `queue "checks" is full` while a check waits for a place. A queue that names a worker node shows `worker node "linux" does not answer` while that node's daemon is not connected, and does not run that entry on the server's machine; the other entries of the check go on.
 3. Note the new task id and whether the receipt says it is working or queued.
-   If the task needed to keep a dependency in the old system, finish that
-   dependency first or open it too and put its new id in `after`.
-4. Stop the old task so two workers cannot change the same branch: close it in
-   the old system or pause it there. Do not run the old and new task on the
-   same checkout at once.
-5. Follow the new task with `read_task` and `list_inbox`. The server opens the
+   If the task depended on another, open that one too and put its new id in
+   `after`.
+4. Follow the new task with `read_task` and `list_inbox`. The server opens the
    review in the `review` queue itself after the checks pass; the task shows
    `working` at step `review` and stays out of the inbox while the review is
    queued or working. Read the review when it ends, then reply with what to
@@ -270,9 +270,8 @@ In the new server, a closed task keeps its `work/<id>` branch; continue its
 work from that branch. Its clean folder is removed after the task ends; a folder
 with uncommitted changes stays.
 
-Move one task first and watch it reach `done`. Then open new work only in the
-new server, and move the remaining tasks over one at a time. Keep the old
-server untouched until no task is left in it.
+Move one task first and watch it reach `done`, then the remaining tasks one at a
+time.
 
 ## Install and update the desktop app
 
@@ -284,8 +283,11 @@ itself from this server: after each merge into `main` that changes
 app checks at its start, when it connects and every hour, downloads what it
 finds, checks its signature and then offers "Restart to update" in the menu
 bar's menu (a secondary click on the icon). A change to `desktop/native/`,
-`desktop/app/nsh.json` or `nsh.lock`, or a new nsh, brings a new whole app;
-any other change only the app's code. The app's version is `nsh.json`'s
+`desktop/assets/`, `desktop/app/nsh.json` or `nsh.lock`, or a new nsh, brings a
+new whole app; changes only in folders the app is not built from
+(`desktop/test`, `desktop/design`, `desktop/research`, `desktop/scripts`,
+`desktop/chat-check`, `desktop/operad-path-check`) publish nothing; any other
+change only the app's code. The app's version is `nsh.json`'s
 major and minor with the commit count as its third part (`0.7.1432`).
 
 Packaging by hand, from a commit (HEAD by default), into `dist/desktop/`
@@ -380,4 +382,4 @@ done.
   (not yet in this build) and the `mcp` bridge; daily work is through the apps,
   MCP tools and skills.
 - The old home's data and the switch itself: the two stores are separate and
-  nothing is copied from `~/.operad`.
+  nothing is copied from the earlier home that was moved aside.

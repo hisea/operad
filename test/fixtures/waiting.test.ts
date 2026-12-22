@@ -29,6 +29,20 @@ test("a fixture waiting for a file ends when its folder or its parent is gone", 
   expect(waitingEnded(release, initialParent)).toBe(true);
 });
 
+test("a fixture whose starter is its live parent goes on waiting", async () => {
+  const release = join(await tempRoot(), "release");
+  const script = [
+    `const waiting = await import(${JSON.stringify(WAITING)});`,
+    "process.stdout.write(String(waiting.waitingEnded(process.env.WAIT_RELEASE)));",
+  ].join("\n");
+  const child = Bun.spawn([process.execPath, "-e", script], {
+    env: { ...process.env, [STARTER_VARIABLE]: String(process.pid), WAIT_RELEASE: release },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  expect(await new Response(child.stdout).text()).toBe("false");
+});
+
 /**
  * Makes itself a child subreaper (PR_SET_CHILD_SUBREAPER, 36), then starts the
  * host, so the host's orphan is given to this process and not to pid 1.

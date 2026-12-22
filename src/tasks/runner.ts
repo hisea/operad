@@ -99,6 +99,7 @@ import { latestCheck } from "../projects/work.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
+import { forgetTold } from "./told.ts";
 import {
   DEFAULT_COMMAND_TIMEOUT_SECS,
   projectSettingsPath,
@@ -185,6 +186,8 @@ export interface RunnerOptions {
   readonly clock?: (() => number) | Clock | undefined;
   readonly maxCheckFailures?: number | undefined;
   readonly log?: ((message: string) => void) | undefined;
+  /** Told the files of a bot's memory put back at a session's start, by their paths under `memory/`. */
+  readonly memoryRepaired?: ((bot: string, paths: readonly string[]) => void) | undefined;
   /**
    * Times a step of opening the runner. Only the server start passes it, so a
    * test that opens a runner does not write start lines.
@@ -430,6 +433,7 @@ class TaskRunner implements Runner {
   private adapters: AgentAdapter[];
   private agentsSettings: AgentsSettings;
   private readonly log: (message: string) => void;
+  private readonly memoryRepaired: RunnerOptions["memoryRepaired"];
   private readonly byId = new Map<string, Served>();
   /** Removed projects kept only for tasks that were already working. */
   private readonly retiredTasks = new Map<string, Served>();
@@ -481,6 +485,7 @@ class TaskRunner implements Runner {
     this.botTools = options.botTools;
     this.adapters = [...options.adapters];
     this.log = options.log ?? ((message) => void process.stderr.write(`${message}\n`));
+    this.memoryRepaired = options.memoryRepaired;
     const time = <T>(name: string, run: () => T): T =>
       options.timeStep === undefined ? run() : options.timeStep(name, run);
     const agents = options.agents ?? { agents: {} };
@@ -741,7 +746,8 @@ class TaskRunner implements Runner {
     const bot = this.botOfChat(chatId);
     if (bot === undefined) return undefined;
     // Damaged files are put back and today's snapshot taken before the session reads its memory.
-    keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
+    const repaired = keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
+    if (repaired.length > 0) this.memoryRepaired?.(bot.id, repaired);
     return sessionMemoryPrefix(bot, text, this.snapshotOptions());
   }
 
@@ -1182,6 +1188,7 @@ class TaskRunner implements Runner {
     ]);
     const records = taskRecordRefs(this.store, new Set(family.map((task) => task.id)));
     this.store.purge([...objects, ...records], "tasks:expired");
+    forgetTold(this.store, new Set(family.map((task) => task.id)));
     for (const task of family) {
       this.chats.forget(task.id);
       this.cleanupTried.delete(task.id);

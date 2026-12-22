@@ -382,18 +382,21 @@ export function repairMemory(home: string, bot: BackedUpBot, log: (line: string)
 /**
  * What runs before a bot's memory is read at a session's start and before it
  * is written: damaged files put back, then today's snapshot. A failure is
- * logged and stops nothing.
+ * logged and stops nothing. Gives the paths put back, which the check after a
+ * round is to take as accepted: the server wrote them.
  */
 export function keepMemorySafe(
   home: string,
   bot: BackedUpBot,
   log: (line: string) => void,
   options: BackupClock = {},
-): void {
+): readonly string[] {
+  let repaired: readonly string[] = [];
   try {
-    repairMemory(home, bot, log);
+    repaired = repairMemory(home, bot, log);
     keepDailySnapshot(home, bot, options);
   } catch (error) {
     log(`bot ${bot.id}: keeping its memory safe failed: ${error instanceof Error ? error.message : String(error)}`);
   }
+  return repaired;
 }

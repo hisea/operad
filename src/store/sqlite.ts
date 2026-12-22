@@ -640,7 +640,9 @@ class SqliteStore implements Store {
     const label = `list "${type}"`;
     assertWhere(options.where, label);
     const where = options.where ?? {};
-    const fingerprint = whereFingerprint(where);
+    // A cursor belongs to its `where` and its `prefix`: another of either reads another range.
+    const filter = whereFingerprint(where);
+    const fingerprint = options.prefix === undefined ? filter : JSON.stringify([filter, options.prefix]);
     const after = listCursor(type, options, fingerprint);
     const limit = pageLimit(options.limit);
 
