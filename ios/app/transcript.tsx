@@ -7,7 +7,8 @@
 import { cleanup, Clipboard, computed, Image, openUrl, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton, TextView } from "nsh/base";
 import type { TextViewCodeBlock } from "nsh/base";
-import type { Message, Owner, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
+import type { JSX } from "nsh/types";
+import type { Message, Owner, Report, TaskDetail, TaskSummary } from "../../desktop/src/api/operad-api";
 import { AgentCircle } from "../../desktop/app/agentmark";
 import { foldLongText, formatMessageTime, isFindings, parseFindings, replyStats, senderLabel, speakerKindOf, splitMessageBrief, type TaskFinding } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
@@ -400,6 +401,61 @@ function BriefFold(props: { readonly id: string; readonly added: string; readonl
   );
 }
 
+/** A text on `fill`, under its name and time when it has them; a long one is folded. */
+function Bubble(props: {
+  readonly id: string;
+  readonly label?: string;
+  readonly time?: number;
+  readonly text: string;
+  readonly quiet?: boolean;
+  readonly folds: Folds;
+  readonly env?: ChipEnv;
+  /** The names of the files sent with it. */
+  readonly files?: readonly string[];
+}) {
+  const fold = foldLongText(props.text);
+  const foldKey = `fold:${props.id}`;
+  const time = props.time === undefined ? undefined : formatMessageTime(props.time);
+  const chips = props.env === undefined ? {} : { env: props.env };
+  return (
+    <View testID={`message:${props.id}`} class="w-full gap-[6px]">
+      {time === undefined ? null : (
+        <View class="flex-row items-center gap-2">
+          {props.label === undefined || props.label === "" ? null : <Text class="text-sm leading-[22px] font-semibold text-ink">{props.label}</Text>}
+          <Text class="text-sm leading-[22px] tabular-nums text-weak">{time}</Text>
+        </View>
+      )}
+      <View testID={`bubble:${props.id}`} class="w-full gap-[6px] rounded-(--radius-16) bg-fill px-4 py-3">
+        {() => <Markdown text={fold.foldable && !props.folds.open(foldKey) ? fold.preview : props.text} quiet={props.quiet === true} {...chips} />}
+        {(props.files ?? []).map((name) => <Text class="text-xs text-weak">{name}</Text>)}
+        {fold.foldable ? (
+          <BaseButton
+            testID={foldKey}
+            expanded={props.folds.open(foldKey)}
+            accessibilityLabel={time === undefined ? "…" : WORDS.joined([props.label ?? "", time])}
+            onPress={() => props.folds.toggle(foldKey)}
+            class="-mb-2 h-11 items-start justify-center self-start focus-visible:ring-2 focus-visible:ring-now"
+          >
+            <Image src={iconSource(props.folds.open(foldKey) ? "right" : "down", token("weak"))} class="size-5" />
+          </BaseButton>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** What a task's agent reported; a silent report, which told nobody, is in the quieter type. */
+export function ReportRow(props: { readonly id: string; readonly report: Report; readonly folds: Folds; readonly env?: ChipEnv }) {
+  return (
+    <Bubble id={props.id} label={WORDS.report} time={props.report.time} text={props.report.text} quiet={props.report.silent} folds={props.folds} {...(props.env === undefined ? {} : { env: props.env })} />
+  );
+}
+
+/** A task's result, where the chat does not say it already. No heading: the app has no approved word for it. */
+export function ResultRow(props: { readonly text: string; readonly folds: Folds; readonly env?: ChipEnv }) {
+  return <Bubble id="result" text={props.text} folds={props.folds} {...(props.env === undefined ? {} : { env: props.env })} />;
+}
+
 /** One message in the transcript: the person's on `fill` at the right, a session's or the server's under its name on `fill`, an agent's unboxed. */
 export function MessageRow(props: {
   readonly message: Message;
@@ -437,32 +493,10 @@ export function MessageRow(props: {
 
   if (kind === "session" || kind === "server") {
     const label = senderLabel(message, labelView(props.view), props.ownerName) ?? "";
-    const fold = foldLongText(split.text);
-    const foldKey = `fold:${message.id}`;
     return (
       <View class="w-full gap-3">
         {brief}
-        <View testID={`message:${message.id}`} class="w-full gap-[6px]">
-          <View class="flex-row items-center gap-2">
-            {label === "" ? null : <Text class="text-sm leading-[22px] font-semibold text-ink">{label}</Text>}
-            <Text class="text-sm leading-[22px] tabular-nums text-weak">{formatMessageTime(message.time)}</Text>
-          </View>
-          <View testID={`bubble:${message.id}`} class="w-full gap-[6px] rounded-(--radius-16) bg-fill px-4 py-3">
-            {() => <Markdown text={fold.foldable && !props.folds.open(foldKey) ? fold.preview : split.text} {...chips} />}
-            {attachments}
-            {fold.foldable ? (
-              <BaseButton
-                testID={foldKey}
-                expanded={props.folds.open(foldKey)}
-                accessibilityLabel={WORDS.joined([label, formatMessageTime(message.time)])}
-                onPress={() => props.folds.toggle(foldKey)}
-                class="-mb-2 h-11 items-start justify-center self-start focus-visible:ring-2 focus-visible:ring-now"
-              >
-                <Image src={iconSource(props.folds.open(foldKey) ? "right" : "down", token("weak"))} class="size-5" />
-              </BaseButton>
-            ) : null}
-          </View>
-        </View>
+        <Bubble id={message.id} label={label} time={message.time} text={split.text} files={message.attachments.map((attachment) => attachment.name)} folds={props.folds} {...chips} />
       </View>
     );
   }

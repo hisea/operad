@@ -1090,3 +1090,165 @@ for (const language of ["en-US", "zh-Hans"] as const) {
     expect(app.shows("id:who:m2 >> text:newcomer")).toBe(false);
   });
 }
+
+// What a task reported and its result (records.ts).
+
+const report = (text: string, silent = false, time = NOW - 7 * MINUTE) => ({ text, silent, time });
+const REPORT = `report:0:${NOW - 7 * MINUTE}`;
+
+// Whether the first is drawn above the second.
+function above(app: App, first: string, second: string): boolean {
+  const one = app.layout(first);
+  const two = app.layout(second);
+  return one !== null && two !== null && one.y + one.height <= two.y + 1;
+}
+
+// A task t1 whose detail has `extra`, with the person's message before the reports and the agent's after them.
+function reporting(w: StandIn, extra: Record<string, unknown>, options: ChatOptions = {}): void {
+  withTask(w, "t1", { state: "done", messages: [person("m1", "Do the work"), agent("m2", "Built it.")], ...options });
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: options.state ?? "done", ...extra });
+}
+
+test("a report of the task's agent stands among the messages at its time, with its code and its link", async () => {
+  const w = makeStandIn();
+  reporting(w, { reports: [report("Half **done**, see [the notes](https://example.test/notes).\n\n```ts\nconst x = 1;\n```")] });
+  const app = await openTask(w, "t1");
+  await app.waitFor(`id:message:${REPORT}`);
+  expect(app.texts()).toContain("Report");
+  expect(app.shows("id:code-block")).toBe(true);
+  await app.press("text:the notes");
+  expect(app.openedUrls()).toEqual(["https://example.test/notes"]);
+  expect(above(app, "id:message:m1", `id:message:${REPORT}`)).toBe(true);
+  expect(above(app, `id:message:${REPORT}`, "id:message:m2")).toBe(true);
+});
+
+test("in a report and in the result a task's id is a chip that opens the task, and a web link opens outside", async () => {
+  const w = makeStandIn();
+  const named = "261220-3zrd";
+  const other = task(named, { title: "Fix the pairing", state: "done", chat: "chat-named" });
+  w.tasks = [other];
+  w.chats["chat-named"] = { id: "chat-named", kind: "task", owner: "p1", agent: "claude", task: other, messages: [agent("n1", "Paired.")], questions: [], answered: [], lastEventId: "5" };
+  w.details[named] = detailOf(named, other);
+  reporting(w, {
+    reports: [report(`Waits for ${named}.\n\nSee [the notes](https://example.test/notes).`)],
+    result: `Follows ${named}.\n\nSee [the log](https://example.test/log).`,
+  });
+  const app = await openTask(w, "t1");
+  const rows = [
+    { row: `id:message:${REPORT}`, link: "text:the notes" },
+    { row: "id:message:result", link: "text:the log" },
+  ];
+  for (const { row, link } of rows) {
+    await app.waitFor(`${row} >> id:chip:${named}`);
+    await app.press(link);
+    await app.press(`${row} >> id:chip:${named}`);
+    await app.waitFor("id:message:n1");
+    await app.press("id:back");
+    await app.waitFor(row);
+  }
+  expect(app.openedUrls()).toEqual(["https://example.test/notes", "https://example.test/log"]);
+});
+
+test("a silent report is shown too, in the quieter type", async () => {
+  const w = makeStandIn();
+  reporting(w, { reports: [report("told", false, NOW - 8 * MINUTE), report("kept quiet", true)] });
+  const app = await openTask(w, "t1");
+  const loud = `id:bubble:report:0:${NOW - 8 * MINUTE}`;
+  const quiet = `id:bubble:report:1:${NOW - 7 * MINUTE}`;
+  await app.waitFor(quiet);
+  expect(app.texts()).toContain("kept quiet");
+  // The quiet type is smaller: the same one line takes less height.
+  expect(app.layout(quiet)?.height ?? Infinity).toBeLessThan(app.layout(loud)?.height ?? 0);
+});
+
+test("the result stands after the chat's messages, and Chinese names the reports 报告", async () => {
+  const w = makeStandIn();
+  reporting(w, { reports: [report("halfway")], result: "Merged as c1." });
+  const app = await openTask(w, "t1", { languages: ["zh-Hans"] });
+  await app.waitFor("id:message:result");
+  expect(app.texts()).toContain("报告");
+  expect(app.texts()).toContain("Merged as c1.");
+  expect(above(app, "id:message:m2", "id:message:result")).toBe(true);
+});
+
+test("a result that is the agent's last message appears once", async () => {
+  const w = makeStandIn();
+  reporting(w, { reports: [report("halfway")], result: "Built it.\n" });
+  const app = await openTask(w, "t1");
+  await app.waitFor("text:halfway");
+  expect(app.shows("id:message:result")).toBe(false);
+  expect(app.count("text:Built it.")).toBe(1);
+});
+
+test("a result the approval of a pending task shows is not shown again", async () => {
+  const w = makeStandIn();
+  const result = "The change is ready.";
+  reporting(w, { result, asks: { result, files: [] }, reports: [report("halfway")] }, { state: "pending" });
+  const app = await openTask(w, "t1");
+  await app.waitFor("text:halfway");
+  expect(app.shows("id:task-approval")).toBe(true);
+  expect(app.shows("id:message:result")).toBe(false);
+});
+
+test("a long report and a long result fold like the other long texts and open when pressed", async () => {
+  const w = makeStandIn();
+  const lines = (word: string): string => Array.from({ length: 9 }, (_, i) => `${word} ${i + 1}`).join("\n\n");
+  reporting(w, { reports: [report(lines("step"))], result: lines("line") });
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:result");
+  const shown = (word: string): boolean => app.texts().some((text) => text.includes(word));
+  expect(shown("line 9")).toBe(false);
+  expect(shown("step 9")).toBe(false);
+  await app.press("id:fold:result");
+  await app.waitUntil(() => shown("line 9"));
+  expect(shown("step 9")).toBe(false);
+  await app.press(`id:fold:${REPORT}`);
+  await app.waitUntil(() => shown("step 9"));
+});
+
+test("a report made while the page is open is shown when the agent's report call ends", async () => {
+  const w = makeStandIn();
+  reporting(w, {}, { state: "working" });
+  const call = (result: string) => ({ type: "item", index: 0, at: 0, item: { kind: "tool", name: "mcp__operad__report_on_task", summary: "t1", result } });
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [{ delay: 1_000, body: `data: ${JSON.stringify(call("ok"))}\n\n` }],
+  };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:m2");
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", reports: [report("just now", false, NOW)] });
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("text:just now");
+});
+
+test("a report is read when a message arrives, and the result when the task changes", async () => {
+  const w = makeStandIn();
+  reporting(w, {}, { state: "working" });
+  w.chatStreams["chat-t1"] = {
+    body: "",
+    parts: [
+      { delay: 1_000, body: event(6, { type: "message", message: agent("m3", "Still going.", { time: NOW }) }) },
+      { delay: 4_000, body: event(7, { type: "task", task: task("t1", { title: "Task t1", state: "done" }) }) },
+    ],
+  };
+  const app = await openTask(w, "t1");
+  await app.waitFor("id:message:m2");
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", reports: [report("with the message")] });
+  await clockOf(app).runFor(1_000);
+  await app.waitFor("text:with the message");
+  w.details["t1"] = detailOf("t1", { title: "Task t1", state: "done", reports: [report("with the message")], result: "All merged." });
+  await clockOf(app).runFor(3_000);
+  await app.waitFor("text:All merged.");
+});
+
+test("the reports stay when a reply is sent", async () => {
+  const w = makeStandIn();
+  reporting(w, { reports: [report("halfway")] }, { state: "pending" });
+  w.answers["/v1/chats/chat-t1/messages"] = () => ({ body: { chat: "chat-t1", delivered: true, message: person("m3", "Go on", NOW) } });
+  const app = await openTask(w, "t1");
+  await app.waitFor("text:halfway");
+  await app.type("id:draft", "Go on");
+  await app.press("id:send");
+  await app.waitFor("id:message:m3");
+  expect(app.texts()).toContain("halfway");
+});
