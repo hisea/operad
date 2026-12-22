@@ -12,11 +12,9 @@ import {
   telegramCaption,
   writeSent,
 } from "../../../src/connection/telegram/index.ts";
-import { FakeApi, createTelegramWorld, type TelegramTestWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, type TelegramTestWorld, instant } from "./support.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 async function bound(): Promise<{ w: TelegramTestWorld; chat: string; api: FakeApi }> {
   const w = await createTelegramWorld({ users: [42], bot: "default" });

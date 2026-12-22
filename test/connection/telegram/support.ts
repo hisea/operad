@@ -33,7 +33,7 @@ import type {
   TelegramFile,
   TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { secretsDirectory, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
+import { secretsDirectory, TelegramSource, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
 import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 import { tempRoot } from "../../support.ts";
 
@@ -323,4 +323,26 @@ export async function createTelegramWorld(options: {
     adapter,
     close: () => store.close(),
   };
+}
+
+/** A wait between tries that passes at once. */
+export const instant = async (): Promise<void> => undefined;
+
+/** A source over a world: one allowed person, the default bot and a fixed clock; a test gives what differs. */
+export function telegramSource(
+  w: Pick<TelegramTestWorld, "store" | "chats" | "home">,
+  api: BotApi,
+  given: Partial<ConstructorParameters<typeof TelegramSource>[0]> = {},
+): TelegramSource {
+  return new TelegramSource({
+    api,
+    store: w.store,
+    chats: w.chats,
+    home: w.home,
+    allowed: [42],
+    defaultBot: "default",
+    clock: () => 1_700_000_000_000,
+    wait: instant,
+    ...given,
+  });
 }
