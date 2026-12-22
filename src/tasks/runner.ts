@@ -102,7 +102,7 @@ import { failedExecLink } from "./exec-link.ts";
 import { filesExecMade } from "../projects/exec-record.ts";
 import { commitLeftWork } from "../projects/server-commit.ts";
 import { latestCheck } from "../projects/work.ts";
-import type { JsonObject, Store } from "../store/index.ts";
+import type { Store } from "../store/index.ts";
 import { parseFindingsBlock } from "./findings.ts";
 import { TASK_OBJECT_TYPE } from "./persistence.ts";
 import { forgetTold } from "./told.ts";
@@ -131,12 +131,17 @@ import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./li
 import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
+import {
+  clearStopMarker,
+  clearTerminalStopMarkers,
+  fromPersonOrOpener,
+  readRecord,
+  RUN_OBJECT_TYPE,
+  RUN_STOP_OBJECT_TYPE,
+  unsent,
+  writeRecord,
+} from "./run-record.ts";
 
-/** The store object of what a task's agent was already given. */
-const RUN_OBJECT_TYPE = "task-run";
-
-/** Marks a work round whose cancelled reply came from stopping the server. */
-const RUN_STOP_OBJECT_TYPE = "task-run-stop";
 /** A project that has had work on a worker node: its id and folder, and the node's name. */
 const NODE_PROJECT_TYPE = "worker-node-project";
 const TREE_CLEANUP_TYPE = "task-tree-cleanup";
@@ -245,82 +250,6 @@ export interface Runner {
   settled(): Promise<void>;
   /** Stops running commands and sessions without recording them as failed. */
   stop(): Promise<void>;
-}
-
-/** What a task's agent was given last. */
-interface RunRecord {
-  /** How many of the task's messages the agent has. */
-  readonly sent: number;
-  /** How many failed check runs the agent was told of. */
-  readonly failures: number;
-  /** The revision the last prompt worked towards. */
-  readonly head: number;
-  readonly agent: string;
-  /** The chat message of the last prompt. */
-  readonly posted: string;
-  readonly continues: number;
-  /** How many passing failures in a row have been tried again, or are waiting to be. */
-  readonly retries: number;
-  /** When the wait after a passing failure ends, while a wait is pending. */
-  readonly retryAt?: number | undefined;
-  /** The failed agent reply whose passing failure is being tried again. */
-  readonly retryReply?: string | undefined;
-}
-
-function readRecord(store: Store, id: string): RunRecord | undefined {
-  const data = store.get(RUN_OBJECT_TYPE, id)?.data;
-  if (!isRecord(data)) return undefined;
-  const { sent, failures, head, agent, posted, continues, retries, retryAt, retryReply } = data;
-  if (
-    typeof sent !== "number" ||
-    typeof failures !== "number" ||
-    typeof head !== "number" ||
-    typeof agent !== "string" ||
-    typeof posted !== "string" ||
-    typeof continues !== "number"
-  ) {
-    return undefined;
-  }
-  return {
-    sent,
-    failures,
-    head,
-    agent,
-    posted,
-    continues,
-    retries: typeof retries === "number" && Number.isFinite(retries) && retries >= 0 ? retries : 0,
-    ...(typeof retryAt === "number" && Number.isFinite(retryAt) ? { retryAt } : {}),
-    ...(typeof retryReply === "string" && retryReply.length > 0 ? { retryReply } : {}),
-  };
-}
-
-function writeRecord(store: Store, id: string, record: RunRecord): void {
-  const data: JsonObject = {
-    sent: record.sent,
-    failures: record.failures,
-    head: record.head,
-    agent: record.agent,
-    posted: record.posted,
-    continues: record.continues,
-    retries: record.retries,
-    ...(record.retryAt === undefined ? {} : { retryAt: record.retryAt }),
-    ...(record.retryReply === undefined ? {} : { retryReply: record.retryReply }),
-  };
-  store.put(RUN_OBJECT_TYPE, id, data, "tasks:run");
-}
-
-/** The task's messages the agent does not have yet. */
-function unsent(task: Task, record: RunRecord | undefined): readonly TaskMessage[] {
-  return task.messages
-    .slice(record?.sent ?? 0)
-    .filter((message) => message.note !== true && message.delivered !== true);
-}
-
-/** Whether a task message is a reply from the person or the task's opener. */
-function fromPersonOrOpener(task: Task, message: TaskMessage): boolean {
-  const sender = message.sender;
-  if (sender === undefined || sender.type === "person") return true;
-  return sender.type === "session" && sender.id === task.opener.id;
 }
 
 function sessionOf(messages: readonly ChatMessage[]): string | undefined {
@@ -580,7 +509,7 @@ class TaskRunner implements Runner {
       for (const bot of this.botsList()) this.applyBotSettings(bot);
     });
     time("stopped tasks", () => {
-      this.clearTerminalStopMarkers();
+      clearTerminalStopMarkers(this.store, this.tasks);
     });
     this.chats = time("reading chats", () => openChats({
       store: options.store,
@@ -850,26 +779,6 @@ class TaskRunner implements Runner {
   private reportWorkerNodes(projectPath: string, settings: ResolvedProjectSettings): void {
     const refusal = workerNodeRefusal(settings, this.nodes?.known() ?? []);
     if (refusal !== undefined) this.reportInvalid(projectSettingsPath(projectPath), refusal);
-  }
-
-  private clearStopMarker(id: string): void {
-    if (this.store.get(RUN_STOP_OBJECT_TYPE, id) === undefined) return;
-    this.store.remove(RUN_STOP_OBJECT_TYPE, id, "tasks:run-stop");
-  }
-
-  private clearTerminalStopMarkers(): void {
-    let cursor: string | undefined;
-    do {
-      const page = this.store.list(RUN_STOP_OBJECT_TYPE, {
-        limit: 1000,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      for (const object of page.objects) {
-        const task = this.tasks.get(object.id);
-        if (task === undefined || task.state !== "working") this.clearStopMarker(object.id);
-      }
-      cursor = page.next;
-    } while (cursor !== undefined);
   }
 
   private reportInvalid(path: string, message: string): void {
@@ -1291,7 +1200,7 @@ class TaskRunner implements Runner {
       if (task?.state === "working" && readRecord(this.store, id) !== undefined) {
         this.store.put(RUN_STOP_OBJECT_TYPE, id, { stopped: true }, "tasks:run-stop");
       } else {
-        this.clearStopMarker(id);
+        clearStopMarker(this.store, id);
       }
     }
     await this.mergeAttempts.wait();
@@ -1334,7 +1243,7 @@ class TaskRunner implements Runner {
     if (task?.treeOf !== undefined) this.agentLinkChanged(task);
     if (task?.state !== "working") {
       this.retiredTasks.delete(id);
-      this.clearStopMarker(id);
+      clearStopMarker(this.store, id);
     }
     const wakeRetry = this.retryWaits.get(id);
     if (wakeRetry !== undefined) {
