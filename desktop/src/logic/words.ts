@@ -382,7 +382,7 @@ const en = {
   reviewAutomaticallyLine: "Reflecting reads the recent chats and proposes what to remember. At most 4 times a day.",
   reviewCommandLine: "Read the recent chats and propose what to remember.",
   reviewNow: "Reflect now",
-  // ADR 0002 D2: Dreaming is the name the owner gave (2026-12-22); its line and its button wait for the owner.
+  // ADR 0002 D2: Dreaming is the name the owner gave (2026-12-22); its line and its button, owner, 2026-12-22.
   dreaming: "Dreaming",
   dreamingLine: "Once a night at 03:30, Dreaming looks at the bot's memory and proposes how to tidy it.",
   dreamNow: "Dream now",
