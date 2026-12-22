@@ -17,6 +17,7 @@ const settings: ResolvedProjectSettings = validateProjectSettings({
     checks: { places: 1 },
     linux: { places: 1, workerNode: "linux" },
     build: { places: 1, workerNode: "linux" },
+    review: { agents: ["fake"], places: 1 },
   },
   checks: [
     { run: "linux-check", queue: "linux" },
@@ -76,13 +77,39 @@ const execTask = task({
   ],
 });
 
+function reviewOf(reviewed: Task, review: Task): ReadonlyMap<string, Task> {
+  return new Map([[reviewed.id, reviewed], [review.id, review]]);
+}
+
+const LINKED_REVIEWED = task({
+  id: "a",
+  step: "review",
+  links: [{ id: "a-3", number: 3, kind: "review", state: "open", startedAt: 1, reviewTaskId: "r" }],
+});
+const RUNNING_REVIEW = task({
+  id: "r",
+  state: "working",
+  step: "work",
+  review: { of: "a", commit: "c0" },
+  rules: { queue: "review", checks: [], doneBy: "checks" },
+});
+const WAITING_REVIEW = { ...RUNNING_REVIEW, state: "queued" as const, step: undefined, reason: 'queue "review" is full' };
+
 const CASES: {
   readonly name: string;
   readonly task: Task;
   readonly merge: readonly NeededPlace[];
   readonly active: readonly ActivePlace[];
   readonly expected: readonly TaskPlace[];
+  readonly byId?: ReadonlyMap<string, Task>;
 }[] = [
+  {
+    name: "pending waits for a person",
+    task: task({ id: "p", state: "pending", step: undefined, reason: "waiting for a person" }),
+    merge: [],
+    active: [{ queue: "default", taskIds: ["p"] }],
+    expected: [],
+  },
   {
     name: "agent",
     task: task(),
@@ -184,10 +211,56 @@ const CASES: {
     active: [{ queue: "linux", taskIds: ["t"] }],
     expected: [],
   },
+  {
+    name: "review running",
+    task: LINKED_REVIEWED,
+    merge: [],
+    active: [{ queue: "review", taskIds: ["r"] }],
+    expected: [{ queue: "review", held: true }],
+    byId: reviewOf(LINKED_REVIEWED, RUNNING_REVIEW),
+  },
+  {
+    name: "review waiting for a place",
+    task: LINKED_REVIEWED,
+    merge: [],
+    active: [],
+    expected: [{ queue: "review", held: false }],
+    byId: reviewOf(LINKED_REVIEWED, WAITING_REVIEW),
+  },
+  {
+    name: "review on a worker node",
+    task: LINKED_REVIEWED,
+    merge: [],
+    active: [{ queue: "linux", taskIds: ["r"] }],
+    expected: [{ queue: "linux", held: true }],
+    byId: reviewOf(LINKED_REVIEWED, task({
+      id: "r",
+      state: "working",
+      step: "work",
+      review: { of: "a", commit: "c0" },
+      rules: { queue: "linux", checks: [], doneBy: "checks" },
+    })),
+  },
+  {
+    name: "review opened by hand is listed as itself",
+    task: RUNNING_REVIEW,
+    merge: [],
+    active: [{ queue: "review", taskIds: ["r"] }],
+    expected: [{ queue: "review", held: true }],
+    byId: reviewOf(task({ id: "a", state: "pending", step: undefined, reason: "waiting for a person" }), RUNNING_REVIEW),
+  },
+  {
+    name: "the linked review task is not listed again",
+    task: RUNNING_REVIEW,
+    merge: [],
+    active: [{ queue: "review", taskIds: ["r"] }],
+    expected: [],
+    byId: reviewOf(LINKED_REVIEWED, RUNNING_REVIEW),
+  },
 ];
 
 describe("the places a task's present step needs", () => {
-  test.each(CASES)("$name", ({ task: current, merge, active, expected }) => {
-    expect(taskPlaces(current, settings, merge, active)).toEqual(expected);
+  test.each(CASES)("$name", ({ task: current, merge, active, expected, byId }) => {
+    expect(taskPlaces(current, settings, merge, active, byId)).toEqual(expected);
   });
 });

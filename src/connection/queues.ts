@@ -113,7 +113,7 @@ function projectQueues(
     placements.set(queue, inQueue);
   };
   for (const task of map.values()) {
-    for (const placement of taskPlaces(task, settings, batchPlaces, active)) {
+    for (const placement of taskPlaces(task, settings, batchPlaces, active, map)) {
       add(placement.queue, task, placement);
     }
   }

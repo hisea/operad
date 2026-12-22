@@ -110,6 +110,14 @@ function expectPlacesAgree(
 ): void {
   const ownPlaces = w.tasks.activeTaskPlaces({ type: "project", id: "p1" });
   const checkPlaces = checkQueueEntries(w.path);
+  const shownId = (id: string): string => {
+    const task = w.tasks.get(id);
+    if (task?.review === undefined) return id;
+    const reviewed = w.tasks.get(task.review.of);
+    if (reviewed?.state !== "working" || reviewed.step !== "review") return id;
+    const open = (reviewed.links ?? []).findLast((link) => link.state === "open");
+    return (open?.reviewTaskId ?? open?.id) === id ? reviewed.id : id;
+  };
   for (const queue of answer.projects[0]?.queues ?? []) {
     const own = ownPlaces.filter((place) => place.queue === queue.name);
     const active = checkPlaces.filter((entry) => entry.queue === queue.name);
@@ -117,14 +125,16 @@ function expectPlacesAgree(
     expect(queue.used, `${queue.name}: places used`).toBe(own.length + active.length);
     let represented = 0;
     for (const place of own) {
-      expect(listed.has(place.taskId), `${queue.name}: ${place.taskId} listed for its place`).toBe(true);
+      const id = shownId(place.taskId);
+      expect(listed.has(id), `${queue.name}: ${id} listed for its place`).toBe(true);
       represented += 1;
     }
     for (const entry of active) {
       const ids = entry.taskIds ?? (entry.taskId === undefined ? [] : [entry.taskId]);
       expect(ids.length > 0, `${queue.name}: active place names its tasks`).toBe(true);
       for (const id of ids) {
-        expect(listed.has(id), `${queue.name}: ${id} listed for its place`).toBe(true);
+        const shown = shownId(id);
+        expect(listed.has(shown), `${queue.name}: ${shown} listed for its place`).toBe(true);
       }
       represented += 1;
     }
@@ -576,7 +586,7 @@ describe("the queues answer on made states", () => {
     const w = await execLinkWorld(node);
     let run: Promise<Task> | undefined;
     try {
-      run = w.projects.runChecks(w.id);
+      run = w.projects.tasks.runChecks(w.id);
       await node.started();
       const answer = summary(
         queueStatus({
@@ -640,7 +650,7 @@ describe("the queues answer on made states", () => {
         expect(answer.projects[0]?.queues.find((queue) => queue.name === "review")).toMatchObject({
           used: 1,
           workerNode: "linux",
-          tasks: [expect.objectContaining({ id: "r", queue: "review", step: "work" })],
+          tasks: [expect.objectContaining({ id: "a", queue: "default", state: "working", step: "review" })],
         });
       },
     );
@@ -714,8 +724,8 @@ describe("the queues answer on made states", () => {
         state: "queued",
         reason: "waiting to merge",
       });
-      first = w.projects.runMerge("lead");
-      second = w.projects.runMerge("art");
+      first = w.projects.tasks.runMerge("lead");
+      second = w.projects.tasks.runMerge("art");
       await node.started();
       const answer = summary(
         queueStatus({
@@ -757,8 +767,8 @@ describe("the queues answer on made states", () => {
         state: "queued",
         reason: "waiting to merge",
       });
-      first = w.projects.runMerge("lead");
-      second = w.projects.runMerge("art");
+      first = w.projects.tasks.runMerge("lead");
+      second = w.projects.tasks.runMerge("art");
       await waitUntil(
         () =>
           ["lead", "art"].every(
@@ -836,13 +846,52 @@ describe("the queues answer on made states", () => {
           name: "review",
           places: 1,
           used: 1,
-          tasks: [expect.objectContaining({ id: "r", queue: "review", state: "working", step: "work" })],
+          tasks: [expect.objectContaining({ id: "a", queue: "default", state: "working", step: "review" })],
         });
         expect(queues.find((queue) => queue.name === "default")?.used).toBe(0);
       },
     );
   });
 
+
+  test("review waiting for a place", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            review: { agents: ["fake"], places: 1 },
+          },
+          checks: ["true"],
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a");
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        expect(w.tasks.checkPassed("a").state).toBe("pending");
+        w.tasks.open({
+          id: "r",
+          owner: PROJECT,
+          opener: OPENER,
+          message: "review a",
+          review: { of: "a", commit: "c0" },
+          rules: { queue: "review", checks: [], doneBy: "checks" },
+        });
+        w.tasks.reviewStarted("a", "r");
+        const answer = readStatus(w);
+        const queues = answer.projects[0]?.queues ?? [];
+        expect(queues.find((queue) => queue.name === "review")).toMatchObject({
+          name: "review",
+          places: 1,
+          used: 0,
+          tasks: [expect.objectContaining({ id: "a", queue: "default", state: "working", step: "review" })],
+        });
+        expect(queues.find((queue) => queue.name === "default")).toMatchObject({ used: 0, tasks: [] });
+      },
+    );
+  });
 
   test("since is when the task entered its state and step, and stays across a rename and a restart", async () => {
     const root = await tempRoot();

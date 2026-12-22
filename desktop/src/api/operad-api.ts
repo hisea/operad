@@ -1567,7 +1567,7 @@ export interface QueueTask {
 
 /**
  * One queue of a project, with its places, how many are taken now, the worker node it names
- * when one, and its open tasks.
+ * when one, and its queued and working tasks.
  */
 export interface Queue {
   readonly name: string;
@@ -1819,12 +1819,15 @@ export interface OperadClient {
   listProjects(signal?: AbortSignal): Promise<ProjectList>;
   /**
    * The projects' queues in the order of their settings, including empty ones: each queue's
-   * name, places, how many are taken, the worker node it names and its open tasks in queue
-   * order, those holding a place first. Each task has its id, title, state, step, model, own
-   * queue, when it entered the step, its waiting reason and reason line with the task ids it
-   * waits for, and for checks the commands that run or wait there. A task whose check or
-   * review runs is listed where it takes a place now. Also each agent's task sessions running
-   * now on every machine, and each worker node's state. An optional project names one project.
+   * name, places, how many are taken, the worker node it names and its queued and working
+   * tasks in queue order, those holding a place first. Each task has its id, title, state,
+   * step, model, own queue, when it entered the step, its waiting reason and reason line with
+   * the task ids it waits for, and for checks the commands that run or wait there. A task that
+   * waits for a person is in no queue: it takes no place and waits for none. A task whose
+   * check or review takes or waits for a place is listed in that queue, naming its own queue;
+   * at its review step the reviewed task is listed in place of its review task. Also each
+   * agent's task sessions running now on every machine, and each worker node's state. An
+   * optional project names one project.
    */
   listQueues(query?: { readonly project?: string }, signal?: AbortSignal): Promise<QueuesAnswer>;
   /**

@@ -955,7 +955,7 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     name: "queue_status",
     description:
-      "The projects' queues: each queue in its settings order with its places, how many are taken, the worker node it names and its open tasks, with the agents' running task sessions and the worker nodes' states. A task is listed where it takes a place now.",
+      "The projects' queues: each queue in its settings order with its places, how many are taken, the worker node it names and its queued and working tasks, with the agents' running task sessions and the worker nodes' states. A task is listed where it takes or waits for a place.",
     inputSchema: schema({
       project: string("Only this project."),
     }),
