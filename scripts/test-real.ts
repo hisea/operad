@@ -5,6 +5,7 @@
  */
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { definedEnv } from "../src/platform/support.ts";
 
 export const REAL_TEST_COMMAND = "bun run test:real";
 export const REAL_TEST_SKIP_REASON = "real agent tests are not part of the check";
@@ -104,16 +105,6 @@ export interface RunRealTestsOutcome {
   readonly failed?: string | undefined;
 }
 
-function stringEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) out[name] = value;
-  }
-  return out;
-}
-
 function realTestEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): Record<string, string | undefined> {
@@ -127,7 +118,7 @@ async function spawnRealTestFile(
 ): Promise<RealTestFileRun> {
   const child = Bun.spawn(["bun", "test", "--timeout", "300000", file], {
     cwd,
-    env: stringEnv(env),
+    env: definedEnv(env),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

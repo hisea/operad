@@ -4,10 +4,10 @@
  * from the old repository). Output goes to a capped log.
  */
 
-import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import type { MachineLoad } from "../platform/load.ts";
 import { runLine, type Clock, type LineOutcome } from "../platform/index.ts";
-import { messageOf } from "../platform/support.ts";
+import { messageOf, readTextFile, definedEnv } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import {
   createProjectLogger,
@@ -136,14 +136,6 @@ async function logSince(logger: ProjectLogger, mark: number): Promise<string> {
   return readSince(logger.path, mark);
 }
 
-function readLog(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
 export interface CommandOutcome {
   readonly passed: boolean;
   /** Why the command failed, when it did. */
@@ -172,22 +164,11 @@ export interface RunLinePayload {
   readonly runner?: ((payload: RunLinePayload) => Promise<CommandOutcome>) | undefined;
 }
 
-function stringEnv(
-  env: Readonly<Record<string, string | undefined>> | undefined,
-): Record<string, string> | undefined {
-  if (env === undefined) return undefined;
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) out[name] = value;
-  }
-  return out;
-}
-
 /** Runs one shell line and classifies its outcome. */
 export async function runCommandLine(payload: RunLinePayload): Promise<CommandOutcome> {
   let outcome: LineOutcome;
   try {
-    const env = stringEnv(payload.env);
+    const env = payload.env === undefined ? undefined : definedEnv(payload.env);
     outcome = await runLine({
       line: payload.line,
       cwd: payload.cwd,
@@ -488,7 +469,7 @@ function failedOf(command: CheckCommand): FailedRerun | undefined {
 }
 
 async function heading(logger: ProjectLogger, text: string): Promise<void> {
-  const before = readLog(logger.path);
+  const before = readTextFile(logger.path) ?? "";
   const gap = before.length === 0 || before.endsWith("\n") ? "" : "\n";
   await logger.write(`${gap}${text}\n`);
 }
@@ -719,7 +700,7 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
       options.repository !== undefined &&
       options.taskId !== undefined
     ) {
-      const logText = readLog(logger.path);
+      const logText = readTextFile(logger.path) ?? "";
       trackFlakyTests({
         store: options.store,
         repository: options.repository,

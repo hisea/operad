@@ -7,10 +7,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { AgentAnswer } from "../agents/index.ts";
 import type { Chats, ServerQuestions } from "../chats/index.ts";
-import { isMissingFile, messageOf } from "../platform/support.ts";
+import { messageOf, readTextIfThere } from "../platform/support.ts";
 import {
   answerSettingsChangeWith,
   finishSettingsChange,
@@ -80,15 +79,6 @@ function projectOf(args: Record<string, unknown>, context: ToolContext): ServedP
   throw new ToolRefused("name the project");
 }
 
-function readFileText(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return "";
-    throw error;
-  }
-}
-
 function readSettings(args: Record<string, unknown>, context: ToolContext): unknown {
   const project = projectOf(args, context);
   const path = project.projects.projectPath;
@@ -135,7 +125,7 @@ async function proposeChange(args: Record<string, unknown>, context: ToolContext
   let change: SettingsChange;
   try {
     change = workOutSettingsChange(
-      readFileText(file),
+      readTextIfThere(file),
       (list(args.changes) ?? []).map(parseEditLine),
       project.projects.projectPath,
     );

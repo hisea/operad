@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { hostname as machineHostname } from "node:os";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../../platform/atomic-write.ts";
-import { isMissingFile, isRecord, messageOf } from "../../platform/support.ts";
+import { isMissingFile, isRecord, messageOf, trimmedText } from "../../platform/support.ts";
 import type { JsonValue } from "../../store/index.ts";
 
 /** The file name of the tailnet settings under the operad home. */
@@ -74,12 +74,6 @@ export function defaultHostname(hostname: string = machineHostname()): string {
   return `operad-${machineName(hostname)}`;
 }
 
-function text(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 /** Reads a validated settings object; an empty setting takes its default. */
 export function tailscaleSettings(
   settings: Readonly<Record<string, JsonValue>>,
@@ -87,13 +81,13 @@ export function tailscaleSettings(
 ): TailscaleSettings {
   const users = Array.isArray(settings.allowUsers)
     ? settings.allowUsers
-        .map((value) => text(value))
+        .map((value) => trimmedText(value))
         .filter((value): value is string => value !== undefined)
     : [];
   return {
     enabled: settings.enabled === true,
-    hostname: text(settings.hostname) ?? defaultHostname(machine),
-    controlUrl: text(settings.controlUrl),
+    hostname: trimmedText(settings.hostname) ?? defaultHostname(machine),
+    controlUrl: trimmedText(settings.controlUrl),
     allowUsers: [...new Set(users)],
   };
 }

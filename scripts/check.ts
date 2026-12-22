@@ -48,7 +48,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { listEnvCarriers, readProcessTable } from "../src/platform/index.ts";
-import { messageOf } from "../src/platform/support.ts";
+import { messageOf, definedEnv } from "../src/platform/support.ts";
 import { CHECK_RUN_ENV, CHECK_TEST_FILE_ENV, LEFTOVER_PROCESS_EXIT } from "./check-env.ts";
 import { agentsLeftBy, loadedTestAgents, runLaunchctl, type TestAgent } from "./launch-agents.ts";
 import {
@@ -607,16 +607,6 @@ export type CommandRunner = (
   env: Readonly<Record<string, string | undefined>>,
 ) => number | Promise<number>;
 
-function stringEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) out[name] = value;
-  }
-  return out;
-}
-
 /** Why `cwd` cannot run a check, or undefined while it is a folder. */
 export function workingFolderProblem(cwd: string): string | undefined {
   if (cwd.length === 0) return "the working folder cannot be read";
@@ -768,7 +758,7 @@ export async function runShell(
 ): Promise<number> {
   const child = Bun.spawn(["bash", "-c", command], {
     cwd,
-    env: stringEnv(env),
+    env: definedEnv(env),
     stdin: "ignore",
     stdout: "inherit",
     stderr: "inherit",
@@ -932,7 +922,7 @@ async function spawnTestStep(
   try {
     const child = Bun.spawn(["bun", ...step.args], {
       cwd: context.cwd,
-      env: stringEnv(context.env),
+      env: definedEnv(context.env),
       stdin: "ignore",
       stdout: fd,
       stderr: fd,

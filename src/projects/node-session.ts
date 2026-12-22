@@ -7,7 +7,7 @@
 
 import { createHash } from "node:crypto";
 import type { AgentNodeRequest, AgentNodeRun } from "../agents/adapter.ts";
-import { canonicalPath } from "./git.ts";
+import { canonicalPath } from "../platform/support.ts";
 
 /** A stable folder name for one project on a worker node. */
 export function nodeProjectKey(projectPath: string): string {

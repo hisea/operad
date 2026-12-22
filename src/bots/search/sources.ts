@@ -5,23 +5,15 @@
  * depend on the module that writes chats.
  */
 
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { isRecord } from "../../platform/support.ts";
+import { isRecord, canonicalPath, isDirectory } from "../../platform/support.ts";
 import { OBJECT_PUT_FACT, type Fact, type Store } from "../../store/index.ts";
 import { botsFolder, oldBotsFolder } from "../bots.ts";
 
 /** The directory a bot's memory lives in, under its own folder (`Bot.ownFolder`). */
 export function botMemoryDirectory(ownFolder: string): string {
   return join(ownFolder, "memory");
-}
-
-function directoryExists(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 function insideFolder(folder: string, path: string): boolean {
@@ -41,15 +33,6 @@ function botRoots(home: string): readonly string[] {
   return [botsFolder(home), oldBotsFolder(home)];
 }
 
-/** One key for a folder, so two names for one folder count once. */
-function folderKey(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
-
 /**
  * Every existing bot memory directory: `home/bots/<name>/memory`, the old
  * `home/bot/<name>/memory` layout and the memory of each bot's own folder
@@ -61,25 +44,25 @@ export function botMemoryDirectories(
 ): readonly string[] {
   const found = new Map<string, string>();
   const add = (path: string): void => {
-    const key = folderKey(path);
+    const key = canonicalPath(path);
     if (!found.has(key)) found.set(key, resolve(path));
   };
   // The callers' folders first: of two names for one folder, the bot's own stays.
   for (const folder of botFolders) {
     const memory = botMemoryDirectory(folder);
     // A memory folder that is a link leading out of the bot's own folder is not the bot's own.
-    if (directoryExists(memory) && insideFolder(folder, memory)) add(memory);
+    if (isDirectory(memory) && insideFolder(folder, memory)) add(memory);
   }
   for (const root of botRoots(home)) {
-    if (!directoryExists(root)) continue;
+    if (!isDirectory(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       const memory = join(root, entry.name, "memory");
-      if (directoryExists(memory) && insideFolder(join(root, entry.name), memory)) add(memory);
+      if (isDirectory(memory) && insideFolder(join(root, entry.name), memory)) add(memory);
     }
     // Only in the old root is `<root>/memory` a memory folder; under `bots` it is the bot named "memory".
     const oldDefault = join(root, "memory");
-    if (root === oldBotsFolder(home) && directoryExists(oldDefault)) add(oldDefault);
+    if (root === oldBotsFolder(home) && isDirectory(oldDefault)) add(oldDefault);
   }
   return [...found.values()].sort();
 }
@@ -91,11 +74,11 @@ export function botWorkingDirectories(
 ): readonly string[] {
   const found = new Map<string, string>();
   const add = (path: string): void => {
-    const key = folderKey(path);
+    const key = canonicalPath(path);
     if (!found.has(key)) found.set(key, resolve(path));
   };
   for (const root of botRoots(home)) {
-    if (!directoryExists(root)) continue;
+    if (!isDirectory(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
       add(join(root, entry.name));
@@ -107,7 +90,7 @@ export function botWorkingDirectories(
 
 /** Every Markdown file under a directory, hidden directories left out but those named in `hiddenKept` at its top. */
 export function markdownFiles(directory: string, hiddenKept: readonly string[] = []): readonly string[] {
-  if (!directoryExists(directory)) return [];
+  if (!isDirectory(directory)) return [];
   const found: string[] = [];
   const visit = (current: string): void => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {

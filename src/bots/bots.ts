@@ -9,7 +9,7 @@
  */
 
 import { dropPins } from "./mcp-pins.ts";
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isKeepRunsDays } from "../tasks/retention.ts";
@@ -29,6 +29,7 @@ import {
   loadMemorySnapshot,
 } from "./memory.ts";
 import { readKnowledgeBase } from "./settings.ts";
+import { canonicalPath } from "../platform/support.ts";
 
 /** The store object type of a bot. */
 export const BOT_OBJECT_TYPE = "bot";
@@ -185,18 +186,9 @@ export function botFolders(home: string, id: string, named: string | undefined, 
   return { folder: written, ownFolder: written };
 }
 
-/** One spelling of a path for comparing: through its links when it exists. */
-function canonical(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
-
 /** Whether a folder is the home's shared folder `<home>/bots`, however it is spelled. */
 export function isSharedFolder(home: string, folder: string): boolean {
-  return canonical(folder) === canonical(botsFolder(home));
+  return canonicalPath(folder) === canonicalPath(botsFolder(home));
 }
 
 function decodeBot(object: { readonly id: string; readonly data: Readonly<Record<string, unknown>> }): Bot {

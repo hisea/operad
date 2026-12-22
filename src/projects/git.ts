@@ -13,6 +13,7 @@ import {
   realGitFinderHost,
 } from "../platform/index.ts";
 import type { ResolvedProjectSettings } from "./settings.ts";
+import { canonicalPath } from "../platform/support.ts";
 
 export interface GitResult {
   readonly ok: boolean;
@@ -315,14 +316,6 @@ export function conflictedFiles(cwd: string): readonly string[] {
   const result = git(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"], true);
   if (!result.ok) return [];
   return [...new Set(result.out.split("\u0000").filter((name) => name !== ""))].sort();
-}
-
-export function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
 }
 
 /** The real path of `path`, resolving symlinks in every part that exists. */

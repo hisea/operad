@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Clock } from "../platform/index.ts";
 import { releaseFolder } from "../platform/index.ts";
-import { messageOf } from "../platform/support.ts";
+import { messageOf, canonicalPath } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { approvalIsStale } from "../tasks/approval.ts";
 import { mergeCheckDecides } from "../tasks/chain-run.ts";
@@ -30,7 +30,6 @@ import { MergeError } from "./errors.ts";
 import {
   baseName,
   baseRef,
-  canonicalPath,
   commitOf,
   conflictedFiles,
   currentBranch,

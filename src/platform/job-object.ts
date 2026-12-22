@@ -11,6 +11,7 @@
 
 import { dlopen, FFIType, ptr, type Pointer } from "bun:ffi";
 import { randomBytes } from "node:crypto";
+import { canSignal } from "./file-lock.ts";
 
 const KILL_ON_JOB_CLOSE = 0x2000;
 const EXTENDED_LIMIT_INFORMATION = 9;
@@ -250,14 +251,7 @@ function kernel32(): JobKernel {
     close(job) {
       symbols.CloseHandle(real(job).pointer);
     },
-    isProcessLive(pid) {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    },
+    isProcessLive: canSignal,
     taskkillTree(pid) {
       try {
         const result = Bun.spawnSync({

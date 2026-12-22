@@ -41,6 +41,7 @@ import {
   type NodeData,
   type ServeMode,
 } from "./status.ts";
+import { canSignal } from "../../platform/file-lock.ts";
 
 /** The cause written on each status change of the node object. */
 const CAUSE = "tailnet/status";
@@ -247,19 +248,10 @@ function readMarker(home: string): RuntimeMarker | undefined {
   }
 }
 
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether a source of this home is still running in another process. */
 export function runtimeIsLive(home: string): boolean {
   const marker = readMarker(home);
-  return marker !== undefined && processIsAlive(marker.pid);
+  return marker !== undefined && canSignal(marker.pid);
 }
 
 /**
@@ -270,7 +262,7 @@ export function runtimeIsLive(home: string): boolean {
 export function tailnetUrlFor(home: string): string | undefined {
   const marker = readMarker(home);
   if (marker === undefined || marker.state !== "running" || marker.url === undefined) return undefined;
-  return processIsAlive(marker.pid) ? marker.url : undefined;
+  return canSignal(marker.pid) ? marker.url : undefined;
 }
 
 /**

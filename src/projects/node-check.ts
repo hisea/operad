@@ -23,6 +23,7 @@ import {
   workerNodeRefusal,
   WORKER_NODE_LOOK_AGAIN_MS,
 } from "./worker-nodes.ts";
+import { definedEnv } from "../platform/support.ts";
 
 export interface NodeCheckTarget {
   readonly home: string;
@@ -54,11 +55,7 @@ export type NodeCheckReady =
 function stringEnv(
   env: Readonly<Record<string, string | undefined>> | undefined,
 ): Record<string, string> | undefined {
-  if (env === undefined) return undefined;
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) out[name] = value;
-  }
+  const out = env === undefined ? {} : definedEnv(env);
   return Object.keys(out).length === 0 ? undefined : out;
 }
 

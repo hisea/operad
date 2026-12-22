@@ -6,13 +6,14 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join, sep } from "node:path";
 import { writeJsonAtomicSync } from "./atomic-write.ts";
 import { endJobByName, TREE_END_WAIT_MS, type EndJobOptions } from "./job-object.ts";
 import { systemClock, type Clock } from "./process-group.ts";
 import { markedRows, mergeRows, processTree, signalRows } from "./process-tree.ts";
 import { readProcessTable, type ProcessTable } from "./step-reap.ts";
+import { canonicalPath } from "./support.ts";
 
 /** The directory in a home that lists the held folders. */
 export const FOLDER_HOLDS_DIRECTORY = "folder-holds";
@@ -35,14 +36,6 @@ export interface FolderHold {
   released(): boolean;
   /** Takes the hold off the list; call it when the tree ended. */
   drop(): void;
-}
-
-function canonical(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
 }
 
 function readRecord(file: string): HoldRecord | undefined {
@@ -82,7 +75,7 @@ export function holdFolder(options: {
   const record: HoldRecord = {
     pid: options.pid,
     owner: process.pid,
-    folder: canonical(options.folder),
+    folder: canonicalPath(options.folder),
     released: false,
     ...(options.marker === undefined ? {} : { marker: options.marker }),
     ...(options.job === undefined || options.job === "" ? {} : { job: options.job }),
@@ -121,7 +114,7 @@ export async function releaseFolder(
   try {
     const directory = join(home, FOLDER_HOLDS_DIRECTORY);
     if (!existsSync(directory)) return 0;
-    const target = canonical(folder);
+    const target = canonicalPath(folder);
     const held: { readonly file: string; readonly record: HoldRecord }[] = [];
     for (const name of readdirSync(directory)) {
       if (!name.endsWith(".json")) continue;

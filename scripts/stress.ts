@@ -25,6 +25,7 @@ import {
   type ProcessRow,
 } from "../src/platform/index.ts";
 import { makeTempRoot, removePath } from "./measure/lib.ts";
+import { canonicalPath, definedEnv } from "../src/platform/support.ts";
 
 export const DEFAULT_TIMES = 20;
 export const DEFAULT_PARALLEL = 1;
@@ -350,16 +351,6 @@ async function spawnStressFile(command: StressRunCommand): Promise<StressRunResu
   };
 }
 
-function stringEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined) out[name] = value;
-  }
-  return out;
-}
-
 /** True when a shell or runtime is running check.ts or verify.sh. */
 export function isCheckProcess(command: string): boolean {
   const tokens = command.trim().split(/\s+/).filter((token) => token.length > 0);
@@ -374,14 +365,6 @@ export function isCheckProcess(command: string): boolean {
     break;
   }
   return script !== undefined && /(?:^|\/)scripts\/(?:check\.ts|verify\.sh)$/.test(script);
-}
-
-function canonicalPath(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
 }
 
 function defaultProcessCwd(pid: number): string | undefined {
@@ -539,7 +522,7 @@ export async function runStress(options: RunStressOptions): Promise<StressOutcom
       const scratch = createScratch("operad-stress-");
       const testsRoot = join(scratch, "files");
       const env: Record<string, string> = {
-        ...stringEnv(options.env ?? process.env),
+        ...definedEnv(options.env ?? process.env),
         TMPDIR: scratch,
         RUN_TESTS_TMPDIR_ROOT: testsRoot,
       };
