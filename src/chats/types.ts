@@ -279,6 +279,12 @@ export interface PostOptions {
   readonly sender?: ChatMessageSender | undefined;
   /** Server-written text sent after it to the agent, not part of it. */
   readonly appended?: string | undefined;
+  /**
+   * Also give it to the running reply, if there is one, once it is stored. The
+   * post does not wait for the agent. A message the agent does not take is
+   * answered by the next round; `run` starts one.
+   */
+  readonly toRunning?: boolean | undefined;
 }
 
 /** Who is sending a message to a running session. */

@@ -7,6 +7,7 @@
 
 import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
 import type { AttachmentInput, ChatMessageSender, Chats } from "../../chats/index.ts";
+import { unansweredMessages } from "../../chats/persistence.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { isThreadGone, type BotApi, type TelegramMessage, type TelegramUpdate } from "./api.ts";
@@ -129,8 +130,6 @@ export class TelegramSource {
   private readonly logLine: (line: string) => void;
   private readonly redact: (line: string) => string;
   private readonly controller = new AbortController();
-  /** Messages a running reply has not answered for yet; the update loop does not wait for them. */
-  private readonly unanswered = new Set<Promise<void>>();
 
   constructor(options: TelegramSourceOptions) {
     this.api = options.api;
@@ -256,6 +255,9 @@ export class TelegramSource {
   start(): { stop(): Promise<void> } {
     let stopped = false;
     const loop = async (): Promise<void> => {
+      await this.answerLeft().catch((error: unknown) =>
+        this.log(`could not answer the messages left unanswered: ${messageOf(error)}`),
+      );
       while (!stopped && !this.controller.signal.aborted) {
         let failed = false;
         try {
@@ -360,8 +362,8 @@ export class TelegramSource {
       return;
     }
     await this.sendText(message, raw);
-    await this.react(message);
     markHandled(this.home, key, this.clock(), this.botId);
+    await this.react(message);
   }
 
   /** The chat a target writes into: the bot's own chat, or for a topic a chat of its own on the bound bot. */
@@ -404,33 +406,31 @@ export class TelegramSource {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
     const sender = personSender(message);
-    const replying = await this.chats.running(chatId);
-    const delivery = this.chats.deliver(chatId, text, { sender });
-    const settle = async (taken: boolean): Promise<void> => {
-      if (!taken) await this.chats.post(chatId, { text }, { sender });
-      this.typing?.received(chatId, target);
-      if (taken) return;
-      void this.chats.run(chatId).catch((error: unknown) => {
-        void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
-      });
-    };
-    if (!replying) {
-      await settle(await delivery);
-      return;
-    }
-    // The agent reads the message at its next step, which may wait for the
-    // answer to a question: that answer comes through this loop.
+    // Stored before its update is marked handled. A running reply is given it
+    // without this loop waiting: the answer to its question comes through here.
+    await this.chats.post(chatId, { text }, { sender, toRunning: true });
     this.typing?.received(chatId, target);
-    const later = delivery
-      .then(settle)
-      .catch((error: unknown) => this.log(`a message to chat ${chatId} was not stored: ${messageOf(error)}`));
-    this.unanswered.add(later);
-    void later.finally(() => this.unanswered.delete(later));
+    this.answer(chatId);
   }
 
-  /** Resolves once every message handed to a running reply is stored. */
-  async settled(): Promise<void> {
-    while (this.unanswered.size > 0) await Promise.all(this.unanswered);
+  /** Answers what the chat has unanswered, after any reply that runs. */
+  private answer(chatId: string): void {
+    void this.chats.run(chatId).catch((error: unknown) => {
+      void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
+    });
+  }
+
+  /**
+   * A message from Telegram that a server ended without answering is not sent
+   * again by Telegram, and its writer waits for the reply: it is answered now.
+   */
+  private async answerLeft(): Promise<void> {
+    for (const chat of await this.chats.list()) {
+      const left = unansweredMessages(chat.messages).some(
+        (message) => message.sender?.type === "person" && message.sender.telegram !== undefined,
+      );
+      if (left) this.answer(chat.id);
+    }
   }
 
   private albumKeyOf(update: TelegramUpdate): string | undefined {

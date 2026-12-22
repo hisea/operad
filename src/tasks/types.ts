@@ -93,6 +93,8 @@ export interface TaskMessage {
   readonly note?: boolean | undefined;
   /** Internal: the running session already took it. */
   readonly delivered?: boolean | undefined;
+  /** Internal: stored, and the running session has not yet said whether it takes it. */
+  readonly offered?: boolean | undefined;
 }
 
 export type AcceptedBy = "person" | "opener" | "itself" | "server";
@@ -262,6 +264,8 @@ export interface TaskRuleChanges {
 /** What a caller may say about a reply to a task. */
 export interface ReplyOptions {
   readonly delivered?: boolean | undefined;
+  /** The message is about to be given to the running session: `settleOffer` follows. */
+  readonly offered?: boolean | undefined;
   /** Who sent the reply: a session over MCP, or omitted for the person. */
   readonly sender?: TaskMessageSender | undefined;
 }
@@ -519,6 +523,11 @@ export interface Tasks {
    * took it, so a task at its work step goes on in that session.
    */
   reply(id: string, text: string, options?: ReplyOptions): Task;
+  /**
+   * Says whether the running session took the message `reply` stored as
+   * offered. Not taken, it is a message the session does not have, as any other.
+   */
+  settleOffer(id: string, text: string, taken: boolean): void;
   /**
    * Changes a task's title in any state, without changing anything else.
    * Renaming a repeating task changes the title of the runs opened after it,

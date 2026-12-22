@@ -113,6 +113,7 @@ function decodeMessage(item: unknown): TaskMessage {
     ...(typeof item.added === "string" && item.added.length > 0 ? { added: item.added } : {}),
     ...(item.note === true ? { note: true } : {}),
     ...(item.delivered === true ? { delivered: true } : {}),
+    ...(item.offered === true ? { offered: true } : {}),
   };
 }
 
@@ -129,6 +130,7 @@ function encodeMessage(message: TaskMessage): JsonObject {
     ...(message.added === undefined ? {} : { added: message.added }),
     ...(message.note === true ? { note: true } : {}),
     ...(message.delivered === true ? { delivered: true } : {}),
+    ...(message.offered === true ? { offered: true } : {}),
   };
 }
 
