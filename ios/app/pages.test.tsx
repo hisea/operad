@@ -339,7 +339,7 @@ test("Settings shows the server in use, the four themes as swatches that are cho
   await app.waitFor("id:inbox");
   await goTo(app, "settings");
   await app.waitFor("id:settings");
-  for (const line of ["Settings", "This computer", "Address", "stand-in.test:8766", "Connected", "Theme", "Light", "Dark", "Paper", "Paper dark", "Unpair"]) expect(app.texts()).toContain(line);
+  for (const line of ["Settings", "This computer", "Address", "stand-in.local:8766", "Connected", "Theme", "Light", "Dark", "Paper", "Paper dark", "Unpair"]) expect(app.texts()).toContain(line);
   expect(app.accessibility("id:theme:light")?.checked).toBe("true");
   expect(app.accessibility("id:theme:paper")?.checked).toBe("false");
   // The swatch of a theme is drawn in that theme's own colors.
@@ -450,7 +450,7 @@ test("Settings while the network is down shows a hollow dot and Reconnecting…,
   expect(app.shows("id:dot:connected")).toBe(false);
   expect(app.texts()).toContain("Reconnecting…");
   expect(app.texts()).not.toContain("Connected");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.setNetworkState({ kind: "wifi" });
   await app.waitFor("id:dot:connected");
   expect(app.texts()).toContain("Connected");
@@ -476,7 +476,7 @@ test("Settings of a phone whose server did not answer at the start shows the hol
   await goTo(app, "settings");
   await app.waitFor("id:dot:away");
   expect(app.texts()).toContain("Reconnecting…");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.press("id:unpair");
   await app.waitFor("id:pair");
   expect(keychain.has(SERVER)).toBe(false);
@@ -548,7 +548,7 @@ test("Settings of a phone whose server gives no answer at all opens at once with
   await goTo(app, "settings");
   expect(app.shows("id:dot:connected")).toBe(false);
   await app.waitFor("id:dot:away");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.press("id:unpair");
   await app.waitFor("id:pair");
   expect(keychain.has(SERVER)).toBe(false);

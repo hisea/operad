@@ -182,6 +182,7 @@ export const sessionPorts: SessionPorts = {
   keychain,
   local,
   fetch: (url, init) => fetch(url, init),
+  plainHttp: { tailnet: true },
 };
 
 /** The language chosen in `desktop.json`; `system` when it holds none. */

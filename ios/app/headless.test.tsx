@@ -12,6 +12,8 @@ interface Options {
   readonly storage?: Record<string, string>;
   readonly keychain?: Map<string, string>;
   readonly languages?: string[];
+  /** Another server the stand-in answers for. */
+  readonly also?: string;
 }
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
@@ -20,7 +22,7 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
     platform: "ios",
     clock: { time: NOW },
     storage: options.storage ?? null,
-    network: routes(w),
+    network: { ...routes(w), ...(options.also === undefined ? {} : routes(w, options.also)) },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
     modules: {
       "nsh-keychain": {
@@ -114,6 +116,42 @@ test("a wrong token shows the server's line on Pair and keeps nothing", async ()
   expect(keychain.size).toBe(0);
   expect(app.storage()["settings"]).toBeUndefined();
   expect(app.value("id:token")).toBe("wrong");
+});
+
+const PLAIN_HTTP = "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.";
+
+test("plain HTTP to an address beyond this network is refused on Pair, and nothing is sent or kept", async () => {
+  const w = withWaiting();
+  const stored = "http://mac.tail1.ts.net";
+  const keychain = new Map<string, string>();
+  const app = await openApp(w, { keychain, also: stored });
+  await app.waitFor("id:pair");
+  await app.type("id:address", stored);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor(`text:${PLAIN_HTTP}`);
+  expect(w.seen).toEqual([]);
+  expect(keychain.size).toBe(0);
+  expect(app.storage()["settings"]).toBeUndefined();
+});
+
+test("a saved address beyond this network in plain HTTP gets no request: Pair says why, in Chinese too, and the token stays", async () => {
+  for (const [languages, line] of [
+    [["en-US"], PLAIN_HTTP],
+    [["zh-Hans-CN"], "HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。"],
+  ] as const) {
+    const w = withWaiting();
+    const stored = "http://100.64.0.2:8766";
+    const keychain = new Map([[stored, TOKEN]]);
+    const app = await openApp(w, { storage: { settings: JSON.stringify({ address: stored }) }, keychain, also: stored, languages: [...languages] });
+    await app.waitFor(`text:${line}`);
+    expect(app.shows("id:pair")).toBe(true);
+    expect(app.shows("id:reconnecting")).toBe(false);
+    expect(w.seen).toEqual([]);
+    expect(keychain.get(stored)).toBe(TOKEN);
+    expect(JSON.parse(app.storage()["settings"] ?? "{}")).toEqual({ address: stored });
+    app.dispose();
+  }
 });
 
 test("an app that is paired opens on the Inbox without pairing, and a row opens an empty page with its title", async () => {

@@ -3,9 +3,9 @@
 // It is never the real server, and the token it accepts is a made-up word.
 import type { StubRequest, StubResponse } from "nsh/test";
 
-export const SERVER = "http://stand-in.test:8766";
+export const SERVER = "http://stand-in.local:8766";
 /** A second stand-in, for a test that changes server. */
-export const OTHER_SERVER = "http://other-stand-in.test:8766";
+export const OTHER_SERVER = "http://other-stand-in.local:8766";
 /** The made-up token the stand-in accepts. */
 export const TOKEN = "stand-in-token";
 

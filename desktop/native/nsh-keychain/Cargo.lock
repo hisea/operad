@@ -1169,9 +1169,11 @@ dependencies = [
 name = "nsh-keychain"
 version = "0.2.0"
 dependencies = [
+ "core-foundation",
  "keyring",
  "nsh-core",
  "security-framework",
+ "security-framework-sys",
  "tokio",
 ]
 
