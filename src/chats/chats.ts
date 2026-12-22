@@ -80,6 +80,7 @@ import {
   type AnswerQuestionOptions,
   type Attachment,
   type Chat,
+  type ChatBrief,
   type ChatChoice,
   type ChatChoiceChange,
   type ChatEvent,
@@ -140,6 +141,9 @@ interface MessageWaiter {
 interface QuestionClaim {
   readonly answer: AgentAnswer;
 }
+
+/** How many messages are read at once to find the last one that was said. */
+const LAST_SAID_READ = 8;
 
 class EventStream implements ChatEventStream {
   private readonly queue: ChatEvent[] = [];
@@ -226,6 +230,9 @@ class ChatService implements Chats {
   private readonly active = new Map<string, ActiveRun>();
   /** The id of each chat's last stored message, as far as this process has seen one. */
   private readonly lastMessages = new Map<string, string>();
+  /** The chats with a question nobody ended, by the place in the log up to which that was looked for. */
+  private readonly asked = new Map<string, Set<string>>();
+  private askedSeen = 0;
   private readonly drains = new Map<string, Promise<void>>();
   private readonly messageWaiters = new Map<string, MessageWaiter>();
   private readonly questionClaims = new Map<string, Map<string, QuestionClaim>>();
@@ -322,6 +329,22 @@ class ChatService implements Chats {
     return chatFromFacts(stored, facts);
   }
 
+  async brief(id: string): Promise<ChatBrief | undefined> {
+    await this.ready;
+    const stored = this.store.get(CHAT_OBJECT_TYPE, requireText(id, "chat id"));
+    if (stored === undefined) return undefined;
+    const chat = chatFromFacts(stored, []);
+    const object = { type: CHAT_OBJECT_TYPE, id: stored.id };
+    let before: number | undefined;
+    for (;;) {
+      const facts = this.store.readSync({ object, kinds: [MESSAGE_FACT], last: LAST_SAID_READ, before });
+      const said = readChatFacts(facts).messages.findLast((message) => message.role !== "note");
+      if (said !== undefined) return { chat, said };
+      before = facts[0]?.seq;
+      if (before === undefined || facts.length < LAST_SAID_READ) return { chat };
+    }
+  }
+
   async list(): Promise<readonly Chat[]> {
     await this.ready;
     const chats: Chat[] = [];
@@ -348,25 +371,46 @@ class ChatService implements Chats {
 
   async openQuestions(chat?: string): Promise<ReadonlyMap<string, readonly PendingQuestion[]>> {
     await this.ready;
-    // Only the question facts are read first: a chat none of whose questions is still open is not read at all.
-    const asked = new Map<string, Set<string>>();
-    const kinds = [QUESTION_FACT, QUESTION_END_FACT];
-    const read = chat === undefined ? { kinds } : { kinds, object: { type: CHAT_OBJECT_TYPE, id: requireText(chat, "chat id") } };
-    for await (const fact of this.store.read(read)) {
-      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
-      const open = asked.get(fact.object.id) ?? new Set<string>();
-      asked.set(fact.object.id, open);
-      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
-      if (fact.kind === QUESTION_FACT) open.add(question);
-      else open.delete(question);
-    }
+    this.hearQuestions();
+    const asked =
+      chat === undefined
+        ? [...this.asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+        : [requireText(chat, "chat id")].filter((id) => this.asked.has(id));
     const found = new Map<string, readonly PendingQuestion[]>();
-    for (const id of [...asked.keys()].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))) {
-      if ((asked.get(id)?.size ?? 0) === 0 || this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
-      const pending = readChatFacts(await this.readFacts(id)).pending;
+    for (const id of asked) {
+      if (this.store.get(CHAT_OBJECT_TYPE, id) === undefined) continue;
+      const pending = this.pendingOf(id);
       if (pending.length > 0) found.set(id, pending);
     }
     return found;
+  }
+
+  // Which chats have a question nobody ended, from the question facts stored since the last look: all of them
+  // at the first one. It only says which chats to read; what is open is read from the chat's own facts.
+  private hearQuestions(): void {
+    const last = this.store.lastSeq();
+    if (last === this.askedSeen) return;
+    for (const fact of this.store.readSync({ after: this.askedSeen, kinds: [QUESTION_FACT, QUESTION_END_FACT] })) {
+      if (fact.object?.type !== CHAT_OBJECT_TYPE) continue;
+      const open = this.asked.get(fact.object.id) ?? new Set<string>();
+      const question = isRecord(fact.payload) && typeof fact.payload.id === "string" ? fact.payload.id : "";
+      if (fact.kind === QUESTION_FACT) open.add(question);
+      else open.delete(question);
+      if (open.size > 0) this.asked.set(fact.object.id, open);
+      else this.asked.delete(fact.object.id);
+    }
+    this.askedSeen = last;
+  }
+
+  /** The open questions of one chat, from its question facts alone. */
+  private pendingOf(id: string): readonly PendingQuestion[] {
+    const object = { type: CHAT_OBJECT_TYPE, id };
+    let facts = this.store.readSync({ object, kinds: [QUESTION_FACT, QUESTION_END_FACT] });
+    // A question stored before it said what it came after takes that from the messages before it.
+    if (facts.some((fact) => fact.kind === QUESTION_FACT && !(isRecord(fact.payload) && typeof fact.payload.after === "string"))) {
+      facts = this.store.readSync({ object });
+    }
+    return readChatFacts(facts).pending;
   }
 
   async messages(id: string): Promise<readonly ChatMessage[]> {

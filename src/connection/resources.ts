@@ -378,14 +378,16 @@ function chatTarget(options: ResourcesOptions, id: string): ChatTarget {
   throw new HttpRefusal(404, `there is no chat "${id}"`);
 }
 
-/** Every chat that is not a task's: the projects' and the bots'. */
-function ownChatIds(options: ResourcesOptions): string[] {
-  const bots = (options.bots?.list() ?? []).map((bot) => botChatId(bot.id));
-  // The chats a bot has beside its own (one per Telegram topic).
-  const beside = options.chats
-    .ids()
-    .filter((id) => id.startsWith(`${BOT_CHAT_PREFIX}`) && id.includes(".") && bots.includes(botChatId(botOfChat(id) ?? "")));
-  return [...options.projects.map((project) => projectChatId(project.id)), ...bots, ...beside];
+/** Of these chats, those that are not a task's: the projects', the bots' and the ones a bot has beside its own (one per Telegram topic). */
+function ownChatIds(options: ResourcesOptions, ids: Iterable<string>): string[] {
+  const bots = new Set((options.bots?.list() ?? []).map((bot) => botChatId(bot.id)));
+  const projects = new Set(options.projects.map((project) => projectChatId(project.id)));
+  return [...ids].filter(
+    (id) =>
+      projects.has(id) ||
+      bots.has(id) ||
+      (id.startsWith(BOT_CHAT_PREFIX) && id.includes(".") && bots.has(botChatId(botOfChat(id) ?? ""))),
+  );
 }
 
 // --- shapes --------------------------------------------------------------
@@ -1202,7 +1204,7 @@ async function readInbox(_input: HandlerInput, options: ResourcesOptions): Promi
       }
     }
   }
-  for (const id of ownChatIds(options)) {
+  for (const id of ownChatIds(options, open.keys())) {
     for (const question of open.get(id) ?? []) {
       items.push({
         time: question.askedAt,

@@ -504,7 +504,14 @@ export interface ServerQuestions {
 }
 
 /** The chats module on one store. */
+/** A chat without its history, for a list: its own fields, and the last thing said in it, not a note. */
+export interface ChatBrief {
+  readonly chat: Chat;
+  readonly said?: ChatMessage | undefined;
+}
+
 export interface Chats {
+  brief(id: string): Promise<ChatBrief | undefined>;
   open(input: OpenChatInput): Chat;
   /** Deletes the files attached to a chat's messages. */
   removeFiles(id: string): Promise<void>;

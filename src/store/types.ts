@@ -79,6 +79,10 @@ export interface ReadOptions {
   readonly object?: ObjectRef | undefined;
   /** Only facts of these kinds. */
   readonly kinds?: readonly string[] | undefined;
+  /** Only this many of the newest matching facts, still in order; for `readSync` with an `object`. */
+  readonly last?: number | undefined;
+  /** Only facts before this place; for `readSync` with `last`. */
+  readonly before?: number | undefined;
 }
 
 /** Options for watching new facts for a live stream. */
