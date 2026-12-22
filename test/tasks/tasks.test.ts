@@ -534,7 +534,7 @@ describe("checks, acceptance, authorisation, merge and the end", () => {
       driveToMerge(tasks, "plain");
       // checkPassed for doneBy accept lands pending, not merging.
       expect(tasks.get("plain")?.state).toBe("pending");
-      expect(tasks.get("plain")?.reason).toBe("waiting for acceptance");
+      expect(tasks.get("plain")?.reason).toBe("waiting for you to accept the task");
       expect(() => tasks.accept("plain", "opener")).toThrow(TaskAuthorisationError);
       expect(tasks.get("plain")?.state).toBe("pending");
       expect(tasks.get("plain")?.merged).toBe(-1);
@@ -1572,7 +1572,7 @@ describe("task gaps from the T-0006 review", () => {
       tasks.start("waiting");
       tasks.finishWork("waiting");
       expect(tasks.checkPassed("waiting").state).toBe("pending");
-      expect(tasks.get("waiting")?.reason).toBe("waiting for acceptance");
+      expect(tasks.get("waiting")?.reason).toBe("waiting for you to accept the task");
       openBasic(tasks, "x");
       tasks.setAfter("waiting", ["x"]);
       expect(tasks.get("waiting")?.state).toBe("pending");

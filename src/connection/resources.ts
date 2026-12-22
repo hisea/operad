@@ -1107,6 +1107,7 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
   const { task, tasks, project } = taskNamed(options, param(input, "task"));
   const check = project === undefined ? undefined : latestCheck(options.store, project.projects.projectPath, task.id);
   const review = reviewView(tasks, task);
+  const asked = project === undefined ? undefined : approvalAsked(project.projects, options.store, task);
   return {
     ...taskSummary(tasks, task, options.bots),
     ...optional("chain", taskChainView(task)),
@@ -1116,9 +1117,10 @@ function readTask(input: HandlerInput, options: ResourcesOptions): Json {
         task,
         (id) => tasks.get(id)?.findings,
         undefined,
-        project === undefined ? undefined : approvalAsked(project.projects, options.store, task),
+        asked,
       ),
     ),
+    ...optional("asks", asked),
     ...(execRuns(task) ? { mayAccept: true } : {}),
     after: [...task.rules.after],
     checks: [...task.rules.checks],
@@ -1175,7 +1177,7 @@ function readTaskFile(input: HandlerInput, options: ResourcesOptions): Json {
   const { task, project } = taskNamed(options, param(input, "task"));
   const commit = input.query.get("commit") ?? "";
   const path = input.query.get("path") ?? "";
-  if (project === undefined || task.chain === undefined) {
+  if (project === undefined) {
     throw new HttpRefusal(404, `task "${task.id}" has no chain`);
   }
   const file = taskFile(project.projects.projectPath, task, commit, path);

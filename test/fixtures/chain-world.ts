@@ -2,7 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FakeSession, Task } from "../../src/index.ts";
+import { isWaitingReason, type FakeSession, type Task } from "../../src/index.ts";
 import { tempRoot } from "../support.ts";
 import { commitFile, makeProject, openWorld } from "./runner-world.ts";
 
@@ -90,7 +90,7 @@ export function openChainWorld(root: string, clock?: () => number) {
     links: (id: string) =>
       (task(id).links ?? []).map((link) => `${link.number} ${link.kind} ${link.state}`),
     /** The task waiting for the person, with no link running. */
-    waiting: (id: string) => world.reach(id, (item) => item.state === "pending" && item.reason !== "waiting for acceptance"),
+    waiting: (id: string) => world.reach(id, (item) => item.state === "pending" && !isWaitingReason(item.reason)),
     /** The task waiting for the person at a person link. */
     asked: (id: string) =>
       world.reach(id, (item) => item.state === "pending" && item.links?.at(-1)?.state === "open"),

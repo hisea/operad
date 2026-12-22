@@ -18,7 +18,7 @@ import type { TextViewCodeBlock, TextViewRef } from "nsh/base";
 import type { InputRef, JSX, ListRef, ScrollRef, ViewRef } from "nsh/types";
 import { Mermaid } from "nsh-mermaid";
 import type { ChatEvent, Context, Message, OperadClient, Owner, Question, StreamEvent, TaskDetail, TaskLink, TaskSummary } from "../src/api/operad-api";
-import { asksSomething, chainFailed, currentLink, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
+import { askedApproval, asksSomething, chainFailed, currentLink, kindName, runRows, RUNS_SHOWN, linkCommand, type LinkPill, linkPills, linkRunTime, linkRunTimeChangeIn, linkView, presentLink, reviewOfLink, shownLink } from "../src/logic/chain";
 import {
   chatFootKind,
   type ChatFootKind,
@@ -1541,7 +1541,7 @@ export function ChatPage(props: ChatPageProps) {
           const task = taskNow();
           if (now === undefined || link === undefined || task === undefined) return null;
           const person = linkView(now, link) === "person";
-          const waits = person && link.state === "open" ? WORDS.waitingForYou : person && link.state === "passed" ? WORDS.approvedByYou : undefined;
+          const waits = person && link.state === "open" ? WORDS.waitingForApproval(kindName(link.kind)) : person && link.state === "passed" ? WORDS.approvedByYou : undefined;
           return (
             <LinkLine
               id={`${task.id}-${link.number}`}
@@ -1719,6 +1719,17 @@ export function ChatPage(props: ChatPageProps) {
                   />
                 </View>
               ) : null}
+              {() => {
+                const read = loadedDetail.state === "loaded" ? loadedDetail.value : undefined;
+                const asked = askedApproval(read);
+                const openPerson = read?.links?.some((link) => link.state === "open" && link.asks !== undefined) === true;
+                if (task.state !== "pending" || asked === undefined || !asksSomething(asked) || openPerson) return null;
+                return (
+                  <View testID="task-approval" class="mt-[calc(var(--u)*24)]">
+                    <Approval client={client} task={task.id} asks={asked} env={chipEnv} />
+                  </View>
+                );
+              }}
             </View>
           );
         }}

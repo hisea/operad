@@ -79,7 +79,7 @@ describe("the line of a chain's row", () => {
 
   test("says what a waiting chain waits for", () => {
     const pending = (progress: readonly LinkProgress[], reason?: string) => chainLine(task({ state: "pending", reason, progress }), 0);
-    expect(pending([step("image", "passed"), person("look", "waiting")], "waiting for acceptance")).toBe("waiting for you");
+    expect(pending([step("image", "passed"), person("look", "waiting")], "waiting for acceptance")).toBe("waiting for you to approve the look link");
     expect(pending([step("code", "passed"), exec("test", "passed")], "waiting for acceptance")).toBe("waiting for you");
     expect(pending([step("code", "passed"), exec("test", "failed", { runs: 3, failures: 3 })], "test failed: exit code 1")).toBe("failed 3 times");
     expect(pending([step("code", "passed"), exec("test", "failed", { failures: 1 })], "test failed: exit code 1")).toBe("test failed: exit code 1");
@@ -117,7 +117,7 @@ describe("the line of a chain's row", () => {
     expect(taskNote(running, 48_000)).toBe("Test · 48s");
     expect(taskStateLine(running)).toBe("Working, Test");
     expect(taskStateLine(working([step("code", "running")], { step: "prepare" }))).toBe("Preparing");
-    expect(taskStateLine(task({ reason: "waiting for acceptance", progress: [person("look", "waiting")] }))).toBe("Pending, waiting for you");
+    expect(taskStateLine(task({ reason: "waiting for acceptance", progress: [person("look", "waiting")] }))).toBe("Pending, waiting for you to approve the look link");
     expect(taskStateLine(task({ state: "done", reason: undefined, progress: [step("code", "passed")] }))).toBe("Done");
     expect(taskNote(task({ reason: "waiting for acceptance" }))).toBe("waiting for acceptance");
   });
@@ -494,7 +494,7 @@ describe("the record of a link with nothing else to show", () => {
       when: "5m ago",
       commit: "01234567",
     });
-    expect(record(at(3, "look", "open"))).toMatchObject({ state: "waiting for you", when: "10m ago" });
+    expect(record(at(3, "look", "open"))).toMatchObject({ state: "waiting for you to approve the look link", when: "10m ago" });
     expect(record(at(2, "test", "open"))).toMatchObject({ state: "Working", icon: { name: "state-checking" } });
     expect(record(at(2, "test", "passed")).state).toBe("passed");
     expect(record(at(2, "test", "failed"))).toMatchObject({ state: "failed", icon: { name: "state-failed" } });

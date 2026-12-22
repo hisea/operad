@@ -5312,7 +5312,7 @@ test("a chain is one row of Tasks with a segment for each link; its links' tasks
   w.inbox = [{ kind: "task", task: linkTask }, { kind: "task", task: asks }];
   const app = await openApp(w, { time: now });
   await app.waitUntil(() => w.trays.at(-1) === "1");
-  expect(labels(w.menus.at(-1) ?? [])).toContain("Icons again · waiting for you");
+  expect(labels(w.menus.at(-1) ?? [])).toContain("Icons again · waiting for you to approve the Look link");
   await app.waitFor("id:row:task:t5");
   expect(app.count("id:row:task:t5-1")).toBe(0);
   await app.press("id:nav:tasks");
@@ -5320,14 +5320,14 @@ test("a chain is one row of Tasks with a segment for each link; its links' tasks
   expect(app.count("id:task:t1-3")).toBe(0);
   expect(app.count("id:task:t5-1")).toBe(0);
   expect(says(app, "subline:t1", "Test · 2m 10s, second time")).toBe(true);
-  expect(says(app, "subline:t5", "waiting for you")).toBe(true);
+  expect(says(app, "subline:t5", "waiting for you to approve the Look link")).toBe(true);
   const t1Bars = app.count("id:task:t1 >> id:bar:done") + app.count("id:task:t1 >> id:bar:now") + app.count("id:task:t1 >> id:bar:todo");
   expect(t1Bars).toBe(3);
   // The task with no chain keeps its four steps.
   expect(app.count("id:task:t2 >> id:bar:done") + app.count("id:task:t2 >> id:bar:now") + app.count("id:task:t2 >> id:bar:todo")).toBe(4);
   // A waiting chain is open, the others are folded, and the arrow changes that without opening the task.
   expect(says(app, "link-text:t5:1", "1m 52s")).toBe(true);
-  expect(says(app, "link-text:t5:2", "waiting for you")).toBe(true);
+  expect(says(app, "link-text:t5:2", "waiting for you to approve the Look link")).toBe(true);
   expect(app.count("id:links:t1")).toBe(0);
   await app.press("id:fold:t1");
   await app.waitFor("id:links:t1");
@@ -5492,12 +5492,13 @@ test("a link that waits for the person shows what it asks: the result, the files
   // What the link asks stands 24 under what is above it.
   expect(box(app, "id:approval").y - (box(app, "id:state-line:t1").y + box(app, "id:state-line:t1").height)).toBe(24);
   await app.waitFor("id:picture:art/icon.png");
+  expect(says(app, "approval-commit", "c1")).toBe(true);
   expect(app.count("id:runChecksAgain:t1")).toBe(0);
   await app.press("id:nav:tasks");
   await app.press("id:open:t1");
   await app.waitFor("id:link-panel:person");
-  expect(says(app, "state-text:t1", "Pending, waiting for you")).toBe(true);
-  expect(says(app, "link-note", "waiting for you")).toBe(true);
+  expect(says(app, "state-text:t1", "Pending, waiting for you to approve the Look link")).toBe(true);
+  expect(says(app, "link-note", "waiting for you to approve the Look link")).toBe(true);
   await app.waitFor("id:picture:art/icon.png");
   // An image that cannot be read is its name alone, and another file is never read.
   expect(app.count("id:file:art/lost.PNG")).toBe(1);
@@ -5507,6 +5508,31 @@ test("a link that waits for the person shows what it asks: the result, the files
   expect(app.count("id:message-field")).toBe(1);
   await app.press("id:done:t1");
   await app.waitUntil(() => w.sentDone.length === 1);
+});
+
+test("a task waiting for acceptance asks the result, commit, files and pictures in the Inbox and when opened", async () => {
+  const progress = [
+    link("Image", "agent", "passed", { startedAt: 0, endedAt: 1_000 }),
+    link("Page", "agent", "passed", { startedAt: 1_000, endedAt: 2_000 }),
+  ];
+  const links = [
+    { number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c1" },
+    { number: 2, kind: "Page", state: "passed", startedAt: 1_000, endedAt: 2_000, commit: "c1" },
+  ];
+  const asks = { result: "The page is **done**.", commit: "c1", files: ["art/icon.png", "notes.txt"] };
+  const { w, t1 } = chainWorld("pending", progress, links, { reason: "waiting for you to accept the task" }, { asks });
+  w.inbox = [{ kind: "task", task: t1 }];
+  w.chainReads.set("t1/file?commit=c1&path=art/icon.png", () => ({ body: { path: "art/icon.png", commit: "c1", data: PNG } }));
+  const app = await openApp(w, { time: 100_000 });
+  await app.waitFor("id:approval");
+  expect(says(app, "approval-commit", "c1")).toBe(true);
+  await app.waitFor("id:picture:art/icon.png");
+  expect(app.count("id:file:notes.txt")).toBe(1);
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t1");
+  await app.waitFor("id:task-approval");
+  expect(says(app, "approval-commit", "c1")).toBe(true);
+  await app.waitFor("id:picture:art/icon.png");
 });
 
 test("a review's link shows its findings in place of the Review row, and a chain that failed for good says so", async () => {

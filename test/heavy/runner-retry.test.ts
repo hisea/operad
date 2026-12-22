@@ -104,7 +104,7 @@ describe("a passing agent failure", () => {
       commitFile(fourth.request.cwd, "feature.txt");
       fourth.end("done");
       expect((await w.reach(task.id, (found) => found.state === "pending")).reason).toBe(
-        "waiting for acceptance",
+        "waiting for you to accept the task",
       );
       expect(w.adapter.sessions).toHaveLength(4);
       expect(w.adapter.resumes).toHaveLength(3);
@@ -305,7 +305,7 @@ describe("a passing agent failure", () => {
       await w.reach(
         task.id,
         (found) =>
-          (found.state === "pending" && found.reason === "waiting for acceptance") ||
+          (found.state === "pending" && found.reason === "waiting for you to accept the task") ||
           (found.state === "working" && found.step === "review"),
       );
       const reviewer = await w.adapter.session();
@@ -384,7 +384,7 @@ describe("a passing agent failure", () => {
         commitFile(fourth.request.cwd, "feature.txt");
         fourth.end("done");
         expect((await w.reach(task.id, (found) => found.state === "pending")).reason).toBe(
-          "waiting for acceptance",
+          "waiting for you to accept the task",
         );
       } finally {
         await w.runner.stop();

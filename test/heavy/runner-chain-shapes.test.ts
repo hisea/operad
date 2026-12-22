@@ -138,7 +138,7 @@ describe("a chain without the review or the check", () => {
       const task = w.open("asks");
       commits(await w.adapter.session(), "a.txt", "Written.");
       await w.reach(task.id, (item) => item.state === "pending" && item.chainRun?.position === 2);
-      expect(w.task(task.id).reason).toBe("waiting for acceptance");
+      expect(w.task(task.id).reason).toBe("waiting for you to accept the task");
       expect(w.runner.tasks.list().some((item) => item.review !== undefined)).toBe(false);
       w.accept(task.id);
       await w.done(task.id);

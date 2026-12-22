@@ -75,6 +75,7 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     notInstalled: [["pi", words.notInstalled("pi")]],
     allRuns: [["128", words.allRuns(128)]],
     failedRuns: [["2", words.failedRuns(2)]],
+    waitingForApproval: [["Look", words.waitingForApproval("Look")]],
     everyDayAt: [["09:00", words.everyDayAt("09:00")]],
     weekdaysAt: [["18:30", words.weekdaysAt("18:30")]],
     everyDaysAt: [

@@ -4335,3 +4335,13 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-d37f-M23 | ios/app/wiki.tsx | the note's ground is white in every theme | ios/app/wiki.test.tsx: a note takes the theme's colours: dark |
 | 261221-d37f-M24 | ios/app/wiki.tsx | Linked from is not in the app's language | ios/app/wiki.test.tsx: in Chinese the wiki's words are Chinese |
 | 261221-d37f-M25 | desktop/src/logic/phonewiki.ts | the ! of an embed is left in the text | desktop/test/logic/phonewiki.test.ts: a note's images > embedded with |
+| 261221-22hq-M1 | src/tasks/person-link.ts | a person link's waiting reason does not name its kind | test/tasks/person-link.test.ts: is reached pending, with its record open and no agent (and one more) |
+| 261221-22hq-M2 | src/tasks/chain-run.ts | the end of a chain waits with the old phrase | test/connection/approval-asked.test.ts: an ended chain asks approval of its result, commit, files and pictures |
+| 261221-22hq-M3 | src/projects/approval.ts | a working task asks approval too | test/connection/approval-asked.test.ts: an ended chain asks approval of its result, commit, files and pictures (and one more) |
+| 261221-22hq-M4 | src/connection/resources.ts | the task detail gives no approval of its own | test/connection/approval-asked.test.ts: an ended chain asks approval of its result, commit, files and pictures (and one more) |
+| 261221-22hq-M5 | src/connection/resources.ts | a task with no chain cannot have its file read | test/connection/approval-asked.test.ts: a task with no chain asks the same and serves its picture |
+| 261221-22hq-M6 | desktop/app/chain.tsx | an approval shows no commit | desktop/app/App.test.tsx: a link that waits for the person shows what it asks: the result, the files and the images in place, with Done and the message field |
+| 261221-22hq-M7 | desktop/src/logic/chain.ts | an approval is read only from an open person link, not the task | desktop/app/App.test.tsx: a task waiting for acceptance asks the result, commit, files and pictures in the Inbox and when opened |
+| 261221-22hq-M8 | ios/app/steps.tsx | an approval on the phone shows no commit | ios/app/steps.test.tsx: an approval shows what it asks, and the foot has Done as the task page has it |
+| 261221-22hq-M9 | ios/app/task.tsx | a waiting task shows no approval on its page | ios/app/steps.test.tsx: a task waiting for acceptance shows the result, commit, files and pictures |
+| 261221-22hq-M10 | ios/app/steps.tsx | a waiting task whose shown step has no chat shows no approval | ios/app/steps.test.tsx: a task waiting for acceptance whose shown step has no chat shows the approval there |
