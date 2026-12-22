@@ -22,6 +22,7 @@ async function chat() {
     store: openStore({ path: join(root, "store.sqlite") }),
     adapters: [adapter],
     sessions: new AgentSessions({ limiter }),
+    taskChat: () => true,
   });
   chats.open({ id: "t", agent: "fake", folder: root });
   return { root, adapter, limiter, chats };

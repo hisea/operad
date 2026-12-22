@@ -5,6 +5,7 @@
  */
 
 import { checksFailedOn } from "./chain-run.ts";
+import { compareOpened } from "./links.ts";
 import { isRepeatingStart, nextStartTime } from "./rules.ts";
 import { calendarText } from "./schedule.ts";
 import type { Task, TaskStart } from "./types.ts";
@@ -62,7 +63,7 @@ function runOf(run: Task): ScheduledRun {
 function runsOf(task: Task, all: readonly Task[]): readonly Task[] {
   return all
     .filter((run) => run.seriesId === task.id)
-    .sort((left, right) => right.createdAt - left.createdAt || (left.id < right.id ? 1 : -1));
+    .sort((left, right) => compareOpened(right, left));
 }
 
 /** A place in the runs: the time and id of the last run a page ended with. */

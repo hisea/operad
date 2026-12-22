@@ -175,7 +175,8 @@ export function resourceServer(options: ResourcesOptions, api: ApiDescription = 
         return chatEventStream(options, {
           chat,
           lastEventId: request.headers.get("last-event-id"),
-          waiting: url.searchParams.get("include") === "waiting",
+          waiting: url.searchParams.getAll("include").includes("waiting"),
+          place: url.searchParams.getAll("include").includes("place"),
           authorised,
           track: (stream) => {
             streams.add(stream);

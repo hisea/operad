@@ -146,12 +146,12 @@ describe("the waiting messages", () => {
     const calls: unknown[][] = [];
     const client = { ...fake.client, chatEvents: async (...args: unknown[]) => (calls.push(args), stream.response) };
     const stop = new AbortController();
-    void followChat({ client: client as typeof fake.client, chat: "c1", from: "5", include: "waiting", onEvent: () => undefined, signal: stop.signal });
+    void followChat({ client: client as typeof fake.client, chat: "c1", from: "5", include: ["waiting"], onEvent: () => undefined, signal: stop.signal });
     void followChat({ client: client as typeof fake.client, chat: "c2", from: "5", onEvent: () => undefined, signal: stop.signal });
     await Promise.resolve();
     stop.abort();
     expect(calls.map((call) => call.slice(0, 3))).toEqual([
-      ["c1", "5", { include: "waiting" }],
+      ["c1", "5", { include: ["waiting"] }],
       ["c2", "5", undefined],
     ]);
   });

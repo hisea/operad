@@ -35,6 +35,7 @@ import { Heard } from "./round-events.ts";
 import {
   accessChosen,
   agentOfChat,
+  personWrote,
   promptFor,
   roundRequest,
   roundStart,
@@ -86,6 +87,7 @@ import {
   type ChatLiveItem,
   type ChatMessage,
   type ChatOutput,
+  type ChatRoundPlace,
   type ChatMessageSender,
   type ChatMcp,
   type ChatMemoryKeeping,
@@ -115,9 +117,17 @@ interface ActiveRun {
   readonly questions: Map<string, PendingQuestion>;
   readonly agentClosed: Set<string>;
   readonly abort: AbortController;
+  /** The person started it, in a chat that is no task's: it takes no place (ADR 0002 D8). */
+  readonly person: boolean;
   /** Resolves if the round has to wait for a free agent place. */
   readonly queued: Promise<undefined>;
   readonly markQueued: () => void;
+  /** It waits for a free agent place now. */
+  waits: boolean;
+  /** The person wrote while it waited: it ends with nothing said, and the next round answers its messages and the person's. */
+  gaveWay: boolean;
+  /** What it said of the tool servers in the chat. */
+  readonly said: Set<string>;
   /** What its session has said, once there is one to listen to. */
   heard: Heard | undefined;
   /** The server's own tools of its session, ended with the round. */
@@ -237,6 +247,10 @@ class ChatService implements Chats {
   /** Waiting messages being handed to a running reply now, by chat and message id; none of them can be changed or withdrawn. */
   private readonly sending = new Set<string>();
   private readonly placeFor: ((chatId: string) => AgentPlace | undefined) | undefined;
+  private readonly taskChat: (chatId: string) => boolean;
+  /** What a round that gave way said of the tool servers: the round in its place does not say it again. */
+  private readonly saidBefore = new Map<string, ReadonlySet<string>>();
+  private readonly placeListeners = new Map<string, Set<(place: ChatRoundPlace) => void>>();
   private readonly nodeFor: ((chatId: string) => AgentNode | undefined) | undefined;
   private readonly memoryFor: ((chatId: string, text: string) => string | undefined) | undefined;
   private readonly memoryKeepingFor: ((chatId: string) => ChatMemoryKeeping | undefined) | undefined;
@@ -272,6 +286,7 @@ class ChatService implements Chats {
     this.sessions = options.sessions ?? new AgentSessions();
     this.installed = options.installed;
     this.placeFor = options.placeFor;
+    this.taskChat = options.taskChat ?? (() => false);
     this.nodeFor = options.nodeFor;
     this.memoryFor = options.memoryFor;
     this.memoryKeepingFor = options.memoryKeepingFor;
@@ -381,8 +396,8 @@ class ChatService implements Chats {
     return readChatFacts(facts).pending;
   }
 
-  async sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage> {
-    const message = await this.post(id, input);
+  async sendMessage(id: string, input: SendMessageInput, options: Pick<PostOptions, "sender"> = {}): Promise<ChatMessage> {
+    const message = await this.post(id, input, options);
     const outcome = this.waitForMessageOutcome(id, message.id);
     const draining = this.ensureDrain(id);
     void draining.catch((error: unknown) => {
@@ -413,42 +428,32 @@ class ChatService implements Chats {
     const appended = options.appended;
     // The person's request for a new session waits for a message of the person; the server's own is for its own message.
     const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
-    const payload = messageFactPayload({
+    const written = {
       id: messageId,
-      role: "person",
+      role: "person" as const,
       text,
       attachments,
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
-    });
+    };
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
     const result = this.appendFacts([
       ...released,
       {
         kind: MESSAGE_FACT,
-        payload,
+        payload: messageFactPayload(written),
         cause: "chats:send",
         object: { type: CHAT_OBJECT_TYPE, id },
       },
     ]);
     const fact = result.facts[result.facts.length - 1];
     if (fact === undefined) throw new ChatError("the message fact was not stored");
-    const message: ChatMessage = {
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(appended === undefined ? {} : { appended }),
-      ...(fresh ? { newSession: true } : {}),
-      ...(input.saveMemory === true ? { saveMemory: true } : {}),
-      time: fact.time,
-      seq: fact.seq,
-    };
+    const message: ChatMessage = { ...written, time: fact.time, seq: fact.seq };
     options.stored?.();
+    if (sender.type === "person") this.giveWay(id);
     // Stored first, then given to the reply that runs: not waited for, since the agent may read it much later.
     // A message that asks for a new session is not the running one's.
     if (options.toRunning === true && !fresh) void this.deliverMidRun(id, message).catch(() => undefined);
@@ -519,17 +524,7 @@ class ChatService implements Chats {
       options?.taken?.();
       return true;
     })();
-    // The round waits for this before it writes its reply.
-    const waited = attempt.then(
-      () => undefined,
-      () => undefined,
-    );
-    active.delivering.add(waited);
-    try {
-      return await attempt;
-    } finally {
-      active.delivering.delete(waited);
-    }
+    return await whileDelivering(active, attempt);
   }
 
   async waiting(id: string): Promise<readonly ChatMessage[]> {
@@ -549,37 +544,30 @@ class ChatService implements Chats {
     // A message that waits carries the request with it: it is taken here, and the round that sends it starts the session.
     const fresh = this.freshWanted(id, input);
     if (fresh) this.clearFresh(id);
+    const written = {
+      id: messageId,
+      role: "person" as const,
+      text,
+      attachments,
+      sender,
+      ...(fresh ? { newSession: true } : {}),
+      ...(input.saveMemory === true ? { saveMemory: true } : {}),
+    };
     const result = this.appendFacts([
       {
         kind: WAITING_FACT,
-        payload: messageFactPayload({
-          id: messageId,
-          role: "person",
-          text,
-          attachments,
-          sender,
-          ...(fresh ? { newSession: true } : {}),
-          ...(input.saveMemory === true ? { saveMemory: true } : {}),
-        }),
+        payload: messageFactPayload(written),
         cause: "chats:waiting",
         object: { type: CHAT_OBJECT_TYPE, id },
       },
     ]);
     const fact = result.facts[0];
     if (fact === undefined) throw new ChatError("the waiting message was not stored");
+    // The round may have come to wait for a place while the files were kept.
+    this.giveWay(id);
     // The reply may have ended while the files were kept: nothing is left to send it, so a round starts.
     if (!this.active.has(id)) void this.ensureDrain(id, true).catch(() => undefined);
-    return {
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(fresh ? { newSession: true } : {}),
-      ...(input.saveMemory === true ? { saveMemory: true } : {}),
-      time: fact.time,
-      seq: fact.seq,
-    };
+    return { ...written, time: fact.time, seq: fact.seq };
   }
 
   async changeWaiting(id: string, messageId: string, text: string): Promise<WaitingOutcome> {
@@ -633,6 +621,11 @@ class ChatService implements Chats {
       const attempt = (async (): Promise<boolean> => {
         // A round waiting for a place takes nothing; the caller must not wait with it.
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
+        if (this.givesWay(active)) {
+          this.appendFacts(this.releasedFacts(id, [message]));
+          this.giveWay(id);
+          return true;
+        }
         if (session === undefined || active.ended) return false;
         try {
           if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save, active.textFor)))) return false;
@@ -644,17 +637,7 @@ class ChatService implements Chats {
         this.appendFacts(this.releasedFacts(id, [message]));
         return true;
       })();
-      // The round waits for this before it writes its reply.
-      const waited = attempt.then(
-        () => undefined,
-        () => undefined,
-      );
-      active.delivering.add(waited);
-      try {
-        return (await attempt) ? found : { ok: false, why: "refused" };
-      } finally {
-        active.delivering.delete(waited);
-      }
+      return (await whileDelivering(active, attempt)) ? found : { ok: false, why: "refused" };
     } finally {
       this.sending.delete(key);
     }
@@ -727,9 +710,10 @@ class ChatService implements Chats {
     return this.releasedFacts(id, waiting);
   }
 
-  /** Whether a reply runs or is about to start: a message sent now waits. */
+  /** Whether a reply runs or is about to start: a message sent now waits. A round that gives way to the person holds none up. */
   private busy(id: string): boolean {
-    if (this.active.has(id)) return true;
+    const active = this.active.get(id);
+    if (active !== undefined) return !this.givesWay(active);
     if (!this.drains.has(id)) return false;
     const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id } });
     return unansweredMessages(readChatFacts(facts).messages).length > 0;
@@ -822,6 +806,7 @@ class ChatService implements Chats {
     this.liveRaw.delete(id);
     this.liveItems.delete(id);
     this.questionClaims.delete(id);
+    this.saidBefore.delete(id);
   }
 
   async stop(id: string): Promise<void> {
@@ -1121,6 +1106,59 @@ class ChatService implements Chats {
       this.releaseQuestionClaim(chatId, questionId, claim);
       active.agentClosed.delete(questionId);
     }
+  }
+
+  waitsForPlace(id: string): boolean {
+    return this.active.get(id)?.waits === true;
+  }
+
+  private roundPlace(id: string): ChatRoundPlace {
+    const active = this.active.get(id);
+    if (active === undefined || active.ended) return { waits: false, runs: false };
+    return { waits: active.waits, runs: !active.waits };
+  }
+
+  watchPlace(id: string, listener: (place: ChatRoundPlace) => void): () => void {
+    const chatId = requireText(id, "chat id");
+    let listeners = this.placeListeners.get(chatId);
+    if (listeners === undefined) {
+      listeners = new Set();
+      this.placeListeners.set(chatId, listeners);
+    }
+    listeners.add(listener);
+    listener(this.roundPlace(chatId));
+    return () => {
+      const current = this.placeListeners.get(chatId);
+      current?.delete(listener);
+      if (current?.size === 0) this.placeListeners.delete(chatId);
+    };
+  }
+
+  private setWaits(active: ActiveRun, waits: boolean): void {
+    if (active.waits === waits) return;
+    active.waits = waits;
+    const place = this.roundPlace(active.chatId);
+    for (const listener of [...(this.placeListeners.get(active.chatId) ?? [])]) listener(place);
+  }
+
+  /** Whether the round ends for a message of the person: one the person did not start, which still waits for its place. */
+  private givesWay(active: ActiveRun): boolean {
+    return active.waits && !active.person && !active.abort.signal.aborted && !this.taskChat(active.chatId);
+  }
+
+  /** The person wrote: a round that gives way ends here, and the drain starts one for its messages and the person's. */
+  private giveWay(chatId: string): void {
+    const active = this.active.get(chatId);
+    if (active === undefined || !this.givesWay(active)) return;
+    active.gaveWay = true;
+    active.abort.abort();
+  }
+
+  /** Whether the person wrote while the round was made ready, before it was known that it waits. */
+  private wroteMeanwhile(active: ActiveRun): boolean {
+    if (this.releaseFacts(active.chatId).length > 0) return true;
+    const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id: active.chatId }, kinds: [MESSAGE_FACT] });
+    return personWrote(unansweredMessages(readChatFacts(facts).messages).filter((message) => !active.taken.has(message.id)));
   }
 
   watchOutput(id: string, listener: (output: ChatOutput) => void): () => void {
@@ -1440,6 +1478,11 @@ class ChatService implements Chats {
       const round = await this.prepareRound(active, pending, messages);
       this.markNewAgent(chatId, pending[0], round.start.session.agent);
       const session = await this.openSession(active, round);
+      // Nothing of it ran and no reply is stored: its messages are still unanswered.
+      if (session === undefined && active.gaveWay) {
+        this.saidBefore.set(chatId, active.said);
+        return;
+      }
       active.session = session;
       const startedAt = this.clock();
       active.resolveSession(session);
@@ -1483,8 +1526,12 @@ class ChatService implements Chats {
       questions: new Map(),
       agentClosed: new Set(),
       abort: new AbortController(),
+      person: !this.taskChat(chatId) && personWrote(pending),
       queued,
       markQueued,
+      waits: false,
+      gaveWay: false,
+      said: new Set(),
       heard: undefined,
       tools: undefined,
       ended: false,
@@ -1517,7 +1564,7 @@ class ChatService implements Chats {
     const adapter = this.adapters.get(agent);
     if (adapter === undefined) throw new UnknownAgentError(agent);
     const access = accessChosen(meta.access, meta.chosen?.access);
-    const mcp = await this.takeMcp(chatId, adapter.name);
+    const mcp = await this.takeMcp(active, adapter.name);
     const heard = new Heard({
       clock: this.clock,
       items: (at) =>
@@ -1553,17 +1600,24 @@ class ChatService implements Chats {
   }
 
   /** The servers of other makers: one that is off does not stop the reply, the chat says it in a line. */
-  private async takeMcp(chatId: string, agent: string): Promise<ChatMcp | undefined> {
+  private async takeMcp(active: ActiveRun, agent: string): Promise<ChatMcp | undefined> {
+    const { chatId } = active;
+    const before = this.saidBefore.get(chatId);
+    this.saidBefore.delete(chatId);
+    const say = (line: string, chat = chatId): void => {
+      active.said.add(line);
+      if (before?.has(line) !== true) this.note(chat, line);
+    };
     let mcp: ChatMcp | undefined;
     this.mask.refresh();
     try {
       mcp = await this.mcpFor?.(chatId, agent);
     } catch {
-      this.note(chatId, "Tool servers of other makers are off: they could not be looked at.");
+      say("Tool servers of other makers are off: they could not be looked at.");
     }
     // This session holds what is in the set now and what its servers were given, until it ends in any way.
     this.mask.begin(chatId, [...this.mask.presentValues(), ...(mcp?.secrets ?? [])]);
-    for (const line of mcp?.lines ?? []) this.note(mcp?.lineChat ?? chatId, line);
+    for (const line of mcp?.lines ?? []) say(line, mcp?.lineChat);
     return mcp;
   }
 
@@ -1581,7 +1635,14 @@ class ChatService implements Chats {
     const options = {
       holder: chatId,
       signal: active.abort.signal,
-      onWait: () => active.markQueued(),
+      // The one place that says whose round it is; the limiter decides what follows from it.
+      person: active.person,
+      onWait: () => {
+        active.markQueued();
+        this.setWaits(active, true);
+        if (this.givesWay(active) && this.wroteMeanwhile(active)) this.giveWay(chatId);
+      },
+      onPlace: () => this.setWaits(active, false),
       ...(held !== undefined && held.agent === adapter.name && !agentPlaceClaimed(held) ? { place: held } : {}),
     };
     // The request is taken before the start, so one made while it starts is not lost; a start that fails puts it back.
@@ -1701,6 +1762,7 @@ class ChatService implements Chats {
       // A credential that cannot be taken away now is taken away when the server starts again.
     }
     active.ended = true;
+    this.setWaits(active, false);
     active.resolveSession(undefined);
     this.mask.end(chatId);
     this.mask.refresh();
@@ -1837,6 +1899,20 @@ class ChatService implements Chats {
       if (this.isQuestionClaimed(chatId, questionId)) continue;
       this.endQuestion(chatId, active, questionId, "closed");
     }
+  }
+}
+
+/** A message on its way to the round's session: the round waits for it before it writes its reply. */
+async function whileDelivering<T>(active: ActiveRun, attempt: Promise<T>): Promise<T> {
+  const waited = attempt.then(
+    () => undefined,
+    () => undefined,
+  );
+  active.delivering.add(waited);
+  try {
+    return await attempt;
+  } finally {
+    active.delivering.delete(waited);
   }
 }
 

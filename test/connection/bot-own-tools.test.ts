@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  createBot,
+  saveBot,
   createSessionToken,
   DECLINE_CHOICE,
   getProposal,
@@ -18,7 +18,7 @@ import {
 } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
 import { httpFixture } from "./http-support.ts";
-import { fixture, ok, post, refused, type Fixture } from "./support.ts";
+import { fixture, ok, post, refused, type Fixture, chatTexts } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -48,8 +48,8 @@ async function world(): Promise<World> {
   });
   open = f;
   const home = join(f.root, "home");
-  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
-  const bob = createBot({ store: f.store, home }, { name: "bob", agent: "fake" });
+  const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const bob = saveBot({ store: f.store, home }, { name: "bob", agent: "fake" });
   // Both kinds of question are answered in the same server.
   openSettingsQuestions({ store: f.store, chats: f.chats, served: () => f.served, log: (line) => f.logged.push(line) });
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
@@ -74,26 +74,6 @@ async function asked(f: World, chat = "bot-ada") {
   const question = pending[0];
   if (question === undefined) throw new Error("no question");
   return question;
-}
-
-/** Waits, on the store's own facts, until a chat has this many messages, and gives their texts. */
-async function sent(f: World, chat: string, count: number): Promise<string[]> {
-  let stop: (() => void) | undefined;
-  const reached = new Promise<void>((resolve) => {
-    const check = (): void => {
-      void f.chats.get(chat).then((found) => {
-        if ((found?.messages.length ?? 0) >= count) resolve();
-      });
-    };
-    stop = f.store.watch(check);
-    check();
-  });
-  try {
-    await reached;
-  } finally {
-    stop?.();
-  }
-  return ((await f.chats.get(chat))?.messages ?? []).map((message) => message.text);
 }
 
 describe("searching what the bot knows", () => {
@@ -139,7 +119,7 @@ describe("a proposal to change memory", () => {
     await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, f.token);
     const question = await asked(f);
     expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] })).toBe(true);
-    const messages = await sent(f, "bot-ada", 1);
+    const messages = await chatTexts(f, "bot-ada", 1);
     expect(messages[0]).toContain("Applied: memory file topics/tea.md.");
     expect(readFileSync(memoryFile(f.ada, "topics/tea.md"), "utf8")).toBe("oolong\n");
     expect(getProposal(f.store, question.id).state).toBe("applied");
@@ -151,7 +131,7 @@ describe("a proposal to change memory", () => {
     await ok(f, "propose_memory_change", { files: [{ path: "topics/tea.md", content: "oolong\n" }] }, f.token);
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md.");
     expect(existsSync(memoryFile(f.ada, "topics/tea.md"))).toBe(false);
     expect(getProposal(f.store, question.id).state).toBe("rejected");
   });
@@ -163,7 +143,7 @@ describe("a proposal to change memory", () => {
     writeNote(f.ada, "topics/tea.md", "changed by the person\n");
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md changed after it was proposed.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe("Not applied: memory file topics/tea.md changed after it was proposed.");
     expect(readFileSync(memoryFile(f.ada, "topics/tea.md"), "utf8")).toBe("changed by the person\n");
     expect(getProposal(f.store, question.id).state).toBe("out-of-date");
   });
@@ -173,7 +153,7 @@ describe("a proposal to change memory", () => {
     writeNote(f.ada, "topics/old.md", "gone soon\n");
     await ok(f, "propose_memory_change", { remove: ["topics/old.md"] }, f.token);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [APPLY_CHOICE] });
-    await sent(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     expect(existsSync(memoryFile(f.ada, "topics/old.md"))).toBe(false);
     expect(await refused(f, "propose_memory_change", { files: [{ path: "../../escape.md", content: "x" }] }, f.token)).toContain(
       "leaves the bot folder",
@@ -190,15 +170,17 @@ describe("a proposal to change memory", () => {
 
   test("only a bot's own session has the tools: a lead's and a project chat's do not", async () => {
     const f = await world();
-    const lead = createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token;
-    for (const name of ["propose_memory_change", "propose_skill_change", "search_memory", "read_memory_result"]) {
-      const response = await fetch(f.server.url, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${lead}` },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
-      });
-      const body = (await response.json()) as { error?: { message: string } };
-      expect(body.error?.message, name).toBe(`unknown tool "${name}"`);
+    for (const session of ["lead", "project-alpha"]) {
+      const token = createSessionToken(f.store, { session, projects: ["alpha"] }).token;
+      for (const name of ["propose_memory_change", "propose_skill_change", "search_memory", "read_memory_result"]) {
+        const response = await fetch(f.server.url, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
+        });
+        const body = (await response.json()) as { error?: { message: string } };
+        expect(body.error?.message, `${session}: ${name}`).toBe(`unknown tool "${name}"`);
+      }
     }
   });
 });
@@ -208,7 +190,7 @@ describe("a bot whose shown name is not its id", () => {
     const f = await httpFixture();
     try {
       openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined });
-      const bot = f.bots.create({ id: "lovelace", name: "Ada Lovelace", agent: "fake" });
+      const bot = f.bots.apply({ id: "lovelace", name: "Ada Lovelace", agent: "fake" });
       f.chats.open({ id: "bot-lovelace", agent: "fake", folder: bot.folder });
       const token = createSessionToken(f.store, { session: "bot:lovelace", projects: [], bot: "lovelace" }).token;
       const response = await post(f.server.url, token, {
@@ -279,7 +261,7 @@ describe("a proposal to change a skill", () => {
     const question = await asked(f);
     expect(question.prompt).toContain("Change skill pdf of ada?");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [APPLY_CHOICE] });
-    await sent(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     expect(readFileSync(file, "utf8")).toContain("Read it.");
   });
 

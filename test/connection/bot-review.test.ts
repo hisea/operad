@@ -9,7 +9,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  createBot,
+  saveBot,
   createSessionToken,
   issueBotTools,
   listMemoryBackups,
@@ -18,6 +18,7 @@ import {
   openBotReviews,
   openProposalQuestions,
   readReviewState,
+  reviewChatId,
   REVIEW_EVERY_MS,
   REVIEW_PERSON_WAITS_MS,
   REVIEW_TOOL_NAMES,
@@ -54,7 +55,7 @@ async function world(options: { readonly autoReview?: boolean; readonly canPropo
   open = f;
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line), clock: () => time.now });
   const home = join(f.root, "home");
-  const made = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const made = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   const ada: Bot = options.autoReview === true ? { ...made, autoReview: true } : made;
   const bots = [ada];
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
@@ -129,6 +130,20 @@ describe("a review the person starts", () => {
     const proposals = listProposals(f.store, { bot: "ada" });
     expect(proposals.map((proposal) => [proposal.chat, proposal.review, proposal.state])).toEqual([["bot-ada", true, "pending"]]);
     expect((await f.chats.pending("bot-ada")).map((question) => question.id)).toEqual([proposals[0]?.id ?? ""]);
+  });
+
+  test("its round is the server's, under the limit of sessions, and in a new session each time", async () => {
+    const f = await world();
+    await talk(f, 1);
+    for (let time = 0; time < 2; time += 1) {
+      await say(f, `more ${time}`);
+      await reviewSession(f, () => f.reviews.start("ada", "person"));
+    }
+    const prompts = (await f.chats.messages(reviewChatId("ada"))).filter((message) => message.role === "person");
+    expect(prompts.map((message) => [message.sender?.type, message.newSession])).toEqual([
+      ["server", true],
+      ["server", true],
+    ]);
   });
 
   test("its session has no tool that writes memory, and no other tool of the bot", async () => {

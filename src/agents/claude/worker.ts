@@ -8,16 +8,16 @@
 
 import { messageOf } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
-import {
-  query,
-  type CanUseTool,
-  type HookCallback,
-  type Options,
-  type SDKMessage,
-  type SDKUserMessage,
-  type SpawnOptions,
-  type SpawnedProcess,
+import type {
+  CanUseTool,
+  HookCallback,
+  Options,
+  SDKMessage,
+  SDKUserMessage,
+  SpawnOptions,
+  SpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
+import { loadClaudeSdk, type ClaudeSdkModule, type ClaudeSdkQuery } from "./sdk-install.ts";
 import {
   firstErrorLine,
   liveAccess,
@@ -365,7 +365,9 @@ export interface WorkerHooks {
   /** Replaces the process the SDK starts; the tests use it for a fake `claude`. */
   spawnClaudeCodeProcess?: Options["spawnClaudeCodeProcess"];
   /** Replaces the Agent SDK query call; the tests use it to see the options. */
-  query?: typeof query;
+  query?: ClaudeSdkQuery;
+  /** Replaces loading the Agent SDK; a test uses it to fail before claude starts. */
+  loadSdk?: (home: string | undefined) => Promise<ClaudeSdkModule>;
   /** The clock for tool call times, in epoch milliseconds; the tests inject one. */
   now?: () => number;
   /** The environment the started `claude` inherits; the process's own when absent. */
@@ -693,7 +695,7 @@ class ClaudeSession {
   private readonly stderrTail: string[] = [];
   private readonly seenMessages = new Set<string>();
   private readonly options: Options;
-  private session: ReturnType<typeof query> | undefined;
+  private session: ReturnType<ClaudeSdkQuery> | undefined;
   private account: Promise<{ subscriptionType?: string } | undefined> | undefined;
   private reading: Promise<void> | undefined;
   private turn: Turn | undefined;
@@ -867,7 +869,8 @@ class ClaudeSession {
     if (cancel.aborted) onCancel();
 
     try {
-      this.session = (this.hooks.query ?? query)({
+      const query = this.hooks.query ?? (await (this.hooks.loadSdk ?? loadClaudeSdk)(this.initial.home)).query;
+      this.session = query({
         prompt:
           !leadingSlash(input.prompt)
             ? input.prompt

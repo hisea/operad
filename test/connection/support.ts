@@ -14,6 +14,7 @@ import {
   openStore,
   startMcpServer,
   type ChannelNotification,
+  type Chats,
   type OwnSearch,
   type SecretMask,
   type Store,
@@ -232,4 +233,24 @@ export async function runningChat(f: Fixture, task: string) {
 /** A token of a bot's own session. */
 export function createToken(f: Fixture, bot: string): string {
   return createSessionToken(f.store, { session: `bot:${bot}`, projects: [], bot }).token;
+}
+
+/** Waits, on the store's own facts, until a chat has this many messages, and gives their texts. */
+export async function chatTexts(f: { readonly chats: Chats; readonly store: Store }, chat: string, count: number): Promise<string[]> {
+  let stop: (() => void) | undefined;
+  const reached = new Promise<void>((resolve) => {
+    const check = (): void => {
+      void f.chats.get(chat).then((found) => {
+        if ((found?.messages.length ?? 0) >= count) resolve();
+      });
+    };
+    stop = f.store.watch(check);
+    check();
+  });
+  try {
+    await reached;
+  } finally {
+    stop?.();
+  }
+  return ((await f.chats.get(chat))?.messages ?? []).map((message) => message.text);
 }

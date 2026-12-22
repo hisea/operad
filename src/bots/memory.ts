@@ -573,34 +573,6 @@ export function topicsNamedInMessage(
   return listTopics(bot, caps).filter((topic) => topicNamedInText(topic, message));
 }
 
-/**
- * Reads a topic's whole text when the agent asks for it (L2), by name, title
- * or path from the memory directory, cut at the topic cap. A missing or unsafe
- * name is refused; a dormant topic is not found.
- */
-export function readTopic(bot: BotFolder, name: string, caps?: Partial<MemoryCaps> | undefined): LoadedTopic {
-  const wanted = name.trim().normalize("NFKC").toLowerCase();
-  if (wanted.length === 0) throw new MemoryError("a topic needs a name");
-  if (wanted.includes("..") || wanted.startsWith("/") || wanted.includes("\\")) {
-    throw new MemoryError(`topic "${name}" is not a topic name`);
-  }
-  const clean = wanted.replace(/^topics\//u, "").replace(/\.(?:md|markdown)$/iu, "");
-  const topics = listTopics(bot, caps);
-  const found = topics.find((topic) => {
-    const rel = topic.path
-      .slice(`${TOPICS_DIR}/`.length)
-      .replace(/\.(?:md|markdown)$/iu, "")
-      .toLowerCase();
-    return (
-      topic.name.normalize("NFKC").toLowerCase() === clean ||
-      topic.title.normalize("NFKC").toLowerCase() === clean ||
-      rel === clean
-    );
-  });
-  if (found === undefined) throw new MemoryError(`there is no topic "${name}"`);
-  return found;
-}
-
 /** Formats loaded topics as prompt blocks. */
 export function topicsPrompt(topics: readonly LoadedTopic[]): string {
   return topics
@@ -647,17 +619,6 @@ export const MEMORY_SAVE_PROMPT =
  * hints at 75% and 90%; at 90% pi saves and compacts by itself.
  */
 export const MEMORY_COMPACT_AT = 0.9;
-
-/** The full prompt for a new session: snapshot, named topics, then the message. */
-export function sessionMemoryPrompt(
-  bot: BotFolder,
-  message: string = "",
-  options: SnapshotOptions = {},
-): string {
-  const parts = [sessionMemoryPrefix(bot, message, options)];
-  if (message.trim().length > 0) parts.push(`[Message]\n${message}`);
-  return parts.join("\n\n");
-}
 
 /** Why the memory of a bot's own folder cannot be read, or undefined when its own layers are readable (the profile is shared). */
 export function memoryReadProblem(bot: BotFolder): string | undefined {

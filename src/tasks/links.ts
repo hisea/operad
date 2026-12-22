@@ -149,6 +149,22 @@ export function linkFailed(link: TaskLink): boolean {
   return link.state === "failed" || (link.state === "returned" && link.returnedBy === "failure");
 }
 
+/** Moves the start of the open link's present run on by the time its round waited for a place: no agent ran then. */
+export function withoutWait(task: Task, waited: number, at: number): Task {
+  if (waited <= 0 || !hasTaskLinks(task)) return task;
+  const later = (start: number): number => Math.max(start, Math.min(start + waited, at));
+  return {
+    ...task,
+    links: taskLinks(task).map((link) => {
+      if (link.state !== "open") return link;
+      const entered = link.reenteredAt?.at(-1);
+      return entered === undefined
+        ? { ...link, startedAt: later(link.startedAt) }
+        : { ...link, reenteredAt: [...(link.reenteredAt ?? []).slice(0, -1), later(entered)] };
+    }),
+  };
+}
+
 /** Opens an ended link once more: the same number, with the time it was entered again. */
 function reenterLink(task: Task, existing: TaskLink, at: number): Task {
   const {
@@ -492,15 +508,22 @@ export function beginStepLink(
   if (step === "review") return beginReviewLink(task, at, reviewTaskId, reviewCommit);
   return task;
 }
-/** The newer of two tasks by creation order, used to pick the latest review. */
+/**
+ * Which of two tasks was opened first, for a sort: by creation order, which the
+ * computer's clock does not change. A record without one is older than every
+ * record with one; two without go by time, then id.
+ */
+export function compareOpened(left: Task, right: Task): number {
+  return (
+    (left.createdOrder ?? 0) - (right.createdOrder ?? 0) ||
+    left.createdAt - right.createdAt ||
+    (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+  );
+}
+
+/** Whether a task was opened after another, used to pick the latest review. */
 export function newerTask(candidate: Task, latest: Task): boolean {
-  if (candidate.createdOrder !== undefined && latest.createdOrder !== undefined) {
-    return candidate.createdOrder > latest.createdOrder;
-  }
-  if (candidate.createdAt !== latest.createdAt) {
-    return candidate.createdAt > latest.createdAt;
-  }
-  return candidate.createdOrder !== undefined && latest.createdOrder === undefined;
+  return compareOpened(candidate, latest) > 0;
 }
 
 /** The latest automatic review task of a task. */

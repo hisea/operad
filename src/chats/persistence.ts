@@ -206,7 +206,8 @@ function encodeItem(item: ChatMessageItem): JsonObject {
   };
 }
 
-function encodeMessagePayload(message: {
+/** Encodes a person or agent message for a `chat.message` fact. */
+export function messageFactPayload(message: {
   readonly id: string;
   readonly role: ChatMessageRole;
   readonly text: string;
@@ -261,34 +262,6 @@ function encodeMessagePayload(message: {
   if (message.compacted === true) data.compacted = true;
   if (message.memoryHint !== undefined) data.memoryHint = message.memoryHint;
   return data;
-}
-
-/** Encodes a person or agent message for a `chat.message` fact. */
-export function messageFactPayload(message: {
-  readonly id: string;
-  readonly role: ChatMessageRole;
-  readonly text: string;
-  readonly sender?: ChatMessageSender | undefined;
-  readonly appended?: string | undefined;
-  readonly attachments: ChatMessage["attachments"];
-  readonly replyTo?: readonly string[] | undefined;
-  readonly sessionId?: string | undefined;
-  readonly failed?: boolean | undefined;
-  readonly failureReason?: AgentEndReason | undefined;
-  readonly failureMessage?: string | undefined;
-  readonly retryable?: boolean | undefined;
-  readonly newSession?: boolean | undefined;
-  readonly newAgent?: boolean | undefined;
-  readonly tookMs?: number | undefined;
-  readonly tokens?: number | undefined;
-  readonly context?: ChatContext | undefined;
-  readonly items?: readonly ChatMessageItem[] | undefined;
-  readonly itemsOmitted?: number | undefined;
-  readonly saveMemory?: boolean | undefined;
-  readonly compacted?: boolean | undefined;
-  readonly memoryHint?: MemoryHint | undefined;
-}): JsonObject {
-  return encodeMessagePayload(message);
 }
 
 function decodeItemResult(value: unknown): ChatMessageToolResult | undefined {

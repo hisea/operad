@@ -322,6 +322,7 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
   const localOnly = data.localOnly === true ? true : undefined;
   const repeatAfter = optionalNumber(data.repeatAfter);
   const seriesId = optionalText(data.seriesId);
+  const repeatTime = data.repeatTime === null ? null : optionalNumber(data.repeatTime);
   const lastRunId = optionalText(data.lastRunId);
   const lastSkip = optionalText(data.lastSkip);
   const queueFront = optionalNumber(data.queueFront);
@@ -391,6 +392,7 @@ function decodeTask(id: string, data: JsonObject, beside: Beside): Task {
     ...(localOnly === undefined ? {} : { localOnly }),
     ...(repeatAfter === undefined ? {} : { repeatAfter }),
     ...(seriesId === undefined ? {} : { seriesId }),
+    ...(repeatTime === undefined ? {} : { repeatTime }),
     ...(lastRunId === undefined ? {} : { lastRunId }),
     ...(lastSkip === undefined ? {} : { lastSkip }),
     ...(queueFront === undefined ? {} : { queueFront }),
@@ -567,6 +569,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.localOnly === true) data.localOnly = true;
   if (task.repeatAfter !== undefined) data.repeatAfter = task.repeatAfter;
   if (task.seriesId !== undefined) data.seriesId = task.seriesId;
+  if (task.repeatTime !== undefined) data.repeatTime = task.repeatTime;
   if (task.lastRunId !== undefined) data.lastRunId = task.lastRunId;
   if (task.lastSkip !== undefined) data.lastSkip = task.lastSkip;
   if (task.queueFront !== undefined) data.queueFront = task.queueFront;

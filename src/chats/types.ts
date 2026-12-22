@@ -379,6 +379,14 @@ export interface ChatOutput {
   readonly text: string;
 }
 
+/** How the round of a chat stands with its place; neither when the chat has no round. */
+export interface ChatRoundPlace {
+  /** It waits for a place: its agent has not started. */
+  readonly waits: boolean;
+  /** It needs to wait for none, or no longer. */
+  readonly runs: boolean;
+}
+
 /** A live stream of a chat's new events; close it or break out of the loop when done. */
 export interface ChatEventStream extends AsyncIterable<ChatEvent> {
   close(): void;
@@ -436,6 +444,12 @@ export interface ChatsOptions {
   readonly sessions?: AgentSessions | undefined;
   /** The agent place a chat's owner already holds for it, if any. */
   readonly placeFor?: ((chatId: string) => AgentPlace | undefined) | undefined;
+  /**
+   * Whether a chat is a task's: its rounds run under the limit of the tasks'
+   * sessions, whoever wrote. In any other chat a round the person started does
+   * not (ADR 0002 D8). Unset: no chat is a task's.
+   */
+  readonly taskChat?: ((chatId: string) => boolean) | undefined;
   /** The worker node the chat's next session runs on, with the work ready there; undefined runs it on this machine. */
   readonly nodeFor?: ((chatId: string) => AgentNode | undefined) | undefined;
   /** Text a new session of a bot prepends to its first prompt, such as its memory snapshot. */
@@ -528,8 +542,9 @@ export interface Chats {
   /**
    * Stores a person's message and answers it through the chat's agent, along
    * with any earlier messages still unanswered. Resolves when the rounds end.
+   * `sender` names who sent it when it was not the person.
    */
-  sendMessage(id: string, input: SendMessageInput): Promise<ChatMessage>;
+  sendMessage(id: string, input: SendMessageInput, options?: Pick<PostOptions, "sender">): Promise<ChatMessage>;
   /**
    * Gives a message to the chat's running session. True when the session took
    * it, and it is then stored as a person's message the running reply answers.
@@ -631,6 +646,11 @@ export interface Chats {
 
   /** Each step of the running reply as it happens, before the reply is stored. */
   watchItems(id: string, listener: (item: ChatLiveItem) => void): () => void;
+
+  /** Whether the chat's round waits for a place of its agent now: nothing of it has started. */
+  waitsForPlace(id: string): boolean;
+  /** Tells how the chat's round stands with its place: once at the call, then at each change. */
+  watchPlace(id: string, listener: (place: ChatRoundPlace) => void): () => void;
 
   /** A live stream of the chat's new events, optionally from a sequence. */
   stream(id: string, options?: ChatStreamOptions): ChatEventStream;
