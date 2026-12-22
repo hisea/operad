@@ -33,7 +33,7 @@ import type {
   TelegramFile,
   TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { secretsDirectory, TelegramSource, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
+import { secretsDirectory, InboxSender, TelegramSource, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
 import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 import { tempRoot } from "../../support.ts";
 
@@ -345,4 +345,25 @@ export function telegramSource(
     wait: instant,
     ...given,
   });
+}
+
+/** The inbox sent to the one allowed person, started and ready. */
+export async function startInbox(
+  w: TelegramTestWorld,
+  api: BotApi,
+  given: Partial<ConstructorParameters<typeof InboxSender>[0]> = {},
+): Promise<{ readonly inbox: InboxSender; readonly stop: () => Promise<void> }> {
+  const inbox = new InboxSender({
+    api,
+    store: w.store,
+    chats: w.chats,
+    tasks: w.tasks,
+    home: w.home,
+    targets: [42],
+    clock: () => 1_700_000_000_000,
+    ...given,
+  });
+  const handle = inbox.start();
+  await handle.ready;
+  return { inbox, stop: () => handle.stop() };
 }

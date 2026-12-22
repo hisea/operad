@@ -5,7 +5,6 @@ import { cleanupTempRoots } from "../../support.ts";
 import { botOfChat } from "../../../src/bots/index.ts";
 import {
   BotApiError,
-  InboxSender,
   ReplySender,
   TelegramSource,
   TypingSender,
@@ -15,7 +14,7 @@ import {
   writeBindings,
   type TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { FakeApi, createTelegramWorld, update, type TelegramTestWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, update, type TelegramTestWorld, startInbox } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -410,23 +409,13 @@ describe("topics", () => {
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     const chat = (await topicChats(w))[0] ?? "";
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: CLOCK,
-    });
-    const handle = inbox.start();
-    await handle.ready;
+    const { stop: handleStop } = await startInbox(w, api, { clock: CLOCK });
     session.ask({ id: "q1", prompt: "Anything?", freeText: true });
     await api.until(() => api.sent.length === 1);
     expect(api.sent[0]).toMatchObject({ chatId: 42 });
     expect(api.sent[0]?.messageThreadId).toBeUndefined();
     expect(chat).toContain("telegram-42-7");
-    await handle.stop();
+    await handleStop();
     session.end("done");
     w.close();
   });

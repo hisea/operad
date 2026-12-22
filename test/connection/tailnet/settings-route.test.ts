@@ -308,37 +308,12 @@ function waitingLogin() {
   return { binding, started, release, url };
 }
 
-test("a waiting login that goes on after the node turned off stays stopped", async () => {
-  const waiting = waitingLogin();
-  const home = await tempRoot();
-  const store = testStore();
-  const tailnet = await startTailnet({
-    home,
-    store,
-    logger: { write: async (text) => text },
-    binding: waiting.binding,
-    machine: "mac-mini",
-    clock: () => 1_000,
-    target: async () => ({ target: { host: "127.0.0.1", port: 8765 } }),
-  });
-  try {
-    expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
-    await waiting.started.promise;
-    expect(await tailnet.setEnabled(false)).toEqual({ enabled: false, state: "stopped" });
-    await letWaitingLoginFinish(() => waiting.release.resolve());
-    const answer = await tailnet.status();
-    expect(answer).toEqual({ enabled: false, state: "stopped" });
-    expect(tailnet.runtime.data()).toMatchObject({ state: "stopped", enabled: false });
-    expect(tailnet.runtime.data().authUrl).toBeUndefined();
-    expect(tailnetLoginItem(store)).toBeUndefined();
-    expect(JSON.stringify(answer)).not.toContain(waiting.url);
-  } finally {
-    waiting.release.resolve();
-    await tailnet.stop();
-  }
-});
+type Tailnet = Awaited<ReturnType<typeof startTailnet>>;
 
-test("a waiting login that goes on after logging out stays off with no login item", async () => {
+test.each([
+  ["the node turned off stays stopped", (tailnet: Tailnet) => tailnet.setEnabled(false)],
+  ["logging out stays off with no login item", (tailnet: Tailnet) => tailnet.logOut()],
+])("a waiting login that goes on after %s", async (_, turnOff) => {
   const waiting = waitingLogin();
   const home = await tempRoot();
   const store = testStore();
@@ -354,7 +329,7 @@ test("a waiting login that goes on after logging out stays off with no login ite
   try {
     expect(await tailnet.setEnabled(true)).toEqual({ enabled: true, state: "needs login" });
     await waiting.started.promise;
-    expect(await tailnet.logOut()).toEqual({ enabled: false, state: "stopped" });
+    expect(await turnOff(tailnet)).toEqual({ enabled: false, state: "stopped" });
     await letWaitingLoginFinish(() => waiting.release.resolve());
     const answer = await tailnet.status();
     expect(answer).toEqual({ enabled: false, state: "stopped" });
