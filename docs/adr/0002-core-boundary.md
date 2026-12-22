@@ -329,6 +329,8 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | tomorrow | 明天 |
 | today | 今天 |
 | Add a file | 添加文件 |
+| Expand the message box | 放大输入框 |
+| Collapse the message box | 收起输入框 |
 | Stop | 停止 |
 | uploading… | 正在上传… |
 | Too large, 25 MB at most | 文件太大，最大 25 MB |
@@ -507,6 +509,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 - "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 - The line that refuses a plain HTTP address beyond this network, on Pair in the desktop and phone apps: "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address." (HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。); owner, 2026-12-22. The apps send nothing to such an address, typed, linked, scanned or saved earlier. Plain HTTP is for loopback, private and link-local IP addresses, `.local` names and names without a dot; a public address, `*.ts.net` and 100.64.0.0/10 need https. The desktop app alone takes `*.ts.net` and Tailscale IP addresses in plain HTTP too: a server whose tailnet has no HTTPS certificates gives out an `http://` address, and the computer's own Tailscale encrypts the way there.
 - The line of a stream that was stopped because one line or event of it was over 16 MiB, shown where a person sees a stream's failure (the desktop's Terminal page): "an event of the stream is larger than 16 MiB" (收到的一条数据超过 16 MiB，已停止读取); owner, 2026-12-22.
+- "Expand the message box" (放大输入框) and "Collapse the message box" (收起输入框), the tooltip and the screen-reader name of the line on the top right corner of every message field of the desktop (a bot's chat, a project's chat, a task's message), which tells a screen reader whether the field is expanded; approved by the owner 2026-12-22.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
