@@ -22,19 +22,23 @@ function installMuteClaude(bin: string): void {
 const HELLOS = [
   { node: "only claude", claude: installScriptedClaude, pi: false, said: ", with claude 2.1.355" },
   { node: "only pi", claude: undefined, pi: true, said: `, with pi ${PI_VERSION}` },
+  { node: "a pi only in the folder of its bun", claude: undefined, pi: false, bunPi: true, said: `, with pi ${PI_VERSION}` },
   { node: "neither agent", claude: undefined, pi: false, said: ", with no agent" },
   { node: "a claude whose version cannot be read", claude: installMuteClaude, pi: false, said: ", with claude unknown" },
 ];
 
 describe("the hello of a worker node", () => {
-  test.each(HELLOS)("says what a node with $node has", async ({ claude, pi, said }) => {
+  test.each(HELLOS)("says what a node with $node has", async ({ claude, pi, bunPi, said }) => {
     const root = await tempRoot("operad-hello-");
     const bin = join(root, "bin");
     mkdirSync(bin);
     claude?.(bin);
     if (pi) symlinkSync(PI, join(bin, "pi"));
+    const bun = join(root, "bun");
+    mkdirSync(bun);
+    if (bunPi === true) symlinkSync(PI, join(bun, "pi"));
     // Only folders of this test are looked in: the machine's own agents are not found.
-    const machine = { path: bin, home: root, exists: (folder: string) => folder.startsWith(root) };
+    const machine = { path: bin, home: root, exists: (folder: string) => folder.startsWith(root), bun };
     const versions = await nodeAgentVersions(join(root, "node"), new AbortController().signal, machine);
     expect(agentsSaid(versions)).toBe(said);
   });

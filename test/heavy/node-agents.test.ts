@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { SCRIPTED_CLAUDE_VERSION } from "../fixtures/scripted-claude.ts";
 import { CLAUDE_SDK_INTEGRITY, CLAUDE_SDK_PACKAGE, CLAUDE_SDK_REGISTRY, homeClaudeSdkDir } from "../../src/agents/claude/sdk-install.ts";
 import { COMMIT_FILE, sourceCommit } from "../../src/connection/node-version.ts";
+import { usualServiceFolders } from "../../src/cli/service.ts";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
 import { AGENTS, chatOf, connected, dropped, findings, MINOR, MODELS, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
@@ -19,6 +20,9 @@ import { cleanupTempRoots, groupOf, tempRoot, waitForGone, waitForPid, waitUntil
 afterAll(cleanupTempRoots);
 
 afterEach(stopAgentWorld);
+
+/** A claude in a system folder is found by any daemon, whatever its PATH: a test cannot hide it, and must not run it. */
+const SYSTEM_CLAUDE = usualServiceFolders(homedir(), process.platform).some((folder) => !folder.startsWith(homedir()) && existsSync(join(folder, "claude")));
 
 /** What differs between the agents' columns: the sign-in file of the node, and where a session is named. */
 const LOGIN = { pi: [".pi", "agent", "auth.json"], claude: [".claude", ".credentials.json"] } as const;
@@ -448,17 +452,20 @@ describe("what only one of the node's agents has", () => {
     await reach(served, (task) => task.id === review.id && task.findings !== undefined);
   });
 
-  test("a task whose agent is missing on the node stops and says so", async () => {
-    const where = await worldOf();
+  test.each([
+    { agent: "pi" as const, said: "no pi command was found" },
+    { agent: "claude" as const, said: "no `claude` command was found" },
+  ].filter((row) => row.agent !== "claude" || !SYSTEM_CLAUDE))("a task of $agent on a node that lacks it stops and says so", async ({ agent, said }) => {
+    const where = await worldOf({}, agent);
     const served = await startServer(SERVER, where, 0, "linux");
-    // The node has claude and no pi: nothing of this machine's PATH is on the daemon's.
+    // The node has the other agent only: nothing of this machine's PATH is on the daemon's.
     const bin = join(where.env.HOME ?? "", "..", "bin");
-    rmSync(join(bin, "pi"));
+    rmSync(join(bin, agent));
     startDaemon(await joinedFolder(served), { ...where.env, PATH: `${bin}:/usr/bin:/bin` });
     await connected(served);
     served.say("open a default");
     const review = await reach(served, (task) => task.of === "a" && task.state === "pending");
-    expect(review.reason).toContain("no pi command was found");
+    expect(review.reason).toContain(said);
   });
 
   test("one queue that names claude and pi gives each its task, with the model meant for it", async () => {

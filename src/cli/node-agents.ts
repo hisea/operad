@@ -6,6 +6,7 @@
 
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
+import { delimiter, dirname } from "node:path";
 import { findPi } from "../agents/pi/pi-install.ts";
 import { withoutAccountNames } from "../agents/worker/environment.ts";
 import type { NodeAgentName } from "../agents/adapter.ts";
@@ -70,17 +71,19 @@ export interface NodeMachine {
   readonly path: string;
   readonly home: string;
   readonly exists: (folder: string) => boolean;
+  /** The folder of the node's bun, which is on the PATH of every run. */
+  readonly bun: string;
 }
 
 /** What this node has now. `dir` is the daemon's folder, whose plugin project may hold a pi. */
 export async function nodeAgentVersions(
   dir: string,
   signal: AbortSignal,
-  machine: NodeMachine = { path: process.env.PATH ?? "", home: homedir(), exists: existsSync },
+  machine: NodeMachine = { path: process.env.PATH ?? "", home: homedir(), exists: existsSync, bun: dirname(process.execPath) },
 ): Promise<NodeAgentVersions> {
   const path = claudePath(machine.path, machine.home, process.platform, machine.exists);
   const claude = findNodeClaude(path);
-  const pi = piVersion(dir, machine.path);
+  const pi = piVersion(dir, [machine.bun, machine.path].join(delimiter));
   return {
     ...(claude === undefined ? {} : { claude: await claudeVersion(claude, path, signal) }),
     ...(pi === undefined ? {} : { pi }),
