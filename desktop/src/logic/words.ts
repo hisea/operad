@@ -333,6 +333,9 @@ const en = {
 
   // ADR 0002 D2: the message field of a bot's chat, files and Stop (not yet approved by the owner). "Send" and "Remove" are the words above.
   addFile: "Add a file",
+  // The line on the corner of every message field (owner, 2026-12-22).
+  expandMessageBox: "Expand the message box",
+  collapseMessageBox: "Collapse the message box",
   stop: "Stop",
   uploading: "uploading…",
   tooLarge: "Too large, 25 MB at most",
@@ -666,6 +669,8 @@ const zhHans: Words = {
   tomorrow: "明天",
   today: "今天",
   addFile: "添加文件",
+  expandMessageBox: "放大输入框",
+  collapseMessageBox: "收起输入框",
   stop: "停止",
   uploading: "正在上传…",
   tooLarge: "文件太大，最大 25 MB",

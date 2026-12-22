@@ -4,17 +4,19 @@
 // What the field holds is kept by chat (./botfiles.ts), so it is there when the page is left and opened again.
 import { computed, effect, Image, keymap, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
 import { FILL } from "./motion";
-import { Button as BaseButton, Input } from "nsh/base";
+import { Button as BaseButton } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh/types";
 import type { ChatSettings, Context, Message, OperadClient } from "../src/api/operad-api";
 import { commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
 import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, type Chip } from "../src/logic/botfield";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
+import { listRoom } from "../src/logic/messagefield";
 import { WORDS } from "../src/logic/words";
 import { addFiles, heldOf, incomingOfPaste, incomingOfPicked, removeFile } from "./botfiles";
 import { shadow } from "./raised";
 import { CommandList, ModelMenu } from "./botmenu";
+import { MessageCard } from "./messagefield";
 import { Refusal } from "./pages";
 import { Icon, IconButton } from "./ui";
 import { WaitingList, type WaitingActions } from "./waiting";
@@ -97,6 +99,8 @@ export function BotField(props: {
   readonly onStop: () => void;
   readonly refusal: () => string | undefined;
   readonly columnClass: string;
+  /** The height of the chat area, for the expanded field and the "/" list. */
+  readonly areaHeight: () => number;
   /** What the chat runs with and what can be chosen; none from an older server: then the model's name is only a name and "/" lists nothing. */
   readonly settings?: () => ChatSettings | undefined;
   /** A choice of the menu: it is for this chat only. */
@@ -110,6 +114,9 @@ export function BotField(props: {
   readonly waitingActions?: WaitingActions;
 }) {
   const held = heldOf(props.chat);
+  // How tall the field with all around it is, and how far down it the card starts: the room of the "/" list.
+  const foot = signal(0);
+  const above = signal(0);
   let inputRef: InputRef | undefined;
   // The chip whose Remove button takes the focus once the chips are drawn again.
   let focusNext: string | undefined;
@@ -185,81 +192,80 @@ export function BotField(props: {
   };
 
   return (
-    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]">
+    <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]" onLayout={({ bounds }) => foot.set(bounds.size.height)}>
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
-        <View class="relative">
-        <CommandList commands={() => (listed() ? commands() : [])} selected={marked} onChoose={(index) => {
-            const command = untracked(commands)[index];
-            if (command !== undefined) run(command);
-          }}
-        />
-        {props.waiting === undefined || props.waitingActions === undefined ? null : <WaitingList messages={props.waiting} actions={props.waitingActions} />}
-        <View
-          testID="message-field"
-          onPress={() => inputRef?.focus()}
-          style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
-        >
-          {() => {
-            const chips = held.chips();
-            if (chips.length === 0) return null;
-            return (
-              <View testID="chips" class="mr-[calc(var(--u)*8)] mb-[calc(var(--u)*12)] flex-row flex-wrap gap-[calc(var(--u)*8)]">
-                {chips.map((chip) => (
-                  <ChipView
-                    chip={chip}
-                    onRemove={remove}
-                    onButton={(key, el) => {
-                      if (focusNext !== key) return;
-                      focusNext = undefined;
-                      void Promise.resolve().then(() => el.focus());
-                    }}
-                  />
-                ))}
-              </View>
-            );
-          }}
-          <Input
-            ref={(el) => {
-              inputRef = el;
-            }}
-            testID="draft"
-            multiline
-            submitBehavior="submit"
-            accessibilityLabel={WORDS.send}
-            placeholder={placeholder}
-            value={held.text()}
-            pasteMaxSize={MAX_FILE_BYTES}
-            onChange={({ value }) => held.text.set(value)}
-            onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
-            onSubmit={submit}
-            onPaste={(paste) => {
-              if (paste.files.length + paste.tooLarge.length + paste.uris.length === 0) return;
-              void incomingOfPaste(paste).then((found) => addFiles(props.client, props.chat, found));
-            }}
-            class="mt-[calc(var(--u)*-12)] mb-[calc(var(--u)*-8)] w-full pt-[calc(var(--u)*12)] pb-[calc(var(--u)*8)] text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
-          />
-          <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
-            <View class="-ml-2">
-              <IconButton icon="plus" label={WORDS.addFile} testID="add-file" big color={token("mid")} onPress={() => void pick()} />
-            </View>
-            {() => {
-              const settings = props.settings?.();
-              const choose = props.onChoose;
-              if (settings !== undefined && choose !== undefined) {
-                return <ModelMenu settings={settings} agent={props.agent} model={props.model} context={props.context} open={menu} onChoose={choose} />;
+        {/* The waiting messages sit on the card with no gap between them. */}
+        <View>
+          {props.waiting === undefined || props.waitingActions === undefined ? null : <WaitingList messages={props.waiting} actions={props.waitingActions} />}
+          <View class="relative" onLayout={({ bounds }) => above.set(bounds.origin.y)}>
+            <CommandList
+              commands={() => (listed() ? commands() : [])}
+              selected={marked}
+              room={() => listRoom(props.areaHeight(), foot(), above())}
+              onChoose={(index) => {
+                const command = untracked(commands)[index];
+                if (command !== undefined) run(command);
+              }}
+            />
+            <MessageCard
+              areaHeight={props.areaHeight}
+              onInput={(el) => {
+                inputRef = el;
+              }}
+              placeholder={placeholder}
+              value={held.text()}
+              pasteMaxSize={MAX_FILE_BYTES}
+              onChange={(value) => held.text.set(value)}
+              onCompositionChange={props.onCompositionChange}
+              onSubmit={submit}
+              onPaste={(paste) => {
+                if (paste.files.length + paste.tooLarge.length + paste.uris.length === 0) return;
+                void incomingOfPaste(paste).then((found) => addFiles(props.client, props.chat, found));
+              }}
+              above={
+                <>
+                  {() => {
+                    const chips = held.chips();
+                    if (chips.length === 0) return null;
+                    return (
+                      <View testID="chips" class="mr-[calc(var(--u)*24)] mb-[calc(var(--u)*12)] flex-row flex-wrap gap-[calc(var(--u)*8)]">
+                        {chips.map((chip) => (
+                          <ChipView
+                            chip={chip}
+                            onRemove={remove}
+                            onButton={(key, el) => {
+                              if (focusNext !== key) return;
+                              focusNext = undefined;
+                              void Promise.resolve().then(() => el.focus());
+                            }}
+                          />
+                        ))}
+                      </View>
+                    );
+                  }}
+                </>
               }
-              return shortModel(props.model) === "" ? null : (
-                <Text testID="model-name" class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
-                  {shortModel(props.model)}
-                </Text>
-              );
-            }}
-            <ContextRing context={props.context} />
-            <View class="flex-1" />
-            {sendButton}
+            >
+              <View class="-ml-2">
+                <IconButton icon="plus" label={WORDS.addFile} testID="add-file" big color={token("mid")} onPress={() => void pick()} />
+              </View>
+              {() => {
+                const settings = props.settings?.();
+                const choose = props.onChoose;
+                if (settings !== undefined && choose !== undefined) {
+                  return <ModelMenu settings={settings} agent={props.agent} model={props.model} context={props.context} open={menu} onChoose={choose} />;
+                }
+                return shortModel(props.model) === "" ? null : (
+                  <Text testID="model-name" class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
+                    {shortModel(props.model)}
+                  </Text>
+                );
+              }}
+              <ContextRing context={props.context} />
+              <View class="flex-1" />
+              {sendButton}
+            </MessageCard>
           </View>
-        </View>
         </View>
         {() => {
           const line = props.refusal();

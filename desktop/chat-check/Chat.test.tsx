@@ -3274,12 +3274,281 @@ for (const [name, read] of [
     const send = boxOf(app, "id:send");
     // The input's own 12 above and 8 below are taken back outside it, so its box starts at the field's top.
     expect(input.y - field.y).toBe(12 - 12);
-    expect(input.height).toBe(12 + 20 + 8);
+    expect(input.height).toBe(12 + 22 + 8);
     expect(input.x - field.x).toBe(16);
     expect(field.x + field.width - (send.x + send.width)).toBe(10);
     expect(field.y + field.height - (send.y + send.height)).toBe(10);
-    // 12 of the field, the line of 20, then 12 to the row.
-    expect(send.y - field.y).toBe(12 + 20 + 12);
+    // 12 of the field, the line of 22 (board ComposerExpand), then 12 to the row.
+    expect(send.y - field.y).toBe(12 + 22 + 12);
     expect(700 - (field.y + field.height)).toBe(24);
   });
 }
+
+// The message field's card and the line on its top right corner (boards ComposerExpand*): one part for every field.
+
+const EXPAND = "id:expand";
+
+/** Which line the corner shows: its colour token and width. */
+const lineOf = (app: Opened): string | undefined =>
+  ["weak", "ink", "now"].flatMap((color) => [`${color}:2`, `${color}:3`]).find((look) => app.shows(`id:expand-line:${look}`));
+
+const fieldHeight = (app: Opened): number => boxOf(app, "id:message-field").height;
+
+const KINDS = [
+  ["a bot's chat", () => chat({ messages: answered }), 0],
+  ["a project's chat", () => chat({ kind: "project", owner: "p1", messages: answered }), 0],
+  ["a task's chat", () => chat({ kind: "task", owner: "t9", task: task("done"), messages: answered }), 56],
+] as const;
+
+/** The movements of the field the page started so far. */
+async function boxMoves(app: Opened, w: World): Promise<string[]> {
+  await app.host.send("ask-motion");
+  await app.waitUntil(() => w.motion.length > 0);
+  return (w.motion.at(-1) ?? []).filter((name) => name === "open" || name === "close");
+}
+
+for (const [name, read, toolbar] of KINDS) {
+  test(`${name}: a press on the corner makes the field half the chat area, in two window sizes, and another press takes it back`, async () => {
+    for (const height of [700, 520]) {
+      const { app } = await openChat(world(read()), undefined, { width: 900, height });
+      await app.waitFor("id:message-field");
+      expect(boxOf(app, "id:chat-area").height).toBe(height - toolbar);
+      const before = fieldHeight(app);
+      await app.press(EXPAND);
+      const half = Math.round((height - toolbar) / 2);
+      expect(fieldHeight(app)).toBe(half);
+      const field = boxOf(app, "id:message-field");
+      const input = boxOf(app, "id:draft");
+      const send = boxOf(app, "id:send");
+      // The text fills the card: all of it but 12 above the row, the row of 32 and 10 below, less its own 8 taken back.
+      expect(input.height).toBe(half - 12 - 32 - 10 + 8);
+      expect(field.y + field.height - (send.y + send.height)).toBe(10);
+      expect(height - (field.y + field.height)).toBe(24);
+      await app.press(EXPAND);
+      expect(fieldHeight(app)).toBe(before);
+    }
+  });
+}
+
+test("the expanded field follows the window's size", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:message-field");
+  await app.press(EXPAND);
+  expect(fieldHeight(app)).toBe(350);
+  await app.setViewport(900, 500);
+  await app.waitUntil(() => fieldHeight(app) === 250);
+});
+
+test("the corner is 32 by 32 on the card's top right, and the text and the files stay 24 clear of the right", async () => {
+  const w = botWorld();
+  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitFor("id:chips");
+  const field = boxOf(app, "id:message-field");
+  const corner = boxOf(app, EXPAND);
+  expect([corner.width, corner.height, corner.x + corner.width - (field.x + field.width), corner.y - field.y]).toEqual([32, 32, 0, 0]);
+  for (const id of ["id:draft", "id:chips"]) {
+    const part = boxOf(app, id);
+    expect(field.x + field.width - (part.x + part.width)).toBe(10 + 24);
+  }
+});
+
+test("not expanded, the field grows with its text to six lines and then scrolls inside", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:draft");
+  const linesOf = async (count: number): Promise<number> => {
+    await app.clear("id:draft");
+    await app.type("id:draft", Array.from({ length: count }, (_, at) => `line ${at}`).join("\n"));
+    return boxOf(app, "id:draft").height;
+  };
+  expect(await linesOf(1)).toBe(20 + 22);
+  expect(await linesOf(5)).toBe(20 + 5 * 22);
+  expect(await linesOf(6)).toBe(20 + 6 * 22);
+  expect(await linesOf(7)).toBe(20 + 6 * 22);
+  expect(await linesOf(30)).toBe(20 + 6 * 22);
+  // Expanded, the same text has the room of half the chat.
+  await app.press(EXPAND);
+  expect(boxOf(app, "id:draft").height).toBe(350 - 46);
+});
+
+test("the text, its selection, the focus and the files are kept when the field grows and when it goes back", async () => {
+  const w = botWorld();
+  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitFor("id:chips");
+  await app.type("id:draft", "keep this");
+  await app.press(EXPAND);
+  expect(app.value("id:draft")).toBe("keep this");
+  // The files stay above the text (whose box reaches 12 up, over its own padding).
+  const chips = boxOf(app, "id:chips");
+  expect(chips.y + chips.height <= boxOf(app, "id:draft").y + 12).toBe(true);
+  // The keys still reach the text.
+  await app.keyboard.press("y");
+  expect(app.value("id:draft")).toBe("keep thisy");
+  await app.keyboard.press("Meta+a");
+  await app.press(EXPAND);
+  expect(app.texts()).toContain("steps.log");
+  // What was selected is still selected: the key replaces it.
+  await app.keyboard.press("z");
+  expect(app.value("id:draft")).toBe("z");
+});
+
+test("files that need more than half a low window keep the text's line and the buttons inside the card", async () => {
+  const w = botWorld();
+  const { app } = await openChat(w, undefined, { width: 640, height: 360 });
+  app.onPick(() => Array.from({ length: 4 }, (_, at) => ({ name: `a-rather-long-file-name-${at}.log`, data: bytes(1200) })));
+  await app.waitFor("id:add-file");
+  await app.press("id:add-file");
+  await app.waitFor("id:chips");
+  await app.press(EXPAND);
+  const field = boxOf(app, "id:message-field");
+  const send = boxOf(app, "id:send");
+  // 12 under the files, and the 88 of the card without them.
+  expect(field.height).toBe(boxOf(app, "id:chips").height + 12 + 88);
+  expect(field.y + field.height - (send.y + send.height)).toBe(10);
+  expect(boxOf(app, "id:draft").height).toBe(20 + 22);
+});
+
+test("from the keyboard the corner expands and collapses, keeps the focus, and shows it by its line alone", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "x");
+  await app.keyboard.press("Shift+Tab");
+  expect(lineOf(app)).toBe("now:3");
+  expect(ringed(app, "expand")).toBe(false);
+  expect(ringed(app, "message-field")).toBe(false);
+  await app.keyboard.press("Enter");
+  expect(fieldHeight(app)).toBe(350);
+  expect(lineOf(app)).toBe("now:3");
+  await app.keyboard.press("Space");
+  expect(fieldHeight(app) < 100).toBe(true);
+  // Escape does nothing to it.
+  await app.keyboard.press("Enter");
+  await app.keyboard.press("Escape");
+  expect(fieldHeight(app)).toBe(350);
+  // Tab goes on to the text: the field has its ring again, and the line its colour.
+  await app.keyboard.press("Tab");
+  expect(ringed(app, "message-field")).toBe(true);
+  expect(lineOf(app)).toBe("now:2");
+});
+
+test("the corner line's colour follows its state: at rest, under the pointer, held, and while the field has the focus", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:message-field");
+  expect(lineOf(app)).toBe("weak:2");
+  await app.hover(EXPAND);
+  expect(lineOf(app)).toBe("ink:2");
+  await app.dragAndHold(EXPAND, { x: 0, y: 0 });
+  expect(lineOf(app)).toBe("ink:3");
+  await app.drop();
+  await app.hover("id:send");
+  await app.type("id:draft", "x");
+  expect(lineOf(app)).toBe("now:2");
+  expect(ringed(app, "message-field")).toBe(true);
+});
+
+test("the corner tells a screen reader what it does and whether the field is expanded, and a tooltip says the same", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:message-field");
+  expect(app.accessibility(EXPAND)).toMatchObject({ label: "Expand the message box", expanded: false });
+  await app.hover(EXPAND);
+  await app.wait(2_000);
+  expect(app.texts()).toContain("Expand the message box");
+  await app.press(EXPAND);
+  expect(app.accessibility(EXPAND)).toMatchObject({ label: "Collapse the message box", expanded: true });
+});
+
+test("sending takes a bot's field back; Return on an empty field and a command do not", async () => {
+  const w = menuWorld();
+  w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "go", { from: "person" }) } });
+  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  await app.waitFor("id:draft");
+  await app.press(EXPAND);
+  await app.submit("id:draft");
+  expect(fieldHeight(app)).toBe(350);
+  await app.type("id:draft", "/model");
+  await app.submit("id:draft");
+  expect(fieldHeight(app)).toBe(350);
+  await app.keyboard.press("Escape");
+  await app.keyboard.press("Escape");
+  await app.type("id:draft", "go");
+  await app.submit("id:draft");
+  await app.waitFor("id:message:m-sent");
+  expect(fieldHeight(app) < 100).toBe(true);
+});
+
+test("sending takes a task's field back, by the button too, and the text stays when the server refuses it", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("done"), messages: answered }));
+  w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: "not now" } });
+  const { app } = await openChat(w, undefined, { width: 900, height: 700 });
+  await app.waitFor("id:draft");
+  await app.type("id:draft", "once more");
+  await app.press(EXPAND);
+  await app.press("id:send");
+  await app.waitFor("text:not now");
+  expect(fieldHeight(app) < 100).toBe(true);
+  expect(app.value("id:draft")).toBe("once more");
+});
+
+test("the choice holds for the window: a page left and opened again has the expanded field", async () => {
+  const { app } = await openChat(world(chat({ messages: answered })), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:message-field");
+  await app.press(EXPAND);
+  await app.host.send("leave", null);
+  await app.waitFor("id:message-field", { state: "gone" });
+  await app.host.send("return", null);
+  await app.waitFor("id:message-field");
+  await app.waitUntil(() => fieldHeight(app) === 350);
+  expect(app.accessibility(EXPAND)?.expanded).toBe(true);
+});
+
+test("the field grows and goes back with the app's motion, and at once with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const w = world(chat({ messages: answered }));
+    const { app } = await openChat(w, undefined, { width: 900, height: 700, reducedMotion });
+    await app.waitFor("id:message-field");
+    await app.press(EXPAND);
+    await app.press(EXPAND);
+    expect(await boxMoves(app, w)).toEqual(reducedMotion ? [] : ["open", "close"]);
+  }
+});
+
+test("waiting messages stay on the expanded field, outside its half", async () => {
+  const { app } = await openChat(waitingWorld(), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:waiting:w2");
+  await app.press(EXPAND);
+  expect(fieldHeight(app)).toBe(350);
+  const waiting = boxOf(app, "id:waiting");
+  expect(waiting.y + waiting.height).toBe(boxOf(app, "id:message-field").y);
+});
+
+test("the '/' list opens just over the card, over the waiting messages", async () => {
+  const { app } = await openChat(menuWorld({ waiting: [person("w1", "Then this.")] }), undefined, { width: 900, height: 700 });
+  await app.waitFor("id:waiting:w1");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  await app.wait(MOTION_MS.popupIn);
+  const list = boxOf(app, "id:commands");
+  expect(list.y + list.height).toBe(boxOf(app, "id:message-field").y - 8);
+});
+
+test("over an expanded field in a low window the '/' list stays in the chat area and scrolls inside, keeping the marked row in view", async () => {
+  const { app } = await openChat(menuWorld(), undefined, { width: 900, height: 360 });
+  await app.waitFor("id:draft");
+  await app.press(EXPAND);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  await app.wait(MOTION_MS.popupIn);
+  const list = boxOf(app, "id:commands");
+  expect(list.y >= boxOf(app, "id:chat-area").y).toBe(true);
+  expect(list.y + list.height).toBe(boxOf(app, "id:message-field").y - 8);
+  // The keys under the rows stay, and the rows give way.
+  expect(app.layout("id:command-keys")?.clipped).toBe(false);
+  expect(app.layout("id:command:/reflect")?.clipped).toBe(true);
+  for (let at = 0; at < 3; at += 1) await app.keyboard.press("ArrowDown");
+  await app.waitUntil(() => app.layout("id:command:/reflect")?.clipped === false);
+});

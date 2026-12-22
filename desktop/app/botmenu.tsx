@@ -269,10 +269,26 @@ export function ModelMenu(props: {
 }
 
 /** The commands "/" at the start of the line lists, the chosen one marked; arrows, Return and Esc are the field's. */
-export function CommandList(props: { readonly commands: () => readonly Command[]; readonly selected: () => number; readonly onChoose: (index: number) => void }) {
+export function CommandList(props: {
+  readonly commands: () => readonly Command[];
+  readonly selected: () => number;
+  readonly onChoose: (index: number) => void;
+  /** How tall the list may be; its rows scroll inside when they need more. */
+  readonly room?: () => number | undefined;
+}) {
   // The list comes in and goes out as a menu does (a view of its own, not an nsh popup): it keeps the commands it showed while it goes.
   const presence = popupPresence(() => props.commands().length > 0);
   let last: readonly Command[] = [];
+  const rowViews = new Map<number, ViewRef>();
+  // The marked row stays in view as the arrows move it.
+  effect(() => {
+    const at = props.selected();
+    void Promise.resolve().then(() => rowViews.get(at)?.reveal({ vertical: "nearest", animated: false }));
+  });
+  const boxStyle = () => {
+    const room = props.room?.();
+    return [{ boxShadow: shadow("pop") }, room === undefined ? {} : { maxHeight: room }, presence.style()];
+  };
   return (
     <>
       {() => {
@@ -285,22 +301,27 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
             testID="commands"
             role="listbox"
             accessibilityLabel={WORDS.commands}
-            style={[{ boxShadow: shadow("pop") }, presence.style()]}
+            style={boxStyle()}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
-            {commands.map((command, index) => (
-              <BaseButton
-                testID={`command:${command.name}`}
-                role="option"
-                accessibilityState={{ selected: props.selected() === index }}
-                onPress={() => props.onChoose(index)}
-                class={`h-[34px] flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${props.selected() === index ? "bg-fill" : ""}`}
-              >
-                <Text style={codeStyle()} class="w-[76px] shrink-0 font-mono text-(length:--fs-code-13) text-ink">{command.name}</Text>
-                <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.line}</Text>
-              </BaseButton>
-            ))}
-            <View class="mt-[calc(var(--u)*4)] flex-row gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
+            <Scroll testID="command-rows" class="min-h-0 shrink">
+              {commands.map((command, index) => (
+                <BaseButton
+                  testID={`command:${command.name}`}
+                  ref={(el) => {
+                    rowViews.set(index, el);
+                  }}
+                  role="option"
+                  accessibilityState={{ selected: props.selected() === index }}
+                  onPress={() => props.onChoose(index)}
+                  class={`h-[34px] shrink-0 flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${props.selected() === index ? "bg-fill" : ""}`}
+                >
+                  <Text style={codeStyle()} class="w-[76px] shrink-0 font-mono text-(length:--fs-code-13) text-ink">{command.name}</Text>
+                  <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.line}</Text>
+                </BaseButton>
+              ))}
+            </Scroll>
+            <View testID="command-keys" class="mt-[calc(var(--u)*4)] shrink-0 flex-row gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
               <Text class="text-xs text-weak">{`↑↓ ${WORDS.select}`}</Text>
               <Text class="text-xs text-weak">{`↵ ${WORDS.confirm}`}</Text>
               <Text class="text-xs text-weak">{`Esc ${WORDS.close}`}</Text>
