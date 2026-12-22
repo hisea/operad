@@ -16,7 +16,7 @@ import { STATE_WORDS, WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
 import type { Opened } from "./inbox";
-import { ActionButton, BackButton, Field, Glyph, ReconnectingLine, RoundButton } from "./ui";
+import { ActionButton, Field, Glyph, NavBar, ReconnectingLine, RoundButton } from "./ui";
 
 /** The bot of a topic's chat: bot-<bot>.<rest>. */
 export function botOfTopic(chat: string): string {
@@ -135,14 +135,9 @@ function ListRow(props: { readonly testID: string; readonly title: string; reado
 
 /** The top of a page of topics: the way back, what stands at the right, and the big title under them. */
 function Top(props: { readonly back: string; readonly onBack: () => void; readonly title: () => string; readonly right?: JSX.Element; readonly connection: Connection }) {
-  const insets = safeAreaInsets();
   return (
     <View class="shrink-0">
-      <View class="flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
-        <BackButton label={props.back} accessibilityLabel={WORDS.backTo(props.back)} onPress={props.onBack} />
-        <View class="flex-1" />
-        {props.right ?? <View class="size-11" />}
-      </View>
+      <NavBar back={props.back} onBack={props.onBack} right={props.right} />
       <Text testID="page-title" role="header" class="px-5 pt-1 pb-[10px] text-(length:--size-title) leading-[34px] font-semibold tracking-[-0.018em] text-ink">
         {props.title()}
       </Text>

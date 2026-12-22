@@ -139,6 +139,16 @@ export function withTransparency(text: string | undefined, transparency: number)
   return `${JSON.stringify({ ...parsed(text), transparency }, null, 2)}\n`;
 }
 
+/** Whether the person turned notifications on; off when the file does not say so. */
+export function notificationsOf(text: string | undefined): boolean {
+  return parsed(text).notifications === true;
+}
+
+/** The file's text with the notifications switch in it, every other key kept. */
+export function withNotifications(text: string | undefined, on: boolean): string {
+  return `${JSON.stringify({ ...parsed(text), notifications: on }, null, 2)}\n`;
+}
+
 /**
  * The old operad-desktop app's settings folder, per system (`platform` as
  * Native Shell names it: macos, windows, linux), under the home folder `home`.
