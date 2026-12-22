@@ -67,6 +67,8 @@ export function homePaths(homeFolder: string): HomePaths {
   const home = resolve(homeFolder);
   const name = basename(home);
   const names = new Set(DEFAULT_NAMES.includes(name) ? DEFAULT_NAMES : [name]);
+  // One look through a text for the mark and every name: rows are long, and most hold none of them.
+  const mayHoldPath = new RegExp([MARK, ...names].map((part) => part.replace(/[^A-Za-z0-9]/g, "\\$&")).join("|"));
   let real: string | undefined;
 
   /** The part of `path` below `root`, or undefined when it is not there. */
@@ -119,8 +121,7 @@ export function homePaths(homeFolder: string): HomePaths {
     storedFields: <T>(value: T): T => mapFields(value, stored, false) as T,
     parse: (text) => {
       const value: unknown = JSON.parse(text);
-      // Most rows hold no path at all.
-      if (!text.includes(MARK) && ![...names].some((part) => text.includes(part))) return value;
+      if (!mayHoldPath.test(text)) return value;
       return mapFields(value, read, false);
     },
   };

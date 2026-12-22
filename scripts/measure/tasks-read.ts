@@ -2,7 +2,8 @@
  * Measures how tasks are read and written on a store shaped like a busy
  * home, with filler text only: by default 964 tasks of two messages (5,000
  * and 4,300 characters, about the 9.3 KB of messages an owner's task held on
- * 2026-12-21), closed except those the steps reply to.
+ * 2026-12-21), closed except those the steps reply to. Each also holds the
+ * opener's text (5,400 characters) and a closed one its result (1,800).
  *
  *  - a full read: `list()` of every task, the first one after opening the
  *    store and then again with nothing changed (median of 50);
@@ -96,6 +97,7 @@ function main(): void {
         owner: { type: "project", id: "p" },
         opener: { type: "chat", id: "c" },
         message: filler(5_000, index),
+        openerText: filler(5_400, index),
         rules: {},
       });
       seeded.reply(task.id, filler(4_300, index + count));
@@ -103,7 +105,12 @@ function main(): void {
     }
     // Most of an owner's tasks have ended; the ones the steps reply to stay open.
     const replied = new Set(Array.from({ length: STEPS }, (_, step) => stepTask(ids, step)));
-    for (const id of ids) if (!replied.has(id)) seeded.close(id);
+    for (const [index, id] of ids.entries()) {
+      if (replied.has(id)) continue;
+      seeded.start(id);
+      seeded.finishWork(id, { result: filler(1_800, index) });
+      seeded.close(id);
+    }
     seeding.close();
 
     const store = openStore({ path });
