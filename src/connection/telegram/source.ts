@@ -129,6 +129,8 @@ export class TelegramSource {
   private readonly logLine: (line: string) => void;
   private readonly redact: (line: string) => string;
   private readonly controller = new AbortController();
+  /** Messages a running reply has not answered for yet; the update loop does not wait for them. */
+  private readonly unanswered = new Set<Promise<void>>();
 
   constructor(options: TelegramSourceOptions) {
     this.api = options.api;
@@ -402,15 +404,33 @@ export class TelegramSource {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
     const sender = personSender(message);
-    if (await this.chats.deliver(chatId, text, { sender })) {
+    const replying = await this.chats.running(chatId);
+    const delivery = this.chats.deliver(chatId, text, { sender });
+    const settle = async (taken: boolean): Promise<void> => {
+      if (!taken) await this.chats.post(chatId, { text }, { sender });
       this.typing?.received(chatId, target);
+      if (taken) return;
+      void this.chats.run(chatId).catch((error: unknown) => {
+        void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
+      });
+    };
+    if (!replying) {
+      await settle(await delivery);
       return;
     }
-    await this.chats.post(chatId, { text }, { sender });
+    // The agent reads the message at its next step, which may wait for the
+    // answer to a question: that answer comes through this loop.
     this.typing?.received(chatId, target);
-    void this.chats.run(chatId).catch((error: unknown) => {
-      void this.log(`the reply in chat ${chatId} failed: ${messageOf(error)}`);
-    });
+    const later = delivery
+      .then(settle)
+      .catch((error: unknown) => this.log(`a message to chat ${chatId} was not stored: ${messageOf(error)}`));
+    this.unanswered.add(later);
+    void later.finally(() => this.unanswered.delete(later));
+  }
+
+  /** Resolves once every message handed to a running reply is stored. */
+  async settled(): Promise<void> {
+    while (this.unanswered.size > 0) await Promise.all(this.unanswered);
   }
 
   private albumKeyOf(update: TelegramUpdate): string | undefined {

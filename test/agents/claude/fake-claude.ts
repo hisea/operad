@@ -42,6 +42,12 @@ export type FakeStep =
 export interface FakeScript {
   readonly account?: Record<string, unknown>;
   readonly steps: readonly FakeStep[];
+  /**
+   * What claude does with a message sent while the turn runs: starts on it in
+   * the turn (the default), starts on it only after the turn's result, cancels
+   * it, ends the turn without a word about it, or exits.
+   */
+  readonly message?: "read" | "late" | "cancel" | "unread" | "exit";
   /** One script per user message, for a session kept across replies. */
   readonly turns?: readonly (readonly FakeStep[])[];
 }
@@ -174,8 +180,29 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
       // A message the host sent while the turn runs, or the next kept reply.
       record(this.recordFile, { userLater: message["message"], clientComposed: message["client_composed"] === true });
       this.log("fake-claude-user-later\n");
+      if (typeof message["uuid"] === "string") this.#take(message["uuid"]);
       const next = this.script.turns?.[this.#turnIndex++];
       if (next !== undefined) void this.#play(next);
+    }
+  }
+
+  /** The frames a claude with `msg_lifecycle_v1` writes about one message. */
+  #take(uuid: string): void {
+    const frame = (state: string): void => {
+      this.#write({ type: "command_lifecycle", command_uuid: uuid, state, uuid: crypto.randomUUID(), session_id: SESSION });
+    };
+    const mode = this.script.message ?? "read";
+    if (mode === "exit") {
+      this.#end(1, null);
+      return;
+    }
+    frame("queued");
+    if (mode === "read") frame("started");
+    if (mode === "cancel") frame("cancelled");
+    if (mode === "unread" || mode === "late") this.#write(result());
+    if (mode === "late") {
+      frame("started");
+      this.#write(systemInit());
     }
   }
 
@@ -302,7 +329,7 @@ export const MISSING_SESSION = "No conversation found with session ID: 00000000-
 
 export function systemInit(
   session = SESSION,
-  capabilities?: readonly string[],
+  capabilities: readonly string[] = ["msg_lifecycle_v1"],
   permissionMode = "default",
 ): Json {
   return {
@@ -321,7 +348,7 @@ export function systemInit(
     output_style: "default",
     skills: [],
     plugins: [],
-    ...(capabilities === undefined ? {} : { capabilities: [...capabilities] }),
+    capabilities: [...capabilities],
   };
 }
 

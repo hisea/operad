@@ -29,8 +29,10 @@ function callQuestionOf(record: Record<string, unknown>): CallQuestion | undefin
 export interface ChildLines {
   /** Takes a piece of the child's output; whole lines are handled at once. */
   take(text: string): void;
-  /** The output ended: what is left is a line. */
+  /** The output ended: what is left is a line, and a message with no answer was not taken. */
   end(): void;
+  /** Writes a message for the child and resolves with whether its agent took it. */
+  send(text: string): Promise<boolean>;
 }
 
 /**
@@ -42,6 +44,9 @@ export function readChildLines(
   write: (line: string) => void,
   line: (parsed: Record<string, unknown>) => void,
 ): ChildLines {
+  const unanswered = new Map<number, (taken: boolean) => void>();
+  let nextMessage = 1;
+  let over = false;
   const handle = (text: string): void => {
     if (text.trim().length === 0) return;
     let parsed: unknown;
@@ -52,6 +57,13 @@ export function readChildLines(
     }
     if (!isRecord(parsed)) return;
     const type = parsed["type"];
+    if (type === "message_ack") {
+      const id = parsed["id"];
+      if (typeof id !== "number") return;
+      unanswered.get(id)?.(parsed["taken"] === true);
+      unanswered.delete(id);
+      return;
+    }
     if (type === "grant_use") {
       const id = parsed["id"];
       const waitId = parsed["waitId"];
@@ -116,6 +128,18 @@ export function readChildLines(
       const rest = held;
       held = "";
       if (rest.length > 0) handle(rest);
+      over = true;
+      for (const resolve of unanswered.values()) resolve(false);
+      unanswered.clear();
+    },
+    send(text) {
+      if (over) return Promise.resolve(false);
+      const id = nextMessage;
+      nextMessage += 1;
+      return new Promise<boolean>((resolve) => {
+        unanswered.set(id, resolve);
+        write(JSON.stringify({ type: "message", id, text }));
+      });
     },
   };
 }

@@ -357,3 +357,97 @@ describe("a message that is to start a new session", () => {
     }
   });
 });
+
+describe("a message the agent is asked to take during a reply", () => {
+  /** Makes the session answer only when the test says; resolves once it was asked. */
+  function held(session: FakeSession) {
+    const asked = Promise.withResolvers<(taken: boolean) => void>();
+    const texts: string[] = [];
+    session.sendMessage = (text) =>
+      new Promise<boolean>((resolve) => {
+        texts.push(text);
+        asked.resolve(resolve);
+      });
+    return { asked: asked.promise, texts };
+  }
+
+  test("is answered once when taken, and not asked again in the next round", async () => {
+    const f = await setup();
+    try {
+      const first = f.chats.sendMessage("c1", { text: "first" });
+      const session = await f.adapter.session();
+      const agent = held(session);
+      const second = f.chats.sendMessage("c1", { text: "do not commit yet" });
+      const answer = await agent.asked;
+      session.text("done, nothing committed");
+      // The run has ended and the reply is not stored yet: it waits for the answer.
+      session.end("done");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect((await f.chats.messages("c1")).map((message) => message.role)).not.toContain("agent");
+      answer(true);
+      const [one, two] = await Promise.all([first, second]);
+      const messages = await f.chats.messages("c1");
+      expect(messages.at(-1)?.replyTo).toEqual([one.id, two.id]);
+      expect(agent.texts).toEqual(["do not commit yet"]);
+      expect(f.adapter.resumes).toHaveLength(0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("goes to the next round when not taken", async () => {
+    const f = await setup();
+    try {
+      const first = f.chats.sendMessage("c1", { text: "first" });
+      const session = await f.adapter.session();
+      const agent = held(session);
+      const second = f.chats.sendMessage("c1", { text: "do not commit yet" });
+      const answer = await agent.asked;
+      answer(false);
+      session.end("done");
+      const next = await f.adapter.session();
+      expect(f.adapter.resumes[0]?.prompt).toBe("do not commit yet");
+      next.end("done");
+      const [one, two] = await Promise.all([first, second]);
+      const replies = (await f.chats.messages("c1")).filter((message) => message.role === "agent");
+      expect(replies.map((reply) => reply.replyTo)).toEqual([[one.id], [two.id]]);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("by \"send now\" goes on waiting when not taken, and is sent when the reply ends", async () => {
+    const f = await setup();
+    try {
+      const session = await running(f.chats, f.adapter);
+      const agent = held(session);
+      const waiting = await f.chats.enqueue("c1", { text: "do not commit yet" });
+      if (waiting === undefined) throw new Error("it did not wait");
+      const sending = f.chats.sendWaitingNow("c1", waiting.id);
+      (await agent.asked)(false);
+      expect(await sending).toEqual({ ok: false, why: "refused" });
+      expect((await f.chats.waiting("c1")).map((message) => message.id)).toEqual([waiting.id]);
+      session.end("done");
+      const next = await f.adapter.session();
+      expect(f.adapter.resumes[0]?.prompt).toBe("do not commit yet");
+      next.end("done");
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test("by `deliver` is not stored when not taken", async () => {
+    const f = await setup();
+    try {
+      const session = await running(f.chats, f.adapter);
+      const agent = held(session);
+      const delivering = f.chats.deliver("c1", "do not commit yet");
+      (await agent.asked)(false);
+      expect(await delivering).toBe(false);
+      expect((await f.chats.messages("c1")).map((message) => message.text)).toEqual(["first"]);
+      session.end("done");
+    } finally {
+      f.store.close();
+    }
+  });
+});

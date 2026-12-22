@@ -101,11 +101,20 @@ switch (mode) {
       const parsed = JSON.parse(received) as Record<string, unknown>;
       if (parsed["type"] === "message" && marker !== undefined) {
         writeFileSync(marker, String(parsed["text"] ?? ""));
+        line({ type: "message_ack", id: parsed["id"], taken: true });
         break;
       }
     }
     result();
     process.exit(0);
+    break;
+  }
+  case "message-killed": {
+    line({ type: "session", sessionId: "child-session" });
+    await nextLine();
+    if (marker !== undefined) writeFileSync(marker, String(process.pid));
+    setInterval(() => undefined, 1000);
+    await new Promise<void>(() => undefined);
     break;
   }
   case "grant": {

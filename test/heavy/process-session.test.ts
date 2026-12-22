@@ -504,3 +504,21 @@ describe("the child process worker session", () => {
     }
   });
 });
+
+describe("a worker process that is killed", () => {
+  test("did not take the message it had not answered", async () => {
+    const root = await tempRoot();
+    const marker = join(root, "pid.txt");
+    const session = createWorkerProcessSession({
+      agent: "claude",
+      input: request(),
+      cwd: process.cwd(),
+      workerProgram: program("message-killed", marker),
+    });
+    const running = runSession(session);
+    const taken = session.sendMessage("do not commit yet");
+    process.kill(await waitForPid(marker), "SIGKILL");
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("failed");
+  });
+});

@@ -190,3 +190,42 @@ describe("reading updates", () => {
     w.close();
   });
 });
+
+describe("a message sent while a reply runs", () => {
+  test("does not hold up the updates after it while the agent has not read it", async () => {
+    const w = await createTelegramWorld({ users: [42], bot: "default" });
+    const api = new FakeApi();
+    const source = new TelegramSource({
+      api,
+      store: w.store,
+      chats: w.chats,
+      home: w.home,
+      allowed: [42],
+      defaultBot: "default",
+      clock: () => 1_700_000_000_000,
+      wait: instant,
+    });
+    api.updates = [update(100, 42, 42, "start")];
+    await source.poll();
+    const session = await w.adapter.session();
+    const asked = Promise.withResolvers<(taken: boolean) => void>();
+    session.sendMessage = () =>
+      new Promise<boolean>((resolve) => {
+        asked.resolve(resolve);
+      });
+    api.updates = [update(101, 42, 42, "do not commit yet")];
+    // The agent has not answered, and the read still ends and moves on.
+    await source.poll();
+    expect(readOffset(w.home)).toBe(102);
+    (await asked.promise)(false);
+    await source.settled();
+    expect((await w.chats.get("bot-default"))?.messages.map((message) => message.text)).toEqual([
+      "start",
+      "do not commit yet",
+    ]);
+    session.end("done");
+    const next = await w.adapter.session();
+    next.end("done");
+    w.close();
+  });
+});

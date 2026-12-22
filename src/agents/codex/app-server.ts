@@ -266,7 +266,8 @@ export class AppServerClient {
   private session: string | null = null;
   private turn: string | null = null;
   private settle: (end: AppServerEnd) => void = () => undefined;
-  /** What each request in flight waits for, by id. A `steer` and a `cancel` are fire-and-forget. */
+  private readonly steerWaiters = new Map<number, (taken: boolean) => void>();
+  /** What each request in flight waits for, by id. A `cancel` is fire-and-forget. */
   private readonly pending = new Map<number, Stage>();
   private readonly items = new Map<string, Readonly<Record<string, unknown>>>();
   private cancelling = false;
@@ -328,6 +329,8 @@ export class AppServerClient {
   private end(end: AppServerEnd): void {
     if (this.phase === "done") return;
     this.phase = "done";
+    for (const resolve of this.steerWaiters.values()) resolve(false);
+    this.steerWaiters.clear();
     this.settle(end);
   }
 
@@ -352,10 +355,13 @@ export class AppServerClient {
    * a caller keeps the message instead of treating it as taken: a turn whose
    * `turn/start` fails never exists, and nothing could deliver it.
    */
-  steer(text: string): boolean {
-    if (this.phase === "done" || this.cancelling || this.turn === null || this.session === null) return false;
-    this.sendSteer(text);
-    return true;
+  steer(text: string): Promise<boolean> {
+    if (this.phase === "done" || this.cancelling || this.turn === null || this.session === null) return Promise.resolve(false);
+    const id = this.nextId;
+    return new Promise<boolean>((resolve) => {
+      this.steerWaiters.set(id, resolve);
+      this.sendSteer(text);
+    });
   }
 
   private sendSteer(text: string): void {
@@ -522,6 +528,14 @@ export class AppServerClient {
   }
 
   private handleResponse(id: number, message: Record<string, unknown>): void {
+    const steer = this.steerWaiters.get(id);
+    if (steer !== undefined) {
+      this.steerWaiters.delete(id);
+      this.pending.delete(id);
+      // The app-server answers an error when the turn cannot be steered, for one when it has ended.
+      steer(!isRecord(message.error));
+      return;
+    }
     const stage = this.pending.get(id);
     if (stage === undefined) return;
     this.pending.delete(id);
