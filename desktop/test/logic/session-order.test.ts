@@ -19,6 +19,7 @@ function world(options: { readonly choice?: Choice; readonly kept?: [string, str
   let choice: Choice = options.choice ?? { kind: "remote", address: OLD };
   const items = new Map<string, string>(options.kept ?? [[OLD, "good-old"]]);
   const writes: string[] = [];
+  const failing = new Map<string, string>();
   const requests: { readonly origin: string; readonly token: string | null; readonly signal: AbortSignal | null | undefined }[] = [];
   const held = new Map<string, { readonly arrive: () => void; readonly open: Promise<void> }>();
   /** Holds the next call named `name`; a write is held after it took effect. */
@@ -46,6 +47,8 @@ function world(options: { readonly choice?: Choice; readonly kept?: [string, str
     keychain: {
       get: (server) => Promise.resolve(items.get(server) ?? null),
       set: async (server, token) => {
+        const failure = failing.get(server);
+        if (failure !== undefined) throw new Error(failure);
         items.set(server, token);
         writes.push(`set ${server} ${token}`);
         await pass(`set ${server}`);
@@ -81,7 +84,8 @@ function world(options: { readonly choice?: Choice; readonly kept?: [string, str
     return `${last?.origin} ${last?.token?.slice("Bearer ".length)}`;
   };
   const saved = () => ({ choice, items: Object.fromEntries(items) });
-  return { session, hold, writes, requests, shown, saved };
+  const failSet = (server: string, message: string): void => void failing.set(server, message);
+  return { session, hold, failSet, writes, requests, shown, saved };
 }
 
 const remote = (address: string): Choice => ({ kind: "remote", address });
@@ -257,6 +261,31 @@ describe("this computer and a pairing", () => {
     expect(await local).toBeUndefined();
     await b;
     expect(w.saved()).toEqual({ choice: remote(B), items: { [B]: "good-b" } });
+  });
+
+  for (const [when, step] of [
+    ["the other token is removed", `delete ${OLD}`],
+    ["the choice is written", "choice local"],
+  ] as const) {
+    test(`a pairing overtakes this computer while ${when}: the token made for this computer is taken away too`, async () => {
+      const w = world();
+      const written = w.hold(step);
+      const local = w.session.useLocal();
+      await written.reached;
+      const b = pairOf(w.session, B, "bad");
+      written.release();
+      expect(await local).toBeUndefined();
+      await b;
+      expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
+    });
+  }
+
+  test("a token for this computer that cannot be stored is shown as a failure, and the choice stays", async () => {
+    const w = world();
+    w.failSet(LOCAL, "the keychain is locked");
+    expect(await w.session.useLocal()).toEqual({ state: "failed", message: "the keychain is locked" });
+    expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
+    expect(w.session.client()).toBeUndefined();
   });
 
   test("a pairing overtakes this computer while the other token is removed: it comes back before the pairing's writes", async () => {

@@ -44,6 +44,13 @@ interface Action {
 /** A change of what is saved; it answers with the way to take it back. */
 type Change = () => Promise<() => Promise<void>>;
 
+/** What this computer's server came to: the state to show, the target that goes with it and the storing of a token made for it. */
+interface Local {
+  readonly state: ServerState;
+  readonly target: Target | undefined;
+  readonly store: readonly Change[];
+}
+
 /** The line the pairing page shows for a state, in the language in use; undefined when it has none. */
 export function problemOf(state: ServerState | undefined): string | undefined {
   if (state === undefined || state.state === "running") return undefined;
@@ -88,9 +95,7 @@ export class Session {
     if (!action.newest()) return undefined;
     if (choice.kind === "local") {
       const local = await this.connectLocal(ask, action);
-      if (local === undefined) return undefined;
-      this.target = local.target;
-      return local.state;
+      return local === undefined ? undefined : this.settle(action, local, () => Promise.resolve([]));
     }
     // Saved before the rule: nothing is sent to it.
     if (needsHttps(choice.address, this.ports.plainHttp)) {
@@ -112,16 +117,11 @@ export class Session {
     const action = this.next();
     const local = await this.connectLocal(true, action);
     if (local === undefined) return undefined;
-    if (local.state.state !== "running") {
-      this.target = local.target;
-      return local.state;
-    }
-    return this.write(async () => {
+    return this.settle(action, local, async () => {
+      if (local.state.state !== "running") return [];
       const previous = await this.ports.readChoice();
       const forget = previous.kind === "remote" ? [this.token(previous.address, null)] : [];
-      if (!(await this.change(action, [...forget, this.choice({ kind: "local" })]))) return undefined;
-      this.target = local.target;
-      return local.state;
+      return [...forget, this.choice({ kind: "local" })];
     });
   }
 
@@ -218,12 +218,34 @@ export class Session {
     }
   }
 
-  /** This computer's server: what it came to and the target that goes with it; undefined when the action is no longer the newest. */
-  private async connectLocal(ask: boolean, action: Action): Promise<{ readonly state: ServerState; readonly target: Target | undefined } | undefined> {
-    const local = await this.ports.local(ask, (server, token) => this.write(() => this.change(action, [this.token(server, token)])));
+  /** This computer's server; undefined when the action is no longer the newest. A token made for it is not stored yet: `settle` does. */
+  private async connectLocal(ask: boolean, action: Action): Promise<Local | undefined> {
+    const store: Change[] = [];
+    const local = await this.ports.local(ask, (server, token) => {
+      store.push(this.token(server, token));
+      return Promise.resolve();
+    });
     if (!action.newest()) return undefined;
-    if (local.state === "running") return { state: { state: "running", kind: "local", url: local.url }, target: { url: local.url, token: local.token } };
-    if (local.state === "declined") return { state: { state: "unpaired" }, target: undefined };
-    return { state: local, target: undefined };
+    if (local.state === "running") return { state: { state: "running", kind: "local", url: local.url }, target: { url: local.url, token: local.token }, store };
+    if (local.state === "declined") return { state: { state: "unpaired" }, target: undefined, store };
+    return { state: local, target: undefined, store };
+  }
+
+  /**
+   * Saves what this computer's server came to, then shows it: the token made for it and `more` in one write, so an
+   * action overtaken at any of them leaves none.
+   */
+  private settle(action: Action, local: Local, more: () => Promise<readonly Change[]>): Promise<ServerState | undefined> {
+    return this.write(async () => {
+      try {
+        if (!(await this.change(action, [...local.store, ...(await more())]))) return undefined;
+      } catch (error) {
+        if (!action.newest()) return undefined;
+        this.target = undefined;
+        return { state: "failed", message: messageOf(error) };
+      }
+      this.target = local.target;
+      return local.state;
+    });
   }
 }
