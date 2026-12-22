@@ -555,6 +555,17 @@ function messageItemJson(item: ChatMessageItem): Json {
   };
 }
 
+/** The zone of the task a server feed line names, or the fallback; none when its schedule is this computer's. */
+export function messageZone(options: ResourcesOptions, message: Omit<ChatMessage, "seq">, fallback?: string): string | undefined {
+  if (fallback !== undefined) return fallback;
+  if (message.role !== "note" && message.sender?.type !== "server") return undefined;
+  const line = noteLine(message.text);
+  const id = line.code === "task-status" || line.code === "task-reports" ? line.id : undefined;
+  if (id === undefined) return undefined;
+  const found = findTask(options, id);
+  return found === undefined ? undefined : scheduleZone(found.task);
+}
+
 /** A message as a client reads it, with the text the server added and its sender when stored. */
 export function messageJson(message: Omit<ChatMessage, "seq">, zone?: string): Json {
   const sender = message.sender;
@@ -623,6 +634,7 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
   const owner =
     target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
   const zone = target.kind === "task" ? scheduleZone(target.found.task) : undefined;
+  const lineZone = (message: Omit<ChatMessage, "seq">): string | undefined => messageZone(options, message, zone);
   return {
     id,
     kind: target.kind,
@@ -630,8 +642,9 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("agent", chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
     // A chat on an agent of its own does not run the model its owner names.
     ...optional("model", chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined),
-    messages: (chat?.messages ?? []).map((message) => messageJson(message, zone)),
-    waiting: (chat?.waiting ?? []).map((message) => messageJson(message, zone)),
+    messages: (chat?.messages ?? []).map((message) => messageJson(message, lineZone(message))),
+    waiting: (chat?.waiting ?? []).map((message) => messageJson(message, lineZone(message))),
+    waitsForPlace: options.chats.waitsForPlace(id),
     ...optional("context", chatContext(chat?.messages ?? [])),
     ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
     ...(chat?.fresh === true ? { newSession: true } : {}),

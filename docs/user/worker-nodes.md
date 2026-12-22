@@ -9,7 +9,7 @@ Merging, bots, and every queue that names no node stay on the server's computer.
 - Linux or macOS, with [Bun](https://bun.com), git, and what the project's checks need.
 - Tailscale, in the same tailnet as the server. The node calls the server at its `https://….ts.net` address, so [the server's Tailnet node](pairing.md) must be on.
 - A clone of the operad repository for the first command. After it joined, the node takes the server's version by itself.
-- To run agents: pi installed and signed in on the node, by the person, once. operad neither reads nor sends that login. In a terminal on the node, `pi auth login <provider>` signs in, and `/login` in pi lists the providers.
+- To run agents: pi installed with its own installer (which keeps releases under `~/.pi/agent/install` and links `~/.local/bin/pi`), updated with `pi update` without restarting operad, and signed in on the node, by the person, once. operad neither reads nor sends that login. In a terminal on the node, `pi auth login <provider>` signs in, and `/login` in pi lists the providers.
 
 ## Join it
 

@@ -292,6 +292,11 @@ function toolReasonText(reason: string): string {
   return reason;
 }
 
+/** `at` before a time unless the time already says `at`, as `tomorrow at 09:00` does. */
+function atTime(when: string): string {
+  return when.includes(" at ") ? when : `at ${when}`;
+}
+
 /** One server line in the language in use; an unknown code is the server's English. */
 export function serverLineText(line: ServerLine, reading: Reading = {}): string {
   const language = reading.language ?? wordsLanguage();
@@ -312,13 +317,13 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return `${body}${said}`;
     }
     if (line.code === "starts-at") {
-      const when = `${dateTimeText(at, reading)}${said}`;
-      return language === "en" ? `starts at ${when}` : zh.startsAt(when);
+      const when = `${whenText(at, now, reading)}${said}`;
+      return language === "en" ? `starts ${atTime(when)}` : zh.startsAt(when);
     }
     if (line.code === "repeat-could-not-open") {
-      const when = `${dateTimeText(at, reading)}${said}`;
+      const when = `${whenText(at, now, reading)}${said}`;
       return language === "en"
-        ? `could not open repeat at ${when}: ${line.detail ?? ""}`
+        ? `could not open repeat ${atTime(when)}: ${line.detail ?? ""}`
         : zh.repeatCouldNotOpenAt(when, line.detail ?? "");
     }
   }

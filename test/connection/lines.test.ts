@@ -5,8 +5,9 @@ import * as ts from "typescript";
 import { noteLine, taskReasonLine } from "../../src/connection/lines.ts";
 import { checkFailureText, conflictText } from "../../src/projects/merge.ts";
 import { conflictMessage } from "../../src/projects/worktree.ts";
+import { localZone } from "../../src/tasks/schedule.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { httpFixture, toAcceptance } from "./http-support.ts";
+import { follow, httpFixture, toAcceptance } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -1816,6 +1817,35 @@ describe("the HTTP interface carries the lines beside the English", () => {
       reasonLines: [{ code: "waiting-for-you-to-accept", text: "waiting for you to accept the task" }],
       detail: "I changed the parser.",
     });
+    await f.stop();
+  });
+
+  test("a task feed line in a project's chat carries its schedule's zone in the read and the stream", async () => {
+    const f = await httpFixture();
+    const zone = localZone() === "Europe/Paris" ? "Asia/Shanghai" : "Europe/Paris";
+    const opened = await f.api.openTask("alpha", {
+      title: "Zoned",
+      text: "look",
+      start: { days: [1, 2, 3, 4, 5, 6, 7], time: "09:00", zone },
+    });
+    const at = opened.reasonLine?.at;
+    if (typeof at !== "number") throw new Error("no next time");
+    const text = `${opened.id} "Zoned" is pending: next at ${at}`;
+    const stream = await follow(f, "project-alpha");
+    f.chats.note("project-alpha", text);
+    const expected = {
+      code: "task-status",
+      id: opened.id,
+      title: "Zoned",
+      state: "pending",
+      reasonLines: [{ code: "next-at", text: `next at ${at}`, at, zone }],
+    };
+    const read = await f.api.readChat("project-alpha");
+    expect(read.messages.find((message) => message.text === text)?.line).toMatchObject(expected);
+    const event = await stream.until((item) => item.type === "message" && item.message.text === text);
+    if (event.data.type !== "message") throw new Error("not a message");
+    expect(event.data.message.line).toMatchObject(expected);
+    stream.close();
     await f.stop();
   });
 });

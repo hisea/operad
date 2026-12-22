@@ -7,7 +7,7 @@ import type { ChatEvent, MessageReceipt, OperadClient, StreamEvent, TaskDetail, 
 import { outgoing, replyRuns, turnStartIn, type Chip } from "./botfield";
 import { changeOf, chatRefusalLine, type MenuList } from "./botmenu";
 import { draftToSend, withSent } from "./chatpage";
-import { applyEvent, chatView, followChat, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
+import { applyEvent, chatView, followChat, includesOf, withoutWaiting, withSettings, withWaiting, type ChatView, type FollowState } from "./chatstate";
 import { perFrame, type PerFrame, type Schedule } from "./frames";
 import { messageOf } from "./host";
 import { takeForSend, type FieldValue } from "./sendfield";
@@ -183,8 +183,7 @@ export class ChatSession {
           client: this.client,
           chat: this.chat,
           from: read.lastEventId,
-          // A server that tells of waiting messages sends their events to a client that asks.
-          ...(read.waiting === undefined ? {} : { include: "waiting" as const }),
+          ...includesOf(read),
           signal: stop,
           onEvent: (event) => {
             this.events.push(event);
