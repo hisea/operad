@@ -622,7 +622,10 @@ export class MenuBar {
       // The rows read before stay, marked as not current.
       const failure = messageOf(error);
       this.usageFailure = failure;
-      this.usage = this.usage.map((row) => ({ ...row, stale: true, error: failure }));
+      this.usage = this.usage.map((row) => {
+        const { errorLine: _oldLine, ...rest } = row;
+        return { ...rest, stale: true, error: failure };
+      });
       this.log(`usage: ${failure}`);
     }
     this.show();

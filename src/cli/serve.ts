@@ -414,6 +414,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
     runner.setMcpSource((chatId, agent) => botMcp.forChat(chatId, agent));
     await time("bots' tool servers", () => botMcp.recover());
     // A bot's reviews: the person starts one; a bot with automatic review starts its own on the tick.
+    let dreaming: ReturnType<typeof openBotDreaming> | undefined;
     const reviews = openBotReviews({
       store,
       chats: runner.chats,
@@ -421,10 +422,11 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       bots: () => bots.list(),
       log,
       memoryWritten: (bot, paths) => fileGuard.acceptFiles(bot, paths),
+      dreaming: (bot) => dreaming?.running(bot),
       ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
     });
     // Dreaming: the person starts it, or a bot with the switch on has it due once a night.
-    const dreaming = openBotDreaming({
+    dreaming = openBotDreaming({
       store,
       chats: runner.chats,
       home,
