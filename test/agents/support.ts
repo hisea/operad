@@ -47,3 +47,19 @@ export async function runSession(
   if (end === undefined) throw new Error("the session ended without an end event");
   return { events, end };
 }
+
+const envRestores: (() => void)[] = [];
+
+/** Sets a variable of this process until `restoreEnv`. */
+export function setEnv(name: string, value: string): void {
+  const previous = process.env[name];
+  process.env[name] = value;
+  envRestores.push(() => {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  });
+}
+
+export function restoreEnv(): void {
+  while (envRestores.length > 0) envRestores.pop()?.();
+}

@@ -32,7 +32,6 @@ import { checkProfile, decideAccess, type CallQuestion, type ProfileCheck } from
 import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT, type WorkerIo as SharedWorkerIo } from "../worker/io.ts";
 import { Increments, maskSecrets, STREAM_GROUP_MS, toolOutputLines } from "../worker/lines.ts";
 import { readGivenSkills, type GivenSkill } from "../worker/skills.ts";
-import { readImage } from "../worker/images.ts";
 import {
   answerFor,
   answerText,
@@ -562,23 +561,9 @@ function userMessage(text: string): SDKUserMessage {
   };
 }
 
-async function userMessageWithImages(input: WorkerInput): Promise<SDKUserMessage> {
-  const blocks = await Promise.all((input.images ?? []).map((image) => readImage(image)));
-  return {
-    type: "user" as const,
-    message: {
-      role: "user" as const,
-      content: [
-        { type: "text" as const, text: input.prompt },
-        ...blocks.map((block) => ({
-          type: "image" as const,
-          source: { type: "base64" as const, media_type: block.mediaType, data: block.data },
-        })),
-      ],
-    },
-    parent_tool_use_id: null,
-    ...clientComposed(input.prompt),
-  };
+/** The same with the text as a block, which the first prompt takes when it starts with a slash. */
+function firstMessage(text: string): SDKUserMessage {
+  return { ...userMessage(text), message: { role: "user" as const, content: [{ type: "text" as const, text }] } };
 }
 
 /** What a test injects to run the Windows path on another system. */
@@ -827,8 +812,6 @@ class ClaudeSession {
       ...(initial.resumeSession !== undefined ? { resume: initial.resumeSession } : {}),
       ...(initial.model !== undefined ? { model: initial.model } : {}),
       ...(initial.effort !== undefined ? { effort: initial.effort } : {}),
-      ...(initial.maxTurns !== undefined ? { maxTurns: initial.maxTurns } : {}),
-      ...(initial.budgetUsd !== undefined ? { maxBudgetUsd: initial.budgetUsd } : {}),
       spawnClaudeCodeProcess: hooks.spawnClaudeCodeProcess ?? spawnWatched,
     };
   }
@@ -886,10 +869,10 @@ class ClaudeSession {
     try {
       this.session = (this.hooks.query ?? query)({
         prompt:
-          (input.images ?? []).length === 0 && !leadingSlash(input.prompt)
+          !leadingSlash(input.prompt)
             ? input.prompt
             : (async function* () {
-                yield await userMessageWithImages(input);
+                yield firstMessage(input.prompt);
               })(),
         options: this.options,
       });

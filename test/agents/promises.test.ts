@@ -28,6 +28,8 @@ import {
   waitForGone,
   waitForPid,
   waitForRelease,
+  restoreEnv,
+  setEnv,
 } from "./support.ts";
 
 /**
@@ -49,23 +51,13 @@ interface Opened {
   askedToStop(): boolean | undefined;
 }
 
-const restores: Array<() => void> = [];
 const roots: string[] = [];
 
 afterAll(cleanupTempRoots);
 afterEach(async () => {
   for (const root of roots.splice(0)) await endEnvCarriers("OPERAD_TEST_ROOT", root);
-  while (restores.length > 0) restores.pop()?.();
+  restoreEnv();
 });
-
-function setEnv(name: string, value: string): void {
-  const previous = process.env[name];
-  process.env[name] = value;
-  restores.push(() => {
-    if (previous === undefined) delete process.env[name];
-    else process.env[name] = previous;
-  });
-}
 
 function program(path: string): readonly [string, string] {
   return [process.execPath, fileURLToPath(new URL(path, import.meta.url))];

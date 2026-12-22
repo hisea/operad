@@ -3,7 +3,6 @@
  */
 
 import type { AgentMcpServer } from "../adapter.ts";
-import type { ImageInput } from "../worker/images.ts";
 import type { SharedLine, WorkerUsage } from "../worker/lines.ts";
 
 export type { WorkerUsage } from "../worker/lines.ts";
@@ -46,14 +45,11 @@ export interface WorkerInput {
   readonly access?: unknown;
   /** The MCP servers claude starts for this session, beside its own tools. */
   readonly mcpServers?: readonly AgentMcpServer[] | undefined;
-  readonly maxTurns?: number | undefined;
-  readonly budgetUsd?: number | undefined;
   /** The longest a Bash call may run in the foreground, in seconds. */
   readonly bashTimeoutSecs?: number | undefined;
   /** Secret values of the operad secret store; a log line shows `***` where one appears. */
   readonly secretValues?: readonly string[] | undefined;
   /** Images sent with the prompt, read from these files. */
-  readonly images?: readonly ImageInput[] | undefined;
   /** Skill directories to load; no other skills are discovered. */
   readonly skills?: readonly string[] | undefined;
   /** Load the owner's own agent settings; off unless true. */

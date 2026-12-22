@@ -263,23 +263,6 @@ function questionCommand(command: string): string {
   return out + command.slice(at);
 }
 
-/** The values in a secret store, so a log can mask them. A store that cannot be read has none. */
-export async function secretValuesOf(store: {
-  names(): Promise<readonly string[]>;
-  get(name: string): Promise<{ reveal(): string } | undefined>;
-}): Promise<string[]> {
-  try {
-    const values: string[] = [];
-    for (const name of await store.names()) {
-      const secret = await store.get(name);
-      if (secret !== undefined) values.push(secret.reveal());
-    }
-    return values;
-  } catch {
-    return [];
-  }
-}
-
 /** Replaces every known secret value in the text. */
 function withoutSecretValues(text: string, options: SummaryOptions): string {
   const env = options.env ?? process.env;
