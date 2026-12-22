@@ -153,9 +153,13 @@ export async function bringBack(from: BringBack): Promise<AgentNodeFailure | und
     if (size > 0) await runGit(projectPath, ["index-pack", "--stdin"], { input: Bun.file(pack) });
     // Every object is here before any file or branch changes.
     await runGit(projectPath, ["rev-list", "--objects", "--quiet", taken.state, "--not", given]);
-    if ((await moveTree(tree.path, taken.state, { from: given })) !== "other") return undefined;
+    if ((await moveTree(tree.path, taken.state, { from: given })) !== "other") {
+      agents.taken(from.there, taken.state);
+      return undefined;
+    }
     const kept = keptWorkRef(from.folder);
     await runGit(projectPath, ["update-ref", kept, taken.state]);
+    agents.taken(from.there, taken.state);
     return {
       message: `the task's files changed on the server's machine while the agent worked on worker node "${name}"; what it did there is kept in git as ${kept}`,
       retryable: false,

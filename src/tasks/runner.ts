@@ -74,7 +74,8 @@ import {
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
-import { agentQueueNode, keepOnNodes, NODE_AGENT, nodeRunsOnlyPi, openTaskOnNode, type QueueNode } from "../projects/node-agent.ts";
+import { agentQueueNode, keepOnNodes, keptWorkRef, NODE_AGENT, nodeRunsOnlyPi, openTaskOnNode, type QueueNode } from "../projects/node-agent.ts";
+import { nodeTaskKey, nodeTasksKey } from "../projects/node-session.ts";
 import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
@@ -136,6 +137,8 @@ const RUN_OBJECT_TYPE = "task-run";
 
 /** Marks a work round whose cancelled reply came from stopping the server. */
 const RUN_STOP_OBJECT_TYPE = "task-run-stop";
+/** A project that has had work on a worker node: its id and folder, and the node's name. */
+const NODE_PROJECT_TYPE = "worker-node-project";
 const TREE_CLEANUP_TYPE = "task-tree-cleanup";
 /** A removed run whose files are still to be deleted. */
 const EXPIRED_TYPE = "task-expired";
@@ -432,6 +435,8 @@ class TaskRunner implements Runner {
   private readonly timers: Clock;
   private readonly timerClock: Clock | undefined;
   private readonly nodes: WorkerNodeHost | undefined;
+  /** The git refs of work from a node that the log named already. */
+  private readonly saidKeptRefs = new Set<string>();
   private readonly adaptersFor:
     | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
     | undefined;
@@ -617,6 +622,7 @@ class TaskRunner implements Runner {
       });
       this.watchHome();
       for (const project of this.served) this.watchProject(project);
+      this.nodes?.onConnected?.((node) => this.keepOnConnected(node));
       return { unwatchPlaces, unwatch };
     });
     this.unwatchPlaces = watches.unwatchPlaces;
@@ -2252,24 +2258,77 @@ class TaskRunner implements Runner {
     return agentQueueNode(projects.settings(), task.rules.queue);
   }
 
-  /** The tasks of a project whose folders a worker node keeps: those that work, and those whose own task has not ended. */
-  private keptOnNodes(owner: Task["owner"]): readonly string[] {
-    const tasks = this.tasks.list({ owner });
-    const byId = new Map(tasks.map((task) => [task.id, task]));
-    const ended = (task: Task): boolean => {
-      const parent = byId.get(task.review?.of ?? task.treeOf ?? "");
-      return parent === undefined ? task.state === "done" || task.state === "closed" : ended(parent);
-    };
+  /**
+   * The tasks of a project whose folders a worker node keeps: those that have
+   * not ended, those whose round still ends, and those whose work from a node
+   * is still under its git ref here.
+   */
+  private keptOnNodes(owner: Task["owner"], projectPath: string): readonly string[] {
     // One whose round still ends has work there to bring back.
-    const kept = tasks.filter((task) => task.state === "working" || this.nodeRounds.has(task.id) || !ended(task));
-    // A chain's link that writes works in the chain's own folder.
-    return [...new Set(kept.flatMap((task) => (task.treeOf === undefined ? [task.id] : [task.id, task.treeOf])))];
+    const open = this.tasks
+      .list({ owner })
+      .filter((task) => (task.state !== "done" && task.state !== "closed") || this.nodeRounds.has(task.id));
+    // A chain's link that writes works in the chain's own folder; a review or a link that only reads has one of its own.
+    const kept = new Set(open.flatMap((task) => (task.treeOf !== undefined && this.mayWrite(task) ? [task.id, task.treeOf] : [task.id])));
+    const prefix = keptWorkRef("");
+    const refs = git(projectPath, ["for-each-ref", "--format=%(refname)", prefix]);
+    for (const ref of refs.ok ? refs.out.split("\n").filter((line) => line.startsWith(prefix)) : []) {
+      const id = ref.slice(prefix.length);
+      if (kept.has(id)) continue;
+      kept.add(id);
+      if (this.saidKeptRefs.has(ref)) continue;
+      this.saidKeptRefs.add(ref);
+      this.log(`task ${id}: its folder on a worker node stays, as ${ref} still holds work from there`);
+    }
+    return [...kept];
+  }
+
+  /** Remembers that a project has had work on a node, so the node is told what to keep whenever it connects. */
+  private noteNodeProject(node: string, project: string, path: string): void {
+    const id = `${node}:${nodeTasksKey(path)}:${project}`;
+    if (this.store.get(NODE_PROJECT_TYPE, id) === undefined) {
+      this.store.put(NODE_PROJECT_TYPE, id, { node, project, path }, "tasks:node-project");
+    }
+  }
+
+  /**
+   * A node connected: tells it which folders stay, for each project that has
+   * had work there or names it now, also one that is served no more.
+   */
+  private keepOnConnected(node: string): void {
+    if (this.closed) return;
+    // Two ids may share a folder on the node, which is named after the path: one list holds both.
+    const projects = new Map<string, Set<string>>();
+    const add = (path: string, id: string): void => {
+      projects.set(path, (projects.get(path) ?? new Set()).add(id));
+    };
+    let cursor: string | undefined;
+    do {
+      const page = this.store.list(NODE_PROJECT_TYPE, { ...(cursor === undefined ? {} : { cursor }), limit: 1000 });
+      for (const { data } of page.objects) {
+        const { node: named, project, path } = data;
+        if (named === node && typeof project === "string" && typeof path === "string") add(path, project);
+      }
+      cursor = page.next;
+    } while (cursor !== undefined);
+    for (const served of this.served) {
+      const queues = Object.values(served.projects.settings().queues);
+      if (queues.some((queue) => queue.workerNode === node)) add(served.projects.projectPath, served.id);
+    }
+    for (const [path, ids] of projects) {
+      try {
+        const kept = [...ids].flatMap((id) => this.keptOnNodes({ type: "project", id }, path));
+        this.nodes?.agents?.(node).keep(nodeTasksKey(path), kept.map(nodeTaskKey));
+      } catch (error) {
+        this.log(`worker node ${node}: could not say which folders of ${path} stay: ${messageOf(error)}`);
+      }
+    }
   }
 
   private dropNodeFolders(task: Task): void {
     const site = this.siteFor(task);
     if (site?.kind !== "project") return;
-    keepOnNodes(this.nodes, site.projects.settings(), site.projects.projectPath, () => this.keptOnNodes(task.owner));
+    keepOnNodes(this.nodes, site.projects.settings(), site.projects.projectPath, () => this.keptOnNodes(task.owner, site.projects.projectPath));
   }
 
   /** Waits for the worker node and brings it the task's work; undefined when the task no longer waits for it. */
@@ -2283,6 +2342,7 @@ class TaskRunner implements Runner {
     const folder = this.mayWrite(task) ? (task.treeOf ?? task.id) : undefined;
     const work = folder === undefined ? commit : { path: projects.worktreePath(folder), branch: workBranch(folder) };
     if (work === undefined) throw new Error("the task has no commit to work on");
+    this.noteNodeProject(at.name, task.owner.id, projects.projectPath);
     const wait = new AbortController();
     this.nodeWaits.set(task.id, wait);
     try {
@@ -2293,7 +2353,7 @@ class TaskRunner implements Runner {
         folder: folder ?? task.id,
         work,
         session,
-        kept: () => this.keptOnNodes(task.owner),
+        kept: () => this.keptOnNodes(task.owner, projects.projectPath),
         nodes: this.nodes,
         clock: this.timerClock,
         signal: AbortSignal.any([this.stopController.signal, wait.signal]),
