@@ -162,9 +162,14 @@ describe("the models in the forms and in a bot's chat", () => {
     expect(chat.model).toBe("small");
     expect(chat.modelDisplayName).toBe("Small");
     expect(chat.settings?.model).toEqual({ value: "small", displayName: "Small", isDefault: true });
+    expect(chat.settings?.options.modelOptions).toEqual([
+      { value: "huge", displayName: "Huge" },
+      { value: "small", displayName: "Small" },
+      { value: "large", displayName: "Large" },
+    ]);
     const chosen = await f.api.changeChatSettings("bot-helper", { model: "huge" });
     expect(chosen.model).toEqual({ value: "huge", displayName: "Huge", isDefault: false });
-    expect((await f.api.readBot("helper")).model).toBe("small");
+    expect(await f.api.readBot("helper")).toMatchObject({ model: "small", modelDisplayName: "Small" });
     await f.api.sendMessage("bot-helper", { text: "hello" });
     const session = await f.adapter.session();
     expect(session.request).toMatchObject({ model: "huge" });
