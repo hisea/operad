@@ -25,7 +25,7 @@ The bot reads its recent chats and proposes what to remember, beside the chat. I
 - Start it with `/reflect` in the bot's chat, in the desktop app or on the iPhone. **Reflect now** in the bot's settings in the desktop app does the same.
 - Let it start by itself with **Reflect automatically** there, `bots.<bot>.autoReview` in `bots.json`, default `false`. It then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them the person's, or when a message of the person has waited 3 days. It never starts while the bot is replying.
 
-The bot's chat says `Reflect started: …`, then `Reflect ended: …` with the number of proposals, or `Reflect failed: …` with the reason. With no new message since the last time, no reflecting session starts; lines past their day are still removed.
+The bot's chat says `Reflection started: …`, then `Reflection ended: …` with the number of proposals, or `Reflection failed: …` with the reason. With no new message since the last time, no reflecting session starts; lines past their day are still removed.
 
 ## When a chat grows long
 
