@@ -1896,8 +1896,8 @@ test("keyboard Return opens a focused list row", async () => {
   const app = await openApp(w);
   await app.waitFor("id:row:task:t2");
   expect(app.shows("id:detail >> text:First item")).toBe(true);
-  // Tab past the 12 sidebar buttons (toggle, Inbox, Tasks, Terminal, Wiki, the Bots heading, its plus, Scout, the Projects heading, Alpha, Settings, Server) and row 1 to focus row 2, then press Return.
-  for (let i = 0; i < 14; i += 1) {
+  // Tab past the 13 sidebar buttons (toggle, Inbox, Tasks, Terminal, Wiki, the Bots heading, its plus, Scout, the Projects heading, Alpha, Help, Settings, Server) and row 1 to focus row 2, then press Return.
+  for (let i = 0; i < 15; i += 1) {
     await app.keyboard.press("tab");
   }
   await app.keyboard.press("enter");
@@ -3128,8 +3128,8 @@ test("a swatch is reached and chosen from the keyboard", async () => {
   const app = await openApp(w);
   await app.press("id:nav:settings");
   await app.waitFor("id:swatch:light:paper");
-  // Tab past the 12 sidebar buttons and the four list items to the first swatch (light), then two on to paper.
-  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  // Tab past the 13 sidebar buttons and the four list items to the first swatch (light), then two on to paper.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:swatch:light:paper")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").theme?.light === "paper");
@@ -3317,8 +3317,8 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await first.press("id:nav:settings");
   await first.waitFor("id:import-theme");
   expect(first.accessibility("id:import-theme")?.name).toBe("Import a theme…");
-  // Tab past the 12 sidebar buttons, the four list items, the eight swatches and the Transparency slider to Import a theme…
-  for (let i = 0; i < 26; i += 1) await first.keyboard.press("tab");
+  // Tab past the 13 sidebar buttons, the four list items, the eight swatches and the Transparency slider to Import a theme…
+  for (let i = 0; i < 27; i += 1) await first.keyboard.press("tab");
   await first.keyboard.press("enter");
   await first.waitFor("id:theme-file:kb.tokens");
   expect(folderNames(none)).toEqual(["kb.tokens"]);
@@ -3329,7 +3329,7 @@ test("Import a theme and Remove are reached and used from the keyboard, each wit
   await second.press("id:nav:settings");
   await second.waitFor("id:remove:kb.tokens");
   expect(second.accessibility("id:remove:kb.tokens")?.name).toBe("Remove Dawn");
-  for (let i = 0; i < 28; i += 1) await second.keyboard.press("tab");
+  for (let i = 0; i < 29; i += 1) await second.keyboard.press("tab");
   await second.keyboard.press("enter");
   await second.waitUntil(() => !second.shows("id:theme-file:kb.tokens"));
   expect(folderNames(some)).toEqual([]);
@@ -3445,8 +3445,8 @@ test("language: a language row has its name as its accessible name and is chosen
   expect(app.accessibility("id:language:system")?.label).toBe("Follow the system");
   expect(app.accessibility("id:language:en")?.label).toBe("English");
   expect(app.accessibility("id:language:zh-Hans")?.label).toBe("简体中文");
-  // Tab past the 12 sidebar buttons and the four list items to the first row (the 17th stop), then two on to Chinese.
-  for (let i = 0; i < 19; i += 1) await app.keyboard.press("tab");
+  // Tab past the 13 sidebar buttons and the four list items to the first row (the 18th stop), then two on to Chinese.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:language:zh-Hans")?.checked).toBe("true");
   await app.waitUntil(() => JSON.parse(w.files.get(SETTINGS) ?? "{}").language === "zh-Hans");
@@ -4314,8 +4314,8 @@ test("a double click on the edge, and Return, put the list back to 316; the arro
   await app.press("id:list-edge");
   expect(app.layout("id:list")?.width).toBe(316);
   expect(settingsOf(w).listWidth).toBe(316);
-  // Tab past the sidebar's 12 buttons and the 4 rows: the next stop is the edge.
-  for (let stop = 0; stop < 17; stop += 1) await app.keyboard.press("tab");
+  // Tab past the sidebar's 13 buttons and the 4 rows: the next stop is the edge.
+  for (let stop = 0; stop < 18; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("right");
   await app.keyboard.press("right");
   expect(app.layout("id:list")?.width).toBe(348);
@@ -4382,8 +4382,8 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   const app = await openApp(w, { width: 1500 });
   await app.waitFor("id:row:task:t4");
   const focusEdge = async (): Promise<void> => {
-    // Tab past the sidebar's 12 buttons and the 4 rows: the next stop is the edge.
-    for (let stop = 0; stop < 17; stop += 1) await app.keyboard.press("tab");
+    // Tab past the sidebar's 13 buttons and the 4 rows: the next stop is the edge.
+    for (let stop = 0; stop < 18; stop += 1) await app.keyboard.press("tab");
     await app.keyboard.press("right");
     expect(app.layout("id:list")?.width).toBe(332);
   };
@@ -4404,7 +4404,7 @@ test("the edge's keys go when the edge goes: a narrow window and another page le
   expect(app.layout("id:list")?.width).toBe(332);
   // Another page while the edge has the focus.
   await app.keyboard.press("shift+tab");
-  for (let stop = 0; stop < 17; stop += 1) await app.keyboard.press("tab");
+  for (let stop = 0; stop < 18; stop += 1) await app.keyboard.press("tab");
   await app.keyboard.press("left");
   expect(app.layout("id:list")?.width).toBe(316);
   const second = w.files.get(SETTINGS);
@@ -4734,8 +4734,8 @@ test("fonts: the scale leaves the window's frame and the columns as they are", a
 test("fonts: every control is reached and used from the keyboard, with its accessible name", async () => {
   const w = fontsFile();
   const app = await openFonts(w);
-  // Tab past the 12 sidebar buttons and the four list items: Interface's family, Smaller, Larger, then Reading's family.
-  for (let i = 0; i < 17; i += 1) await app.keyboard.press("tab");
+  // Tab past the 13 sidebar buttons and the four list items: Interface's family, Smaller, Larger, then Reading's family.
+  for (let i = 0; i < 18; i += 1) await app.keyboard.press("tab");
   expect(app.accessibility("id:family:interface")?.label).toBe("Interface");
   await app.keyboard.press("enter");
   expect(app.accessibility("id:family:interface")?.expanded).toBe(true);
@@ -9396,7 +9396,7 @@ function withTransparency(choice: unknown, transparency: number): World {
 const SLIDER = "id:transparency";
 
 // Tab stops from the window's start to the slider's thumb on the Theme page: the sidebar's buttons, the list's items, the swatches.
-const TABS_TO_TRANSPARENCY = 25;
+const TABS_TO_TRANSPARENCY = 26;
 
 async function toTransparency(app: Awaited<ReturnType<typeof openApp>>): Promise<void> {
   await app.press("id:nav:settings");
