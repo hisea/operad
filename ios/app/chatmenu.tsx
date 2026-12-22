@@ -153,6 +153,9 @@ export function ChatMenuSheet(props: {
             <BaseButton
               testID={`menu:${list}`}
               accessibilityLabel={WORDS.joined([listName(list), valueText(settings, list, props.model())])}
+              {...(list === "model" && (settings.model?.value ?? props.model()) !== undefined && (settings.model?.value ?? props.model()) !== ""
+                ? { tooltip: <Text class="text-xs text-ink">{settings.model?.value ?? props.model()}</Text> }
+                : {})}
               onPress={() => props.open.set(list)}
               class="min-h-[52px] w-full flex-row items-center gap-3 pr-3 pl-4 focus-visible:ring-2 focus-visible:ring-now"
             >
@@ -216,7 +219,7 @@ export function ChatMenuSheet(props: {
                 {group.rows.map((row, at) => (
                   <View>
                     {at === 0 ? null : <Hairline />}
-                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} chosen={row.chosen} onPress={() => choose("model", row.value)} />
+                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} {...(row.id === undefined ? {} : { line: row.id })} chosen={row.chosen} onPress={() => choose("model", row.value)} />
                   </View>
                 ))}
               </View>

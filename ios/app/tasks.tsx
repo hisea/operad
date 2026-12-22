@@ -99,7 +99,11 @@ function TaskRow(props: {
               {line === "" ? null : (
                 <View class="flex-row items-center gap-2">
                   <AgentIcon agent={task.agent} color={token("weak")} />
-                  <Text testID="row-line" class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1">
+                  <Text
+                    testID="row-line"
+                    {...(task.model === undefined || task.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{task.model}</Text> })}
+                    class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1"
+                  >
                     {() => rowLine(task, props.now())}
                   </Text>
                 </View>

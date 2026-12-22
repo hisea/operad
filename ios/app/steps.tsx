@@ -18,7 +18,7 @@ import { agentMark, orderFindings } from "../../desktop/src/logic/chatpage";
 import { messageOf } from "../../desktop/src/logic/host";
 import { iconSource } from "../../desktop/src/logic/icons";
 import { logEnd, nameLimit, otherRuns, stepLine, type StepTab } from "../../desktop/src/logic/phonesteps";
-import { shortModel } from "../../desktop/src/logic/steps";
+import { modelTextFrom } from "../../desktop/src/logic/modelnames";
 import { WORDS } from "../../desktop/src/logic/words";
 import { Findings, Markdown } from "./transcript";
 
@@ -264,7 +264,7 @@ function ChatRow(props: { readonly client: OperadClient; readonly task: string; 
   cleanup(() => stop.abort());
   void props.client.readTask(props.task, stop.signal).then(
     (read) => {
-      const model = shortModel(read.model);
+      const model = modelTextFrom(read);
       if (!stop.signal.aborted && model !== "") name.set(model);
     },
     () => undefined,

@@ -10,7 +10,7 @@ import type { ChatSettings, Context, Message, OperadClient } from "../src/api/op
 import { commandsFor, moved, skillCommandText, type Command, type MenuList } from "../src/logic/botmenu";
 import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, type Chip, incomingOfPicked } from "../src/logic/botfield";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
-import { shortModel } from "../src/logic/steps";
+import { modelTextOf } from "../src/logic/modelnames";
 import { listRoom } from "../src/logic/messagefield";
 import { WORDS } from "../src/logic/words";
 import { skillsFor, toolsFor } from "./skills";
@@ -93,6 +93,7 @@ export function BotField(props: {
   /** The bot's name: the message field says it, the agent stays in the model menu. */
   readonly name?: string;
   readonly model?: string;
+  readonly modelDisplayName?: string;
   readonly context?: Context;
   readonly running: () => boolean;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -291,9 +292,13 @@ export function BotField(props: {
                 if (settings !== undefined && choose !== undefined) {
                   return <ModelMenu settings={settings} agent={props.agent} model={props.model} context={props.context} open={menu} onChoose={choose} />;
                 }
-                return shortModel(props.model) === "" ? null : (
-                  <Text testID="model-name" class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
-                    {shortModel(props.model)}
+                return modelTextOf(props.model, props.modelDisplayName) === "" ? null : (
+                  <Text
+                    testID="model-name"
+                    {...(props.model === undefined || props.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.model}</Text> })}
+                    class="mr-[calc(var(--u)*6)] ml-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak"
+                  >
+                    {modelTextOf(props.model, props.modelDisplayName)}
                   </Text>
                 );
               }}

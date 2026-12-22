@@ -359,6 +359,33 @@ test("what can be chosen is what the options route says, read when the page open
   expect(w.optionsReads).toBe(1);
 });
 
+test("Settings: the model choice shows the agent's display name and sends the stored value", async () => {
+  const w = world();
+  const [claude, ...rest] = OPTIONS.agents;
+  if (claude === undefined) throw new Error("no claude");
+  w.options = {
+    ...OPTIONS,
+    agents: [
+      {
+        ...claude,
+        modelOptions: [
+          { value: "opus", displayName: "Opus 5.6" },
+          { value: "sonnet", displayName: "Sonnet 5.6" },
+        ],
+      },
+      ...rest,
+    ],
+  };
+  const app = await settingsPage(w, {}, { ...THE_BOT, model: "opus" });
+  expect(app.accessibility("id:model")?.value).toBe("Opus 5.6");
+  await app.press("id:model");
+  expect(app.texts()).toContain("Opus 5.6");
+  expect(app.texts()).toContain("Sonnet 5.6");
+  await app.press("text:Sonnet 5.6");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed[0]).toEqual({ id: "research", body: { model: "sonnet" } });
+});
+
 test("a model and an effort the bot has that the agent no longer offers are still shown as chosen, after the offered ones", async () => {
   const app = await settingsPage(world(), {}, { ...THE_BOT, model: "haiku-old", effort: "max" });
   expect(app.accessibility("id:model")?.value).toBe("haiku-old");
