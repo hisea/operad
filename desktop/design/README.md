@@ -362,8 +362,7 @@ latest message (the phone's boards are `ios/design/boards/ChatJump*`). The
 captions on the boards give the sizes, the colours and the motion.
 
 These words on the boards are not approved yet: the three states of a tool
-server ("On", "Off", "Waiting for you") and the name of the jump button
-("Jump to the latest", and "Jump to the latest, new messages below" for a
-screen reader). "Find a skill", "Nothing here", "Skills", "Tool servers",
+server ("On", "Off", "Waiting for you"). The name of the jump button is in
+ADR 0002 D2. "Find a skill", "Nothing here", "Skills", "Tool servers",
 "Manage skills", "Expand the message box" and "Collapse the message box" are
 words the app already has.
