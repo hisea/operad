@@ -11,7 +11,7 @@ keywords = ["nshm"]
 [workspace]
 
 [dependencies]
-nsh-core = "0.10.0"
+nsh-core = "0.10.1"
 
 # The desktops: the keyring crate. Its default Apple store does not compile for iOS.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
