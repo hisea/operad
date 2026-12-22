@@ -156,7 +156,6 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | 1 token (1) | 1 Token |
 | Not current: grok is not logged in (a reason) | 数据不是最新：grok is not logged in |
 | no numbers yet | 还没有数据 |
-| Inbox (3) (3) | 收件箱（3） |
 | Terminal | 终端 |
 | New terminal | 新建终端 |
 | Command | 命令 |

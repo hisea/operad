@@ -1,12 +1,12 @@
 // Headless tests of Tasks, Projects, Bots and Settings (`nsh test pages.test.tsx`): the filters and their groups, Done
 // read in parts, a project's Chat and Tasks tabs, a bot's chat, the theme and leaving the server, in the four themes
 // and in Chinese. The server is a stand-in (./stand-in.ts) and the keychain a map.
-import { expect, open, test, type App } from "nsh/test";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
 import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { PART } from "../../desktop/src/logic/phonetasks";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
 
@@ -18,24 +18,12 @@ interface Options {
 }
 
 function openApp(w: StandIn, options: Options = {}): Promise<App> {
-  const keychain = options.keychain ?? new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
+    ...(options.keychain === undefined ? {} : { keychain: options.keychain }),
     clock: { time: NOW },
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }) },
     network: { ...routes(w), ...(options.other === undefined ? {} : routes(options.other, OTHER_SERVER)) },
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages: options.languages,
   });
 }
 
@@ -459,18 +447,10 @@ test("Settings while the network is down shows a hollow dot and Reconnecting…,
 test("Settings of a phone whose server did not answer at the start shows the hollow dot and the address, and Unpair leaves", async () => {
   const w = makeStandIn();
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
+  const app = await openPhone("./tab-check.tsx", w, {
+    keychain,
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
     network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ error: "offline" })])),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
-        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
-        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
-      },
-    },
   });
   await app.waitFor("id:reconnecting");
   await goTo(app, "settings");
@@ -530,18 +510,10 @@ for (const [theme, ground, ring, layers] of [
 test("Settings of a phone whose server gives no answer at all opens at once with the hollow dot, and Unpair leaves", async () => {
   const w = makeStandIn();
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
+  const app = await openPhone("./tab-check.tsx", w, {
+    keychain,
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
     network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ body: {}, delay: 3_600_000 })])),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
-        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
-        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
-      },
-    },
   });
   await app.waitFor("id:inbox");
   expect(app.shows("id:pair")).toBe(false);
@@ -559,17 +531,11 @@ test("Settings of a phone whose server gives no answer: the tailnet node's switc
   const keychain = new Map<string, string>([[SERVER, TOKEN]]);
   let backend = "Stopped";
   let starts = 0;
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
+  const app = await openPhone("./tab-check.tsx", w, {
+    keychain,
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
     network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ body: {}, delay: 3_600_000 })])),
     modules: {
-      "nsh-keychain": {
-        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
-        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
-        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
-      },
       "nsh-tailnet": {
         "Tailnet.isLinked": () => true,
         "Tailnet.start": () => {
@@ -601,19 +567,9 @@ test("Settings of a phone whose server gives no answer: the tailnet node's switc
 
 test("Tasks, Projects and Bots of a phone whose server gives no answer say Reconnecting… once the first attempt takes long, and are not blank", async () => {
   const w = makeStandIn();
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
+  const app = await openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
     network: Object.fromEntries(Object.entries(routes(w)).map(([key]) => [key, () => ({ body: {}, delay: 3_600_000 })])),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (_service: string, account: string) => keychain.get(account) ?? null,
-        "Keychain.set": (_service: string, account: string, value: string) => void keychain.set(account, value),
-        "Keychain.delete": (_service: string, account: string) => void keychain.delete(account),
-      },
-    },
   });
   await app.waitFor("id:inbox");
   await app.clock?.runFor(1_000);

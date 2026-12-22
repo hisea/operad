@@ -1,10 +1,10 @@
 // Headless tests of a bot's settings on the phone (`nsh test botsettings.test.tsx`): opened from the "⋯" of the bot's
 // chat, the switches of reflecting and Dreaming with their lines, the buttons that start one now, and a refusal under
 // its own row, in English and in Chinese. The server is a stand-in (./stand-in.ts); the words are the desktop's.
-import { expect, open, test, type App } from "nsh/test";
-import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { makeStandIn, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const CHAT = "bot-b1";
 
 function world(): StandIn {
@@ -22,19 +22,8 @@ function world(): StandIn {
 }
 
 async function openSettings(w: StandIn, languages?: string[]): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  const app = await open("./tab-check.tsx", {
-    platform: "ios",
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(languages === undefined ? {} : { localeSettings: { languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": () => undefined,
-        "Keychain.delete": () => undefined,
-      },
-    },
+  const app = await openPhone("./tab-check.tsx", w, {
+    languages,
   });
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");

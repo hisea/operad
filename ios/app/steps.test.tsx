@@ -1,32 +1,17 @@
 // Headless tests of the steps of a task on the phone (`nsh test steps.test.tsx`): the row of text tabs under the bar and what
 // each step shows. The chains are the server's own, as it sends them: `server-chains.json` is a copy of the output of
 // `chainProgress`, `taskChainView` and `taskLinksView`, kept equal to them by test/tasks/desktop-chain-fixture.test.ts.
-import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { event, makeStandIn, SERVER, task, type StandIn } from "./stand-in";
 import { stripFade } from "../../desktop/src/logic/chain";
 import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sentOf, visibleRow, withFindings } from "./steps-fixture";
 
-const SERVICE = "io.operad.ios.next";
-
 function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string; readonly languages?: string[] } = {}): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./App.tsx", {
-    platform: "ios",
+  return openPhone("./App.tsx", w, {
     clock: { time: NOW },
     storage: { settings: JSON.stringify({ address: SERVER }), ...(options.theme === undefined ? {} : { theme: options.theme }), ...(options.scale === undefined ? {} : { scale: options.scale }) },
-    network: routes(w),
-    ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages: options.languages,
   });
 }
 
@@ -529,13 +514,9 @@ test("eight steps and fifteen runs, at 90 and 125 percent of the Fonts setting: 
     const w = makeStandIn();
     chained(w, "failedTwice", { chain, progress, links, state: "pending" });
     w.details["t1/links/15/output"] = { number: 15, kind: "check", state: "failed", output: "boom" };
-    const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-    const app = await open("./App.tsx", {
-      platform: "ios",
+    const app = await openPhone("./App.tsx", w, {
       clock: { time: NOW },
       storage: { settings: JSON.stringify({ address: SERVER }), scale },
-      network: routes(w),
-      modules: { "nsh-keychain": { "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null), "Keychain.set": () => undefined, "Keychain.delete": () => undefined } },
     });
     await app.waitFor("id:row:task:t1");
     await app.press("id:row:task:t1");
