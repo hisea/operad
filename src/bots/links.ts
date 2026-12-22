@@ -249,11 +249,6 @@ export function parseNoteLinksWithPositions(text: string): readonly PositionedNo
   return found;
 }
 
-/** The links a note's text writes, in the order they appear. */
-export function parseNoteLinks(text: string): readonly NoteLink[] {
-  return parseNoteLinksWithPositions(text).map(({ at: _at, ...link }) => link);
-}
-
 /** A path inside its scope root: `/` separators, no `.` or `..` parts. */
 export function normaliseNotePath(path: string): string | undefined {
   const parts: string[] = [];

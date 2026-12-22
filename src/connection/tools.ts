@@ -81,14 +81,19 @@ export class ToolRefused extends Error {
   }
 }
 
-/** Runs a call into the bots module; what it refuses is a refused tool call. */
-export function refusing<T>(run: () => T): T {
+/** Runs a call into a module; an error of one of `kinds` is refused as `to` makes it from its message. */
+export function refusedAs<T>(run: () => T, kinds: readonly (abstract new (...args: never[]) => Error)[], to: (message: string) => Error): T {
   try {
     return run();
   } catch (error) {
-    if (error instanceof BotError) throw new ToolRefused(error.message);
+    if (kinds.some((kind) => error instanceof kind)) throw to(messageOf(error));
     throw error;
   }
+}
+
+/** A refused tool call for what a module refuses: the bots module's refusals unless others are named. */
+export function refusing<T>(run: () => T, ...kinds: readonly (abstract new (...args: never[]) => Error)[]): T {
+  return refusedAs(run, kinds.length === 0 ? [BotError] : kinds, (message) => new ToolRefused(message));
 }
 
 /** How much of a channel event is returned, and how many of a chat's messages read_task returns. */
@@ -177,15 +182,32 @@ export function mayManageScheduled(context: ToolContext, task: Task): void {
   }
 }
 
-export function taskNamed(context: ToolContext, id: string): { task: Task; project: ServedProject } {
-  for (const project of visible(context)) {
+/** A task with the tasks that hold it, and its project when it is a project's task, not a bot's. */
+export interface FoundTask {
+  readonly task: Task;
+  readonly tasks: Tasks;
+  readonly project?: ServedProject | undefined;
+}
+
+/** The task of this id that one of `projects` owns. */
+export function projectTask(projects: readonly ServedProject[], id: string): (FoundTask & { readonly project: ServedProject }) | undefined {
+  for (const project of projects) {
     const task = project.projects.tasks.get(id);
-    if (task === undefined) break;
-    const owner = visible(context).find((item) => item.id === task.owner.id);
-    if (task.owner.type !== "project" || owner === undefined) break;
-    return { task, project: owner };
+    if (task?.owner.type === "project" && task.owner.id === project.id) return { task, tasks: project.projects.tasks, project };
   }
-  throw new ToolRefused(`there is no task "${id}"`);
+  return undefined;
+}
+
+export function taskNamed(context: ToolContext, id: string): FoundTask & { readonly project: ServedProject } {
+  const found = projectTask(visible(context), id);
+  if (found === undefined) throw new ToolRefused(`there is no task "${id}"`);
+  return found;
+}
+
+/** The session's own task when it is a bot's, else a task of its projects. */
+export function sessionTask(context: ToolContext, id: string): FoundTask {
+  const own = ownBotTask(context, id);
+  return own !== undefined && context.tasks !== undefined ? { task: own, tasks: context.tasks } : taskNamed(context, id);
 }
 
 function tasksOf(project: ServedProject): readonly Task[] {
@@ -201,16 +223,19 @@ function sessionSender(context: ToolContext): { readonly type: "session"; readon
   return { type: "session", id: context.grant.session };
 }
 
+/** Whether a task's reason is one a person is told: why it waits, not what an earlier state said. */
+export function showsReason(task: Task): task is Task & { readonly reason: string } {
+  return (
+    task.reason !== undefined &&
+    (task.state === "queued" || task.state === "pending" || (task.state === "working" && isFullQueueReason(task.reason)))
+  );
+}
+
 /** Where a task is now: its state, with the reason or the step a person sees. */
 export function whereIs(task: Task): Record<string, string> {
-  const reason =
-    task.reason !== undefined &&
-    (task.state === "queued" ||
-      task.state === "pending" ||
-      (task.state === "working" && isFullQueueReason(task.reason)));
   return {
     state: task.state,
-    ...(reason ? { reason: task.reason } : {}),
+    ...(showsReason(task) ? { reason: task.reason } : {}),
     ...(task.state === "working" && task.step !== undefined ? { step: task.step } : {}),
   };
 }
@@ -255,6 +280,39 @@ export function startWaiting(
   }
 }
 
+/** Starts what can start now where a task is: in its project, or among its bot's tasks. */
+export function startDue(context: { readonly log: (message: string) => void }, found: FoundTask): void {
+  if (found.project !== undefined) startWaiting(context, found.project);
+  else found.tasks.startQueued(undefined, { owner: found.task.owner });
+}
+
+/** What a task to open names besides its title and text, read the same from a request and from `open_task`. */
+export function openAsk(given: Readonly<Record<string, unknown>>) {
+  const after = list(given.after);
+  const checks = list(given.checks);
+  const then = list(given.then);
+  const queue = optionalText(given.queue);
+  const model = optionalText(given.model);
+  const kind = optionalText(given.kind);
+  const done: "accept" | "checks" | undefined = given.done === "accept" || given.done === "checks" ? given.done : undefined;
+  const start = given.start === undefined ? undefined : readStart(given.start);
+  return {
+    start,
+    named: {
+      ...(model === undefined ? {} : { model }),
+      ...(kind === undefined ? {} : { kind }),
+      ...(then === undefined ? {} : { then }),
+      rules: {
+        ...(after === undefined ? {} : { after }),
+        ...(queue === undefined ? {} : { queue }),
+        ...(checks === undefined ? {} : { checks }),
+        ...(done === undefined ? {} : { doneBy: done }),
+        ...(start === undefined ? {} : { start }),
+      },
+    },
+  };
+}
+
 function findingsOf(tasks: Projects["tasks"], task: Task) {
   if (task.findings !== undefined) return task.findings;
   return latestReview(tasks, task)?.findings;
@@ -285,6 +343,13 @@ export function reviewView(tasks: Projects["tasks"], task: Task): Record<string,
 export function receipt(project: ServedProject, id: string): Record<string, string> {
   const task = project.projects.tasks.get(id);
   if (task === undefined) throw new ToolRefused(`there is no task "${id}"`);
+  return { task: task.id, ...whereIs(task) };
+}
+
+/** Where a found task, or the one that follows it, is now. */
+export function receiptOf(found: FoundTask, id: string = found.task.id): Record<string, string> {
+  if (found.project !== undefined) return receipt(found.project, id);
+  const task = found.tasks.get(id) ?? found.task;
   return { task: task.id, ...whereIs(task) };
 }
 
@@ -496,21 +561,14 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
   if (args.project === undefined) return openOwnTask(args, context);
   const project = projectNamed(context, text(args.project));
   const settings = project.projects.settings();
-  const done = optionalText(args.done) as "accept" | "checks" | undefined;
   // Done by itself merges with no person: only the project's settings allow that.
-  if (done === "checks" && settings.doneBy !== "checks" && settings.openerMayAccept !== true) {
+  if (args.done === "checks" && settings.doneBy !== "checks" && settings.openerMayAccept !== true) {
     throw new ToolRefused(
       'this project\'s tasks wait to be accepted; "done": "checks" needs the project settings to allow it',
     );
   }
-  const after = list(args.after);
-  for (const id of after ?? []) taskNamed(context, id);
-  const queue = optionalText(args.queue);
-  const checks = list(args.checks);
-  const model = optionalText(args.model);
-  const kind = optionalText(args.kind);
-  const then = list(args.then);
-  const start = args.start === undefined ? undefined : readStart(args.start);
+  for (const id of list(args.after) ?? []) taskNamed(context, id);
+  const { start, named } = openAsk(args);
   const task = project.projects.openTask(
     {
       owner: { type: "project", id: project.id },
@@ -518,16 +576,7 @@ function openTask(args: Record<string, unknown>, context: ToolContext): unknown 
       title: text(args.title),
       message: text(args.text),
       sender: sessionSender(context),
-      ...(model === undefined ? {} : { model }),
-      ...(kind === undefined ? {} : { kind }),
-      ...(then === undefined ? {} : { then }),
-      rules: {
-        ...(after === undefined ? {} : { after }),
-        ...(queue === undefined ? {} : { queue }),
-        ...(checks === undefined ? {} : { checks }),
-        ...(done === undefined ? {} : { doneBy: done }),
-        ...(start === undefined ? {} : { start }),
-      },
+      ...named,
     },
     // Asked for in a bot's or a project's own chat, a repeating task is the person's own word:
     // it runs at once. Any other session's waits for the person to confirm it.
@@ -589,30 +638,14 @@ function deliveryOf(offered: boolean): string {
 }
 
 async function reply(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
-  const own = ownBotTask(context, text(args.task));
-  if (own !== undefined && context.tasks !== undefined) {
-    const message = text(args.text);
-    const sender = sessionSender(context);
-    const { task: after, offered } = await replyToTask(context.tasks, context.chats, own.id, message, sender);
-    context.tasks.startQueued(undefined, { owner: own.owner });
-    const now = context.tasks.get(after.id) ?? after;
-    return {
-      task: now.id,
-      ...whereIs(now),
-      delivery: deliveryOf(offered),
-      ...(after.id === own.id ? {} : { follows: own.id }),
-    };
-  }
-  const { task, project } = taskNamed(context, text(args.task));
-  const message = text(args.text);
-  const tasks = project.projects.tasks;
+  const found = sessionTask(context, text(args.task));
   const sender = sessionSender(context);
-  const { task: after, offered } = await replyToTask(tasks, context.chats, task.id, message, sender);
-  startWaiting(context, project);
+  const { task: after, offered } = await replyToTask(found.tasks, context.chats, found.task.id, text(args.text), sender);
+  startDue(context, found);
   return {
-    ...receipt(project, after.id),
+    ...receiptOf(found, after.id),
     delivery: deliveryOf(offered),
-    ...(after.id === task.id ? {} : { follows: task.id }),
+    ...(after.id === found.task.id ? {} : { follows: found.task.id }),
   };
 }
 
@@ -724,13 +757,8 @@ async function answerQuestion(args: Record<string, unknown>, context: ToolContex
 }
 
 function renameTask(args: Record<string, unknown>, context: ToolContext): unknown {
-  const own = ownBotTask(context, text(args.task));
-  if (own !== undefined && context.tasks !== undefined) {
-    const renamed = context.tasks.rename(own.id, text(args.title));
-    return { task: renamed.id, title: renamed.title ?? "" };
-  }
-  const { task, project } = taskNamed(context, text(args.task));
-  const renamed = project.projects.tasks.rename(task.id, text(args.title));
+  const { task, tasks } = sessionTask(context, text(args.task));
+  const renamed = tasks.rename(task.id, text(args.title));
   return { task: renamed.id, title: renamed.title ?? "" };
 }
 
@@ -784,17 +812,13 @@ function dismissFindings(args: Record<string, unknown>, context: ToolContext): u
 }
 
 function close(args: Record<string, unknown>, context: ToolContext): unknown {
-  const own = ownBotTask(context, text(args.task));
-  if (own !== undefined) {
-    context.tasks?.close(own.id);
-    const now = context.tasks?.get(own.id) ?? own;
-    return { task: now.id, bot: context.grant.bot, ...whereIs(now) };
-  }
-  const { task, project } = taskNamed(context, text(args.task));
-  mayManageScheduled(context, task);
-  project.projects.tasks.close(task.id);
-  startWaiting(context, project);
-  return receipt(project, task.id);
+  const found = sessionTask(context, text(args.task));
+  if (found.project !== undefined) mayManageScheduled(context, found.task);
+  found.tasks.close(found.task.id);
+  // A bot's own task starts nothing by ending.
+  if (found.project === undefined) return { task: found.task.id, bot: context.grant.bot, ...receiptOf(found) };
+  startWaiting(context, found.project);
+  return receiptOf(found);
 }
 
 function moveToFront(args: Record<string, unknown>, context: ToolContext): unknown {
