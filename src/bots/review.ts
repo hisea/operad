@@ -9,10 +9,10 @@
  */
 
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { rmSync, statSync, utimesSync } from "node:fs";
 import { join, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
-import { isRecord } from "../platform/support.ts";
+import { isRecord, readTextFile } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { backUpMemoryFile, localDate, withMemoryLock, type BackedUpBot, type BackupClock } from "./memory-backups.ts";
 import { DORMANT_DIR, MAIN_MEMORY_FILE, markdownFilesUnder, memoryDirectory, TOPICS_DIR } from "./memory.ts";
@@ -161,14 +161,6 @@ export interface ExpiredRemoval {
   readonly lines: readonly string[];
 }
 
-function readText(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The main memory and every topic, found as `listTopics` finds them under
  * `memory/topics` and the dormant ones under `memory/.dormant`: the files
@@ -194,7 +186,7 @@ export function removeExpiredLines(home: string, bot: BackedUpBot, options: Back
     const removed: ExpiredRemoval[] = [];
     for (const path of linedFiles(bot)) {
       const full = join(memoryDirectory(bot.ownFolder), ...path.split("/"));
-      const text = readText(full);
+      const text = readTextFile(full);
       if (text === undefined) continue;
       const lines = text.split("\n");
       const gone = lines.filter((line) => lineExpired(line, today));

@@ -160,11 +160,6 @@ export function labelOfMinutes(minutes: number): string {
   return `${minutes}m`;
 }
 
-/** Whether a snapshot says the subscription cannot be used right now. */
-export function isLimited(snapshot: Snapshot): boolean {
-  return snapshot.windows.some((window) => window.limited === true || window.usedPercent >= 100);
-}
-
 /** What is left of a window, 0 to 100; a window the provider calls exhausted is empty. */
 export function leftPercentOf(window: UsageWindow): number {
   return window.limited === true ? 0 : Math.max(0, Math.min(100, 100 - window.usedPercent));

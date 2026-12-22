@@ -338,7 +338,13 @@ export function decodeMcpServers(value: unknown): readonly BotMcpServer[] {
   return found;
 }
 
-/** Whether two lists name the same servers, in the same order. */
-export function sameMcpServers(left: readonly BotMcpServer[], right: readonly BotMcpServer[]): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+/** A copy of one server's definition that shares no list with the stored one. */
+export function copyMcpServer(server: BotMcpServer) {
+  return {
+    name: server.name,
+    command: server.command,
+    args: [...server.args],
+    envNames: [...server.envNames],
+    ...(server.off === true ? { off: true } : {}),
+  };
 }

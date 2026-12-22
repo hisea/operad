@@ -14,7 +14,7 @@ import { foldLongText, formatMessageTime, isFindings, parseFindings, replyStats,
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import { iconSource } from "../../desktop/src/logic/icons";
 import { httpsLink } from "../../desktop/src/logic/links";
-import { barPulses } from "../../desktop/src/logic/steps";
+import { barPulses, workingDotPulses } from "../../desktop/src/logic/steps";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../../desktop/src/logic/transcript";
 import { messageLineText, serverLineText } from "../../desktop/src/logic/serverlines";
 import { severityWord, WORDS } from "../../desktop/src/logic/words";
@@ -557,11 +557,7 @@ export function WorkingLineView(props: { readonly source: () => WorkingSource | 
   const tick = signal(Date.now());
   const timer = setInterval(() => tick.set(Date.now()), 1000);
   cleanup(() => clearInterval(timer));
-  const pulse = pulseOpacity(() => {
-    const now = props.source();
-    if (now === undefined || now.output !== "") return false;
-    return now.task === undefined ? now.turnStartedAt !== undefined : now.task.state === "working" && barPulses(now.task, { asking: now.asking });
-  });
+  const pulse = pulseOpacity(() => workingDotPulses(props.source()));
   const current = () => {
     const now = props.source();
     if (now === undefined || now.output !== "") return undefined;

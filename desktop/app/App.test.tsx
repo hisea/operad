@@ -32,7 +32,8 @@ const task = (id: string, state: string, extra: Record<string, unknown> = {}) =>
 
 interface World {
   readonly files: Map<string, string>;
-  readonly items: Map<string, string>;  /** The pictures the running app's icon was set to, in order. */
+  readonly items: Map<string, string>;
+  /** The pictures the running app's icon was set to, in order. */
   readonly icons: number[][];
   /** Whether the system refuses to set the icon. */
   iconFails: boolean;

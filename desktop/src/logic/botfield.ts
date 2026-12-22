@@ -1,8 +1,9 @@
 // What the message field of a bot's chat decides without drawing anything: the chip of each file with its size
 // and its line, what a send takes, whether a reply runs (so the send button is a stop button), and the small
 // conversions the files need (a file URL to a path, bytes to a picture's data URL).
-import type { Message } from "../api/operad-api";
+import { OperadApiError, type Message, type OperadClient } from "../api/operad-api";
 import { speakerKindOf } from "./chatpage";
+import { messageOf } from "./host";
 import { WORDS } from "./words";
 
 /** The largest file a message takes (the server's limit): 25 MB. */
@@ -196,4 +197,124 @@ export function focusAfterRemoval(chips: readonly Chip[], removed: string): stri
   const at = chips.findIndex((chip) => chip.key === removed);
   if (at < 0) return undefined;
   return (chips[at + 1] ?? chips[at - 1])?.key;
+}
+
+/** A file on its way into the message. */
+export interface Incoming {
+  readonly name: string;
+  readonly size: number;
+  readonly type: string;
+  /** Its bytes; none for a file too large to be read, or one that could not be. */
+  readonly blob?: Blob;
+  /** Why it cannot be sent, when it is known before an upload. */
+  readonly line?: string;
+}
+
+/** The chips of one field, in the app's own signal. */
+export interface Chips {
+  (): readonly Chip[];
+  update(change: (now: readonly Chip[]) => readonly Chip[]): void;
+}
+
+/**
+ * What each chat's field holds besides the page, and the work its files need: each app makes one, giving what a new
+ * field holds in its own signals.
+ */
+export function fieldFiles<Held extends { readonly chips: Chips }>(empty: () => Held) {
+  const held = new Map<string, Held>();
+  const uploads = new Map<string, AbortController>();
+  let made = 0;
+
+  /** The text and the files of a chat's field: the same ones every time the page of that chat is opened. */
+  function heldOf(chat: string): Held {
+    const have = held.get(chat);
+    if (have !== undefined) return have;
+    const now = empty();
+    held.set(chat, now);
+    return now;
+  }
+
+  function patch(chat: string, key: string, change: Partial<Chip>): void {
+    heldOf(chat).chips.update((chips) => chips.map((chip) => (chip.key === key ? { ...chip, ...change } : chip)));
+  }
+
+  /** A file's chip: its upload begins at once, and the chip says how it stands. */
+  function begin(client: OperadClient, chat: string, file: Incoming): void {
+    made += 1;
+    const key = `file-${made}`;
+    const { chips } = heldOf(chat);
+    const base = { key, name: file.name, size: file.size, picture: isPictureType(file.type) };
+    const refused = file.line ?? (tooLarge(file.size) ? WORDS.tooLarge : undefined);
+    if (refused !== undefined || file.blob === undefined) {
+      chips.update((now) => [...now, { ...base, state: "failed", line: refused ?? WORDS.failed }]);
+      return;
+    }
+    const blob = file.blob;
+    const controller = new AbortController();
+    uploads.set(key, controller);
+    chips.update((now) => [...now, { ...base, state: "uploading" }]);
+    if (base.picture && file.size <= MAX_PREVIEW_BYTES) {
+      void blob.arrayBuffer().then(
+        (bytes) => {
+          const preview = pictureUrl(new Uint8Array(bytes), file.type);
+          if (preview !== undefined && chips().some((chip) => chip.key === key)) patch(chat, key, { preview });
+        },
+        () => undefined,
+      );
+    }
+    void client.uploadFile(chat, blob, { name: file.name }, controller.signal).then(
+      (kept) => {
+        uploads.delete(key);
+        // Taken back while it was on its way: what the server kept goes too.
+        if (!chips().some((chip) => chip.key === key)) {
+          void client.removeUpload(chat, kept.id).catch(() => undefined);
+          return;
+        }
+        patch(chat, key, { state: "ready", upload: kept.id, picture: kept.picture });
+      },
+      (error: unknown) => {
+        uploads.delete(key);
+        if (controller.signal.aborted) return;
+        patch(chat, key, { state: "failed", line: error instanceof OperadApiError && error.status === 413 && isFileTooLargeLine(error.message) ? WORDS.tooLarge : messageOf(error) });
+      },
+    );
+  }
+
+  /** Puts files into the message of a chat. */
+  function addFiles(client: OperadClient, chat: string, files: readonly Incoming[]): void {
+    for (const file of files) begin(client, chat, file);
+  }
+
+  /** Takes a file back: its upload stops, or what the server kept is deleted. */
+  function removeFile(client: OperadClient, chat: string, key: string): void {
+    const chip = heldOf(chat).chips().find((one) => one.key === key);
+    if (chip === undefined) return;
+    heldOf(chat).chips.update((now) => now.filter((one) => one.key !== key));
+    uploads.get(key)?.abort();
+    uploads.delete(key);
+    if (chip.state === "ready" && chip.upload !== undefined) void client.removeUpload(chat, chip.upload).catch(() => undefined);
+  }
+
+  return { heldOf, addFiles, removeFile };
+}
+
+/** The files the system's dialog gave. */
+export function incomingOfPicked(picked: readonly { readonly name: string; readonly size: number; readonly type: string; readonly status: string; readonly file: File | null }[]): readonly Incoming[] {
+  return picked.map((one) => ({
+    name: one.name,
+    size: one.size,
+    type: one.type,
+    ...(one.status === "read" && one.file !== null ? { blob: one.file } : {}),
+  }));
+}
+
+/** Runs an action of a waiting line unless one is running; false when it was not run or did not work. */
+export async function oneAtATime(busy: { (): boolean; set(value: boolean): void }, run: () => Promise<boolean>): Promise<boolean> {
+  if (busy()) return false;
+  busy.set(true);
+  try {
+    return await run();
+  } finally {
+    busy.set(false);
+  }
 }

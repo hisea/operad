@@ -3,6 +3,8 @@
  * the platform layer, so the module depends on nothing outside the package.
  */
 
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
 import { isMissingFile, isRecord, messageOf } from "../../platform/support.ts";
 
 export { isMissingFile, isRecord, messageOf };
@@ -102,4 +104,25 @@ export type OutwardTargets = (input: unknown) => OutwardWrites;
 export interface FlowDefinition {
   readonly name: string;
   readonly [key: string]: unknown;
+}
+
+/** The first of `names` that is a non-empty string in a tool call's arguments. */
+export function firstString(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = args[name];
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return undefined;
+}
+
+/** One profile path as the absolute path a harness's own settings read. */
+export function absolutePath(path: string, cwd: string): string | undefined {
+  if (path.length === 0) return undefined;
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return resolve(cwd, path);
+}
+
+export function within(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(`${parent}${sep}`);
 }

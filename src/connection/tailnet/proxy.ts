@@ -26,19 +26,6 @@ export interface ServeTarget {
   readonly port: number;
 }
 
-/** What checking one request needs to know about its caller. */
-export interface CallerCheck {
-  /** The login Tailscale set, or undefined for a tagged device or a direct call. */
-  readonly login?: string | undefined;
-  /** The last `X-Forwarded-For` address, which Tailscale appends for the caller. */
-  readonly address?: string | undefined;
-  /** The whois answer for `address`, when the check asks for it. */
-  readonly who?: TailscaleWhois | undefined;
-}
-
-/** Decides whether one caller may reach serve. */
-export type Authorize = (check: CallerCheck) => Promise<boolean>;
-
 /** A running proxy. */
 export interface TailscaleProxy {
   readonly url: string;

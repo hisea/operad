@@ -66,7 +66,6 @@ import {
   assertDoneBy,
   assertName,
   assertNoCycle,
-  assertOwner,
   assertStart,
   fullQueueReason,
   isRepeatingStart,
@@ -99,7 +98,8 @@ import type {
   TickResult,
   WorkResult,
 } from "./types.ts";
-import { changeTask, listTasks, oneLine, requireTask, requireText } from "./task-record.ts";
+import { changeTask, listTasks, requireTask, requireText } from "./task-record.ts";
+import { oneLine } from "./one-line.ts";
 import {
   closedReason,
   mergeInProgress,
@@ -146,10 +146,6 @@ function doneUnchanged(task: Task): boolean {
     task.rules.doneBy === "accept" &&
     task.changed === false
   );
-}
-
-function isRepeatNote(message: TaskMessage): boolean {
-  return message.note === true;
 }
 
 function sameChecks(left: readonly string[], right: readonly string[]): boolean {
@@ -230,30 +226,6 @@ class TaskService implements Tasks {
   }
 
   agentPlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  taskPlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  placeOf(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  placeFor(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  agentPlaceOf(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  takePlace(id: string): AgentPlace | undefined {
-    return this.places.agentPlace(id);
-  }
-
-  takeAgentPlace(id: string): AgentPlace | undefined {
     return this.places.agentPlace(id);
   }
 
@@ -419,14 +391,6 @@ class TaskService implements Tasks {
     return this.schedules.reschedule(id, start, (at, changes) => this.updateRules(at, changes));
   }
 
-  confirmRepeat(id: string): Task {
-    return this.confirm(id);
-  }
-
-  confirmRepeating(id: string): Task {
-    return this.confirm(id);
-  }
-
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     this.places.setProjectSettings(projectId, settings);
     this.running.decideWaitingChecks();
@@ -443,10 +407,6 @@ class TaskService implements Tasks {
       if (task.reason === reason) continue;
       saveTask(this.store, changeTask(task, now, { reason }), "tasks:waiting");
     }
-  }
-
-  setQueues(settings: ProjectSettings): void {
-    this.setProjectSettings(undefined, settings);
   }
 
   setAgentsSettings(settings: AgentsSettings): void {
@@ -1550,12 +1510,5 @@ class TaskService implements Tasks {
 
 /** Opens the tasks module on a store. */
 export function openTasks(options: TasksOptions): Tasks {
-  if (!isRecord(options)) throw new TaskRuleError("openTasks needs an options object");
-  if (options.store === undefined) throw new TaskRuleError("openTasks needs a store");
   return new TaskService(options);
-}
-
-/** The projects module and queue code can call this to check a task's fields. */
-export function assertTaskOwner(owner: unknown): asserts owner is TaskOwner {
-  assertOwner(owner);
 }

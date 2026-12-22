@@ -87,20 +87,10 @@ export class QueuePlaces {
   constructor(store: Store, options: TasksOptions) {
     this.store = store;
     this.queueCapacities = options.queuePlaces ?? {};
-    const source =
-      options.projectSettings ??
-      options.queues ??
-      options.projectQueues ??
-      options.queueSettings ??
-      options.projectQueueSettings;
-    if (source !== undefined) this.applyProjectSource(source);
-    const providedLimiter =
-      options.agentLimiter ??
-      options.limiter ??
-      (options.agents instanceof AgentLimiter ? options.agents : undefined);
-    this.homeAgents = this.agentSettingsFrom(options);
+    if (options.projectSettings !== undefined) this.applyProjectSource(options.projectSettings);
+    this.homeAgents = options.agents ?? { agents: {} };
     this.limiter =
-      providedLimiter ?? new AgentLimiter({ settings: this.homeAgents });
+      options.agentLimiter ?? new AgentLimiter({ settings: this.homeAgents });
   }
 
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
@@ -114,7 +104,6 @@ export class QueuePlaces {
 
   unserveProject(projectId: string): void {
     this.projectSettingsByOwner.delete(projectId);
-    this.projectSettingsByOwner.delete(`project:${projectId}`);
     this.unservedProjects.add(projectId);
   }
 
@@ -124,38 +113,12 @@ export class QueuePlaces {
     this.agentPlaces.set(id, place);
   }
 
-  private agentSettingsFrom(options: TasksOptions): AgentsSettings {
-    for (const value of [options.agentsSettings, options.agentSettings, options.agents]) {
-      if (value !== undefined && !(value instanceof AgentLimiter)) return value;
-    }
-    return { agents: {} };
-  }
-
   private applyProjectSource(source: ProjectSettingsSource): void {
     if (isProjectSettings(source)) {
       this.globalProjectSettings = source;
       return;
     }
-    if (!isRecord(source)) return;
-    const values = Object.values(source);
-    const queueLike =
-      values.length > 0 &&
-      values.every(
-        (value) =>
-          isRecord(value) &&
-          !isProjectSettings(value) &&
-          (value["agents"] !== undefined || value["workers"] !== undefined),
-      );
-    if (queueLike) {
-      this.globalProjectSettings = {
-        defaultQueue: DEFAULT_PROJECT_QUEUE,
-        queues: source as unknown as Readonly<Record<string, QueueSettings>>,
-      };
-      return;
-    }
-    for (const [id, value] of Object.entries(source)) {
-      if (isProjectSettings(value)) this.projectSettingsByOwner.set(id, value);
-    }
+    for (const [id, value] of Object.entries(source)) this.projectSettingsByOwner.set(id, value);
   }
 
   settingsForOwner(owner: TaskOwner): ProjectSettings | undefined {

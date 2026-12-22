@@ -8,7 +8,7 @@
 import { chmod, mkdir, readFile, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../../platform/atomic-write.ts";
-import { isMissingFile, isRecord, messageOf } from "../../platform/support.ts";
+import { isMissingFile, isRecord, messageOf, trimmedText } from "../../platform/support.ts";
 import { Secret } from "../../store/index.ts";
 
 /** The file name of the Telegram settings under the operad home. */
@@ -69,12 +69,6 @@ export type TelegramSettingsRead =
   | { readonly ok: true; readonly settings: TelegramSettings }
   | { readonly ok: false; readonly settings: TelegramSettings; readonly message: string };
 
-function text(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 /** Reads a validated settings object; an empty setting takes its default. */
 export function telegramSettings(settings: Readonly<Record<string, unknown>>): TelegramSettings {
   const users = Array.isArray(settings.users)
@@ -85,7 +79,7 @@ export function telegramSettings(settings: Readonly<Record<string, unknown>>): T
     : [];
   return {
     users: [...new Set(users)],
-    bot: text(settings.bot) ?? DEFAULT_BOT,
+    bot: trimmedText(settings.bot) ?? DEFAULT_BOT,
   };
 }
 

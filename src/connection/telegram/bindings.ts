@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { botOfChat } from "../../bots/index.ts";
 import { writeJsonAtomicSync } from "../../platform/atomic-write.ts";
-import { isRecord } from "../../platform/support.ts";
+import { isRecord, messageOf } from "../../platform/support.ts";
+import { isThreadGone } from "./api.ts";
 import { telegramStateDirectory } from "./state.ts";
 
 /** The file the Telegram chat bindings are in. */
@@ -64,11 +65,6 @@ export function telegramChatsForBot(home: string, botId: string): readonly numbe
     .filter(([key, bound]) => bound === botId && !key.includes(":"))
     .map(([chat]) => Number(chat))
     .filter((chat) => Number.isInteger(chat));
-}
-
-/** The bot id of a bot's chat id or of a chat beside it, or undefined for another chat. */
-export function botOfChatId(chatId: string): string | undefined {
-  return botOfChat(chatId);
 }
 
 /** One Telegram conversation: a private chat, and the topic thread in it when it has one. */
@@ -129,4 +125,18 @@ export function targetsOfChat(home: string, chatId: string): readonly TelegramTa
   if (topic !== undefined) return readBindings(home)[targetKey(topic)] === bot ? [topic] : [];
   if (chatId !== `bot-${bot}`) return [];
   return telegramChatsForBot(home, bot).map((chatId) => ({ chatId }));
+}
+
+/** A send refused because its topic is gone: logged once, its binding dropped, nothing sent to the main chat instead. */
+export async function dropGoneTopic(
+  home: string,
+  target: TelegramTarget,
+  error: unknown,
+  log: (line: string) => unknown,
+): Promise<boolean> {
+  if (target.threadId === undefined || !isThreadGone(error)) return false;
+  if (unbindTopic(home, target)) {
+    await log(`the topic ${target.threadId} of Telegram chat ${target.chatId} is gone; its binding is dropped: ${messageOf(error)}`);
+  }
+  return true;
 }

@@ -179,6 +179,10 @@ let eventId = 1;
 function stream(onOpen: (send: (data: unknown, id?: number) => void) => (() => void) | void, request: Request): Response {
   let close: (() => void) | void;
   let keep: ReturnType<typeof setInterval> | undefined;
+  const leave = (): void => {
+    if (keep !== undefined) clearInterval(keep);
+    if (typeof close === "function") close();
+  };
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const send = (data: unknown, id?: number): void => {
@@ -198,15 +202,9 @@ function stream(onOpen: (send: (data: unknown, id?: number) => void) => (() => v
       }, 15_000);
       close = onOpen(send);
     },
-    cancel() {
-      if (keep !== undefined) clearInterval(keep);
-      if (typeof close === "function") close();
-    },
+    cancel: () => leave(),
   });
-  request.signal.addEventListener("abort", () => {
-    if (keep !== undefined) clearInterval(keep);
-    if (typeof close === "function") close();
-  });
+  request.signal.addEventListener("abort", () => leave());
   return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
 }
 

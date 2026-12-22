@@ -95,6 +95,7 @@ import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
 import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
 import { closeTopic, listTopics, makeTopic, renameTopic, topicJson, type TopicSync } from "./topics.ts";
+import { copyMcpServer } from "../bots/mcp.ts";
 
 /** How long an upload may send nothing before it is refused and its place given back, in milliseconds. */
 export const UPLOAD_STALL_MS = 60_000;
@@ -414,13 +415,7 @@ export function botJson(bot: Bot): Json {
     ...((bot.mcpServers ?? []).length === 0
       ? {}
       : {
-          mcpServers: (bot.mcpServers ?? []).map((server) => ({
-            name: server.name,
-            command: server.command,
-            args: [...server.args],
-            envNames: [...server.envNames],
-            ...(server.off === true ? { off: true } : {}),
-          })),
+          mcpServers: (bot.mcpServers ?? []).map(copyMcpServer),
         }),
     ...(bot.autoReview === true ? { autoReview: true } : {}),
     ...(bot.dreaming === true ? { dreaming: true } : {}),

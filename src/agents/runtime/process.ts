@@ -186,12 +186,9 @@ export class AgentProcess {
   readonly done: Promise<AgentProcessExit>;
   private readonly child: ChildProcess | undefined;
   private readonly stdin: ChildProcess["stdin"] | undefined;
-  private readonly control: ControlReader | undefined;
   private readonly clock: Clock;
   private readonly platform: NodeJS.Platform;
   private readonly sendGroup: (pgid: number, signal: NodeJS.Signals | 0) => boolean;
-  private readonly errorDirectory: string | undefined;
-  private readonly errorPath: string | undefined;
   private readonly readyGate: Promise<void>;
   private readonly programEnded: Promise<void>;
   private sentinelExited = false;
@@ -213,9 +210,6 @@ export class AgentProcess {
       this.pid = undefined;
       this.child = undefined;
       this.stdin = undefined;
-      this.control = undefined;
-      this.errorDirectory = undefined;
-      this.errorPath = undefined;
       this.readyGate = Promise.resolve();
       this.programEnded = Promise.resolve();
       this.sendGroup = killProcessGroup;
@@ -232,9 +226,6 @@ export class AgentProcess {
       this.pid = undefined;
       this.child = undefined;
       this.stdin = undefined;
-      this.control = undefined;
-      this.errorDirectory = undefined;
-      this.errorPath = undefined;
       this.readyGate = Promise.resolve();
       this.programEnded = Promise.resolve();
       this.sendGroup = killProcessGroup;
@@ -249,9 +240,6 @@ export class AgentProcess {
       this.pid = undefined;
       this.child = undefined;
       this.stdin = undefined;
-      this.control = undefined;
-      this.errorDirectory = undefined;
-      this.errorPath = undefined;
       this.readyGate = Promise.resolve();
       this.programEnded = Promise.resolve();
       this.sendGroup = killProcessGroup;
@@ -263,9 +251,7 @@ export class AgentProcess {
       });
       return;
     }
-    this.errorDirectory = errorDirectory;
     const errorPath = join(errorDirectory, "stderr");
-    this.errorPath = errorPath;
     const windowsKill =
       this.platform === "win32"
         ? (pid: number, signal: NodeJS.Signals | 0): boolean =>
@@ -314,7 +300,6 @@ export class AgentProcess {
       this.pid = undefined;
       this.child = undefined;
       this.stdin = undefined;
-      this.control = undefined;
       this.readyGate = Promise.resolve();
       this.programEnded = Promise.resolve();
       this.done = Promise.resolve({ code: null, signal: null, stderrTail: "", spawnError });
@@ -351,7 +336,6 @@ export class AgentProcess {
       failed.then((error) => ({ code: null, signal: null, error })),
     ]);
     const control = child.stderr === null ? undefined : new ControlReader(child.stderr);
-    this.control = control;
     const nextControl = async (): Promise<string | null> => {
       if (control === undefined) return null;
       for (;;) {

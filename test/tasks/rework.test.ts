@@ -6,7 +6,7 @@ import {
   AgentSessions,
   FakeAdapter,
   TaskStartRefusedError,
-  emptyProjectSettings,
+  defaultProjectSettings,
   openStore,
   openTasks,
   readProjectSettings,
@@ -401,7 +401,7 @@ describe("rework findings for queues and starting", () => {
     await mkdir(join(dir, ".operad"), { recursive: true });
     expect(await readProjectSettings(dir)).toEqual({
       ok: true,
-      settings: emptyProjectSettings(),
+      settings: defaultProjectSettings(),
     });
   });
 });

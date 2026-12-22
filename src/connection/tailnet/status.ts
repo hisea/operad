@@ -10,9 +10,6 @@ export const NODE_TYPE = "tailnet";
 /** The one node object's id. */
 export const NODE_ID = "tailnet";
 
-/** The section that shows the node's status. */
-export const STATUS_SECTION = "status";
-
 /** The states a person reads. */
 export type NodeState = "stopped" | "needs login" | "running";
 

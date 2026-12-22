@@ -20,7 +20,7 @@ import { nextLinkToRun, taskLinks } from "./links.ts";
 import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskMessage, Tasks } from "./types.ts";
 import type { ServedProjects, Site } from "./served-projects.ts";
-import { oneLine } from "./one-line.ts";
+import { oneVisibleLine } from "./one-line.ts";
 
 /** How much of the end of a check log the agent gets with a failure. */
 const FAILURE_LOG_CHARS = 2000;
@@ -60,13 +60,13 @@ export class LinkTasks {
       try {
         this.commitForAgent(task, site.projects);
       } catch (error) {
-        this.tasks.agentLinkFinished(task.id, "failed", headOf(path), `${open.kind} failed: ${oneLine(messageOf(error))}`);
+        this.tasks.agentLinkFinished(task.id, "failed", headOf(path), `${open.kind} failed: ${oneVisibleLine(messageOf(error))}`);
         return;
       }
     }
     const commit = headOf(path);
     if (child.state === "closed") this.tasks.agentLinkFinished(task.id, "stoppedByPerson", commit, `the ${open.kind} was closed`);
-    else if (child.state === "pending") this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} failed: ${oneLine(child.reason ?? "the agent stopped")}`);
+    else if (child.state === "pending") this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} failed: ${oneVisibleLine(child.reason ?? "the agent stopped")}`);
     else if (commit !== open.commit && !linkTaskMayChange(task, child.id)) this.tasks.agentLinkFinished(task.id, "failed", commit, `${open.kind} changed files`);
     else this.tasks.agentLinkFinished(task.id, "passed", commit, undefined, { result: child.result, changed: this.changedTree(task.id, site.projects) });
     this.schedule();

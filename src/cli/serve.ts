@@ -58,6 +58,7 @@ import { makeHomeAdapters } from "./adapters.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { earlierHomeRefusal, lockPath, runFilePath, storePath } from "./home.ts";
 import { noteStartStep, startTotalLine, timeStartStep } from "./start-time.ts";
+import { repeatWithClock } from "../platform/watch.ts";
 
 /** How often the runner is asked to open due repeat runs. */
 const TICK_MS = 60_000;
@@ -201,23 +202,7 @@ function tickTimer(clock: ServeOptions["clock"], callback: () => void): () => vo
   ) {
     return repeatEvery(TICK_MS, callback);
   }
-  let stopped = false;
-  let handle: unknown;
-  const arm = (): void => {
-    if (stopped) return;
-    handle = timers.setTimeout?.(() => {
-      handle = undefined;
-      if (stopped) return;
-      callback();
-      arm();
-    }, TICK_MS);
-  };
-  arm();
-  return () => {
-    stopped = true;
-    if (handle !== undefined) timers.clearTimeout?.(handle);
-    handle = undefined;
-  };
+  return repeatWithClock(timers as Clock, TICK_MS, callback);
 }
 
 function requireTailnet(running: RunningTailnet | undefined): RunningTailnet {

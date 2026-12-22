@@ -7,9 +7,10 @@
  * on Windows.
  */
 
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { devNull } from "node:os";
 import { posix, win32 } from "node:path";
+import { readTextFile } from "./support.ts";
 
 /**
  * The flags a script run on Bun needs so it reads neither the folder's `.env`
@@ -262,13 +263,7 @@ export function realCommandHost(options: FindProgramOptions = {}): CommandHost {
         return false;
       }
     },
-    read(path) {
-      try {
-        return readFileSync(path, "utf8");
-      } catch {
-        return undefined;
-      }
-    },
+    read: readTextFile,
   };
 }
 

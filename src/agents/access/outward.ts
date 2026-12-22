@@ -142,26 +142,6 @@ export async function guardOutward(
   return answer.choice === OUTWARD_SEND_ONCE;
 }
 
-
-/** The chat clients whose message is a person's message in that chat. */
-const PERSON_MESSAGE_SOURCES = new Set(["ios", "telegram", "cli", "tui", "other"]);
-
-/**
- * Whether a run was started by a person writing in its chat. A missing
- * trigger is a run a person started by hand; a message from one of the chat's
- * own clients is a person's message; every other event is a background run.
- */
-export function personStarted(trigger: unknown): boolean {
-  if (trigger === undefined || trigger === null) return true;
-  if (typeof trigger !== "object" || Array.isArray(trigger)) return false;
-  const record = trigger as Record<string, unknown>;
-  return (
-    record["type"] === "message" &&
-    typeof record["source"] === "string" &&
-    PERSON_MESSAGE_SOURCES.has(record["source"])
-  );
-}
-
 function writesOf(value: OutwardWrites): readonly OutwardWrite[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value as OutwardWrite];
@@ -287,16 +267,4 @@ function commandWrite(part: Part): OutwardWrite | undefined {
     return { kind: "mail", target, content: part.text };
   }
   return { kind: "command", target: part.text, content: part.text };
-}
-
-/** The outward writes of one call to a step or action, for a plugin that guards itself. */
-export async function guardDeclaredOutward(
-  ctx: OutwardGuardContext,
-  declaration: { readonly reachesOutside?: boolean | undefined; readonly outward?: OutwardTargets | undefined },
-  input: unknown,
-): Promise<boolean> {
-  for (const write of declaredOutward(declaration, input)) {
-    if (!(await guardOutward(ctx, write))) return false;
-  }
-  return true;
 }

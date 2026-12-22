@@ -190,6 +190,15 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     return work?.node === node ? work : undefined;
   };
 
+  /** Ends one piece of work once: it leaves the map and stops listening for an abort. */
+  const settler = <T>(id: string, signal: AbortSignal, onAbort: () => void, resolve: (result: T) => void) =>
+    (result: T): void => {
+      if (works.get(id) === undefined) return;
+      works.delete(id);
+      signal.removeEventListener("abort", onAbort);
+      resolve(result);
+    };
+
   const bring = (
     node: string,
     request: Pick<TaskBringRequest, "projectKey" | "repository" | "commit" | "signal">,
@@ -202,12 +211,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
       }
       const id = randomId();
       const onAbort = (): void => finish({ ok: false, kind: "failed", detail: "cancelled" });
-      const finish = (result: TaskBringResult): void => {
-        if (works.get(id) === undefined) return;
-        works.delete(id);
-        request.signal.removeEventListener("abort", onAbort);
-        resolve(result);
-      };
+      const finish = settler<TaskBringResult>(id, request.signal, onAbort, resolve);
       const commits = [request.commit, ...("task" in where ? Object.values(where.refs ?? {}) : [])];
       works.set(id, { kind: "bring", id, node, repository: request.repository, commits, resolve: finish });
       request.signal.addEventListener("abort", onAbort, { once: true });
@@ -239,12 +243,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         link.send(node, { type: "stop", id });
         finish({ exitCode: null, signal: null, dropped: false });
       };
-      const finish = (result: WorkEnd): void => {
-        if (works.get(id) === undefined) return;
-        works.delete(id);
-        request.signal.removeEventListener("abort", onAbort);
-        resolve(result);
-      };
+      const finish = settler<WorkEnd>(id, request.signal, onAbort, resolve);
       works.set(id, {
         kind: "run",
         inputs,

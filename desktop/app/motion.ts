@@ -110,6 +110,15 @@ export function fadeWhen(
   return { style: () => (made() && value !== undefined ? { opacity: value } : undefined), present: () => present() };
 }
 
+/** What ends a movement out: the thing is taken away, unless it came back meanwhile. */
+function whenGone(shown: () => boolean, present: { set(value: boolean): void }, going: { set(value: boolean): void }) {
+  return (end: { readonly finished: boolean }): void => {
+    if (!end.finished || untracked(shown)) return;
+    present.set(false);
+    going.set(false);
+  };
+}
+
 /**
  * The presence of a view of its own that comes and goes like a menu (the list of commands over the message field): it is made while
  * `shown` and while it goes, comes in on the menu's rule (fade and scale .97 to 1, 140 ms) and goes out on its own (100 ms), and takes
@@ -121,6 +130,7 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
   const scale = createAnimatedValue(rules().menu.scale);
   const present = signal(false);
   const going = signal(false);
+  const gone = whenGone(shown, present, going);
   // Memoized: rows that change (what is typed narrows them, the skills arrive) do not bring the list in again.
   const wanted = computed(shown);
   const play = (frames: ReturnType<typeof popupFrames>["enter"]): Promise<{ finished: boolean }> => {
@@ -155,12 +165,7 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
         }
         going.set(true);
         started.push("popup-out");
-        void play(popupFrames(rule.menu).leave).then((end) => {
-          if (end.finished && !untracked(shown)) {
-            present.set(false);
-            going.set(false);
-          }
-        });
+        void play(popupFrames(rule.menu).leave).then(gone);
       }
     });
   });
@@ -186,6 +191,7 @@ export function jumpPresence(
   const rise = createAnimatedValue(0);
   const present = signal(false);
   const going = signal(false);
+  const gone = whenGone(shown, present, going);
   effect(() => {
     const on = shown();
     untracked(() => {
@@ -216,12 +222,7 @@ export function jumpPresence(
         }
         going.set(true);
         started.push("jump-out");
-        void opacity.timing(0, { duration: rule.outMs, easing: rules().fadeEasing }).then((end) => {
-          if (end.finished && !untracked(shown)) {
-            present.set(false);
-            going.set(false);
-          }
-        });
+        void opacity.timing(0, { duration: rule.outMs, easing: rules().fadeEasing }).then(gone);
       }
     });
   });

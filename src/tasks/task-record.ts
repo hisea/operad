@@ -15,13 +15,6 @@ export function requireText(value: unknown, label: string): string {
   return value;
 }
 
-export function oneLine(text: string): string {
-  return text
-    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 export function isEnded(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }

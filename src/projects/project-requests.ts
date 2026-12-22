@@ -20,10 +20,10 @@
  *   whose project is listed with the same id and path, counts as done.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
-import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import { isRecord, messageOf, canonicalPath, readTextIfThere } from "../platform/support.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import {
   PROJECT_SETTINGS_FILE,
@@ -187,21 +187,9 @@ export interface ProjectRequestWorld {
   readonly agentNames: readonly string[];
 }
 
-export function realPath(path: string): string {
-  return realpathSync(path);
-}
-
 function isInside(folder: string, parent: string): boolean {
   const from = relative(parent, folder);
   return from === "" || (from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from));
-}
-
-function realOrSame(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
 }
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -223,19 +211,10 @@ export function folderIdentity(path: string): string {
   }
 }
 
-function currentText(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return "";
-    throw error;
-  }
-}
-
 /** The ids and real folders `projects.json` lists, or a refusal when the file cannot be read. */
 function listedProjects(home: string): { readonly text: string; readonly entries: Readonly<Record<string, unknown>>; readonly raw: Record<string, unknown> } {
   const file = homeProjectsPath(home);
-  const text = currentText(file);
+  const text = readTextIfThere(file);
   if (text.trim().length === 0) return { text, entries: {}, raw: {} };
   let raw: unknown;
   try {
@@ -254,7 +233,7 @@ function listedProjects(home: string): { readonly text: string; readonly entries
 /** The refusal for a folder that cannot become a project, or undefined. Looks at the folder and the lists only. */
 export function addRefusal(path: string, id: string, world: ProjectRequestWorld): string | undefined {
   if (!NAME.test(id)) return `"${id}" is not a project name: letters, digits, . _ - only, starting with a letter or digit`;
-  const home = realOrSame(world.home);
+  const home = canonicalPath(world.home);
   if (isInside(path, home)) return `${path} is inside operad's own folder`;
   let listed: ReturnType<typeof listedProjects>;
   try {
@@ -264,13 +243,13 @@ export function addRefusal(path: string, id: string, world: ProjectRequestWorld)
   }
   for (const known of world.served()) {
     if (known.id === id) return `there is a project named "${id}" already`;
-    if (realOrSame(known.path) === path) return `${path} is a project already, named "${known.id}"`;
-    if (isInside(path, realOrSame(known.worktrees))) return `${path} is inside the worktrees of project "${known.id}"`;
+    if (canonicalPath(known.path) === path) return `${path} is a project already, named "${known.id}"`;
+    if (isInside(path, canonicalPath(known.worktrees))) return `${path} is inside the worktrees of project "${known.id}"`;
   }
   for (const [name, entry] of Object.entries(listed.entries)) {
     if (name === id) return `there is a project named "${id}" already`;
     const where = isRecord(entry) && typeof entry["path"] === "string" ? entry["path"] : undefined;
-    if (where !== undefined && realOrSame(resolve(world.home, where)) === path) {
+    if (where !== undefined && canonicalPath(resolve(world.home, where)) === path) {
       return `${path} is a project already, named "${name}"`;
     }
   }
@@ -287,7 +266,7 @@ export function repositoryRefusal(path: string): string | undefined {
   }
   if (!info.isDirectory()) return `${path} is a linked worktree or a submodule, not a repository of its own`;
   const top = git(path, ["rev-parse", "--show-toplevel"]);
-  if (!top.ok || realOrSame(top.out) !== path) return `${path} is not the top folder of a git repository`;
+  if (!top.ok || canonicalPath(top.out) !== path) return `${path} is not the top folder of a git repository`;
   if (!git(path, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok) return `${path} has no commit yet`;
   return undefined;
 }
@@ -359,7 +338,7 @@ export function planAdd(
 ): AddPlan {
   let path: string;
   try {
-    path = realPath(folder);
+    path = realpathSync(folder);
   } catch {
     throw new ProjectRequestRefused(`${folder} does not exist`);
   }
@@ -368,7 +347,7 @@ export function planAdd(
   const refused = addRefusal(path, id, world) ?? repositoryRefusal(path);
   if (refused !== undefined) throw new ProjectRequestRefused(refused);
   const file = projectSettingsPath(path);
-  const own = currentText(file);
+  const own = readTextIfThere(file);
   const kept = existsSync(file);
   let text = own;
   if (!kept) {
@@ -434,7 +413,7 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
   if (world.unended(id) > 0) {
     throw new ProjectRequestRefused(`project "${id}" has a task that has not ended; wait until every task of it is done or closed`);
   }
-  const path = realOrSame(resolve(world.home, where));
+  const path = canonicalPath(resolve(world.home, where));
   const read = readProjectSettingsSync(path);
   const file = projectSettingsPath(path);
   return {
@@ -443,7 +422,7 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
     hasSettings: existsSync(file),
     testCommands: read.settings.checks.map(commandText),
     agent: agentOf(read.settings),
-    shown: currentText(file).trimEnd(),
+    shown: readTextIfThere(file).trimEnd(),
   };
 }
 
@@ -501,7 +480,7 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
   }
   let path: string;
   try {
-    path = realPath(record.path);
+    path = realpathSync(record.path);
   } catch {
     return `${record.path} is gone`;
   }
@@ -512,7 +491,7 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
   // A project listed by hand since the question, even with this id and path, is a project already: nothing is written.
   const refused = addRefusal(path, record.project, world) ?? repositoryRefusal(path);
   if (refused !== undefined) return refused;
-  const text = currentText(projectSettingsPath(path));
+  const text = readTextIfThere(projectSettingsPath(path));
   if (record.settings !== null && text === record.settings) return undefined;
   if (record.settings === null && textHash(text) === record.settingsHash) return undefined;
   if (record.settings !== null && text === "" && record.settingsHash === "") return undefined;
@@ -523,7 +502,7 @@ function stillAsShown(deps: ProjectRequestDeps, record: ProjectRequest): string 
 function alreadyDone(deps: ProjectRequestDeps, record: ProjectRequest): boolean {
   const listed = listedProjects(deps.world.home).entries[record.project];
   if (record.kind === "remove") return listed === undefined;
-  return isRecord(listed) && typeof listed["path"] === "string" && realOrSame(resolve(deps.world.home, listed["path"])) === record.path;
+  return isRecord(listed) && typeof listed["path"] === "string" && canonicalPath(resolve(deps.world.home, listed["path"])) === record.path;
 }
 
 /**
@@ -564,7 +543,7 @@ function write(deps: ProjectRequestDeps, record: ProjectRequest, clock: () => nu
   let wroteSettings = false;
   if (record.kind === "add") {
     const file = projectSettingsPath(record.path);
-    if (record.settings !== null && currentText(file) !== record.settings) {
+    if (record.settings !== null && readTextIfThere(file) !== record.settings) {
       mkdirSync(dirname(file), { recursive: true });
       writeFileAtomicSync(file, record.settings);
     }

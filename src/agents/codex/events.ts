@@ -10,8 +10,8 @@ import {
   type AccessProfile,
 } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
-import { maskSecrets, type SessionRuntime } from "../runtime/session.ts";
-import { TextBlocks } from "../worker/lines.ts";
+import type { SessionRuntime } from "../runtime/session.ts";
+import { maskSecrets, TextBlocks } from "../worker/lines.ts";
 
 const TOOL_ITEMS = new Set([
   "commandExecution",
@@ -215,11 +215,6 @@ export class CodexEvents {
 
   constructor(options: CodexEventsOptions) {
     this.options = options;
-  }
-
-  /** What the agent said after its last tool call. */
-  get finalText(): string {
-    return this.text;
   }
 
   /** Takes one notification of the running turn. */

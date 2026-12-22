@@ -115,17 +115,6 @@ export type SharedLine =
       readonly truncated?: true;
     };
 
-/** Cuts `text` to the output cap without splitting a character; says whether it cut. */
-export function capToolOutput(text: string): { readonly text: string; readonly truncated: boolean } {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= TOOL_OUTPUT_CAP_BYTES) return { text, truncated: false };
-  // Back off to the start of a character: a continuation byte is 10xxxxxx.
-  let end = TOOL_OUTPUT_CAP_BYTES;
-  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
-  const cut = new TextDecoder().decode(bytes.subarray(0, end));
-  return { text: cut, truncated: true };
-}
-
 /**
  * The `tool_output` payloads for what a tool printed: the text masked once,
  * then cut into pieces no longer than the shared cap. Joining the pieces gives
@@ -408,23 +397,5 @@ export class Increments {
     if (emit.length > 0) this.io.line({ type: "thinking_delta", text: maskSecrets(emit, this.secrets) });
     this.#thinking = held;
     this.#thinkingAt = complete ? undefined : at ?? this.#thinkingAt;
-  }
-}
-
-/**
- * Hands a line that was written to the log to the caller's receiver, with the
- * secret values masked. A receiver that throws does not stop the step: the log
- * has the line.
- */
-export function deliverLine(
-  receiver: ((line: string) => void) | undefined,
-  line: string,
-  secrets: readonly string[],
-): void {
-  if (receiver === undefined) return;
-  try {
-    receiver(maskSecrets(line, secrets));
-  } catch {
-    // the log is the record; the caller's trouble stays the caller's
   }
 }

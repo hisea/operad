@@ -50,7 +50,7 @@ import type { Tasks } from "./types.ts";
 import type { RunnerOptions } from "./runner-types.ts";
 import { isBotArray, type BotSessions } from "./bot-sessions.ts";
 import type { Served, ServedProjects } from "./served-projects.ts";
-import { oneLine } from "./one-line.ts";
+import { oneVisibleLine } from "./one-line.ts";
 
 function projectsSignature(projects: readonly { readonly id: string; readonly path: string }[]): string {
   return JSON.stringify(projects.map((project) => [project.id, project.path]));
@@ -78,7 +78,7 @@ export class SettingsNotes {
 
   reportInvalid(path: string, message: string): void {
     const text = message.includes(path) ? message : `${path}: ${message}`;
-    const line = oneLine(text);
+    const line = oneVisibleLine(text);
     if (this.invalidLogged.get(path) === line) return;
     this.invalidLogged.set(path, line);
     this.log(line);
@@ -269,7 +269,7 @@ export class HomeSettings {
         try {
           await run();
         } catch (error) {
-          this.log(`reading settings failed: ${oneLine(messageOf(error))}`);
+          this.log(`reading settings failed: ${oneVisibleLine(messageOf(error))}`);
         }
       }
     } finally {

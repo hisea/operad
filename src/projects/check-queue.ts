@@ -9,7 +9,7 @@
 import { fullQueueReason } from "../tasks/rules.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import type { CheckWaitHooks } from "../tasks/types.ts";
-import { canonicalPath } from "./git.ts";
+import { canonicalPath } from "../platform/support.ts";
 
 /** A queue that bounds a project's check runs. */
 export interface CheckQueue {

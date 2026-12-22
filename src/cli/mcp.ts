@@ -4,7 +4,6 @@
  */
 
 import { readFileSync } from "node:fs";
-import { messageOf } from "../platform/support.ts";
 import { runBridge } from "../connection/bridge.ts";
 
 function option(args: readonly string[], name: string): string | undefined {

@@ -303,15 +303,6 @@ export function finishSettingsChange(deps: SettingsChangeDeps, record: SettingsC
   return finish(deps, record);
 }
 
-/** The answer and the write in one step. */
-export function decideSettingsChange(
-  deps: SettingsChangeDeps,
-  record: SettingsChangeRecord,
-  apply: boolean,
-): SettingsChangeOutcome {
-  return answerSettingsChange(deps, record, apply) === "declined" ? "declined" : finish(deps, record);
-}
-
 /** One approved change finished after a restart, and the chat it was asked in. */
 export interface RecoveredSettingsChange {
   readonly record: SettingsChangeRecord;

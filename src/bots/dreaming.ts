@@ -7,9 +7,9 @@
  * may name, and what it is told.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isRecord } from "../platform/support.ts";
+import { isRecord, readTextFile } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { latestCalendarTime, type CalendarRule } from "../tasks/schedule.ts";
 import { linkPlaceAt, noteLookup, normaliseNotePath, parseNoteLinksWithPositions, resolveNoteLink, type NoteLookup } from "./links.ts";
@@ -125,27 +125,19 @@ export function latestNight(now: number, zone?: string | undefined): number {
 
 // --- whether there is anything to do -----------------------------------------
 
-function readText(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
 function fileOf(bot: BackedUpBot, path: string): string {
   return join(memoryDirectory(bot.ownFolder), ...path.split("/"));
 }
 
 /** A hash of the main memory and every topic, dormant ones too: another one means a file changed, came or went. */
 export function memoryFingerprint(bot: BackedUpBot): string {
-  return contentHash(JSON.stringify(linedFiles(bot).map((path) => [path, contentHash(readText(fileOf(bot, path)))])));
+  return contentHash(JSON.stringify(linedFiles(bot).map((path) => [path, contentHash(readTextFile(fileOf(bot, path)) ?? "")])));
 }
 
 /** Whether nothing was ever written in the memory: no topic, and a main memory that is blank or the one a new bot gets. */
 export function memoryUnwritten(bot: BackedUpBot): boolean {
   if (linedFiles(bot).some((path) => path !== MAIN_MEMORY_FILE)) return false;
-  const main = readText(fileOf(bot, MAIN_MEMORY_FILE));
+  const main = readTextFile(fileOf(bot, MAIN_MEMORY_FILE)) ?? "";
   return main.trim().length === 0 || main === MAIN_MEMORY_TEMPLATE;
 }
 
@@ -167,7 +159,7 @@ export function filesNearCap(bot: BackedUpBot, caps: MemoryCaps): readonly NearC
   for (const path of linedFiles(bot)) {
     if (path.startsWith(`${DORMANT_DIR}/`)) continue;
     const cap = path === MAIN_MEMORY_FILE ? caps.mainMemory : caps.topic;
-    const bytes = bytesOf(readText(fileOf(bot, path)));
+    const bytes = bytesOf(readTextFile(fileOf(bot, path)) ?? "");
     if (bytes >= cap * NEAR_CAP_SHARE) found.push({ path, bytes, cap });
   }
   return found;
@@ -204,7 +196,7 @@ export function brokenMemoryLinks(bot: BackedUpBot, wiki: () => readonly string[
   let shared: NoteLookup | undefined;
   const found: BrokenLink[] = [];
   for (const path of linedFiles(bot)) {
-    const text = readText(fileOf(bot, path));
+    const text = readTextFile(fileOf(bot, path)) ?? "";
     for (const link of parseNoteLinksWithPositions(text)) {
       if (link.target.length === 0 || resolveNoteLink(path, link, notes) !== undefined) continue;
       if (link.kind === "markdown") {
@@ -284,7 +276,7 @@ export function dreamingWork(
 ): DreamingWork {
   const mainFile = fileOf(bot, MAIN_MEMORY_FILE);
   const topics = listTopics(bot, options.caps).map((topic): DreamingTopic => {
-    const text = readText(topic.file);
+    const text = readTextFile(topic.file) ?? "";
     return {
       path: topic.path,
       title: topic.title,
@@ -296,7 +288,7 @@ export function dreamingWork(
   });
   return {
     today: localDate(options.now),
-    main: { text: cutLayerText(readText(mainFile), DREAMING_MAIN_BYTES, MAIN_MEMORY_FILE).text, changed: localDate(modifiedAt(mainFile)) },
+    main: { text: cutLayerText(readTextFile(mainFile) ?? "", DREAMING_MAIN_BYTES, MAIN_MEMORY_FILE).text, changed: localDate(modifiedAt(mainFile)) },
     topics,
     topicsFit: topics.reduce((sum, topic) => sum + topic.bytes, 0) <= DREAMING_TOPICS_BYTES,
     dormant: linedFiles(bot).filter((path) => path.startsWith(`${DORMANT_DIR}/`)),

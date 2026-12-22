@@ -9,51 +9,9 @@ import type {
   AgentQuestion,
   AgentSession,
 } from "../adapter.ts";
-import type { AskQuestion, AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
+import type { AskQuestionAnswer, OutwardWrite } from "../access/index.ts";
 import { outwardQuestion } from "../access/outward.ts";
-
-/** One call the access profile says must ask a person about. */
-export interface CallQuestion {
-  readonly kind: "command" | "path";
-  readonly value: string;
-  readonly tool?: string | undefined;
-  readonly shown?: string | undefined;
-  readonly session?: string | null | undefined;
-  readonly outward?: OutwardWrite | undefined;
-}
-
-/** A person's answer to one call question. */
-export interface CallAnswer {
-  readonly decision: "allow" | "deny" | "stop";
-  readonly reason?: string | undefined;
-}
-
-/** A form an agent asked a person to fill in. */
-export interface FormQuestionRequest {
-  readonly questions: readonly AskQuestion[];
-  readonly session: string | null;
-  /** Refuses one answer with a reason before it is stored; the question stays open. */
-  readonly validate?: ((questionId: string, answer: AgentAnswer) => string | undefined) | undefined;
-}
-
-/** A person's answer to a form. */
-export interface FormAnswer {
-  readonly decision: "answered" | "rejected" | "stop";
-  readonly answers?: readonly AskQuestionAnswer[] | undefined;
-  readonly note?: string | undefined;
-}
-
-/** Replaces every secret value in text with `***`. */
-export function maskSecrets(text: string, secrets: readonly string[]): string {
-  let masked = text;
-  for (const secret of [...secrets].sort((left, right) => right.length - left.length)) {
-    if (secret.length === 0) continue;
-    masked = masked.split(secret).join("***");
-    const escaped = JSON.stringify(secret).slice(1, -1);
-    if (escaped !== secret) masked = masked.split(escaped).join("***");
-  }
-  return masked;
-}
+import type { CallAnswer, CallQuestion, FormAnswer, FormQuestionRequest } from "../worker/io.ts";
 
 const ALLOW_CHOICES = new Set([
   "allow",
@@ -64,21 +22,27 @@ const ALLOW_CHOICES = new Set([
   "yes",
 ]);
 
-class EventStream {
+/** One session's events: pushed by its driver, read once, over after the end event. */
+export class EventStream {
   private readonly queue: AgentEvent[] = [];
   private readonly waiters: Array<(event: AgentEvent | undefined) => void> = [];
-  private ended = false;
+  private over = false;
+
+  /** Whether the end event was pushed or the stream was closed. */
+  get ended(): boolean {
+    return this.over;
+  }
 
   push(event: AgentEvent): void {
-    if (this.ended) return;
-    if (event.type === "end") this.ended = true;
+    if (this.over) return;
+    if (event.type === "end") this.over = true;
     const waiter = this.waiters.shift();
     if (waiter !== undefined) waiter(event);
     else this.queue.push(event);
   }
 
   close(): void {
-    this.ended = true;
+    this.over = true;
     for (const waiter of this.waiters.splice(0)) waiter(undefined);
   }
 
@@ -90,7 +54,7 @@ class EventStream {
         if (event.type === "end") return;
         continue;
       }
-      if (this.ended) return;
+      if (this.over) return;
       const next = await new Promise<AgentEvent | undefined>((resolve) => {
         this.waiters.push(resolve);
       });
@@ -123,10 +87,17 @@ interface PendingForm {
 
 type PendingQuestion = PendingCall | PendingForm;
 
-class QuestionBridge {
+/** The words and choices an outward write is asked about with. */
+type OutwardWords = (write: OutwardWrite) => { readonly prompt: string; readonly choices?: readonly string[] | undefined };
+
+/** The questions a session holds open for a person, and the answers' way back. */
+export class QuestionBridge {
   private readonly pending = new Map<string, PendingQuestion>();
   private nextId = 1;
   private emit: (event: AgentEvent) => void = () => undefined;
+
+  /** Without `outwardWords` an outward write is worded as its command or path. */
+  constructor(private readonly outwardWords?: OutwardWords) {}
 
   setEmit(emit: (event: AgentEvent) => void): void {
     this.emit = emit;
@@ -141,32 +112,17 @@ class QuestionBridge {
   ask(call: CallQuestion): Promise<CallAnswer> {
     const id = this.newId();
     const shown = call.shown ?? call.value;
-    if (call.outward !== undefined) {
-      const question = outwardQuestion(call.outward);
-      this.emit({
-        type: "question",
-        question: {
-          id,
-          prompt: question.prompt,
-          choices: (question.choices ?? ["send_once", "reject_once"]).map((label) => ({ label })),
-          freeText: true,
-        },
-      });
-    } else {
-      const prompt =
-        call.kind === "command"
-          ? `Run this command? ${shown}`
-          : `Let ${call.tool ?? "the tool"} use this path? ${shown}`;
-      this.emit({
-        type: "question",
-        question: {
-          id,
-          prompt,
-          choices: [{ label: "allow_once" }, { label: "reject_once" }],
-          freeText: true,
-        },
-      });
-    }
+    const asked = call.outward === undefined ? undefined : this.outwardWords?.(call.outward);
+    const prompt =
+      asked?.prompt ??
+      (call.kind === "command"
+        ? `Run this command? ${shown}`
+        : `Let ${call.tool ?? "the tool"} use this path? ${shown}`);
+    const choices = call.outward === undefined ? ["allow_once", "reject_once"] : (asked?.choices ?? ["send_once", "reject_once"]);
+    this.emit({
+      type: "question",
+      question: { id, prompt, choices: choices.map((label) => ({ label })), freeText: true },
+    });
     return new Promise<CallAnswer>((resolve) => {
       this.pending.set(id, { kind: "call", resolve });
     });
@@ -308,7 +264,7 @@ export interface SessionRuntimeOptions {
 export class SessionRuntime implements AgentSession {
   readonly events: AsyncIterable<AgentEvent>;
   private readonly stream = new EventStream();
-  private readonly bridge = new QuestionBridge();
+  private readonly bridge = new QuestionBridge(outwardQuestion);
   private readonly supportsMessages: boolean;
   private readonly controller = new AbortController();
   private handler: ((text: string) => boolean | void | Promise<boolean | void>) | undefined;

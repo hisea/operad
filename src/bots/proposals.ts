@@ -13,7 +13,7 @@ import { isRecord } from "../platform/support.ts";
 import type { JsonObject, JsonValue, NewFact, Store } from "../store/index.ts";
 import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
-import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
+import { getBot, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
 import { backUpMemoryFile, keepMemorySafe, localDate, withMemoryLock } from "./memory-backups.ts";
 import { dreamingRefusal, readDreamingState } from "./dreaming.ts";
@@ -623,28 +623,6 @@ export function proposeMemoryFile(
   options: ProposeOptions = {},
 ): BotProposal {
   return proposeMemoryChange(store, botId, [{ path, content }], options);
-}
-
-/** Every pending proposal for each bot, keyed by bot id. */
-export function pendingByBot(store: Store): Readonly<Record<string, readonly BotProposal[]>> {
-  const grouped: Record<string, BotProposal[]> = {};
-  for (const bot of listBots(store)) grouped[bot.id] = [];
-  for (const proposal of pendingProposals(store)) {
-    const list = grouped[proposal.bot] ?? [];
-    list.push(proposal);
-    grouped[proposal.bot] = list;
-  }
-  return grouped;
-}
-
-/** Just the memory part of a proposal target, for callers that check paths. */
-export function memoryProposalPath(bot: Bot, path: string): string {
-  try {
-    return memoryInputTarget(bot, path).full;
-  } catch (error) {
-    if (error instanceof BotError) throw new ProposalError(error.message);
-    throw error;
-  }
 }
 
 /** What a bot proposes to do as a task. */

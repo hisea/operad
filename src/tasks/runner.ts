@@ -61,7 +61,7 @@ import {
   unsent,
   writeRecord,
 } from "./run-record.ts";
-import type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
+import type { Runner, RunnerDoneOptions, RunnerOptions } from "./runner-types.ts";
 import { BotSessions } from "./bot-sessions.ts";
 import { ServedProjects, type Served, type Site } from "./served-projects.ts";
 import { HomeSettings, SettingsNotes } from "./home-settings.ts";
@@ -192,8 +192,8 @@ class TaskRunner implements Runner {
     );
     this.tasks = time("restoring tasks", () => openTasks({
       store: options.store,
-      limiter,
-      agentsSettings: agents,
+      agentLimiter: limiter,
+      agents,
       projectSettings: settings,
       checks: {
         run: (task, signal, wait) => {

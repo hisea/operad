@@ -19,24 +19,12 @@
  */
 
 import { readdir } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { join, sep } from "node:path";
 import type { AccessProfile } from "../access/index.ts";
+import { absolutePath, within } from "../access/base.ts";
 
 /** The most directories a read-path walk visits below one denied directory. */
 export const MAX_WALK_DIRS = 20_000;
-
-/** One profile path as the absolute path Grok's rules read. */
-function absolutePath(path: string, cwd: string): string | undefined {
-  if (path.length === 0) return undefined;
-  if (path === "~") return homedir();
-  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-  return resolve(cwd, path);
-}
-
-function within(path: string, parent: string): boolean {
-  return path === parent || path.startsWith(`${parent}${sep}`);
-}
 
 /** A path written as Grok's rule text reads it: a paren would end the rule early. */
 function rulePath(path: string): string | undefined {

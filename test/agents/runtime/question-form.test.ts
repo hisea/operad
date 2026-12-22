@@ -5,7 +5,7 @@ import {
   askQuestions,
   formRequest,
   isSkipped,
-} from "../../../src/agents/worker/question-form.ts";
+} from "../../../src/agents/runtime/question-form.ts";
 
 test("a plan's title and Markdown body become one question", () => {
   const body = "# Plan\n\n- change one";

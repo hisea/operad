@@ -226,6 +226,16 @@ export function isAlive(pid: number): boolean {
   }
 }
 
+/** Whether this user may signal the pid: unlike `isAlive`, another user's process counts as gone. */
+export function canSignal(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let ownStart: ProcessStart | undefined;
 
 /** The start time of this process, when the platform will say; best effort. */
@@ -399,14 +409,6 @@ async function acquire(
     }
     await wait(LOCK_POLL_MS);
   }
-}
-
-/** True when the lock file names a holder that is still alive. */
-export function lockHeldByLiveHolder(lockPath: string): boolean {
-  const file = readLockFile(lockPath);
-  if (file.raw === undefined) return false;
-  if (file.record === undefined) return true;
-  return !holderGone(lockPath, file.record);
 }
 
 /** Releases this process's lock, never deleting a record that is not ours. */

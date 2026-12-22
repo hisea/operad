@@ -35,8 +35,6 @@ export * from "./settings.ts";
 export * from "./refusal.ts";
 export * from "./tools.ts";
 
-/** The oldest Antigravity this adapter's ACP shapes were read from. */
-export const AGY_FLOOR = "1.5.30";
 /** Antigravity's own command that signs a person in. */
 export const SIGN_IN_COMMAND = "agy login";
 /** The access levels agy carries: `plan` runs read-only, and `full` asks for nothing; the levels between cannot be enforced. */

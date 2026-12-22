@@ -11,7 +11,7 @@ import { writeFileAtomicSync } from "../../platform/atomic-write.ts";
 import { systemClock, type Clock } from "../../platform/index.ts";
 import { isRecord, messageOf } from "../../platform/support.ts";
 import { waitForChange } from "../../platform/watch.ts";
-import type { JsonValue, Store } from "../../store/index.ts";
+import type { Store } from "../../store/index.ts";
 import type {
   TailscaleBinding,
   TailscaleNodeHandle,
@@ -28,7 +28,7 @@ import {
   type ServeTarget,
   type TailscaleProxy,
 } from "./proxy.ts";
-import { readTailnetSettings, tailscaleSettings, type TailscaleSettings } from "./settings.ts";
+import { readTailnetSettings, type TailscaleSettings } from "./settings.ts";
 import {
   dataOfStatus,
   NODE_ID,
@@ -41,6 +41,7 @@ import {
   type NodeData,
   type ServeMode,
 } from "./status.ts";
+import { canSignal } from "../../platform/file-lock.ts";
 
 /** The cause written on each status change of the node object. */
 const CAUSE = "tailnet/status";
@@ -247,19 +248,10 @@ function readMarker(home: string): RuntimeMarker | undefined {
   }
 }
 
-function processIsAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether a source of this home is still running in another process. */
 export function runtimeIsLive(home: string): boolean {
   const marker = readMarker(home);
-  return marker !== undefined && processIsAlive(marker.pid);
+  return marker !== undefined && canSignal(marker.pid);
 }
 
 /**
@@ -270,7 +262,7 @@ export function runtimeIsLive(home: string): boolean {
 export function tailnetUrlFor(home: string): string | undefined {
   const marker = readMarker(home);
   if (marker === undefined || marker.state !== "running" || marker.url === undefined) return undefined;
-  return processIsAlive(marker.pid) ? marker.url : undefined;
+  return canSignal(marker.pid) ? marker.url : undefined;
 }
 
 /**
@@ -307,16 +299,6 @@ export async function logoutStoredNode(options: {
       }
     }
   }
-}
-
-/** The settings a file edit leaves in force, with defaults filled. */
-export async function settingsFromConfig(
-  home: string,
-  fallback: Readonly<Record<string, JsonValue>>,
-  machine?: string,
-): Promise<TailscaleSettings> {
-  const read = await readTailnetSettings(home, machine);
-  return read.ok ? read.settings : tailscaleSettings(fallback, machine);
 }
 
 /**
@@ -356,7 +338,6 @@ export class TailscaleRuntime {
   private settings: TailscaleSettings;
   private node: TailscaleNodeHandle | undefined;
   private binding: TailscaleBinding | undefined;
-  private target: ServeTarget | undefined;
   private proxy: TailscaleProxy | undefined;
   private status: NodeData;
   private closing = false;
@@ -688,7 +669,6 @@ export class TailscaleRuntime {
         ...(this.settings.controlUrl === undefined ? {} : { controlUrl: this.settings.controlUrl }),
       });
       this.node = node;
-      this.target = target;
       this.proxy = await startTailscaleProxy({
         target,
         authorize: (request) => this.authorize(request),
@@ -892,7 +872,6 @@ export class TailscaleRuntime {
     const proxy = this.proxy;
     this.node = undefined;
     this.proxy = undefined;
-    this.target = undefined;
     this.serveAttemptedFor = undefined;
     this.loginAskedOf = undefined;
     this.stopFollowing();

@@ -12,7 +12,7 @@ import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
 import { BotApiError, isThreadGone, type BotApi, type SendFileRequest } from "./api.ts";
 import { fileBaseName, goneLine, isPhoto, refusedLine, telegramCaption } from "./attachments.ts";
-import { targetsOfChat, unbindTopic, type TelegramTarget } from "./bindings.ts";
+import { dropGoneTopic, targetsOfChat, type TelegramTarget } from "./bindings.ts";
 import { telegramChunks, type TelegramChunk } from "./format.ts";
 import {
   pruneSent,
@@ -169,17 +169,6 @@ export class ReplySender {
     return targetsOfChat(this.home, chatId);
   }
 
-  /** A topic Telegram reports gone: logged once, its binding dropped, nothing sent to the main chat instead. */
-  private async dropGoneTopic(target: TelegramTarget, error: unknown): Promise<boolean> {
-    if (target.threadId === undefined || !isThreadGone(error)) return false;
-    if (unbindTopic(this.home, target)) {
-      await this.log(
-        `the topic ${target.threadId} of Telegram chat ${target.chatId} is gone; its binding is dropped: ${messageOf(error)}`,
-      );
-    }
-    return true;
-  }
-
   private isBound(chatId: string, target: TelegramTarget): boolean {
     return this.targetsFor(chatId).some(
       (item) => item.chatId === target.chatId && item.threadId === target.threadId,
@@ -246,7 +235,7 @@ export class ReplySender {
         if (this.stopping) return;
         const tries = error instanceof SendGaveUp ? error.tries : 1;
         const last = error instanceof SendGaveUp ? error.last : error;
-        if (await this.dropGoneTopic(target, last)) return;
+        if (await dropGoneTopic(this.home, target, last, (line) => this.log(line))) return;
         const part = chunks.length > 1 ? ` (part ${sent + 1} of ${chunks.length})` : "";
         await this.log(
           `reply ${message.id} of chat ${chatId}: could not send${part}; gave up after ${tries} ${
@@ -334,7 +323,7 @@ export class ReplySender {
         return "sent";
       } catch (error) {
         if (this.stopping) return "stopped";
-        if (await this.dropGoneTopic(target, error)) return "gone";
+        if (await dropGoneTopic(this.home, target, error, (line) => this.log(line))) return "gone";
         const retryable = error instanceof BotApiError ? error.retryable : true;
         if (!retryable || attempt >= this.retry.attempts) {
           await this.log(
@@ -379,7 +368,7 @@ export class ReplySender {
       return "sent";
     } catch (error) {
       if (this.stopping) return "stopped";
-      if (await this.dropGoneTopic(target, error)) return "gone";
+      if (await dropGoneTopic(this.home, target, error, (line) => this.log(line))) return "gone";
       await this.log(
         `could not say that the file ${fileBaseName(name)} did not go (${chatId}/${key}/${index}): ${messageOf(error)}`,
       );

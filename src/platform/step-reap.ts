@@ -612,12 +612,6 @@ export function describeProcess(found: Reaped): string {
 const ROUNDS = 3;
 
 /**
- * The longest a sweep may take is this many rounds, each of which lists the
- * table (twice on macOS), signals TERM, polls for one grace and signals KILL.
- */
-export const REAP_ROUNDS = ROUNDS;
-
-/**
  * What to stop now: the marked processes `select` picks, the processes the
  * tracker followed that still live, and the parents of the marked ones. A
  * marked process that is a child of a shell whose own environment the system

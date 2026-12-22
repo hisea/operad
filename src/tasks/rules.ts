@@ -4,7 +4,7 @@ import { isRecord } from "../platform/support.ts";
 import type { ChainLink } from "./chain.ts";
 import { assertCalendarRule, latestCalendarTime, nextCalendarTime } from "./schedule.ts";
 import { TaskCycleError, TaskRuleError, UnknownAfterTaskError } from "./errors.ts";
-import type { Task, TaskDoneRule, TaskOwner, TaskOwnerKind, TaskStart } from "./types.ts";
+import type { Task, TaskDoneRule, TaskOwner, TaskStart } from "./types.ts";
 
 export const DEFAULT_MAX_CHECK_FAILURES = 2;
 
@@ -55,12 +55,6 @@ export function assertOwner(value: unknown): asserts value is TaskOwner {
     throw new TaskRuleError('owner.type must be "project" or "bot"');
   }
   assertName(value.id, "owner.id");
-}
-
-export function assertOwnerKind(value: unknown): asserts value is TaskOwnerKind {
-  if (value !== "project" && value !== "bot") {
-    throw new TaskRuleError('owner.type must be "project" or "bot"');
-  }
 }
 
 export function assertOpener(value: unknown): asserts value is { type: "chat" | "session"; id: string } {
@@ -128,10 +122,6 @@ export function assertStart(value: unknown): asserts value is TaskStart {
     return;
   }
   throw new TaskRuleError('start.kind must be "at", "repeat" or "calendar"');
-}
-
-export function assertStartOrNull(value: unknown): asserts value is TaskStart | null {
-  if (value !== null) assertStart(value);
 }
 
 export function assertBoolean(value: unknown, label: string): asserts value is boolean {

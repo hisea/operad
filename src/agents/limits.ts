@@ -59,11 +59,6 @@ interface PlaceState {
 const PLACE_STATES = new WeakMap<AgentPlace, PlaceState>();
 const CLAIMED_PLACES = new WeakSet<AgentPlace>();
 
-/** True while the place is still held by its limiter. */
-export function agentPlaceHeld(place: AgentPlace): boolean {
-  return PLACE_STATES.get(place)?.held ?? false;
-}
-
 /** True once the place object was handed to a session. */
 export function agentPlaceClaimed(place: AgentPlace): boolean {
   return CLAIMED_PLACES.has(place) || PLACE_STATES.get(place)?.claimed === true;
@@ -294,9 +289,6 @@ export class AgentLimiter {
 /** How long the stop loop waits after a rejected stop before trying again. */
 export const STOP_RETRY_MS = 1_000;
 
-/** The old name of the stop retry interval, kept for callers. */
-export const STOP_GRACE_MS = STOP_RETRY_MS;
-
 /** The time limits one session is watched under. */
 export interface SessionTimeLimits {
   readonly wallTimeSecs: number;
@@ -352,7 +344,6 @@ function watchEvents(
   let stoppedFor: "wall" | "stall" | "cancelled" | "failed" | undefined;
   let stopLoopStarted = false;
   let stopAttempts = 0;
-  let lastStopError: unknown;
   let streamLost = false;
   let streamLossMessage = "the session stream ended without an end event";
   let suppressedStuck = 0;
@@ -478,9 +469,7 @@ function watchEvents(
       ]);
       clearHangTimer();
       if (finished || outcome.kind === "ended") return;
-      if (outcome.kind === "rejected") {
-        lastStopError = outcome.error;
-      } else {
+      if (outcome.kind !== "rejected") {
         // The stop call returned, but its end event may still be in the pump.
         await Promise.resolve();
         await Promise.resolve();
@@ -552,7 +541,6 @@ function watchEvents(
     if (finished || streamLost) return;
     streamLost = true;
     if (error !== undefined) {
-      lastStopError = error;
       streamLossMessage = `the session stream failed: ${messageOf(error)}`;
     } else {
       streamLossMessage = "the session stream ended without an end event";

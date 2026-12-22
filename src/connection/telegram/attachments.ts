@@ -6,7 +6,6 @@
  */
 
 import { basename } from "node:path";
-import type { Attachment } from "../../chats/index.ts";
 import { safeFileName } from "../../chats/attachments.ts";
 
 /** The largest image Telegram takes as a photo, in bytes. */

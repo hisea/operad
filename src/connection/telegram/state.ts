@@ -218,10 +218,6 @@ export function writeBotName(home: string, username: string): void {
   writeJsonAtomicSync(telegramBotPath(home), { username });
 }
 
-export function clearBotName(home: string): void {
-  writeJsonAtomicSync(telegramBotPath(home), {});
-}
-
 /** What was sent of one assistant message. */
 export interface SentRecord {
   /** How many chunks of the message reached Telegram. */

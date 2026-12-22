@@ -9,19 +9,15 @@
  */
 
 import { dropPins } from "./mcp-pins.ts";
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ACCESS_LEVELS, type AccessLevel } from "../agents/access/index.ts";
 import { isKeepRunsDays } from "../tasks/retention.ts";
-import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
 import { BotError, BotNotFoundError } from "./errors.ts";
-import { decodeMcpServers, type BotMcpServer } from "./mcp.ts";
+import { copyMcpServer, decodeMcpServers, type BotMcpServer } from "./mcp.ts";
 import {
-  MEMORY_DIR,
   PROFILE_FILE,
-  BOT_TEXT_FILE,
-  MAIN_MEMORY_FILE,
   ensureMemoryLayout,
   earlierProfiles,
   ensureSharedProfile,
@@ -33,6 +29,7 @@ import {
   loadMemorySnapshot,
 } from "./memory.ts";
 import { readKnowledgeBase } from "./settings.ts";
+import { canonicalPath } from "../platform/support.ts";
 
 /** The store object type of a bot. */
 export const BOT_OBJECT_TYPE = "bot";
@@ -189,18 +186,9 @@ export function botFolders(home: string, id: string, named: string | undefined, 
   return { folder: written, ownFolder: written };
 }
 
-/** One spelling of a path for comparing: through its links when it exists. */
-function canonical(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return resolve(path);
-  }
-}
-
 /** Whether a folder is the home's shared folder `<home>/bots`, however it is spelled. */
 export function isSharedFolder(home: string, folder: string): boolean {
-  return canonical(folder) === canonical(botsFolder(home));
+  return canonicalPath(folder) === canonicalPath(botsFolder(home));
 }
 
 function decodeBot(object: { readonly id: string; readonly data: Readonly<Record<string, unknown>> }): Bot {
@@ -254,13 +242,7 @@ function encodeBot(bot: Bot): JsonObject {
     autoReview: bot.autoReview === true,
     dreaming: bot.dreaming === true,
     skillPaths: [...bot.skillPaths],
-    mcpServers: (bot.mcpServers ?? []).map((server) => ({
-      name: server.name,
-      command: server.command,
-      args: [...server.args],
-      envNames: [...server.envNames],
-      ...(server.off === true ? { off: true } : {}),
-    })),
+    mcpServers: (bot.mcpServers ?? []).map(copyMcpServer),
     createdAt: bot.createdAt,
     updatedAt: bot.updatedAt,
   };
@@ -435,12 +417,6 @@ export function removeBot(store: Store, id: string): void {
   dropPins(store, id, []);
 }
 
-/** The directory of one named skill inside the bot's own folder. */
-export function botSkillDirectory(bot: Bot, name: string): string {
-  validateBotName(name);
-  return join(skillsDirectory(bot.ownFolder), name);
-}
-
 /** The skill directories a bot mounts: its own approved skills and its listed paths. */
 export function botSkillDirectories(bot: Bot): readonly string[] {
   const found: string[] = [];
@@ -463,13 +439,6 @@ export function botSkillDirectories(bot: Bot): readonly string[] {
   return found.sort();
 }
 
-/** The memory files a bot carries in its snapshot, by relative path. */
-export const SNAPSHOT_FILES = {
-  profile: `${MEMORY_DIR}/${PROFILE_FILE}`,
-  botText: `${MEMORY_DIR}/${BOT_TEXT_FILE}`,
-  mainMemory: `${MEMORY_DIR}/${MAIN_MEMORY_FILE}`,
-} as const;
-
 /** The snapshot of a bot's memory for the start of a new session. */
 export function botMemorySnapshot(bot: Bot, options: SnapshotOptions = {}): MemorySnapshot {
   return loadMemorySnapshot(bot, options);
@@ -489,11 +458,6 @@ export interface SessionMemory {
 export function sessionMemoryFor(bot: Bot, options: SnapshotOptions = {}): SessionMemory {
   const snapshot = loadMemorySnapshot(bot, options);
   return { bot: bot.id, folder: bot.ownFolder, prompt: snapshot.prompt, snapshot };
-}
-
-/** Whether a stored object is a bot; useful to callers that list by hand. */
-export function isBotData(value: unknown): boolean {
-  return isRecord(value) && typeof value["folder"] === "string";
 }
 
 /** A service wrapper over the bot functions, for callers that hold one home. */
@@ -531,26 +495,6 @@ export class Bots {
 
   remove(id: string): void {
     removeBot(this.options.store, id);
-  }
-
-  snapshot(bot: Bot | string, snapshotOptions: SnapshotOptions = {}): MemorySnapshot {
-    const target = typeof bot === "string" ? this.get(bot) : bot;
-    return botMemorySnapshot(target, {
-      ...snapshotOptions,
-      ...(snapshotOptions.clock === undefined && this.options.clock !== undefined
-        ? { clock: this.options.clock }
-        : {}),
-    });
-  }
-
-  sessionMemory(bot: Bot | string, snapshotOptions: SnapshotOptions = {}): SessionMemory {
-    const target = typeof bot === "string" ? this.get(bot) : bot;
-    return sessionMemoryFor(target, {
-      ...snapshotOptions,
-      ...(snapshotOptions.clock === undefined && this.options.clock !== undefined
-        ? { clock: this.options.clock }
-        : {}),
-    });
   }
 
   /** Applies a bot read from the home settings; returns the stored bot. */

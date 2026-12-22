@@ -11,6 +11,7 @@ import type {
   AgentStartRequest,
 } from "../adapter.ts";
 import { createLocalSession, createRefusedSession } from "../worker/local.ts";
+import { GrantTracker } from "../runtime/session.ts";
 import { messageOf } from "../../platform/support.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import { workerEnvironmentEntries } from "../worker/environment.ts";
@@ -60,10 +61,11 @@ export interface ClaudeAdapterOptions {
 export class ClaudeAdapter implements AgentAdapter {
   readonly name = "claude";
   private options: ClaudeAdapterOptions;
-  private readonly usedGrants = new Set<string>();
+  private readonly grants: GrantTracker;
 
   constructor(options: ClaudeAdapterOptions = {}) {
     this.options = options;
+    this.grants = new GrantTracker(options.useGrant);
   }
 
   setModel(model: string | undefined): void {
@@ -76,19 +78,6 @@ export class ClaudeAdapter implements AgentAdapter {
 
   resume(request: AgentResumeRequest): Promise<AgentSession> {
     return Promise.resolve(this.open(request, request.sessionId));
-  }
-
-  private async grantUsed(waitId: string): Promise<boolean> {
-    if (this.usedGrants.has(waitId)) return false;
-    if (this.options.useGrant !== undefined) {
-      try {
-        if (!(await this.options.useGrant(waitId))) return false;
-      } catch {
-        return false;
-      }
-    }
-    this.usedGrants.add(waitId);
-    return true;
   }
 
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
@@ -142,7 +131,7 @@ export class ClaudeAdapter implements AgentAdapter {
     if (local) {
       return createLocalSession({
         grants: request.access.grants,
-        useGrant: (waitId) => this.grantUsed(waitId),
+        useGrant: (waitId) => this.grants.use(waitId),
         run: (io, cancel) =>
           runWorker(input, io as unknown as WorkerIo, cancel, hooks),
       });
@@ -152,7 +141,7 @@ export class ClaudeAdapter implements AgentAdapter {
       input,
       cwd: request.cwd,
       ...(options.env === undefined ? {} : { env: options.env }),
-      useGrant: (waitId) => this.grantUsed(waitId),
+      useGrant: (waitId) => this.grants.use(waitId),
       ...(options.workerProgram === undefined ? {} : { workerProgram: options.workerProgram }),
     });
   }

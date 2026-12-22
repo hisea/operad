@@ -4,7 +4,8 @@
 // again (`ctl:zh`), and show what was asked (`calls`).
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { OperadClient, WikiEntry, WikiNote } from "../src/api/operad-api";
+import type { WikiEntry, WikiNote } from "../src/api/operad-api";
+import { fakeClient } from "./check-harness";
 import { OperadApiError } from "../src/api/operad-api";
 import { setWordsLanguage } from "../src/logic/words";
 import { WikiPage } from "./wiki";
@@ -108,18 +109,7 @@ const overrides: Record<string, unknown> = {
   },
 };
 
-const client = new Proxy(
-  {},
-  {
-    get: (_target, name) => {
-      const answer = overrides[String(name)];
-      if (typeof answer === "function") return answer;
-      return async () => {
-        throw new Error(`no ${String(name)} here`);
-      };
-    },
-  },
-) as OperadClient;
+const client = fakeClient(overrides);
 
 const control = (testID: string, label: string, onPress: () => void) => (
   <View testID={testID} onPress={onPress} focusable={false} class="h-6 px-2">

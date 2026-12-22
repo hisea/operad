@@ -462,17 +462,10 @@ export interface TasksOptions {
   readonly queuePlaces?: Readonly<Record<string, number>> | undefined;
   /** The project's queues, for one project or a map keyed by project id. */
   readonly projectSettings?: ProjectSettingsSource | undefined;
-  /** Aliases of projectSettings used by callers. */
-  readonly queues?: ProjectSettingsSource | undefined;
-  readonly projectQueues?: ProjectSettingsSource | undefined;
-  readonly queueSettings?: ProjectSettingsSource | undefined;
-  readonly projectQueueSettings?: ProjectSettingsSource | undefined;
-  /** The home's agent settings, or the shared limiter they are loaded into. */
-  readonly agents?: AgentsSettings | AgentLimiter | undefined;
-  readonly agentsSettings?: AgentsSettings | undefined;
-  readonly agentSettings?: AgentsSettings | undefined;
+  /** The home's agent settings. */
+  readonly agents?: AgentsSettings | undefined;
+  /** The agent places shared with sessions; without it the module makes its own from `agents`. */
   readonly agentLimiter?: AgentLimiter | undefined;
-  readonly limiter?: AgentLimiter | undefined;
 }
 
 /** The tasks module on one store. */
@@ -490,12 +483,6 @@ export interface Tasks {
   barSteps(task: Task): readonly TaskBarStep[];
   /** The agent place a task holds, to hand to its AgentSessions session. */
   agentPlace(id: string): AgentPlace | undefined;
-  taskPlace(id: string): AgentPlace | undefined;
-  placeOf(id: string): AgentPlace | undefined;
-  placeFor(id: string): AgentPlace | undefined;
-  agentPlaceOf(id: string): AgentPlace | undefined;
-  takePlace(id: string): AgentPlace | undefined;
-  takeAgentPlace(id: string): AgentPlace | undefined;
   updateRules(id: string, changes: TaskRuleChanges): Task;
   setAfter(id: string, after: readonly string[]): Task;
   /** Puts a task before the other queued tasks of its queue. */
@@ -510,16 +497,10 @@ export interface Tasks {
   reschedule(id: string, start: TaskStart): Task;
   /** Confirms a repeating task once, so its times may run. */
   confirm(id: string): Task;
-  /** The same as confirm, named for repeating tasks. */
-  confirmRepeat(id: string): Task;
-  /** The same as confirm, named for repeating tasks. */
-  confirmRepeating(id: string): Task;
   /** Uses new project queue settings for later starts and opens. */
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void;
   /** A project left the home: clear its settings and leave its queued tasks waiting. */
   unserveProject(projectId: string): void;
-  /** Uses new project queue settings for every project. */
-  setQueues(settings: ProjectSettings): void;
   /** Uses new home agent settings for later starts. */
   setAgentsSettings(settings: AgentsSettings): void;
   /**

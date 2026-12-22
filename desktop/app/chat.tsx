@@ -48,11 +48,11 @@ import { outgoing, replyRuns, turnStartIn } from "../src/logic/botfield";
 import { perFrame, type Schedule } from "../src/logic/frames";
 import { messageOf } from "../src/logic/host";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
-import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck } from "../src/logic/steps";
+import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck, workingDotPulses } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
-import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
+import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine, toggled, cellKey } from "../src/logic/transcript";
 import { messageLineText, serverLineText } from "../src/logic/serverlines";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
@@ -772,11 +772,7 @@ type WorkingSource = {
  * clock state keeps its changes from redrawing the list or the rows.
  */
 function WorkingLineView(props: { readonly source: () => WorkingSource | undefined; readonly now: () => number }) {
-  const pulse = pulseOpacity(() => {
-    const now = props.source();
-    if (now === undefined || now.output !== "") return false;
-    return now.task === undefined ? now.turnStartedAt !== undefined : now.task.state === "working" && barPulses(now.task, { asking: now.asking });
-  });
+  const pulse = pulseOpacity(() => workingDotPulses(props.source()));
   const current = () => {
     const now = props.source();
     if (now === undefined || now.output !== "") return undefined;
@@ -1302,12 +1298,7 @@ export function ChatPage(props: ChatPageProps) {
   const isOpen = (key: string): boolean => openBlocks().has(key);
   const toggleBlock = (key: string): void => {
     if (!untracked(openBlocks).has(key)) jump.opened();
-    openBlocks.update((now) => {
-      const next = new Set(now);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    openBlocks.update((now) => toggled(now, key));
   };
 
   // Folds a run so that its line stays where it was pressed. A line in its place in the page stays by itself. One that
@@ -2013,10 +2004,7 @@ export function ChatPage(props: ChatPageProps) {
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
-                const cell = computed(() => {
-                  const current = item();
-                  return current.kind === "output" ? `output:${current.index}` : current.key;
-                });
+                const cell = computed(() => cellKey(item()));
                 return (
                   <View class="w-full">
                     {() => {

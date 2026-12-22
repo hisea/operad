@@ -40,7 +40,7 @@ describe("the parts of a check", () => {
       SERVER_COMMAND,
       DESKTOP_COMMAND,
       PHONE_COMMAND,
-        ]);
+    ]);
   });
 
   test("the server part runs install, type check, lint and the suite, and leaves the apps to the other part", () => {

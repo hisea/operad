@@ -8,15 +8,7 @@
 import { MCP_TOOL, match, type AccessProfile, type ToolCall, type Verdict } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 import { AGY_TOOL_TABLE } from "./tools.ts";
-
-/** The first string among `names`, as Antigravity writes its argument keys. */
-function field(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
-  for (const name of names) {
-    const value = args[name];
-    if (typeof value === "string" && value.length > 0) return value;
-  }
-  return undefined;
-}
+import { firstString } from "../access/base.ts";
 
 /**
  * The keys Antigravity's own tool schemas put a path under, beside the ones a
@@ -38,13 +30,13 @@ const PATH_KEYS = [
 
 /** The path an Antigravity file call names, with the same path under the lower-case key. */
 function pathInput(args: Record<string, unknown>): Record<string, unknown> {
-  const path = field(args, ...PATH_KEYS);
+  const path = firstString(args, ...PATH_KEYS);
   return path === undefined ? args : { ...args, path };
 }
 
 /** The command an Antigravity shell call names. */
 function commandInput(args: Record<string, unknown>): Record<string, unknown> {
-  const command = field(args, "CommandLine", "command", "Command", "cmd");
+  const command = firstString(args, "CommandLine", "command", "Command", "cmd");
   return command === undefined ? args : { ...args, command };
 }
 
@@ -63,7 +55,7 @@ const INERT_TOOLS = new Set(["invoke_subagent", "read_url_content", "search_web"
  */
 function operadMcp(toolName: string, args: Record<string, unknown>): boolean {
   if (toolName.toLowerCase() === "call_mcp_tool") {
-    const server = field(args, "ServerName", "server", "serverName");
+    const server = firstString(args, "ServerName", "server", "serverName");
     if (server !== undefined && server === "operad") return true;
   }
   return toolName.startsWith("operad__") || toolName.startsWith("mcp__operad__");
@@ -100,8 +92,8 @@ export function mapAgyCall(
     case "grep_search":
       return { mapped: "grep", input: pathInput(args) };
     case "call_mcp_tool": {
-      const server = field(args, "ServerName", "server", "serverName");
-      const tool = field(args, "ToolName", "tool", "toolName");
+      const server = firstString(args, "ServerName", "server", "serverName");
+      const tool = firstString(args, "ToolName", "tool", "toolName");
       if (server !== undefined && tool !== undefined) {
         return { mapped: MCP_TOOL, input: { server, tool } };
       }

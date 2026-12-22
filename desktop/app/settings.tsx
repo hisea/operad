@@ -43,7 +43,7 @@ import { TaskId } from "./taskid";
 import { nudgedTransparency } from "../src/logic/sidebarglass";
 import { chooseTransparency, transparency } from "./transparency";
 import { codeStyle, readStyle } from "./typeface";
-import { Button, Icon, Sheet, Toolbar } from "./ui";
+import { Button, Icon, Sheet, Toolbar, closeOnReset } from "./ui";
 
 /** The 680px column of a section. */
 function SectionColumn(props: { readonly children?: JSX.Element }) {
@@ -818,14 +818,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   const tailnet = (): JSX.Element => <TailnetSection node={node} view={view} computer={props.computer} />;
   const workerNodes = (): JSX.Element => <NodesSection nodes={nodes} view={nodesView} />;
   const opened = signal(false);
-  let lastReset = props.reset?.() ?? 0;
-  effect(() => {
-    const tick = props.reset?.() ?? 0;
-    if (tick !== lastReset) {
-      lastReset = tick;
-      opened.set(false);
-    }
-  });
+  closeOnReset(props.reset, () => opened.set(false));
   return (
     <Sheet>
       {() => {

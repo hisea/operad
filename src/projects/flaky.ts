@@ -5,11 +5,11 @@
  * the records stay in the store.
  */
 
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { MachineLoad } from "../platform/load.ts";
 import { isRecord } from "../platform/support.ts";
-import type { JsonObject, JsonValue, Store } from "../store/index.ts";
+import type { JsonObject, Store } from "../store/index.ts";
 import { flakyLoadLimitOf } from "./notcode.ts";
 import type { FailedRerun } from "./settings.ts";
 
@@ -214,16 +214,6 @@ export function listFlakyTests(store: Store, repository?: string): readonly Flak
   );
 }
 
-/** The flaky record of one test, or undefined. */
-export function flakyTestFor(
-  store: Store,
-  repository: string,
-  name: string,
-): FlakyRecord | undefined {
-  const object = store.get(FLAKY_TEST_TYPE, recordKey(repository, name));
-  return object === undefined ? undefined : recordOf(object.id, object.data);
-}
-
 /** True when a record's practiced passes on rerun reach the threshold. */
 export function isFlaky(
   record: FlakyRecord,
@@ -332,74 +322,3 @@ export function listRerunCounts(store: Store): readonly RerunCount[] {
       (left.name < right.name ? -1 : left.name > right.name ? 1 : 0),
   );
 }
-
-/** A path inside the project's real root, or undefined when it leaves it. */
-export function projectRelativeRule(projectPath: string, rule: string | undefined): string | undefined {
-  if (rule === undefined) return undefined;
-  try {
-    const root = realpathSync(projectPath);
-    const path = realpathSync(join(root, rule));
-    const inside = relative(root, path);
-    if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) return undefined;
-    return readFileSync(path, "utf8").replace(/\r\n/g, "\n").trim();
-  } catch {
-    return undefined;
-  }
-}
-
-export const FLAKY_RULE =
-  "A test that failed and then passed on rerun is a bug until shown otherwise. Do not raise a timeout or add a retry inside a test to make it pass.";
-
-/** The brief text for a flaky test record. */
-export function flakyBrief(projectPath: string, record: FlakyRecord): string {
-  const latest = [...record.occurrences].reverse()[0];
-  const file = [...record.occurrences].reverse().find((entry) => entry.file !== undefined)?.file;
-  const where =
-    file === undefined
-      ? "a file that is not known"
-      : `\`${file}\``;
-  const lines = [
-    `The test \`${record.name}\` in ${where} failed and then passed on its own rerun ${record.occurrences.length} times.`,
-    "",
-    "It happened in:",
-    ...record.occurrences.map(
-      (entry) => `- ${entry.task} at ${new Date(entry.at).toISOString()}`,
-    ),
-  ];
-  const failures = record.occurrences.filter((entry) => entry.excerpt !== "").slice(-2);
-  if (failures.length === 0) lines.push("", "(no log was left to quote)");
-  for (const entry of failures) {
-    lines.push("", `${entry.task} at ${new Date(entry.at).toISOString()}:`, "```", entry.excerpt, "```");
-  }
-  const stress = latest?.stress;
-  if (stress !== undefined) {
-    lines.push(
-      "",
-      "Reproduce it:",
-      "```sh",
-      stress
-        .replace(/\{(name|pattern)\}/g, (_whole, kind: string) =>
-          shellQuote(
-            kind === "name"
-              ? record.name
-              : `^${record.name.replace(/ > /g, " ").replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`,
-          ),
-        )
-        .replace(/\{file\}/g, file === undefined ? "" : shellQuote(file)),
-      "```",
-    );
-  }
-  lines.push(
-    "",
-    "The rule for flaky tests:",
-    "",
-    projectRelativeRule(projectPath, latest?.rule) ?? FLAKY_RULE,
-  );
-  return lines.join("\n");
-}
-
-function shellQuote(text: string): string {
-  return `'${text.replace(/'/g, `'\\''`)}'`;
-}
-
-export type FlakyValue = JsonValue;

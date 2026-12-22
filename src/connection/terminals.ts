@@ -7,11 +7,10 @@
  * follows. Only a request from this machine reaches a terminal (`isLocalRequest`).
  */
 
-import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { spawnPty, systemClock, type Clock, type Exit } from "../platform/index.ts";
-import { messageOf } from "../platform/support.ts";
+import { messageOf, isDirectory } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
 import { HttpRefusal } from "./resources.ts";
 import { CLIENT_TOKEN_OBJECT_TYPE, CLIENT_TOKEN_RENAMED_CAUSE, CLIENT_TOKEN_REVOKED_CAUSE } from "./tokens.ts";
@@ -143,14 +142,6 @@ function checkSize(cols: number, rows: number): void {
     if (!Number.isInteger(value) || value < 1 || value > MAX_SIZE) {
       throw new HttpRefusal(400, `${name} must be a whole number from 1 to ${MAX_SIZE}`);
     }
-  }
-}
-
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
   }
 }
 
@@ -297,7 +288,7 @@ export class Terminals {
     } else {
       folder = this.options.home ?? homedir();
     }
-    if (!isAbsolute(folder) || !isFolder(folder)) throw new HttpRefusal(409, `the folder ${folder} is not there`);
+    if (!isAbsolute(folder) || !isDirectory(folder)) throw new HttpRefusal(409, `the folder ${folder} is not there`);
     this.count += 1;
     const id = `terminal-${this.count}`;
     let terminal: Terminal;

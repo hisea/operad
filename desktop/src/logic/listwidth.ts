@@ -4,6 +4,8 @@
  * `desktop.json` as `listWidth`. One width for every page with such a list.
  */
 
+import { parsedSettings } from "./settings";
+
 /** The narrowest list (`InboxDrag`). */
 export const LIST_MIN = 260;
 /** The widest list in a window that has the room. */
@@ -16,19 +18,6 @@ export const LIST_STEP = 16;
 export const SHEET_MIN = 360;
 /** The sheet's margin on the right (8) and its two border lines (1 each) beside the list and the sidebar. */
 const SHEET_FRAME = 10;
-
-type SettingsFile = Record<string, unknown>;
-
-function parsed(text: string | undefined): SettingsFile {
-  if (text === undefined) return {};
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as SettingsFile;
-  } catch {
-    // Not JSON: no saved width.
-  }
-  return {};
-}
 
 /** The saved width is applied only while the person has not chosen one: a late read of the file never undoes a drag. */
 export class ListWidthLoad {
@@ -59,14 +48,14 @@ export function clampListWidth(width: number, max: number = LIST_MAX): number {
 
 /** The width saved in the file: in range when it was out of range, the default when missing or not a number. */
 export function listWidthOf(text: string | undefined): number {
-  const value = parsed(text).listWidth;
+  const value = parsedSettings(text).listWidth;
   if (typeof value !== "number") return LIST_DEFAULT;
   return clampListWidth(value);
 }
 
 /** The file's text with the list width in it, every other key kept. */
 export function withListWidth(text: string | undefined, width: number): string {
-  return `${JSON.stringify({ ...parsed(text), listWidth: clampListWidth(width) }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), listWidth: clampListWidth(width) }, null, 2)}\n`;
 }
 
 /** The width a drag gives: where the list was when it began, moved by how far the pointer went. */

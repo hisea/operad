@@ -31,3 +31,40 @@ export function isPassingFailureMessage(message: string): boolean {
   }
   return NETWORK.test(text) || SERVICE.test(text);
 }
+
+/** A message that says the model's service takes no more right now. */
+export const UNAVAILABLE = /\b429\b|\b(?:503|529)\b|overloaded|rate[ _-]?limit|too many requests/i;
+/** A message that says the plan is used up. */
+export const USAGE_LIMIT =
+  /usage[ _-]?limit|quota|exceeded your (?:current )?(?:usage|plan|quota)|insufficient[ _-]credit|out of credits/i;
+const RETRY_AFTER =
+  /\b(?:retry[- ]after|try again (?:in|after)|retry in|available(?: again)? in|resets? in)\s*[:=]?\s*(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|mo(?:nths?)?)?(?![a-z])/i;
+
+/** The seconds a model's message says to wait. */
+export function retryAfterSecsOf(message: string): number | undefined {
+  const found = RETRY_AFTER.exec(message);
+  if (found === null) return undefined;
+  const unit = found[2];
+  if (unit === undefined && /^\s*[a-z]/i.test(message.slice(found.index + found[0].length))) {
+    return undefined;
+  }
+  const value = Number(found[1]);
+  if (!Number.isFinite(value) || value <= 0) return undefined;
+  const unitName = (unit ?? "s").toLowerCase();
+  const factor =
+    unitName.startsWith("millisecond") || unitName === "ms"
+      ? 1 / 1000
+      : unitName.startsWith("min") || unitName === "m"
+        ? 60
+        : unitName.startsWith("h")
+          ? 60 * 60
+          : unitName.startsWith("mo")
+            ? 30 * 24 * 60 * 60
+            : unitName.startsWith("w")
+              ? 7 * 24 * 60 * 60
+              : unitName.startsWith("d")
+                ? 24 * 60 * 60
+                : 1;
+  const seconds = Math.ceil(value * factor);
+  return seconds > 0 ? seconds : undefined;
+}

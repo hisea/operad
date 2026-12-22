@@ -300,7 +300,7 @@ export async function createTelegramWorld(options: {
   const tasks = openTasks({
     store,
     clock: () => 1_700_000_000_000,
-    agentsSettings: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
   });
   writeFileSync(
     join(home, "telegram.json"),
