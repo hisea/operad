@@ -112,13 +112,6 @@ export function removeFile(client: OperadClient, chat: string, key: string): voi
   if (chip.state === "ready" && chip.upload !== undefined) void client.removeUpload(chat, chip.upload).catch(() => undefined);
 }
 
-/** The message was sent: the files it took leave the field, the text too. A file that failed stays, with its line. */
-export function sentFiles(chat: string, sent: readonly string[]): void {
-  const now = heldOf(chat);
-  now.chips.update((chips) => chips.filter((chip) => chip.upload === undefined || !sent.includes(chip.upload)));
-  now.text.set("");
-}
-
 /** The files the system's dialog gave. */
 export function incomingOfPicked(picked: readonly PickedFile[]): readonly Incoming[] {
   return picked.map((one) => ({

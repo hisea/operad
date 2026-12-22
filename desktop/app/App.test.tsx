@@ -11320,3 +11320,91 @@ test("jump: a long page of a link, at its top as it opens, has the button, and t
   const panel = app.layout("id:link-panel:person");
   expect(near((panel?.y ?? 0) + (panel?.height ?? 0) + 12, (list?.y ?? 0) + (list?.height ?? 0))).toBe(true);
 });
+
+test("what is written while a message is sent stays; a refused message comes back in front of it, in a task's field and in a bot's with its files", async () => {
+  const w = running();
+  const own = task("t9", "working", { title: "Agent task", owner: { type: "bot", id: "b1" } });
+  w.botsResponse = () => namedBot("Tech Lead");
+  w.tasks = [own];
+  w.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own });
+  w.chats.set("chat-b1", botChat());
+  let refuse = true;
+  const posted: unknown[] = [];
+  w.sendMessage = (id, body) => {
+    posted.push(JSON.parse(body));
+    return refuse ? { delay: 1_000, status: 503, body: { message: "the server is busy" } } : { delay: 1_000, body: { chat: id, delivered: true } };
+  };
+  let uploaded = 0;
+  const app = await openApp(w, {
+    time: 10_000,
+    network: {
+      [`POST ${LOCAL}/v1/chats/chat-b1/uploads?*`]: () => {
+        uploaded += 1;
+        return { body: { id: `u${uploaded}`, name: `${uploaded}.txt`, type: "text/plain", size: 4, picture: false } };
+      },
+    },
+  });
+  const answer = async (): Promise<void> => {
+    await app.clock?.runFor(1_000);
+  };
+
+  // A task's field.
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:open:t9");
+  await app.press("id:open:t9");
+  await app.waitFor("id:who:m2");
+  await app.type("id:draft", "first");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  await app.type("id:draft", "second");
+  await app.press("id:send");
+  await answer();
+  await app.waitFor("text:the server is busy");
+  expect(app.value("id:draft")).toBe("first\n\nsecond");
+  expect(posted).toEqual([{ text: "first" }]);
+  refuse = false;
+  await app.press("id:send");
+  await app.type("id:draft", "third");
+  await answer();
+  await app.waitUntil(() => posted.length === 2);
+  expect(app.value("id:draft")).toBe("third");
+
+  // A bot's field, with files.
+  refuse = true;
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:chat:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:who:m2");
+  w.picks.push({ name: "1.txt", text: "one." }, { name: "2.txt", text: "two." });
+  await app.press("id:add-file");
+  await app.waitFor("text:4 B");
+  await app.type("id:draft", "with a file");
+  await app.press("id:send");
+  expect(app.value("id:draft")).toBe("");
+  expect(app.shows("id:chip:file-1")).toBe(false);
+  await app.press("id:add-file");
+  await app.waitFor("id:chip:file-2");
+  await app.type("id:draft", "more");
+  await answer();
+  await app.waitFor("text:the server is busy");
+  expect(app.value("id:draft")).toBe("with a file\n\nmore");
+  expect(app.shows("id:chip:file-1")).toBe(true);
+  expect(app.shows("id:chip:file-2")).toBe(true);
+
+  // The page is left during the send: a refused message is there when it is opened again, a taken one is not.
+  for (const taken of [false, true]) {
+    refuse = !taken;
+    await app.type("id:draft", "kept");
+    await app.press("id:send");
+    await app.press("id:nav:tasks");
+    await app.waitFor("id:open:t9");
+    await answer();
+    await app.press("id:nav:bot:b1");
+    await app.waitFor("id:chat:b1");
+    await app.press("id:chat:b1");
+    await app.waitFor("id:draft");
+    expect(app.value("id:draft")).toBe(taken ? "" : "with a file\n\nmorekept");
+    expect(app.shows("id:chip:file-1")).toBe(!taken);
+  }
+});
