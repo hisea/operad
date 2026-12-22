@@ -666,7 +666,8 @@ function Page(props: { readonly client: OperadClient }) {
   let renamed: Route | undefined;
   const go = (next: Route): void => {
     if (next.page !== "chat") streamReconnecting.set(false);
-    route.set(next);
+    // A topic's message field names its own chat; a bot's settings go back to the bot's.
+    route.set(next.page === "botsettings" ? { ...next, chat: botChatOf(next.bot) } : next);
   };
   return (
     <View class="flex-1 flex-row">
@@ -777,6 +778,7 @@ function Page(props: { readonly client: OperadClient }) {
                 },
               }}
               bot={{ id: bot.bot, name: presentName(bot.bot, bot.name) }}
+              {...(bot.section === undefined ? {} : { section: bot.section })}
               back={() => {
                 const page = { page: "bot", bot: bot.bot, name: bots().find((one) => one.id === bot.bot)?.name ?? bot.name, chat: bot.chat } as const;
                 // In a narrow window Settings is opened from the bot's chat, which is the sheet: Back goes there, as Create does.
