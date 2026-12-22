@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cleanStandInRoots, standInRoot } from "./stand-in-root.ts";
 import { fakeRadian } from "./radian/support.ts";
 import { fakeSpawn } from "./claude/fake-claude.ts";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -73,18 +74,26 @@ async function assertEndsWhenFolderGone(
   }
 }
 
-async function assertEndsWhenParentGone(
+/**
+ * Starts `args` under a host of its own, which also writes `input` to it. Once
+ * `ready` exists the host is killed; `after` then runs, and the program must be
+ * gone within `goneMs`.
+ */
+async function assertEndsWhenHostKilled(
   root: string,
-  fixture: string,
+  args: readonly string[],
   environment: Record<string, string>,
-  marker: string,
+  input: string,
+  ready: string,
+  goneMs: number,
+  after: () => void = () => undefined,
 ): Promise<void> {
-  const pidFile = join(root, "fixture.pid");
+  const pidFile = join(root, "started.pid");
   const hostScript = [
     'const { spawn } = require("node:child_process");',
     'const { writeFileSync } = require("node:fs");',
-    `const child = spawn(process.execPath, [${JSON.stringify(fixture)}], { env: { ...process.env, ...${JSON.stringify(environment)}, ${STARTER_VARIABLE}: String(process.pid) }, cwd: ${JSON.stringify(process.cwd())}, stdio: ["pipe", "ignore", "ignore"] });`,
-    `child.stdin.write(${JSON.stringify(RPC)});`,
+    `const child = spawn(process.execPath, ${JSON.stringify(args)}, { env: { ...process.env, ...${JSON.stringify(environment)}, ${STARTER_VARIABLE}: String(process.pid) }, cwd: ${JSON.stringify(process.cwd())}, stdio: ["pipe", "ignore", "ignore"] });`,
+    `child.stdin.write(${JSON.stringify(input)});`,
     `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
     "setInterval(() => undefined, 1000);",
   ].join("\n");
@@ -94,23 +103,24 @@ async function assertEndsWhenParentGone(
     stdout: "ignore",
     stderr: "ignore",
   });
-  const hostPid = checkedPid(host.pid, "the fixture host pid");
-  let fixturePid: number | undefined;
+  const hostPid = checkedPid(host.pid, "the host pid");
+  let startedPid: number | undefined;
   try {
-    await waitForFile(marker);
-    fixturePid = await waitForPid(pidFile);
+    await waitForFile(ready);
+    startedPid = await waitForPid(pidFile);
     process.kill(hostPid, "SIGKILL");
     await host.exited;
-    await waitForGone(fixturePid, 5_000);
+    after();
+    await waitForGone(startedPid, goneMs);
   } finally {
     try {
       process.kill(hostPid, "SIGKILL");
     } catch {
       // Already gone.
     }
-    if (fixturePid !== undefined && alive(fixturePid)) {
+    if (startedPid !== undefined && alive(startedPid)) {
       try {
-        process.kill(fixturePid, "SIGKILL");
+        process.kill(startedPid, "SIGKILL");
       } catch {
         // Already gone.
       }
@@ -118,64 +128,27 @@ async function assertEndsWhenParentGone(
   }
 }
 
+/** Each stand-in that can wait for a release, and where its program is once made under `root`. */
+const GATED: readonly (readonly [string, "FAKE_AGY" | "FAKE_GROK" | "FAKE_RADIAN", (root: string) => Promise<string>])[] = [
+  ["agy", "FAKE_AGY", async () => FAKE_AGY],
+  ["grok", "FAKE_GROK", async () => FAKE_GROK],
+  ["radian", "FAKE_RADIAN", async (root) => join(await fakeRadian(root), "radian")],
+];
+
 describe("gated fake servers", () => {
-  test("the gated fake agy server ends when its folder or parent is gone", async () => {
-    const folderRoot = await tempRoot();
-    const folderMarker = join(folderRoot, "marker");
-    const folderRelease = join(folderRoot, "release");
-    const folderEnv = gatedEnv(folderMarker, folderRelease, "FAKE_AGY");
-    await assertEndsWhenFolderGone(folderRoot, async () => FAKE_AGY, folderEnv, folderMarker);
+  for (const [name, prefix, fixture] of GATED) {
+    test(`the gated fake ${name} server ends when its folder or parent is gone`, async () => {
+      const folderRoot = await tempRoot();
+      const folderMarker = join(folderRoot, "marker");
+      const folderEnv = gatedEnv(folderMarker, join(folderRoot, "release"), prefix);
+      await assertEndsWhenFolderGone(folderRoot, () => fixture(folderRoot), folderEnv, folderMarker);
 
-    const parentRoot = await tempRoot();
-    const parentMarker = join(parentRoot, "marker");
-    const parentRelease = join(parentRoot, "release");
-    await assertEndsWhenParentGone(
-      parentRoot,
-      FAKE_AGY,
-      gatedEnv(parentMarker, parentRelease, "FAKE_AGY"),
-      parentMarker,
-    );
-  });
-
-  test("the gated fake grok server ends when its folder or parent is gone", async () => {
-    const folderRoot = await tempRoot();
-    const folderMarker = join(folderRoot, "marker");
-    const folderRelease = join(folderRoot, "release");
-    const folderEnv = gatedEnv(folderMarker, folderRelease, "FAKE_GROK");
-    await assertEndsWhenFolderGone(folderRoot, async () => FAKE_GROK, folderEnv, folderMarker);
-
-    const parentRoot = await tempRoot();
-    const parentMarker = join(parentRoot, "marker");
-    const parentRelease = join(parentRoot, "release");
-    await assertEndsWhenParentGone(
-      parentRoot,
-      FAKE_GROK,
-      gatedEnv(parentMarker, parentRelease, "FAKE_GROK"),
-      parentMarker,
-    );
-  });
-
-  test("the gated fake radian server ends when its folder or parent is gone", async () => {
-    const folderRoot = await tempRoot();
-    const folderMarker = join(folderRoot, "marker");
-    const folderRelease = join(folderRoot, "release");
-    const folderEnv = gatedEnv(folderMarker, folderRelease, "FAKE_RADIAN");
-    await assertEndsWhenFolderGone(folderRoot, async () => {
-      const directory = await fakeRadian(folderRoot);
-      return join(directory, "radian");
-    }, folderEnv, folderMarker);
-
-    const parentRoot = await tempRoot();
-    const parentMarker = join(parentRoot, "marker");
-    const parentRelease = join(parentRoot, "release");
-    const directory = await fakeRadian(parentRoot);
-    await assertEndsWhenParentGone(
-      parentRoot,
-      join(directory, "radian"),
-      gatedEnv(parentMarker, parentRelease, "FAKE_RADIAN"),
-      parentMarker,
-    );
-  });
+      const parentRoot = await tempRoot();
+      const marker = join(parentRoot, "marker");
+      const environment = gatedEnv(marker, join(parentRoot, "release"), prefix);
+      await assertEndsWhenHostKilled(parentRoot, [await fixture(parentRoot)], environment, RPC, marker, 5_000);
+    });
+  }
 });
 
 describe("the release wait helper", () => {
@@ -214,51 +187,14 @@ describe("the release wait helper", () => {
   test("it ends when its parent is gone", async () => {
     const root = await tempRoot();
     const ready = join(root, "ready");
-    const release = join(root, "release");
-    const pidFile = join(root, "waiter.pid");
-    const hostScript = [
-      'const { spawn } = require("node:child_process");',
-      'const { writeFileSync } = require("node:fs");',
-      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(script)}], { env: { ...process.env, ${STARTER_VARIABLE}: String(process.pid), WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)} }, stdio: "ignore" });`,
-      `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
-      "setInterval(() => undefined, 1000);",
-    ].join("\n");
-    const host = Bun.spawn([process.execPath, "-e", hostScript], {
-      env: { ...process.env },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    const hostPid = checkedPid(host.pid, "the waiter host pid");
-    let waiterPid: number | undefined;
-    try {
-      await waitForFile(ready);
-      waiterPid = await waitForPid(pidFile);
-      process.kill(hostPid, "SIGKILL");
-      await host.exited;
-      await waitForGone(waiterPid, 5_000);
-    } finally {
-      try {
-        process.kill(hostPid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-      if (waiterPid !== undefined && alive(waiterPid)) {
-        try {
-          process.kill(waiterPid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-    }
+    const environment = { WAIT_READY: ready, WAIT_RELEASE: join(root, "release") };
+    await assertEndsWhenHostKilled(root, ["-e", script], environment, "", ready, 5_000);
   });
 
   test("it ends when its parent was already gone before it began waiting", async () => {
     const root = await tempRoot();
     const ready = join(root, "ready");
-    const release = join(root, "release");
     const go = join(root, "go");
-    const pidFile = join(root, "waiter.pid");
     const heldScript = [
       'import { existsSync, writeFileSync } from "node:fs";',
       'import { basename, dirname } from "node:path";',
@@ -271,42 +207,8 @@ describe("the release wait helper", () => {
       "}",
       "await waitForRelease(process.env.WAIT_RELEASE);",
     ].join("\n");
-    const hostScript = [
-      'const { spawn } = require("node:child_process");',
-      'const { writeFileSync } = require("node:fs");',
-      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(heldScript)}], { env: { ...process.env, ${STARTER_VARIABLE}: String(process.pid), WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)}, WAIT_GO: ${JSON.stringify(go)} }, stdio: "ignore" });`,
-      `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
-      "setInterval(() => undefined, 1000);",
-    ].join("\n");
-    const host = Bun.spawn([process.execPath, "-e", hostScript], {
-      env: { ...process.env },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    const hostPid = checkedPid(host.pid, "the waiter host pid");
-    let waiterPid: number | undefined;
-    try {
-      await waitForFile(ready);
-      waiterPid = await waitForPid(pidFile);
-      process.kill(hostPid, "SIGKILL");
-      await host.exited;
-      writeFileSync(go, "");
-      await waitForGone(waiterPid, 3_000);
-    } finally {
-      try {
-        process.kill(hostPid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-      if (waiterPid !== undefined && alive(waiterPid)) {
-        try {
-          process.kill(waiterPid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
-      }
-    }
+    const environment = { WAIT_READY: ready, WAIT_RELEASE: join(root, "release"), WAIT_GO: go };
+    await assertEndsWhenHostKilled(root, ["-e", heldScript], environment, "", ready, 3_000, () => writeFileSync(go, ""));
   });
 });
 
@@ -343,4 +245,29 @@ describe("the fake claude wait step", () => {
     await waitUntil(() => fake.exitCode !== null || fake.signalCode !== null, 2_000);
     expect(await exited).toEqual({ code: 0, signal: null });
   });
+});
+
+test("cleaning up the stand-in folders ends a fake server left by a failed test", async () => {
+  const root = await standInRoot();
+  const marker = join(root, "started");
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => undefined, 1000);`,
+    ],
+    { env: { ...process.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+  );
+  const pid = checkedPid(child.pid, "the fake server pid");
+  try {
+    await waitForFile(marker);
+    await cleanStandInRoots();
+    await waitForGone(pid);
+    expect(alive(pid)).toBe(false);
+  } finally {
+    if (alive(pid)) {
+      process.kill(pid, "SIGKILL");
+      await child.exited;
+    }
+  }
 });

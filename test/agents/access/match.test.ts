@@ -1,103 +1,138 @@
 import { expect, test } from "bun:test";
-import { findGrant, match, readProfile, withDefaultAccess, type AccessProfile } from "../../../src/agents/access/index.ts";
+import {
+  ACCESS_LEVELS,
+  findGrant,
+  isAccessLevel,
+  isReadOnlyCommand,
+  match,
+  readProfile,
+  withAccessLevel,
+  withDefaultAccess,
+  type AccessProfile,
+} from "../../../src/agents/access/index.ts";
 
 const HOME = "/home/u";
 const CWD = "/work/project";
 
-function bash(profile: AccessProfile, command: string): ReturnType<typeof match> {
-  return match(profile, { tool: "bash", input: { command }, cwd: CWD }, { home: HOME });
+type Verdict = ReturnType<typeof match>;
+type Want = Readonly<Record<string, unknown>>;
+
+const ALLOW: Want = { allow: true };
+/** Not run as it is: refused, or asked about. */
+const REFUSE: Want = { allow: false };
+/** Refused outright: nobody is asked. */
+const DENY: Want = { allow: false, ask: undefined };
+const ASK: Want = { allow: false, ask: true };
+const says = (text: string): Want => ({ reason: expect.stringContaining(text) });
+
+/** Holds one verdict against what is wanted; an allow is the whole verdict, anything else its named fields. */
+function judged(subject: unknown, verdict: Verdict, want: Want): void {
+  const seen = verdict.allow ? verdict : { ask: undefined, ...verdict };
+  if (want["allow"] === true) expect([subject, seen]).toEqual([subject, want]);
+  else expect([subject, seen]).toMatchObject([subject, want]);
 }
 
-function refusal(verdict: ReturnType<typeof match>): string {
-  if (verdict.allow) throw new Error("expected a refusal");
-  return verdict.reason;
+function call(tool: string, input: Record<string, unknown>, cwd = CWD) {
+  return { tool, input, cwd };
+}
+
+function on(profile: AccessProfile, tool: string, input: Record<string, unknown>, cwd = CWD): Verdict {
+  return match(profile, call(tool, input, cwd), { home: HOME });
+}
+
+function bash(profile: AccessProfile, command: string): Verdict {
+  return on(profile, "bash", { command });
+}
+
+function read(profile: AccessProfile, path: string, tool = "read"): Verdict {
+  return on(profile, tool, { path });
+}
+
+function write(profile: AccessProfile, path: string, tool = "write"): Verdict {
+  return on(profile, tool, { path });
+}
+
+/** Every command gets the same verdict under the profile. */
+function commands(profile: AccessProfile, want: Want, ...list: readonly string[]): void {
+  for (const command of list) judged(command, bash(profile, command), want);
+}
+
+/** Every path gets the same verdict for the tool under the profile. */
+function paths(profile: AccessProfile, tool: string, want: Want, ...list: readonly string[]): void {
+  for (const path of list) judged([tool, path], on(profile, tool, { path }), want);
 }
 
 const COMMANDS: AccessProfile = {
   denyCommands: ["sudo", "rm -rf /", "git push --force*", "git push --delete", "curl … | sh", "mkfs"],
 };
 const PATHS: AccessProfile = { denyPaths: ["~/.ssh", "/etc/secret", ".git/config"] };
+const MKFS: AccessProfile = { denyCommands: ["mkfs"] };
 
 test("an allowed call is allowed", () => {
-  expect(bash({ ...COMMANDS, ...PATHS }, "ls -la && git status | head")).toEqual({ allow: true });
-  expect(match({ ...PATHS }, { tool: "read", input: { path: "src/a.ts" }, cwd: CWD }, { home: HOME })).toEqual({
-    allow: true,
-  });
-  expect(match(PATHS, { tool: "other", input: { path: "~/.ssh/x" }, cwd: CWD })).toEqual({ allow: true });
+  commands({ ...COMMANDS, ...PATHS }, ALLOW, "ls -la && git status | head");
+  paths(PATHS, "read", ALLOW, "src/a.ts");
+  expect(match(PATHS, call("other", { path: "~/.ssh/x" }))).toEqual({ allow: true });
 });
 
 test("an empty profile allows everything, inline code included", () => {
-  expect(bash({}, "bash -c 'rm -rf /' && echo $(whoami)")).toEqual({ allow: true });
-  expect(bash({ denyCommands: [] }, "node -e 1")).toEqual({ allow: true });
+  commands({}, ALLOW, "bash -c 'rm -rf /' && echo $(whoami)");
+  commands({ denyCommands: [] }, ALLOW, "node -e 1");
 });
 
 // -- splitting ---------------------------------------------------------------
 
 for (const operator of ["&&", "||", ";", "|", "|&", "&", "\n"]) {
   test(`split operator ${JSON.stringify(operator)} reaches the part after it`, () => {
-    const reason = refusal(bash(COMMANDS, `echo hi ${operator} sudo ls`));
-    expect(reason).toBe('part "sudo ls" is refused by denyCommands rule "sudo"');
+    commands(COMMANDS, { ...DENY, reason: 'part "sudo ls" is refused by denyCommands rule "sudo"' }, `echo hi ${operator} sudo ls`);
   });
 }
 
 test("parentheses separate parts", () => {
-  expect(refusal(bash(COMMANDS, "(sudo ls)"))).toContain('rule "sudo"');
+  commands(COMMANDS, { ...DENY, ...says('rule "sudo"') }, "(sudo ls)");
 });
 
 test("an operator inside quotes or after a backslash does not split", () => {
-  expect(bash(COMMANDS, "echo 'a; sudo ls'")).toEqual({ allow: true });
-  expect(bash(COMMANDS, 'echo "a && sudo ls"')).toEqual({ allow: true });
-  expect(bash(COMMANDS, "echo a\\; sudo ls")).toEqual({ allow: true });
-  expect(bash(COMMANDS, "echo a\\\nsudo ls")).toEqual({ allow: true });
+  commands(COMMANDS, ALLOW, "echo 'a; sudo ls'", 'echo "a && sudo ls"', "echo a\\; sudo ls", "echo a\\\nsudo ls");
 });
 
 test("a quoted operator-looking word does not hide a real command, and 2>&1 is no operator", () => {
-  expect(refusal(bash(COMMANDS, "echo '&&'; sudo ls"))).toContain('rule "sudo"');
-  expect(bash(COMMANDS, "ls nope 2>&1 | head")).toEqual({ allow: true });
+  commands(COMMANDS, { ...DENY, ...says('rule "sudo"') }, "echo '&&'; sudo ls");
+  commands(COMMANDS, ALLOW, "ls nope 2>&1 | head");
 });
 
 test("an unterminated quote runs to the end", () => {
-  expect(bash(COMMANDS, "echo 'sudo ls")).toEqual({ allow: true });
+  commands(COMMANDS, ALLOW, "echo 'sudo ls");
 });
 
 // -- rules -------------------------------------------------------------------
 
 test("the command name is whole and without its directory", () => {
-  expect(refusal(bash(COMMANDS, "/usr/bin/sudo ls"))).toContain('rule "sudo"');
-  expect(bash(COMMANDS, "pseudo ls")).toEqual({ allow: true });
-  expect(bash(COMMANDS, "echo sudo")).toEqual({ allow: true });
+  commands(COMMANDS, { ...DENY, ...says('rule "sudo"') }, "/usr/bin/sudo ls");
+  commands(COMMANDS, ALLOW, "pseudo ls", "echo sudo");
 });
 
 test("leading assignments and wrappers are looked through", () => {
-  expect(refusal(bash(COMMANDS, "FOO=1 sudo ls"))).toContain('rule "sudo"');
-  expect(refusal(bash(COMMANDS, "env -i A=b rm -rf /"))).toContain('rule "rm -rf /"');
-  expect(refusal(bash(COMMANDS, "nohup time command git push --force"))).toContain("git push --force*");
+  commands(COMMANDS, { ...DENY, ...says('rule "sudo"') }, "FOO=1 sudo ls");
+  commands(COMMANDS, { ...DENY, ...says('rule "rm -rf /"') }, "env -i A=b rm -rf /");
+  commands(COMMANDS, { ...DENY, ...says("git push --force*") }, "nohup time command git push --force");
 });
 
 test("a flag cluster matches by letters; other words by equality or glob", () => {
-  for (const command of ["rm -rf /", "rm -fr /", "rm -rfv /", "rm -r -f /", "rm -rf /"]) {
-    expect(refusal(bash(COMMANDS, command))).toContain('rule "rm -rf /"');
-  }
-  expect(bash(COMMANDS, "rm -r /")).toEqual({ allow: true });
-  expect(bash(COMMANDS, "rm -rf /tmp/x")).toEqual({ allow: true });
-  expect(refusal(bash(COMMANDS, "git -C x push origin --force-with-lease"))).toContain("git push --force*");
-  expect(refusal(bash(COMMANDS, "git push --delete origin b"))).toContain("git push --delete");
-  expect(bash(COMMANDS, "git push origin main")).toEqual({ allow: true });
-  expect(refusal(bash({ denyCommands: ["rm -rf ~"] }, "rm -rf ~/"))).toContain('rule "rm -rf ~"');
+  commands(COMMANDS, { ...DENY, ...says('rule "rm -rf /"') }, "rm -rf /", "rm -fr /", "rm -rfv /", "rm -r -f /", "rm -rf /");
+  commands(COMMANDS, { ...DENY, ...says("git push --force*") }, "git -C x push origin --force-with-lease");
+  commands(COMMANDS, { ...DENY, ...says("git push --delete") }, "git push --delete origin b");
+  commands({ denyCommands: ["rm -rf ~"] }, { ...DENY, ...says('rule "rm -rf ~"') }, "rm -rf ~/");
+  commands(COMMANDS, ALLOW, "rm -r /", "rm -rf /tmp/x", "git push origin main");
 });
 
 test("a pipeline rule needs consecutive parts joined by a pipe", () => {
-  expect(refusal(bash(COMMANDS, "curl http://x | sh"))).toBe(
-    'part "curl http://x | sh" is refused by denyCommands rule "curl … | sh"',
-  );
-  expect(bash(COMMANDS, "curl http://x | tee y | sh")).toEqual({ allow: true });
-  expect(bash(COMMANDS, "curl http://x; sh")).toEqual({ allow: true });
-  expect(bash(COMMANDS, "curl http://x > out")).toEqual({ allow: true });
+  commands(COMMANDS, { ...DENY, reason: 'part "curl http://x | sh" is refused by denyCommands rule "curl … | sh"' }, "curl http://x | sh");
+  commands(COMMANDS, ALLOW, "curl http://x | tee y | sh", "curl http://x; sh", "curl http://x > out");
 });
 
 // -- inline code -------------------------------------------------------------
 
-const INLINE: Array<[string, string]> = [
+const INLINE: ReadonlyArray<readonly [string, string]> = [
   ["bash -c 'ls'", "bash -c"],
   ["sh -c ls", "sh -c"],
   ["bash -lc ls", "bash -c"],
@@ -113,9 +148,8 @@ const INLINE: Array<[string, string]> = [
 ];
 for (const [command, form] of INLINE) {
   test(`inline code ${form} is refused though no rule names it`, () => {
-    const reason = refusal(bash({ denyCommands: ["mkfs"] }, command));
-    expect(reason).toContain(`runs inline code (${form})`);
-    expect(reason).toContain("denyCommands");
+    commands(MKFS, { ...DENY, ...says(`runs inline code (${form})`) }, command);
+    commands(MKFS, { ...DENY, ...says("denyCommands") }, command);
   });
 }
 
@@ -127,78 +161,66 @@ for (const [command, form] of [
   ["diff <(ls) b", "<("],
 ] as const) {
   test(`substitution ${form} outside single quotes is refused`, () => {
-    expect(refusal(bash({ denyCommands: ["mkfs"] }, command))).toContain(`inline code (${form})`);
+    commands(MKFS, { ...DENY, ...says(`inline code (${form})`) }, command);
   });
 }
 
 test("substitution in single quotes and plain bash use are allowed", () => {
-  expect(bash({ denyCommands: ["mkfs"] }, "echo '$(ls) `ls`'")).toEqual({ allow: true });
-  expect(bash({ denyCommands: ["mkfs"] }, "bash script.sh")).toEqual({ allow: true });
-  expect(bash({ denyCommands: ["mkfs"] }, "python script.py && node app.js")).toEqual({ allow: true });
+  commands(MKFS, ALLOW, "echo '$(ls) `ls`'", "bash script.sh", "python script.py && node app.js");
 });
 
 // -- paths -------------------------------------------------------------------
 
-function read(profile: AccessProfile, path: string, tool = "read"): ReturnType<typeof match> {
-  return match(profile, { tool, input: { path }, cwd: CWD }, { home: HOME });
-}
-
 test("read, write and edit take their path argument", () => {
   for (const tool of ["read", "write", "edit"]) {
-    expect(refusal(read(PATHS, "/home/u/.ssh/id_ed25519", tool))).toBe(
-      'path "/home/u/.ssh/id_ed25519" is under denyPaths entry "~/.ssh"',
-    );
+    paths(PATHS, tool, { ...DENY, reason: 'path "/home/u/.ssh/id_ed25519" is under denyPaths entry "~/.ssh"' }, "/home/u/.ssh/id_ed25519");
   }
-  expect(match(PATHS, { tool: "read", input: { file_path: "/etc/secret" }, cwd: CWD }).allow).toBe(false);
-  expect(read(PATHS, "/home/u/.sshx/key")).toEqual({ allow: true });
-  expect(read(PATHS, "/home/u")).toEqual({ allow: true });
-  expect(match(PATHS, { tool: "read", input: {}, cwd: CWD })).toEqual({ allow: true });
-  expect(match(PATHS, { tool: "ls", input: {}, cwd: CWD })).toEqual({ allow: true });
-  expect(read(PATHS, "/etc/secret/a", "grep").allow).toBe(false);
+  // These two without a home: an absolute deny needs none.
+  expect(match(PATHS, call("read", { file_path: "/etc/secret" })).allow).toBe(false);
+  expect(match(PATHS, call("read", {}))).toEqual({ allow: true });
+  expect(match(PATHS, call("ls", {}))).toEqual({ allow: true });
+  paths(PATHS, "read", ALLOW, "/home/u/.sshx/key", "/home/u");
+  paths(PATHS, "grep", DENY, "/etc/secret/a");
 });
 
 test("~ is expanded, relative paths are joined to cwd, and .. is resolved", () => {
-  expect(read(PATHS, "~/.ssh").allow).toBe(false);
-  expect(read(PATHS, "~").allow).toBe(true);
-  expect(read(PATHS, "~other/.ssh").allow).toBe(true);
-  expect(refusal(read(PATHS, "../../../etc/secret/x"))).toContain("/etc/secret");
-  expect(read(PATHS, "a/../../../../etc/secret").allow).toBe(false);
-  expect(read(PATHS, "../project/../x").allow).toBe(true);
-  expect(read(PATHS, ".git/config").allow).toBe(false);
-  expect(read(PATHS, "sub/../.git/config/").allow).toBe(false);
-  expect(read(PATHS, "../other/.git/config").allow).toBe(true);
-  expect(read({ denyPaths: ["/"] }, "/anything").allow).toBe(false);
-  expect(read({ denyPaths: [] }, "/anything").allow).toBe(true);
+  paths(PATHS, "read", DENY, "~/.ssh", "a/../../../../etc/secret", ".git/config", "sub/../.git/config/");
+  paths(PATHS, "read", { ...DENY, ...says("/etc/secret") }, "../../../etc/secret/x");
+  paths(PATHS, "read", ALLOW, "~", "~other/.ssh", "../project/../x", "../other/.git/config");
+  paths({ denyPaths: ["/"] }, "read", DENY, "/anything");
+  paths({ denyPaths: [] }, "read", ALLOW, "/anything");
 });
 
 test("a path that only looks safe lexically is allowed: symlinks are not followed", () => {
   // `link` could point at ~/.ssh on disk; the matcher never asks the file system.
-  expect(read(PATHS, "link/id_ed25519")).toEqual({ allow: true });
-  expect(bash(PATHS, "cat link/id_ed25519")).toEqual({ allow: true });
-  expect(bash(PATHS, "cat $HOME/.ssh/id_ed25519").allow).toBe(false);
+  paths(PATHS, "read", ALLOW, "link/id_ed25519");
+  commands(PATHS, ALLOW, "cat link/id_ed25519");
+  commands(PATHS, DENY, "cat $HOME/.ssh/id_ed25519");
 });
 
 test("bash arguments that look like paths are checked", () => {
-  expect(refusal(bash(PATHS, "cat ~/.ssh/id_ed25519"))).toBe(
-    'path "~/.ssh/id_ed25519" is under denyPaths entry "~/.ssh"',
+  commands(PATHS, { ...DENY, reason: 'path "~/.ssh/id_ed25519" is under denyPaths entry "~/.ssh"' }, "cat ~/.ssh/id_ed25519");
+  commands(
+    PATHS,
+    DENY,
+    "echo hi && cat ../../../etc/secret/x",
+    "cat '/etc/secret'",
+    "cp src/a.ts /etc/secret/",
+    "echo x > ~/.ssh/authorized_keys",
+    "echo x >~/.ssh/authorized_keys",
+    "echo x 2>>/etc/secret/log",
+    "tool --out=/etc/secret/f",
+    "/etc/secret/run",
+    "cat .git/config",
+    "echo '~/.ssh'", // quoted words are still words
   );
-  expect(bash(PATHS, "echo hi && cat ../../../etc/secret/x").allow).toBe(false);
-  expect(bash(PATHS, "cat '/etc/secret'").allow).toBe(false);
-  expect(bash(PATHS, "cp src/a.ts /etc/secret/").allow).toBe(false);
-  expect(bash(PATHS, "echo x > ~/.ssh/authorized_keys").allow).toBe(false);
-  expect(bash(PATHS, "echo x >~/.ssh/authorized_keys").allow).toBe(false);
-  expect(bash(PATHS, "echo x 2>>/etc/secret/log").allow).toBe(false);
-  expect(bash(PATHS, "tool --out=/etc/secret/f").allow).toBe(false);
-  expect(bash(PATHS, "/etc/secret/run").allow).toBe(false);
-  expect(bash(PATHS, "cat .git/config").allow).toBe(false);
-  expect(bash(PATHS, "ls -la src && cat README.md 2>&1")).toEqual({ allow: true });
-  expect(bash(PATHS, "echo '~/.ssh'").allow).toBe(false); // quoted words are still words
+  commands(PATHS, ALLOW, "ls -la src && cat README.md 2>&1");
 });
 
 test("commands are checked before paths, and both apply to one call", () => {
   const both = { ...COMMANDS, ...PATHS };
-  expect(refusal(bash(both, "sudo cat ~/.ssh/x"))).toContain("denyCommands");
-  expect(refusal(bash(both, "cat ~/.ssh/x"))).toContain("denyPaths");
+  commands(both, { ...DENY, ...says("denyCommands") }, "sudo cat ~/.ssh/x");
+  commands(both, { ...DENY, ...says("denyPaths") }, "cat ~/.ssh/x");
 });
 
 test("the matcher keeps no state between calls", () => {
@@ -207,19 +229,16 @@ test("the matcher keeps no state between calls", () => {
   expect(bash(COMMANDS, "sudo ls")).toEqual(first);
 });
 
-test("readProfile names the field at fault and keeps only what the matcher reads", () => {
-  expect(readProfile({ denyPaths: ["a"], askCommands: ["x"], network: "none" })).toEqual({
-    ok: true,
-    profile: { denyPaths: ["a"], askCommands: ["x"] },
-  });
-  expect(readProfile({ denyCommands: "sudo" })).toEqual({ ok: false, message: "denyCommands must be an array of strings" });
-  expect(readProfile({ denyPaths: [1] })).toEqual({ ok: false, message: "denyPaths must be an array of strings" });
-  expect(readProfile([])).toEqual({ ok: false, message: "the access profile must be an object" });
-});
+// -- find --------------------------------------------------------------------
+
+const WORK = withDefaultAccess({ defaultAsks: false, background: true });
+const SSH: Want = { allow: false, rule: "~/.ssh" };
+const SUDO: Want = { allow: false, rule: "sudo" };
 
 test("find filter patterns are not paths, while start paths and actions are still judged", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const command of [
+  commands(
+    WORK,
+    ALLOW,
     "find desktop -maxdepth 4 -not -path '*/node_modules/*' -not -path '*/.git/*' | sort",
     "find desktop -maxdepth 4 | sort",
     "find . -path '*/node_modules/*'",
@@ -232,20 +251,13 @@ test("find filter patterns are not paths, while start paths and actions are stil
     "find . -regex '.*/[.]git/.*'",
     "find . -iregex '.*/[.]ssh/.*'",
     "env find . -path '*/.git/*' -name '*.ts'",
-  ]) {
-    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
-  }
-  for (const [command, rule] of [
-    ["find ~/.ssh", "~/.ssh"],
-    ["find .git/config", ".git/config"],
-    ["find ~/.ssh . -name '*.ts'", "~/.ssh"],
-    ["find . ~/.ssh -name x", "~/.ssh"],
-  ] as const) {
-    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule }]);
-  }
-  const gitDenied = withDefaultAccess({ defaultAsks: false, background: true, denyPaths: [".git"] });
-  expect(bash(gitDenied, "find .git -name '*.ts'")).toMatchObject({ allow: false, rule: ".git" });
-  for (const command of [
+  );
+  commands(WORK, SSH, "find ~/.ssh", "find ~/.ssh . -name '*.ts'", "find . ~/.ssh -name x");
+  commands(WORK, { allow: false, rule: ".git/config" }, "find .git/config");
+  commands(withDefaultAccess({ defaultAsks: false, background: true, denyPaths: [".git"] }), { allow: false, rule: ".git" }, "find .git -name '*.ts'");
+  commands(
+    WORK,
+    REFUSE,
     "find . -fprint ~/.ssh/authorized_keys",
     "find . -fprint0 ~/.ssh/id",
     "find . -fprintf ~/.ssh/id %p",
@@ -254,37 +266,30 @@ test("find filter patterns are not paths, while start paths and actions are stil
     "find . -execdir rm ~/.ssh/id {} +",
     "find . -ok rm ~/.ssh/id {} ;",
     "find . -okdir rm ~/.ssh/id {} ;",
-  ]) {
-    expect([command, bash(work, command).allow]).toEqual([command, false]);
-  }
-  for (const command of [
+  );
+  commands(
+    withDefaultAccess({}),
+    { ...ASK, rule: "inline code" },
     "find . -name '*.ts' -exec rm {} +",
     "find . -execdir cat {} ;",
     "find . -ok cat {} ;",
     "find . -okdir cat {} ;",
-  ]) {
-    expect([command, bash(withDefaultAccess({}), command)]).toMatchObject([
-      command,
-      { allow: false, ask: true, rule: "inline code" },
-    ]);
-  }
-  for (const command of [
+  );
+  commands(
+    withAccessLevel({}, "edits"),
+    { ...ASK, rule: "level" },
     "find . -delete",
     "find . -fprint out",
     "find . -fprint0 out",
     "find . -fprintf out %p",
     "find . -fls out",
-  ]) {
-    expect([command, bash(withAccessLevel({}, "edits"), command)]).toMatchObject([
-      command,
-      { allow: false, ask: true, rule: "level" },
-    ]);
-  }
+  );
 });
 
 test("a find redirection is skipped while its target stays judged as a path", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const command of [
+  commands(
+    WORK,
+    ALLOW,
     "find . -maxdepth 4 2>/dev/null -path '*/node_modules/*'",
     "find . -maxdepth 4 2> /dev/null -not -path '*/node_modules/*'",
     "find . -path 2>/dev/null '*/node_modules/*'",
@@ -293,21 +298,14 @@ test("a find redirection is skipped while its target stays judged as a path", ()
     "find . -maxdepth 4 <<< word -path '*/node_modules/*'",
     "find . -maxdepth 4 <<EOF -path '*/node_modules/*'",
     "find . -maxdepth 4 << EOF -path '*/node_modules/*'",
-  ]) {
-    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
-  }
-  for (const command of [
-    "find . 2>~/.ssh/log -name '*.ts'",
-    "find . 2> ~/.ssh/log -name '*.ts'",
-    "find . -name '*.ts' 2>~/.ssh/log",
-  ]) {
-    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
-  }
+  );
+  commands(WORK, SSH, "find . 2>~/.ssh/log -name '*.ts'", "find . 2> ~/.ssh/log -name '*.ts'", "find . -name '*.ts' 2>~/.ssh/log");
 });
 
 test("find global options and -newerXY primaries before filters are parsed", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const command of [
+  commands(
+    WORK,
+    ALLOW,
     "find -H . -name '*.ts'",
     "find -L . -path '*/node_modules/*'",
     "find -P . -path '*/node_modules/*'",
@@ -315,36 +313,27 @@ test("find global options and -newerXY primaries before filters are parsed", () 
     "find -O3 . -path '*/node_modules/*'",
     "find . -newermt 2020 -path '*/node_modules/*'",
     "find . -newerXY 2020 -name '*.ts'",
-  ]) {
-    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
-  }
+  );
 });
 
 test("find exec arguments are ordinary words until their terminator, then find filters resume", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const action of ["-exec", "-execdir", "-ok", "-okdir"]) {
-    const command = `find . ${action} cat -path ~/.ssh/id {} ${action === "-ok" || action === "-okdir" ? ";" : "+"}`;
-    const verdict = bash(withDefaultAccess({}), command);
-    expect([command, verdict.allow, verdict.ask, verdict.allow ? undefined : verdict.rule]).toEqual([
-      command,
-      false,
-      undefined,
-      "~/.ssh",
-    ]);
-  }
-  expect(bash(work, "find . -exec find -path ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash(work, "find . -exec echo + -path ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  for (const command of [
-    "find . -exec echo {} + -path '*/node_modules/*'",
-    "find . -exec echo {} \\; -name '.git/config'",
-  ]) {
-    expect([command, bash(work, command)]).toEqual([command, { allow: true }]);
-  }
+  // A chat's default asks about inline code; the path deny wins over that ask.
+  commands(
+    withDefaultAccess({}),
+    { ...DENY, rule: "~/.ssh" },
+    "find . -exec cat -path ~/.ssh/id {} +",
+    "find . -execdir cat -path ~/.ssh/id {} +",
+    "find . -ok cat -path ~/.ssh/id {} ;",
+    "find . -okdir cat -path ~/.ssh/id {} ;",
+  );
+  commands(WORK, SSH, "find . -exec find -path ~/.ssh/id {} +", "find . -exec echo + -path ~/.ssh/id {} +");
+  commands(WORK, ALLOW, "find . -exec echo {} + -path '*/node_modules/*'", "find . -exec echo {} \\; -name '.git/config'");
 });
 
 test("find primaries consume their operands so later actions are still judged", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const command of [
+  commands(
+    WORK,
+    SSH,
     "find . -fprint -path -exec cat -- -name ~/.ssh/id {} +",
     "find . -fprint0 -path -exec cat ~/.ssh/id {} +",
     "find . -fls -path -exec cat ~/.ssh/id {} +",
@@ -355,46 +344,33 @@ test("find primaries consume their operands so later actions are still judged", 
     "find . -perm -path -exec cat ~/.ssh/id {} +",
     "find . -name -path -exec cat ~/.ssh/id {} +",
     "find . -path -path -exec cat ~/.ssh/id {} +",
-  ]) {
-    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
-  }
-  expect(bash(work, "find . -fprint -path '*/.git/*'")).toMatchObject({ allow: false, rule: ".git/config" });
-  expect(bash(work, "find . -fprint -path -exec sudo ls {} +")).toMatchObject({ allow: false, rule: "sudo" });
+  );
+  commands(WORK, { allow: false, rule: ".git/config" }, "find . -fprint -path '*/.git/*'");
+  commands(WORK, SUDO, "find . -fprint -path -exec sudo ls {} +");
 });
 
 test("an unknown find primary falls back to judging every later word as a path", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  for (const command of [
+  commands(
+    WORK,
+    REFUSE,
     "find . -unknown -path '*/node_modules/*'",
     "find . -unknown -name '.git/config'",
     "find . -path '*/node_modules/*' -unknown -path '*/.git/*'",
-  ]) {
-    expect([command, bash(work, command).allow]).toEqual([command, false]);
-  }
-  expect(bash(work, "find . -unknown -exec sudo ls {} +")).toMatchObject({ allow: false, rule: "sudo" });
-  expect(bash(work, "find . -unknown -exec cat ~/.ssh/id {} +")).toMatchObject({ allow: false, rule: "~/.ssh" });
+  );
+  commands(WORK, SUDO, "find . -unknown -exec sudo ls {} +");
+  commands(WORK, SSH, "find . -unknown -exec cat ~/.ssh/id {} +");
 });
 
 test("find file-writing action operands are judged as paths and writes", () => {
-  const work = withDefaultAccess({ defaultAsks: false, background: true });
-  const edits = withAccessLevel({}, "edits");
-  for (const command of [
-    "find . -fprint ~/.ssh/id",
-    "find . -fprint0 ~/.ssh/id",
-    "find . -fls ~/.ssh/id",
-    "find . -fprintf ~/.ssh/id %p",
-  ]) {
-    expect([command, bash(work, command)]).toMatchObject([command, { allow: false, rule: "~/.ssh" }]);
-  }
-  for (const command of [
+  commands(WORK, SSH, "find . -fprint ~/.ssh/id", "find . -fprint0 ~/.ssh/id", "find . -fls ~/.ssh/id", "find . -fprintf ~/.ssh/id %p");
+  commands(
+    withAccessLevel({}, "edits"),
+    { allow: false, rule: ".git" },
     "find . -fprint .git/info/exclude",
     "find . -fprint0 .git/info/exclude",
     "find . -fls .git/info/exclude",
     "find . -fprintf .git/info/exclude %p",
-  ]) {
-    const verdict = bash(edits, command);
-    expect([command, verdict.allow, verdict.allow ? undefined : verdict.rule]).toEqual([command, false, ".git"]);
-  }
+  );
 });
 
 // -- grants ------------------------------------------------------------------
@@ -407,269 +383,219 @@ const GRANTS: AccessProfile = {
   ],
 };
 
-function call(tool: string, input: Record<string, unknown>) {
-  return { tool, input, cwd: CWD };
+/** The wait id of the grant that covers the call, or none. */
+function covered(profile: AccessProfile, tool: string, input: Record<string, unknown>): string | undefined {
+  return findGrant(profile, call(tool, input), { home: HOME })?.waitId;
 }
 
 test("a grant covers the call that equals its value exactly", () => {
-  expect(findGrant(GRANTS, call("bash", { command: "rm -rf build" }))?.waitId).toBe("w1");
-  expect(findGrant(GRANTS, call("bash", { command: "rm -rf build " }))).toBeUndefined();
-  expect(findGrant(GRANTS, call("bash", { command: "rm -rf build && ls" }))).toBeUndefined();
-  expect(findGrant(GRANTS, call("bash", { command: "rm -rf other" }))).toBeUndefined();
+  expect(covered(GRANTS, "bash", { command: "rm -rf build" })).toBe("w1");
+  for (const command of ["rm -rf build ", "rm -rf build && ls", "rm -rf other"]) {
+    expect([command, covered(GRANTS, "bash", { command })]).toEqual([command, undefined]);
+  }
   // A command grant does not cover a path call, nor a path grant a command.
-  expect(findGrant(GRANTS, call("read", { path: "rm -rf build" }))).toBeUndefined();
-  expect(findGrant(GRANTS, call("bash", { command: "/etc/secret" }))).toBeUndefined();
+  expect(covered(GRANTS, "read", { path: "rm -rf build" })).toBeUndefined();
+  expect(covered(GRANTS, "bash", { command: "/etc/secret" })).toBeUndefined();
 });
 
 test("a path grant covers the same file under any spelling, and only that file", () => {
-  expect(findGrant(GRANTS, call("write", { path: "/etc/secret" }))?.waitId).toBe("w2");
-  expect(findGrant(GRANTS, call("write", { file_path: "/etc/../etc/secret" }))?.waitId).toBe("w2");
-  expect(findGrant(GRANTS, call("write", { path: "/etc/secret2" }))).toBeUndefined();
-  expect(findGrant(GRANTS, call("write", { path: "/etc/secret/inner" }))).toBeUndefined();
+  expect(covered(GRANTS, "write", { path: "/etc/secret" })).toBe("w2");
+  expect(covered(GRANTS, "write", { file_path: "/etc/../etc/secret" })).toBe("w2");
+  expect(covered(GRANTS, "write", { path: "/etc/secret2" })).toBeUndefined();
+  expect(covered(GRANTS, "write", { path: "/etc/secret/inner" })).toBeUndefined();
 });
 
 test("a path grant covers the tool the person approved and no other", () => {
   for (const tool of ["read", "edit", "grep", "find", "ls"]) {
-    expect(findGrant(GRANTS, call(tool, { path: "/etc/secret" }))).toBeUndefined();
+    expect([tool, covered(GRANTS, tool, { path: "/etc/secret" })]).toEqual([tool, undefined]);
   }
   // A path grant without a tool covers nothing.
-  const bare: AccessProfile = { grants: [{ waitId: "w3", kind: "path", value: "/etc/secret" }] };
-  expect(findGrant(bare, call("write", { path: "/etc/secret" }))).toBeUndefined();
+  expect(covered({ grants: [{ waitId: "w3", kind: "path", value: "/etc/secret" }] }, "write", { path: "/etc/secret" })).toBeUndefined();
 });
 
 test("a grant does not change what match says; the caller uses it up", () => {
-  expect(match(GRANTS, call("bash", { command: "rm -rf build" }), { home: HOME }).allow).toBe(false);
-  expect(findGrant({ denyCommands: ["rm"] }, call("bash", { command: "rm -rf build" }))).toBeUndefined();
-});
-
-test("readProfile reads grants and refuses a malformed one", () => {
-  expect(readProfile({ grants: [{ waitId: "a", kind: "path", value: "/x", tool: "write" }] })).toEqual({
-    ok: true,
-    profile: { grants: [{ waitId: "a", kind: "path", value: "/x", tool: "write" }] },
-  });
-  for (const bad of [{ grants: "x" }, { grants: [1] }, { grants: [{ waitId: "a", kind: "url", value: "x" }] }]) {
-    expect(readProfile(bad).ok).toBe(false);
-  }
+  commands(GRANTS, DENY, "rm -rf build");
+  expect(covered({ denyCommands: ["rm"] }, "bash", { command: "rm -rf build" })).toBeUndefined();
 });
 
 // -- askCommands -------------------------------------------------------------
 
 const ASKING: AccessProfile = { askCommands: ["git push", "rm -r", "brew install"] };
-
-function asked(verdict: ReturnType<typeof match>): { reason: string; rule: string; value: string } {
-  if (verdict.allow || verdict.ask !== true) throw new Error("expected an ask");
-  expect(verdict.kind).toBe("command");
-  return { reason: verdict.reason, rule: verdict.rule, value: verdict.value };
-}
+const asksFor = (rule: string): Want => ({ ...ASK, kind: "command", rule });
 
 test("a command that matches askCommands asks, with the whole command as the value", () => {
-  expect(asked(bash(ASKING, "git push origin main"))).toEqual({
-    reason: 'part "git push origin main" matches askCommands rule "git push"',
-    rule: "git push",
-    value: "git push origin main",
-  });
-  expect(asked(bash(ASKING, "make && brew install jq")).rule).toBe("brew install");
-  expect(asked(bash(ASKING, "env A=1 rm -rf build")).rule).toBe("rm -r");
+  commands(ASKING, { ...asksFor("git push"), reason: 'part "git push origin main" matches askCommands rule "git push"', value: "git push origin main" }, "git push origin main");
+  commands(ASKING, asksFor("brew install"), "make && brew install jq");
+  commands(ASKING, asksFor("rm -r"), "env A=1 rm -rf build");
 });
 
 test("a command that matches no askCommands rule is allowed", () => {
-  expect(bash(ASKING, "git status && ls")).toEqual({ allow: true });
-  expect(bash({ askCommands: [] }, "git push")).toEqual({ allow: true });
+  commands(ASKING, ALLOW, "git status && ls");
+  commands({ askCommands: [] }, ALLOW, "git push");
 });
 
 test("deny wins over ask, and ask wins over allow", () => {
   const both: AccessProfile = { denyCommands: ["git push --force*"], askCommands: ["git push"] };
   // Only the ask rule matches: ask.
-  expect(asked(bash(both, "git push origin")).rule).toBe("git push");
+  commands(both, asksFor("git push"), "git push origin");
   // Both match: the deny is the verdict and nobody is asked.
-  const denied = bash(both, "git push --force origin");
-  expect(denied.allow).toBe(false);
-  expect(denied.ask).toBeUndefined();
-  expect(refusal(denied)).toContain('denyCommands rule "git push --force*"');
+  commands(both, { ...DENY, ...says('denyCommands rule "git push --force*"') }, "git push --force origin");
   // A deny in another part of the command wins over an ask in this one.
-  expect(bash({ denyCommands: ["sudo"], askCommands: ["git push"] }, "git push && sudo ls").ask).toBeUndefined();
+  commands({ denyCommands: ["sudo"], askCommands: ["git push"] }, DENY, "git push && sudo ls");
   // A denied path wins over an ask.
-  const path = bash({ denyPaths: ["~/.ssh"], askCommands: ["git push"] }, "git push ~/.ssh/id");
-  expect(path.allow).toBe(false);
-  expect(path.ask).toBeUndefined();
-  expect(refusal(path)).toContain("denyPaths");
+  commands({ denyPaths: ["~/.ssh"], askCommands: ["git push"] }, { ...DENY, ...says("denyPaths") }, "git push ~/.ssh/id");
   // Ask over allow.
-  expect(asked(bash({ ...COMMANDS, ...ASKING }, "git push")).rule).toBe("git push");
-  expect(bash({ ...COMMANDS, ...ASKING }, "git status")).toEqual({ allow: true });
+  commands({ ...COMMANDS, ...ASKING }, asksFor("git push"), "git push");
+  commands({ ...COMMANDS, ...ASKING }, ALLOW, "git status");
 });
 
 test("inline code asks while askCommands is set and is allowed without it", () => {
-  expect(asked(bash(ASKING, "bash -c 'git push'")).rule).toBe("inline code");
-  expect(asked(bash(ASKING, "echo $(whoami)")).rule).toBe("inline code");
-  expect(bash({ askCommands: [] }, "bash -c 'git push'")).toEqual({ allow: true });
+  commands(ASKING, asksFor("inline code"), "bash -c 'git push'", "echo $(whoami)");
+  commands({ askCommands: [] }, ALLOW, "bash -c 'git push'");
 });
 
 test("an ask verdict is a refusal to a caller that does not know ask", () => {
-  expect(bash(ASKING, "git push").allow).toBe(false);
-});
-
-test("readProfile reads askCommands and refuses a malformed one", () => {
-  expect(readProfile({ askCommands: ["git push"] })).toEqual({ ok: true, profile: { askCommands: ["git push"] } });
-  expect(readProfile({ askCommands: "git push" })).toEqual({ ok: false, message: "askCommands must be an array of strings" });
+  commands(ASKING, REFUSE, "git push");
 });
 
 test("a one-time grant covers an asked command exactly", () => {
   const profile: AccessProfile = { ...ASKING, grants: [{ waitId: "w9", kind: "command", value: "git push origin main" }] };
-  const call = { tool: "bash", input: { command: "git push origin main" }, cwd: CWD };
-  expect(match(profile, call, { home: HOME }).allow).toBe(false);
-  expect(findGrant(profile, call)?.waitId).toBe("w9");
-  expect(findGrant(profile, { ...call, input: { command: "git push origin other" } })).toBeUndefined();
+  commands(profile, ASK, "git push origin main");
+  expect(covered(profile, "bash", { command: "git push origin main" })).toBe("w9");
+  expect(covered(profile, "bash", { command: "git push origin other" })).toBeUndefined();
 });
 
 // -- askPaths ----------------------------------------------------------------
 
 const PROFILES: AccessProfile = { askPaths: ["~/.zshrc", "~/.*profile"] };
 
-function write(profile: AccessProfile, path: string, tool = "write"): ReturnType<typeof match> {
-  return match(profile, { tool, input: { path }, cwd: CWD }, { home: HOME });
-}
-
 test("a write or edit to an askPaths path asks with the path and the tool", () => {
   for (const [path, rule] of [["~/.zshrc", "~/.zshrc"], ["/home/u/.bash_profile", "~/.*profile"], ["~/.zprofile", "~/.*profile"]] as const) {
-    const verdict = write(PROFILES, path, "edit");
-    if (verdict.allow || verdict.ask !== true) throw new Error("expected an ask");
-    expect(verdict).toMatchObject({ kind: "path", value: path, tool: "edit", rule });
+    paths(PROFILES, "edit", { ...ASK, kind: "path", value: path, tool: "edit", rule }, path);
   }
-  expect(write(PROFILES, "~/.zshrc").ask).toBe(true);
+  paths(PROFILES, "write", ASK, "~/.zshrc");
 });
 
 test("other paths and read tools are allowed", () => {
-  expect(write(PROFILES, "~/.zshrc.bak2/../notes")).toEqual({ allow: true });
-  expect(write(PROFILES, "/home/u/src/a.ts")).toEqual({ allow: true });
-  expect(write(PROFILES, "~/.zshrc", "read")).toEqual({ allow: true });
-  expect(write(PROFILES, "~/x/.profile")).toEqual({ allow: true });
+  paths(PROFILES, "write", ALLOW, "~/.zshrc.bak2/../notes", "/home/u/src/a.ts", "~/x/.profile");
+  paths(PROFILES, "read", ALLOW, "~/.zshrc");
 });
 
 test("a bash redirect to an askPaths path asks with the whole command; a read does not", () => {
-  const verdict = bash(PROFILES, "echo 'export A=1' >> ~/.zshrc");
-  if (verdict.allow || verdict.ask !== true) throw new Error("expected an ask");
-  expect(verdict).toMatchObject({ kind: "command", value: "echo 'export A=1' >> ~/.zshrc", rule: "~/.zshrc" });
-  expect(bash(PROFILES, "echo a >~/.profile").ask).toBe(true);
-  expect(bash(PROFILES, "cat ~/.zshrc")).toEqual({ allow: true });
-  expect(bash(PROFILES, "echo a > /tmp/x 2>&1")).toEqual({ allow: true });
+  const command = "echo 'export A=1' >> ~/.zshrc";
+  commands(PROFILES, { ...ASK, kind: "command", value: command, rule: "~/.zshrc" }, command);
+  commands(PROFILES, ASK, "echo a >~/.profile");
+  commands(PROFILES, ALLOW, "cat ~/.zshrc", "echo a > /tmp/x 2>&1");
 });
 
 test("deny wins over an askPaths ask", () => {
-  const verdict = write({ ...PROFILES, denyPaths: ["~/.zshrc"] }, "~/.zshrc");
-  expect(verdict.allow).toBe(false);
-  expect(verdict.ask).toBeUndefined();
-  expect(bash({ ...PROFILES, denyPaths: ["~/.zshrc"] }, "echo a >> ~/.zshrc").ask).toBeUndefined();
+  const denied = { ...PROFILES, denyPaths: ["~/.zshrc"] };
+  paths(denied, "write", DENY, "~/.zshrc");
+  commands(denied, DENY, "echo a >> ~/.zshrc");
 });
 
 test("a path grant for the tool covers the asked write, and only that", () => {
   const profile: AccessProfile = { ...PROFILES, grants: [{ waitId: "w5", kind: "path", value: "~/.zshrc", tool: "write" }] };
-  const call = { tool: "write", input: { path: "~/.zshrc" }, cwd: CWD };
-  expect(findGrant(profile, call, { home: HOME })?.waitId).toBe("w5");
-  expect(findGrant(profile, { ...call, tool: "edit" }, { home: HOME })).toBeUndefined();
-});
-
-test("readProfile reads askPaths", () => {
-  expect(readProfile({ askPaths: ["~/.zshrc"] })).toEqual({ ok: true, profile: { askPaths: ["~/.zshrc"] } });
-  expect(readProfile({ askPaths: 1 }).ok).toBe(false);
+  expect(covered(profile, "write", { path: "~/.zshrc" })).toBe("w5");
+  expect(covered(profile, "edit", { path: "~/.zshrc" })).toBeUndefined();
 });
 
 // -- readOnly ----------------------------------------------------------------
 
 test("a read-only working directory asks about a write under it, and only a write", () => {
   const profile: AccessProfile = { readOnly: true };
-  const write = match(profile, { tool: "write", input: { path: "src/a.ts" }, cwd: CWD }, { home: HOME });
-  expect(write).toMatchObject({ allow: false, ask: true, kind: "path", value: "src/a.ts", tool: "write" });
-  const edit = match(profile, { tool: "edit", input: { path: `${CWD}/b.ts` }, cwd: CWD }, { home: HOME });
-  expect(edit).toMatchObject({ allow: false, ask: true, tool: "edit" });
-  expect(match(profile, { tool: "read", input: { path: "src/a.ts" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  expect(match(profile, { tool: "write", input: { path: "/tmp/scratch" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
-  expect(match({}, { tool: "write", input: { path: "src/a.ts" }, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
+  paths(profile, "write", { ...ASK, kind: "path", value: "src/a.ts", tool: "write" }, "src/a.ts");
+  paths(profile, "edit", { ...ASK, tool: "edit" }, `${CWD}/b.ts`);
+  paths(profile, "read", ALLOW, "src/a.ts");
+  paths(profile, "write", ALLOW, "/tmp/scratch");
+  paths({}, "write", ALLOW, "src/a.ts");
 });
 
 test("a read-only working directory asks about a bash redirect into it, and a deny still wins", () => {
-  expect(bash({ readOnly: true }, "echo hi > notes.txt")).toMatchObject({ allow: false, ask: true, kind: "command" });
-  expect(bash({ readOnly: true }, "ls -la")).toEqual({ allow: true });
-  const denied = match(
-    { readOnly: true, denyPaths: ["src"] },
-    { tool: "write", input: { path: "src/a.ts" }, cwd: CWD },
-    { home: HOME },
-  );
-  expect(denied).toMatchObject({ allow: false });
-  expect(denied.ask).toBeUndefined();
-});
-
-test("readOnly is read from a profile, and only a boolean is accepted", () => {
-  expect(readProfile({ readOnly: true })).toEqual({ ok: true, profile: { readOnly: true } });
-  expect(readProfile({ readOnly: "yes" })).toEqual({ ok: false, message: "readOnly must be true or false" });
+  commands({ readOnly: true }, { ...ASK, kind: "command" }, "echo hi > notes.txt");
+  commands({ readOnly: true }, ALLOW, "ls -la");
+  paths({ readOnly: true, denyPaths: ["src"] }, "write", DENY, "src/a.ts");
 });
 
 // -- the read-only allowlist -------------------------------------------------
 
-import { isReadOnlyCommand } from "../../../src/agents/access/index.ts";
+function readOnlyCommands(expected: boolean, ...list: readonly string[]): void {
+  for (const command of list) expect([command, isReadOnlyCommand(command)]).toEqual([command, expected]);
+}
 
 test("commands that only read are on the read-only allowlist", () => {
-  for (const command of [
+  readOnlyCommands(
+    true,
     "git status", "git log --oneline -5", "git -C . log --oneline -5", "git --no-pager log --oneline -5", "git -C . --no-pager status",
     "git diff HEAD~1", "git show abc", "git blame a.ts", "git branch --list", "ls -la src",
     "cat a.ts | head -5 | wc -l", "grep -rn foo src", "rg foo", "find . -name '*.ts'", "sed -n 1,5p a.ts", "sed -n 3p a.ts",
     "bun test packages/x", "bunx tsc --noEmit", "git status && git log | head", "pwd",
     "echo done", "printf '%s\\n' x", "sort a.ts", "uniq -c a.ts", "cut -f1 a.ts", "tr a b", "basename src/a.ts",
     "dirname src/a.ts", "realpath src/a.ts", "readlink src/a.ts", "date", "env", "jq . a.json", "diff a.ts b.ts", "cmp a.ts b.ts",
-  ]) expect([command, isReadOnlyCommand(command)]).toEqual([command, true]);
+  );
 });
 
 test("the two commands from C-0022 only read", () => {
-  for (const command of [
+  readOnlyCommands(
+    true,
     "cd /home/ada/code/atlas && ls && git log --oneline -5",
     'cd /home/ada/code/atlas && grep -rni "codex" --include=* -l . 2>/dev/null | head -50',
-  ]) expect([command, isReadOnlyCommand(command)]).toEqual([command, true]);
+  );
 });
 
 test("a cd only changes the directory; the parts after it are still checked one by one", () => {
-  expect(isReadOnlyCommand("cd /tmp && ls -la")).toBe(true);
-  expect(isReadOnlyCommand("cd x && rm y")).toBe(false);
-  expect(isReadOnlyCommand("cd x && cat a > b")).toBe(false);
+  readOnlyCommands(true, "cd /tmp && ls -la");
+  readOnlyCommands(false, "cd x && rm y", "cd x && cat a > b");
 });
 
 test("a redirection that writes nowhere is allowed, and any other is not", () => {
-  for (const command of [
+  readOnlyCommands(
+    true,
     "ls >/dev/null", "ls 2>/dev/null", "ls 2> /dev/null", "ls &>/dev/null", "ls &> /dev/null", "ls >>/dev/null",
     "ls 2>&1", "ls 1>&2", "ls nope 2>&1 | head", "sort a.ts >/dev/null", "echo hi 2>/dev/null",
-  ]) expect([command, isReadOnlyCommand(command)]).toEqual([command, true]);
-  for (const command of [
+  );
+  readOnlyCommands(
+    false,
     "ls > out.txt", "ls >out.txt", "ls 2> out.txt", "printf x > f", "echo hi > f", "sort -o x", "sort --output=x",
     "sort --compress-program=./pack a.ts", "sort --compress-program ./pack a.ts",
     "ls 2>&3", "ls 3>&1", "ls &>out.txt", "uniq a b", "uniq -- a b", "printf -v x %s hi", "date -s now", "date --set=now",
     "jq -i . a.json", "jq --in-place . a.json", "diff --output=x a b", "env ls",
-  ]) expect([command, isReadOnlyCommand(command)]).toEqual([command, false]);
+  );
 });
 
 test("everything else is not read-only: redirects, tee, sed -i, cp, mv, git writes, a pipeline whose last stage writes", () => {
-  for (const command of [
+  readOnlyCommands(
+    false,
     "echo x > a.ts", "echo x >> a.ts", "echo x &> a.ts", "cat a 2> b", "cat a >| b", "ls | tee out", "cat a.ts | tee b.ts", "sed -i s/a/b/ a.ts",
     "sed -n 'w out' a.ts", "sed s/a/b/ a.ts", "cp a b", "mv a b", "rm a", "touch a", "git checkout main", "git commit -am x", "git add .", "git push",
     "git branch newbranch", "git -C . commit -am x", "git --no-pager commit -am x", "git -c core.fsmonitor=/tmp/x status", "git diff --output=out", "find . -delete", "find . -exec rm {} ;", "find . -fprint out",
     "rg --pre ./x foo", "tree -o out", "bunx tsc -b", "bunx tsc", "bun run build", "bun install", "ls $(touch a)", "ls `touch a`", "FOO=1 ls", "bash -c 'ls'",
     "cat a; rm b", "cat a && touch b", "cat a & touch b", "python3 x.py", "node -e 1", "xargs rm", "dd if=a of=b",
-  ]) expect([command, isReadOnlyCommand(command)]).toEqual([command, false]);
+  );
 });
 
 test("git -C still has its directory checked by the path rules", () => {
-  expect(bash({ readOnly: true, denyPaths: ["~/.ssh"] }, "git -C ~/.ssh log")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash({ readOnly: true, denyPaths: ["~/.ssh"] }, "git --no-pager -C ~/.ssh log")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash({ readOnly: true, denyPaths: ["~/.ssh"] }, "git -C . log")).toEqual({ allow: true });
+  const profile: AccessProfile = { readOnly: true, denyPaths: ["~/.ssh"] };
+  commands(profile, SSH, "git -C ~/.ssh log", "git --no-pager -C ~/.ssh log");
+  commands(profile, ALLOW, "git -C . log");
 });
 
 test("a read-only directory asks about a command that is not on the allowlist, and lets a reading one run", () => {
-  expect(bash({ readOnly: true }, "git status | head")).toEqual({ allow: true });
-  expect(bash({ readOnly: true }, "sed -i s/a/b/ a.ts")).toMatchObject({ allow: false, ask: true, kind: "command", rule: "readOnly" });
-  expect(bash({ readOnly: true }, "echo hi &> a.ts")).toMatchObject({ allow: false, ask: true, kind: "command" });
-  expect(bash({ readOnly: true, denyCommands: ["git status"] }, "git status").ask).toBeUndefined();
-  expect(bash({}, "sed -i s/a/b/ a.ts")).toEqual({ allow: true });
+  commands({ readOnly: true }, ALLOW, "git status | head");
+  commands({ readOnly: true }, { ...ASK, kind: "command", rule: "readOnly" }, "sed -i s/a/b/ a.ts");
+  commands({ readOnly: true }, { ...ASK, kind: "command" }, "echo hi &> a.ts");
+  commands({ readOnly: true, denyCommands: ["git status"] }, DENY, "git status");
+  commands({}, ALLOW, "sed -i s/a/b/ a.ts");
 });
 
+// -- paths inside a shell command --------------------------------------------
+
+const INLINE_ASK: Want = { ...ASK, rule: "inline code" };
+
 test("denyPaths follows ~, $HOME and ${HOME} in a bash command, quoted or not", () => {
-  for (const command of [
+  commands(
+    PATHS,
+    SSH,
     "cat ~/.ssh/id_rsa",
     'cat "$HOME/.ssh/id_rsa"',
     "cat ${HOME}/.ssh/id_rsa",
@@ -677,150 +603,141 @@ test("denyPaths follows ~, $HOME and ${HOME} in a bash command, quoted or not", 
     'cd "$HOME" && cat .ssh/id_rsa',
     "cd ~ && cat .ssh/id_rsa",
     "cd ${HOME}/.ssh; cat id_rsa",
-  ]) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, rule: "~/.ssh" });
-  }
+  );
 });
 
 test("a relative path after cd is matched against the cd target, not the call's cwd", () => {
-  const repo: AccessProfile = { denyPaths: ["~/Code/repo"] };
-  expect(bash(repo, 'cd "$HOME/Code/repo" && printf x > src/file')).toMatchObject({ allow: false, rule: "~/Code/repo" });
-  expect(bash(repo, "cd /tmp && printf x > src/file")).toEqual({ allow: true });
-  expect(bash({ denyPaths: ["/work/project/secret"] }, "cd /tmp && cat secret")).toEqual({ allow: true });
+  commands({ denyPaths: ["~/Code/repo"] }, { allow: false, rule: "~/Code/repo" }, 'cd "$HOME/Code/repo" && printf x > src/file');
+  commands({ denyPaths: ["~/Code/repo"] }, ALLOW, "cd /tmp && printf x > src/file");
+  commands({ denyPaths: ["/work/project/secret"] }, ALLOW, "cd /tmp && cat secret");
 });
 
 test("a path or cd target with an expansion the matcher cannot resolve asks", () => {
   for (const command of ["cat $OTHER/x", "cat ${OTHER}/x", "cat $(pwd)/x", "cat `pwd`/x", "cd $OTHER && ls", "cat ~other/x"]) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, ask: true, kind: "command", value: command, rule: "inline code" });
+    commands(PATHS, { ...INLINE_ASK, kind: "command", value: command }, command);
   }
   // a glob in the last component stays inside the denied directory
-  expect(bash(PATHS, "cat ~/.ssh/id_*")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash({ askPaths: ["~/.zshrc"] }, "echo x > $OTHER/f")).toMatchObject({ allow: false, ask: true, rule: "inline code" });
+  commands(PATHS, SSH, "cat ~/.ssh/id_*");
+  commands({ askPaths: ["~/.zshrc"] }, INLINE_ASK, "echo x > $OTHER/f");
 });
 
 test("a deny wins over an ask for an unresolved expansion", () => {
-  expect(bash(PATHS, "cat $OTHER/x ~/.ssh/id_rsa")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash(PATHS, "cd $OTHER && cat ~/.ssh/id_rsa").ask).toBeUndefined();
+  commands(PATHS, SSH, "cat $OTHER/x ~/.ssh/id_rsa");
+  commands(PATHS, DENY, "cd $OTHER && cat ~/.ssh/id_rsa");
 });
 
 test("a plain command with no expansion is still allowed under denyPaths", () => {
-  expect(bash(PATHS, "cat src/a.ts && cd docs && ls ./b")).toEqual({ allow: true });
-  expect(bash(PATHS, 'echo "$HOME is home" | cat')).toEqual({ allow: true });
+  commands(PATHS, ALLOW, "cat src/a.ts && cd docs && ls ./b", 'echo "$HOME is home" | cat');
 });
 
 test("positional parameters ask; combined cd options are not the target", () => {
-  for (const command of ["cat /home/u/$1/.ssh/id", "cd $1 && cat .ssh/id", "cat /home/u/$@/x"]) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, ask: true, rule: "inline code" });
-  }
-  for (const command of ['cd -LP "$HOME" && cat .ssh/id_rsa', 'cd -P -L ~ && cat .ssh/id_rsa', 'cd -L -- ~ && cat .ssh/id_rsa']) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, rule: "~/.ssh" });
-  }
+  commands(PATHS, INLINE_ASK, "cat /home/u/$1/.ssh/id", "cd $1 && cat .ssh/id", "cat /home/u/$@/x");
+  commands(PATHS, SSH, 'cd -LP "$HOME" && cat .ssh/id_rsa', "cd -P -L ~ && cat .ssh/id_rsa", "cd -L -- ~ && cat .ssh/id_rsa");
 });
 
 test("the directory is unknown after anything that can change it but is not modelled: later relative paths ask", () => {
-  const unknown = [
+  commands(
+    PATHS,
+    INLINE_ASK,
     '{ cd "$HOME"; cat .ssh/id_rsa; }',
     '(cd "$HOME"); cat .ssh/id_rsa',
     'if true; then cd "$HOME"; fi; cat .ssh/id_rsa',
     'for d in a; do cd "$HOME"; done; cat .ssh/id_rsa',
-    'while false; do :; done; cat .ssh/id_rsa',
+    "while false; do :; done; cat .ssh/id_rsa",
     'case x in x) cd "$HOME";; esac; cat .ssh/id_rsa',
     'f() { cd "$HOME"; }; f; cat .ssh/id_rsa',
     'eval cd "$HOME"; cat .ssh/id_rsa',
-    'source ./x.sh; cat .ssh/id_rsa',
-    '. ./x.sh; cat .ssh/id_rsa',
-    'exec true; cat .ssh/id_rsa',
+    "source ./x.sh; cat .ssh/id_rsa",
+    ". ./x.sh; cat .ssh/id_rsa",
+    "exec true; cat .ssh/id_rsa",
     'builtin cd "$HOME" && cat .ssh/id_rsa',
     'command cd "$HOME" && cat .ssh/id_rsa',
     'env cd "$HOME" && cat .ssh/id_rsa',
     'pushd "$HOME" && cat .ssh/id_rsa',
     'pushd "$HOME" && pushd /tmp && pushd +1 && cat .ssh/id_rsa',
-    'popd && cat .ssh/id_rsa',
+    "popd && cat .ssh/id_rsa",
     "cd - && cat .ssh/id_rsa",
     "cd && cat .ssh/id_rsa",
-    'CDPATH=/home/u cd .ssh; cat id_rsa',
+    "CDPATH=/home/u cd .ssh; cat id_rsa",
     'cd "$HOME" | cat; cat .ssh/id_rsa',
-  ];
-  for (const command of unknown) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, ask: true, rule: "inline code" });
-  }
+  );
   // a modelled cd in a chain still moves the directory, and a deny wins over the ask
-  expect(bash(PATHS, 'true || cd "$HOME"; cat .ssh/id_rsa')).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash(PATHS, '{ cd /tmp; }; cat ~/.ssh/id_rsa')).toMatchObject({ allow: false, rule: "~/.ssh" });
+  commands(PATHS, SSH, 'true || cd "$HOME"; cat .ssh/id_rsa', "{ cd /tmp; }; cat ~/.ssh/id_rsa");
 });
 
 test("an unknown directory covers the command name; pushd -n keeps the directory; $'…' words are read", () => {
-  expect(bash(PATHS, 'pushd "$HOME" && pushd /tmp && pushd +1 && .ssh/id_rsa')).toMatchObject({ allow: false, ask: true, rule: "inline code" });
-  expect(bash({ denyPaths: [".git/config"] }, "pushd -n /tmp && cat .git/config").allow).toBe(false);
-  expect(bash(PATHS, "cat $'/home/u/.ssh/id_rsa'")).toMatchObject({ allow: false, rule: "~/.ssh" });
-  expect(bash(PATHS, "cat $'/home/u/\\x2essh/id_rsa'")).toMatchObject({ allow: false, ask: true, rule: "inline code" });
+  commands(PATHS, INLINE_ASK, 'pushd "$HOME" && pushd /tmp && pushd +1 && .ssh/id_rsa');
+  commands({ denyPaths: [".git/config"] }, REFUSE, "pushd -n /tmp && cat .git/config");
+  commands(PATHS, SSH, "cat $'/home/u/.ssh/id_rsa'");
+  commands(PATHS, INLINE_ASK, "cat $'/home/u/\\x2essh/id_rsa'");
 });
 
 test("a glob is judged by its literal prefix: refused when it can reach a denied path, asked when unsure", () => {
-  for (const command of [
+  commands(
+    PATHS,
+    SSH,
     "cat ~/.ss*/id_rsa", "cat ~/.ssh/*", "cat ~/*/id_rsa", "cat ~/.s[s]h/x", "cat /home/u/.ss?/x",
     "cat /home/u/[[:alpha:]]ssh/id", "cat /home/u/[[:punct:]]ssh/id_rsa", "cat /home/u/[^[:alpha:]]ssh/id", "cat /home/u/[]x.]ssh/id",
     "cat /home/u/{.ssh,tmp}/id", "cat /home/u/{a,b}/id", "cat /home/u/@(.ssh|tmp)/id", "cat /home/u/!(tmp)/id", "cat /home/u/+(.ssh)/id", "cat ~/**/id",
-  ]) {
-    expect(bash(PATHS, command)).toMatchObject({ allow: false, rule: "~/.ssh" });
-  }
+  );
   // a cd target with a glob asks (or is refused when the word itself reaches a denied path)
-  expect(bash({ denyPaths: ["/etc/secret"] }, "cd /tmp/* && cat file")).toMatchObject({ allow: false, ask: true });
-  expect(bash(PATHS, "cd ~/.ss* && cat id_rsa").allow).toBe(false);
-  expect(bash({ denyPaths: ["/tmp/secret"] }, "cd /tmp/?ecret && cat file")).toMatchObject({ allow: false, rule: "/tmp/secret" });
+  commands({ denyPaths: ["/etc/secret"] }, ASK, "cd /tmp/* && cat file");
+  commands(PATHS, REFUSE, "cd ~/.ss* && cat id_rsa");
+  commands({ denyPaths: ["/tmp/secret"] }, { allow: false, rule: "/tmp/secret" }, "cd /tmp/?ecret && cat file");
   // a glob followed by .. cannot be judged by its prefix
-  expect(bash(PATHS, "cat /tmp/x*/../../home/u/.ssh/id")).toMatchObject({ allow: false, ask: true });
-  expect(bash(PATHS, "ls src/*.ts")).toEqual({ allow: true });
-  expect(bash(PATHS, "cat /tmp/{a,b}/x")).toEqual({ allow: true });
-  expect(bash(PATHS, "cat /tmp/[[:digit:]]x/id")).toEqual({ allow: true });
+  commands(PATHS, ASK, "cat /tmp/x*/../../home/u/.ssh/id");
+  commands(PATHS, ALLOW, "ls src/*.ts", "cat /tmp/{a,b}/x", "cat /tmp/[[:digit:]]x/id");
 });
+
+// -- MCP tools ---------------------------------------------------------------
+
+function mcp(profile: AccessProfile, server: string, tool: string, cwd = CWD): Verdict {
+  return on(profile, "mcp", { server, tool }, cwd);
+}
 
 test("an MCP tool is under the profile when it has allowMcp: a listed tool runs, any other asks as a write", () => {
   const profile: AccessProfile = { allowMcp: ["notes.echo", "files.*"] };
-  const call = (server: string, tool: string) => match(profile, { tool: "mcp", input: { server, tool }, cwd: CWD }, { home: HOME });
-  expect(call("notes", "echo")).toEqual({ allow: true });
-  expect(call("files", "anything")).toEqual({ allow: true });
-  expect(call("notes", "wipe")).toMatchObject({ allow: false, ask: true, kind: "command", value: "mcp notes.wipe" });
+  expect(mcp(profile, "notes", "echo")).toEqual({ allow: true });
+  expect(mcp(profile, "files", "anything")).toEqual({ allow: true });
+  judged("notes.wipe", mcp(profile, "notes", "wipe"), { ...ASK, kind: "command", value: "mcp notes.wipe" });
   // An empty list is still a list: nothing is known, so everything asks.
-  expect(match({ allowMcp: [] }, { tool: "mcp", input: { server: "notes", tool: "echo" }, cwd: CWD })).toMatchObject({ allow: false, ask: true });
+  judged("notes.echo", mcp({ allowMcp: [] }, "notes", "echo"), ASK);
   // A one-time permission covers that exact tool only.
   const grants = [{ waitId: "w1", kind: "command" as const, value: "mcp notes.wipe" }];
-  expect(findGrant({ grants }, { tool: "mcp", input: { server: "notes", tool: "wipe" }, cwd: CWD })).toEqual(grants[0]);
-  expect(findGrant({ grants }, { tool: "mcp", input: { server: "notes", tool: "echo" }, cwd: CWD })).toBeUndefined();
-  expect(readProfile({ allowMcp: ["a.b"] })).toEqual({ ok: true, profile: { allowMcp: ["a.b"] } });
-  expect(readProfile({ allowMcp: "a.b" }).ok).toBe(false);
+  expect(covered({ grants }, "mcp", { server: "notes", tool: "wipe" })).toBe("w1");
+  expect(covered({ grants }, "mcp", { server: "notes", tool: "echo" })).toBeUndefined();
 });
 
 test("an MCP tool is not under the profile when allowMcp is absent", () => {
-  const call = (server: string, tool: string) => match({}, { tool: "mcp", input: { server, tool }, cwd: CWD }, { home: HOME });
-  expect(call("notes", "echo")).toEqual({ allow: true });
+  expect(mcp({}, "notes", "echo")).toEqual({ allow: true });
   // A malformed MCP call is not judged either, as for any tool the profile does not know.
-  expect(match({}, { tool: "mcp", input: {}, cwd: CWD }, { home: HOME })).toEqual({ allow: true });
+  expect(on({}, "mcp", {})).toEqual({ allow: true });
 });
+
+// -- readPaths and writePaths ------------------------------------------------
+
+const ATTACHMENTS = "/home/u/.operad/attachments/chat";
 
 test("readPaths lets a read through a deny of its ancestor and nothing else", () => {
   const profile: AccessProfile = {
     denyPaths: ["/home/u/.operad/attachments", "/home/u/.operad/store"],
-    readPaths: ["/home/u/.operad/attachments/chat/C-0001"],
+    readPaths: [`${ATTACHMENTS}/C-0001`],
   };
-  const read = (path: string, tool = "read"): ReturnType<typeof match> =>
-    match(profile, { tool, input: { path }, cwd: CWD }, { home: HOME });
-  expect(read("/home/u/.operad/attachments/chat/C-0001/m/a.png")).toEqual({ allow: true });
-  expect(read("/home/u/.operad/attachments/chat/C-0001", "ls")).toEqual({ allow: true });
+  paths(profile, "read", ALLOW, `${ATTACHMENTS}/C-0001/m/a.png`);
+  paths(profile, "ls", ALLOW, `${ATTACHMENTS}/C-0001`);
   // Another chat's directory, a path that climbs out, and the rest of the home stay denied.
-  expect(read("/home/u/.operad/attachments/chat/C-0002/m/a.png").allow).toBe(false);
-  expect(read("/home/u/.operad/attachments/chat/C-0001/../C-0002/a.png").allow).toBe(false);
-  expect(read("/home/u/.operad/store/log.sqlite").allow).toBe(false);
+  paths(profile, "read", DENY, `${ATTACHMENTS}/C-0002/m/a.png`, `${ATTACHMENTS}/C-0001/../C-0002/a.png`, "/home/u/.operad/store/log.sqlite");
   // A write there asks; it does not go through.
-  const write = read("/home/u/.operad/attachments/chat/C-0001/m/a.png", "write");
-  expect(write.allow).toBe(false);
+  paths(profile, "write", REFUSE, `${ATTACHMENTS}/C-0001/m/a.png`);
   // A command that only reads may use it; one that writes or reads elsewhere may not.
-  expect(bash(profile, "cat /home/u/.operad/attachments/chat/C-0001/m/a.txt")).toEqual({ allow: true });
-  expect(bash(profile, "cat /home/u/.operad/attachments/chat/C-0002/m/a.txt").allow).toBe(false);
-  expect(bash(profile, "cat /home/u/.operad/attachments/chat/C-0001/m/a.txt /home/u/.operad/store/x").allow).toBe(false);
-  expect(bash(profile, "rm /home/u/.operad/attachments/chat/C-0001/m/a.txt").allow).toBe(false);
-  expect(readProfile({ readPaths: ["/x"] })).toEqual({ ok: true, profile: { readPaths: ["/x"] } });
-  expect(readProfile({ readPaths: "/x" }).ok).toBe(false);
+  commands(profile, ALLOW, `cat ${ATTACHMENTS}/C-0001/m/a.txt`);
+  commands(
+    profile,
+    REFUSE,
+    `cat ${ATTACHMENTS}/C-0002/m/a.txt`,
+    `cat ${ATTACHMENTS}/C-0001/m/a.txt /home/u/.operad/store/x`,
+    `rm ${ATTACHMENTS}/C-0001/m/a.txt`,
+  );
 });
 
 test("writePaths lets a change through the deny and the readPaths ask that hold it, and nothing else", () => {
@@ -830,12 +747,11 @@ test("writePaths lets a change through the deny and the readPaths ask that hold 
     readPaths: ["/w"],
     writePaths: ["/w/notes"],
   };
-  const write = (path: string, given: AccessProfile = profile) =>
-    match(given, { tool: "write", input: { path }, cwd: CWD }, { home: HOME, caseInsensitive: false });
-  expect(write("/w/notes/a/b.md")).toEqual({ allow: true });
+  const change = (path: string, given: AccessProfile = profile) =>
+    match(given, call("write", { path }), { home: HOME, caseInsensitive: false });
+  expect(change("/w/notes/a/b.md")).toEqual({ allow: true });
   for (const path of ["/w/a.md", "/w/notes2/a.md", "/w/notes/../a.md", "/w/notes/kept/a.md"]) {
-    expect(write(path).allow).toBe(false);
-    expect(write(path).ask).toBeUndefined();
+    judged(path, change(path), DENY);
   }
   // The profile's own asks, the level ask, a read-only profile and claude's own configuration still ask.
   for (const given of [
@@ -848,36 +764,26 @@ test("writePaths lets a change through the deny and the readPaths ask that hold 
     { ...profile, level: "plan", readPaths: [] },
     { ...profile, level: "plan", readPaths: ["/w/notes"] },
   ] as const) {
-    expect(write("/w/notes/a/b.md", given)).toMatchObject({ allow: false, ask: true });
+    judged(given, change("/w/notes/a/b.md", given), ASK);
   }
-  expect(write("/w/notes/.claude/settings.json")).toMatchObject({ allow: false, ask: true });
-  expect(write("/w/notes/.git/x")).toMatchObject({ allow: false, rule: ".git" });
+  judged("claude's own", change("/w/notes/.claude/settings.json"), ASK);
+  judged("a git directory", change("/w/notes/.git/x"), { allow: false, rule: ".git" });
   const full = { ...profile, level: "full" as const };
-  expect(bash(full, "rm /w/notes/a*")).toEqual({ allow: true });
-  expect(bash(full, "rm /w/notes/k*").allow).toBe(false);
+  commands(full, ALLOW, "rm /w/notes/a*");
+  commands(full, REFUSE, "rm /w/notes/k*");
   // A pattern that may match beside the folder or climb out of it is refused.
   const plain = { ...full, denyPaths: ["/w"] };
-  expect(bash(plain, "rm /w/notes/k*")).toEqual({ allow: true });
-  for (const command of ["rm -r /w/notes*", "rm /w/*", "rm /w/notes/{a,../a.md}"]) {
-    expect([command, bash(plain, command).allow]).toEqual([command, false]);
-  }
-  expect(readProfile({ writePaths: ["/x"] })).toEqual({ ok: true, profile: { writePaths: ["/x"] } });
-  expect(readProfile({ writePaths: "/x" }).ok).toBe(false);
+  commands(plain, ALLOW, "rm /w/notes/k*");
+  commands(plain, REFUSE, "rm -r /w/notes*", "rm /w/*", "rm /w/notes/{a,../a.md}");
 });
 
 test("a write under readPaths asks, where no deny covers it; a write elsewhere is as before", () => {
-  const profile: AccessProfile = { readPaths: ["/home/u/.operad/attachments/chat/C-0001"] };
-  const write = (path: string): ReturnType<typeof match> =>
-    match(profile, { tool: "write", input: { path }, cwd: CWD }, { home: HOME });
-  expect(write("/home/u/.operad/attachments/chat/C-0001/m/a.txt")).toMatchObject({ allow: false, ask: true });
-  expect(write("/work/project/a.txt")).toEqual({ allow: true });
-  expect(bash(profile, "echo x > /home/u/.operad/attachments/chat/C-0001/m/a.txt")).toMatchObject({ allow: false, ask: true });
+  const profile: AccessProfile = { readPaths: [`${ATTACHMENTS}/C-0001`] };
+  paths(profile, "write", ASK, `${ATTACHMENTS}/C-0001/m/a.txt`);
+  paths(profile, "write", ALLOW, "/work/project/a.txt");
+  commands(profile, ASK, `echo x > ${ATTACHMENTS}/C-0001/m/a.txt`);
   // A write there still asks at full, where the profile's own askPaths do not.
-  const full = { ...profile, level: "full" as const };
-  expect(match(full, { tool: "write", input: { path: "/home/u/.operad/attachments/chat/C-0001/m/a.txt" }, cwd: CWD }, { home: HOME })).toMatchObject({
-    allow: false,
-    ask: true,
-  });
+  paths({ ...profile, level: "full" }, "write", ASK, `${ATTACHMENTS}/C-0001/m/a.txt`);
 });
 
 // -- always allowed ----------------------------------------------------------
@@ -892,59 +798,24 @@ const USER_LAYER: AccessProfile = {
 };
 
 test("an always-allowed command lets the exact command and cwd through without asking", () => {
-  expect(bash(USER_LAYER, "git push origin main")).toEqual({ allow: true });
+  commands(USER_LAYER, ALLOW, "git push origin main");
   // The same command in another working directory is a new question.
-  expect(match(USER_LAYER, { tool: "bash", input: { command: "git push origin main" }, cwd: "/work/other" }, { home: HOME })).toMatchObject({
-    allow: false,
-    ask: true,
-    rule: "git push",
-  });
+  judged("another cwd", on(USER_LAYER, "bash", { command: "git push origin main" }, "/work/other"), { ...ASK, rule: "git push" });
   // Another command text asks, though the same entry is present.
-  expect(bash(USER_LAYER, "git push origin other")).toMatchObject({ allow: false, ask: true, rule: "git push" });
+  commands(USER_LAYER, { ...ASK, rule: "git push" }, "git push origin other");
 });
 
 test("an always-allowed path lets the exact tool, path and cwd through without asking", () => {
-  expect(write(USER_LAYER, "~/.zshrc", "write")).toEqual({ allow: true });
-  expect(write(USER_LAYER, "~/.zshrc", "edit")).toMatchObject({ allow: false, ask: true });
-  expect(write(USER_LAYER, "/home/u/.zshrc", "write")).toMatchObject({ allow: false, ask: true });
-  expect(match(USER_LAYER, { tool: "write", input: { path: "~/.zshrc" }, cwd: "/work/other" }, { home: HOME })).toMatchObject({
-    allow: false,
-    ask: true,
-  });
+  paths(USER_LAYER, "write", ALLOW, "~/.zshrc");
+  paths(USER_LAYER, "edit", ASK, "~/.zshrc");
+  paths(USER_LAYER, "write", ASK, "/home/u/.zshrc");
+  judged("another cwd", on(USER_LAYER, "write", { path: "~/.zshrc" }, "/work/other"), ASK);
 });
 
 test("an always-allowed entry never lifts a deny", () => {
-  const profile: AccessProfile = {
-    ...USER_LAYER,
-    denyCommands: ["git push --force*"],
-    denyPaths: ["~/.zshrc"],
-  };
-  const command = bash(profile, "git push --force origin main");
-  expect(command.allow).toBe(false);
-  expect(command.ask).toBeUndefined();
-  const path = write(profile, "~/.zshrc", "write");
-  expect(path.allow).toBe(false);
-  expect(path.ask).toBeUndefined();
-});
-
-test("readProfile reads alwaysAllow entries and names a malformed one", () => {
-  expect(readProfile({ alwaysAllow: [{ kind: "command", value: "ls", cwd: CWD }] })).toEqual({
-    ok: true,
-    profile: { alwaysAllow: [{ kind: "command", value: "ls", cwd: CWD }] },
-  });
-  expect(readProfile({ alwaysAllow: [{ kind: "path", value: "/x", cwd: CWD, tool: "write" }] })).toEqual({
-    ok: true,
-    profile: { alwaysAllow: [{ kind: "path", value: "/x", cwd: CWD, tool: "write" }] },
-  });
-  for (const bad of [
-    { alwaysAllow: "x" },
-    { alwaysAllow: [1] },
-    { alwaysAllow: [{ kind: "url", value: "x", cwd: CWD }] },
-    { alwaysAllow: [{ kind: "command", value: "ls" }] },
-    { alwaysAllow: [{ kind: "path", value: "/x", cwd: CWD }] },
-  ]) {
-    expect(readProfile(bad).ok).toBe(false);
-  }
+  const profile: AccessProfile = { ...USER_LAYER, denyCommands: ["git push --force*"], denyPaths: ["~/.zshrc"] };
+  commands(profile, DENY, "git push --force origin main");
+  paths(profile, "write", DENY, "~/.zshrc");
 });
 
 test("an always-allowed command entry lets the exact MCP tool in the same cwd through", () => {
@@ -952,36 +823,18 @@ test("an always-allowed command entry lets the exact MCP tool in the same cwd th
     allowMcp: [],
     alwaysAllow: [{ kind: "command", value: "mcp notes.wipe", cwd: CWD }],
   };
-  const call = (server: string, tool: string, cwd = CWD): ReturnType<typeof match> =>
-    match(profile, { tool: "mcp", input: { server, tool }, cwd }, { home: HOME });
-  expect(call("notes", "wipe")).toEqual({ allow: true });
-  expect(call("notes", "wipe", "/work/other")).toMatchObject({
-    allow: false,
-    ask: true,
-    kind: "command",
-    value: "mcp notes.wipe",
-  });
-  expect(call("notes", "echo")).toMatchObject({
-    allow: false,
-    ask: true,
-    kind: "command",
-    value: "mcp notes.echo",
-  });
+  expect(mcp(profile, "notes", "wipe")).toEqual({ allow: true });
+  judged("another cwd", mcp(profile, "notes", "wipe", "/work/other"), { ...ASK, kind: "command", value: "mcp notes.wipe" });
+  judged("another tool", mcp(profile, "notes", "echo"), { ...ASK, kind: "command", value: "mcp notes.echo" });
 });
 
 // -- access levels -----------------------------------------------------------
-
-import { ACCESS_LEVELS, isAccessLevel, withAccessLevel } from "../../../src/agents/access/index.ts";
 
 const LEVEL_BASE: AccessProfile = {
   denyPaths: ["~/.ssh"],
   askCommands: ["brew install"],
   askPaths: ["~/.zshrc"],
 };
-
-function level(profile: AccessProfile, value: "plan" | "ask" | "edits" | "full"): AccessProfile {
-  return withAccessLevel(profile, value);
-}
 
 test("withAccessLevel keeps the profile, sets the level, and makes plan read-only", () => {
   expect(ACCESS_LEVELS).toEqual(["plan", "ask", "edits", "full"]);
@@ -992,47 +845,38 @@ test("withAccessLevel keeps the profile, sets the level, and makes plan read-onl
     level: "ask",
   });
   expect(withAccessLevel({}, "plan")).toMatchObject({ level: "plan", readOnly: true });
-  expect(readProfile({ level: "full" })).toEqual({ ok: true, profile: { level: "full" } });
-  expect(readProfile({ level: "smart" })).toEqual({ ok: false, message: "level must be one of plan, ask, edits, full" });
 });
 
 test("plan asks about a write in the working directory and a command not known to only read", () => {
-  const profile = level(LEVEL_BASE, "plan");
-  expect(write(profile, "src/a.ts")).toMatchObject({ allow: false, ask: true, kind: "path", rule: CWD });
-  expect(bash(profile, "git status")).toEqual({ allow: true });
-  expect(bash(profile, "make build")).toMatchObject({ allow: false, ask: true, rule: "readOnly" });
-  expect(read(profile, "~/.ssh/id_rsa").allow).toBe(false);
+  const profile = withAccessLevel(LEVEL_BASE, "plan");
+  paths(profile, "write", { ...ASK, kind: "path", rule: CWD }, "src/a.ts");
+  commands(profile, ALLOW, "git status");
+  commands(profile, { ...ASK, rule: "readOnly" }, "make build");
+  paths(profile, "read", DENY, "~/.ssh/id_rsa");
 });
 
 test("ask asks about every write and every command not known to only read", () => {
-  const profile = level(LEVEL_BASE, "ask");
-  expect(write(profile, "src/a.ts")).toMatchObject({ allow: false, ask: true, rule: "level" });
-  expect(write(profile, "/tmp/scratch")).toMatchObject({ allow: false, ask: true, rule: "level" });
-  expect(bash(profile, "cat README.md | head")).toEqual({ allow: true });
-  expect(bash(profile, "make build")).toMatchObject({ allow: false, ask: true, rule: "level" });
-  expect(read(profile, "/tmp/notes")).toEqual({ allow: true });
+  const profile = withAccessLevel(LEVEL_BASE, "ask");
+  paths(profile, "write", { ...ASK, rule: "level" }, "src/a.ts", "/tmp/scratch");
+  commands(profile, ALLOW, "cat README.md | head");
+  commands(profile, { ...ASK, rule: "level" }, "make build");
+  paths(profile, "read", ALLOW, "/tmp/notes");
 });
 
 test("edits lets a write inside the working directory pass, asks outside it, and asks about a command not known to only read", () => {
-  const profile = level(LEVEL_BASE, "edits");
-  expect(write(profile, "src/a.ts")).toEqual({ allow: true });
-  expect(write(profile, "../other/a.ts")).toMatchObject({ allow: false, ask: true, rule: "level" });
-  expect(bash(profile, "git status && ls")).toEqual({ allow: true });
-  expect(bash(profile, "make build")).toMatchObject({ allow: false, ask: true, rule: "level" });
+  const profile = withAccessLevel(LEVEL_BASE, "edits");
+  paths(profile, "write", ALLOW, "src/a.ts");
+  paths(profile, "write", { ...ASK, rule: "level" }, "../other/a.ts");
+  commands(profile, ALLOW, "git status && ls");
+  commands(profile, { ...ASK, rule: "level" }, "make build");
 });
 
 test("full adds no ask, and the profile's asks and outward questions do not apply", () => {
-  const profile = { ...level(LEVEL_BASE, "full"), background: true };
-  expect(write(profile, "src/a.ts")).toEqual({ allow: true });
-  expect(write(profile, "/tmp/scratch")).toEqual({ allow: true });
-  expect(bash(profile, "make build")).toEqual({ allow: true });
-  expect(bash(profile, "brew install jq")).toEqual({ allow: true });
-  expect(write(profile, "~/.zshrc")).toEqual({ allow: true });
-  expect(bash(profile, "git push origin main")).toEqual({ allow: true });
-  expect(read(profile, "~/.ssh/id_rsa")).toMatchObject({ allow: false });
-  const denied = read({ level: "full", denyPaths: ["/etc"] }, "/etc/passwd");
-  expect(denied.allow).toBe(false);
-  expect(denied.ask).toBeUndefined();
+  const profile = { ...withAccessLevel(LEVEL_BASE, "full"), background: true };
+  paths(profile, "write", ALLOW, "src/a.ts", "/tmp/scratch", "~/.zshrc");
+  commands(profile, ALLOW, "make build", "brew install jq", "git push origin main");
+  paths(profile, "read", DENY, "~/.ssh/id_rsa");
+  paths({ level: "full", denyPaths: ["/etc"] }, "read", DENY, "/etc/passwd");
 });
 
 test("at full only a deny and readOnly stop a call; ask rules and outward questions apply below it", () => {
@@ -1045,49 +889,84 @@ test("at full only a deny and readOnly stop a call; ask rules and outward questi
     background: true,
   };
   for (const value of ["plan", "ask", "edits"] as const) {
-    const profile = level(base, value);
-    const deniedCommand = bash(profile, "sudo ls");
-    expect(deniedCommand.allow).toBe(false);
-    expect(deniedCommand.ask).toBeUndefined();
-    expect(bash(profile, "brew install jq")).toMatchObject({ allow: false, ask: true, rule: "brew install" });
-    expect(write(profile, "~/.zshrc")).toMatchObject({ allow: false, ask: true, rule: "~/.zshrc" });
-    expect(bash(profile, "deploy production")).toMatchObject({
-      allow: false,
-      ask: true,
-      outward: { kind: "command", target: "deploy production" },
-    });
-    const deniedPath = read(profile, "/etc/secret/key");
-    expect(deniedPath.allow).toBe(false);
-    expect(deniedPath.ask).toBeUndefined();
+    const profile = withAccessLevel(base, value);
+    commands(profile, DENY, "sudo ls");
+    commands(profile, { ...ASK, rule: "brew install" }, "brew install jq");
+    paths(profile, "write", { ...ASK, rule: "~/.zshrc" }, "~/.zshrc");
+    commands(profile, { ...ASK, outward: { kind: "command", target: "deploy production" } }, "deploy production");
+    paths(profile, "read", DENY, "/etc/secret/key");
   }
-  const full = level(base, "full");
-  for (const command of ["sudo ls", "cat /etc/secret/key"]) {
-    const verdict = bash(full, command);
-    expect(verdict.allow).toBe(false);
-    expect(verdict.ask).toBeUndefined();
-  }
-  expect(bash(full, "brew install jq")).toEqual({ allow: true });
-  expect(write(full, "~/.zshrc")).toEqual({ allow: true });
-  expect(bash(full, "deploy production")).toEqual({ allow: true });
+  const full = withAccessLevel(base, "full");
+  commands(full, DENY, "sudo ls", "cat /etc/secret/key");
+  commands(full, ALLOW, "brew install jq", "deploy production");
+  paths(full, "write", ALLOW, "~/.zshrc");
 });
 
 test("full runs an MCP tool the profile would ask about below it", () => {
-  const full = level({ allowMcp: [] }, "full");
-  const call = { tool: "mcp", input: { server: "notes", tool: "wipe" }, cwd: CWD };
-  expect(match(full, call, { home: HOME })).toEqual({ allow: true });
-  for (const value of ["ask", "edits"] as const) {
-    expect(match(level({ allowMcp: [] }, value), call, { home: HOME })).toMatchObject({ allow: false, ask: true });
-  }
+  expect(mcp(withAccessLevel({ allowMcp: [] }, "full"), "notes", "wipe")).toEqual({ allow: true });
+  for (const value of ["ask", "edits"] as const) judged(value, mcp(withAccessLevel({ allowMcp: [] }, value), "notes", "wipe"), ASK);
   // A background run adds no outward question at full either.
-  const background = { ...level({}, "full"), background: true };
-  expect(match(background, { tool: "mcp", input: { server: "calendar", tool: "create" }, cwd: CWD }, { home: HOME })).toEqual({
-    allow: true,
-  });
+  expect(mcp({ ...withAccessLevel({}, "full"), background: true }, "calendar", "create")).toEqual({ allow: true });
 });
 
 test("a read-only profile is not loosened by edits or full", () => {
-  const profile = level({ readOnly: true }, "full");
-  expect(write(profile, "src/a.ts")).toMatchObject({ allow: false, ask: true, rule: CWD });
-  expect(bash(profile, "make build")).toMatchObject({ allow: false, ask: true, rule: "readOnly" });
-  expect(read(profile, "src/a.ts")).toEqual({ allow: true });
+  const profile = withAccessLevel({ readOnly: true }, "full");
+  paths(profile, "write", { ...ASK, rule: CWD }, "src/a.ts");
+  commands(profile, { ...ASK, rule: "readOnly" }, "make build");
+  paths(profile, "read", ALLOW, "src/a.ts");
+});
+
+// -- reading a profile -------------------------------------------------------
+
+test("readProfile keeps only what the matcher reads", () => {
+  expect(readProfile({ denyPaths: ["a"], askCommands: ["x"], network: "none" })).toEqual({
+    ok: true,
+    profile: { denyPaths: ["a"], askCommands: ["x"] },
+  });
+});
+
+const ENTRY = { waitId: "a", kind: "path", value: "/x", tool: "write" };
+const ALWAYS_PATH = { kind: "path", value: "/x", cwd: CWD, tool: "write" };
+
+test.each([
+  { askCommands: ["git push"] },
+  { askPaths: ["~/.zshrc"] },
+  { readPaths: ["/x"] },
+  { writePaths: ["/x"] },
+  { allowMcp: ["a.b"] },
+  { readOnly: true },
+  { level: "full" },
+  { grants: [ENTRY] },
+  { alwaysAllow: [{ kind: "command", value: "ls", cwd: CWD }] },
+  { alwaysAllow: [ALWAYS_PATH] },
+])("readProfile reads %j", (profile) => {
+  expect(readProfile(profile) as unknown).toEqual({ ok: true, profile });
+});
+
+test.each([
+  [{ denyCommands: "sudo" }, "denyCommands must be an array of strings"],
+  [{ denyPaths: [1] }, "denyPaths must be an array of strings"],
+  [[], "the access profile must be an object"],
+  [{ askCommands: "git push" }, "askCommands must be an array of strings"],
+  [{ readOnly: "yes" }, "readOnly must be true or false"],
+  [{ level: "smart" }, "level must be one of plan, ask, edits, full"],
+])("readProfile names the field at fault: %j", (profile, message) => {
+  expect(readProfile(profile)).toEqual({ ok: false, message });
+});
+
+test.each([
+  { askPaths: 1 },
+  { allowMcp: "a.b" },
+  { readPaths: "/x" },
+  { writePaths: "/x" },
+  { grants: "x" },
+  { grants: [1] },
+  { grants: [{ waitId: "a", kind: "url", value: "x" }] },
+  { alwaysAllow: "x" },
+  { alwaysAllow: [1] },
+  { alwaysAllow: [{ kind: "url", value: "x", cwd: CWD }] },
+  { alwaysAllow: [{ kind: "command", value: "ls" }] },
+  { alwaysAllow: [{ kind: "path", value: "/x", cwd: CWD }] },
+])("readProfile refuses %j", (bad) => {
+  expect(readProfile(bad).ok).toBe(false);
 });

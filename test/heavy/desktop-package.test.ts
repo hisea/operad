@@ -17,7 +17,11 @@ import { signatureProblems } from "../../scripts/desktop-package.ts";
 import { BUN_VERSION } from "../../scripts/desktop-release.ts";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const ready = process.platform === "darwin" && Bun.which("nsh") !== null && Bun.which("codesign") !== null;
+// Off while no app package is released (owner, 2026-12-22): it builds for many
+// minutes. OPERAD_PACKAGE_TEST=1 runs it, before a release at the latest.
+const asked = process.env.OPERAD_PACKAGE_TEST === "1";
+if (!asked) console.warn("the packaging test is off: set OPERAD_PACKAGE_TEST=1 to run it");
+const ready = asked && process.platform === "darwin" && Bun.which("nsh") !== null && Bun.which("codesign") !== null;
 /** Compiling nsh's release runner for a new folder takes minutes; nothing here waits on time. */
 const BUILD_MS = 900_000;
 const LAUNCH_PATH = "/opt/operad-test/bin:/usr/bin:/bin";

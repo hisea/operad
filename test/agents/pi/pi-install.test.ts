@@ -38,6 +38,21 @@ interface Fixture {
   readonly dir: string;
 }
 
+/** A pi package at `dir` as its installers lay it out; `marker` is what its library exports. */
+function writePi(dir: string, marker: string, manifest: { name?: string; version: string; exports?: unknown }): string {
+  mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
+  const exported = { ".": { import: "./dist/index.js" } };
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: PI_PACKAGE, exports: exported, bin: { pi: "dist/bundle/cli.js" }, ...manifest }),
+  );
+  writeFileSync(join(dir, "dist", "index.js"), `export const marker = "${marker}";\n`);
+  const cli = join(dir, "dist", "bundle", "cli.js");
+  writeFileSync(cli, "#!/usr/bin/env node\n");
+  chmodSync(cli, 0o755);
+  return cli;
+}
+
 function installPi(
   root: string,
   layout: "bun" | "npm",
@@ -48,7 +63,6 @@ function installPi(
       ? join(root, ".bun", "install", "global", "node_modules")
       : join(root, "npm", "lib", "node_modules");
   const dir = join(packageRoot, "@earendil-works", "pi-coding-agent");
-  mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
   const shape = options.shape ?? "conditions";
   const exportsField =
     shape === "conditions"
@@ -59,21 +73,13 @@ function installPi(
       : shape === "dot-string"
         ? { ".": "./dist/index.js" }
         : "./dist/index.js";
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify({
-      name: options.name ?? PI_PACKAGE,
-      version: options.version ?? "1.5.0",
-      exports: exportsField,
-      bin: { pi: "dist/bundle/cli.js" },
-    }),
-  );
-  writeFileSync(join(dir, "dist", "index.js"), 'export const marker = "fixture-pi";\n');
-  writeFileSync(join(dir, "dist", "bundle", "cli.js"), "#!/usr/bin/env node\n");
-  chmodSync(join(dir, "dist", "bundle", "cli.js"), 0o755);
+  const target = writePi(dir, "fixture-pi", {
+    name: options.name ?? PI_PACKAGE,
+    version: options.version ?? "1.5.0",
+    exports: exportsField,
+  });
   const binDir = layout === "bun" ? join(root, ".bun", "bin") : join(root, "npm", "bin");
   mkdirSync(binDir, { recursive: true });
-  const target = join(dir, "dist", "bundle", "cli.js");
   const link = join(binDir, "pi");
   const hops = options.chain ?? 0;
   let next = target;
@@ -149,22 +155,10 @@ function installLauncher(
 function installHomePi(root: string, version = PI_VERSION): { readonly home: string; readonly dir: string } {
   const home = join(root, "home");
   const dir = homePiPackageDir(home);
-  mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
-  writeFileSync(
-    join(dir, "package.json"),
-    JSON.stringify({
-      name: PI_PACKAGE,
-      version,
-      exports: { ".": { import: "./dist/index.js" } },
-      bin: { pi: "dist/bundle/cli.js" },
-    }),
-  );
-  writeFileSync(join(dir, "dist", "index.js"), 'export const marker = "home-pi";\n');
-  writeFileSync(join(dir, "dist", "bundle", "cli.js"), "#!/usr/bin/env node\n");
-  chmodSync(join(dir, "dist", "bundle", "cli.js"), 0o755);
+  const cli = writePi(dir, "home-pi", { version });
   const bin = join(dir, "..", "..", ".bin");
   mkdirSync(bin, { recursive: true });
-  symlinkSync(join(dir, "dist", "bundle", "cli.js"), join(bin, "pi"));
+  symlinkSync(cli, join(bin, "pi"));
   return { home, dir };
 }
 
@@ -350,19 +344,7 @@ describe("findPi", () => {
     const root = await tempRoot();
     const npm = join(root, "npm");
     const dir = join(npm, "node_modules", "@earendil-works", "pi-coding-agent");
-    mkdirSync(join(dir, "dist", "bundle"), { recursive: true });
-    writeFileSync(
-      join(dir, "package.json"),
-      JSON.stringify({
-        name: PI_PACKAGE,
-        version: PI_VERSION,
-        exports: { ".": { import: "./dist/index.js" } },
-        bin: { pi: "dist/bundle/cli.js" },
-      }),
-    );
-    writeFileSync(join(dir, "dist", "index.js"), 'export const marker = "shim-pi";\n');
-    const script = join(dir, "dist", "bundle", "cli.js");
-    writeFileSync(script, "#!/usr/bin/env node\n");
+    const script = writePi(dir, "shim-pi", { version: PI_VERSION });
     const shim = "C:\\npm\\pi.cmd";
     const windowsScript =
       "C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js";

@@ -3,28 +3,22 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProfile } from "../../../src/agents/access/index.ts";
 import { workerEnvironment } from "../../../src/agents/worker/environment.ts";
-import { cleanupTempRoots, tempRoot } from "../../support.ts";
+import { cleanupTempRoots, restoreEnv, setEnv, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
-const saved = new Map<string, string | undefined>();
+afterEach(restoreEnv);
 
-function setEnv(name: string, value: string): void {
-  if (!saved.has(name)) saved.set(name, process.env[name]);
-  process.env[name] = value;
+/** Each name, set in this process, reaches the worker with its value. */
+function kept(...names: readonly string[]): void {
+  for (const name of names) setEnv(name, `value-${name}`);
+  const env = workerEnvironment();
+  for (const name of names) expect([name, env[name]]).toEqual([name, `value-${name}`]);
 }
-
-afterEach(() => {
-  for (const [name, value] of saved) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-  saved.clear();
-});
 
 describe("the explicit worker environment", () => {
   test("keeps pi and vertex provider credentials and other provider keys", () => {
-    const names = [
+    kept(
       "ZAI_API_KEY",
       "HF_TOKEN",
       "CEREBRAS_API_KEY",
@@ -42,14 +36,11 @@ describe("the explicit worker environment", () => {
       "CLOUD_ML_REGION",
       "GCLOUD_PROJECT",
       "VERTEX_REGION_CLAUDE_3_5_SONNET",
-    ];
-    for (const name of names) setEnv(name, `value-${name}`);
-    const env = workerEnvironment();
-    for (const name of names) expect(env[name]).toBe(`value-${name}`);
+    );
   });
 
   test("keeps the cloud sign-in choices claude reads", () => {
-    const names = [
+    kept(
       "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
       "CLAUDE_CODE_SKIP_VERTEX_AUTH",
       "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
@@ -62,10 +53,7 @@ describe("the explicit worker environment", () => {
       "AZURE_TENANT_ID",
       "AZURE_CLIENT_SECRET",
       "CLOUDSDK_CONFIG",
-    ];
-    for (const name of names) setEnv(name, `value-${name}`);
-    const env = workerEnvironment();
-    for (const name of names) expect(env[name]).toBe(`value-${name}`);
+    );
   });
 
   test("does not pass unrelated server secrets or custom credential-looking names", () => {

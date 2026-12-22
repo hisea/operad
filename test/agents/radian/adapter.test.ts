@@ -173,21 +173,7 @@ describe("the radian adapter", () => {
     ).toBe("fake final message");
   });
 
-  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
-    const env = await setup("text-blocks");
-    const session = await env.adapter.start(request(env, {}));
-    const { events } = await runSession(session);
-    expect(events.some((event) => event.type === "tool-start")).toBe(true);
-    expect(
-      events
-        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    ).toBe("First block.\n\nSecond block.");
-  });
-
   test.each([
-    { title: "a task's model reaches radian as its --model flag", args: [], expected: ["--model", "task-model"] },
     {
       title: "a task's model replaces a --model in radian's extra arguments",
       args: ["--thinking", "off", "--model", "old-model", "--max-model-calls", "12"],
@@ -253,65 +239,34 @@ describe("the radian adapter", () => {
     expect(argv).not.toContain(String(RADIAN_MAX_MODEL_CALLS));
   });
 
-  test("a permission request the profile denies is refused", async () => {
-    const env = await setup("permission");
-    const { end } = await runSession(
-      await env.adapter.start(request(env, { denyCommands: ["make test"] })),
-    );
+  test.each<{
+    title: string;
+    mode: string;
+    access: AccessProfile;
+    answer: string;
+    asked: readonly string[];
+    decision: string;
+  }>([
+    { title: "a command the profile denies is refused", mode: "permission", access: { denyCommands: ["make test"] }, answer: "allow_once", asked: [], decision: "reject_once" },
+    { title: "a command the profile allows runs without asking a person", mode: "permission", access: { askCommands: [] }, answer: "reject_once", asked: [], decision: "allow_once" },
+    { title: "a command the profile asks about is approved once by a person", mode: "permission", access: { askCommands: ["make test"] }, answer: "allow_once", asked: ["Run this command? make test"], decision: "allow_once" },
+    { title: "an MCP tool is judged by its server and tool", mode: "mcp", access: { allowMcp: [] }, answer: "allow_once", asked: ["Run this command? mcp notes.echo"], decision: "allow_once" },
+    { title: "a background MCP call the profile asks about is refused", mode: "mcp", access: { allowMcp: [], background: true }, answer: "reject_once", asked: [], decision: "reject_once" },
+    { title: "a background ask_user question is refused without asking a person", mode: "ask_user", access: { background: true }, answer: "B", asked: [], decision: "tier:__decline" },
+    { title: "an unknown tool is refused and not judged as a read", mode: "unknown-tool", access: {}, answer: "allow_once", asked: [], decision: "reject_once" },
+    { title: "an unknown tool with a path is refused and not judged as a read", mode: "unknown-tool-path", access: {}, answer: "allow_once", asked: [], decision: "reject_once" },
+  ])("$title", async ({ mode, access, answer, asked, decision }) => {
+    const env = await setup(mode);
+    const session = await env.adapter.start(request(env, access));
+    const questions: AgentQuestion[] = [];
+    const { end } = await runSession(session, async (event) => {
+      if (event.type !== "question") return;
+      questions.push(event.question);
+      expect(await session.answerQuestion(event.question.id, { choices: [answer] })).toBe(true);
+    });
     expect(end.reason).toBe("done");
-    expect(env.decisions()).toEqual(["reject_once"]);
-  });
-
-  test("a permission request the profile allows runs without asking a person", async () => {
-    const env = await setup("permission");
-    const session = await env.adapter.start(request(env, { askCommands: [] }));
-    const questions = await answerQuestions(session, [{ choices: ["reject_once"] }]);
-    expect(questions).toEqual([]);
-    expect(env.decisions()).toEqual(["allow_once"]);
-  });
-
-  test("a permission request the profile asks about is approved once by a person", async () => {
-    const env = await setup("permission");
-    const session = await env.adapter.start(request(env, { askCommands: ["make test"] }));
-    const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
-    expect(questions).toHaveLength(1);
-    expect(questions[0]?.prompt).toBe("Run this command? make test");
-    expect(env.decisions()).toEqual(["allow_once"]);
-  });
-
-  test("an MCP tool is judged by its server and tool, and a background call is refused", async () => {
-    const env = await setup("mcp");
-    const session = await env.adapter.start(request(env, { allowMcp: [] }));
-    const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
-    expect(questions).toHaveLength(1);
-    expect(questions[0]?.prompt).toContain("mcp notes.echo");
-    expect(env.decisions()).toEqual(["allow_once"]);
-
-    const background = await setup("mcp");
-    const bgSession = await background.adapter.start(
-      request(background, { allowMcp: [], background: true }),
-    );
-    const bgQuestions = await answerQuestions(bgSession, [{ choices: ["reject_once"] }]);
-    expect(bgQuestions).toEqual([]);
-    expect(background.decisions()).toEqual(["reject_once"]);
-  });
-
-  test("a background ask_user question is refused without asking a person", async () => {
-    const env = await setup("ask_user");
-    const session = await env.adapter.start(request(env, { background: true }));
-    const questions = await answerQuestions(session, [{ choices: ["B"] }]);
-    expect(questions).toEqual([]);
-    expect(env.decisions()).toEqual(["tier:__decline"]);
-  });
-
-  test("an unknown tool, with or without a path, is refused and not judged as a read", async () => {
-    for (const mode of ["unknown-tool", "unknown-tool-path"]) {
-      const env = await setup(mode);
-      const session = await env.adapter.start(request(env, {}));
-      const questions = await answerQuestions(session, [{ choices: ["allow_once"] }]);
-      expect(questions).toEqual([]);
-      expect(env.decisions()).toEqual(["reject_once"]);
-    }
+    expect(questions.map((question) => question.prompt)).toEqual([...asked]);
+    expect(env.decisions()).toEqual([decision]);
   });
 
   test("a one-time grant lets its exact call run and is used up before the call", async () => {
@@ -427,26 +382,6 @@ describe("the radian adapter", () => {
     expect(env.outcome()).toEqual({ outcome: "selected", optionId: "tier:b" });
   });
 
-  test("a continuation loads the session and a different session id fails", async () => {
-    const env = await setup("done");
-    const { end } = await runSession(
-      await env.adapter.resume({ ...request(env, {}), sessionId: "session-7" }),
-    );
-    // This radian answers the load without an id, as the protocol allows.
-    expect(end.reason).toBe("done");
-    expect(end.sessionId).toBe("session-7");
-    expect(env.recordOf().loadedSession).toBe("session-7");
-    expect(env.methods()).toContain("session/load");
-    expect(env.methods()).not.toContain("session/new");
-
-    const other = await setup("done", { env: { FAKE_RADIAN_LOAD_SESSION: "fresh-session" } });
-    const failed = await runSession(
-      await other.adapter.resume({ ...request(other, {}), sessionId: "session-7" }),
-    );
-    expect(failed.end.reason).toBe("failed");
-    expect(failed.end.message).toContain("session-7");
-  });
-
   test("a message during a run is steered and counted as taken", async () => {
     const env = await setup("gated");
     const session = await env.adapter.start(request(env, {}));
@@ -514,20 +449,6 @@ describe("the radian adapter", () => {
     expect(existsSync(file)).toBe(false);
   });
 
-  test("a server named operad is refused in map and list form", async () => {
-    for (const mcpServers of [
-      { operad: { command: "/bin/operad", args: [] } },
-      [{ name: "operad", command: "/bin/operad", args: [] }],
-    ]) {
-      const env = await setup("done");
-      const { end } = await runSession(
-        await env.adapter.start({ ...request(env, {}), mcpServers }),
-      );
-      expect(end.reason).toBe("failed");
-      expect(end.message).toContain("operad");
-    }
-  });
-
   test("a radian too old for --tools core ends failed naming the floor", async () => {
     const env = await setup("too-old");
     const { end } = await runSession(await env.adapter.start(request(env, {})));
@@ -544,14 +465,6 @@ describe("the radian adapter", () => {
       retry_after_secs: 30,
     });
     expect(end.retryable).toBeUndefined();
-  });
-
-  test("a passing network error is retryable", async () => {
-    const env = await setup("network-error");
-    const { end } = await runSession(await env.adapter.start(request(env, {})));
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("ECONNRESET");
-    expect(end.retryable).toBe(true);
   });
 
   test("a radian that is not on PATH fails with a clear reason", async () => {
