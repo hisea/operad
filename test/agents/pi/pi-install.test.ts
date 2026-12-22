@@ -516,6 +516,9 @@ describe("findPi with pi's usual installer", () => {
     expect(found.command).toBe(node);
     expect(found.args).toEqual([join(pi.packageDir, "dist", "bundle", "cli.js")]);
     expect(unfoundCommand("pi", { path: pi.bin })).toEqual({ command: node, args: found.args });
+    const cli = join(pi.packageDir, "dist", "bundle", "cli.js");
+    expect(signInCommandFor(undefined, "pi", { path: pi.bin })).toBe(`${node} ${cli}`);
+    expect(signInCommandFor("openai", "pi", { path: pi.bin })).toBe(`${node} ${cli} auth login openai`);
     const home = installHomePi(join(root, "own"));
     const homeNodeDir = join(root, ".local", "share", "pi-node", "current", "bin");
     mkdirSync(homeNodeDir, { recursive: true });
@@ -524,6 +527,20 @@ describe("findPi with pi's usual installer", () => {
     const own = findPi("pi", { path: "", home: home.home });
     expect(own.command).toBe(homeNode);
     expect(own.args).toEqual([join(home.dir, "dist", "bundle", "cli.js")]);
+  });
+
+  test("a located package also starts pi's program with the installer's node", async () => {
+    const root = await tempRoot();
+    const pi = installPi(root, "npm");
+    const nodeDir = join(root, ".local", "share", "pi-node", "current", "bin");
+    mkdirSync(nodeDir, { recursive: true });
+    const node = join(nodeDir, "node");
+    writeFileSync(node, "#!/bin/sh\nexit 0\n");
+    const program = join(pi.dir, "dist", "bundle", "cli.js");
+    const found = findPi("pi", { path: pi.bin });
+    expect(found.command).toBe(node);
+    expect(found.args).toEqual([program]);
+    expect(signInCommandFor(undefined, "pi", { path: pi.bin })).toBe(`${node} ${program}`);
   });
 
   test("the next session uses the new version, and one already loaded keeps its own", async () => {

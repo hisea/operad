@@ -537,14 +537,27 @@ function typedLocated(
 }
 
 /**
- * The pi a person types: `pi` when it is on PATH (or the `command` setting
- * names a command), its full path when a wrapper comes before it, else the full command that runs the pi operad installed in
- * the home on operad's Bun.
+ * The pi a person types: the command as given when its words already start
+ * what findPi found, else the words of findPi (the installer's node and the
+ * program), and at last the command that runs the pi operad installed in the
+ * home.
  */
 function typedCommand(command: string, options: FindPiOptions): string {
   const platform = options.platform ?? process.platform;
   const located = locate(command, options);
-  if (located !== undefined) return typedLocated(command, located, platform, options);
+  if (located !== undefined) {
+    try {
+      const found = findPi(command, options);
+      const words = wordsOfLocated(command, located, options);
+      if (found.command === words.command && found.args.length === words.args.length && found.args.every((word, at) => word === words.args[at])) {
+        return typedLocated(command, located, platform, options);
+      }
+      return typedLine(found, platform);
+    } catch {
+      // Not a pi that findPi describes: the words that start what is found anyway.
+    }
+    return typedLocated(command, located, platform, options);
+  }
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined) {
     try {
       const own = findHomePi(options.home);
