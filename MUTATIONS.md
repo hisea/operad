@@ -5213,3 +5213,24 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-dmqf-M9 | src/cli/main.ts | serve install wrote the caller's PATH without the resolved login shell PATH | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M10 | src/cli/main.ts | serve install treated an app as a terminal, putting the short system PATH first | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M11 | src/cli/service.ts | the login shell was asked twice for one install | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
+| 261222-ypda-M1 | src/cli/app-server.ts | a service from somewhere else was treated like none | `which server copy is used > a service from anywhere else is left alone, whatever its version` |
+| 261222-ypda-M2 | src/cli/app-server.ts | the newest copy was taken to be the bundled one, whatever was installed | `which server copy is used > an older bundled server leaves a newer one alone` |
+| 261222-ypda-M3 | src/cli/app-server.ts | the copy was written straight under its version before being named | `a server copy > a process killed while copying leaves no copy, and the next run makes it and clears the rest` |
+| 261222-ypda-M4 | src/cli/app-server.ts | a copy that lost its Bun still counted as whole | `a server copy > is whole only with its version and its Bun` |
+| 261222-ypda-M5 | src/cli/app-server.ts | the half-made folder of a live process was removed and that of a dead one kept | `a server copy > older copies go, but the newest of them, one in use, and a newer one stay` |
+| 261222-ypda-M6 | src/cli/app-server.ts | no older copy was kept | `a server copy > older copies go, but the newest of them, one in use, and a newer one stay` |
+| 261222-ypda-M7 | src/cli/app-server.ts | a copy a process runs from was removed | `a server copy > older copies go, but the newest of them, one in use, and a newer one stay` |
+| 261222-ypda-M8 | src/cli/app-server.ts | the service was loaded again without waiting for the old one to unload | `preparing the server > a newer app copies its server, points the service at it and waits for the old one to unload` |
+| 261222-ypda-M9 | src/cli/app-server.ts | a service that was not loaded was started | `preparing the server > a service that is not loaded is rewritten and not started` |
+| 261222-ypda-M10 | src/agents/pi/pi-install.ts | a source checkout also fell back to the pi in its own node_modules | `findPi > a server the desktop app carries falls back to its own pi, after the home's; a checkout does not` |
+| 261222-ypda-M11 | src/connection/node-link.ts | a carried server was archived with git | `the code a node takes > from a server the desktop app carries is its folder, without its Bun, packages and library` |
+| 261222-ypda-M12 | desktop/src/logic/update.ts | an empty update feed was reported as an error | `a server with an empty feed offers nothing and logs nothing, hour after hour; another failure is still logged` |
+| 261222-ypda-M13 | desktop/src/logic/bundled.ts | a build with no server was reported as a failed one | `no bundle, or a bundle with no Bun, carries no server; an installer that fails says why` |
+| 261222-ypda-M14 | scripts/desktop-release.ts | a Bun given as a link was copied as a link | `the Bun of a release > given as a link, the program itself is copied` |
+| 261222-ypda-M15 | scripts/desktop-release.ts | peer dependencies were not followed | `the packages of a release > are those the roots reach, from each package's own folder first` |
+| 261222-ypda-M16 | scripts/desktop-release.ts | a package with no licence text was accepted | `the packages of a release > one with no licence file and no standard text stops the build` |
+| 261222-ypda-M17 | scripts/desktop-release.ts | the Claude SDK was not looked for in the result | `the check of a release app > finds the SDK that may not be shipped, and a folder of the building machine` |
+| 261222-ypda-M18 | desktop/src/logic/service.ts | the app installed its service over one that runs from somewhere else | `ensureService > never installs over a service that runs from somewhere else, and asks nothing` |
+| 261222-ypda-M19 | desktop/src/logic/service.ts | a service just restarted was not waited for | `ensureService > a service just restarted on a newer server is waited for, not installed again` |
+| 261222-ypda-M20 | desktop/app/operad.ts | a release build ran operad by the stored PATH, not with its copy | `a build that carries the server copies it out first and runs every command with the copy's Bun` |
+| 261222-ypda-M21 | desktop/native/nsh-appicon/src/bundle.rs | the resources folder was looked for beside the program | `a_bundled_program_has_resources_and_a_loose_one_has_none` |

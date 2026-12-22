@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { BUN_VERSION, noticesText, placeBun, reachablePackages } from "../../scripts/desktop-release.ts";
+import { BUN_VERSION, noticesText, placeBun, reachablePackages, releaseProblems } from "../../scripts/desktop-release.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -62,5 +62,17 @@ describe("the packages of a release", () => {
     const server = await tempRoot();
     writePackage(join(server, "node_modules", "closed"), { name: "closed", version: "1.0.0", license: "SEE LICENSE IN README" });
     expect(() => noticesText(server, "", [])).toThrow("closed 1.0.0 has no licence file");
+  });
+});
+
+describe("the check of a release app", () => {
+  test.skipIf(process.platform !== "darwin")("finds the SDK that may not be shipped, and a folder of the building machine", async () => {
+    const app = join(await tempRoot(), "fixture.app");
+    const server = join(app, "Contents", "Resources", "server");
+    writePackage(join(server, "node_modules", "@anthropic-ai", "claude-agent-sdk"), { name: "@anthropic-ai/claude-agent-sdk" });
+    writeFileSync(join(server, "built-at"), "/builder/of/this/source.ts");
+    const problems = releaseProblems(app, "-", ["/builder/of"]).join("\n");
+    expect(problems).toContain("the Claude SDK is shipped");
+    expect(problems).toContain("server/built-at names /builder/of, a folder of this machine");
   });
 });
