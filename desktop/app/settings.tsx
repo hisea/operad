@@ -3,7 +3,7 @@
 // right. In a narrow window the list shows alone, and a section opens with a
 // back button (as the other two-pane pages do). Each step of the page adds a
 // section; a section not built is not listed.
-import { cleanup, effect, lifecycle, openUrl, platform, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { cleanup, effect, Image, lifecycle, openUrl, platform, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { popupMotion } from "./motion";
 import { FILL } from "./motion";
 import { Button as BaseButton, Select, Slider, Switch } from "nsh/base";
@@ -22,6 +22,7 @@ import {
   type FontWeight,
   type Scale,
 } from "../src/logic/fonts";
+import { APP_ICONS, appIconName, type AppIconLook } from "../src/logic/appicon";
 import type { LanguageChoice } from "../src/logic/language";
 import type { OperadClient } from "../src/api/operad-api";
 import { listedSections, notUsedLine, SECTION_WORDS, type FileRow, type Section, type Swatch } from "../src/logic/settingspage";
@@ -29,6 +30,7 @@ import { rowsOf, TailnetNode, type Shown, type TailnetView } from "../src/logic/
 import { WorkerNodes, type NodesView } from "../src/logic/workernodes";
 import { hexOf } from "../src/logic/theme";
 import { WORDS } from "../src/logic/words";
+import { APP_ICON_PICTURES, appIcon, appIconListed, chooseAppIcon } from "./appicon";
 import { changes, readClock } from "./changes";
 import { chooseLanguage, languageChoice } from "./language";
 import { notificationPermission, notificationsListed, notificationsOn, readNotificationPermission, turnNotifications } from "./notifications";
@@ -231,6 +233,51 @@ function ThemeSection() {
         {platform.os === "macos" ? <TransparencyRow /> : null}
       </View>
       <ThemeFilesSection />
+    </View>
+  );
+}
+
+/** One look of the app's icon: its picture as the Dock shows it, and its name under it; a radio of the row. */
+function AppIconButton(props: { readonly look: AppIconLook }) {
+  const { look } = props;
+  const on = (): boolean => appIcon() === look;
+  return (
+    <BaseButton
+      testID={`app-icon:${look}`}
+      role="radio"
+      accessibilityState={{ checked: on() }}
+      accessibilityLabel={appIconName(look)}
+      onPress={() => chooseAppIcon(look)}
+      class="w-24 items-center gap-[calc(var(--u)*6)] focus-visible:ring-2 focus-visible:ring-now"
+    >
+      <View
+        testID={`app-icon-box:${look}`}
+        style={on() ? { boxShadow: `0 0 0 2px ${hexOf(currentTheme().color.now)}` } : undefined}
+        class="size-20 items-center justify-center rounded-(--radius-16)"
+      >
+        <Image testID={`app-icon-picture:${look}`} src={APP_ICON_PICTURES[look]} class="size-[72px]" />
+      </View>
+      <Text class={`text-xs leading-4 ${on() ? "font-semibold text-ink" : "text-mid"}`}>{appIconName(look)}</Text>
+    </BaseButton>
+  );
+}
+
+/** The App icon section: the mark's four looks, one chosen. No board draws it: it follows the rows of swatches of the Theme section. */
+function AppIconSection() {
+  return (
+    <View testID="section:app-icon">
+      <Heading text={WORDS.appIcon} />
+      <View
+        role="radiogroup"
+        accessibilityLabel={WORDS.appIcon}
+        testID="app-icons"
+        style={{ boxShadow: shadow("card") }}
+        class="flex-row flex-wrap gap-[calc(var(--u)*12)] rounded-(--radius-16) bg-lift p-[calc(var(--u)*16)]"
+      >
+        {APP_ICONS.map((look) => (
+          <AppIconButton look={look} />
+        ))}
+      </View>
     </View>
   );
 }
@@ -689,6 +736,8 @@ function SectionBody(props: { readonly section: Section; readonly tailnet: () =>
     <SectionColumn>
       {props.section === "theme" ? (
         <ThemeSection />
+      ) : props.section === "appIcon" ? (
+        <AppIconSection />
       ) : props.section === "fonts" ? (
         <FontsSection />
       ) : props.section === "notifications" ? (
@@ -758,7 +807,7 @@ export function SettingsPage(props: { readonly client: OperadClient; readonly co
   cleanup(changes.subscribe((change) => {
     if (change.reconnected) void nodes.read();
   }));
-  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed);
+  const sections = (): readonly Section[] => listedSections(available(), nodesListed(), notificationsListed, appIconListed);
   // The section shown: Tailnet is not shown once the server cannot give it, nor Worker nodes once none is left.
   const chosen = (): Section => {
     const wanted = chosenSection();
