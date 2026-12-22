@@ -29,6 +29,10 @@ let dist = "";
 let feed = "";
 
 function run(cmd: readonly string[], cwd = ROOT): { code: number; out: string } {
+  // A packaging command compiles for minutes and says nothing until it ends: a
+  // line before each shows the check that the test is at work.
+  const script = cmd.find((word) => word.startsWith("scripts/desktop-"));
+  if (script !== undefined) process.stderr.write(`desktop package test: ${script} ${cmd.includes("--release") ? "--release" : ""}\n`);
   const done = Bun.spawnSync({ cmd: [...cmd], cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return { code: done.exitCode, out: `${done.stdout.toString()}${done.stderr.toString()}` };
 }
