@@ -4,6 +4,12 @@
  * Each working task has one driver that reads the task and does its current
  * step. Everything a driver needs is stored, so after a restart the drivers of
  * the working tasks just start again.
+ *
+ * Here: the drivers and rounds that run now, what a changed task wakes or stops,
+ * and the end of all of it. What a round decides is `work-round.ts`; reviews,
+ * link tasks, worker nodes, the home's settings, ended trees and old runs each
+ * have their own file. It writes the round's record and the mark of a round its
+ * own stop ended (`run-record.ts`); a task changes only through the tasks module.
  */
 
 import {

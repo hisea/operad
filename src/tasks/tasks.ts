@@ -1,8 +1,14 @@
 /**
- * The tasks module on the store: a task's fields, rules, five states and
- * fixed steps (ADR 0002 D3 to D7). Queues and starting (D8) and the projects
- * module call these operations; the checks and merge ports are faked in tests
- * and supplied by projects later.
+ * The tasks module on the store (ADR 0002 D3 to D7): what each event does to a
+ * task that was opened, from the end of its prepare to its merge, with a reply,
+ * new rules, a review and a close. Each event reads the task, makes one new
+ * record and stores it in one write; a change that several events make is in
+ * `task-moves.ts`, and what a chain does next in `chain-run.ts`.
+ *
+ * Others that store a task: `task-opening.ts` a new one, `queue-start.ts` its
+ * start, order and waiting line, `running-checks.ts` the place and waiting line
+ * of a check or merge, `repeat-schedule.ts` a repeating task and its runs, and
+ * `task-restart.ts` what a restart puts right. No other module does.
  */
 
 import type { AgentPlace, AgentsSettings } from "../agents/index.ts";
@@ -991,28 +997,7 @@ class TaskService implements Tasks {
     if (task.state !== "pending" && !inReview && !stopsExec) {
       throw new TaskStateError(`task "${id}" is ${task.state}, not pending`);
     }
-    if (task.proposed === true) {
-      if (by !== "person" && !(by === "opener" && task.rules.openerAuthorised)) {
-        throw new TaskAuthorisationError(
-          `only a person can accept proposed task "${id}"`,
-        );
-      }
-      this.assertDependenciesDone(task);
-      const now = this.clock();
-      const map = taskMap(this.store);
-      const accepting = changeTask(task, now, {
-        proposed: undefined,
-        state: "queued",
-        step: undefined,
-        reason: undefined,
-        ...(isRepeatingStart(task.rules.start) ? { confirmed: true } : {}),
-      });
-      map.set(id, accepting);
-      const opened = changeTask(accepting, now, {
-        reason: this.places.queuedReasonFor(accepting, map, now),
-      });
-      return saveTask(this.store, opened, "tasks:proposed-opened");
-    }
+    if (task.proposed === true) return this.acceptProposed(task, by);
     if (by !== "person" && onlyPersonEnds(task)) {
       throw new TaskAuthorisationError(
         `task "${id}" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true`,
@@ -1023,34 +1008,7 @@ class TaskService implements Tasks {
       return this.moveChain(id, "tasks:approved", (at, time) => personApproved(at, time, options.commit));
     }
     const approves = openPersonLink(task) !== undefined;
-    if (task.unworked === true) {
-      throw new TaskStateError(
-        `no work has answered the latest reply to task "${id}"; reply again to have it done`,
-      );
-    }
-    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
-    const passed =
-      noChecks ||
-      ((stopsExec || approves) && task.changed !== true) ||
-      (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
-    const failed = !noChecks && !passed && checksFailedOn(task);
-    if (failed && by !== "person") {
-      throw new TaskAuthorisationError(
-        `the checks of task "${id}" failed; only a person can accept it without them`,
-      );
-    }
-    if (!passed && !(failed && options.pastFailedChecks === true)) {
-      throw new TaskStateError(
-        `task "${id}" has not passed its checks on the latest work${
-          failed ? "; a person can confirm to merge it without them" : ""
-        }`,
-      );
-    }
-    if (by === "opener" && !task.rules.openerAuthorised) {
-      throw new TaskAuthorisationError(
-        `the opener is not authorised to accept task "${id}" as done`,
-      );
-    }
+    const passed = this.assertMayAccept(task, by, options, stopsExec || approves);
     this.assertDependenciesDone(task);
     if (inReview) this.closeLinkTasks(id);
     if (stopsExec) {
@@ -1082,6 +1040,75 @@ class TaskService implements Tasks {
     this.places.leaveWorking(id);
     const next = { ...mergingOrWaiting(accepted, now, false), agentModel: undefined };
     return saveTask(this.store, next, "tasks:accepted");
+  }
+
+  /** The yes to a proposed task: it goes to its queue, and a repeating one may run. */
+  private acceptProposed(task: Task, by: TaskAcceptActor): Task {
+    const { id } = task;
+    if (by !== "person" && !(by === "opener" && task.rules.openerAuthorised)) {
+      throw new TaskAuthorisationError(
+        `only a person can accept proposed task "${id}"`,
+      );
+    }
+    this.assertDependenciesDone(task);
+    const now = this.clock();
+    const map = taskMap(this.store);
+    const accepting = changeTask(task, now, {
+      proposed: undefined,
+      state: "queued",
+      step: undefined,
+      reason: undefined,
+      ...(isRepeatingStart(task.rules.start) ? { confirmed: true } : {}),
+    });
+    map.set(id, accepting);
+    const opened = changeTask(accepting, now, {
+      reason: this.places.queuedReasonFor(accepting, map, now),
+    });
+    return saveTask(this.store, opened, "tasks:proposed-opened");
+  }
+
+  /**
+   * Refuses an acceptance that the checks or the task's rules do not allow, and
+   * answers whether the checks passed; the person may confirm to go on without.
+   * `stopsHere`: the person ends the chain at the link it stands at, so a chain
+   * that changed nothing needs no check.
+   */
+  private assertMayAccept(
+    task: Task,
+    by: TaskAcceptActor,
+    options: AcceptOptions,
+    stopsHere: boolean,
+  ): boolean {
+    const { id } = task;
+    if (task.unworked === true) {
+      throw new TaskStateError(
+        `no work has answered the latest reply to task "${id}"; reply again to have it done`,
+      );
+    }
+    const noChecks = task.owner.type === "bot" && task.rules.checks.length === 0;
+    const passed =
+      noChecks ||
+      (stopsHere && task.changed !== true) ||
+      (chainMayBeAccepted(task) && ((task.head > 0 && task.checked === task.head) || mergeCheckDecides(task)));
+    const failed = !noChecks && !passed && checksFailedOn(task);
+    if (failed && by !== "person") {
+      throw new TaskAuthorisationError(
+        `the checks of task "${id}" failed; only a person can accept it without them`,
+      );
+    }
+    if (!passed && !(failed && options.pastFailedChecks === true)) {
+      throw new TaskStateError(
+        `task "${id}" has not passed its checks on the latest work${
+          failed ? "; a person can confirm to merge it without them" : ""
+        }`,
+      );
+    }
+    if (by === "opener" && !task.rules.openerAuthorised) {
+      throw new TaskAuthorisationError(
+        `the opener is not authorised to accept task "${id}" as done`,
+      );
+    }
+    return passed;
   }
 
   completeMerge(id: string, revision?: number): Task {
