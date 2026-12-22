@@ -25,6 +25,15 @@ async function atWork(tasks: Tasks, chats: Chats, id: string): Promise<boolean> 
   return task?.state === "working" && task.step === "work";
 }
 
+/** The task of the link a chain works at now, when the link has one of its own that has not ended. */
+function openLinkTask(tasks: Tasks, id: string): string | undefined {
+  const task = tasks.get(id);
+  if (task?.state !== "working" || task.step !== "work") return undefined;
+  const link = taskLinks(task).find((item) => item.state === "open")?.taskId;
+  const state = link === undefined ? undefined : tasks.get(link)?.state;
+  return state === undefined || state === "done" || state === "closed" ? undefined : link;
+}
+
 /** Stores a message of a task and offers it to the running session; resolves once it is stored. */
 export async function replyToTask(
   tasks: Tasks,
@@ -33,17 +42,18 @@ export async function replyToTask(
   text: string,
   sender?: TaskMessageSender,
 ): Promise<StoredReply> {
-  const before = tasks.get(id);
-  // A chain's open link with a task of its own is given the message by the runner, in this same way.
-  const link =
-    before?.state === "working" && before.step === "work"
-      ? taskLinks(before).find((item) => item.state === "open")?.taskId
-      : undefined;
-  const offered = await atWork(tasks, chats, link ?? id);
-  const task = tasks.reply(id, text, { offered: offered && link === undefined, sender });
+  const link = openLinkTask(tasks, id);
+  if (link !== undefined) {
+    // The link's task has the message from here on and gives it to its agent; the chain's own agent
+    // is not to get it again. The link first: a kill between the two stores loses nothing.
+    const { offered } = await replyToTask(tasks, chats, link, text, sender);
+    return { task: tasks.reply(id, text, { delivered: true, sender }), offered };
+  }
+  const offered = await atWork(tasks, chats, id);
+  const task = tasks.reply(id, text, { offered, sender });
   // A task's messages only grow, so the index stays this message's.
   const at = task.messages.length - 1;
-  if (task.id !== id || task.messages[at]?.offered !== true) return { task, offered: offered && link !== undefined };
+  if (task.id !== id || task.messages[at]?.offered !== true) return { task, offered: false };
   // Not waited for. An offer that cannot be settled (the server stops) stays open and goes to the next round.
   void offer(tasks, chats, id, at, text, sender).catch(() => undefined);
   return { task, offered: true };

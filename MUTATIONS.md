@@ -5086,3 +5086,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-j7pt-M14 | src/agents/codex/app-server.ts | a steer answered with an error was reported taken | `a message codex refuses > is not taken when the app-server answers the steer with an error` |
 | 261222-j7pt-M15 | src/agents/codex/end.ts | a codex that ended without a result ended done | `the codex adapter > a process that exits early ends failed with a message` |
 | 261222-j7pt-M16 | src/agents/acp/end.ts | an ACP agent that ended without a result ended done | `grok > the process killed: the run ends failed, once, and says so` |
+| 261222-76u4-M14 | src/tasks/reply.ts | the chain keeps its copy of a reply given to a link's own task as not delivered, so its own agent gets it again when the chain returns | test/heavy/runner-chain-returns.test.ts: taken by a separate link's agent is not given again when the chain returns to its own link |

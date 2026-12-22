@@ -321,6 +321,30 @@ describe("a reply", () => {
     }
   });
 
+  test("taken by a separate link's agent is not given again when the chain returns to its own link", async () => {
+    const w = await chainWorld({ chain: ["code", "read", "check"], settings: { doneBy: "accept" } });
+    try {
+      const task = w.open("one");
+      const code = await w.adapter.session();
+      commits(code, "bad.txt", "Written.");
+      const read = await w.adapter.session();
+      const agent = holdMessages(read);
+      await w.runner.reply(task.id, "look at the tests too");
+      // The link's task offers it; the chain's own copy is not one its own agent still has to get.
+      expect(w.task(task.id).messages.at(-1)).toMatchObject({ text: "look at the tests too", delivered: true });
+      await agent.offered(1);
+      expect(agent.texts).toEqual(["look at the tests too"]);
+      agent.answer(0, true);
+      says(read, "Read it.");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(code.id);
+      // Only the failure: the reply is not in it.
+      expect(again.request.prompt).toBe("The checks failed: the command exited 1. Fix it and commit.");
+    } finally {
+      await w.close();
+    }
+  });
+
   test("to a waiting chain goes to the nearest agent link before, a read-only one included", async () => {
     const w = await chainWorld({ chain: ["code", "read", "check"], settings: { doneBy: "accept" } });
     try {

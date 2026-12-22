@@ -1,11 +1,10 @@
 /**
  * The separate task a chain's agent link runs as (docs/backlog/task-kinds.md):
- * opening it, a reply given on to it, what its end means for the chain, what it
+ * opening it, what its end means for the chain, what it
  * may write and who commits it, and the text a failure is told with. It stores
  * nothing itself: each change of a task goes through the tasks module.
  */
 
-import type { Chats } from "../chats/types.ts";
 import { messageOf } from "../platform/support.ts";
 import { headOf } from "../projects/git.ts";
 import type { Projects } from "../projects/projects.ts";
@@ -17,9 +16,8 @@ import { latestCheck } from "../projects/work.ts";
 import type { Store } from "../store/index.ts";
 import { linkTaskAgain, linkTaskMayChange, linkTaskText } from "./chain-run.ts";
 import { nextLinkToRun, taskLinks } from "./links.ts";
-import { replyToTask } from "./reply.ts";
 import { serverCommitLink,serverCommitMessage } from "./server-commit.ts";
-import type { Task, TaskMessage, Tasks } from "./types.ts";
+import type { Task, Tasks } from "./types.ts";
 import type { ServedProjects, Site } from "./served-projects.ts";
 import { oneVisibleLine } from "./one-line.ts";
 
@@ -42,7 +40,6 @@ export class LinkTasks {
   constructor(
     private readonly store: Store,
     private readonly tasks: Tasks,
-    private readonly chats: Chats,
     private readonly projects: ServedProjects,
     private readonly schedule: () => void,
   ) {}
@@ -77,12 +74,6 @@ export class LinkTasks {
   commitForAgent(task: Task, projects: Projects): void {
     const link = serverCommitLink(task);
     if (link !== undefined) commitLeftWork(projects, this.store, task.id, serverCommitMessage(task, link));
-  }
-
-  async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
-    const child = this.tasks.get(id);
-    if (child === undefined || child.state === "done" || child.state === "closed") return;
-    await replyToTask(this.tasks, this.chats, id, message.text, message.sender);
   }
 
   changedTree(id: string, projects: Projects): boolean {

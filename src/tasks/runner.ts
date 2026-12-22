@@ -299,7 +299,7 @@ class TaskRunner implements Runner {
       isClosed: () => this.closed,
     });
     this.botEffects = this.settings.botEffects;
-    this.links = new LinkTasks(this.store, this.tasks, this.chats, this.projects, () => this.schedule());
+    this.links = new LinkTasks(this.store, this.tasks, this.projects, () => this.schedule());
     this.reviews = new ReviewRounds(this.tasks, this.chats, this.projects, this.log, () => this.schedule());
     this.trees = new EndedTrees(
       this.store,
@@ -329,12 +329,6 @@ class TaskRunner implements Runner {
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;
         const id = fact.object.id;
-        const changed = fact.cause === "tasks:reply" ? this.tasks.get(id) : undefined;
-        const forwarded = changed?.messages.at(-1);
-        const linkTask = changed?.links?.find((link) => link.state === "open")?.taskId;
-        if (linkTask !== undefined && forwarded !== undefined && forwarded.delivered !== true) {
-          void this.links.forwardAgentReply(linkTask, forwarded).catch((error: unknown) => this.log(`task ${id}: ${messageOf(error)}`));
-        }
         // The end of a merge schedules the next merge and the queue itself.
         const schedule = fact.cause !== "tasks:merged";
         queueMicrotask(() => this.changed(id, schedule));
