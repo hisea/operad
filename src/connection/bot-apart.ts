@@ -117,7 +117,7 @@ export function openBotApart(options: BotApartOptions): BotApart {
   const clock = { clock: options.clock ?? Date.now };
   const canPropose = options.canPropose ?? ((agent: string) => agentCapabilities(agent).mcp);
 
-  /** The session's own chat, opened or brought in line with the bot, and a new session for this run. */
+  /** The session's own chat, opened or brought in line with the bot. */
   const prepared = async (bot: Bot, id: string): Promise<void> => {
     const input = {
       agent: bot.agent,
@@ -134,7 +134,6 @@ export function openBotApart(options: BotApartOptions): BotApart {
     }
     if (known === undefined) chats.open({ id, ...input });
     else chats.configure(id, input);
-    chats.startNewSession(id);
   };
 
   return {
@@ -152,7 +151,8 @@ export function openBotApart(options: BotApartOptions): BotApart {
     cannotPropose: (bot) => (canPropose(bot.agent) ? undefined : `${bot.agent} cannot take operad's tools, so it cannot propose`),
     async run(bot, chat, prompt, startedAt, mine) {
       await prepared(bot, chat);
-      await chats.sendMessage(chat, { text: prompt });
+      // The server's own message, not the person's: its round takes a place under the limit of sessions.
+      await chats.sendMessage(chat, { text: prompt, newSession: true }, { sender: { type: "server" } });
       const reply = (await chats.messages(chat)).at(-1);
       const proposed = listProposals(store, { bot: bot.id, kind: "memory" }).filter((proposal) => mine(proposal) && proposal.createdAt >= startedAt).length;
       if (reply?.role === "agent" && reply.failed === true) {

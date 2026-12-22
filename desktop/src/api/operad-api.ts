@@ -1053,6 +1053,11 @@ export interface Chat {
    * servers; a chat of a task has none.
    */
   readonly waiting?: readonly Message[];
+  /**
+   * Whether the chat's round waits for a place of its agent now: its agent has not started, so
+   * no time counts. Absent from older servers.
+   */
+  readonly waitsForPlace?: boolean;
   readonly task?: TaskSummary;
   /**
    * Send as Last-Event-ID when opening the chat's events, to get only what came after this
@@ -1291,6 +1296,21 @@ export interface WaitingEndEvent {
   readonly reason: WaitingEndReason;
 }
 
+/** The events a chat's stream sends only to a client that asks. */
+export type ChatInclude = "waiting" | "place";
+
+/**
+ * Whether the chat's round waits for a place of its agent now, and whether one runs that has
+ * its place; neither when the chat has no round. A round that waited and now runs starts its
+ * agent. Only with include=place: sent at each connect and at each change. Place events have
+ * no id.
+ */
+export interface PlaceEvent {
+  readonly type: "place";
+  readonly waits: boolean;
+  readonly runs: boolean;
+}
+
 /** The agent asks the person a question. */
 export interface QuestionEvent {
   readonly type: "question";
@@ -1338,10 +1358,10 @@ export interface ItemEvent {
 
 /**
  * One event of a chat's stream, by type: message, question, question-end, waiting,
- * waiting-edit, waiting-end, task, item (a step of the agent's running reply; see
+ * waiting-edit, waiting-end, place, task, item (a step of the agent's running reply; see
  * ItemEvent), and output (the agent's reply while it is written; see OutputEvent).
  */
-export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | WaitingEvent | WaitingEditEvent | WaitingEndEvent | TaskEvent | ItemEvent | OutputEvent;
+export type ChatEvent = MessageEvent | QuestionEvent | QuestionEndEvent | WaitingEvent | WaitingEditEvent | WaitingEndEvent | PlaceEvent | TaskEvent | ItemEvent | OutputEvent;
 
 /**
  * A task's list row changed (opened, state, step, reason, title or queue): read the lists
@@ -1696,14 +1716,16 @@ export interface OperadClient {
   changeWaiting(chat: string, message: string, body: WaitingChange, signal?: AbortSignal): Promise<Message>;
   /**
    * The live stream of a chat as server-sent events. Each event's data is one ChatEvent. Every
-   * stored event has an id; output and item events have none. Send the last id as
+   * stored event has an id; output, item and place events have none. Send the last id as
    * Last-Event-ID to resume after a reconnect. Without it the stream starts at the chat's
    * first event. Output and item events carry the agent's reply as it comes and are sent again
    * from the start of the reply on each connect. Events of waiting messages (waiting,
    * waiting-edit, waiting-end) are sent only when `include` is `waiting`: a client that does
-   * not ask sees a waiting message once, as a message, when it is sent.
+   * not ask sees a waiting message once, as a message, when it is sent. Place events are sent
+   * only when `include` names `place`, and only to a server whose chat says `waitsForPlace`:
+   * at each connect and at each change.
    */
-  chatEvents(chat: string, lastEventId?: string, query?: { readonly include?: "waiting" }, signal?: AbortSignal): Promise<Response>;
+  chatEvents(chat: string, lastEventId?: string, query?: { readonly include?: readonly ChatInclude[] }, signal?: AbortSignal): Promise<Response>;
   /** Close: stop the task without finishing it. */
   closeTask(task: string, signal?: AbortSignal): Promise<TaskSummary>;
   /**

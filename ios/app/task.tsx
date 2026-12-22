@@ -492,11 +492,12 @@ function TaskBody(props: {
     const now = view();
     if (now === undefined) return undefined;
     if (now.task === undefined) {
+      if (now.waitsForPlace === true) return now.questions.length > 0 ? undefined : { waits: true, steps: now.steps, output: now.output, asking: false };
       const startedAt = session.turnStartedAt();
       return typeof startedAt !== "number" || now.questions.length > 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
     }
     const loadedDetail = detailValue();
-    return { task: now.task, steps: now.steps, output: now.output, ...(loadedDetail === undefined ? {} : { detail: loadedDetail }), asking: asking() };
+    return { task: now.task, steps: now.steps, output: now.output, ...(loadedDetail === undefined ? {} : { detail: loadedDetail }), ...(now.waitsForPlace === true ? { waits: true as const } : {}), asking: asking() };
   };
 
   /** A finished message, or an ended question: made once and made again only when its own row changes. */

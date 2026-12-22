@@ -13,6 +13,7 @@ The sidebar has these, from the top:
 - **Terminal**: a shell or a command on this computer.
 - **Wiki**: the notes of [the wiki](wiki.md), read only.
 - **Bots** and **Projects**: each opens its own chat, with its tasks in a list beside it. The plus beside **Bots** makes a new one. Under the open bot are its [topics](bots.md).
+- **Restart to update**, only while a downloaded [update](updates.md) waits, on every page: a press restarts the app into it.
 - **Settings**: see below.
 - The server in use, at the foot, with a dot that is green while the app is connected: **This computer**, or the server's address. It opens the page where another server is chosen.
 

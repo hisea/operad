@@ -149,16 +149,28 @@ const menuBar = startMenuBar({
       const now = client();
       return now === undefined ? undefined : readInbox(now);
     }),
-  restartToUpdate: () => void updates.restart().catch((error: unknown) => console.log(`update: ${String(error)}`)),
+  restartToUpdate,
 });
 
-/** The app's own updates, from the server in use; the menu bar offers the restart once one is downloaded. */
+/** A downloaded update waits for a restart: the sidebar's row and the menu bar's item are both set from here. */
+const updateWaits = signal(false);
+
+function offerRestart(): void {
+  updateWaits.set(true);
+  menuBar.setUpdateReady(true);
+}
+
+function restartToUpdate(): void {
+  void updates.restart().catch((error: unknown) => console.log(`update: ${String(error)}`));
+}
+
+/** The app's own updates, from the server in use. */
 const updates = startUpdates({
   server: () => {
     const state = server();
     return state?.state === "running" ? state.url : undefined;
   },
-  ready: () => menuBar.setUpdateReady(true),
+  ready: offerRestart,
 });
 
 /**
@@ -473,7 +485,7 @@ function openNewBot(): void {
   openPage({ page: "botnew", back: here.page === "botnew" ? here.back : here });
 }
 
-/** The sidebar on the glass ground: the pages, the projects, the bots, and the server connection dot. */
+/** The sidebar on the glass ground: the pages, the projects, the bots, a waiting update, Settings and the server connection dot. */
 function Sidebar() {
   const at = (page: Route["page"], id?: string): boolean => {
     const now = effectiveRoute();
@@ -600,6 +612,11 @@ function Sidebar() {
               );
             })}
             </Scroll>
+            {() =>
+              updateWaits() ? (
+                <SidebarItem label={WORDS.restartToUpdate} testID="nav:update" icon="arrow-down" rail={rail} hint on={false} onPress={restartToUpdate} />
+              ) : null
+            }
             {() => {
               const line = themeProblem();
               return line === undefined || rail ? null : (

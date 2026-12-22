@@ -113,7 +113,7 @@ function programIn(findPi: () => PiInstall | undefined): (agent: string) => stri
   return (agent) => {
     if (agent === "pi") {
       const install = findPi();
-      return install === undefined ? undefined : fileOf(install.realPath);
+      return install === undefined ? undefined : fileOf(install.entry);
     }
     const found = findProgram(agent);
     return found === undefined ? undefined : fileOf(found.path);

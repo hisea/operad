@@ -37,6 +37,7 @@ import {
   splitMessageBrief,
   svgSource,
   withOffered,
+  runBeginsAt,
   type ChatRow,
 } from "../src/logic/chatpage";
 import type { Review } from "../src/api/operad-api";
@@ -49,7 +50,7 @@ import type { Schedule } from "../src/logic/frames";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
 import { barPulses, formatDuration, checkDuration, checksFailed, visibleCheck, workingDotPulses } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
-import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
+import { placeLine, workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine, toggled, cellKey } from "../src/logic/transcript";
 import { messageLineText, serverLineText } from "../src/logic/serverlines";
@@ -747,6 +748,8 @@ type WorkingSource = {
   /** A running task, or none: then a turn that began at `turnStartedAt` on the app's clock. */
   readonly task?: TaskSummary;
   readonly turnStartedAt?: number;
+  /** The round waits for a place: the line says so, without a time. */
+  readonly waits?: true;
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
@@ -766,6 +769,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
   const current = () => {
     const now = props.source();
     if (now === undefined || now.output !== "") return undefined;
+    if (now.waits === true && (now.task === undefined || now.task.state === "working")) return placeLine();
     if (now.task === undefined) {
       return now.turnStartedAt === undefined ? undefined : turnLine({ steps: now.steps, output: now.output, startedAt: now.turnStartedAt, now: props.now() });
     }
@@ -1148,6 +1152,7 @@ export function ChatPage(props: ChatPageProps) {
     const now = view();
     if (now === undefined) return undefined;
     if (now.task === undefined) {
+      if (now.waitsForPlace === true) return now.questions.length !== 0 ? undefined : { waits: true, steps: now.steps, output: now.output, asking: false };
       const startedAt = turnStartedAt();
       return typeof startedAt !== "number" || now.questions.length !== 0 ? undefined : { turnStartedAt: startedAt, steps: now.steps, output: now.output, asking: false };
     }
@@ -1161,9 +1166,12 @@ export function ChatPage(props: ChatPageProps) {
       output: now.output,
       ...(loaded === undefined ? {} : { detail: loaded }),
       ...(command === undefined ? {} : { command }),
+      ...(now.waitsForPlace === true ? { waits: true as const } : {}),
       asking: askingNow(),
     };
   };
+  /** The task's round waits for a place: its open step has no time until its agent starts. */
+  const placeWaits = computed(() => view()?.waitsForPlace === true);
   const chatTimeChangeIn = (at: number): number | undefined => {
     let best: number | undefined;
     const take = (delay: number | undefined): void => {
@@ -1171,10 +1179,10 @@ export function ChatPage(props: ChatPageProps) {
     };
     const detailNow = chain();
     const link = linkNow();
-    if (detailNow !== undefined && link !== undefined) take(linkRunTimeChangeIn(detailNow, link, at));
+    if (detailNow !== undefined && link !== undefined && !placeWaits()) take(linkRunTimeChangeIn(detailNow, link, at));
     const source = workingSource();
     if (source?.turnStartedAt !== undefined && source.output === "") take(turnElapsedChangeIn(source.turnStartedAt, at));
-    else if (source?.task?.state === "working" && source.output === "" && source.detail !== undefined) {
+    else if (source?.task?.state === "working" && source.waits !== true && source.output === "" && source.detail !== undefined) {
       take(stepElapsedChangeIn(source.detail, at));
     }
     return best;
@@ -1317,7 +1325,7 @@ export function ChatPage(props: ChatPageProps) {
             <LinkLine
               id={`${task.id}-${link.number}`}
               command={linkCommand(now, link)}
-              note={waits ?? (() => linkRunTime(now, link, link.state === "open" ? runningNow() : 0))}
+              note={waits ?? (() => linkRunTime(now, link, link.state === "open" && !placeWaits() ? runningNow() : 0))}
             />
           );
         }}
@@ -1348,7 +1356,7 @@ export function ChatPage(props: ChatPageProps) {
     const kind = shownKind();
     const shown = linkNow();
     if (now === undefined || task === undefined || kind === undefined || shown === undefined) return [];
-    const clock = shown.state === "open" ? runningNow() : 0;
+    const clock = shown.state === "open" && !placeWaits() ? runningNow() : 0;
     const own = linkView(now, shown) === "own";
     return runRows(now, kind, clock).map((row): StepRunLine => ({
       key: row.key,
@@ -1384,8 +1392,7 @@ export function ChatPage(props: ChatPageProps) {
   });
   /** To the first message of a round of the step that works in the chat. */
   const goToRound = (start: number): void => {
-    // The list runs from the oldest message: the round starts at the first one that is not before it.
-    const at = untracked(ordered).findIndex((row) => row.kind === "message" && row.message.time >= start);
+    const at = runBeginsAt(untracked(ordered), start);
     if (at >= 0) listRef?.scrollToIndex({ index: at, viewPosition: 0, animated: false });
   };
   const runsView = (): JSX.Element => (
