@@ -281,6 +281,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | this link does not point at pairing | 这个链接不是用于配对的 |
 | the address is missing | 缺少地址 |
 | the address must be http or https with a host | 地址必须是带主机名的 http 或 https 地址 |
+| an event of the stream is larger than 16 MiB | 收到的一条数据超过 16 MiB，已停止读取 |
 | Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address. | HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。 |
 | the token is missing | 缺少 token |
 | New bot | 新建 Bot |
@@ -505,6 +506,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
 - "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 - The line that refuses a plain HTTP address beyond this network, on Pair in the desktop and phone apps: "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address." (HTTP 只能用于本网络里的地址：私有 IP、.local 名字，或不带点的名字。这个地址请用 https。); owner, 2026-12-22. The apps send nothing to such an address, typed, linked, scanned or saved earlier. Plain HTTP is for loopback, private and link-local IP addresses, `.local` names and names without a dot; a public address, `*.ts.net` and 100.64.0.0/10 need https. The desktop app alone takes `*.ts.net` and Tailscale IP addresses in plain HTTP too: a server whose tailnet has no HTTPS certificates gives out an `http://` address, and the computer's own Tailscale encrypts the way there.
+- The line of a stream that was stopped because one line or event of it was over 16 MiB, shown where a person sees a stream's failure (the desktop's Terminal page): "an event of the stream is larger than 16 MiB" (收到的一条数据超过 16 MiB，已停止读取); owner, 2026-12-22.
 
 There is no history page: what a task did, step by step, is in its chat. Internal names (module, fact, adapter, worktree pipeline) never appear in command names, output, errors meant for a person, or user docs. A new user-visible word needs the owner's agreement.
 
