@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cleanStandInRoots, standInRoot } from "./stand-in-root.ts";
 import { fakeRadian } from "./radian/support.ts";
 import { fakeSpawn } from "./claude/fake-claude.ts";
 import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
@@ -244,4 +245,29 @@ describe("the fake claude wait step", () => {
     await waitUntil(() => fake.exitCode !== null || fake.signalCode !== null, 2_000);
     expect(await exited).toEqual({ code: 0, signal: null });
   });
+});
+
+test("cleaning up the stand-in folders ends a fake server left by a failed test", async () => {
+  const root = await standInRoot();
+  const marker = join(root, "started");
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => undefined, 1000);`,
+    ],
+    { env: { ...process.env }, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+  );
+  const pid = checkedPid(child.pid, "the fake server pid");
+  try {
+    await waitForFile(marker);
+    await cleanStandInRoots();
+    await waitForGone(pid);
+    expect(alive(pid)).toBe(false);
+  } finally {
+    if (alive(pid)) {
+      process.kill(pid, "SIGKILL");
+      await child.exited;
+    }
+  }
 });

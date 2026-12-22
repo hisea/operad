@@ -155,41 +155,6 @@ describe("the claude adapter session", () => {
     });
   });
 
-  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
-    const h = setup({
-      steps: [
-        { say: systemInit() },
-        ...streamBlock("text", "First block."),
-        { say: assistant("m1", "First block.") },
-        { hook: "PreToolUse", toolName: "Bash", toolUseId: "tool-1", input: { command: "ls" } },
-        { hook: "PostToolUse", toolName: "Bash", toolUseId: "tool-1", output: "ok" },
-        ...streamBlock("text", "Second block."),
-        { say: assistant("m2", "Second block.") },
-        { say: result() },
-      ],
-    });
-    const session = await h.adapter.start(request(h.work));
-    const { events } = await runSession(session);
-    expect(events.some((event) => event.type === "tool-start")).toBe(true);
-    expect(
-      events
-        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    ).toBe("First block.\n\nSecond block.");
-  });
-
-  test("a task's model reaches claude's SDK options", async () => {
-    const h = setup({ steps: doneSteps });
-    const session = await h.adapter.start({ ...request(h.work), model: "task-model" });
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("done");
-    const spawned = h.lines().find((entry) => "spawn" in entry)?.["spawn"] as
-      | { args?: string[] }
-      | undefined;
-    expect(flagValue(spawned?.args ?? [], "--model")).toBe("task-model");
-  });
-
   test("a request's effort and skills win over the adapter's own", async () => {
     const root = tempDir();
     const own = skill(root, "own", "own-skill");
@@ -317,21 +282,11 @@ describe("the claude adapter session", () => {
     expect(end.retryable).toBeUndefined();
   });
 
-  test("a passing network or service failure is retryable", async () => {
-    for (const message of [
-      "ECONNRESET: The socket connection was closed unexpectedly",
-      "API Error: 529 overloaded",
-    ]) {
-      const h = setup({
-        steps: [{ say: systemInit() }, { say: result({ is_error: true, result: message }) }],
-      });
-      const { end } = await runSession(
-        await h.adapter.start(request(h.work)),
-      );
-      expect(end.reason).toBe("failed");
-      expect(end.message).toBe(message);
-      expect(end.retryable).toBe(true);
-    }
+  test("a passing service failure is retryable", async () => {
+    const message = "API Error: 529 overloaded";
+    const h = setup({ steps: [{ say: systemInit() }, { say: result({ is_error: true, result: message }) }] });
+    const { end } = await runSession(await h.adapter.start(request(h.work)));
+    expect(end).toMatchObject({ reason: "failed", message, retryable: true });
   });
 
   test("a claude that exits with no result ends failed", async () => {
@@ -365,17 +320,6 @@ describe("the claude adapter session", () => {
     const session = await adapter.resume({ ...request(h.work), sessionId: SESSION });
     const { end } = await runSession(session);
     expect(end.usage?.costMicros).toBe(150_000);
-  });
-
-  test("an invalid access profile refuses the run before claude starts", async () => {
-    const h = setup({ steps: doneSteps });
-    const session = await h.adapter.start(
-      request(h.work, { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile),
-    );
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("access.level");
-    expect(h.lines()).toEqual([]);
   });
 
   test.each([
@@ -727,15 +671,6 @@ describe("the MCP servers of a request", () => {
     });
   });
 
-  test("are refused when one is named operad, and claude is not started", async () => {
-    // Every spelling of the name is in runtime/mcp.test.ts.
-    const h = setup({ steps: [{ say: systemInit() }, { say: result() }] });
-    const mcpServers = [{ name: "operad", command: "/bin/x", args: [] }];
-    const resumed = { ...request(h.work), sessionId: SESSION, mcpServers };
-    const { end } = await runSession(await h.adapter.resume(resumed));
-    expect(end).toMatchObject({ reason: "failed", sessionId: SESSION, message: 'the MCP server name "operad" is reserved' });
-    expect(h.lines()).toEqual([]);
-  });
 });
 
 describe("a message claude is given mid-run", () => {

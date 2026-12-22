@@ -1,99 +1,61 @@
 /**
- * A stand-in for `agy`: speaks ACP over stdio and acts by `FAKE_AGY_MODE`. It
- * never starts Antigravity and never reaches a model.
+ * A stand-in for `agy`, over `acp/fake-acp.ts`.
  *
- * Environment: `FAKE_AGY_MODE`; `FAKE_AGY_RECORD` (every message the client
- * sends, and what the fake answers, as JSON lines); `FAKE_AGY_MARKER` (the pid
- * is written there once the prompt starts); `FAKE_AGY_RELEASE` (a path the
- * gated modes wait for); `FAKE_AGY_VERSION`; `FAKE_AGY_LOGIN` (`out`:
- * `models` says to sign in and exits 1; `broken`: it fails with no sign-in
- * answer); `FAKE_AGY_SESSION`, `FAKE_AGY_LOAD_SESSION`, `FAKE_AGY_TEXT`,
- * `FAKE_AGY_COMMAND`, `FAKE_AGY_CONFIG_ERROR`, `FAKE_AGY_AGENT` (see `commandsUpdate`).
+ * Environment beyond the shared one: `FAKE_AGY_TEXT`, `FAKE_AGY_COMMAND`,
+ * `FAKE_AGY_TOOL`, `FAKE_AGY_PATH_KEY`, `FAKE_AGY_MCP_SERVER`,
+ * `FAKE_AGY_MCP_TOOL`, `FAKE_AGY_AGENT` (see `commandsUpdate`).
  *
- * Modes: `done`, `permission`, `edit-permission`, `path-permission`,
- * `unknown-tool`, `tool-detail`, `text-blocks` (two streamed text blocks with a
- * tool call between them), `chunks`, `silent-then-text`, `silent`,
- * `silent-cancel-end-turn`, `gated`, `cancel`, `stall`, `wall`, `no-load`,
- * `signed-out`, `config-error`.
+ * Modes of its own: `done`, `permission`, `edit-permission`, `path-permission`,
+ * `mcp-permission`, `unknown-tool`, `chunks`, `silent-then-text`, `silent` and
+ * `silent-cancel-end-turn` (with `cancel`'s wait, then `end_turn`).
  */
 
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
-import { waitingEnded } from "../../fixtures/waiting.ts";
+import { serveAcp, type Json, type Turn } from "../acp/fake-acp.ts";
 
 const argv = process.argv.slice(2);
-const mode = process.env.FAKE_AGY_MODE ?? "done";
-const recordPath = process.env.FAKE_AGY_RECORD;
-const marker = process.env.FAKE_AGY_MARKER;
-const release = process.env.FAKE_AGY_RELEASE;
-
-if (argv.includes("--version")) {
-  console.log(process.env.FAKE_AGY_VERSION ?? "1.5.30");
-  process.exit(0);
-}
-
-if (argv.includes("models")) {
-  if (process.env.FAKE_AGY_LOGIN === "out") {
-    console.error("Error: Please sign in to view available models. Launch the CLI without arguments to sign in.");
-    process.exit(1);
-  }
-  if (process.env.FAKE_AGY_LOGIN === "broken") {
-    console.error("error: could not read the settings file");
-    process.exit(1);
-  }
-  console.log("gemini-4-neon-high\tGemini 4 Neon (High)");
-  process.exit(0);
-}
-
-const SESSION = process.env.FAKE_AGY_SESSION ?? "fake-agy-session";
-const TEXT = process.env.FAKE_AGY_TEXT ?? "agy says hello";
-
-function record(value: Record<string, unknown>): void {
-  if (recordPath !== undefined) appendFileSync(recordPath, `${JSON.stringify(value)}\n`);
-}
 
 function after(name: string): string | undefined {
   const at = argv.indexOf(name);
   return at >= 0 ? argv[at + 1] : undefined;
 }
+
+/** A file of the Gemini directory agy was given, or null when it has none. */
+function written(path: string): string | null {
+  try {
+    return geminiDir === undefined ? null : readFileSync(`${geminiDir}/${path}`, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 const geminiDir = after("--gemini-dir");
-let permissions: unknown;
-if (geminiDir !== undefined) {
-  try {
-    const settings = JSON.parse(readFileSync(`${geminiDir}/antigravity-cli/settings.json`, "utf8")) as Record<string, unknown>;
-    permissions = settings["permissions"];
-  } catch {
-    // The step did not make a settings file.
-  }
-}
 const agent = after("--agent");
-let agentFile: string | null = null;
-if (geminiDir !== undefined && agent !== undefined) {
-  try {
-    agentFile = readFileSync(`${geminiDir}/config/agents/${agent}.md`, "utf8");
-  } catch {
-    // No such agent: the real agy falls back to its default agent.
-  }
+// Without the agent's file the real agy falls back to its default agent.
+const agentFile = agent === undefined ? null : written(`config/agents/${agent}.md`);
+const settings = written("antigravity-cli/settings.json");
+const record = process.env.FAKE_AGY_RECORD;
+if (record !== undefined) {
+  const start = {
+    type: "start",
+    argv,
+    cwd: process.cwd(),
+    geminiDir: geminiDir ?? null,
+    permissions: settings === null ? null : (JSON.parse(settings) as Json)["permissions"],
+    agent: agent ?? null,
+    agentFile,
+    configAgents: geminiDir === undefined || !existsSync(`${geminiDir}/config/agents`) ? null : readdirSync(`${geminiDir}/config/agents`).sort(),
+  };
+  appendFileSync(record, `${JSON.stringify(start)}\n`);
 }
-record({
-  type: "start",
-  argv,
-  cwd: process.cwd(),
-  geminiDir: geminiDir ?? null,
-  permissions: permissions ?? null,
-  agent: agent ?? null,
-  agentFile,
-  configAgents: geminiDir === undefined || !existsSync(`${geminiDir}/config/agents`) ? null : readdirSync(`${geminiDir}/config/agents`).sort(),
-});
 
 /**
  * The commands the session offers, as the real agy lists them after
  * `session/new`: a found agent's marker skill among them. `FAKE_AGY_AGENT`:
- * `fallback` offers the default agent's commands, `silent` sends no list, and
- * `early` sends the list before the answer to `session/new`.
+ * `fallback` offers the default agent's commands, and `early` sends the list
+ * before the answer to `session/new`.
  */
-function commandsUpdate(): void {
-  if (process.env.FAKE_AGY_AGENT === "silent") return;
+function commandsUpdate(update: (value: Json) => void): void {
   const found = agentFile !== null && process.env.FAKE_AGY_AGENT !== "fallback";
   update({
     sessionUpdate: "available_commands_update",
@@ -105,384 +67,137 @@ function commandsUpdate(): void {
   });
 }
 
-let nextId = 1;
-const pending = new Map<number, (message: Record<string, unknown>) => void>();
-let promptId: number | null = null;
-let promptSession: string | null = null;
-let promptTurns = 0;
-let cancelResolve: (() => void) | null = null;
+const CONFIG_OPTIONS = [
+  {
+    id: "model",
+    name: "Model",
+    currentValue: "gemini-4-neon",
+    options: [
+      { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+      { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+    ],
+  },
+  {
+    id: "thought_level",
+    name: "Thinking Level",
+    currentValue: "high",
+    options: [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra" },
+    ],
+  },
+  { id: "mode", name: "Mode", currentValue: "default", options: [{ value: "default", name: "Default" }] },
+];
 
-function send(value: Record<string, unknown>): void {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
-}
-
-function result(id: unknown, value: unknown): void {
-  send({ jsonrpc: "2.0", id, result: value });
-}
-
-function error(id: unknown, code: number, message: string): void {
-  send({ jsonrpc: "2.0", id, error: { code, message } });
-}
-
-function update(value: Record<string, unknown>): void {
-  send({
-    jsonrpc: "2.0",
-    method: "session/update",
-    params: { sessionId: promptSession ?? SESSION, update: value },
-  });
-}
-
-function configOptions(): readonly Record<string, unknown>[] {
-  return [
-    {
-      id: "model",
-      name: "Model",
-      currentValue: "gemini-4-neon",
-      options: [
-        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
-        { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
-      ],
-    },
-    {
-      id: "thought_level",
-      name: "Thinking Level",
-      currentValue: "high",
-      options: [
-        { value: "low", name: "Low" },
-        { value: "medium", name: "Medium" },
-        { value: "high", name: "High" },
-        { value: "xhigh", name: "Extra" },
-      ],
-    },
-    { id: "mode", name: "Mode", currentValue: "default", options: [{ value: "default", name: "Default" }] },
-  ];
-}
-
-function finish(id: number, stopReason: string): void {
-  if (promptId === id) promptId = null;
-  result(id, {
-    stopReason,
-    usage: {
-      inputTokens: 11,
-      outputTokens: 7,
-      cachedReadTokens: 3,
-      cachedWriteTokens: 0,
-      thoughtTokens: 2,
-      totalTokens: 23,
-    },
-  });
-}
-
-function promptText(prompt: unknown): string {
-  return Array.isArray(prompt)
-    ? prompt
-        .map((block) => {
-          if (typeof block !== "object" || block === null) return "";
-          const text = Reflect.get(block, "text");
-          return typeof text === "string" ? text : "";
-        })
-        .join("")
-    : "";
-}
-
-function ask(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const id = nextId++;
-  record({ type: "request", id, method, params });
-  send({ jsonrpc: "2.0", id, method, params });
-  return new Promise((resolve) => pending.set(id, resolve));
-}
-
-function selected(message: Record<string, unknown>): string | undefined {
-  const result = message["result"];
-  if (typeof result !== "object" || result === null) return undefined;
-  const outcome = Reflect.get(result, "outcome");
-  if (typeof outcome !== "object" || outcome === null) return undefined;
-  return Reflect.get(outcome, "outcome") === "selected" ? String(Reflect.get(outcome, "optionId")) : undefined;
-}
-
-async function permission(toolCall: Record<string, unknown>): Promise<boolean> {
-  update({ sessionUpdate: "tool_call", ...toolCall, status: "in_progress" });
-  update({ sessionUpdate: "tool_call_update", ...toolCall, status: "pending" });
-  const options = [
-    { optionId: "allow", name: "Allow", kind: "allow_once" },
-    { optionId: "deny", name: "Deny", kind: "reject_once" },
-  ];
-  const answer = await ask("session/request_permission", {
-    sessionId: promptSession,
-    toolCall: { ...toolCall, status: "pending" },
-    options,
-  });
-  const choice = selected(answer);
-  record({ type: "decision", choice: choice ?? null });
-  const allowed = choice === "allow";
-  update({
-    sessionUpdate: "tool_call_update",
-    toolCallId: toolCall["toolCallId"],
-    name: toolCall["name"],
-    title: toolCall["title"],
-    status: allowed ? "completed" : "failed",
-    ...(allowed
-      ? { rawOutput: { output: "Command exited with code 0.\n\nCommand output:\nok", exit_code: 0 } }
-      : { rawOutput: { output: "the user rejected this call" } }),
-  });
-  return allowed;
-}
-
-async function gated(): Promise<void> {
-  if (marker !== undefined) writeFileSync(marker, String(process.pid));
-  while (release !== undefined && !existsSync(release)) {
-    if (waitingEnded(release)) process.exit(0);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
-
-async function prompted(id: number, params: Record<string, unknown>): Promise<void> {
-  promptId = id;
-  promptTurns += 1;
-  promptSession = typeof params["sessionId"] === "string" ? params["sessionId"] : null;
-  record({ type: "prompt", prompt: promptText(params["prompt"]), sessionId: promptSession });
-
-  if (mode === "stall" || mode === "wall") {
-    if (marker !== undefined) writeFileSync(marker, String(process.pid));
-    return;
-  }
-  if (mode === "gated") {
-    await gated();
-  }
-  if (mode === "cancel" || mode === "silent-cancel-end-turn") {
-    if (marker !== undefined) writeFileSync(marker, String(process.pid));
-    await new Promise<void>((resolve) => {
-      cancelResolve = resolve;
-    });
-    finish(id, mode === "cancel" ? "cancelled" : "end_turn");
-    return;
-  }
-  if (mode === "signed-out") {
-    error(id, -32000, "Authentication required");
-    return;
-  }
-  if (mode === "network-error") {
-    error(id, -32000, "ECONNRESET: The socket connection was closed unexpectedly");
-    return;
-  }
-
-  update({ sessionUpdate: "session_info_update", title: "A fake Antigravity turn" });
-  update({ sessionUpdate: "usage_update", used: 4, size: 1048576 });
-  update({
-    sessionUpdate: "agent_thought_chunk",
-    content: { type: "text", text: "thinking about it" },
-  });
-
+/** The permission a mode asks for, if it asks for one. */
+function asked(mode: string): Json | undefined {
+  const given = process.env.FAKE_AGY_COMMAND;
   if (mode === "permission") {
-    const command = process.env.FAKE_AGY_COMMAND ?? "make test";
-    await permission({
-      toolCallId: "c1",
-      name: "run_command",
-      kind: "execute",
-      title: command,
-      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000 },
-    });
+    const command = given ?? "make test";
+    return { toolCallId: "c1", name: "run_command", kind: "execute", title: command, rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000 } };
   }
   if (mode === "edit-permission") {
-    const path = process.env.FAKE_AGY_COMMAND ?? "/w/file.txt";
-    await permission({
-      toolCallId: "e1",
-      name: "write_file",
-      kind: "edit",
-      title: path,
-      rawInput: { Path: path, Content: "hi", Overwrite: true },
-    });
+    const path = given ?? "/w/file.txt";
+    return { toolCallId: "e1", name: "write_file", kind: "edit", title: path, rawInput: { Path: path, Content: "hi", Overwrite: true } };
   }
   if (mode === "path-permission") {
-    const path = process.env.FAKE_AGY_COMMAND ?? "/w/notes.txt";
+    const path = given ?? "/w/notes.txt";
     // Each of Antigravity's own tools names its path under its own key.
     const key = process.env.FAKE_AGY_PATH_KEY ?? "Path";
-    await permission({
-      toolCallId: "p1",
-      name: process.env.FAKE_AGY_TOOL ?? "view_file",
-      kind: "read",
-      title: path,
-      rawInput: { [key]: path },
-    });
+    return { toolCallId: "p1", name: process.env.FAKE_AGY_TOOL ?? "view_file", kind: "read", title: path, rawInput: { [key]: path } };
   }
-  if (mode === "unknown-tool") {
-    await permission({
-      toolCallId: "u1",
-      kind: "other",
-      title: "mystery",
-      rawInput: {},
-    });
-  }
+  if (mode === "unknown-tool") return { toolCallId: "u1", kind: "other", title: "mystery", rawInput: {} };
   if (mode === "mcp-permission") {
     const server = process.env.FAKE_AGY_MCP_SERVER ?? "notes";
     const tool = process.env.FAKE_AGY_MCP_TOOL ?? "echo";
-    await permission({
-      toolCallId: "mcp-1",
-      name: "call_mcp_tool",
-      kind: "execute",
-      title: `MCP Tool ${tool}`,
-      rawInput: { ServerName: server, ToolName: tool, Arguments: { text: "hello" } },
-    });
+    const rawInput = { ServerName: server, ToolName: tool, Arguments: { text: "hello" } };
+    return { toolCallId: "mcp-1", name: "call_mcp_tool", kind: "execute", title: `MCP Tool ${tool}`, rawInput };
   }
-  if (mode === "tool-detail") {
-    update({
-      sessionUpdate: "tool_call",
-      toolCallId: "r1",
-      name: "read_file",
-      kind: "read",
-      title: "read a file",
-      rawInput: { Path: "/w/notes.txt" },
-    });
-    update({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "r1",
-      name: "read_file",
-      status: "completed",
-      rawOutput: "file contents that must not enter the log",
-    });
-    update({
-      sessionUpdate: "tool_call",
-      toolCallId: "t1",
-      name: "run_command",
-      kind: "execute",
-      title: "token=supersecret make test",
-      rawInput: { CommandLine: "token=supersecret make test" },
-    });
-    update({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "t1",
-      name: "run_command",
-      status: "failed",
-      rawOutput: { output: "boom\nSECRET OUTPUT" },
-    });
-  }
-
-  if (mode === "text-blocks") {
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "First " } });
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
-    update({
-      sessionUpdate: "tool_call",
-      toolCallId: "r1",
-      name: "read_file",
-      kind: "read",
-      title: "read a file",
-      rawInput: { Path: "/w/notes.txt" },
-    });
-    update({
-      sessionUpdate: "tool_call_update",
-      toolCallId: "r1",
-      name: "read_file",
-      status: "completed",
-      rawOutput: "ok",
-    });
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Second " } });
-    update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "block." } });
-    update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
-    finish(id, "end_turn");
-    return;
-  }
-
-  const silentTurn =
-    mode === "silent" ||
-    (mode === "silent-then-text" && promptTurns === 1);
-  if (!silentTurn) {
-    if (mode === "chunks") {
-      // What agy 1.6.0 sends after a run of tool calls: its words only in
-      // `agent_message_chunk` updates that carry a `messageId`, split in two.
-      const messageId = "fake-message-1";
-      update({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "The file holds hi." },
-        messageId,
-      });
-      update({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "\n\n```findings\n[]\n```" },
-        messageId,
-      });
-    } else {
-      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: TEXT } });
-    }
-  }
-  update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
-  finish(id, "end_turn");
+  return undefined;
 }
 
-const lines = createInterface({ input: process.stdin });
-lines.on("line", (line) => {
-  let message: Record<string, unknown>;
-  try {
-    const parsed: unknown = JSON.parse(line);
-    if (typeof parsed !== "object" || parsed === null) return;
-    message = parsed as Record<string, unknown>;
-  } catch {
+let turns = 0;
+/** What agy 1.6.0 sends after a run of tool calls: its words only in chunks that carry a `messageId`. */
+const CHUNKS = ["The file holds hi.", "\n\n```findings\n[]\n```"];
+
+async function prompted(turn: Turn): Promise<void> {
+  turns += 1;
+  if (turn.mode === "silent-cancel-end-turn") {
+    const stop = turn.cancelled();
+    const marker = process.env.FAKE_AGY_MARKER;
+    if (marker !== undefined) writeFileSync(marker, String(process.pid));
+    // Answers `end_turn` only once the client has asked it to stop.
+    await stop;
+    turn.finish("end_turn");
     return;
   }
-  const id = message["id"];
-  const method = message["method"];
-  if (id !== undefined && method === undefined && typeof id === "number" && pending.has(id)) {
-    const resolve = pending.get(id);
-    pending.delete(id);
-    resolve?.(message);
-    return;
-  }
-  if (typeof method !== "string") return;
-  record({ type: "method", method, params: message["params"] });
-  switch (method) {
-    case "initialize":
-      result(id, {
-        protocolVersion: 1,
-        agentCapabilities: {
-          loadSession: true,
-          promptCapabilities: { image: true, audio: true, embeddedContext: true },
-          mcpCapabilities: { http: true },
-          _meta: { antigravity: { tier: true, systemPrompt: { append: true }, autoReview: true, turnUsage: true } },
-        },
-        agentInfo: { name: "Antigravity ACP Server", version: process.env.FAKE_AGY_VERSION ?? "1.5.30" },
-      });
-      break;
-    case "session/new":
-      if (process.env.FAKE_AGY_AGENT === "early") commandsUpdate();
-      result(id, {
-        sessionId: SESSION,
-        models: { availableModels: [{ modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" }] },
-        modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] },
-        configOptions: configOptions(),
-      });
-      if (process.env.FAKE_AGY_AGENT !== "early") commandsUpdate();
-      break;
-    case "session/load": {
-      if (process.env.FAKE_AGY_MODE === "no-load") {
-        error(id, -32603, "session not found");
-        break;
-      }
-      const loaded = process.env.FAKE_AGY_LOAD_SESSION;
-      const requested = (message["params"] as Record<string, unknown> | undefined)?.["sessionId"];
-      result(id, { sessionId: loaded ?? (typeof requested === "string" ? requested : SESSION) });
-      break;
+  turn.update({ sessionUpdate: "session_info_update", title: "A fake Antigravity turn" });
+  turn.update({ sessionUpdate: "usage_update", used: 4, size: 1048576 });
+  turn.update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking about it" } });
+  const call = asked(turn.mode);
+  if (call !== undefined) await turn.permission(call);
+  if (turn.mode === "chunks") {
+    for (const text of CHUNKS) {
+      turn.update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text }, messageId: "fake-message-1" });
     }
-    case "session/set_config_option":
-      if (process.env.FAKE_AGY_CONFIG_ERROR !== undefined) {
-        error(id, -32602, process.env.FAKE_AGY_CONFIG_ERROR);
-      } else {
-        result(id, {});
-      }
-      break;
-    case "session/prompt":
-      void prompted(id as number, (message["params"] ?? {}) as Record<string, unknown>);
-      break;
-    case "session/cancel":
-      record({ type: "cancel" });
-      if (cancelResolve !== null) {
-        const done = cancelResolve;
-        cancelResolve = null;
-        done();
-      } else if (promptId !== null) {
-        finish(promptId, "cancelled");
-      }
-      break;
-    default:
-      error(id, -32601, `method not supported: ${method}`);
-      break;
+  } else if (turn.mode !== "silent" && !(turn.mode === "silent-then-text" && turns === 1)) {
+    turn.say(process.env.FAKE_AGY_TEXT ?? "agy says hello");
   }
+  turn.update({ sessionUpdate: "usage_update", used: 18, size: 1048576 });
+  turn.finish("end_turn");
+}
+
+serveAcp({
+  prefix: "FAKE_AGY",
+  session: "fake-agy-session",
+  initialized: {
+    protocolVersion: 1,
+    agentCapabilities: {
+      loadSession: true,
+      promptCapabilities: { image: true, audio: true, embeddedContext: true },
+      mcpCapabilities: { http: true },
+      _meta: { antigravity: { tier: true, systemPrompt: { append: true }, autoReview: true, turnUsage: true } },
+    },
+    agentInfo: { name: "Antigravity ACP Server", version: "1.5.30" },
+  },
+  created: {
+    models: { availableModels: [{ modelId: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" }] },
+    modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] },
+    configOptions: CONFIG_OPTIONS,
+  },
+  loaded: {},
+  configured: {},
+  allow: "allow",
+  options: [
+    { optionId: "allow", name: "Allow", kind: "allow_once" },
+    { optionId: "deny", name: "Deny", kind: "reject_once" },
+  ],
+  finished: (_sessionId, stopReason) => ({
+    stopReason,
+    usage: { inputTokens: 11, outputTokens: 7, cachedReadTokens: 3, cachedWriteTokens: 0, thoughtTokens: 2, totalTokens: 23 },
+  }),
+  asking: (call) => [
+    { sessionUpdate: "tool_call", ...call, status: "in_progress" },
+    { sessionUpdate: "tool_call_update", ...call, status: "pending" },
+  ],
+  answered: (call, allowed) => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId: call["toolCallId"],
+    name: call["name"],
+    title: call["title"],
+    status: allowed ? "completed" : "failed",
+    rawOutput: allowed
+      ? { output: "Command exited with code 0.\n\nCommand output:\nok", exit_code: 0 }
+      : { output: "the user rejected this call" },
+  }),
+  read: [
+    { sessionUpdate: "tool_call", toolCallId: "r1", name: "read_file", kind: "read", title: "read a file", rawInput: { Path: "/w/notes.txt" } },
+    { sessionUpdate: "tool_call_update", toolCallId: "r1", name: "read_file", status: "completed", rawOutput: "ok" },
+  ],
+  afterNew: (update, before) => {
+    if (before === (process.env.FAKE_AGY_AGENT === "early")) commandsUpdate(update);
+  },
+  prompted,
 });
