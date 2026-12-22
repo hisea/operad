@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../platform/support.ts";
-import type { Fact, Store } from "../../store/index.ts";
+import { OBJECT_PUT_FACT, type Fact, type Store } from "../../store/index.ts";
 import { botsFolder, oldBotsFolder } from "../bots.ts";
 
 /** The directory a bot's memory lives in, under its own folder (`Bot.ownFolder`). */
@@ -170,16 +170,24 @@ export async function chatMessages(
 ): Promise<readonly IndexedChatMessage[]> {
   const facts: Fact[] = [];
   for await (const fact of store.read({ object: { type: "chat", id: chat } })) facts.push(fact);
-  return messagesOfFacts(store, chat, facts);
+  return messagesOfFacts(chat, facts, () => store.get("chat", chat)?.data);
 }
 
 /** A chat's messages as they were at one position of the log, read at once. */
 export function chatMessagesAt(store: Store, chat: string, seq: number): readonly IndexedChatMessage[] {
-  const facts = store.readSync({ object: { type: "chat", id: chat } });
-  return messagesOfFacts(store, chat, facts.filter((fact) => fact.seq <= seq));
+  const facts = store.readSync({ object: { type: "chat", id: chat } }).filter((fact) => fact.seq <= seq);
+  return messagesOfFacts(chat, facts, () => {
+    // The chat's data as it was then: what the last write of it up to there put.
+    const put = facts.findLast((fact) => fact.kind === OBJECT_PUT_FACT)?.payload;
+    return isRecord(put) && isRecord(put["data"]) ? put["data"] : undefined;
+  });
 }
 
-function messagesOfFacts(store: Store, chat: string, facts: readonly Fact[]): readonly IndexedChatMessage[] {
+function messagesOfFacts(
+  chat: string,
+  facts: readonly Fact[],
+  chatData: () => Readonly<Record<string, unknown>> | undefined,
+): readonly IndexedChatMessage[] {
   const order: string[] = [];
   const messages = new Map<string, IndexedChatMessage>();
   const changes = new Map<string, { readonly text?: string; readonly withdrawn?: true }>();
@@ -216,8 +224,8 @@ function messagesOfFacts(store: Store, chat: string, facts: readonly Fact[]): re
     found.push(change?.text === undefined ? message : { ...message, text: change.text });
   }
   if (!sawFact) {
-    const stored = store.get("chat", chat);
-    if (stored !== undefined) return messagesOfChatData(stored.data);
+    const data = chatData();
+    if (data !== undefined) return messagesOfChatData(data);
   }
   return found;
 }

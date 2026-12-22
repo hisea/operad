@@ -7,6 +7,7 @@ import {
   OBJECT_PUT_FACT,
   OBJECT_REMOVE_FACT,
   openStore,
+  prefixEnd,
   type Store,
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
@@ -104,6 +105,8 @@ describe("objects by id prefix", () => {
     const prefix = "a\u{d7ff}";
     for (const id of [prefix, `${prefix}z`, "a\u{e000}", "a\u{fffd}"]) store.put("row", id, {}, "seed");
     expect(ids(store, "row", { prefix })).toEqual([prefix, `${prefix}z`]);
+    // No valid id lies between a lone surrogate and U+E000, so the listing alone cannot tell them apart.
+    expect(prefixEnd(prefix)).toBe("a\u{e000}");
     store.close();
   });
 });
