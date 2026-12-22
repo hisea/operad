@@ -11,7 +11,7 @@ import { writeFileAtomicSync } from "../../platform/atomic-write.ts";
 import { systemClock, type Clock } from "../../platform/index.ts";
 import { isRecord, messageOf } from "../../platform/support.ts";
 import { waitForChange } from "../../platform/watch.ts";
-import type { JsonValue, Store } from "../../store/index.ts";
+import type { Store } from "../../store/index.ts";
 import type {
   TailscaleBinding,
   TailscaleNodeHandle,
@@ -28,7 +28,7 @@ import {
   type ServeTarget,
   type TailscaleProxy,
 } from "./proxy.ts";
-import { readTailnetSettings, tailscaleSettings, type TailscaleSettings } from "./settings.ts";
+import { readTailnetSettings, type TailscaleSettings } from "./settings.ts";
 import {
   dataOfStatus,
   NODE_ID,
@@ -309,16 +309,6 @@ export async function logoutStoredNode(options: {
   }
 }
 
-/** The settings a file edit leaves in force, with defaults filled. */
-export async function settingsFromConfig(
-  home: string,
-  fallback: Readonly<Record<string, JsonValue>>,
-  machine?: string,
-): Promise<TailscaleSettings> {
-  const read = await readTailnetSettings(home, machine);
-  return read.ok ? read.settings : tailscaleSettings(fallback, machine);
-}
-
 /**
  * Whether tailnet.json says the node is on right now. A settings value a tick
  * read earlier may have been overtaken by a logout that wrote it off, so this
@@ -356,7 +346,6 @@ export class TailscaleRuntime {
   private settings: TailscaleSettings;
   private node: TailscaleNodeHandle | undefined;
   private binding: TailscaleBinding | undefined;
-  private target: ServeTarget | undefined;
   private proxy: TailscaleProxy | undefined;
   private status: NodeData;
   private closing = false;
@@ -688,7 +677,6 @@ export class TailscaleRuntime {
         ...(this.settings.controlUrl === undefined ? {} : { controlUrl: this.settings.controlUrl }),
       });
       this.node = node;
-      this.target = target;
       this.proxy = await startTailscaleProxy({
         target,
         authorize: (request) => this.authorize(request),
@@ -892,7 +880,6 @@ export class TailscaleRuntime {
     const proxy = this.proxy;
     this.node = undefined;
     this.proxy = undefined;
-    this.target = undefined;
     this.serveAttemptedFor = undefined;
     this.loginAskedOf = undefined;
     this.stopFollowing();

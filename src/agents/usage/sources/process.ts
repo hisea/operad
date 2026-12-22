@@ -68,8 +68,3 @@ export async function runCommand(
     await rm(folder, { recursive: true, force: true });
   }
 }
-
-/** Whether a program name is on `PATH`, or a path names a program that can run. */
-export function commandExists(command: string): boolean {
-  return findProgram(command) !== undefined;
-}

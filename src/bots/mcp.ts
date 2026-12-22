@@ -337,8 +337,3 @@ export function decodeMcpServers(value: unknown): readonly BotMcpServer[] {
   }
   return found;
 }
-
-/** Whether two lists name the same servers, in the same order. */
-export function sameMcpServers(left: readonly BotMcpServer[], right: readonly BotMcpServer[]): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}

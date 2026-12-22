@@ -66,11 +66,6 @@ export function telegramChatsForBot(home: string, botId: string): readonly numbe
     .filter((chat) => Number.isInteger(chat));
 }
 
-/** The bot id of a bot's chat id or of a chat beside it, or undefined for another chat. */
-export function botOfChatId(chatId: string): string | undefined {
-  return botOfChat(chatId);
-}
-
 /** One Telegram conversation: a private chat, and the topic thread in it when it has one. */
 export interface TelegramTarget {
   readonly chatId: number;

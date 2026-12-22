@@ -258,19 +258,6 @@ export function defaultProjectSettings(): ResolvedProjectSettings {
   };
 }
 
-/** The settings a missing or unreadable file falls back to. */
-export function emptyProjectSettings(): ResolvedProjectSettings {
-  return defaultProjectSettings();
-}
-
-/** The settings of one queue, or undefined when the project has no such queue. */
-export function queueSettingsFor(
-  settings: ProjectSettings,
-  queue: string,
-): QueueSettings | undefined {
-  return settings.queues[queue];
-}
-
 /** A queue's agents as entries with their models, whether each was named plainly or with models. */
 export function queueAgentEntries(queue: QueueSettings | undefined): readonly QueueAgent[] {
   if (queue === undefined) return [];
@@ -296,20 +283,6 @@ export function queueAllowedModels(queue: QueueSettings | undefined): readonly s
     }
   }
   return models;
-}
-
-/** The model an agent runs by default in this queue, when its entry names models. */
-export function queueDefaultModelFor(
-  queue: QueueSettings | undefined,
-  agent: string,
-): string | undefined {
-  const entry = queueAgentEntries(queue).find((item) => item.agent === agent);
-  return entry?.models?.[0];
-}
-
-/** The first model the queue's first agent runs by default, when it names one. */
-export function queueFirstDefaultModel(queue: QueueSettings | undefined): string | undefined {
-  return queueAgentEntries(queue)[0]?.models?.[0];
 }
 
 function normalizeMatchPath(value: string, field: string): string {
@@ -362,11 +335,6 @@ export function fileMatchesAcceptByPerson(
   return patterns.some((pattern) => fileMatchesGlob(pattern, path));
 }
 
-/** The queue a task belongs to when it names none. */
-export function defaultQueueOf(settings: ProjectSettings): string {
-  return settings.defaultQueue;
-}
-
 /** Resolves a possibly partial project settings value with all defaults. */
 export function resolveProjectSettings(settings: ProjectSettings): ResolvedProjectSettings {
   const defaults = defaultProjectSettings();
@@ -417,9 +385,6 @@ export function resolveProjectSettings(settings: ProjectSettings): ResolvedProje
     ...(settings.keepRunsDays === undefined ? {} : { keepRunsDays: settings.keepRunsDays }),
   };
 }
-
-/** The default settings as a value. */
-export const DEFAULT_PROJECT_SETTINGS: ResolvedProjectSettings = defaultProjectSettings();
 
 /** The schema file name beside the module. */
 export const PROJECT_SCHEMA_FILE = "project.schema.json";
@@ -1297,10 +1262,6 @@ export async function loadProjectSettings(projectPath: string): Promise<Resolved
   if (!read.ok) throw new ProjectSettingsError("settings", read.message);
   return read.settings;
 }
-
-/** Older names kept as aliases. */
-export const validateDevSettings = validateProjectSettings;
-export const readDevSettings = loadProjectSettings;
 
 /** The check definitions a task gets: its command strings matched to the project's rerun settings. */
 export function taskCheckDefinitions(

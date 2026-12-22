@@ -45,11 +45,6 @@ export class FakeSession implements AgentSession {
     this.supportsMessages = supportsMessages;
   }
 
-  /** Whether an end event has been emitted. */
-  get finished(): boolean {
-    return this.ended;
-  }
-
   /** Whether the session can still take events and messages. */
   get running(): boolean {
     return !this.ended;

@@ -66,7 +66,6 @@ import {
   assertDoneBy,
   assertName,
   assertNoCycle,
-  assertOwner,
   assertStart,
   fullQueueReason,
   isRepeatingStart,
@@ -146,10 +145,6 @@ function doneUnchanged(task: Task): boolean {
     task.rules.doneBy === "accept" &&
     task.changed === false
   );
-}
-
-function isRepeatNote(message: TaskMessage): boolean {
-  return message.note === true;
 }
 
 function sameChecks(left: readonly string[], right: readonly string[]): boolean {
@@ -1515,9 +1510,4 @@ class TaskService implements Tasks {
 /** Opens the tasks module on a store. */
 export function openTasks(options: TasksOptions): Tasks {
   return new TaskService(options);
-}
-
-/** The projects module and queue code can call this to check a task's fields. */
-export function assertTaskOwner(owner: unknown): asserts owner is TaskOwner {
-  assertOwner(owner);
 }

@@ -13,9 +13,6 @@ import { BotError } from "./errors.ts";
 /** The folder of the manual's pages. */
 export const MANUAL_FOLDER = resolve(import.meta.dir, "../../docs/user");
 
-/** The page that lists every other one. */
-export const MANUAL_INDEX = "index.md";
-
 /** The most places one search gives, and the most of them from one page. */
 const MOST_HITS = 20;
 const MOST_OF_A_PAGE = 4;

@@ -14,7 +14,6 @@ import type {
   AgentSession,
 } from "../adapter.ts";
 import type { AskQuestionAnswer } from "../access/index.ts";
-import { isRecord } from "../../platform/support.ts";
 import { isPassingFailureMessage } from "../failures.ts";
 import type {
   CallAnswer,

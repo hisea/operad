@@ -5,7 +5,7 @@
  * depend on the module that writes chats.
  */
 
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isRecord } from "../../platform/support.ts";
 import { OBJECT_PUT_FACT, type Fact, type Store } from "../../store/index.ts";

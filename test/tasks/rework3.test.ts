@@ -10,7 +10,7 @@ import {
   FakeAdapter,
   TaskRuleError,
   TaskStartRefusedError,
-  emptyProjectSettings,
+  defaultProjectSettings,
   openStore,
   openTasks,
   readProjectSettings,
@@ -451,7 +451,7 @@ describe("rework 3: owned places, template reasons and defaults", () => {
       agents: [...DEFAULT_AGENT_NAMES],
       places: 1,
     });
-    expect(read.settings).toEqual(emptyProjectSettings());
+    expect(read.settings).toEqual(defaultProjectSettings());
 
     const path = join(await tempRoot(), "nosettings.sqlite");
     const store = openStore({ path });

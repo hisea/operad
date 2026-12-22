@@ -24,7 +24,3 @@ export class Secret<T = string> {
     return "[Secret]";
   }
 }
-
-export function secret<T>(value: T): Secret<T> {
-  return new Secret(value);
-}

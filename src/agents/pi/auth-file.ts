@@ -308,20 +308,6 @@ function hasCredential(auth: Record<string, unknown>, provider: string | undefin
 }
 
 /**
- * Whether pi's auth file holds a credential for the provider it will use. A
- * missing file means no credential (false), and an unreadable or malformed one
- * means it cannot tell (undefined).
- */
-export async function authFileHasCredential(
-  authPath: string,
-  provider: string | undefined,
-): Promise<boolean | undefined> {
-  const auth = await readAuthShape(authPath);
-  if (auth === undefined) return undefined;
-  return auth !== null && hasCredential(auth, provider);
-}
-
-/**
  * The providers pi's auth file holds a credential for, in the file's order: pi
  * adds a new one at the end. Empty for a missing file or one that cannot be read.
  */

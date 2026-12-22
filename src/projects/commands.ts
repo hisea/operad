@@ -20,7 +20,6 @@ import {
   recordRerunPasses,
   trackFlakyTests,
 } from "./flaky.ts";
-import type { Task } from "../tasks/types.ts";
 import type { CheckCommand, FailedRerun } from "./settings.ts";
 import {
   currentLoad,
@@ -738,15 +737,4 @@ export async function runCheckCommands(options: RunChecksOptions): Promise<Check
   return { ...outcome, note: summary.length === 0 ? undefined : summary };
 }
 
-/** Runs a single check command with the failed-test rerun, as a small wrapper. */
-export async function runCheckCommand(
-  options: RunChecksOptions & { readonly command: CheckCommand },
-): Promise<CheckRunOutcome> {
-  return runCheckCommands({ ...options, commands: [options.command] });
-}
-
 export { LOG_HEAD_BYTES, LOG_TAIL_BYTES };
-
-/** Older names for the command runners. */
-export const runPrepare = runPrepareCommands;
-export const runChecks = runCheckCommands;

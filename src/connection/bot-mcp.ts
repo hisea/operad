@@ -11,7 +11,7 @@
  * start does not stop the bot: the chat says so in one line.
  */
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { AgentMcpServer } from "../agents/index.ts";
 import {
   findBot,
@@ -257,10 +257,6 @@ export interface BotMcp {
   forChat(chatId: string, agent: string): Promise<ChatMcp | undefined>;
   /** Ends the questions nobody answered before a restart and finishes the ones the person had answered. */
   recover(): Promise<void>;
-}
-
-function hashOf(parts: readonly string[]): string {
-  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 }
 
 /** Starts answering the questions about servers and gives the chats their servers. */

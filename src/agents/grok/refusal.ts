@@ -13,14 +13,6 @@
 import { MCP_TOOL, match, type AccessProfile, type ToolCall, type Verdict } from "../access/index.ts";
 import { isRecord } from "../../platform/support.ts";
 
-/** The table Grok writes for one tool call: `name`, `kind` and the path one of them takes. */
-function toolMeta(toolCall: Readonly<Record<string, unknown>>): Record<string, unknown> | undefined {
-  const meta = toolCall["_meta"];
-  if (!isRecord(meta)) return undefined;
-  const tool = meta["x.ai/tool"];
-  return isRecord(tool) ? tool : undefined;
-}
-
 /** The first string among `names`. */
 function field(args: Record<string, unknown>, ...names: readonly string[]): string | undefined {
   for (const name of names) {
@@ -49,33 +41,6 @@ export function mcpCallOf(args: Record<string, unknown>): GrokMcpCall | undefine
     tool: qualified.slice(split + 2),
     input: isRecord(input) ? input : {},
   };
-}
-
-/**
- * The name of the tool a permission request or a tool update is about. Grok's
- * MCP calls name the qualified tool itself; its own tools are named in
- * `_meta`, and the title is read when that is absent.
- */
-export function grokToolNameOf(toolCall: Readonly<Record<string, unknown>>): string | undefined {
-  const raw = toolCall["rawInput"];
-  const record = isRecord(raw) ? raw : {};
-  const qualified = field(record, "tool_name", "toolName");
-  if (qualified !== undefined) return qualified;
-  const meta = toolMeta(toolCall);
-  const named = meta === undefined ? undefined : field(meta, "name");
-  if (named !== undefined) return named;
-  const title = toolCall["title"];
-  if (typeof title === "string" && title.trim().length > 0) return title.trim();
-  switch (toolCall["kind"]) {
-    case "execute":
-      return "run_terminal_command";
-    case "edit":
-      return "search_replace";
-    case "read":
-      return "read_file";
-    default:
-      return undefined;
-  }
 }
 
 /**

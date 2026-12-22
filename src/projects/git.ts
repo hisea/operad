@@ -4,16 +4,15 @@
  * every query that must print something is asked again when it prints nothing.
  */
 
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import {
   findGit,
   GIT_NOT_INSTALLED,
   hiddenWindowOptions,
   realGitFinderHost,
 } from "../platform/index.ts";
-import { isRecord } from "../platform/support.ts";
-import type { ProjectSettings, ResolvedProjectSettings } from "./settings.ts";
+import type { ResolvedProjectSettings } from "./settings.ts";
 
 export interface GitResult {
   readonly ok: boolean;
@@ -383,41 +382,4 @@ export function mergeCommit(cwd: string, ref: string, message: string): GitResul
     message,
     ref,
   ]);
-}
-
-/** The project root of a folder, used when the caller passes a clone without `.git`. */
-export function ensureDirectory(path: string): void {
-  mkdirSync(path, { recursive: true });
-}
-
-export function pathInside(projectPath: string, ...parts: readonly string[]): string {
-  const path = resolve(projectPath, ...parts);
-  assertInsideProject(projectPath, path, "path");
-  return path;
-}
-
-export function exists(path: string): boolean {
-  return existsSync(path);
-}
-
-export function isFile(path: string): boolean {
-  const info = statSync(path, { throwIfNoEntry: false });
-  return info?.isFile() === true;
-}
-
-export function isDirectory(path: string): boolean {
-  const info = statSync(path, { throwIfNoEntry: false });
-  return info?.isDirectory() === true;
-}
-
-export function normalizeRelative(value: string): string {
-  return normalize(value).split(sep).join("/");
-}
-
-export function isAbsolutePath(value: string): boolean {
-  return isAbsolute(value);
-}
-
-export function recordValue(value: unknown): Record<string, unknown> | undefined {
-  return isRecord(value) ? value : undefined;
 }

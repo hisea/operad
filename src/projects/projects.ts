@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import type { MachineLoad } from "../platform/load.ts";
-import { messageOf } from "../platform/support.ts";
 import type { Clock } from "../platform/index.ts";
 import type { Store } from "../store/index.ts";
 import { TaskRuleError } from "../tasks/errors.ts";
@@ -562,36 +561,6 @@ async function runTaskCommands(options: ProjectCheckOptions): Promise<CheckRunRe
   };
 }
 
-/** Creates the real check runner for a project. */
-export function createProjectCheckRunner(options: ProjectRunnerOptions): TaskCheckRunner {
-  const context = resolveContext(options);
-  return {
-    run(task: Task, signal?: AbortSignal, wait?: CheckWaitHooks): Promise<CheckRunResult> {
-      return runTaskCommands({
-        projectPath: context.projectPath,
-        settings: context.settings,
-        ...(context.projectId === undefined ? {} : { projectId: context.projectId }),
-        ...(context.store === undefined ? {} : { store: context.store }),
-        ...(context.logDirectory === undefined ? {} : { logDirectory: context.logDirectory }),
-        home: context.home,
-        ...(context.env === undefined ? {} : { env: context.env }),
-        ...(context.clock === undefined ? {} : { clock: context.clock }),
-        ...(context.timerClock === undefined ? {} : { timerClock: context.timerClock }),
-        ...(context.nodes === undefined ? {} : { nodes: context.nodes }),
-        task,
-        ...(signal === undefined ? {} : { signal }),
-        ...(wait === undefined ? {} : { wait }),
-      });
-    },
-  };
-}
-
-/** Creates the real merger for a project. */
-export function createProjectMergerFor(options: ProjectRunnerOptions): TaskMerger {
-  return createProjectMerger(resolveContext(options));
-}
-
-export { createProjectMerger };
 
 export interface ProjectPrepareOutcome {
   readonly task: Task;

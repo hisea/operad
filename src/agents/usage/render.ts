@@ -1,6 +1,6 @@
 /** How a snapshot reads: the row's short note, the `/usage` block and the section's table. */
 
-import { isLimited, type Snapshot, type UsageWindow } from "./model.ts";
+import { type Snapshot, type UsageWindow } from "./model.ts";
 
 /** The line `/usage` starts with, so `left` is said once and not after every number. */
 export const USAGE_HEADER = "What is left in each window:";
@@ -28,19 +28,6 @@ function localTimeText(at: number): string {
 
 function nameOf(window: UsageWindow): string {
   return window.group === undefined ? window.label : `${window.group} ${window.label}`;
-}
-
-/** The row's state: `ok`, `limited`, or `unknown` when there are no numbers. */
-export function stateOf(snapshot: Snapshot | undefined): string {
-  if (snapshot === undefined || snapshot.windows.length === 0) return "unknown";
-  return isLimited(snapshot) ? "limited" : "ok";
-}
-
-/** The row's note: what is left in each window, or why nothing is known. */
-export function noteOf(snapshot: Snapshot | undefined): string | undefined {
-  if (snapshot === undefined) return undefined;
-  if (snapshot.windows.length === 0) return snapshot.error;
-  return snapshot.windows.map((window) => `${nameOf(window)} ${100 - window.usedPercent}% left`).join(" · ");
 }
 
 /** What is left of a window; a window the provider calls exhausted is empty. */

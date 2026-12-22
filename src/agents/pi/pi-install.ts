@@ -477,15 +477,6 @@ export function signInCommandFor(
     : `${typed} auth login ${typedWord(provider, options.platform ?? process.platform)}`;
 }
 
-/**
- * The command a person runs to log in to their ChatGPT plan, pi's
- * `openai-codex` provider. operad never starts that login (ADR 0023 D11); it
- * only reads pi's auth file afterwards.
- */
-export function chatgptLoginCommand(command: string = DEFAULT_PI_COMMAND, options: FindPiOptions = {}): string {
-  return signInCommandFor("openai-codex", command, options);
-}
-
 /** The library's own module type, for the call sites. */
 export type PiLibrary = typeof import("@earendil-works/pi-coding-agent");
 

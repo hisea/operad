@@ -12,14 +12,6 @@ export const CHECK_RECORD_TYPE = "project-check";
 /** The store object kind of the latest check run started for a task. */
 export const CHECK_RUN_TYPE = "project-check-run";
 
-/** The latest check run of a task, so a superseded run cannot overwrite its result. */
-export interface CheckRunRecord {
-  readonly taskId: string;
-  readonly repository: string;
-  readonly run: string;
-  readonly at: number;
-}
-
 /** What checking one task revision found. */
 export interface CheckRecord {
   readonly taskId: string;

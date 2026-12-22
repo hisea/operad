@@ -61,7 +61,7 @@ import {
   unsent,
   writeRecord,
 } from "./run-record.ts";
-import type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
+import type { Runner, RunnerDoneOptions, RunnerOptions } from "./runner-types.ts";
 import { BotSessions } from "./bot-sessions.ts";
 import { ServedProjects, type Served, type Site } from "./served-projects.ts";
 import { HomeSettings, SettingsNotes } from "./home-settings.ts";

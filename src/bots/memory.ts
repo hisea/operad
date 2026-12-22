@@ -108,11 +108,6 @@ export function memoryDirectory(folder: string): string {
   return join(folder, MEMORY_DIR);
 }
 
-/** The topic directory of a bot's own folder. */
-export function topicsDirectory(folder: string): string {
-  return join(memoryDirectory(folder), TOPICS_DIR);
-}
-
 /** The skills directory of a bot's own folder. */
 export function skillsDirectory(folder: string): string {
   return join(folder, "skills");
@@ -431,11 +426,6 @@ export function listTopics(bot: BotFolder, caps?: Partial<MemoryCaps> | undefine
     .sort((left, right) => right.modifiedAt - left.modifiedAt || left.path.localeCompare(right.path));
 }
 
-/** The topic index lines, one per topic file, the newest first. */
-export function topicIndexLines(bot: BotFolder): readonly string[] {
-  return listTopics(bot).map((topic) => topic.line);
-}
-
 /**
  * The topics the index lists: at most `TOPIC_INDEX_MOST`, the newest first,
  * as many whole lines as fit in `maxBytes` together with the one line that
@@ -536,9 +526,6 @@ export function loadMemorySnapshot(bot: BotFolder, options: SnapshotOptions = {}
   const prompt = snapshotPrompt(base);
   return { ...base, prompt: options.knowledge === undefined ? prompt : `${prompt}\n\n${options.knowledge}` };
 }
-
-/** Alias for a new session's snapshot. */
-export const sessionSnapshot = loadMemorySnapshot;
 
 function wordCharacter(character: string | undefined): boolean {
   return (

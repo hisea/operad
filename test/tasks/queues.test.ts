@@ -7,7 +7,7 @@ import {
   DEFAULT_AGENT_SESSIONS,
   TaskRuleError,
   TaskStartRefusedError,
-  emptyProjectSettings,
+  defaultProjectSettings,
   openStore,
   openTasks,
   projectSettingsPath,
@@ -128,7 +128,7 @@ describe("a project's queue settings", () => {
     const missing = await tempRoot();
     expect(await readProjectSettings(missing)).toEqual({
       ok: true,
-      settings: emptyProjectSettings(),
+      settings: defaultProjectSettings(),
     });
 
     const bad: readonly [string, string, string][] = [
@@ -177,7 +177,7 @@ describe("a project's queue settings", () => {
       const result = await readProjectSettings(root);
       expect(result.ok, title).toBe(false);
       if (result.ok) continue;
-      expect(result.settings).toEqual(emptyProjectSettings());
+      expect(result.settings).toEqual(defaultProjectSettings());
       expect(result.message).toContain(path);
       expect(result.message).toContain(detail);
     }

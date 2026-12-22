@@ -14,7 +14,7 @@ import {
   SeqConflictError,
   StoreClosedError,
   openStore,
-  secret,
+  Secret,
   type Fact,
   type JsonValue,
   type Store,
@@ -132,7 +132,7 @@ describe("the append-only fact log", () => {
       expect(() =>
         store.append([
           { kind: "valid", payload: { ok: true }, cause: "one" },
-          { kind: "leak", payload: { password: secret("hunter2") as unknown as JsonValue }, cause: 1 },
+          { kind: "leak", payload: { password: new Secret("hunter2") as unknown as JsonValue }, cause: 1 },
         ]),
       ).toThrow(SecretSerializationError);
 
@@ -444,7 +444,7 @@ describe("objects on the same sqlite file", () => {
         store.put(
           "note",
           "a",
-          { title: "Two", token: secret("hunter2") as unknown as JsonValue },
+          { title: "Two", token: new Secret("hunter2") as unknown as JsonValue },
           "edit",
         ),
       ).toThrow(SecretSerializationError);

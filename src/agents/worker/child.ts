@@ -5,12 +5,8 @@
  */
 
 import { messageOf } from "../../platform/support.ts";
-import { readMessageLine, type CallAnswer, type FormAnswer, type WorkerIo } from "./io.ts";
+import { EXIT_FAILED, EXIT_INVALID_INPUT, readMessageLine, type CallAnswer, type FormAnswer, type WorkerIo } from "./io.ts";
 import type { AskQuestionAnswer } from "../access/index.ts";
-
-export const EXIT_FAILED = 1;
-export const EXIT_INVALID_INPUT = 2;
-export const EXIT_CANCELLED = 143;
 
 function isEmpty(value: unknown): boolean {
   return typeof value !== "object" || value === null;
@@ -57,10 +53,6 @@ class StdinLines {
         return rest.trim().length === 0 ? undefined : rest;
       }
     }
-  }
-
-  async first(): Promise<string> {
-    return (await this.next()) ?? "";
   }
 }
 

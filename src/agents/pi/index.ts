@@ -14,7 +14,6 @@ import type {
   AgentSession,
   AgentStartRequest,
 } from "../adapter.ts";
-import type { AccessProfile } from "../access/index.ts";
 import { messageOf } from "../../platform/support.ts";
 import { mcpServersOf } from "../runtime/mcp.ts";
 import { createLocalSession, createRefusedSession } from "../worker/local.ts";
@@ -62,7 +61,7 @@ export {
   unfoundCommand,
 } from "./pi-install.ts";
 export type { PiInstall, PiLibrary } from "./pi-install.ts";
-export { authFileHasCredential, authFileProviders } from "./auth-file.ts";
+export { authFileProviders } from "./auth-file.ts";
 export * from "./prune.ts";
 
 export const DEFAULT_AUTH_PATH = "~/.pi/agent/auth.json";

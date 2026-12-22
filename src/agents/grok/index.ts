@@ -45,8 +45,6 @@ import { grokVerdict, mapGrokCall } from "./refusal.ts";
 export * from "./settings.ts";
 export * from "./refusal.ts";
 
-/** The oldest Grok Build this adapter's ACP shapes were read from. */
-export const GROK_FLOOR = "2.0.21";
 /** Grok's own command that signs a person in. */
 export const SIGN_IN_COMMAND = "grok login";
 /** The access levels Grok carries: it runs some calls without asking, so only `full` can be enforced. */

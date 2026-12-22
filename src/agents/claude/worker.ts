@@ -28,7 +28,7 @@ import {
   type AccessProfile,
 } from "../access/index.ts";
 import { oneLine } from "../access/base.ts";
-import { checkProfile, decideAccess, type CallAnswer, type CallQuestion, type ProfileCheck } from "./access.ts";
+import { checkProfile, decideAccess, type CallQuestion, type ProfileCheck } from "./access.ts";
 import { EXIT_CANCELLED, EXIT_FAILED, EXIT_INVALID_INPUT, type WorkerIo as SharedWorkerIo } from "../worker/io.ts";
 import { Increments, maskSecrets, STREAM_GROUP_MS, toolOutputLines } from "../worker/lines.ts";
 import { readGivenSkills, type GivenSkill } from "../worker/skills.ts";
@@ -729,8 +729,6 @@ class ClaudeSession {
   private capabilities = new Set<string>();
   /** The mode a task's claude reported in its first init; undefined until then. */
   private taskMode: "auto" | "default" | "other" | undefined;
-  private started = false;
-  private queryEnded = false;
   private closed = false;
   private broken: string | undefined;
 
@@ -885,7 +883,6 @@ class ClaudeSession {
     cancel.addEventListener("abort", onCancel, { once: true });
     if (cancel.aborted) onCancel();
 
-    this.started = true;
     try {
       this.session = (this.hooks.query ?? query)({
         prompt:
@@ -1151,7 +1148,6 @@ class ClaudeSession {
         if (this.stderrTail.length > 0) turn.thrown = `${turn.thrown}\n${this.stderrTail.join("\n")}`;
       }
     } finally {
-      this.queryEnded = true;
       if (this.turn !== undefined) this.resolve(this.turn);
     }
   }

@@ -67,9 +67,6 @@ export const USAGE_PROVIDERS: readonly string[] = ["claude", "codex", "opencode-
 
 export const SOURCES: readonly Source[] = [agy, codex, grok, opencodeGo, claude];
 
-/** What `/usage` used to say when this machine has no subscription at all. */
-export const NO_SUBSCRIPTION = "No model subscription is set up on this machine.";
-
 const OPENCODE_GO_URL = "https://opencode.ai/zen/go/v1/usage";
 
 /** The model's provider word before `/`, when the model names one. */
@@ -127,15 +124,6 @@ export function sourceForProvider(
   sources: readonly Source[] = SOURCES,
 ): Source | undefined {
   return sources.find((source) => source.id === provider);
-}
-
-/** The source an agent uses, if the module has one. */
-export function sourceForAgent(
-  agent: string,
-  model?: string,
-  sources: readonly Source[] = SOURCES,
-): Source | undefined {
-  return sourceForProvider(providerOfAgent(agent, model), sources);
 }
 
 /** One agent entry of a project queue: the agent and the models its queue allows it. */
@@ -445,6 +433,3 @@ export function createUsageReader(options: UsageReaderOptions = {}): UsageReader
     },
   };
 }
-
-/** The old name for forgetting this process's cached readings. */
-export const forgetReadings = forgetUsageReadings;

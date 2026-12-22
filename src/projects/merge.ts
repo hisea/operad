@@ -34,7 +34,6 @@ import {
   commitOf,
   conflictedFiles,
   currentBranch,
-  effectiveRemote,
   fetchRemote,
   git,
   headOf,

@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { mediaTypeOf, safeFileName } from "./attachments.ts";
@@ -197,16 +197,6 @@ export class Uploads {
       throw error;
     }
     return found.map(publicUpload);
-  }
-
-  /** Whether an upload's file is still on disk; for a test. */
-  async onDisk(id: string): Promise<boolean> {
-    const found = this.held.get(id);
-    if (found === undefined) return false;
-    return await stat(found.path).then(
-      () => true,
-      () => false,
-    );
   }
 
   /** Forgets an upload and deletes its file at once, so nothing is left to wait for. */

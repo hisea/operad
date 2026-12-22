@@ -217,11 +217,6 @@ export class CodexEvents {
     this.options = options;
   }
 
-  /** What the agent said after its last tool call. */
-  get finalText(): string {
-    return this.text;
-  }
-
   /** Takes one notification of the running turn. */
   handle(method: string, params: Readonly<Record<string, unknown>>): void {
     if (!this.options.active()) return;

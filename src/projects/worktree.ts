@@ -13,20 +13,17 @@ import {
   baseName,
   baseRef,
   branchExists,
-  commitOf,
   conflictedFiles,
   currentBranch,
   effectiveRemote,
   fetchRemote,
   git,
-  gitOrThrow,
   headOf,
   isAncestor,
   isRegistered,
   isWorktreePath,
   mergeCommit,
   mergeInProgress,
-  pathInside,
 } from "./git.ts";
 import {
   resolveProjectSettings,
@@ -348,6 +345,3 @@ export function prepareWorktree(
   return ensureWorktree(first);
 }
 
-export const createWorktree = ensureWorktree;
-
-export { commitOf, gitOrThrow, pathInside };

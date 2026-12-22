@@ -49,10 +49,3 @@ export function workerNodeRefusal(settings: ProjectSettings, known: readonly str
   }
   return undefined;
 }
-
-/** The queues of one project that name this worker node. */
-export function queuesUsingNode(settings: ProjectSettings, name: string): readonly string[] {
-  return namedWorkerNodes(settings)
-    .filter((entry) => entry.name === name)
-    .map((entry) => entry.queue);
-}

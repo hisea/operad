@@ -34,8 +34,6 @@ export const EFFORT_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as co
 /** How long `codex app-server` has to answer `turn/interrupt` before it is ended. */
 export const CANCEL_GRACE_MS = 10_000;
 
-export const CODEX_FLOOR = "0.166.0";
-
 /** How much of a command's file is read to see whether its shebang names node. */
 const CODEX_HEAD_BYTES = 128;
 

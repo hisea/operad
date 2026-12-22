@@ -9,7 +9,6 @@ import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { Store } from "../../store/index.ts";
 import { homePaths, type HomePaths } from "../../platform/home-paths.ts";
-import { isRecord } from "../../platform/support.ts";
 import { lineCountOf, queryTerms, snippetOf } from "./chunks.ts";
 import { splitMarkdown, titleFromName, titleOf } from "./frontmatter.ts";
 import {
@@ -670,28 +669,7 @@ function linkInfo(link: StoredNoteLink, notes: ReadonlyMap<string, DocumentKey>)
   };
 }
 
-/** Opens the index a home uses. */
-export function openMemorySearch(home: string, options: OpenSearchOptions = {}): MemorySearch {
-  return new MemorySearch(home, options);
-}
-
 /** Opens the index over a home and a store, indexing every bot's memory and chats. */
 export function openBotSearch(store: Store, home: string, options: OpenSearchOptions = {}): MemorySearch {
   return new MemorySearch(home, { ...options, store });
-}
-
-/** Whether a parsed value can be a field filter. */
-export function fieldFiltersOf(value: unknown): Record<string, string | readonly string[]> | undefined {
-  if (!isRecord(value)) return undefined;
-  const found: Record<string, string | readonly string[]> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") found[key] = item;
-    else if (Array.isArray(item)) {
-      const values = item.filter((entry): entry is string => typeof entry === "string");
-      if (values.length > 0) found[key] = values;
-    } else {
-      throw new SearchError(`field filter "${key}" must be text or a list of text`);
-    }
-  }
-  return Object.keys(found).length === 0 ? undefined : found;
 }
