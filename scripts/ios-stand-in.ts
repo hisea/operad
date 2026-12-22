@@ -83,7 +83,7 @@ const chats = new Map<string, Json>([
   ],
   [
     "chat-p2",
-    { id: "chat-p2", kind: "project", owner: "p2", agent: "claude", messages: [person("qm1", "What is left before comonad can be released?", 50), agent("qm2", "Two things: the changelog and the version bump.", 49, { tookMs: 9_000, tokens: 4_000 })], questions: [], answered: [], lastEventId: "1" },
+    { id: "chat-p2", kind: "project", owner: "p2", agent: "claude", messages: [person("qm1", "What is left before atlas can be released?", 50), agent("qm2", "Two things: the changelog and the version bump.", 49, { tookMs: 9_000, tokens: 4_000 })], questions: [], answered: [], lastEventId: "1" },
   ],
   [
     "chat-b1",
@@ -246,7 +246,7 @@ const server = Bun.serve({
         return json({
           projects: [
             { id: "p1", name: "operad", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "person" },
-            { id: "p2", name: "comonad", chat: "chat-p2", queues: ["default"], defaultQueue: "default", doneBy: "person" },
+            { id: "p2", name: "atlas", chat: "chat-p2", queues: ["default"], defaultQueue: "default", doneBy: "person" },
           ],
         });
       }

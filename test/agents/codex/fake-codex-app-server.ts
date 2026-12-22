@@ -10,14 +10,8 @@
  * `FAKE_CODEX_TURN_START_ERROR` (the message the held or immediate `turn/start`
  * answers with instead of a turn);
  * `FAKE_CODEX_STEER_ERROR` (the message `turn/steer` is refused with);
- * `FAKE_CODEX_VERSION` (what `--version` prints); `FAKE_CODEX_LOGIN` (`out`:
- * `login status` says it is signed out and exits 1; `broken`: it fails with no
- * login answer); `FAKE_CODEX_COMMAND` and `FAKE_CODEX_PATH` (the
- * call a permission mode asks about); `FAKE_CODEX_MODELS` (`empty`: no choices;
- * `silent`: no answer to
- * `model/list`; `error`: an error answer; `exit`: the process exits when
- * asked); `FAKE_CODEX_MODELS_MARKER` and `FAKE_CODEX_MODELS_RELEASE` (the
- * model-list probe's pid, and the file a non-empty answer waits for).
+ * `FAKE_CODEX_COMMAND` and `FAKE_CODEX_PATH` (the call a permission mode asks
+ * about).
  *
  * `FAKE_CODEX_BIG_IMAGE` (`1`: `thread/resume` carries the thread's earlier
  * turns, one with a 9 MiB base64 image, unless the client asks to leave them
@@ -32,8 +26,7 @@
  * `bad-effort`, `auth`, `cancel`, `cancel-ignored`, `silent-image`, `steer`,
  * `no-load` (a resume fails), `text-blocks` (two streamed text blocks with a
  * tool call between them), `silent` (no line after the turn starts),
- * `exited-early` (the process exits after the turn starts), `no-app-server`
- * (the help/check probe fails), `question` (asks `FAKE_CODEX_QUESTIONS`, a
+ * `exited-early` (the process exits after the turn starts), `question` (asks `FAKE_CODEX_QUESTIONS`, a
  * JSON list, with `item/tool/requestUserInput`, then ends the turn),
  * `no-status` (the turn's end carries no status),
  * `question-silent` (the same, but the turn never ends after the answer).
@@ -41,34 +34,6 @@
 
 import { appendFileSync, writeFileSync } from "node:fs";
 import { waitForRelease } from "../support.ts";
-
-const args = process.argv.slice(2);
-if (args.includes("--version")) {
-  console.log(`codex-cli ${process.env.FAKE_CODEX_VERSION ?? "9.9.9"}`);
-  process.exit(0);
-}
-
-if (args.includes("login")) {
-  if (process.env.FAKE_CODEX_LOGIN === "out") {
-    console.error("Not logged in");
-    process.exit(1);
-  }
-  if (process.env.FAKE_CODEX_LOGIN === "broken") {
-    console.error("error: could not read config.toml");
-    process.exit(1);
-  }
-  console.log("Logged in using ChatGPT");
-  process.exit(0);
-}
-
-if (args.includes("--help")) {
-  if (process.env.FAKE_CODEX_MODE === "no-app-server") {
-    console.error("error: unrecognized subcommand 'app-server'");
-    process.exit(1);
-  }
-  console.log("Usage: codex app-server [OPTIONS] [COMMAND]");
-  process.exit(0);
-}
 
 const mode = process.env.FAKE_CODEX_MODE ?? "done";
 const recordPath = process.env.FAKE_CODEX_RECORD;
@@ -502,45 +467,6 @@ async function runTurn(): Promise<void> {
   finish();
 }
 
-async function respondModels(id: unknown): Promise<void> {
-  const marker = process.env.FAKE_CODEX_MODELS_MARKER;
-  if (marker !== undefined) writeFileSync(marker, String(process.pid));
-  await waitForRelease(process.env.FAKE_CODEX_MODELS_RELEASE);
-  const kind = process.env.FAKE_CODEX_MODELS;
-  if (kind === "silent") return;
-  if (kind === "exit") process.exit(1);
-  if (kind === "error") {
-    fail(id, "model list is unavailable");
-    return;
-  }
-  const data =
-    kind === "empty"
-      ? []
-      : [
-          {
-            id: "gpt-fake",
-            model: "gpt-fake",
-            displayName: "Fake",
-            provider: "openai",
-            input: ["text", "image"],
-            reasoning: true,
-            hidden: false,
-            isDefault: true,
-          },
-          {
-            id: "gpt-other",
-            model: "gpt-other",
-            displayName: "Other",
-            provider: "openai",
-            input: ["text"],
-            reasoning: false,
-            hidden: false,
-            isDefault: false,
-          },
-        ];
-  respond(id, { data, nextCursor: null });
-}
-
 function handle(message: Record<string, unknown>): void {
   if (recordPath !== undefined) appendFileSync(recordPath, `${JSON.stringify(message)}\n`);
   const { id, method } = message;
@@ -565,9 +491,6 @@ function handle(message: Record<string, unknown>): void {
       });
       return;
     case "initialized":
-      return;
-    case "model/list":
-      void respondModels(id);
       return;
     case "thread/start":
       if (mode === "auth") {

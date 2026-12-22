@@ -4,16 +4,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PiAdapter, type PiAdapterOptions } from "../../../src/agents/pi/index.ts";
+import { PiAdapter } from "../../../src/agents/pi/index.ts";
 import { openChats, openStore } from "../../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
 import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
+import { registerSettled, settled } from "./support.ts";
 
 const DEV_PI = fileURLToPath(new URL("../../../node_modules/.bin/pi", import.meta.url));
 
 afterAll(cleanupTempRoots);
-
-type ModelRuntime = Parameters<NonNullable<PiAdapterOptions["registerProviders"]>>[0];
 
 /** A server's chats on one home, with the real pi adapter and a fake model. */
 function openHome(home: string, ...responses: readonly FakeResponse[]) {
@@ -37,16 +36,7 @@ function openHome(home: string, ...responses: readonly FakeResponse[]) {
         return pi.createAgentSession(options);
       },
     },
-    registerProviders: async (runtime: ModelRuntime) => {
-      const refresh = runtime.refresh.bind(runtime);
-      Reflect.set(runtime, "refresh", (...args: Parameters<ModelRuntime["refresh"]>) => {
-        const running = refresh(...args);
-        refreshes.push(Promise.resolve(running).catch(() => undefined));
-        return running;
-      });
-      provider.register(runtime);
-      await Promise.all(refreshes);
-    },
+    registerProviders: (runtime) => registerSettled(runtime, () => provider.register(runtime), refreshes),
   });
   const store = openStore({ path: join(home, "store.sqlite") });
   const chats = openChats({ store, adapters: [adapter] });
@@ -55,7 +45,7 @@ function openHome(home: string, ...responses: readonly FakeResponse[]) {
     sent,
     recorded,
     async close() {
-      await Promise.all(refreshes);
+      await settled(refreshes);
       store.close();
     },
   };

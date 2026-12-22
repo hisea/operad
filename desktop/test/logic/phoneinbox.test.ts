@@ -69,10 +69,10 @@ test("a working task's line is its model's short name and its step", () => {
 test("a question of the server is its title, not its rows, in English and in Chinese", () => {
   const question: Question = {
     id: "q-add",
-    text: "Add this project?\n\nFolder: /work/tkrs\n\nTest command: bun test",
+    text: "Add this project?\n\nFolder: /work/harbor\n\nTest command: bun test",
     askedAt: 1,
     details: [
-      { label: "Folder", value: "/work/tkrs" },
+      { label: "Folder", value: "/work/harbor" },
       { label: "Test command", value: "bun test" },
     ],
   };

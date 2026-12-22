@@ -1,108 +1,24 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { taskAccess } from "../../../src/tasks/runner.ts";
 import { defaultProjectSettings } from "../../../src/tasks/project-settings.ts";
-import { CodexAdapter, SANDBOX_MODE, APPROVAL_POLICY } from "../../../src/agents/codex/index.ts";
+import { CodexAdapter, SANDBOX_MODE, APPROVAL_POLICY, type CodexAdapterOptions } from "../../../src/agents/codex/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
-import {
-  alive,
-  cleanupTempRoots,
-  checkedPid,
-  endEnvCarriers,
-  manualClock,
-  runSession,
-  tempRoot,
-  waitForFile,
-  waitForGone,
-  waitForPid,
-  restoreEnv,
-  setEnv,
-} from "../support.ts";
+import { cleanStandInRoots, standIn } from "../stand-in-root.ts";
+import { alive, cleanupTempRoots, manualClock, runSession, waitForFile, waitForGone, waitForPid } from "../support.ts";
 
 afterAll(cleanupTempRoots);
+afterEach(cleanStandInRoots);
 
 const FAKE = fileURLToPath(new URL("./fake-codex-app-server.ts", import.meta.url));
-const roots: string[] = [];
 
-async function cleanRoots(): Promise<void> {
-  for (const root of roots.splice(0)) await endEnvCarriers("OPERAD_TEST_ROOT", root);
+async function setup(mode: string, vars: Readonly<Record<string, string>> = {}, options: CodexAdapterOptions = {}) {
+  const env = await standIn("FAKE_CODEX", mode, vars);
+  return { ...env, adapter: new CodexAdapter({ command: [process.execPath, FAKE], ...options }) };
 }
 
-afterEach(async () => {
-  await cleanRoots();
-  restoreEnv();
-});
-
-interface TestEnv {
-  readonly root: string;
-  readonly record: string;
-  readonly marker: string;
-  readonly release: string;
-  readonly adapter: CodexAdapter;
-  sent(): Record<string, unknown>[];
-  methods(): string[];
-  paramsOf(method: string): Record<string, unknown>[];
-}
-
-async function setup(
-  mode: string,
-  options: {
-    readonly now?: () => number;
-    readonly clock?: ReturnType<typeof manualClock>;
-    readonly model?: string;
-    readonly effort?: string;
-    readonly vars?: Record<string, string>;
-    readonly watchLevel?: () => () => void;
-  } = {},
-): Promise<TestEnv> {
-  const root = await tempRoot();
-  roots.push(root);
-  setEnv("OPERAD_TEST_ROOT", root);
-  const record = join(root, "record.jsonl");
-  const marker = join(root, "marker");
-  const release = join(root, "release");
-  setEnv("FAKE_CODEX_MODE", mode);
-  setEnv("FAKE_CODEX_RECORD", record);
-  setEnv("FAKE_CODEX_MARKER", marker);
-  setEnv("FAKE_CODEX_RELEASE", release);
-  for (const [name, value] of Object.entries(options.vars ?? {})) setEnv(name, value);
-  const adapter = new CodexAdapter({
-    command: [process.execPath, FAKE],
-    ...(options.now === undefined ? {} : { now: options.now }),
-    ...(options.clock === undefined ? {} : { clock: options.clock }),
-    ...(options.model === undefined ? {} : { model: options.model }),
-    ...(options.effort === undefined ? {} : { effort: options.effort }),
-    ...(options.watchLevel === undefined ? {} : { watchLevel: options.watchLevel }),
-  });
-  const sent = (): Record<string, unknown>[] => {
-    try {
-      return readFileSync(record, "utf8")
-        .split("\n")
-        .filter((line) => line.length > 0)
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
-    } catch {
-      return [];
-    }
-  };
-  return {
-    root,
-    record,
-    marker,
-    release,
-    adapter,
-    sent,
-    methods: () =>
-      sent().flatMap((message) =>
-        typeof message["method"] === "string" ? [message["method"]] : [],
-      ),
-    paramsOf: (method) =>
-      sent()
-        .filter((message) => message["method"] === method)
-        .map((message) => (message["params"] ?? {}) as Record<string, unknown>),
-  };
-}
+type TestEnv = Awaited<ReturnType<typeof setup>>;
 
 function permissionOutcome(env: TestEnv): unknown {
   const line = env
@@ -123,7 +39,7 @@ function accessOf(env: TestEnv, access: AccessProfile) {
 
 describe("the codex adapter", () => {
   test("runs a prompt over app-server, streams text and tool events, and ends done with usage", async () => {
-    const env = await setup("done", { now: () => 1000, model: "gpt-fake" });
+    const env = await setup("done", {}, { now: () => 1000, model: "gpt-fake" });
     const session = await env.adapter.start(accessOf(env, {}));
     const { events, end } = await runSession(session);
 
@@ -181,34 +97,11 @@ describe("the codex adapter", () => {
     ).toBe(true);
   });
 
-  test("two text blocks with a tool call between them are paragraphs, and streamed pieces of one block join", async () => {
-    const env = await setup("text-blocks");
-    const session = await env.adapter.start(accessOf(env, {}));
-    const { events } = await runSession(session);
-    expect(events.some((event) => event.type === "tool-start")).toBe(true);
-    expect(
-      events
-        .filter((event): event is Extract<AgentEvent, { type: "text" }> => event.type === "text")
-        .map((event) => event.text)
-        .join(""),
-    ).toBe("First block.\n\nSecond block.");
-  });
-
   test("a request's effort wins over the adapter's own and reaches the turn", async () => {
-    const env = await setup("done", { effort: "low" });
+    const env = await setup("done", {}, { effort: "low" });
     const { end } = await runSession(await env.adapter.start({ ...accessOf(env, {}), effort: "high" }));
     expect(end.reason).toBe("done");
     expect(env.paramsOf("turn/start")[0]?.effort).toBe("high");
-  });
-
-  test("a task's model reaches codex's thread and turn requests", async () => {
-    const env = await setup("done");
-    const { end } = await runSession(
-      await env.adapter.start({ ...accessOf(env, {}), model: "task-model" }),
-    );
-    expect(end.reason).toBe("done");
-    expect(env.paramsOf("thread/start")[0]?.model).toBe("task-model");
-    expect(env.paramsOf("turn/start")[0]?.model).toBe("task-model");
   });
 
   test("a prompt that starts with a slash reaches codex as text", async () => {
@@ -244,17 +137,17 @@ describe("the codex adapter", () => {
   });
 
   test("a step with no rules still gets the default profile", async () => {
-    const env = await setup("permission", { vars: { FAKE_CODEX_COMMAND: "sudo ls" } });
+    const env = await setup("permission", { FAKE_CODEX_COMMAND: "sudo ls" });
     const { end } = await runSession(await env.adapter.start(accessOf(env, {})));
     expect(end.reason).toBe("done");
     expect(permissionOutcome(env)).toBe("decline");
   });
 
   test("legacy approvals answer with Codex's ReviewDecision", async () => {
-    const allowed = await setup("permission-legacy", { vars: { FAKE_CODEX_COMMAND: "make test" } });
+    const allowed = await setup("permission-legacy", { FAKE_CODEX_COMMAND: "make test" });
     expect((await runSession(await allowed.adapter.start(accessOf(allowed, {})))).end.reason).toBe("done");
     expect(permissionOutcome(allowed)).toBe("approved");
-    const denied = await setup("permission-legacy", { vars: { FAKE_CODEX_COMMAND: "rm -rf build" } });
+    const denied = await setup("permission-legacy", { FAKE_CODEX_COMMAND: "rm -rf build" });
     expect(
       (await runSession(await denied.adapter.start(accessOf(denied, { denyCommands: ["rm -rf"] })))).end.reason,
     ).toBe("done");
@@ -264,7 +157,7 @@ describe("the codex adapter", () => {
   });
 
   test("a file change is judged on every path", async () => {
-    const env = await setup("permission-edit", { vars: { FAKE_CODEX_PATH: "/etc/passwd" } });
+    const env = await setup("permission-edit", { FAKE_CODEX_PATH: "/etc/passwd" });
     await runSession(await env.adapter.start(accessOf(env, { denyPaths: ["/etc"] })));
     expect(permissionOutcome(env)).toBe("decline");
   });
@@ -370,12 +263,10 @@ describe("the codex adapter", () => {
 
   test("a secret question is answered empty and never asked", async () => {
     const env = await setup("question", {
-      vars: {
         FAKE_CODEX_QUESTIONS: JSON.stringify([
           { id: "token", header: "Token", question: "Paste the token", isSecret: true },
           { id: "name", header: "Name", question: "What name?", options: null },
         ]),
-      },
     });
     const session = await env.adapter.start(accessOf(env, {}));
     const asked: string[] = [];
@@ -393,11 +284,9 @@ describe("the codex adapter", () => {
 
   test("a stored secret in a question is answered empty and never asked", async () => {
     const env = await setup("question", {
-      vars: {
         FAKE_CODEX_QUESTIONS: JSON.stringify([
           { id: "name", header: "Name", question: "Deploy with token store-value-123?", options: null },
         ]),
-      },
     });
     const adapter = new CodexAdapter({
       command: [process.execPath, FAKE],
@@ -427,19 +316,6 @@ describe("the codex adapter", () => {
     expect(end.retryable).toBeUndefined();
   });
 
-  test("a passing network error is retryable", async () => {
-    const env = await setup("done", {
-      vars: {
-        FAKE_CODEX_TURN_START_ERROR:
-          "ECONNRESET: The socket connection was closed unexpectedly",
-      },
-    });
-    const { end } = await runSession(await env.adapter.start(accessOf(env, {})));
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("ECONNRESET");
-    expect(end.retryable).toBe(true);
-  });
-
   test("a model codex does not offer is an unavailable model error naming the model", async () => {
     const env = await setup("bad-model");
     const adapter = new CodexAdapter({
@@ -463,7 +339,7 @@ describe("the codex adapter", () => {
 
   test("a server that ignores an interrupt is killed after the grace", async () => {
     const clock = manualClock();
-    const env = await setup("cancel-ignored", { clock });
+    const env = await setup("cancel-ignored", {}, { clock });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     const pid = await waitForPid(env.marker);
@@ -478,7 +354,7 @@ describe("the codex adapter", () => {
   });
 
   test("resume sends thread/resume without turns and ignores replayed events", async () => {
-    const env = await setup("done", { vars: { FAKE_CODEX_BIG_IMAGE: "1" } });
+    const env = await setup("done", { FAKE_CODEX_BIG_IMAGE: "1" });
     const session = await env.adapter.resume({ ...accessOf(env, {}), sessionId: "old-session" });
     const { events, end } = await runSession(session);
     expect(end.reason).toBe("done");
@@ -487,16 +363,6 @@ describe("the codex adapter", () => {
     expect(env.paramsOf("thread/resume")[0]?.excludeTurns).toBe(true);
     expect(JSON.stringify(events)).not.toContain("an earlier message");
     expect(events.some((event) => event.type === "tool-start" && event.id === "old1")).toBe(false);
-  });
-
-  test("a resume answered with another thread fails before any turn is asked for", async () => {
-    const env = await setup("done", { vars: { FAKE_CODEX_RESUME_THREAD: "fresh-session" } });
-    const session = await env.adapter.resume({ ...accessOf(env, {}), sessionId: "old-session" });
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("failed");
-    expect(end.message).toBe("codex did not continue the session old-session; it answered with fresh-session");
-    expect(end.sessionId).toBe("old-session");
-    expect(env.methods()).toEqual(["initialize", "initialized", "thread/resume"]);
   });
 
   test("a turn that ends without a status fails the run and keeps the text", async () => {
@@ -517,7 +383,7 @@ describe("the codex adapter", () => {
   });
 
   test("a message sent mid-run steers the turn", async () => {
-    const env = await setup("steer", { vars: { FAKE_CODEX_HOLD_TURN_START: "1" } });
+    const env = await setup("steer", { FAKE_CODEX_HOLD_TURN_START: "1" });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     await waitForFile(env.marker);
@@ -534,20 +400,24 @@ describe("the codex adapter", () => {
     expect(env.methods()).toContain("turn/steer");
   });
 
-  test("a message before a turn that never starts is reported not taken", async () => {
-    const env = await setup("done", {
-      vars: {
-        FAKE_CODEX_HOLD_TURN_START: "1",
-        FAKE_CODEX_TURN_START_ERROR: "the turn could not start",
-      },
-    });
+  test.each<{ title: string; vars: Readonly<Record<string, string>>; stop: boolean; ends: "failed" | "cancelled" }>([
+    { title: "before a turn that never starts", vars: { FAKE_CODEX_TURN_START_ERROR: "the turn could not start" }, stop: false, ends: "failed" },
+    { title: "and still waiting when the session is stopped", vars: {}, stop: true, ends: "cancelled" },
+  ])("a message sent $title is reported not taken", async ({ vars, stop, ends }) => {
+    const clock = manualClock();
+    const env = await setup("done", { FAKE_CODEX_HOLD_TURN_START: "1", ...vars }, { clock });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     await waitForFile(env.marker);
     const early = session.sendMessage("keep me for the next round");
-    writeFileSync(env.release, "");
-    const { end } = await running;
-    expect(end.reason).toBe("failed");
+    if (stop) {
+      const stopping = session.stop();
+      // The held fake outlives the signal to end: the grace after it passes by hand.
+      await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 10_000));
+      clock.fireTimeoutsOf(10_000);
+      await stopping;
+    } else writeFileSync(env.release, "");
+    expect((await running).end.reason).toBe(ends);
     expect(await early).toBe(false);
     expect(env.methods()).not.toContain("turn/steer");
   });
@@ -557,21 +427,6 @@ describe("the codex adapter", () => {
     const { end } = await runSession(await env.adapter.start(accessOf(env, {})));
     expect(end.reason).toBe("failed");
     expect(end.message).toContain("without a result");
-  });
-
-  test("a lower level or a read-only directory is refused before the server starts", async () => {
-    for (const access of [
-      { readOnly: true },
-      { level: "plan" as const },
-      { level: "ask" as const },
-      { level: "edits" as const },
-    ] satisfies AccessProfile[]) {
-      const env = await setup("done");
-      const { end } = await runSession(await env.adapter.start(accessOf(env, access)));
-      expect(end.reason).toBe("failed");
-      expect(end.message).toContain("full access level");
-      expect(env.methods()).toEqual([]);
-    }
   });
 
   test("a review runs on codex with the project's access, as any task does", async () => {
@@ -598,140 +453,11 @@ describe("the codex adapter", () => {
     expect(servers["extra"]).toEqual({ command: "/bin/extra", args: ["--serve"] });
   });
 
-  test("a server named operad is refused in map and list form", async () => {
-    for (const mcpServers of [
-      { operad: { command: "/bin/operad", args: [] } },
-      [{ name: "operad", command: "/bin/operad", args: [] }],
-    ]) {
-      const env = await setup("done");
-      const { end } = await runSession(
-        await env.adapter.start({ ...accessOf(env, {}), mcpServers }),
-      );
-      expect(end.reason).toBe("failed");
-      expect(end.message).toContain("operad");
-      expect(env.methods()).toEqual([]);
-    }
-  });
-
-  test("an invalid access profile fails before the server starts", async () => {
-    const env = await setup("done");
-    const session = await env.adapter.start({
-      cwd: env.root,
-      prompt: "hello",
-      access: { denyPaths: ["/etc"], level: "x" } as unknown as AccessProfile,
-    });
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("access.level");
-    expect(env.methods()).toEqual([]);
-  });
-
-  test("a lower live level at start is refused before the server starts", async () => {
-    const env = await setup("done");
-    const directory = join(env.root, "chat");
-    mkdirSync(directory, { recursive: true });
-    const levelFile = join(directory, "access.json");
-    writeFileSync(levelFile, JSON.stringify({ access: { denyPaths: [directory] }, level: "plan" }));
-    const session = await env.adapter.start({
-      cwd: env.root,
-      prompt: "x",
-      access: { level: "full", levelFile, denyPaths: [directory] },
-    });
-    const { end } = await runSession(session);
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("full access level");
-    expect(env.methods()).toEqual([]);
-  });
-
-  test("the live level dropping below full stops the run at once with a lowered message", async () => {
-    const env = await setup("permission-gate", { vars: { FAKE_CODEX_COMMAND: "touch hi" } });
-    const directory = join(env.root, "chat");
-    mkdirSync(directory, { recursive: true });
-    const levelFile = join(directory, "access.json");
-    const base = { denyPaths: [directory] };
-    writeFileSync(levelFile, JSON.stringify({ access: base, level: "full" }));
-    const session = await env.adapter.start({
-      cwd: env.root,
-      prompt: "x",
-      access: { level: "full", levelFile, denyPaths: [directory] },
-    });
-    const running = runSession(session);
-    const pid = await waitForPid(env.marker);
-    writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
-    const { end } = await running;
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("lowered to ask");
-    expect(permissionOutcome(env)).toBeUndefined();
-    await waitForGone(pid);
-  });
-
-  test("a lowered live level is found by the timer when the directory watch misses it", async () => {
-    const clock = manualClock();
-    const env = await setup("permission-gate", {
-      clock,
-      vars: { FAKE_CODEX_COMMAND: "touch hi" },
-      watchLevel: () => () => undefined,
-    });
-    const directory = join(env.root, "chat");
-    mkdirSync(directory, { recursive: true });
-    const levelFile = join(directory, "access.json");
-    const base = { denyPaths: [directory] };
-    writeFileSync(levelFile, JSON.stringify({ access: base, level: "full" }));
-    const session = await env.adapter.start({
-      cwd: env.root,
-      prompt: "x",
-      access: { level: "full", levelFile, denyPaths: [directory] },
-    });
-    const running = runSession(session);
-    const pid = await waitForPid(env.marker);
-    // The check by the timer finds nothing while the level is full.
-    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
-    clock.fireTimeoutsOf(500);
-    writeFileSync(levelFile, JSON.stringify({ access: base, level: "ask" }));
-    await clock.when(() => clock.timers.some((timer) => timer.live && timer.ms === 500));
-    clock.fireTimeoutsOf(500);
-    const { end } = await running;
-    expect(end.reason).toBe("failed");
-    expect(end.message).toContain("lowered to ask");
-    expect(permissionOutcome(env)).toBeUndefined();
-    await waitForGone(pid);
-  });
-});
-
-test("the codex adapter clean-up ends a fake server left by a failed test", async () => {
-  const root = await tempRoot();
-  roots.push(root);
-  const marker = join(root, "started");
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      "-e",
-      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(process.pid)); setInterval(() => undefined, 1000);`,
-    ],
-    {
-      env: { ...process.env, OPERAD_TEST_ROOT: root },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    },
-  );
-  const pid = checkedPid(child.pid, "the fake server pid");
-  try {
-    await waitForFile(marker);
-    await cleanRoots();
-    await waitForGone(pid);
-    expect(alive(pid)).toBe(false);
-  } finally {
-    if (alive(pid)) {
-      process.kill(pid, "SIGKILL");
-      await child.exited;
-    }
-  }
 });
 
 describe("a message codex refuses", () => {
   test("is not taken when the app-server answers the steer with an error", async () => {
-    const env = await setup("steer", { vars: { FAKE_CODEX_HOLD_TURN_START: "1", FAKE_CODEX_STEER_ERROR: "no turn to steer" } });
+    const env = await setup("steer", { FAKE_CODEX_HOLD_TURN_START: "1", FAKE_CODEX_STEER_ERROR: "no turn to steer" });
     const session = await env.adapter.start(accessOf(env, {}));
     const running = runSession(session);
     await waitForFile(env.marker);

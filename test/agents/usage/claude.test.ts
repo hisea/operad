@@ -11,6 +11,7 @@ import {
   CLAUDE_SDK_PACKAGE,
   ClaudeAskError,
   SOURCES,
+  checkoutClaudeSdkEntry,
   claudeSdkEntry,
   createClaudeAsk,
   createClaudeSource,
@@ -19,7 +20,7 @@ import {
   type Snapshot,
 } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../../support.ts";
-import { fakeRunner, testEnv } from "./support.ts";
+import { testEnv } from "./support.ts";
 
 const ANSWER = {
   session: { total_cost_usd: 0, model_usage: {} },
@@ -68,13 +69,13 @@ describe("the answer becomes the plan and its windows", () => {
     expect(SOURCES.find((source) => source.id === "claude")?.title).toBe("Claude");
   });
 
-  test("the Claude title names the plan the answer gives, and nothing more", () => {
+  test.each([
+    [ANSWER, "Claude max"],
+    [{ subscription_type: "pro", rate_limits_available: false }, "Claude pro"],
+    [{ rate_limits_available: false }, "Claude"],
+  ])("the Claude title names the plan the answer gives, and nothing more: %#", (answer, title) => {
     const claude = SOURCES.find((source) => source.id === "claude");
-    expect(claude?.titleOf?.(parseClaudeUsage(ANSWER))).toBe("Claude max");
-    expect(claude?.titleOf?.(parseClaudeUsage({ subscription_type: "pro", rate_limits_available: false }))).toBe(
-      "Claude pro",
-    );
-    expect(claude?.titleOf?.(parseClaudeUsage({ rate_limits_available: false }))).toBe("Claude");
+    expect(claude?.titleOf?.(parseClaudeUsage(answer))).toBe(title);
   });
 
   test("the plan and each window, with what is left and when it resets", () => {
@@ -190,25 +191,23 @@ describe("a shape the usage module does not know is one row with a reason", () =
     });
   });
 
-  test("an ask that fails reports its reason and never throws", async () => {
-    const fakeClaude = await fakeClaudeFile();
-    const env = testEnv({ claudeCommand: fakeClaude });
-    const timeout = createClaudeSource(() => Promise.reject(new ClaudeAskError("timeout", "slow")));
-    expect(await timeout.read(env)).toEqual({ windows: [], error: "claude did not answer in time" });
-    const broken = createClaudeSource(() => Promise.reject(new Error("boom")));
-    expect(await broken.read(env)).toEqual({
-      windows: [],
-      error: "claude's usage answer could not be read",
-    });
-    const missing = createClaudeSource(() => {
+  test.each([
+    { fails: new ClaudeAskError("timeout", "slow"), error: "claude did not answer in time" },
+    { fails: new Error("boom"), error: "claude's usage answer could not be read" },
+    { fails: new ClaudeAskError("start", "missing"), error: "claude could not be started" },
+    { fails: new ClaudeAskError("sdk", "missing"), error: "claude's usage reader is not installed" },
+  ])("an ask that fails reports its reason and never throws: $error", async ({ fails, error }) => {
+    const env = testEnv({ claudeCommand: await fakeClaudeFile() });
+    const source = createClaudeSource(() => Promise.reject(fails));
+    expect(await source.read(env)).toEqual({ windows: [], error });
+  });
+
+  test("an ask that throws at once reports its reason too", async () => {
+    const env = testEnv({ claudeCommand: await fakeClaudeFile() });
+    const source = createClaudeSource(() => {
       throw new ClaudeAskError("start", "missing");
     });
-    expect(await missing.read(env)).toEqual({ windows: [], error: "claude could not be started" });
-    const noReader = createClaudeSource(() => Promise.reject(new ClaudeAskError("sdk", "missing")));
-    expect(await noReader.read(env)).toEqual({
-      windows: [],
-      error: "claude's usage reader is not installed",
-    });
+    expect(await source.read(env)).toEqual({ windows: [], error: "claude could not be started" });
   });
 
   test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
@@ -220,16 +219,6 @@ describe("a shape the usage module does not know is one row with a reason", () =
     });
   });
 
-  test("a command that is not on the machine is missing and not a subscription", async () => {
-    const missing = fakeRunner({ missing: ["claude"] });
-    const claude = SOURCES.find((source) => source.id === "claude");
-    expect(await claude?.available(testEnv({ runner: missing }))).toBe(false);
-    expect(await claude?.available(testEnv())).toBe(true);
-    expect(await claude?.read(testEnv({ runner: missing }))).toEqual({
-      windows: [],
-      error: "claude command is missing",
-    });
-  });
 });
 
 describe("the session is started once and closed", () => {
@@ -241,62 +230,58 @@ describe("the session is started once and closed", () => {
     expect(counts).toEqual({ asks: 1, closes: 1 });
   });
 
-  test("a session that does not answer is closed and its reading says so", async () => {
-    const fakeClaude = await fakeClaudeFile();
-    const counts = { asks: 0, closes: 0 };
-    const clock = manualClock();
-    const ask = createClaudeAsk(() => Promise.resolve(fakeSession(() => new Promise<never>(() => undefined), counts)));
-    const promise = ask(fakeClaude, 5, undefined, clock);
-    await clock.when(() => clock.pending > 0);
-    clock.fireTimeouts();
-    const error = await promise.catch((failure: unknown) => failure);
-    expect(error).toBeInstanceOf(ClaudeAskError);
-    expect((error as ClaudeAskError).kind).toBe("timeout");
-    expect(counts).toEqual({ asks: 1, closes: 1 });
-  });
+  const never = () => new Promise<never>(() => undefined);
+  const answers = () => Promise.resolve(ANSWER);
 
-  test("a session whose ask throws is closed too", async () => {
-    const fakeClaude = await fakeClaudeFile();
-    const counts = { asks: 0, closes: 0 };
-    const ask = createClaudeAsk(() =>
-      Promise.resolve(fakeSession(() => Promise.reject(new Error("no answer")), counts)),
-    );
-    await expect(ask(fakeClaude, 1_000, undefined)).rejects.toBeInstanceOf(ClaudeAskError);
-    expect(counts.closes).toBe(1);
-  });
-
-  test("a claude that fails to start is a start failure, not an unread answer", async () => {
-    const fakeClaude = await fakeClaudeFile();
-    const counts = { asks: 0, closes: 0 };
-    const ask = createClaudeAsk(() =>
-      Promise.resolve({
-        ...fakeSession(() => Promise.resolve(ANSWER), counts),
-        started: () => Promise.reject(new Error("spawn claude ENOENT")),
-      }),
-    );
-    const error = await ask(fakeClaude, 1_000, undefined).catch((failure: unknown) => failure);
-    expect(error).toBeInstanceOf(ClaudeAskError);
-    expect((error as ClaudeAskError).kind).toBe("start");
-    expect(counts).toEqual({ asks: 0, closes: 1 });
-  });
-
-  test("a claude that does not start in time is a timeout, and is closed", async () => {
+  // `waits`: the ask ends only when its time limit fires.
+  test.each([
+    {
+      name: "a session that does not answer is closed and its reading says so",
+      session: { askUsage: never },
+      waits: true,
+      kind: "timeout" as const,
+      asks: 1,
+    },
+    {
+      name: "a session whose ask throws is closed too",
+      session: { askUsage: () => Promise.reject(new Error("no answer")) },
+      waits: false,
+      kind: "answer" as const,
+      asks: 1,
+    },
+    {
+      name: "a claude that fails to start is a start failure, not an unread answer",
+      session: { askUsage: answers, started: () => Promise.reject(new Error("spawn claude ENOENT")) },
+      waits: false,
+      kind: "start" as const,
+      asks: 0,
+    },
+    {
+      name: "a claude that does not start in time is a timeout, and is closed",
+      session: { askUsage: answers, started: never },
+      waits: true,
+      kind: "timeout" as const,
+      asks: 0,
+    },
+  ])("$name", async ({ session, waits, kind, asks }) => {
     const fakeClaude = await fakeClaudeFile();
     const counts = { asks: 0, closes: 0 };
     const clock = manualClock();
     const ask = createClaudeAsk(() =>
       Promise.resolve({
-        ...fakeSession(() => Promise.resolve(ANSWER), counts),
-        started: () => new Promise<never>(() => undefined),
+        ...fakeSession(session.askUsage, counts),
+        ...("started" in session ? { started: session.started } : {}),
       }),
     );
-    const promise = ask(fakeClaude, 5, undefined, clock);
-    await clock.when(() => clock.pending > 0);
-    clock.fireTimeouts();
-    const error = await promise.catch((failure: unknown) => failure);
+    const failed = ask(fakeClaude, 5, undefined, clock).catch((failure: unknown) => failure);
+    if (waits) {
+      await clock.when(() => clock.pending > 0);
+      clock.fireTimeouts();
+    }
+    const error = await failed;
     expect(error).toBeInstanceOf(ClaudeAskError);
-    expect((error as ClaudeAskError).kind).toBe("timeout");
-    expect(counts).toEqual({ asks: 0, closes: 1 });
+    expect((error as ClaudeAskError).kind).toBe(kind);
+    expect(counts).toEqual({ asks, closes: 1 });
   });
 
   test("a command that is not on the machine is not a subscription", async () => {
@@ -310,12 +295,41 @@ describe("the session is started once and closed", () => {
     expect(starts).toBe(0);
   });
 
-  test("the home's claude plugin install is searched for the SDK entry", async () => {
-    const home = await tempRoot("operad-usage-sdk-");
-    const project = join(home, "plugins");
-    const packageDirectory = join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk");
+  test("a failed SDK load is an sdk failure and no session starts", async () => {
+    const fakeClaude = await fakeClaudeFile();
+    let starts = 0;
+    const ask = createClaudeAsk(
+      async () => {
+        starts += 1;
+        return fakeSession(() => Promise.resolve(ANSWER), { asks: 0, closes: 0 });
+      },
+      () => Promise.reject(new Error("claude could not be started: its files could not be downloaded")),
+    );
+    const error = await ask(fakeClaude, 1_000, undefined).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ClaudeAskError);
+    expect((error as ClaudeAskError).kind).toBe("sdk");
+    expect(starts).toBe(0);
+  });
+
+  test("a source checkout uses node_modules and the home copy is used only outside one", async () => {
+    const root = await tempRoot("operad-usage-sdk-");
+    const sourceDirectory = join(root, "source", "node_modules", "@anthropic-ai", "claude-agent-sdk");
+    mkdirSync(sourceDirectory, { recursive: true });
+    writeFileSync(
+      join(sourceDirectory, "package.json"),
+      JSON.stringify({
+        name: CLAUDE_SDK_PACKAGE,
+        version: "0.3.319",
+        type: "module",
+        exports: { ".": "./index.js" },
+      }),
+    );
+    writeFileSync(join(sourceDirectory, "index.js"), "export function query() { throw new Error('unused'); }\n");
+    expect(checkoutClaudeSdkEntry(join(root, "source"))).toBe(join(sourceDirectory, "index.js"));
+
+    const home = join(root, "home");
+    const packageDirectory = join(home, "plugins", "node_modules", "@anthropic-ai", "claude-agent-sdk");
     mkdirSync(packageDirectory, { recursive: true });
-    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "operad-plugins", private: true }));
     writeFileSync(
       join(packageDirectory, "package.json"),
       JSON.stringify({
@@ -326,6 +340,7 @@ describe("the session is started once and closed", () => {
       }),
     );
     writeFileSync(join(packageDirectory, "index.js"), "export function query() { throw new Error('unused'); }\n");
-    expect(claudeSdkEntry(home)).toBe(join(packageDirectory, "index.js"));
+    expect(claudeSdkEntry(home, join(root, "source"))).toBe(join(sourceDirectory, "index.js"));
+    expect(claudeSdkEntry(home, join(root, "not-a-checkout"))).toBe(join(packageDirectory, "index.js"));
   });
 });

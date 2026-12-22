@@ -38,6 +38,8 @@ export interface WorkerInput {
   readonly cwd: string;
   /** The claude command (a name on PATH or a path); unset means `claude`. */
   readonly command?: string | undefined;
+  /** The operad home: outside a source checkout, its downloaded SDK is used. */
+  readonly home?: string | undefined;
   /** A session id from an earlier Result.sessionId. */
   readonly resumeSession?: string | undefined;
   readonly model?: string | undefined;
@@ -49,7 +51,6 @@ export interface WorkerInput {
   readonly bashTimeoutSecs?: number | undefined;
   /** Secret values of the operad secret store; a log line shows `***` where one appears. */
   readonly secretValues?: readonly string[] | undefined;
-  /** Images sent with the prompt, read from these files. */
   /** Skill directories to load; no other skills are discovered. */
   readonly skills?: readonly string[] | undefined;
   /** Load the owner's own agent settings; off unless true. */
