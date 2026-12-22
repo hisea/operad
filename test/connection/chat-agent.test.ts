@@ -3,10 +3,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { chatEvent, follow, httpFixture, type HttpFixture } from "./http-support.ts";
+import { chatEvent, follow, httpFixture, type HttpFixture, refusal } from "./http-support.ts";
 import { getBot } from "../../src/bots/bots.ts";
 
 afterAll(cleanupTempRoots);
@@ -45,16 +44,6 @@ async function turn(f: HttpFixture, adapter: AwaitedAdapter, chat: string, text:
 /** The messages a client draws the line of a new session before. */
 async function lines(f: HttpFixture, chat: string): Promise<string[]> {
   return (await f.api.readChat(chat)).messages.filter((message) => message.newSession === true).map((message) => message.text);
-}
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
 }
 
 describe("the agent of one bot's chat", () => {

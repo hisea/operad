@@ -1,20 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { chatEvent, follow, httpFixture } from "./http-support.ts";
+import { chatEvent, follow, httpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
-
-/** What a refused client call says. */
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
-}
 
 describe("messages that wait while a reply runs", () => {
   test("a message sent while a reply runs waits: the answer carries it as waiting and the chat lists it", async () => {

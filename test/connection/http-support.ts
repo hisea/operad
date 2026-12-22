@@ -8,6 +8,7 @@ import { expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
+  OperadApiError,
   operadClient,
   readEvents,
   type ChatEvent,
@@ -249,4 +250,15 @@ export function outputReaches(f: HttpFixture, chat: string, text: string): Promi
     if (sofar === text) reached.resolve();
   });
   return reached.promise.finally(stop);
+}
+
+/** The refusal a request of the client ends with. */
+export async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
+  try {
+    await call;
+  } catch (error) {
+    if (error instanceof OperadApiError) return error;
+    throw error;
+  }
+  throw new Error("the request was not refused");
 }

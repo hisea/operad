@@ -1,21 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { toolsOffered } from "../../src/connection/offered.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { chatEvent, httpFixture, raw, type HttpFixture } from "./http-support.ts";
+import { chatEvent, httpFixture, raw, type HttpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
-}
 
 /** One whole turn of the bot's chat; `turns` is how many turns the chat has had with this one. */
 async function turn(f: HttpFixture, text: string, turns: number) {

@@ -3,10 +3,9 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { saveBot, openBotSearch, OwnSearch, WIKI_NOTE_BYTES, type MemorySearch } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
+import { httpFixture, raw, type HttpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -22,16 +21,6 @@ afterEach(async () => {
 function file(path: string, text: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
-}
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
 }
 
 /** A home whose wiki is a folder of the test's own, with a folder and a secret file beside it. */
