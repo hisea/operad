@@ -564,24 +564,17 @@ test("the brief embedded in the first task message folds into one Brief line and
   );
   w.answers["readTask"] = () => ({
     delay: 1_000,
-    value: {
-      ...task("working", { step: "work" }),
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["Fix the bug"],
-      brief: ".operad/brief/work.md",
-      reports: [],
-    },
+    value: taskDetail(task("working", { step: "work" }), { instructions: ["Fix the bug"], brief: ".operad/brief/work.md" }),
   });
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:brief:m1");
+  // Before readTask answers: the person's text is shown, the brief is folded and its file is not yet named.
+  expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
   expect(app.shows("id:brief:m1 >> text:Brief")).toBe(true);
-  // Before readTask answers: the brief is folded and its file is not yet named.
   expect(app.shows("id:brief:m1 >> text:.operad/brief/work.md")).toBe(false);
   expect(app.shows("id:brief-body:m1")).toBe(false);
   expect(app.texts().some((line) => line.includes("Never skip tests"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("Commit your changes"))).toBe(false);
   await app.wait(1_000);
   await app.waitFor("id:brief:m1 >> text:.operad/brief/work.md");
   expect(app.shows("id:message:m1 >> text:Fix the bug")).toBe(true);
@@ -617,7 +610,7 @@ test("a chip in a task's brief is a chip too, in the brief's small text, and doe
       }),
     );
   const w = brief(`After ${A}.`);
-  w.answers["readTask"] = () => ({ value: { ...task("working", { step: "work" }), after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [] } });
+  w.answers["readTask"] = () => ({ value: taskDetail(task("working", { step: "work" }), { instructions: ["Fix the bug"], brief: ".operad/brief/work.md" }) });
   const { app } = await openChat(w);
   await app.host.send("known", [held(A, "done")]);
   await app.waitFor("id:brief:m1");
@@ -826,16 +819,7 @@ test("a task's chat signs an agent's message with the agent's mark, which carrie
 test("a task chat shows Checks and After it metadata rows from readTask and queued tasks", async () => {
   const w = world(chat({ kind: "task", owner: "t9", task: task("pending", { reason: "Waiting for acceptance" }) }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...task("pending", { reason: "Waiting for acceptance" }),
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" },
-    },
+    value: taskDetail(task("pending", { reason: "Waiting for acceptance" }), { checks: ["bun test"], check: { passed: false, current: true, reason: "test failed", logTail: "assertion failed at line 42" } }),
   });
   w.answers["listTasks"] = () => ({
     value: {
@@ -880,17 +864,7 @@ test("a failed readTask shows the error while keeping the brief folded, and relo
       return { refusal: { status: 503, message: "task store unavailable" } };
     }
     return {
-      value: {
-        ...pendingTask,
-        after: [],
-        checks: ["bun test"],
-        doneBy: "accept",
-        openerMayAccept: false,
-        instructions: ["Fix the bug"],
-        brief: ".operad/brief/work.md",
-        reports: [],
-        check: { passed: true, current: true },
-      },
+      value: taskDetail(pendingTask, { checks: ["bun test"], instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }),
     };
   };
   const { app, named, push } = await openChat(w);
@@ -963,7 +937,7 @@ test("a task whose detail could not be read is read again when its page is left 
   w.answers["readTask"] = () => {
     attempts += 1;
     if (attempts === 1) return { refusal: { status: 503, message: "task store unavailable" } };
-    return { value: { ...pendingTask, after: [], doneBy: "accept", openerMayAccept: false, instructions: ["Fix the bug"], brief: ".operad/brief/work.md", reports: [], check: { passed: true, current: true } } };
+    return { value: taskDetail(pendingTask, { instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }) };
   };
   const { app } = await openChat(w);
   await app.waitFor("id:detail-error");
@@ -1000,17 +974,7 @@ test("a failed readTask shows Try again beside the error while keeping the brief
       return { refusal: { status: 503, message: "task store unavailable" } };
     }
     return {
-      value: {
-        ...pendingTask,
-        after: [],
-        checks: ["bun test"],
-        doneBy: "accept",
-        openerMayAccept: false,
-        instructions: ["Fix the bug"],
-        brief: ".operad/brief/work.md",
-        reports: [],
-        check: { passed: true, current: true },
-      },
+      value: taskDetail(pendingTask, { checks: ["bun test"], instructions: ["Fix the bug"], brief: ".operad/brief/work.md", check: { passed: true, current: true } }),
     };
   };
   const { app } = await openChat(w);
@@ -1068,21 +1032,12 @@ test("a 200-line failed check log keeps its own bounded box while the header scr
     }),
   );
   w.answers["readTask"] = () => ({
-    value: {
-      ...task("pending", { reason: "its checks failed twice" }),
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: {
+    value: taskDetail(task("pending", { reason: "its checks failed twice" }), { checks: ["bun test"], check: {
         passed: false,
         current: true,
         reason: "2 tests failed in verify.sh",
         logTail: logLines.join("\n"),
-      },
-    },
+      } }),
   });
   const { app } = await openChat(w, undefined, { width: 700, height: 500 });
   await app.waitFor("id:message:m20");
@@ -1125,16 +1080,7 @@ test("a task that is working again hides an earlier failed check from its header
   const pendingTask = task("pending", { reason: "its checks failed" });
   const w = world(chat({ kind: "task", owner: "t9", task: pendingTask }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...pendingTask,
-      after: [],
-      checks: ["bun test"],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      check: { passed: false, current: true, reason: "test failed", logTail: "FAIL old.test.ts" },
-    },
+    value: taskDetail(pendingTask, { checks: ["bun test"], check: { passed: false, current: true, reason: "test failed", logTail: "FAIL old.test.ts" } }),
   });
   const { app, named, push } = await openChat(w);
   await app.waitFor("id:check-failure");
@@ -1396,15 +1342,7 @@ test("a queued task with no chat shows its instructions as person messages in or
   const queuedTask = task("queued", { title: "Not started yet" });
   const queued = world(chat({ kind: "task", owner: "t9", task: queuedTask, messages: [] }));
   queued.answers["readTask"] = () => ({
-    value: {
-      ...queuedTask,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["First instruction", "Second instruction"],
-      reports: [],
-    },
+    value: taskDetail(queuedTask, { instructions: ["First instruction", "Second instruction"] }),
   });
   const { app: queuedApp, named: queuedNamed, push: queuedPush } = await openChat(queued);
   await queuedApp.waitFor("id:message:instruction:0");
@@ -1437,15 +1375,7 @@ test("a queued task with no chat shows its instructions as person messages in or
     }),
   );
   started.answers["readTask"] = () => ({
-    value: {
-      ...startedTask,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["First instruction", "Second instruction"],
-      reports: [],
-    },
+    value: taskDetail(startedTask, { instructions: ["First instruction", "Second instruction"] }),
   });
   const { app: startedApp } = await openChat(started);
   await startedApp.waitFor("id:message:m2");
@@ -1686,7 +1616,7 @@ test("busy task chat: 600 events of the reply make no part of the page again, an
   const w = world(chat({ kind: "task", owner: "t9", task: task("working"), messages: BUSY_MESSAGES }));
   // The server's detail of the task changes in what the page does not show with every task event, as it does for real.
   let reads = 0;
-  w.answers["readTask"] = () => ({ value: { ...task("working"), after: [], checks: [], doneBy: "accept", openerMayAccept: true, instructions: [], reports: [], updatedAt: (reads += 1) } });
+  w.answers["readTask"] = () => ({ value: taskDetail(task("working"), { openerMayAccept: true, updatedAt: (reads += 1) }) });
   const { app, push } = await startBusyReply(w);
   const built = async (): Promise<Record<string, number>> => {
     const before = w.builds.length;
@@ -1777,16 +1707,7 @@ test("an opened running task ends with a working line: action, object and time, 
   const running = task("working", { step: "work" });
   const w = world(chat({ kind: "task", owner: "t9", task: running }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }],
-    },
+    value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 869_750 }] }),
   });
   const { app, push } = await openChat(w, undefined, { time: 1_000_000 });
   await app.waitFor("id:working-line");
@@ -1864,16 +1785,7 @@ test("the working line is inside the scrolling list after the last message, foll
   );
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }],
-    },
+    value: taskDetail(running, { links: [{ number: 1, kind: "code", state: "open", startedAt: 0 }] }),
   });
   const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 100_000 });
   await app.waitFor("id:working-line");
@@ -3168,23 +3080,13 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
   const running = task("working", { step: "check", title: "Fix the login page", progress });
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      chain: [
+    value: taskDetail(running, { chain: [
         { kind: "code", doer: "agent", changes: true, reviews: false },
         { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
-      ],
-      links: [
+      ], links: [
         { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
         { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
-      ],
-    },
+      ] }),
   });
   const { app, push } = await openChat(w, undefined, { width: 1000, height: 600, time: 2_000 });
   await app.waitFor("id:message:m30");
@@ -3280,23 +3182,13 @@ const strippedWorld = (): World => {
   const running = task("working", { step: "check", title: "Fix the login page", progress });
   const w = world(chat({ kind: "task", owner: "t9", task: running, messages }));
   w.answers["readTask"] = () => ({
-    value: {
-      ...running,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: [],
-      reports: [],
-      chain: [
+    value: taskDetail(running, { chain: [
         { kind: "code", doer: "agent", changes: true, reviews: false },
         { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["bun test"] },
-      ],
-      links: [
+      ], links: [
         { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
         { number: 2, kind: "check", state: "passed", startedAt: 1_000, endedAt: 1_500 },
-      ],
-    },
+      ] }),
   });
   return w;
 };
@@ -3886,12 +3778,17 @@ test("the working line of a turn goes when the person stops it", async () => {
   await app.waitFor("id:working-line", { state: "gone" });
 });
 
-test("the working line of a turn goes when the agent asks a question", async () => {
+test("the working line of a turn goes when the agent asks a question, and a task's chat is unchanged", async () => {
   const { app, push } = await openChat(turnWorld());
   await app.waitFor("id:working-line");
   await push(1, { type: "question", question: { id: "q1", text: "Keep going?", askedAt: 1 } }, "6");
   await app.waitFor("id:question-card:q1");
   expect(app.count("id:working-line")).toBe(0);
+
+  const own = task("working", { step: "work" });
+  const { app: tasks } = await openChat(world(chat({ kind: "task", owner: "t9", task: own, messages: [message("m1", "Go", { from: "person" })], waiting: [] })));
+  await tasks.waitFor("id:working-line");
+  expect(tasks.count("id:working-line")).toBe(1);
 });
 
 test("a chat with no turn running shows no working line", async () => {

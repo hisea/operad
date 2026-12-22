@@ -5,7 +5,7 @@
 import { expect, open, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { OTHER_SERVER, SERVER, TOKEN, chatIn, event, makeStandIn, routes, type StandIn } from "./stand-in";
-import { bot, chat, message, task } from "../../desktop/test/fixtures";
+import { bot, chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { AnsweredQuestion, LinkProgress, Message, Question, TaskDetail, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -27,16 +27,7 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
   });
 }
 
-const detailOf = (id: string, extra: Partial<TaskDetail> = {}): Record<string, unknown> => ({
-  ...task(id, { title: `Task ${id}` }),
-  after: [],
-  checks: [],
-  doneBy: "accept",
-  openerMayAccept: false,
-  instructions: [],
-  reports: [],
-  ...extra,
-});
+const detailOf = (id: string, extra: Partial<TaskDetail> = {}): TaskDetail => taskDetail(task(id, { title: `Task ${id}` }), extra);
 
 const person = (id: string, text: string, time = NOW - 10 * MINUTE) => message(id, text, { from: "person", time });
 const agent = (id: string, text: string, extra: Partial<Message> = {}) => message(id, text, { time: NOW - 5 * MINUTE, ...extra });

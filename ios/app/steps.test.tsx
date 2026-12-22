@@ -7,7 +7,7 @@ import { event, makeStandIn, SERVER, type StandIn } from "./stand-in";
 import { stripFade } from "../../desktop/src/logic/chain";
 import { agent, chained, failedCheck, FOUND, longChat, MINUTE, NOW, person, sentOf, visibleRow, withFindings } from "./steps-fixture";
 import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
-import type { ChainLink, LinkProgress, TaskLink, TaskState } from "../../desktop/src/api/operad-api";
+import type { ChainLink, LinkProgress, TaskDetail, TaskLink, TaskState } from "../../desktop/src/api/operad-api";
 
 function openApp(w: StandIn, options: { readonly theme?: string; readonly scale?: string; readonly languages?: string[] } = {}): Promise<App> {
   return openPhone("./App.tsx", w, {
@@ -65,6 +65,9 @@ for (const [name, [shown, later, counts, panel]] of Object.entries(TABLE)) {
     expect(app.shows("id:message:m2")).toBe(!panel);
   });
 }
+
+/** The detail of t1 that the stand-in serves; its `details` also holds links' files and output. */
+const sentDetail = (w: StandIn): TaskDetail => w.details["t1"] as TaskDetail;
 
 test("a task with no chain, and a server that sends none, has no tabs", async () => {
   const w = makeStandIn();
@@ -243,7 +246,7 @@ test("an event changes the task while a step is shown: the present step is follo
   await app.waitFor("id:message:m2");
   expect(shownTab(app, KINDS)).toBe("code");
   // The chain goes on: the code step ended, a check begins. Nothing was chosen, so the present step is followed.
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(true) };
+  w.details["t1"] = taskDetail(sentDetail(w), { links: afterCheck(true) });
   await app.clock?.runFor(1_000);
   await app.waitUntil(() => shownTab(app, KINDS) === "check");
   await app.waitFor("id:link-log");
@@ -252,7 +255,7 @@ test("an event changes the task while a step is shown: the present step is follo
   await app.press("id:step:review");
   await app.waitFor("id:step-result");
   expect(shownTab(app, KINDS)).toBe("review");
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), links: afterCheck(false) };
+  w.details["t1"] = taskDetail(sentDetail(w), { links: afterCheck(false) });
   await app.clock?.runFor(2_000);
   await app.waitUntil(() => !app.shows("id:step-mark:check:now"));
   expect(shownTab(app, KINDS)).toBe("review");
@@ -310,7 +313,7 @@ test("an id of a task in an approval's result and in a review step's findings is
   const waiting = makeStandIn();
   const summary = task("t1", { title: "Task t1", state: "pending", updatedAt: NOW - MINUTE });
   waiting.chats["chat-t1"] = chat({ id: "chat-t1", kind: "task", owner: "t1", task: summary, messages: [person("m1", "Do the work")] });
-  waiting.details["t1"] = { ...summary, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], asks: { result: `It follows ${id}.`, commit: "c1", files: [] } };
+  waiting.details["t1"] = taskDetail(summary, { asks: { result: `It follows ${id}.`, commit: "c1", files: [] } });
   waiting.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
   waiting.tasks = [named];
   const accept = await openTask(waiting);
@@ -462,7 +465,7 @@ test("the log of a running check follows what the commands write, and is not rea
   await app.clock?.runFor(2_100);
   expect(reads()).toBeGreaterThan(before);
   // The step ends by an event: the chain stands at its end, the chat is the present step again, and no read of the log is made.
-  w.details["t1"] = { ...(w.details["t1"] as Record<string, unknown>), state: "pending", links: [links[0], { ...links[1], state: "passed", endedAt: NOW }] };
+  w.details["t1"] = taskDetail(sentDetail(w), { state: "pending", links: [links[0], { ...links[1], state: "passed", endedAt: NOW }] });
   output = "first line\nsecond line\nthe end";
   await app.clock?.runFor(3_000);
   await app.waitUntil(() => !app.shows("id:link-log"));

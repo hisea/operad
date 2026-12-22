@@ -5,7 +5,8 @@
 import { expect, open, test, type App } from "nsh/test";
 import { swatchNameClass } from "./settings";
 import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-import { chat, message, task } from "../../desktop/test/fixtures";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { TaskDetail } from "../../desktop/src/api/operad-api";
 
 const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -77,16 +78,7 @@ function frameOf(app: App, selector: string): { x: number; y: number; width: num
   return found;
 }
 
-const detailOf = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
-  ...task(id, { title: `Task ${id}` }),
-  after: [],
-  checks: [],
-  doneBy: "accept",
-  openerMayAccept: false,
-  instructions: [],
-  reports: [],
-  ...extra,
-});
+const detailOf = (id: string, extra: Partial<TaskDetail> = {}): TaskDetail => taskDetail(task(id, { title: `Task ${id}` }), extra);
 
 /** A pending task t1 with its chat, in the Inbox: More has Close in it. */
 function pendingTask(w: StandIn): void {

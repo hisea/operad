@@ -11,7 +11,7 @@ import lightIcon from "./icons/light.png";
 import paperDarkIcon from "./icons/paper-dark.png";
 import paperIcon from "./icons/paper.png";
 import { UNTOLD, bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
-import type { Chat, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { ChainLink, Chat, Finding, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskDetail, TaskLink, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
 import { framed, indicatorOf } from "./indicator";
 
@@ -59,7 +59,7 @@ interface World {
   /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
   tasks: TaskSummary[] | undefined;
   /** Optional task details by id (for `check`, `brief`, etc.). */
-  readonly taskDetails: Map<string, unknown>;
+  readonly taskDetails: Map<string, TaskDetail>;
   /** Optional custom StubResponse handler for `GET /v1/tasks/<id>` (e.g. delayed or failing reads). */
   readonly taskDetailResponses: Map<string, () => StubResponse>;
   /** What the server answers for `links/<n>/output`, `links/<n>/files` and `file?…` of a task, by the rest of the path; each read is recorded. */
@@ -1357,11 +1357,7 @@ for (const theme of FOUR) {
       messages,
       lastEventId: "1",
     }));
-    w.taskDetails.set("t-scroll", {
-      ...opened,
-      ...UNTOLD,
-      checks: [],
-    });
+    w.taskDetails.set("t-scroll", taskDetail(opened));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t-scroll");
     await app.press("id:open:t-scroll");
@@ -1652,16 +1648,7 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     const w = themed(theme.choice);
     const reviewTask = task("t-rev", "done", { title: "Review of desktop design", model: "openrouter/deepseek-v4.1-flash" });
     w.tasks = [reviewTask];
-    w.taskDetails.set("t-rev", {
-      ...reviewTask,
-      after: [],
-      checks: [],
-      doneBy: "accept",
-      openerMayAccept: false,
-      instructions: ["Review the change."],
-      brief: ".operad/brief/review.md",
-      reports: [],
-    });
+    w.taskDetails.set("t-rev", taskDetail(reviewTask, { instructions: ["Review the change."], brief: ".operad/brief/review.md" }));
     const findingsJson = JSON.stringify([
       { severity: "major", file: "desktop/app/pages.tsx", line: 212, summary: "Long lists cut off", fix: "Wrap in Scroll." },
     ]);
@@ -1701,18 +1688,12 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     const review = task("t-rev", "working", { title: "Review of Reviewed task", step: "review" });
     const dependent = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
     w.tasks = [reviewed, review, dependent];
-    w.taskDetails.set("t1", {
-      ...reviewed,
-      ...UNTOLD,
-      checks: ["bun test"],
-      check: { passed: true, current: true },
-      review: {
+    w.taskDetails.set("t1", taskDetail(reviewed, { checks: ["bun test"], check: { passed: true, current: true }, review: {
         id: "t-rev",
         state: "working",
         commit: "abc123",
         findings: [{ severity: "major", file: "a.ts", line: 4, summary: "Ignored while open", fix: "Wait." }],
-      },
-    });
+      } }));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t1");
     await app.press("id:open:t1");
@@ -1748,9 +1729,8 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
     const noFindings = task("t2", "pending", { title: "No findings" });
     const noReview = task("t3", "pending", { title: "No review" });
     w.tasks = [withFindings, noFindings, noReview];
-    const base = { after: [], checks: ["bun test"], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: true, current: true } };
-    w.taskDetails.set("t1", {
-      ...withFindings,
+    const base = { checks: ["bun test"], check: { passed: true, current: true } };
+    w.taskDetails.set("t1", taskDetail(withFindings, {
       ...base,
       review: {
         id: "t-rev",
@@ -1761,13 +1741,12 @@ for (const theme of [FOUR[2], FOUR[1]] as const) {
           { severity: "major", file: "a.ts", line: 12, summary: "First summary", fix: "First fix" },
         ],
       },
-    });
-    w.taskDetails.set("t2", {
-      ...noFindings,
+    }));
+    w.taskDetails.set("t2", taskDetail(noFindings, {
       ...base,
       review: { id: "t-rev2", state: "done", commit: "abc123", findings: [] },
-    });
-    w.taskDetails.set("t3", { ...noReview, ...base });
+    }));
+    w.taskDetails.set("t3", taskDetail(noReview, base));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:open:t1");
     await app.press("id:open:t1");
@@ -1853,12 +1832,7 @@ test("an opened review task shows one bar, and opening it by the task's Review l
   const reviewed = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
   const review = task("r1", "working", { title: "Review of Reviewed task", step: "work", reviewOf: "t1" });
   w.tasks = [reviewed, review];
-  w.taskDetails.set("t1", {
-    ...reviewed,
-    ...UNTOLD,
-    checks: [],
-    review: { id: "r1", state: "working", commit: "abc" },
-  });
+  w.taskDetails.set("t1", taskDetail(reviewed, { review: { id: "r1", state: "working", commit: "abc" } }));
   const app = await openOn("tasks", w);
   await app.waitFor("id:open:t1");
   expect(app.shows("id:task:r1")).toBe(false);
@@ -1875,12 +1849,7 @@ test("an opened review task shows one bar, and opening it by the task's Review l
 test("Done on a task with check.passed === false is secondary, opens the risk notice and accepts only via Done anyway", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
-  w.taskDetails.set("t1", {
-    ...task("t1", "pending", { reason: "waiting" }),
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true, reason: "a test failed" },
-  });
+  w.taskDetails.set("t1", taskDetail(task("t1", "pending", { reason: "waiting" }), { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed" } }));
   w.done = () => ({ body: task("t1", "done") });
   const app = await openOn("tasks", w);
   await app.waitFor("id:bar:bad");
@@ -1961,12 +1930,7 @@ test("Inbox sheet keeps Close and failed-checks Done risk notices visible until 
   const w = running();
   const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
   w.inbox = [{ kind: "task", task: pending }];
-  w.taskDetails.set("t1", {
-    ...pending,
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" },
-  });
+  w.taskDetails.set("t1", taskDetail(pending, { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" } }));
   const app = await openApp(w);
   await app.waitFor("id:bar:bad");
   // Failed-checks Done in Inbox sheet opens risk notice and keeps it visible.
@@ -1998,12 +1962,7 @@ test("task view and Inbox show Checks, After it and '1 task waits for this' meta
   const t2 = task("t2", "queued", { title: "Desktop shell", reason: "waiting for tasks: t1" });
   w.inbox = [{ kind: "task", task: t1 }];
   w.tasks = [t1, t2];
-  w.taskDetails.set("t1", {
-    ...t1,
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: true, current: true },
-  });
+  w.taskDetails.set("t1", taskDetail(t1, { checks: ["bun test"], check: { passed: true, current: true } }));
   const app = await openApp(w);
   await app.waitFor("id:meta-checks");
   expect(app.shows("id:meta-checks >> text:Checks")).toBe(true);
@@ -2429,12 +2388,7 @@ test("the radii: the sheet 20, blocks 16, the question card 20, pills for contro
     { kind: "question", chat: "chat-t2", question: { id: "q1", text: "Keep going?", askedAt: 1, freeText: true }, task: asked },
   ];
   w.tasks = [pending, asked];
-  w.taskDetails.set("t1", {
-    ...pending,
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true, reason: "a test failed", logTail: "boom" },
-  });
+  w.taskDetails.set("t1", taskDetail(pending, { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed", logTail: "boom" } }));
 
   const app = await openApp(w);
   await app.waitFor("id:check-failure");
@@ -2732,12 +2686,7 @@ for (const theme of [FOUR[0], FOUR[1]] as const) {
   test(`${theme.id}: Tasks groups sit in a well, each row starts with its state icon, titles are 15px and second lines 13px`, async () => {
     const w = running();
     w.tasks = TASK_ICONS.map((entry) => task(entry.id, entry.state, { title: `title ${entry.id}`, ...entry.extra }));
-    w.taskDetails.set("a2", {
-      ...task("a2", "pending", { reason: "waiting" }),
-      ...UNTOLD,
-      checks: ["bun test"],
-      check: { passed: false, current: true, reason: "a test failed" },
-    });
+    w.taskDetails.set("a2", taskDetail(task("a2", "pending", { reason: "waiting" }), { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed" } }));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:task:a7");
     // The page's title is 26px.
@@ -3273,9 +3222,9 @@ test("language: a review's findings show their severity in Chinese", async () =>
   const w = speaking("zh-Hans");
   const reviewTask = task("t-rev", "done", { title: "Review of desktop design" });
   w.tasks = [reviewTask];
-  w.taskDetails.set("t-rev", { ...reviewTask, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: ["Review the change."], brief: ".operad/brief/review.md", reports: [] });
+  w.taskDetails.set("t-rev", taskDetail(reviewTask, { instructions: ["Review the change."], brief: ".operad/brief/review.md" }));
   const findingsJson = JSON.stringify(
-    ["critical", "major", "minor", "nit"].map((severity) => ({ severity, file: "a.ts", line: 1, summary: `s ${severity}`, fix: "" })),
+    (["critical", "major", "minor", "nit"] as const).map((severity) => ({ severity, file: "a.ts", line: 1, summary: `s ${severity}`, fix: "" })),
   );
   w.chats.set("chat-t-rev", chat({
     id: "chat-t-rev",
@@ -3300,13 +3249,15 @@ test("language: a review's findings show their severity in Chinese", async () =>
 });
 
 // 261219-drtm part 1: how long the check took, at the right of the Checks row.
-const detailOf = (summary: TaskSummary, extra: Record<string, unknown> = {}) => ({
-  ...summary,
-  ...UNTOLD,
-  checks: ["bun test"],
-  check: { passed: true, current: true },
-  ...extra,
-});
+/** The detail the server of `w` has for a task a test put there. */
+function servedDetail(w: World, id: string): TaskDetail {
+  const found = w.taskDetails.get(id);
+  if (found === undefined) throw new Error(`no detail: ${id}`);
+  return found;
+}
+
+const detailOf = (summary: TaskSummary, extra: Partial<TaskDetail> = {}): TaskDetail =>
+  taskDetail(summary, { checks: ["bun test"], check: { passed: true, current: true }, ...extra });
 
 for (const theme of FOUR) {
   test(`${theme.id}: the Checks row ends with how long the latest finished check took, in the weak colour; the Review row has no value`, async () => {
@@ -3886,19 +3837,8 @@ test("language: the main pages in Chinese show no English word outside the allow
   w.usage = [{ ...CLAUDE, windows: [{ label: "5h", leftPercent: 60, resetsAt: now + 125 * 60_000 }, { label: "7d", leftPercent: 20 }], checkedAt: now - 5 * 60_000 }, GROK];
   w.terminals = [terminal("x1", { project: "p1", command: "bash" }), terminal("x2", { project: "p1", command: "", state: "ended", exitCode: 1 })];
   w.streams.set("x1", { body: "", open: true });
-  const findings = ["critical", "major", "minor", "nit"].map((severity) => ({ severity, file: "src/a.ts", line: 3, summary: "Long lists cut off", fix: "Wrap in Scroll." }));
-  w.taskDetails.set("t1", {
-    ...pending,
-    after: ["t2"],
-    checks: ["bun test"],
-    doneBy: "accept",
-    openerMayAccept: false,
-    instructions: ["Review the change."],
-    reports: [],
-    check: { passed: false, current: true },
-    links: [{ number: 1, kind: "check", state: "failed", startedAt: 1_000, endedAt: 248_000 }],
-    review: { id: "r1", state: "done", commit: "abc", findings },
-  });
+  const findings = (["critical", "major", "minor", "nit"] as const).map((severity) => ({ severity, file: "src/a.ts", line: 3, summary: "Long lists cut off", fix: "Wrap in Scroll." }));
+  w.taskDetails.set("t1", taskDetail(pending, { after: ["t2"], checks: ["bun test"], instructions: ["Review the change."], check: { passed: false, current: true }, links: [{ number: 1, kind: "check", state: "failed", startedAt: 1_000, endedAt: 248_000 }], review: { id: "r1", state: "done", commit: "abc", findings } }));
   const app = await openApp(w, { time: now });
   const seen: string[] = [];
   const look = (where: string): void => {
@@ -4545,7 +4485,7 @@ function openedTask(w: World): void {
     messages: [message("m1", "The release is ready.", { time: 1_000_000 })],
     lastEventId: "1",
   }));
-  w.taskDetails.set("t-one", { ...opened, ...UNTOLD });
+  w.taskDetails.set("t-one", taskDetail(opened));
 }
 
 test("fonts: the person's Reading and Code reach the open page's title, chat text and ids, and the Interface its labels", async () => {
@@ -4648,12 +4588,7 @@ test("fonts: the terminal draws in the Code font and size, and its columns and r
 test("language: the notice of Done on a failed check says Checks failed in the language it is drawn in, whichever language it was opened in", async () => {
   const w = running();
   w.tasks = [task("t1", "pending", { reason: "waiting" })];
-  w.taskDetails.set("t1", {
-    ...task("t1", "pending", { reason: "waiting" }),
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true },
-  });
+  w.taskDetails.set("t1", taskDetail(task("t1", "pending", { reason: "waiting" }), { checks: ["bun test"], check: { passed: false, current: true } }));
   const app = await openOn("tasks", w, { languages: ["en-US"] });
   await app.waitFor("id:bar:bad");
   await app.press("id:done:t1");
@@ -5026,7 +4961,7 @@ const link = (kind: string, doer: string, state: LinkProgressState, extra: Parti
 const MINUTE = 60_000;
 /** One pixel, as a PNG. */
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-const CHAIN = [
+const CHAIN: readonly ChainLink[] = [
   { kind: "Image", doer: "agent", changes: true, reviews: false },
   { kind: "Look", doer: "person", changes: false, reviews: false },
   { kind: "Page", doer: "agent", changes: true, reviews: false },
@@ -5035,11 +4970,11 @@ const CHAIN = [
 ];
 
 /** The task t1 as a chain, with its chat; `links` are its records and `progress` what the list says of it. */
-function chainWorld(state: TaskState, progress: readonly LinkProgress[], links: readonly Record<string, unknown>[], extra: Partial<TaskSummary> = {}, more: Record<string, unknown> = {}) {
+function chainWorld(state: TaskState, progress: readonly LinkProgress[], links: readonly TaskLink[], extra: Partial<TaskSummary> = {}, more: Partial<TaskDetail> = {}) {
   const w = running();
   const t1 = task("t1", state, { title: "Four icons", progress, ...extra });
   w.tasks = [t1];
-  w.taskDetails.set("t1", { ...detailOf(t1, { check: undefined }), chain: CHAIN, links, ...more });
+  w.taskDetails.set("t1", detailOf(t1, { check: undefined, chain: CHAIN, links, ...more }));
   const chatOf = (id: string, owner: string, text: string, of: TaskSummary, questions: Question[] = []) =>
     w.chats.set(id, chat({
       id,
@@ -5302,7 +5237,7 @@ test("a task waiting for acceptance asks the result, commit, files and pictures 
 });
 
 test("a review's link shows its findings in place of the Review row, and a chain that failed for good says so", async () => {
-  const findings = [{ severity: "major", file: "src/a.ts", line: 3, summary: "Long lists cut off", fix: "Wrap in Scroll." }];
+  const findings = [{ severity: "major" as const, file: "src/a.ts", line: 3, summary: "Long lists cut off", fix: "Wrap in Scroll." }];
   const progress = [link("Page", "agent", "passed", { runs: 3, sentBack: 2 }), link("Test", "exec", "passed"), link("Review", "agent", "failed", { runs: 3, failures: 3 })];
   const links = [
     { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
@@ -6204,12 +6139,7 @@ test("a background read of the Inbox keeps the list's scroll, the chosen item's 
   const first = task("t1", "pending", { title: "chosen", reason: "Waiting for acceptance", createdAt: 1, updatedAt: 1 });
   const rest = Array.from({ length: 40 }, (_, index) => task(`i${index + 1}`, "pending", { title: `other ${index + 1}`, createdAt: 2 + index, updatedAt: 2 + index }));
   w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
-  w.taskDetails.set("t1", {
-    ...first,
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true, reason: "a test failed" },
-  });
+  w.taskDetails.set("t1", taskDetail(first, { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed" } }));
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("i40") })];
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -6453,12 +6383,7 @@ test("a change of the chosen item itself leaves its sheet: the opened confirmati
   const first = task("t1", "pending", { title: "chosen", reason: "Waiting for acceptance", createdAt: 1, updatedAt: 1 });
   const rest = Array.from({ length: 40 }, (_, index) => task(`i${index + 1}`, "pending", { title: `other ${index + 1}`, createdAt: 2 + index, updatedAt: 2 + index }));
   w.inbox = [first, ...rest].map((entry) => ({ kind: "task", task: entry }));
-  w.taskDetails.set("t1", {
-    ...first,
-    ...UNTOLD,
-    checks: ["bun test"],
-    check: { passed: false, current: true, reason: "a test failed" },
-  });
+  w.taskDetails.set("t1", taskDetail(first, { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed" } }));
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange("t1") })];
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -6907,7 +6832,7 @@ test("After it: the check mark of an id in the line belongs to the task whose vi
   ];
   w.tasks = [t1, t2, dep];
   for (const t of [t1, t2]) {
-    w.taskDetails.set(t.id, { ...t, ...UNTOLD });
+    w.taskDetails.set(t.id, taskDetail(t));
   }
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -7140,7 +7065,7 @@ for (const scale of [100, 125]) {
     const w = running();
     const first = opened(A, `After ${B}.`);
     const bot = (state: TaskState, steps: TaskBarStep[], updatedAt: number) => task(B, state, { title: `Task ${B}`, steps, updatedAt });
-    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, ...UNTOLD });
+    const detail = (summary: ReturnType<typeof bot>) => taskDetail(summary);
     w.tasks = [first.own, bot("queued", ["work"], 2)];
     w.chats.set(`chat-${A}`, first.chat);
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) }, { after: 10_000, event: taskChange(B) })];
@@ -7173,7 +7098,7 @@ for (const scale of [100, 125]) {
     await app.waitFor(`id:chip:${B}`);
     const bars = (bar: string): number => app.count(`id:chip:${B} >> id:bar:${bar}`);
     expect(bars("done")).toBe(1);
-    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], ...UNTOLD, check: { passed: false, current: true } });
+    w.taskDetails.set(B, taskDetail(waiting, { steps: ["work", "check"], check: { passed: false, current: true } }));
     await app.clock?.runFor(10_000);
     await app.waitUntil(() => bars("bad") === 1);
     expect(bars("done")).toBe(1);
@@ -7185,7 +7110,7 @@ for (const scale of [100, 125]) {
     const waiting = task(B, "pending", { title: `Task ${B}`, updatedAt: 2 });
     w.tasks = [first.own, waiting];
     w.chats.set(`chat-${A}`, first.chat);
-    w.taskDetails.set(B, { ...waiting, ...UNTOLD, check: { passed: false, current: true } });
+    w.taskDetails.set(B, taskDetail(waiting, { check: { passed: false, current: true } }));
     const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
@@ -7300,12 +7225,7 @@ for (const scale of [100, 125]) {
     const w = running();
     const own = task("t1", "pending", { title: "Reviewed task", reason: "Waiting for acceptance" });
     w.tasks = [own, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
-    w.taskDetails.set("t1", {
-      ...own,
-      ...UNTOLD,
-      checks: [],
-      review: { id: "t-rev", state: "done", commit: "abc123", findings: [{ severity: "major", file: "a.ts", line: 4, summary: `Breaks ${B}`, fix: "Wait." }] },
-    });
+    w.taskDetails.set("t1", taskDetail(own, { review: { id: "t-rev", state: "done", commit: "abc123", findings: [{ severity: "major", file: "a.ts", line: 4, summary: `Breaks ${B}`, fix: "Wait." }] } }));
     w.chats.set("chat-t1", chat({ id: "chat-t1", kind: "task", owner: "t1", task: own, lastEventId: "1", messages: [message("m1", "Go", { from: "person" })] }));
     const app = await openOn("tasks", w);
     await app.press("id:open:t1");
@@ -7315,7 +7235,7 @@ for (const scale of [100, 125]) {
   });
 
   test("an id in a finding of a review link's panel is a chip", async () => {
-    const findings = [{ severity: "major", file: "src/a.ts", line: 3, summary: `Breaks ${B}`, fix: "Wrap in Scroll." }];
+    const findings = [{ severity: "major" as const, file: "src/a.ts", line: 3, summary: `Breaks ${B}`, fix: "Wrap in Scroll." }];
     const progress = [link("Page", "agent", "passed"), link("Review", "agent", "failed", { runs: 3, failures: 3 })];
     const links = [
       { number: 1, kind: "Page", state: "passed", startedAt: 0, endedAt: 60_000 },
@@ -8209,9 +8129,11 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     const kinds = ["code", "check", "review", "lint", "docs", "build", "test", "ship"];
     const made = stripWorld(kinds);
     // The last link is an agent's, with a chat of its own: it is the one shown, in the strip's far end.
-    const detail = made.w.taskDetails.get("t1") as { chain: Record<string, unknown>[]; links: Record<string, unknown>[] };
-    detail.chain[7] = { kind: "ship", doer: "agent", changes: true, reviews: false };
-    detail.links[7] = { ...detail.links[7], taskId: "t1-8" };
+    const detail = servedDetail(made.w, "t1");
+    made.w.taskDetails.set("t1", taskDetail(detail, {
+      chain: (detail.chain ?? []).map((one, at) => (at === 7 ? { kind: "ship", doer: "agent", changes: true, reviews: false } : one)),
+      links: (detail.links ?? []).map((one, at) => (at === 7 ? { ...one, taskId: "t1-8" } : one)),
+    }));
     made.w.chats.set("t1-8", chat({
       id: "t1-8",
       kind: "task",
@@ -8257,10 +8179,10 @@ test("a change of the chain by an event while the strip stands: the new link is 
   const app = await openStripWorld(made);
   expect(app.count("id:link-strip >> id:link:3")).toBe(0);
   expect(app.count("id:link-strip >> id:link-later:review")).toBe(1);
-  const detail = w.taskDetails.get("t1");
+  const detail = servedDetail(w, "t1");
   w.taskDetails.set("t1", {
     ...detailOf(after, { check: undefined }),
-    chain: (detail as { chain: unknown }).chain,
+    chain: detail.chain,
     links: [
       { number: 1, kind: "code", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
       { number: 2, kind: "check", state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" },
@@ -8294,7 +8216,7 @@ test("the strip is reached by Tab right after the toolbar's own stops, before th
 
 /** The steps of a chain that ran again: code in two rounds, a check that failed, passed and failed again, a review of four runs. */
 function runsWorld(reviewRuns = 4) {
-  const links: Record<string, unknown>[] = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 5_000_000, reenteredAt: [1_000_000 + 20 * 60_000], commit: "c" },
     { number: 2, kind: "check", state: "returned", returnedBy: "failure", startedAt: 5_000_000, endedAt: 5_010_000 },
     { number: 3, kind: "check", state: "passed", startedAt: 5_010_000, endedAt: 5_020_000 },
@@ -8316,8 +8238,8 @@ function runsWorld(reviewRuns = 4) {
     });
   }
   const made = stripWorld(["code", "check", "review"], 40, 3, { code: 2, check: 3, review: reviewRuns });
-  const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
-  detail.links = links;
+  const detail = servedDetail(made.w, "t1");
+  made.w.taskDetails.set("t1", taskDetail(detail, { links }));
   made.w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
   for (let number = 2; number <= 4; number += 1) made.w.chainReads.set(`t1/links/${number}/output`, () => ({ body: { number, kind: "check", state: "passed", output: `output ${number}` } }));
   return { ...made, links };
@@ -8409,8 +8331,8 @@ test("a run that begins while the runs are open leaves them open and the shown r
   await app.press("id:run:6");
   await app.waitUntil(() => says(app, "link-id", "t1-6"));
   const before = app.layout("id:run:6")?.y;
-  const detail = made.w.taskDetails.get("t1") as Record<string, unknown>;
-  made.w.taskDetails.set("t1", { ...detail, ...detailOf(after, { check: undefined }), chain: detail["chain"], links: [...made.links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] });
+  const detail = servedDetail(made.w, "t1");
+  made.w.taskDetails.set("t1", taskDetail(detail, { ...detailOf(after, { check: undefined }), chain: detail.chain, links: [...made.links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] }));
   await app.clock?.runFor(61_000);
   await app.waitUntil(() => app.count("id:run:9") === 1);
   expect(says(app, "link-count:9", "5")).toBe(true);
@@ -8512,8 +8434,8 @@ test("a run that begins while the page is read further down moves nothing the pe
   const made = runsWorld();
   // The review the person reads is a long one.
   const links = made.links;
-  const long = links.find((item) => item["number"] === 7);
-  if (long !== undefined) long["findings"] = Array.from({ length: 40 }, () => ({ severity: "major", file: "a.ts", line: 1, summary: "s", fix: "f" }));
+  const many = Array.from({ length: 40 }, () => ({ severity: "major" as const, file: "a.ts", line: 1, summary: "s", fix: "f" }));
+  for (const [at, item] of links.entries()) if (item.number === 7) links[at] = { ...item, findings: many };
   const after = { ...made.t1, progress: [link("code", "agent", "passed"), link("check", "exec", "passed"), link("review", "agent", "running", { runs: 5 })] };
   made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 60_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: after })}\n\n` }] });
   const app = await openStripWorld(made);
@@ -8526,8 +8448,8 @@ test("a run that begins while the page is read further down moves nothing the pe
   expect(box(app, "id:link-scroll >> id:title").y - box(app, "id:link-scroll").y).toBe(16);
   await app.scroll("id:link-scroll", 300);
   const before = app.layout("id:link-line")?.y;
-  const detail = made.w.taskDetails.get("t1") as Record<string, unknown>;
-  made.w.taskDetails.set("t1", { ...detail, ...detailOf(after, { check: undefined }), chain: detail["chain"], links: [...links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] });
+  const detail = servedDetail(made.w, "t1");
+  made.w.taskDetails.set("t1", taskDetail(detail, { ...detailOf(after, { check: undefined }), chain: detail.chain, links: [...links, { number: 9, kind: "review", state: "open", startedAt: 7_000_000, reviewTaskId: "t1-9" }] }));
   await app.clock?.runFor(61_000);
   await app.waitUntil(() => app.count("id:run:9") === 1);
   expect(before).toBeLessThan(65);
@@ -8580,16 +8502,16 @@ test("a chain with a person's approval: the approval is one pill with its count,
 });
 
 test("a run is red when its state says it failed and only then, for the shown run and for the others: passed with minor findings is not red and its pill has no cross", async () => {
-  const minor = [{ severity: "minor", file: "a.ts", line: 1, summary: "s", fix: "f" }, { severity: "minor", file: "a.ts", line: 2, summary: "s", fix: "f" }];
+  const minor: readonly Finding[] = [{ severity: "minor", file: "a.ts", line: 1, summary: "s", fix: "f" }, { severity: "minor", file: "a.ts", line: 2, summary: "s", fix: "f" }];
   const made = stripWorld(["code", "check", "review"], 40, 3);
-  const links: Record<string, unknown>[] = [
+  const links: TaskLink[] = [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
     { number: 2, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_100_000, reviewTaskId: "t1-2", commit: "c", findings: minor },
     { number: 3, kind: "review", state: "passed", startedAt: 4_000_000, endedAt: 4_100_000, reviewTaskId: "t1-3", commit: "c", findings: minor },
     { number: 4, kind: "review", state: "failed", startedAt: 5_000_000, endedAt: 5_100_000, reviewTaskId: "t1-4", commit: "c", findings: minor },
     { number: 5, kind: "review", state: "passed", startedAt: 6_000_000, endedAt: 6_100_000, reviewTaskId: "t1-5", commit: "c", findings: minor },
   ];
-  (made.w.taskDetails.get("t1") as { links: unknown }).links = links;
+  made.w.taskDetails.set("t1", taskDetail(servedDetail(made.w, "t1"), { links }));
   const app = await openStripWorld(made);
   await app.scroll("id:messages", -100_000);
   await app.waitUntil(() => !app.shows("id:link-strip"));
@@ -8694,14 +8616,14 @@ test("the cross has the word for failed as its name, and the pill's name says it
 
 test("a restart of the server, then a new record: the count is the server's number, the cut-off run keeps its row with the neutral icon and no result", async () => {
   const made = stripWorld(["code", "check", "review"], 40, 3, { review: 2 });
-  const detail = made.w.taskDetails.get("t1") as { links: Record<string, unknown>[] };
-  detail.links = [
+  const detail = servedDetail(made.w, "t1");
+  made.w.taskDetails.set("t1", taskDetail(detail, { links: [
     { number: 1, kind: "code", state: "passed", startedAt: 1_000_000, endedAt: 2_000_000, commit: "c" },
     { number: 2, kind: "check", state: "passed", startedAt: 2_000_000, endedAt: 2_010_000 },
     { number: 3, kind: "review", state: "returned", returnedBy: "failure", startedAt: 3_000_000, endedAt: 3_080_000, reviewTaskId: "t1-3", findings: [] },
     { number: 4, kind: "review", state: "stoppedByRestart", startedAt: 4_000_000, endedAt: 4_050_000, reviewTaskId: "t1-4" },
     { number: 5, kind: "review", state: "passed", startedAt: 5_000_000, endedAt: 5_080_000, reviewTaskId: "t1-5", findings: [] },
-  ];
+  ] }));
   const app = await openStripWorld(made);
   expect(app.accessibility("id:link-strip >> id:link:5")?.label).toBe("Review 2");
   expect(app.spanStyle("id:link-strip >> id:link-count:5 >> text:2").color).toBe("#5b5b65ff");
@@ -8851,8 +8773,7 @@ for (const language of ["en", "zh-Hans"] as const) {
   test(`a review's runs say their findings as a count: 1 finding, 2 findings, no findings, in ${language}`, async () => {
     const made = runsWorld();
     // The first review run found one thing; the others keep their counts of 3, 5 and none.
-    const first = made.links.find((one) => one.number === 5) as { findings: unknown[] };
-    first.findings = first.findings.slice(0, 1);
+    for (const [at, one] of made.links.entries()) if (one.number === 5) made.links[at] = { ...one, findings: (one.findings ?? []).slice(0, 1) };
     if (language === "zh-Hans") made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language }));
     const app = await openStripWorld(made);
     await app.scroll("id:messages", -100_000);
@@ -9208,7 +9129,7 @@ function chatOfTask(state: TaskState, extra: Partial<TaskSummary> = {}): World {
     messages: [message("m1", "Start.", { from: "person", time: 1_000_000 })],
     lastEventId: "1",
   }));
-  w.taskDetails.set("t1", { ...opened, ...UNTOLD });
+  w.taskDetails.set("t1", taskDetail(opened));
   return w;
 }
 
@@ -9733,7 +9654,7 @@ test("the failed check's card has 12 above its reason and 16 at its side, and th
   const w = running();
   const pending = task("t1", "pending", { reason: "Waiting for acceptance" });
   w.inbox = [{ kind: "task", task: pending }];
-  w.taskDetails.set("t1", { ...pending, after: [], checks: ["bun test"], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [], check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" } });
+  w.taskDetails.set("t1", taskDetail(pending, { checks: ["bun test"], check: { passed: false, current: true, reason: "a test failed", logTail: "expected 2, received 3" } }));
   const app = await openApp(w);
   await app.waitFor("id:check-failure");
   expect(app.spanStyle("id:meta-checks >> text:Checks").fontSize).toBe(14);
@@ -10361,7 +10282,7 @@ test("a task event read with its detail keeps a held review task's chip at one b
   await app.press("id:open:t9");
   await app.waitFor(`id:chip:${B} >> id:bar:now`);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
-  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, ...UNTOLD });
+  w.taskDetails.set(B, taskDetail(review, { state: "pending", updatedAt: 3 }));
   await app.clock?.runFor(10_000);
   await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);

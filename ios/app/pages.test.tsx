@@ -6,7 +6,7 @@ import { openPhone } from "./test-app";
 import { type PhoneTab } from "../../desktop/src/logic/phonetabs";
 import { PART } from "../../desktop/src/logic/phonetasks";
 import { event, makeStandIn, OTHER_SERVER, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
-import { chat, message, task } from "../../desktop/test/fixtures";
+import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
 import type { LinkProgressState, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -49,7 +49,7 @@ function withActive(w: StandIn): void {
     row("d1", "done", "A task that is done", { updatedAt: NOW - 3 * 60 * MINUTE }),
     row("c1", "closed", "A task that was closed", { updatedAt: NOW - 48 * 60 * MINUTE }),
   ];
-  w.details["t2"] = { ...task("t2", { state: "pending" }), check: { passed: false, current: true } };
+  w.details["t2"] = taskDetail(task("t2", { state: "pending" }), { check: { passed: false, current: true } });
 }
 
 const startsWith = (app: App, text: string): boolean => app.texts().some((line) => line.startsWith(text));
@@ -145,7 +145,7 @@ function withChats(w: StandIn): void {
   for (const entry of w.tasks) {
     const id = String(entry["id"]);
     w.chats[`chat-${id}`] = chat({ id: `chat-${id}`, kind: "task", owner: id, task: entry, messages: [personSays(`m-${id}`, `Work on ${id}`)], lastEventId: "1" });
-    w.details[id] ??= { ...entry, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+    w.details[id] ??= taskDetail(entry);
   }
 }
 
