@@ -178,25 +178,32 @@ test("a long replay is read in pages, and what a listener writes meanwhile comes
     expect(seen).toEqual(Array.from({ length: 451 }, (_, n) => n + 1));
     // A page is read only once the one before it was handed on.
     expect([readsAt[0], readsAt[199], readsAt[200], readsAt[400]]).toEqual([1, 1, 2, 3]);
+    // Facts of other objects fill no page.
+    queries.length = 0;
+    store.watch(() => undefined, { after: 0, objects: [{ type: "note" }] });
+    expect(queries.filter((sql) => sql.includes("LIMIT 200")).length).toBe(1);
   } finally {
     store.close();
   }
 });
 
-test("a watch that begins inside a delivery gets its replay before the facts written after it", async () => {
+test("a watch that begins inside a delivery gets its replay after the listener that began it, in order", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const store = openStore({ path, follow: false });
   try {
     store.append(Array.from({ length: 250 }, (_, n) => ({ kind: "old", payload: { n }, cause: "seed" })));
     const inner: number[] = [];
     let begun = false;
+    let atOnce: number | undefined;
     store.watch(() => {
       if (begun) return;
       begun = true;
       store.append([{ kind: "new", payload: {}, cause: "outer" }]);
       store.watch((fact) => inner.push(fact.seq), { after: 0 });
+      atOnce = inner.length;
     });
     store.append([{ kind: "new", payload: {}, cause: "seed" }]);
+    expect(atOnce).toBe(0);
     expect(inner).toEqual(Array.from({ length: 252 }, (_, n) => n + 1));
   } finally {
     store.close();
