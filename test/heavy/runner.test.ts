@@ -235,6 +235,7 @@ describe("a started task", () => {
     const task = w.open("one");
     const session = await w.adapter.session();
     await w.runner.reply(task.id, "also the docs");
+    await w.reach(task.id, (now) => now.messages.at(-1)?.delivered === true);
     expect(session.messages).toEqual(["also the docs"]);
     expect(session.stopCalls).toBe(0);
     commitFile(session.request.cwd, "feature.txt");

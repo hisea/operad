@@ -77,7 +77,7 @@ export interface Runner {
   setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void;
   /** What the HTTP changes to a bot do besides writing `bots.json`. */
   readonly botEffects: BotEffects;
-  /** A reply to a task: to its running session when the agent takes it. */
+  /** A reply to a task: stored when this resolves, and offered to its running session. */
   reply(taskId: string, text: string): Promise<Task>;
   /** Accept a pending task as done, which merges it. */
   done(taskId: string, options: RunnerDoneOptions): Task;

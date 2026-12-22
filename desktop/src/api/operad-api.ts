@@ -389,6 +389,12 @@ export interface TaskSummary {
    * chain.
    */
   readonly progress?: readonly LinkProgress[];
+  /**
+   * Messages stored and offered to the running agent, which has not said yet whether it took
+   * them. The task's chat shows them after its own messages; one that was taken is among
+   * those, with the same id. Absent when there are none, and from older servers.
+   */
+  readonly offered?: readonly Message[];
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -600,6 +606,12 @@ export interface TaskDetail {
    * chain.
    */
   readonly progress?: readonly LinkProgress[];
+  /**
+   * Messages stored and offered to the running agent, which has not said yet whether it took
+   * them. The task's chat shows them after its own messages; one that was taken is among
+   * those, with the same id. Absent when there are none, and from older servers.
+   */
+  readonly offered?: readonly Message[];
   /** The links the task has run, in the order they were opened. */
   readonly links?: readonly TaskLink[];
   /**
@@ -1125,8 +1137,9 @@ export interface MessageReceipt {
   /** The chat the reply went to; for a reply to a done task, the new task's chat. */
   readonly chat: string;
   /**
-   * True when the agent got the reply now (a reply to a task); false when it gets it in its
-   * next round.
+   * True when the agent is known to have the message. A reply to a task is answered as soon as
+   * it is stored, before that is known, so it is false: a running agent gets it at its next
+   * step, or else the next round does.
    */
   readonly delivered: boolean;
   readonly message?: Message;
