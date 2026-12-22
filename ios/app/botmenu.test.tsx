@@ -383,10 +383,12 @@ const AGENT_SETTINGS = {
   agent: { value: "claude", isDefault: true },
   options: {
     ...SETTINGS.options,
+    botAccess: "edits",
     agents: [
       { name: "claude", access: ["plan", "edits", "full"], choosable: true },
       { name: "pi", access: ["plan", "edits", "full"], choosable: true },
       { name: "codex", access: ["full"], choosable: false },
+      { name: "agy", access: ["plan", "full"], choosable: false },
     ],
   },
 };
@@ -404,6 +406,7 @@ test("Agent is the first row of the sheet; its choices have the marks, one the a
   expect(app.shows("id:agent-mark:pi")).toBe(true);
   expect(app.accessibility("id:choice:agent:codex")?.disabled).toBe(true);
   expect(app.texts()).toContain("codex works only with full access.");
+  expect(app.texts()).toContain('agy does not support this bot\'s access, "Edit its folder".');
   await app.press("id:choice:agent:pi");
   await app.waitFor("id:chat-sheet", { state: "gone" });
   expect(patches(w)).toEqual([{ agent: "pi" }]);

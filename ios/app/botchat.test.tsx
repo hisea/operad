@@ -422,6 +422,16 @@ test("Send sends a waiting message now: it joins the chat; where the agent canno
   expect(app.shows("id:message:w2")).toBe(false);
 });
 
+test("a waiting message refused for an agent this computer does not have says so in the app's words, and stays", async () => {
+  const w = waitingWorld();
+  w.answers[`/v1/chats/${CHAT}/waiting/w1/send`] = () => ({ status: 409, body: { message: 'this server does not run an agent named "codex"', field: "agent" } });
+  const app = await openBot(w);
+  await app.waitFor("id:send-now:w1");
+  await app.press("id:send-now:w1");
+  await app.waitFor("text:codex is not installed on this computer.");
+  expect(app.shows("id:waiting:w1")).toBe(true);
+});
+
 test("Edit turns the line into a field: Save sends the new text, Cancel leaves it as it was, a refusal keeps the field, nothing empty is saved", async () => {
   const w = waitingWorld();
   w.answers[`/v1/chats/${CHAT}/waiting/w2`] = (body) => {

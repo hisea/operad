@@ -292,6 +292,9 @@ const en = {
   accessFullLine: "Does everything that is not forbidden, without asking.",
   // The line under Access of an agent that carries only full access; `agent` is the agent's own name.
   onlyFull: (agent: string): string => `${agent} works only with full access.`,
+  // The lines of any other dimmed agent and level; `level` is the level's own word.
+  noBotAccess: (agent: string, level: string): string => `${agent} does not support this bot's access, "${level}".`,
+  noAccess: (agent: string, level: string): string => `${agent} does not support "${level}".`,
   folder: "Folder",
   changeFolder: "Change…",
   skills: "Skills",
@@ -640,6 +643,8 @@ const zhHans: Words = {
   accessFull: "完全放开",
   accessFullLine: "除了明确禁止的，都直接做，不问。",
   onlyFull: (agent) => `${agent} 只能用"完全放开"。`,
+  noBotAccess: (agent, level) => `${agent} 不支持这个 Bot 的权限"${level}"。`,
+  noAccess: (agent, level) => `${agent} 不支持"${level}"。`,
   folder: "文件夹",
   changeFolder: "更换…",
   skills: "技能",

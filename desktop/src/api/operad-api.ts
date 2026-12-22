@@ -1031,6 +1031,8 @@ export interface ChatChoices {
   readonly efforts: readonly string[];
   /** The access levels the agent can carry. */
   readonly access: readonly BotAccess[];
+  /** The bot's access level: an agent that cannot carry it is not choosable. */
+  readonly botAccess?: BotAccess;
 }
 
 /** What a bot's chat runs with and what can be chosen. Only a bot's chat has it. */

@@ -334,3 +334,40 @@ describe("the agent of the chat", () => {
     expect(chatRefusalLine(new Error("no network"))).toBe("no network");
   });
 });
+
+describe("why a dimmed agent or level cannot be chosen", () => {
+  const all = ["plan", "edits", "full"] as const;
+  const of = (access: readonly ("plan" | "edits" | "full")[], botAccess: "plan" | "edits" | "full"): ChatSettings =>
+    settings({
+      options: {
+        models: [],
+        typed: true,
+        efforts: [],
+        access: [...access],
+        botAccess,
+        agents: [
+          { name: "claude", access: [...all], choosable: true },
+          { name: "codex", access: ["full"], choosable: false },
+          { name: "agy", access: ["plan", "full"], choosable: false },
+        ],
+      },
+    });
+  const reasons = (given: ChatSettings, list: "agent" | "access", agent: string): readonly (string | undefined)[] =>
+    choicesOf(given, list).map((choice) => reasonFor(given, agent, choice));
+
+  test("an agent that carries only full access says so", () => {
+    expect(reasons(of(all, "edits"), "agent", "claude")[2]).toBe("codex works only with full access.");
+  });
+
+  test("any other dimmed agent names the bot's level", () => {
+    expect(reasons(of(all, "edits"), "agent", "claude")[3]).toBe('agy does not support this bot\'s access, "Edit its folder".');
+  });
+
+  test("a dimmed level of an agent that carries only full access says so", () => {
+    expect(reasons(of(["full"], "full"), "access", "codex")).toEqual([undefined, "codex works only with full access.", "codex works only with full access.", undefined]);
+  });
+
+  test("a dimmed level of an agent that carries more than one names that level", () => {
+    expect(reasons(of(["plan", "full"], "full"), "access", "agy")).toEqual([undefined, undefined, 'agy does not support "Edit its folder".', undefined]);
+  });
+});

@@ -963,14 +963,24 @@ class ChatService implements Chats {
     };
     if (JSON.stringify(chosen) === JSON.stringify(kept)) return chosen;
     const { chosen: _dropped, ...rest } = meta;
+    // A chat stored before its sessions' starts were recorded: what it has was the earlier agent's.
+    const earlier = moved && meta.session === undefined && this.hasHadSession(meta, id) ? sessionStartOf(meta, true) : undefined;
     const next: ChatMeta = {
       ...rest,
+      ...(earlier === undefined ? {} : { session: earlier }),
       ...(moved ? { switched: true } : {}),
       ...(Object.keys(chosen).length === 0 ? {} : { chosen }),
       updatedAt: this.clock(),
     };
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(next), "chats:choose");
     return chosen;
+  }
+
+  /** Whether an agent ever opened a session in the chat, as its record or one of its replies says. */
+  private hasHadSession(meta: ChatMeta, id: string): boolean {
+    if (meta.sessionId !== undefined) return true;
+    const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id }, kinds: [MESSAGE_FACT] });
+    return readChatFacts(facts).messages.some((message) => message.role === "agent" && message.sessionId !== undefined);
   }
 
   startNewSession(id: string): void {

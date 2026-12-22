@@ -1780,7 +1780,8 @@
           "models": { "type": "array", "items": { "type": "string" }, "description": "The models of the chat's agent: what it says it has, then the settings' model, and on the bot's agent the bot's own, when they are not among them." },
           "typed": { "type": "boolean", "description": "True when the agent has no way to list its models, or did not answer: any model's name is accepted." },
           "efforts": { "type": "array", "items": { "type": "string" }, "description": "The efforts the agent takes; none when it takes none." },
-          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." }
+          "access": { "type": "array", "items": { "$ref": "#/components/schemas/BotAccess" }, "description": "The access levels the agent can carry." },
+          "botAccess": { "$ref": "#/components/schemas/BotAccess", "description": "The bot's access level: an agent that cannot carry it is not choosable." }
         },
         "required": ["models", "typed", "efforts", "access"],
         "additionalProperties": false

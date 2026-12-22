@@ -120,13 +120,17 @@ export function changeOf(list: MenuList, value: string | null): ChatSettingsChan
   return { [list]: value };
 }
 
-/** Why a dimmed level or agent cannot be chosen, when one line says it: the agent carries only full access. */
+/** Why a dimmed level or agent cannot be chosen. */
 export function reasonFor(settings: ChatSettings, agent: string | undefined, choice: Choice): string | undefined {
   if (!choice.dimmed) return undefined;
   const of = choice.agent ?? agent;
   const levels = choice.agent === undefined ? settings.options.access : settings.options.agents?.find((one) => one.name === choice.agent)?.access;
-  const only = levels?.length === 1 && levels[0] === "full";
-  return only && of !== undefined ? WORDS.onlyFull(of) : undefined;
+  if (of === undefined) return undefined;
+  if (levels?.length === 1 && levels[0] === "full") return WORDS.onlyFull(of);
+  // A level's row is dimmed for its own level, an agent's for the bot's.
+  const level = choice.agent === undefined ? ACCESS_LEVELS.find((one) => one === choice.value) : settings.options.botAccess;
+  if (level === undefined) return undefined;
+  return choice.agent === undefined ? WORDS.noAccess(of, accessWord(level)) : WORDS.noBotAccess(of, accessWord(level));
 }
 
 /** The line under the field for a refused call: an agent this computer does not have is said in the app's words. */

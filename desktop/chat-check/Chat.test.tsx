@@ -2789,10 +2789,12 @@ const AGENT_SETTINGS = {
   agent: { value: "claude", isDefault: true },
   options: {
     ...SETTINGS.options,
+    botAccess: "edits",
     agents: [
       { name: "claude", access: ["plan", "edits", "full"], choosable: true },
       { name: "pi", access: ["plan", "edits", "full"], choosable: true },
       { name: "codex", access: ["full"], choosable: false },
+      { name: "agy", access: ["plan", "full"], choosable: false },
     ],
   },
 };
@@ -2813,6 +2815,7 @@ test("Agent is the first list, above Model, with the marks; an agent that cannot
   expect(app.shows("id:agent-mark:pi")).toBe(true);
   expect(app.accessibility("id:choice:agent:codex")?.disabled).toBe(true);
   expect(app.texts()).toContain("codex works only with full access.");
+  expect(app.texts()).toContain('agy does not support this bot\'s access, "Edit its folder".');
   await app.press("id:choice:agent:pi");
   await app.waitUntil(() => named("changeChatSettings").length === 1);
   expect(named("changeChatSettings")[0]?.args).toEqual(["chat-task-aaaa", { agent: "pi" }]);

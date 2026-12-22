@@ -1261,7 +1261,7 @@ export function ChatPage(props: ChatPageProps) {
       if (wasPending) status.set(WORDS.sentWorkingAgain(agentName));
     } catch (error) {
       if (!stop.signal.aborted) {
-        const line = messageOf(error);
+        const line = chatRefusalLine(error);
         refusal.set(line);
         props.onRefusal?.(line);
       }

@@ -191,7 +191,7 @@ export class ChatSession {
       return { kind: "sent" };
     } catch (error) {
       if (this.aborted) return { kind: "dropped" };
-      this.refusal.set(messageOf(error));
+      this.refusal.set(chatRefusalLine(error));
       return { kind: "refused" };
     } finally {
       this.sending.set(false);
@@ -275,7 +275,7 @@ export class ChatSession {
       if (!this.aborted) this.change((now) => (now.waiting === undefined ? now : { ...now, waiting: now.waiting.map((one) => (one.id === id ? changed : one)) }));
       return true;
     } catch (error) {
-      if (!this.aborted) this.refusal.set(messageOf(error));
+      if (!this.aborted) this.refusal.set(chatRefusalLine(error));
       return false;
     }
   }
@@ -300,7 +300,7 @@ export class ChatSession {
       if (receipt.sent && !this.aborted) this.change((now) => withSent(now, receipt.message));
       return receipt.sent;
     } catch (error) {
-      if (!this.aborted) this.refusal.set(messageOf(error));
+      if (!this.aborted) this.refusal.set(chatRefusalLine(error));
       return false;
     }
   }

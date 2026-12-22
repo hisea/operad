@@ -1588,13 +1588,16 @@ public struct ChatChoices: Codable, Sendable, Equatable {
     public var efforts: [String]
     /// The access levels the agent can carry.
     public var access: [BotAccess]
+    /// The bot's access level: an agent that cannot carry it is not choosable.
+    public var botAccess: BotAccess?
 
-    public init(agents: [ChatAgentChoice]? = nil, models: [String], typed: Bool, efforts: [String], access: [BotAccess]) {
+    public init(agents: [ChatAgentChoice]? = nil, models: [String], typed: Bool, efforts: [String], access: [BotAccess], botAccess: BotAccess? = nil) {
         self.agents = agents
         self.models = models
         self.typed = typed
         self.efforts = efforts
         self.access = access
+        self.botAccess = botAccess
     }
 }
 

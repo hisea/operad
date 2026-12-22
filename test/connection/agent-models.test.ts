@@ -83,6 +83,7 @@ describe("the models in the forms and in a bot's chat", () => {
     const chat = await f.api.readChat("bot-helper");
     expect(chat.settings?.options).toEqual({
       agents: ["fake", "pi"].map((name) => ({ name, access: ["plan", "edits", "full"], choosable: true })),
+      botAccess: "edits",
       models: ["huge", "large", "small"],
       typed: false,
       efforts: [],

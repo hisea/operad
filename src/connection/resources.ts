@@ -914,7 +914,7 @@ function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoic
     model: value(chosen.model, model),
     effort: value(chosen.effort, botEffort),
     access: value(chosen.access, botAccess(bot)),
-    options: { agents, models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
+    options: { agents, botAccess: botAccess(bot), models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
   };
 }
 

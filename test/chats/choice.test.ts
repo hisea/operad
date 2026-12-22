@@ -219,3 +219,47 @@ describe("a new session on the next message", () => {
     }
   });
 });
+
+describe("another agent chosen in a chat stored before sessions' starts were recorded", () => {
+  /** The chat as an older server stored it: no record of its session's start, and the id where `keptIn` says. */
+  function asOlder(store: Awaited<ReturnType<typeof setup>>["store"], keptIn: "meta" | "messages"): void {
+    const held = store.get("chat", "c1");
+    if (held === undefined) throw new Error("no chat");
+    const { session: _session, sessionId, ...data } = held.data;
+    store.put("chat", "c1", keptIn === "meta" && sessionId !== undefined ? { ...data, sessionId } : data, "test:older");
+  }
+
+  for (const keptIn of ["meta", "messages"] as const) {
+    test(`with the session's id in the ${keptIn}: the old session is not resumed, the line stands there and the newest messages are given`, async () => {
+      const f = await setup();
+      const other = new AwaitedAdapter("claude");
+      f.chats.setAdapters([f.adapter, other]);
+      try {
+        await turn(f.chats, f.adapter, "my cat is Momo");
+        asOlder(f.store, keptIn);
+        f.chats.choose("c1", { agent: "claude" });
+        const session = await turn(f.chats, other, "what is my cat called?");
+        expect(other.resumes).toHaveLength(0);
+        expect(session.request.prompt).toContain("my cat is Momo");
+        const marked = (await f.chats.messages("c1")).filter((message) => message.newAgent === true);
+        expect(marked.map((message) => message.text)).toEqual(["what is my cat called?"]);
+      } finally {
+        f.store.close();
+      }
+    });
+  }
+
+  test("a chat that never had a session gets no record and no line", async () => {
+    const f = await setup();
+    const other = new AwaitedAdapter("claude");
+    f.chats.setAdapters([f.adapter, other]);
+    try {
+      f.chats.choose("c1", { agent: "claude" });
+      expect(f.store.get("chat", "c1")?.data["session"]).toBeUndefined();
+      await turn(f.chats, other, "one");
+      expect((await f.chats.messages("c1")).filter((message) => message.newAgent === true)).toEqual([]);
+    } finally {
+      f.store.close();
+    }
+  });
+});

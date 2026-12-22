@@ -12,6 +12,7 @@ import {
   createBotInHome,
   match,
   openBots,
+  openBotReviews,
   openRunner,
   openStore,
   syncBotChat,
@@ -127,6 +128,39 @@ describe("an agent chosen for a bot's chat", () => {
     expect(h.adapters["codex"]?.starts).toHaveLength(1);
     session?.end("done");
     await until(h.store, () => h.runner.tasks.get(task.id), (now) => now.state !== "working");
+  });
+});
+
+describe("the bot's own work beside a chat that chose another agent", () => {
+  test("a review and a scheduled run use the bot's agent", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude", access: "full" });
+    const chat = `bot-${made.id}`;
+    await syncBotChat(h.runner.chats, made, chat);
+    h.runner.chats.choose(chat, { agent: "codex" });
+    await say(h, made, "codex", "one");
+
+    const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), canPropose: () => true });
+    const review = reviews.start(made.id, "person");
+    const reviewing = await h.adapters["claude"]?.session();
+    reviewing?.text("ok");
+    reviewing?.end("done");
+    await review;
+
+    const series = h.runner.tasks.open({
+      owner: { type: "bot", id: made.id },
+      opener: { type: "chat", id: chat },
+      message: "the daily look",
+      rules: { start: { kind: "repeat", everyMs: 86_400_000, from: 86_400_000 } },
+    });
+    h.runner.tasks.confirm(series.id);
+    const run = h.runner.tasks.runNow(series.id);
+    const running = await h.adapters["claude"]?.session();
+    expect(running?.request.prompt).toContain("the daily look");
+    expect(h.adapters["claude"]?.starts).toHaveLength(2);
+    expect(h.adapters["codex"]?.starts).toHaveLength(1);
+    running?.end("done");
+    await until(h.store, () => h.runner.tasks.get(run.id), (now) => now.state !== "working");
   });
 });
 
