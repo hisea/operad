@@ -5468,3 +5468,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-ypda-M35 | src/connection/desktop-updates.ts | a server the desktop app carries went on to publish | `a server the desktop app carries publishes nothing and says so once` |
 | 261222-ea3r-M21 | src/cli/node.ts | node join's connection does not say which agents the node has | `operad node join > registers the node's key, takes the server's version and installs a user service with systemd` |
 | 261222-ea3r-M22 | src/cli/node-agents.ts | the hello does not look for pi in bun's folder, where a run finds it | `the hello of a worker node > says what a node with a pi only in the folder of its bun has` |
+| 261222-ypda-M36 | scripts/desktop-release.ts | the other platforms' prebuilds were named to be removed, so one not named, for Linux, stayed | `the packages a release installs > leave out the SDK and what only it needs, development packages, maps and other platforms' programs` |

@@ -172,6 +172,19 @@ export function packageFolders(modules: string): string[] {
   return found;
 }
 
+/** The one platform a release ships, as a `prebuilds` folder names it. */
+const SHIPPED_PREBUILD = "darwin-arm64";
+
+/** Keeps of every `prebuilds` folder only the shipped platform's, so a platform a package adds is not shipped. */
+function dropOtherPrebuilds(folder: string): void {
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const path = join(folder, entry.name);
+    if (basename(folder) === "prebuilds" && entry.name !== SHIPPED_PREBUILD) rmSync(path, { recursive: true, force: true });
+    else dropOtherPrebuilds(path);
+  }
+}
+
 /**
  * Installs the runtime packages of the staged server, at the locked versions:
  * what its `dependencies` reach, but the one that may not be shipped. No links,
@@ -189,9 +202,7 @@ export function installPackages(server: string): void {
   }
   rmSync(join(modules, ".bin"), { recursive: true, force: true });
   rmSync(join(modules, ".cache"), { recursive: true, force: true });
-  for (const prebuilds of ["darwin/prebuilds/darwin-x64", "win32"]) {
-    rmSync(join(modules, "@earendil-works", "pi-tui", "native", prebuilds), { recursive: true, force: true });
-  }
+  dropOtherPrebuilds(modules);
   for (const path of filesUnder(modules)) {
     if (path.endsWith(".map")) rmSync(path);
   }

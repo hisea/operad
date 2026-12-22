@@ -224,9 +224,12 @@ describe("the packages a release installs", () => {
     const server = await tempRoot();
     const vendor = join(server, "vendor");
     const tui = await packed(vendor, "@earendil-works/pi-tui", {}, [
-      "native/win32/a.node",
+      "native/win32/prebuilds/win32-arm64/a.node",
+      "native/win32/prebuilds/win32-x64/a.node",
       "native/darwin/prebuilds/darwin-x64/a.node",
       "native/darwin/prebuilds/darwin-arm64/a.node",
+      "native/linux/prebuilds/linux-arm64/a.node",
+      "native/linux/prebuilds/linux-x64/a.node",
     ]);
     const kept = await packed(vendor, "kept", { bin: { kept: "index.js" } }, ["index.js", "index.js.map"]);
     const sdk = await packed(vendor, "@anthropic-ai/claude-agent-sdk", {}, ["index.js"]);
@@ -239,18 +242,29 @@ describe("the packages a release installs", () => {
         devDependencies: { development },
       }),
     );
-    // Bun leaves the folders it unpacked the archives into: its temporary folder and cache are ones this test removes.
-    // The environment is given, or the child has the TMPDIR this run started with and not this file's.
+    // Both installs get a temporary folder and a cache of this test's own. Bun leaves the folders it unpacked the
+    // archives into, and its shared cache answers with what an earlier run unpacked from an archive of the same name.
+    // The environment is given, or a child has the TMPDIR this run started with and not this file's.
     const scratch = await tempRoot();
+    const own = { TMPDIR: scratch, BUN_TMPDIR: scratch, BUN_INSTALL_CACHE_DIR: join(scratch, "cache") };
     const locked = Bun.spawnSync({
       cmd: [process.execPath, "install", "--lockfile-only"],
       cwd: server,
-      env: { ...process.env, TMPDIR: scratch, BUN_TMPDIR: scratch, BUN_INSTALL_CACHE_DIR: join(scratch, "cache") },
+      env: { ...process.env, ...own },
       stdout: "ignore",
       stderr: "ignore",
     });
     expect(locked.exitCode).toBe(0);
-    installPackages(server);
+    const before = Object.keys(own).map((name) => [name, process.env[name]] as const);
+    Object.assign(process.env, own);
+    try {
+      installPackages(server);
+    } finally {
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
     const modules = join(server, "node_modules");
     const left = readdirSync(modules, { recursive: true, encoding: "utf8" })
       .filter((path) => lstatSync(join(modules, path)).isFile() && !path.endsWith("package.json"))
