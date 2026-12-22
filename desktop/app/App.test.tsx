@@ -4979,8 +4979,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
   const tasks = Array.from({ length: 10 }, (_, index) => task(`p${index + 1}`, "working", { title: `Working ${index + 1}`, step: "work" }));
   const w = running();
   w.tasks = tasks;
-  const app = await openApp(w, { time: 0 });
-  await app.press("id:nav:tasks");
+  const app = await openOn("tasks", w, { time: 0 });
   await app.waitFor("id:task:p10");
   expect(app.count("id:bar:now")).toBe(10);
   // The engine lets go of the views of the page that was left (the Inbox) a little after the press, in one commit of its own; that commit is
@@ -4995,8 +4994,7 @@ test("ten pulsing rows run their pulse natively without view commits, and reduce
 
   const calmWorld = running();
   calmWorld.tasks = tasks;
-  const calm = await openApp(calmWorld, { time: 0, reducedMotion: true });
-  await calm.press("id:nav:tasks");
+  const calm = await openOn("tasks", calmWorld, { time: 0, reducedMotion: true });
   await calm.waitFor("id:task:p10");
   await calm.clock?.runFor(3000);
   const calmBefore = calm.workCounts();
