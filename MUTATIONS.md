@@ -5241,3 +5241,14 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-dmqf-M9 | src/cli/main.ts | serve install wrote the caller's PATH without the resolved login shell PATH | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M10 | src/cli/main.ts | serve install treated an app as a terminal, putting the short system PATH first | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
 | 261222-dmqf-M11 | src/cli/service.ts | the login shell was asked twice for one install | `the question to the login shell > serve install writes the shell PATH for an app and keeps a terminal's caller PATH first` |
+| 261222-rk7g-M1 | desktop/src/logic/update.ts | a downloaded whole app was not put in place for the quit | `a new whole app is taken when there is no package for this app, and the restart installs it` |
+| 261222-rk7g-M2 | desktop/src/logic/update.ts | nothing was checked once an update waited | `checks at the start and every hour, one check at a time, also while an update waits` |
+| 261222-rk7g-M3 | desktop/src/logic/update.ts | the package already taken was downloaded again | `a newer package takes the waiting one's place, and one already taken is not downloaded again` |
+| 261222-rk7g-M4 | desktop/src/logic/update.ts | the whole app already taken was taken again | `a newer whole app replaces what waits for the quit, and one already taken is not downloaded again` |
+| 261222-rk7g-M5 | desktop/src/logic/update.ts | app versions were compared as text | `a newer whole app replaces what waits for the quit, and one already taken is not downloaded again` |
+| 261222-rk7g-M6 | desktop/src/logic/update.ts | a refused restart into the update was not followed by a plain one | `when nsh refuses to restart into what waits, the app restarts plainly, which gets it` |
+| 261222-rk7g-M7 | desktop/src/logic/update.ts | an offered update left no line in the log | `each update that is offered leaves a line in the log` |
+| 261222-rk7g-M8 | desktop/src/logic/update.ts | an app was offered before it was put in place for the quit | `a whole app that cannot be put in place for the quit is not offered, and the next check tries again` |
+| 261222-rk7g-M9 | desktop/app/App.tsx | a waiting update had no row in the sidebar | `a waiting update is a row of the sidebar above Settings, on every page and in the 72px sidebar, and a press restarts` |
+| 261222-rk7g-M10 | desktop/app/App.tsx | the menu bar's menu was not told of the waiting update | `a waiting update is a row of the sidebar above Settings, on every page and in the 72px sidebar, and a press restarts` |
+| 261222-rk7g-M11 | desktop/app/App.tsx | the row in the 72px sidebar had no tooltip | `a waiting update is a row of the sidebar above Settings, on every page and in the 72px sidebar, and a press restarts` |

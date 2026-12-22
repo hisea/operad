@@ -4,6 +4,7 @@
 // A terminal's stream is a stub response whose parts are server-sent events.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
+import { UPDATE_CHECK_MS } from "../src/logic/update";
 import { TITLE_BAR_HEIGHT, TRAFFIC_LIGHT_HEIGHT, windowTitleBar } from "../src/logic/sidebar";
 import darkIcon from "./icons/dark.png";
 import lightIcon from "./icons/light.png";
@@ -50,6 +51,9 @@ interface World {
   trayFails: number;
   /** How often the native menu was popped up. */
   popups: number;
+  /** The build of the code package the server offers, and how often the app restarted into one. */
+  packageBuild?: number;
+  restarts: number;
   inbox: unknown[];
   /** The agents' usage rows the server answers with, and how often it was asked. */
   usage: unknown[];
@@ -159,6 +163,7 @@ function world(): World {
     menus: [],
     trayFails: 0,
     popups: 0,
+    restarts: 0,
     inbox: [],
     usage: [],
     usageReads: 0,
@@ -547,6 +552,12 @@ async function openApp(
           w.askedWith = options.title ?? "";
           return { action: w.answer };
         },
+      },
+      "nsh/updater": {
+        checkForPackage: () => (w.packageBuild === undefined ? null : { version: `0.7.${w.packageBuild}`, build: w.packageBuild }),
+        checkForUpdate: () => null,
+        downloadPackage: () => undefined,
+        restartToPackage: () => void (w.restarts += 1),
       },
       "nsh/desktop": {
         "Tray.set": (options: { icon?: string; title?: { text: string }[]; menu?: TrayItem[]}) => {
@@ -1025,6 +1036,42 @@ function running(): World {
   w.items.set(LOCAL, "t-local");
   return w;
 }
+
+test("a waiting update is a row of the sidebar above Settings, on every page and in the 72px sidebar, and a press restarts", async () => {
+  const w = running();
+  const app = await openOn("inbox", w);
+  await app.waitUntil(() => w.menus.length > 0);
+  expect(app.shows("id:nav:update")).toBe(false);
+  w.packageBuild = 12;
+  await app.clock?.runFor(UPDATE_CHECK_MS);
+  await app.waitFor("id:nav:update");
+  expect(app.shows("id:nav:update >> text:Restart to update")).toBe(true);
+  expect(app.shows("id:nav:update >> id:icon:arrow-down")).toBe(true);
+  expect(labels(w.menus.at(-1) ?? [])).toContain("Restart to update");
+  const row = box(app, "id:nav:update");
+  const settings = box(app, "id:nav:settings");
+  const scroll = box(app, "id:sidebar-scroll");
+  expect(row.y + row.height <= settings.y).toBe(true);
+  expect(scroll.y + scroll.height <= row.y).toBe(true);
+  for (const page of ["tasks", "terminal", "wiki", "settings"]) {
+    await app.press(`id:nav:${page}`);
+    expect(app.shows("id:nav:update")).toBe(true);
+  }
+  await app.press("id:sidebar-toggle");
+  expect(app.shows("id:nav:update >> text:Restart to update")).toBe(false);
+  expect(app.accessibility("id:nav:update")?.label).toBe("Restart to update");
+  await app.hover("id:nav:update");
+  await app.clock?.runFor(1_000);
+  await app.waitFor("text:Restart to update");
+  expect(w.restarts).toBe(0);
+  // It has not taken the focus. Tab reaches it: its focus ring shows, and Return presses it.
+  const ringed = (): boolean => (app.viewStyle("id:nav:update")?.boxShadow?.length ?? 0) > 0;
+  expect(ringed()).toBe(false);
+  for (let tabs = 0; tabs < 60 && !ringed(); tabs += 1) await app.keyboard.press("Tab");
+  expect(ringed()).toBe(true);
+  await app.keyboard.press("Enter");
+  await app.waitUntil(() => w.restarts === 1);
+});
 
 test("the menu bar's native menu has the waiting items and the three entries; the usage is in the panel", async () => {
   const w = running();
