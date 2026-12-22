@@ -183,7 +183,7 @@ export function reviewInstructionsText(task: Task): string {
     body.push("");
   }
   const content = body.join("\n").trimEnd();
-  const fence = "`".repeat(Math.max(3, longestBacktickRun(content) + 1));
+  const fence = "`".repeat(3);
   return [
     "## What the task was asked",
     "",
