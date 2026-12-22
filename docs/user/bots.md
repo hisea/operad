@@ -4,7 +4,7 @@ Answers: how a bot is made, changed and removed, what it can and cannot do, how 
 
 ## Make, change or remove one
 
-Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
+Only in the desktop app, but for **Memory**, which the iPhone has too. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
 
 - **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
 - **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent starts a new chat; the bot keeps its memory.
@@ -12,7 +12,7 @@ Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot
 - **Folder**: where it works. Without one, it works in the folder that all such bots share.
 - **Skills**: folders of instructions. Only bots on claude and pi take them.
 - **Tool servers**, only after it was made: see [Tool servers](tool-servers.md). Only bots on claude and pi take them.
-- **Memory**, only after it was made: **Reflect automatically** and **Reflect now**. See [Memory and reflecting](memory.md).
+- **Memory**, only after it was made: **Reflect automatically**, **Reflect now**, **Dreaming** and **Dream now**. See [Memory and reflecting](memory.md).
 - **Remove**, the last row, takes the bot out of the list. Its folder stays.
 
 For one chat only, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.

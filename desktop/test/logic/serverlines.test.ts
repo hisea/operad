@@ -414,6 +414,8 @@ const LINE_CASES: readonly LineCase[] = [
     reading: ZH,
     expected: "回顾结束：没有要提议的；删除了 1 行过期的记忆。",
   },
+  { name: "bot-dreaming-failed", line: line("bot-dreaming-failed", "Dreaming failed: boom.", { detail: "boom" }), reading: ZH, expected: "梦境整理失败：boom。" },
+  { name: "bot-dreaming-ended", line: line("bot-dreaming-ended", "Dreaming ended: 2 proposals.", { proposals: 2 }), reading: ZH, expected: "梦境整理结束：2 个提议。" },
   {
     name: "accepted-after-review",
     line: line("accepted-after-review", "Accepted after review r1.", { id: "r1" }),

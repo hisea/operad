@@ -16,11 +16,11 @@ To connect it, run `operad pair` on the computer with the server and scan the co
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
 
-A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md).
+A bot's chat takes files. The ring beside **Add a file** opens the model, the effort and the access for this chat only; a chevron stands there when the agent does not say how much of its room is used. `/` lists the commands `/model`, `/effort`, `/new` and `/reflect`, which starts [reflecting](memory.md). **Settings** in the `⋯` menu of a bot's own chat has its **Memory**: **Reflect automatically**, **Dreaming** and the buttons that start each now.
 
 ## Only in the desktop app
 
-Make or remove a bot, change a bot's settings (automatic reflecting is one), close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
+Make or remove a bot, change a bot's settings other than **Memory**, close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
 
 ## Settings on the phone
 

@@ -1005,6 +1005,7 @@ class TaskRunner implements Runner {
         ...(given.access === undefined ? {} : { access: given.access }),
         ...(given.keepRunsDays === undefined ? {} : { keepRunsDays: given.keepRunsDays }),
         ...(given.autoReview === true ? { autoReview: true } : {}),
+        ...(given.dreaming === true ? { dreaming: true } : {}),
         skillPaths: given.skillPaths,
         ...(given.mcpServers === undefined ? {} : { mcpServers: given.mcpServers }),
       });
