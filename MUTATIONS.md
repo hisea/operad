@@ -4558,3 +4558,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-zs3j-M23 | desktop/app/botmenu.tsx | the marked row is not kept in view | desktop/app/App.test.tsx: a long list of skills scrolls, and the arrows keep the marked row in view |
 | 261222-zs3j-M24 | ios/app/botfield.tsx | the phone list does not scroll | ios/app/botmenu.test.tsx: "/" lists the skills after the commands, choosing one only puts its name in the field, and a long list scrolls |
 | 261222-zs3j-M25 | desktop/app/skills.ts | a server that cannot say leaves a made-up skill | desktop/app/App.test.tsx: a server that says nothing of skills lists only the commands |
+| 261222-zs3j-M26 | desktop/app/motion.ts | a change to the rows of the list "/" brings the list in again | desktop/chat-check/Chat.test.tsx: motion, the list of commands (reduced motion off): it comes in with the menu's motion and goes out in 100 ms; with reduced motion it comes and goes at once |

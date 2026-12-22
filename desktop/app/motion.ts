@@ -120,6 +120,8 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
   const scale = createAnimatedValue(rules().menu.scale);
   const present = signal(false);
   const going = signal(false);
+  // Memoized: rows that change (what is typed narrows them, the skills arrive) do not bring the list in again.
+  const wanted = computed(shown);
   const play = (frames: ReturnType<typeof popupFrames>["enter"]): Promise<{ finished: boolean }> => {
     const to = (list: readonly number[] | undefined, rest: number): number => list?.at(-1) ?? rest;
     const options = { duration: frames.duration, easing: frames.easing } as const;
@@ -127,7 +129,7 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
     return opacity.timing(to(frames.keyframes.opacity, 1), options);
   };
   effect(() => {
-    const on = shown();
+    const on = wanted();
     untracked(() => {
       const rule = rules();
       if (on) {
