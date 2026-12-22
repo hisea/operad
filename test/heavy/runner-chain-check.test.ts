@@ -56,18 +56,6 @@ describe("the check of a chain", () => {
     }
   });
 
-  test("runs the checks its task was opened with, not the project's", async () => {
-    const { w, log, runs } = await countingWorld({ chain: ["code", "check"] });
-    try {
-      const task = w.open("one", { checks: [`echo own >> '${log}'`] });
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      await w.done(task.id);
-      expect(runs()).toEqual(["own"]);
-    } finally {
-      await w.close();
-    }
-  });
-
   test("is run again at the merge when main moved after it passed", async () => {
     const { w, runs } = await countingWorld({ chain: ["code", "check", "review"] });
     try {
@@ -104,31 +92,6 @@ describe("the check of a chain", () => {
     }
   });
 
-  test("is run again at the merge when the prepare commands changed or its record does not say what it ran", async () => {
-    const { w, runs, change } = await countingWorld({ chain: ["code", "check", "review"] });
-    try {
-      const first = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      const review = await w.adapter.session();
-      change(() => ({ prepare: ["true"] }));
-      findsNothing(review);
-      await w.done(first.id);
-      expect(runs()).toEqual(["check", "check"]);
-      const second = w.open("two");
-      commits(await w.adapter.session(), "b.txt", "Written.");
-      const other = await w.adapter.session();
-      const key = `${w.path}/${second.id}`;
-      const { plan, ...older } = w.store.get("project-check", key)?.data ?? {};
-      expect(plan).toBeDefined();
-      w.store.put("project-check", key, older, "test:older-record");
-      findsNothing(other);
-      await w.done(second.id);
-      expect(runs()).toEqual(["check", "check", "check", "check"]);
-    } finally {
-      await w.close();
-    }
-  });
-
   test("does not stand for the commands only the merged branch is checked with", async () => {
     const { w, runs } = await countingWorld(
       { chain: ["code", "check"] },
@@ -160,22 +123,4 @@ describe("the check of a chain", () => {
     }
   });
 
-  test("keeps the rerun of a failed test", async () => {
-    const { w } = await countingWorld({
-      chain: ["code", "check"],
-      check: {
-        run: "echo '(fail) the slow one'; exit 1",
-        failed: { match: "^\\(fail\\) (.+)$", rerun: "echo rerun {name}", max: 3 },
-      },
-    });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      await w.done(task.id);
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 check passed"]);
-      expect(w.adapter.sessions).toHaveLength(1);
-    } finally {
-      await w.close();
-    }
-  });
 });

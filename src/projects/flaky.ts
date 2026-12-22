@@ -10,7 +10,6 @@ import { join } from "node:path";
 import type { MachineLoad } from "../platform/load.ts";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject, Store } from "../store/index.ts";
-import { flakyLoadLimitOf } from "./notcode.ts";
 import type { FailedRerun } from "./settings.ts";
 
 const MASK = "***";
@@ -212,20 +211,6 @@ export function listFlakyTests(store: Store, repository?: string): readonly Flak
   return records.sort((left, right) =>
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   );
-}
-
-/** True when a record's practiced passes on rerun reach the threshold. */
-export function isFlaky(
-  record: FlakyRecord,
-  threshold: number,
-  flakyLoadLimit?: number | undefined,
-): boolean {
-  if (threshold <= 0) return false;
-  return record.occurrences.filter(
-    (entry) =>
-      entry.load === undefined ||
-      entry.load.load1 < flakyLoadLimitOf(flakyLoadLimit, entry.load),
-  ).length >= threshold;
 }
 
 export interface TrackFlakyInput {

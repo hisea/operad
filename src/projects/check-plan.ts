@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "../platform/support.ts";
 import type { JsonObject } from "../store/index.ts";
 import type { Task } from "../tasks/types.ts";
-import { taskCheckDefinitions } from "../tasks/project-settings.ts";
+import { commandQueue, commandText, taskCheckDefinitions } from "../tasks/project-settings.ts";
 import type { CheckCommand, ResolvedProjectSettings } from "./settings.ts";
 
 export interface CheckPlan {
@@ -22,10 +22,8 @@ export interface CheckPlan {
 
 /** An entry by its command and its queue: the same command in another queue is another check. */
 function keyOf(command: CheckCommand): string {
-  if (typeof command === "string" || command.queue === undefined) {
-    return typeof command === "string" ? command : command.run;
-  }
-  return `${command.run}\u0000${command.queue}`;
+  const queue = commandQueue(command);
+  return queue === undefined ? commandText(command) : `${commandText(command)}\u0000${queue}`;
 }
 
 function ranBy(task: Task, settings: ResolvedProjectSettings): JsonObject {

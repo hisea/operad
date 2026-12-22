@@ -6,6 +6,7 @@
  * person changes that, by editing the file. Tightening is allowed.
  */
 
+import { commandQueue, commandText } from "./project-settings.ts";
 import type { ChainLink } from "./chain.ts";
 import { chainsOf } from "./settings-chains.ts";
 import {
@@ -33,10 +34,6 @@ interface CheckLoosening {
   readonly field?: string | undefined;
 }
 
-function runOf(command: CheckCommand): string {
-  return typeof command === "string" ? command : command.run;
-}
-
 function failedOf(command: CheckCommand): FailedRerun | undefined {
   return typeof command === "string" ? undefined : command.failed;
 }
@@ -62,7 +59,7 @@ function checkListLoosening(
 ): CheckLoosening | undefined {
   const remaining = [...after];
   for (const old of before) {
-    const index = remaining.findIndex((item) => runOf(item) === runOf(old));
+    const index = remaining.findIndex((item) => commandText(item) === commandText(old));
     const next = remaining[index];
     if (index === -1 || next === undefined) return {};
     remaining.splice(index, 1);
@@ -72,17 +69,13 @@ function checkListLoosening(
   return undefined;
 }
 
-function queueOfCheck(command: CheckCommand): string | undefined {
-  return typeof command === "string" ? undefined : command.queue;
-}
-
 /** The queues of a list's entries by command text, each command's entries in order, repeats kept. */
 function queuesByCommand(list: readonly CheckCommand[]): Map<string, (string | undefined)[]> {
   const found = new Map<string, (string | undefined)[]>();
   for (const command of list) {
-    const queues = found.get(runOf(command)) ?? [];
-    queues.push(queueOfCheck(command));
-    found.set(runOf(command), queues);
+    const queues = found.get(commandText(command)) ?? [];
+    queues.push(commandQueue(command));
+    found.set(commandText(command), queues);
   }
   return found;
 }

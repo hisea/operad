@@ -75,7 +75,7 @@ describe("the output of a link", () => {
       `touch '${join(root, "started")}'; ${waitLine(join(root, "release"))}; echo second command`,
     ]);
     try {
-      const running = f.alpha.runChecks(id);
+      const running = f.alpha.tasks.runChecks(id);
       await waitForFile(join(f.root, "started"));
       expect(await f.api.readLinkOutput(id, "2")).toEqual({
         number: 2, kind: "package", state: "open", output: "first command\n",
@@ -87,7 +87,7 @@ describe("the output of a link", () => {
       expect(await f.api.readLinkOutput(id, "2")).toEqual(ended);
       // The check has begun but not run: it has written nothing yet.
       expect(await f.api.readLinkOutput(id, "3")).toMatchObject({ state: "open", output: "" });
-      await f.alpha.runChecks(id);
+      await f.alpha.tasks.runChecks(id);
       expect(await f.api.readLinkOutput(id, "3")).toMatchObject({ state: "passed", output: "the check ran\n" });
       expect(await f.api.readLinkOutput(id, "2")).toEqual(ended);
       // The ended check is the task's check result; read_task does not say it twice.
@@ -101,7 +101,7 @@ describe("the output of a link", () => {
   test("has the limit of a check log, and only a link of commands has one", async () => {
     const { f, id } = await atExecLink(() => ["head -c 20000 /dev/zero | tr '\\0' x; echo; echo the end"]);
     try {
-      await f.alpha.runChecks(id);
+      await f.alpha.tasks.runChecks(id);
       const { output } = await f.api.readLinkOutput(id, "2");
       expect(output).toHaveLength(LOG_TAIL_READ_BYTES);
       // A log written in steps leaves out the newline each step ends at, and where that is depends on the pipe.
