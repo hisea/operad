@@ -2885,11 +2885,11 @@ test("/reflect starts reflecting on the bot and sends nothing; a refusal says wh
   expect(named("startReview").map((call) => call.args[0])).toEqual(["scout"]);
   expect(app.value("id:draft")).toBe("");
   expect(named("sendMessage")).toHaveLength(0);
-  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "this server does not reflect bots" } });
+  w.answers["startReview"] = () => ({ refusal: { status: 409, message: "Bots cannot reflect on this server." } });
   await app.type("id:draft", "/reflect");
   await app.waitFor("id:command:/reflect");
   await app.submit("id:draft");
-  await app.waitFor("text:this server does not reflect bots");
+  await app.waitFor("text:Bots cannot reflect on this server.");
 });
 
 test("/review is no command: it sends the line as text and starts nothing", async () => {

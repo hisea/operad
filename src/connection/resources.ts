@@ -1463,7 +1463,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   startReview: (input, options) => {
     const bot = botNamed(options, param(input, "bot"));
     const reviews = options.reviews;
-    if (reviews === undefined) throw new HttpRefusal(409, "this server does not reflect bots");
+    if (reviews === undefined) throw new HttpRefusal(409, "Bots cannot reflect on this server.");
     const run = reviews.start(bot.id, "person");
     void run?.catch((error: unknown) => options.log(`bot ${bot.id}: its review failed: ${messageOf(error)}`));
     return { started: run !== undefined };
