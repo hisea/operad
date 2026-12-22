@@ -169,7 +169,7 @@ function openRepo(
     projectId: "p1",
     home,
     nodes,
-    agents: { agents: { fake: { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 } } },
+    agents: { agents: { fake: { wallTimeSecs: 6000, stallSecs: 6000 } } },
     ...(timerClock === undefined
       ? {}
       : { timerClock, clock: () => timerClock.now() }),
@@ -698,7 +698,7 @@ describe("a check on a worker node", () => {
     const runner = openRunner({
       store,
       adapters: [adapter],
-      agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } },
+      agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
       projects: [{ id: "p1", path: repo }],
       home,
       nodes: fake,

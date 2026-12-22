@@ -18,7 +18,7 @@ import { barPulses, workingDotPulses } from "../../desktop/src/logic/steps";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../../desktop/src/logic/transcript";
 import { messageLineText, serverLineText } from "../../desktop/src/logic/serverlines";
 import { severityWord, WORDS } from "../../desktop/src/logic/words";
-import { placeLine, turnLine, workingLine } from "../../desktop/src/logic/working";
+import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
 import { codeStyle, headingStyle, readStyle } from "../../desktop/app/typeface";
 import { chippedDocument, chipRenderer, type ChipEnv } from "../../desktop/app/taskchip";
@@ -540,8 +540,6 @@ export interface WorkingSource {
   /** A running task, or none: then a turn that began at `turnStartedAt` on the app's clock. */
   readonly task?: TaskSummary;
   readonly turnStartedAt?: number;
-  /** The round waits for a place: the line says so, without a time. */
-  readonly waits?: true;
   readonly steps: readonly LiveStep[];
   readonly output: string;
   readonly detail?: Pick<TaskDetail, "links">;
@@ -563,7 +561,6 @@ export function WorkingLineView(props: { readonly source: () => WorkingSource | 
   const current = () => {
     const now = props.source();
     if (now === undefined || now.output !== "") return undefined;
-    if (now.waits === true && (now.task === undefined || now.task.state === "working")) return placeLine();
     if (now.task === undefined) {
       return now.turnStartedAt === undefined ? undefined : turnLine({ steps: now.steps, output: now.output, startedAt: now.turnStartedAt, now: tick() });
     }

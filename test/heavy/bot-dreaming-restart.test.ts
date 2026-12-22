@@ -21,7 +21,7 @@ async function killed() {
   mkdirSync(home, { recursive: true });
   mkdirSync(join(folder, "memory"), { recursive: true });
   writeFileSync(join(folder, "memory", "index.md"), "# Memory\n\n- likes oolong\n- likes oolong tea\n");
-  writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: { sessions: 2 } } }));
+  writeFileSync(join(home, "agents.json"), JSON.stringify({ agents: { fake: {} } }));
   writeFileSync(join(home, "bots.json"), JSON.stringify({ bots: { helper: { folder, agent: "fake", dreaming: true } } }));
   // `bun test` keeps its own time zone, so the child is given the same one: the night is in it.
   const env = { ...process.env, TZ: Intl.DateTimeFormat().resolvedOptions().timeZone };

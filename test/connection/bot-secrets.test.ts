@@ -22,13 +22,13 @@ afterAll(cleanupTempRoots);
 
 const SECRET = "s3cret-value-9f2c";
 
-async function world(secretOnFile = true, sessions = 1) {
+async function world(secretOnFile = true) {
   let homeRef = "";
   const mask = new SecretMask({ present: () => allMcpSecretValues(homeRef) });
   const stop = onMcpSecretsWritten((written) => {
     if (written === homeRef) mask.refresh();
   });
-  const f = await fixture({ sessions, mask });
+  const f = await fixture({ mask });
   const stopWith = f.stop;
   f.stop = async (): Promise<void> => {
     stop();
@@ -200,7 +200,7 @@ describe("two sessions of one bot at once", () => {
     ["changed", { files: { API_KEY: "a-new-value-31ce" } }],
   ] as const) {
     test(`each keeps what it started with for the bot: the old value stays masked until both have ended: ${what}`, async () => {
-      const { mask, f, home, token } = await world(true, 2);
+      const { mask, f, home, token } = await world();
       // The first session is the bot's own chat, the other one a task the bot owns.
       const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
       f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
@@ -232,7 +232,7 @@ describe("two sessions of one bot at once", () => {
 
 describe("what a session takes when it starts", () => {
   test("only the present values: the old value another session holds is not taken, and goes when that one ends", async () => {
-    const { mask, f, home, token } = await world(true, 2);
+    const { mask, f, home, token } = await world();
     const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
     f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
     // A runs with the old value.
@@ -286,7 +286,7 @@ describe("the arguments of a call that is refused", () => {
 
 describe("a bot taken out while its sessions run", () => {
   test("their values stay masked under the key they started with, and are let go when they end", async () => {
-    const { mask, f, home, token } = await world(true, 2);
+    const { mask, f, home, token } = await world();
     const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
     f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
     const first = f.chats.sendMessage("bot-ada", { text: "go" });
@@ -315,7 +315,7 @@ describe("a bot taken out while its sessions run", () => {
 
 describe("the one set of values", () => {
   test("a task session still runs after the bot's chat session ended and the bot was removed: a text written into the bot's chat is masked", async () => {
-    const { f, home, token, mask } = await world(true, 2);
+    const { f, home, token, mask } = await world();
     const task = String((await ok(f, "open_task", { title: "owned", text: "x" }, token)).task);
     f.chats.open({ id: task, agent: "fake", folder: join(f.root, "ada") });
     const first = f.chats.sendMessage("bot-ada", { text: "go" });

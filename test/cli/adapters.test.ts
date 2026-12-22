@@ -40,12 +40,11 @@ describe("making an agent adapter", () => {
     const settings = {
       agents: {
         pi: {
-          sessions: 3,
           wallTimeSecs: 7200,
           stallSecs: 900,
           model: "opencode-go/deepseek-v4.1-flash",
         },
-        claude: { sessions: 2, wallTimeSecs: 7200, stallSecs: 900, model: "sonnet" },
+        claude: { wallTimeSecs: 7200, stallSecs: 900, model: "sonnet" },
       },
     };
     const [pi, claude] = makeHomeAdapters(["pi", "claude"], settings, "/tmp/home");
@@ -59,7 +58,7 @@ describe("making an agent adapter", () => {
   test("makes agy's adapter with the person's read-only tool list from the home's settings", () => {
     const settings = {
       agents: {
-        agy: { sessions: 2, wallTimeSecs: 7200, stallSecs: 900, model: "gemini-4-neon-high", readOnlyTools: ["read_file"] },
+        agy: { wallTimeSecs: 7200, stallSecs: 900, model: "gemini-4-neon-high", readOnlyTools: ["read_file"] },
       },
     };
     const [agy] = makeHomeAdapters(["agy"], settings, "/tmp/home");

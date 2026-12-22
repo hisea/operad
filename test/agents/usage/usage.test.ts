@@ -68,7 +68,7 @@ function homeWith(models: Readonly<Record<string, string | undefined>>): AgentsS
     agents: Object.fromEntries(
       Object.entries(models).map(([agent, model]) => [
         agent,
-        { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, ...(model === undefined ? {} : { model }) },
+        { wallTimeSecs: 3600, stallSecs: 600, ...(model === undefined ? {} : { model }) },
       ]),
     ),
   };

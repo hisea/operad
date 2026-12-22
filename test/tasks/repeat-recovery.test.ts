@@ -56,7 +56,7 @@ async function world(start = 1_000): Promise<World> {
       clock: () => now.value,
       newId: () => `t${next++}`,
       projectSettings: { defaultQueue: "default", queues: { default: { agents: ["fake"], places: 100 } } },
-      agents: { agents: { fake: { sessions: 100, wallTimeSecs: 100, stallSecs: 10 } } },
+      agents: { agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } } },
     });
     return { ...made, tasks };
   };

@@ -30,7 +30,7 @@ async function setup(settings: ProjectSettings) {
       store,
       clock: () => now.value,
       projectSettings,
-      agents: { agents: { fake: { sessions: 1, wallTimeSecs: 100, stallSecs: 10 } } },
+      agents: { agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } } },
       // A check that runs until it is stopped; the test says through its hooks whether it waits or runs.
       checks: {
         run: (_task, signal, wait) => {

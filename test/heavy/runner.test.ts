@@ -323,10 +323,10 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
-  test("whose preparation fails gives its agent's place to the next task", async () => {
+  test("whose preparation fails gives its queue place to the next task", async () => {
     const w = await world(
       { prepare: ["test ! -f ../../block"], checks: ["true"], queues: { default: { agents: ["fake"], places: 2 } } },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+      { agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } } },
     );
     writeFileSync(join(w.folder, "block"), "");
     const first = w.open("one");
@@ -371,105 +371,6 @@ describe("a started task", () => {
     }
   });
 
-  test("starts a waiting task when the agent place frees after the last task change", async () => {
-    const w = await world(
-      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
-    );
-    const one = w.open("one");
-    const first = await w.adapter.session();
-    commitFile(first.request.cwd, "other.txt");
-    first.end("done");
-    // The second round holds the only place, taken by the chat itself.
-    const second = await w.adapter.session();
-    w.open("two");
-    w.runner.tasks.close(one.id);
-    expect((await w.adapter.session()).request.prompt).toContain("do two");
-    expect(second.stopCalls).toBe(1);
-    await w.runner.stop();
-  });
-
-  test("a person's message in a project's chat is answered while a task holds the only place, and the place goes to the task that waits", async () => {
-    const w = await world(
-      { checks: ["true"], queues: { default: { places: 2, agents: ["fake"] } } },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
-    );
-    const one = w.open("one");
-    const first = await w.adapter.session();
-    const two = w.open("two");
-    w.runner.chats.open({ id: "project-p", agent: "fake", folder: w.folder });
-    const answered = w.runner.chats.sendMessage("project-p", { text: "how is it going?" });
-    const chat = await w.adapter.session();
-    expect(chat.request.prompt).toContain("how is it going?");
-    // The task waits for the task alone, during the chat's reply and after it.
-    const reason = `waiting for an agent in queue "default": waiting for fake: 1 of 1 session in use (running: ${one.id})`;
-    expect(w.runner.tasks.get(two.id)).toMatchObject({ state: "queued", reason });
-    chat.end("done");
-    await answered;
-    w.runner.tasks.startQueued(undefined, { owner: { type: "project", id: "p" } });
-    expect(w.runner.tasks.get(two.id)).toMatchObject({ state: "queued", reason });
-    // A person's message to a task goes on under the task's place.
-    await w.runner.reply(one.id, "and hurry");
-    await w.reach(one.id, (now) => now.messages.at(-1)?.delivered === true);
-    expect(first.messages).toEqual(["and hurry"]);
-    expect(w.adapter.sessions).toHaveLength(2);
-    first.end("done");
-    expect((await w.adapter.session()).request.prompt).toContain("do two");
-    await w.runner.stop();
-  });
-
-  test("a person's message in a task's chat does not give its round a place of its own", async () => {
-    const w = await world(
-      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
-    );
-    const one = w.open("one");
-    const first = await w.adapter.session();
-    commitFile(first.request.cwd, "other.txt");
-    // The running agent does not take the message: its round ends, and the next one answers it.
-    first.sendMessage = () => Promise.resolve(false);
-    await w.runner.reply(one.id, "try again");
-    const next = await w.adapter.session();
-    expect(next.request.prompt).toContain("try again");
-    const two = w.open("two");
-    w.runner.tasks.startQueued(undefined, { owner: { type: "project", id: "p" } });
-    expect(w.runner.tasks.get(two.id)?.reason ?? "it started").toContain(`1 of 1 session in use (running: ${one.id})`);
-    await w.runner.stop();
-  });
-
-  test("a round that waited for a place: the time of its step begins when its agent starts", async () => {
-    let now = 1_000_000;
-    const w = await world(
-      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } }, clock: () => now },
-    );
-    const begun = (id: string): number | undefined => {
-      const link = w.runner.tasks.get(id)?.links?.findLast((item) => item.state === "open");
-      return link?.reenteredAt?.at(-1) ?? link?.startedAt;
-    };
-    const one = w.open("one");
-    const first = await w.adapter.session();
-    const two = w.open("two");
-    commitFile(first.request.cwd, "other.txt");
-    const waits = Promise.withResolvers<void>();
-    const unwatch = w.runner.chats.watchPlace(one.id, (place) => {
-      if (place.waits) waits.resolve();
-    });
-    // The check of the first task frees the place for the second, and its failure sends the first back to work.
-    first.end("done");
-    const other = await w.adapter.session();
-    expect(other.request.prompt).toContain("do two");
-    await waits.promise;
-    expect(begun(one.id)).toBe(1_000_000);
-    now += 300_000;
-    w.runner.tasks.close(two.id);
-    await w.adapter.session();
-    expect(w.runner.chats.waitsForPlace(one.id)).toBe(false);
-    expect(begun(one.id)).toBe(1_300_000);
-    unwatch();
-    await w.runner.stop();
-  });
-
   test("closing it stops the running session", async () => {
     const w = await world({ checks: ["true"] });
     const task = w.open("one");
@@ -479,26 +380,25 @@ describe("a started task", () => {
     expect(session.stopCalls).toBe(1);
   });
 
-  test("shares one agent limit with the tasks of every project", async () => {
-    const w = await world(
-      { checks: ["true"] },
-      {
-        projects: ["p", "q"],
-        agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } },
-      },
-    );
-    w.open("one");
-    const two = w.open("two", {}, "q");
-    const first = await w.adapter.session();
-    const waiting = await w.reach(two.id, (task) => task.reason?.includes("fake") === true);
-    expect(waiting.state).toBe("queued");
-    // Starting through a project, as the MCP tools do, meets the same limit.
-    w.project("q").tasks.startQueued(undefined, { owner: { type: "project", id: "q" } });
-    expect(w.runner.tasks.get(two.id)?.state).toBe("queued");
-    expect(w.adapter.sessions).toHaveLength(1);
-    first.end("done");
-    const second = await w.adapter.session();
-    expect(second.request.prompt).toContain("do two");
+  test("starts when its queue has a place, whatever one agent already runs, in every project", async () => {
+    const QUEUE_FULL = 'queue "default" is full';
+    const w = await world({ checks: ["true"], queues: { default: { places: 2, agents: ["fake"] } } }, { projects: ["p", "q"] });
+    const open = (name: string, project: string) => w.open(name, {}, project);
+    const tasks = [open("one", "p"), open("two", "p"), open("three", "q"), open("four", "q"), open("five", "p"), open("six", "q")];
+    for (let at = 0; at < 4; at += 1) await w.adapter.session();
+    expect(tasks.map((task) => w.runner.tasks.get(task.id)?.state)).toEqual(["working", "working", "working", "working", "queued", "queued"]);
+    expect(tasks.slice(4).map((task) => w.runner.tasks.get(task.id)?.reason)).toEqual([QUEUE_FULL, QUEUE_FULL]);
+    // A chat is answered beside them, and the server's own message to it too.
+    w.runner.chats.open({ id: "project-p", agent: "fake", folder: w.folder });
+    const answered = w.runner.chats.sendMessage("project-p", { text: "how is it going?" }, { sender: { type: "server" } });
+    const chat = await w.adapter.session();
+    expect(chat.request.prompt).toContain("how is it going?");
+    chat.end("done");
+    await answered;
+    w.runner.tasks.close(tasks[0]?.id ?? "");
+    expect((await w.adapter.session()).request.prompt).toContain("do five");
+    // Tasks prepare side by side, so which session came first is not said.
+    expect(w.adapter.sessions.find((session) => session.request.prompt.includes("do one"))?.stopCalls).toBe(1);
     await w.runner.stop();
   });
 });
@@ -1257,8 +1157,6 @@ describe("after the server is killed", () => {
     await w.runner.stop();
   });
 
-  // One session at a time, so a place held by a task that does not work stops the next one.
-  const ONE_SESSION = { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } };
 
   for (const [point, mode, cause, nth] of [
     ["before a cut-off task starts again", "before", "tasks:start", "2"],
@@ -1268,14 +1166,14 @@ describe("after the server is killed", () => {
   ] as const) {
     test(`${point}: its work is committed once, told once and merged`, async () => {
       const { root, folder } = await killedAt({ prepare: ["true"], checks: ["true"] }, mode, cause, nth);
-      const w = openWorld({ root, agents: ONE_SESSION });
+      const w = openWorld({ root });
       const [task] = w.runner.tasks.list();
       if (task === undefined) throw new Error("no task");
       const session = await w.adapter.session();
       expect(session.request.prompt.match(/Your unfinished changes were committed as/g)).toHaveLength(1);
       session.end("done");
       await w.reach(task.id, pending);
-      expect(w.runner.tasks.agentPlace(task.id)).toBeUndefined();
+      expect(w.runner.tasks.sessionClaim(task.id)).toBeUndefined();
       const subjects = git(folder, ["log", "--format=%s", `work/${task.id}`]).split("\n");
       expect(subjects.filter((line) => line.startsWith("Unfinished work of"))).toHaveLength(1);
       w.runner.done(task.id, { by: "person" });
@@ -1289,7 +1187,7 @@ describe("after the server is killed", () => {
     test(`${mode} a failed preparation is stored: the task waits for a person and holds no place`, async () => {
       const prepare = { prepare: ["test -f ../../ready"], checks: ["true"] };
       const { root, folder } = await killedAt(prepare, mode, "tasks:prepare-failed", "1");
-      const w = openWorld({ root, agents: ONE_SESSION });
+      const w = openWorld({ root });
       const [task] = w.runner.tasks.list();
       if (task === undefined) throw new Error("no task");
       const failed = await w.reach(task.id, pending);
@@ -1310,7 +1208,7 @@ describe("after the server is killed", () => {
       "merges",
     );
     const [first = "", second = ""] = marked.split(" ");
-    const w = openWorld({ root, agents: ONE_SESSION });
+    const w = openWorld({ root });
     expect(w.runner.tasks.get(first)).toMatchObject({ state: "working", step: "merge" });
     expect(w.runner.tasks.get(second)).toMatchObject({ state: "queued", reason: "waiting to merge" });
     writeFileSync(join(root, "release"), "");
@@ -1326,7 +1224,7 @@ describe("after the server is killed", () => {
     const [task] = without.runner.tasks.list();
     expect(task).toMatchObject({ state: "queued", reason: 'project "p" is not served' });
     expect(task?.agent).toBeUndefined();
-    expect(without.runner.tasks.agentPlace(task?.id ?? "")).toBeUndefined();
+    expect(without.runner.tasks.sessionClaim(task?.id ?? "")).toBeUndefined();
     await without.runner.stop();
     without.store.close();
     const w = openWorld({ root });

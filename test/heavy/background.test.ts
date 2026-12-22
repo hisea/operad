@@ -64,7 +64,7 @@ describe("a background run", () => {
     hookTaskSaves(store);
     const home = join(root, "home");
     const agents = {
-      agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
+      agents: { claude: { wallTimeSecs: 600, stallSecs: 600 } },
     };
     writeHome(home, folder, agents);
     const runner = openRunner({
@@ -155,7 +155,7 @@ describe("a background run", () => {
       hookTaskSaves(store);
       const home = join(root, "home");
       const agents = {
-        agents: { claude: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } },
+        agents: { claude: { wallTimeSecs: 600, stallSecs: 600 } },
       };
       writeHome(home, folder, agents);
       const runner = openRunner({

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { TaskSummary } from "../../src/api/operad-api";
-import { ago, barPulses, checkDuration, checksFailed, formatDuration, filterTasks, groupByState, shortModel, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
+import { ago, barPulses, checkDuration, checksFailed, formatDuration, filterTasks, groupByState, stepBars, TASKS_FILTERS, tasksTableColumns, visibleCheck } from "../../src/logic/steps";
 
 const task = (id: string, state: TaskSummary["state"], extra: Partial<TaskSummary> = {}): TaskSummary => ({
   id,
@@ -75,14 +75,6 @@ test("visibleCheck hides an earlier failed check while the task is working again
   expect(visibleCheck(task("a", "pending"), failed)).toEqual(failed);
   expect(visibleCheck(task("a", "pending"), passed)).toEqual(passed);
   expect(visibleCheck(task("a", "pending"), undefined)).toBeUndefined();
-});
-
-test("shortModel returns the part after the last slash", () => {
-  expect(shortModel(undefined)).toBe("");
-  expect(shortModel("")).toBe("");
-  expect(shortModel("opus")).toBe("opus");
-  expect(shortModel("anthropic/claude-opus-4")).toBe("claude-opus-4");
-  expect(shortModel("openrouter/deepseek/deepseek-v4.1-flash")).toBe("deepseek-v4.1-flash");
 });
 
 test("tasksTableColumns drops model first, then id, to keep title >= 240px", () => {

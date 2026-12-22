@@ -1,7 +1,7 @@
 /**
  * What the desktop's views draw from a task, apart from how: the step bars
  * (of prepare, work, check, merge, or a chain's links), the short time since a
- * change, the model's short name, the Tasks table's columns, and its groups by state.
+ * change, the Tasks table's columns, and its groups by state.
  */
 import type { CheckResult, TaskDetail, TaskState, TaskSummary } from "../api/operad-api";
 import { chainBars } from "./chain";
@@ -78,13 +78,6 @@ export function stepBars(task: TaskSummary, check?: CheckResult): readonly Bar[]
  */
 export function barPulses(task: Pick<TaskSummary, "state" | "step">, options: { readonly asking?: boolean } = {}): boolean {
   return task.state === "working" && options.asking !== true;
-}
-
-/** The model's short name: the part after its last slash, or empty when absent. */
-export function shortModel(model: string | undefined): string {
-  if (model === undefined || model === "") return "";
-  const slash = model.lastIndexOf("/");
-  return slash < 0 ? model : model.slice(slash + 1);
 }
 
 /**
@@ -172,9 +165,8 @@ export function checkDuration(detail: Pick<TaskDetail, "links" | "chain"> | unde
 
 /** Whether the dot of the working line pulses; the line is gone while words arrive. */
 export function workingDotPulses(
-  source: { readonly task?: Pick<TaskSummary, "state" | "step">; readonly turnStartedAt?: number; readonly waits?: true; readonly output: string; readonly asking: boolean } | undefined,
+  source: { readonly task?: Pick<TaskSummary, "state" | "step">; readonly turnStartedAt?: number; readonly output: string; readonly asking: boolean } | undefined,
 ): boolean {
-  // Nothing works while the round waits for a place.
-  if (source === undefined || source.output !== "" || source.waits === true) return false;
+  if (source === undefined || source.output !== "") return false;
   return source.task === undefined ? source.turnStartedAt !== undefined : source.task.state === "working" && barPulses(source.task, { asking: source.asking });
 }

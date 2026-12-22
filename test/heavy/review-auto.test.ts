@@ -63,7 +63,7 @@ function worldOptions(
     },
     agents: {
       agents: {
-        fake: { sessions: 20, wallTimeSecs: 600, stallSecs: 600 },
+        fake: { wallTimeSecs: 600, stallSecs: 600 },
       },
     },
     ...(onLog === undefined ? {} : { onLog }),
@@ -158,7 +158,7 @@ function httpFor(w: Awaited<ReturnType<typeof reviewWorld>>) {
     resources: {
       tasks: w.runner.tasks,
       agents: {
-        agents: { fake: { sessions: 20, wallTimeSecs: 600, stallSecs: 600 } },
+        agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
       },
       agentNames: ["fake"],
       readUsage: () => Promise.resolve([]),
@@ -1703,7 +1703,7 @@ describe("automatic review", () => {
       store,
       projectSettings: read.settings,
       agents: {
-        agents: { fake: { sessions: 5, wallTimeSecs: 600, stallSecs: 600 } },
+        agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
       },
     });
     const task = tasks.open({

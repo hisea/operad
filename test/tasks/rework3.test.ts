@@ -3,8 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  AgentLimiter,
-  AgentPlaceTakenError,
+  SessionClaimTakenError,
   AgentSessions,
   DEFAULT_AGENT_NAMES,
   FakeAdapter,
@@ -34,12 +33,12 @@ function queueSettings(queues: Record<string, { agents: string[]; places: number
   return { defaultQueue: Object.keys(queues)[0] ?? "default", queues };
 }
 
-function agentSettings(sessions: Record<string, number>): AgentsSettings {
+function agentSettings(names: readonly string[]): AgentsSettings {
   return {
     agents: Object.fromEntries(
-      Object.entries(sessions).map(([name, count]) => [
+      names.map((name) => [
         name,
-        { sessions: count, wallTimeSecs: 10000, stallSecs: 1000 },
+        { wallTimeSecs: 10000, stallSecs: 1000 },
       ]),
     ),
   };
@@ -61,7 +60,7 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: queueSettings({ default: { agents: ["fake"], places: 100 } }),
-    agents: agentSettings({ fake: 100 }),
+    agents: agentSettings(["fake"]),
     ...options,
   });
   return { tasks, store, now };
@@ -134,60 +133,26 @@ function delayedStopAdapter(name: string): {
   return { adapter, stops: () => stops, fake: () => base.lastSession };
 }
 
-describe("rework 3: owned places, template reasons and defaults", () => {
-  test("the same holder label does not borrow a session place, so the agent limit is kept", async () => {
-    const settings = agentSettings({ fake: 1 });
-    const sessions = new AgentSessions({ settings });
-    const adapter = new FakeAdapter();
-    const first = await sessions.start(adapter, {
-      cwd: "/work",
-      prompt: "one",
-      access: { level: "edits" },
-    }, { holder: "a" });
-    if (first === undefined) throw new Error("first session did not start");
-    const events = collect(first);
-
-    const abort = new AbortController();
-    const second = sessions.start(adapter, {
-      cwd: "/work",
-      prompt: "two",
-      access: { level: "edits" },
-    }, { holder: "a", signal: abort.signal });
-    await settle();
-    expect(adapter.starts).toHaveLength(1);
-    expect(sessions.limiter.waiting()).toBe(1);
-    abort.abort();
-    expect(await second).toBeUndefined();
-    expect(adapter.starts).toHaveLength(1);
-
-    const fake = adapter.sessions[0];
-    if (fake === undefined) throw new Error("no first session");
-    fake.end("done");
-    await events.done;
-    expect(sessions.limiter.used("fake")).toBe(0);
-  });
-
-  test("a place object handed to a session cannot be used by a second start", async () => {
-    const settings = agentSettings({ claude: 1 });
-    const limiter = new AgentLimiter({ settings });
+describe("rework 3: owned claims, template reasons and defaults", () => {
+  test("a task's claim handed to a session cannot be used by a second start", async () => {
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
     const { tasks, store } = await setup({
       projectSettings: queue,
-      agentLimiter: limiter,
     });
     try {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      const place = tasks.agentPlace("a");
-      expect(place).toBeDefined();
-      if (place === undefined) return;
+      const claim = tasks.sessionClaim("a");
+      expect(claim).toBeDefined();
+      if (claim === undefined) return;
 
       const firstAdapter = new FakeAdapter("claude");
-      const sessions = new AgentSessions({ settings, limiter });
+      const sessions = new AgentSessions({ settings });
       const session = await sessions.start(
         firstAdapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { place },
+        { claim },
       );
       if (session === undefined) throw new Error("no session");
       const events = collect(session);
@@ -197,11 +162,11 @@ describe("rework 3: owned places, template reasons and defaults", () => {
         sessions.start(
           secondAdapter,
           { cwd: "/work", prompt: "do a again", access: { level: "edits" } },
-          { place },
+          { claim },
         ),
-      ).rejects.toThrow(AgentPlaceTakenError);
+      ).rejects.toThrow(SessionClaimTakenError);
       expect(secondAdapter.starts).toHaveLength(0);
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
 
       const fake = firstAdapter.lastSession;
       if (fake === undefined) throw new Error("no first fake");
@@ -212,50 +177,43 @@ describe("rework 3: owned places, template reasons and defaults", () => {
     }
   });
 
-  test("closing a working task stops its session but keeps its place until the session ends", async () => {
-    const settings = agentSettings({ claude: 1 });
-    const limiter = new AgentLimiter({ settings });
+  test("closing a working task stops its session, whose claim is held until it ends", async () => {
+    const settings = agentSettings(["claude"]);
     const queue = queueSettings({ claude: { agents: ["claude"], places: 2 } });
     const { tasks, store } = await setup({
       projectSettings: queue,
-      agentLimiter: limiter,
     });
     try {
       openTask(tasks, "a", { queue: "claude" });
       openTask(tasks, "b", { queue: "claude" });
       const started = tasks.tick();
-      expect(started.started.map((task) => task.id)).toEqual(["a"]);
-      expect(tasks.get("b")?.reason).toContain("claude");
+      expect(started.started.map((task) => task.id)).toEqual(["a", "b"]);
 
-      const place = tasks.agentPlace("a");
-      if (place === undefined) throw new Error("a has no place");
+      const claim = tasks.sessionClaim("a");
+      if (claim === undefined) throw new Error("a has no claim");
       const control = delayedStopAdapter("claude");
-      const sessions = new AgentSessions({ settings, limiter });
+      const sessions = new AgentSessions({ settings });
       const session = await sessions.start(
         control.adapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { place },
+        { claim },
       );
       if (session === undefined) throw new Error("no session");
       const events = collect(session);
       const fake = control.fake();
       if (fake === undefined) throw new Error("no fake");
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
 
       tasks.close("a");
       await settle();
       expect(control.stops()).toBe(1);
-      expect(limiter.used("claude")).toBe(1);
-      const whileLive = tasks.tick();
-      expect(whileLive.started).toEqual([]);
-      expect(tasks.get("b")?.state).toBe("queued");
+      expect(claim.held).toBe(true);
 
       fake.end("cancelled");
       await events.done;
       await settle();
-      expect(limiter.used("claude")).toBe(0);
-      const afterEnd = tasks.tick();
-      expect(afterEnd.started.map((task) => task.id)).toEqual(["b"]);
+      expect(claim.held).toBe(false);
+      expect(tasks.get("b")?.state).toBe("working");
     } finally {
       store.close();
     }
@@ -263,24 +221,22 @@ describe("rework 3: owned places, template reasons and defaults", () => {
 
   test("reply and rule change on a working task ask its session to stop and keep the place until end", async () => {
     for (const change of ["reply", "rules"] as const) {
-      const settings = agentSettings({ claude: 1 });
-      const limiter = new AgentLimiter({ settings });
+      const settings = agentSettings(["claude"]);
       const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
       const { tasks, store, now } = await setup({
         projectSettings: queue,
-        agentLimiter: limiter,
       });
       try {
         openTask(tasks, "a", { queue: "claude" });
         expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-        const place = tasks.agentPlace("a");
-        if (place === undefined) throw new Error("no place");
+        const claim = tasks.sessionClaim("a");
+        if (claim === undefined) throw new Error("no claim");
         const control = delayedStopAdapter("claude");
-        const sessions = new AgentSessions({ settings, limiter });
+        const sessions = new AgentSessions({ settings });
         const session = await sessions.start(
           control.adapter,
           { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-          { place },
+          { claim },
         );
         if (session === undefined) throw new Error("no session");
         const events = collect(session);
@@ -295,56 +251,21 @@ describe("rework 3: owned places, template reasons and defaults", () => {
         }
         await settle();
         expect(control.stops()).toBe(1);
-        expect(limiter.used("claude")).toBe(1);
+        expect(claim.held).toBe(true);
         fake.end("cancelled");
         await events.done;
         await settle();
-        expect(limiter.used("claude")).toBe(0);
+        expect(claim.held).toBe(false);
       } finally {
         store.close();
       }
     }
   });
 
-  test("on restart, working tasks over a lowered limit keep their places until they end", async () => {
-    const queue = queueSettings({ claude: { agents: ["claude"], places: 3 } });
-    const first = await setup({
-      projectSettings: queue,
-      agents: agentSettings({ claude: 2 }),
-    });
-    try {
-      openTask(first.tasks, "a", { queue: "claude" });
-      openTask(first.tasks, "b", { queue: "claude" });
-      openTask(first.tasks, "c", { queue: "claude" });
-      expect(first.tasks.tick().started.map((task) => task.id)).toEqual(["a", "b"]);
-
-      const restarted = openTasks({
-        store: first.store,
-        clock: () => first.now.value,
-        projectSettings: queue,
-        agents: agentSettings({ claude: 1 }),
-      });
-      expect(restarted.get("a")?.state).toBe("working");
-      const decision = restarted.canStart("c");
-      expect(decision.ok).toBe(false);
-      if (!decision.ok) {
-        expect(decision.blockedBy).toBe("agent");
-        expect(decision.reason).toContain("2 of 1 session in use");
-      }
-      restarted.close("a");
-      expect(restarted.canStart("c").ok).toBe(false);
-      restarted.close("b");
-      expect(restarted.canStart("c")).toEqual({ ok: true });
-      expect(restarted.tick().started.map((task) => task.id)).toEqual(["c"]);
-    } finally {
-      first.store.close();
-    }
-  });
-
   test("a repeating template's reason is recomputed on tick and confirm, and skip notes are counted per tick", async () => {
     const { tasks, store, now } = await setup({
       projectSettings: queueSettings({ q: { agents: ["fake"], places: 100 } }),
-      agents: agentSettings({ fake: 100 }),
+      agents: agentSettings(["fake"]),
     });
     try {
       now.value = 100;
@@ -461,7 +382,7 @@ describe("rework 3: owned places, template reasons and defaults", () => {
         store,
         clock: () => 1_000,
         newId: () => `n${next++}`,
-        agents: agentSettings({ claude: 1 }),
+        agents: agentSettings(["claude"]),
       });
       const task = tasks.open({
         id: "a",
@@ -486,7 +407,7 @@ describe("rework 3: owned places, template reasons and defaults", () => {
         clock: () => 1_000,
         newId: () => `c${next++}`,
         projectSettings: read.settings,
-        agents: agentSettings({ fake: 1 }),
+        agents: agentSettings(["fake"]),
       });
       custom.open({
         id: "a",

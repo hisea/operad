@@ -6,7 +6,6 @@ import { cleanupTempRoots, tempRoot } from "../support.ts";
 import {
   agentSettingsFor,
   agentsSettingsPath,
-  DEFAULT_AGENT_SESSIONS,
   DEFAULT_AGENT_STALL_SECS,
   DEFAULT_AGENT_WALL_TIME_SECS,
   MAX_AGENT_WALL_TIME_SECS,
@@ -28,7 +27,6 @@ describe("reading the home's agents settings", () => {
     expect(read).toEqual({ ok: true, settings: { agents: {} } });
     if (!read.ok) return;
     expect(agentSettingsFor(read.settings, "claude")).toEqual({
-      sessions: DEFAULT_AGENT_SESSIONS,
       wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
       stallSecs: DEFAULT_AGENT_STALL_SECS,
     });
@@ -38,8 +36,8 @@ describe("reading the home's agents settings", () => {
     const home = await homeWith(
       JSON.stringify({
         agents: {
-          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
-          codex: { sessions: 3, model: "gpt-5" },
+          claude: { wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
+          codex: { model: "gpt-5" },
         },
       }),
     );
@@ -48,9 +46,8 @@ describe("reading the home's agents settings", () => {
       ok: true,
       settings: {
         agents: {
-          claude: { sessions: 2, wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
+          claude: { wallTimeSecs: 120, stallSecs: 30, model: "sonnet" },
           codex: {
-            sessions: 3,
             wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
             stallSecs: DEFAULT_AGENT_STALL_SECS,
             model: "gpt-5",
@@ -58,6 +55,24 @@ describe("reading the home's agents settings", () => {
         },
       },
     });
+  });
+
+  test("a file from an older version that has sessions is read as before, names who has it and is left as it is", async () => {
+    const text = JSON.stringify({ agents: { claude: { sessions: 2, stallSecs: 30 }, pi: { sessions: "many" }, codex: {} } });
+    const home = await homeWith(text);
+    const read = await readAgentsSettings(home);
+    expect(read).toEqual({
+      ok: true,
+      settings: {
+        agents: {
+          claude: { wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS, stallSecs: 30 },
+          pi: { wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS, stallSecs: DEFAULT_AGENT_STALL_SECS },
+          codex: { wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS, stallSecs: DEFAULT_AGENT_STALL_SECS },
+        },
+      },
+      oldSessions: ["claude", "pi"],
+    });
+    expect(await readFile(agentsSettingsPath(home), "utf8")).toBe(text);
   });
 
   test("agy's read-only tool list is kept as written", async () => {
@@ -80,9 +95,6 @@ describe("reading the home's agents settings", () => {
     ["empty agent name", '{"agents":{"":{"sessions":1}}}', "non-empty string"],
     ["agent entry not an object", '{"agents":{"claude":"x"}}', "agents.claude must be an object"],
     ["unknown agent setting", '{"agents":{"claude":{"count":1}}}', "agents.claude.count is not an agent setting"],
-    ["sessions zero", '{"agents":{"claude":{"sessions":0}}}', "sessions must be an integer of 1 or more"],
-    ["sessions fraction", '{"agents":{"claude":{"sessions":1.5}}}', "sessions must be an integer of 1 or more"],
-    ["sessions string", '{"agents":{"claude":{"sessions":"2"}}}', "sessions must be an integer of 1 or more"],
     ["wall time zero", '{"agents":{"claude":{"wallTimeSecs":0}}}', "wallTimeSecs must be a positive number"],
     ["wall time too long", `{"agents":{"claude":{"wallTimeSecs":${MAX_AGENT_WALL_TIME_SECS + 1}}}}`, "wallTimeSecs must be at most"],
     ["stall negative", '{"agents":{"claude":{"stallSecs":-1}}}', "stallSecs must be a positive number"],
@@ -122,7 +134,7 @@ describe("the JSON Schema beside the reader", () => {
       };
     };
     const fields = schema.properties?.agents?.additionalProperties?.properties;
-    expect(fields?.["sessions"]).toMatchObject({ minimum: 1, default: DEFAULT_AGENT_SESSIONS });
+    expect(fields?.["sessions"]).toMatchObject({ deprecated: true });
     expect(fields?.["wallTimeSecs"]).toMatchObject({
       minimum: 1,
       maximum: MAX_AGENT_WALL_TIME_SECS,

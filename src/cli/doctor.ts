@@ -210,7 +210,9 @@ export async function runDoctor(options: DoctorOptions): Promise<readonly Doctor
   lines.push(checkTaskLinks(home));
 
   const agents = await readAgentsSettings(home);
-  add(agents.ok, "agents settings", agents.ok ? "valid" : agents.message);
+  const old = agents.ok ? agents.oldSessions : undefined;
+  const unused = old === undefined ? "" : `; "sessions" has no effect, so it can be removed (${old.join(", ")})`;
+  add(agents.ok, "agents settings", agents.ok ? `valid${unused}` : agents.message);
   const projects = await readHomeProjects(home);
   add(projects.ok, "projects settings", projects.ok ? `valid, ${projects.projects.length} project(s)` : projects.message);
   const listen = await readListenSettings(home);

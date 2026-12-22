@@ -3,7 +3,7 @@
  * once when the tasks module opens and before anything starts: a task whose
  * project is not served waits in its queue, the link that ran is ended and its
  * next attempt opened, a task and its review agree again, and a working task has
- * its agent's place back. The runner starts their work again.
+ * its session's claim back. The runner starts their work again.
  */
 
 import type { Store } from "../store/index.ts";
@@ -95,7 +95,7 @@ function queueUnserved(store: Store, clock: () => number, places: QueuePlaces): 
 function reconcileWorkingAgents(store: Store, places: QueuePlaces): void {
   for (const task of listTasks(store, { state: "working" })) {
     if (task.agent === undefined || task.step === "merge" || task.step === "review") continue;
-    places.restore(task.id, task.agent);
+    places.claim(task.id, task.agent);
   }
 }
 

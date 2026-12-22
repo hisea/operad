@@ -75,7 +75,7 @@ describe("a project added or removed through a bot's chat", () => {
     const runner = openRunner({
       store,
       adapters: [new AwaitedAdapter("fake")],
-      agents: { agents: { fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600 } } },
+      agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
       projects: [],
       home,
       watchOptions: watch.options,
