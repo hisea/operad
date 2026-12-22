@@ -23,7 +23,6 @@ import {
   beginNextWorkLink,
   beginRestoredReviewLink,
   beginReviewLink,
-  chainForNewTask,
   endOpenLink,
   finishAgentLink,
   isReviewLinkTask,
@@ -46,7 +45,6 @@ import {
   checksFailedOn,
   linkPassed,
   mergeCheckDecides,
-  openingChainRun,
   replyChanges,
   replyReturn,
   returnLimit,
@@ -66,7 +64,6 @@ import {
   assertDoneBy,
   assertName,
   assertNoCycle,
-  assertOpener,
   assertOwner,
   assertStart,
   fullQueueReason,
@@ -76,11 +73,7 @@ import {
   latestStartTime,
 } from "./rules.ts";
 import { checkRunNow, runOpening, lastRunWorking, unrecordedRun } from "./run-now.ts";
-import {
-  DEFAULT_PROJECT_QUEUE,
-  queueAllowedModels,
-  type ProjectSettings,
-} from "./project-settings.ts";
+import type { ProjectSettings } from "./project-settings.ts";
 import type {
   AcceptOptions,
   OpenTaskInput,
@@ -94,14 +87,12 @@ import type {
   TaskAcceptActor,
   TaskBarStep,
   TaskCheckRunner,
-  TaskDoneRule,
   TaskFilter,
   TaskFinding,
   TaskMerger,
   TaskMessage,
   TaskOwner,
   TaskRuleChanges,
-  TaskRuleInput,
   TaskRules,
   TaskStart,
   Tasks,
@@ -125,65 +116,7 @@ import {
 import { compareQueueTasks, holdsPlace, QueuePlaces } from "./queue-places.ts";
 import { RunningChecks } from "./running-checks.ts";
 import { QueueStart } from "./queue-start.ts";
-
-const TASK_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
-const TASK_ID_RANDOM_LENGTH = 4;
-const MAX_TASK_ID_ATTEMPTS = 100;
-
-function localTaskDate(time: number): string {
-  const date = new Date(time);
-  const year = String(date.getFullYear() % 100).padStart(2, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}${month}${day}`;
-}
-
-function randomTaskIdSuffix(): string {
-  const bytes = new Uint8Array(TASK_ID_RANDOM_LENGTH);
-  crypto.getRandomValues(bytes);
-  let suffix = "";
-  for (const byte of bytes) {
-    suffix += TASK_ID_ALPHABET.charAt(byte % TASK_ID_ALPHABET.length);
-  }
-  return suffix;
-}
-
-interface NormalizedRules {
-  readonly after: readonly string[];
-  readonly start?: TaskStart | undefined;
-  readonly queue: string;
-  readonly checks: readonly string[];
-  readonly doneBy: TaskDoneRule;
-  readonly openerAuthorised: boolean;
-}
-
-function normalizeRules(
-  input: TaskRuleInput,
-  defaultQueue: string,
-  label = "rules",
-): NormalizedRules {
-  if (!isRecord(input)) throw new TaskRuleError(`${label} must be an object`);
-  const queue =
-    input.queue === undefined
-      ? requireText(defaultQueue, "queue")
-      : requireText(input.queue, `${label}.queue`);
-  const after = normalizeAfter(input.after, `${label}.after`);
-  const checks = assertChecks(input.checks);
-  const doneBy = input.doneBy ?? "accept";
-  assertDoneBy(doneBy);
-  const openerAuthorised = input.openerAuthorised ?? false;
-  assertBoolean(openerAuthorised, `${label}.openerAuthorised`);
-  const start = input.start;
-  if (start !== undefined) assertStart(start);
-  return {
-    after,
-    queue,
-    checks,
-    doneBy,
-    openerAuthorised,
-    ...(start === undefined ? {} : { start }),
-  };
-}
+import { TaskOpening } from "./task-opening.ts";
 
 /**
  * What stands for a task's result when its agent said nothing. A review has
@@ -218,15 +151,6 @@ function isOpenReview(task: Task | undefined): boolean {
   );
 }
 
-/** What the server itself says of a task it opens. */
-interface OpeningOptions {
-  readonly seriesId?: string | undefined;
-  readonly waived?: readonly string[] | undefined;
-  readonly proposed?: boolean | undefined;
-  readonly localOnly?: true | undefined;
-  readonly confirmed?: true | undefined;
-}
-
 function isRepeatNote(message: TaskMessage): boolean {
   return message.note === true;
 }
@@ -259,20 +183,17 @@ function accumulatedChanged(
 class TaskService implements Tasks {
   private readonly store: Store;
   private readonly clock: () => number;
-  private readonly generateId: () => string;
   private readonly maxCheckFailures: number;
   private readonly checks: TaskCheckRunner | undefined;
   private readonly merge: TaskMerger | undefined;
   private readonly places: QueuePlaces;
+  private readonly opening: TaskOpening;
   private readonly running: RunningChecks;
   private readonly starting: QueueStart;
 
   constructor(options: TasksOptions) {
     this.store = options.store;
     this.clock = options.clock ?? Date.now;
-    this.generateId =
-      options.newId ??
-      (() => `${localTaskDate(this.clock())}-${randomTaskIdSuffix()}`);
     this.maxCheckFailures = options.maxCheckFailures ?? DEFAULT_MAX_CHECK_FAILURES;
     if (
       !Number.isInteger(this.maxCheckFailures) ||
@@ -283,6 +204,7 @@ class TaskService implements Tasks {
     this.checks = options.checks;
     this.merge = options.merge;
     this.places = new QueuePlaces(this.store, options);
+    this.opening = new TaskOpening(this.store, this.clock, this.places, options);
     this.running = new RunningChecks(this.store, this.clock, this.places);
     this.starting = new QueueStart(this.store, this.clock, this.places, this.running);
     for (const task of restartedTaskLinks(taskMap(this.store), this.clock)) {
@@ -290,16 +212,6 @@ class TaskService implements Tasks {
     }
     this.restoreReviewStates();
     this.reconcileWorkingAgents();
-  }
-
-  private generateUniqueId(map: ReadonlyMap<string, Task>): string {
-    for (let attempt = 0; attempt < MAX_TASK_ID_ATTEMPTS; attempt += 1) {
-      const id = this.generateId();
-      if (!map.has(id)) return id;
-    }
-    throw new TaskRuleError(
-      `could not generate a unique task id after ${MAX_TASK_ID_ATTEMPTS} attempts`,
-    );
   }
 
   private restoreReviewStates(): void {
@@ -359,7 +271,7 @@ class TaskService implements Tasks {
     if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
       throw new TaskRuleError("open does not accept seriesId or waived");
     }
-    return this.openAt(input, undefined, undefined, {
+    return this.opening.openAt(input, undefined, undefined, {
       ...(options.localOnly === true ? { localOnly: true } : {}),
       ...(options.confirmed === true ? { confirmed: true } : {}),
     });
@@ -369,19 +281,10 @@ class TaskService implements Tasks {
     if (isRecord(input) && ("seriesId" in input || "waived" in input)) {
       throw new TaskRuleError("propose does not accept seriesId or waived");
     }
-    return this.openAt(input, undefined, undefined, {
+    return this.opening.openAt(input, undefined, undefined, {
       proposed: true,
       ...(options.localOnly === true ? { localOnly: true } : {}),
     });
-  }
-
-  private openAt(
-    input: OpenTaskInput,
-    at: number | undefined,
-    seededMessages?: readonly TaskMessage[],
-    internal: OpeningOptions = {},
-  ): Task {
-    return saveTask(this.store, this.openingTask(input, at, seededMessages, internal), "tasks:open");
   }
 
   /**
@@ -395,125 +298,11 @@ class TaskService implements Tasks {
     cause: string,
   ): { readonly run: Task; readonly template: Task } {
     const { input, seeded } = runOpening(template, now);
-    const opening = this.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived });
+    const opening = this.opening.openingTask(input, now, seeded, { seriesId: template.id, waived: template.waived });
     const changed = changeTask(template, now, { ...recorded, lastRunId: opening.id });
     const [run, saved] = saveTasks(this.store, [opening, changed], cause);
     if (run === undefined || saved === undefined) throw new TaskRuleError(`task "${opening.id}" was not stored`);
     return { run, template: saved };
-  }
-
-  /** The task an opening makes, not yet saved. */
-  private openingTask(
-    input: OpenTaskInput,
-    at: number | undefined,
-    seededMessages: readonly TaskMessage[] | undefined,
-    internal: OpeningOptions,
-  ): Task {
-    if (!isRecord(input)) throw new TaskRuleError("open needs a task input object");
-    assertOwner(input.owner);
-    assertOpener(input.opener);
-    const message = requireText(input.message, "message");
-    const settings = this.places.settingsForOwner(input.owner);
-    const defaultQueue = settings?.defaultQueue ?? DEFAULT_PROJECT_QUEUE;
-    const rules = normalizeRules(input.rules, defaultQueue);
-    const noQueues =
-      settings !== undefined && Object.keys(settings.queues).length === 0;
-    const defaultFallback =
-      input.owner.type === "project" && rules.queue === DEFAULT_PROJECT_QUEUE && noQueues;
-    if (
-      settings !== undefined &&
-      input.owner.type === "project" &&
-      settings.queues[rules.queue] === undefined &&
-      !defaultFallback
-    ) {
-      throw new TaskRuleError(`queue "${rules.queue}" is not in the project settings`);
-    }
-    if (
-      settings !== undefined &&
-      input.owner.type === "project" &&
-      settings.queues[rules.queue]?.agents.length === 0
-    ) {
-      throw new TaskRuleError(`queue "${rules.queue}" has no agents`);
-    }
-    const model = input.model === undefined ? undefined : requireText(input.model, "model");
-    if (model !== undefined) {
-      const allowed = queueAllowedModels(this.places.queueConfigForOwner(input.owner, rules.queue));
-      if (!allowed.includes(model)) {
-        const list = allowed.length === 0 ? "none" : allowed.join(", ");
-        throw new TaskRuleError(
-          `model "${model}" is not allowed in queue "${rules.queue}"; allowed models: ${list}`,
-        );
-      }
-    }
-    const now = at ?? this.clock();
-    const map = taskMap(this.store);
-    const maxOrder = [...map.values()].reduce(
-      (max, item) => Math.max(max, item.createdOrder ?? 0),
-      0,
-    );
-    let id: string;
-    if (input.id !== undefined) {
-      assertName(input.id, "task id");
-      if (map.has(input.id)) {
-        throw new TaskRuleError(`task "${input.id}" already exists`);
-      }
-      id = input.id;
-    } else {
-      id = this.generateUniqueId(map);
-    }
-    assertAfterExists(rules.after, (dep) => map.has(dep));
-    const repeating = isRepeatingStart(rules.start) && internal.seriesId === undefined;
-    const chain = chainForNewTask(input, settings, rules);
-    const chainRun = chain === undefined ? undefined : openingChainRun(input, settings);
-    const task: Task = {
-      id,
-      ...(input.title === undefined ? {} : { title: normalizeTitle(input.title) }),
-      ...(input.brief === undefined ? {} : { brief: requireText(input.brief, "brief") }),
-      ...(input.openerText === undefined
-        ? {}
-        : { openerText: requireText(input.openerText, "openerText") }),
-      ...(input.review === undefined
-        ? {}
-        : {
-            review: {
-              of: requireText(input.review.of, "review.of"),
-              commit: requireText(input.review.commit, "review.commit"),
-            },
-          }),
-      ...(input.treeOf === undefined ? {} : { treeOf: requireText(input.treeOf, "treeOf") }),
-      ...(input.reviewAutomatic === true ? { reviewAutomatic: true } : {}),
-      ...(input.reviewSeries === undefined ? {} : { reviewSeries: input.reviewSeries }),
-      createdOrder: maxOrder + 1,
-      owner: input.owner,
-      opener: input.opener,
-      rules,
-      ...(model === undefined ? {} : { model }),
-      state: internal.proposed === true ? "pending" : "queued",
-      messages:
-        seededMessages !== undefined
-          ? [...seededMessages]
-          : [{ text: message, time: now, ...(input.sender === undefined ? {} : { sender: input.sender }) }],
-      head: 0,
-      checked: -1,
-      merged: -1,
-      fails: 0,
-      waived: internal.waived === undefined ? [] : [...internal.waived],
-      accepted: false,
-      prepareRun: 0,
-      createdAt: now,
-      updatedAt: now,
-      ...(repeating ? { confirmed: internal.confirmed === true } : {}),
-      ...(internal.proposed === true ? { proposed: true } : {}),
-      ...(internal.localOnly === true ? { localOnly: true } : {}),
-      ...(internal.seriesId === undefined ? {} : { seriesId: internal.seriesId }),
-      ...(chain === undefined ? {} : { chain }),
-      ...(chainRun === undefined ? {} : { chainRun }),
-    };
-    const initial =
-      internal.proposed === true
-        ? changeTask(task, now, { reason: WAITING_FOR_ACCEPTANCE })
-        : this.places.refreshDependencyState(task, map, now);
-    return initial;
   }
 
   get(id: string): Task | undefined {
