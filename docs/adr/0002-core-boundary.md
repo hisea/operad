@@ -301,7 +301,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 | Find a skill | 查找技能 |
 | Add a folder… | 添加文件夹… |
 | Create | 新建 |
-| Changing the agent starts a new chat. The bot keeps its memory. | 更换 Agent 会开始新的对话，Bot 的记忆会保留。 |
+| Changing the agent keeps the chat going. The bot keeps its memory and is given the recent messages. | 更换 Agent 后对话会继续，Bot 的记忆会保留，并会看到最近的消息。 |
 | Remove this bot? Its folder stays on this computer. | 移除这个 Bot？它的文件夹会留在这台电脑上。 |
 | A bot with this name exists. | 已有同名的 Bot。 |
 | Another bot uses this folder. | 这个文件夹已被另一个 Bot 使用。 |
