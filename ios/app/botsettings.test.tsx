@@ -4,13 +4,13 @@
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { makeStandIn, type StandIn } from "./stand-in";
-import { chat, message } from "../../desktop/test/fixtures";
+import { bot, chat, message } from "../../desktop/test/fixtures";
 
 const CHAT = "bot-b1";
 
 function world(): StandIn {
   const w = makeStandIn();
-  w.bots = [{ id: "b1", name: "Research", agent: "claude", chat: CHAT }];
+  w.bots = [bot({ name: "Research", chat: CHAT })];
   w.topics["b1"] = [];
   w.chats[CHAT] = chat({ id: CHAT, messages: [message("m1", "Hello", { from: "person" })], lastEventId: "1" });
   w.answers["/v1/bots/b1"] = (body) => {

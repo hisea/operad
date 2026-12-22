@@ -43,20 +43,14 @@ const SETTINGS: ChatSettings = {
 
 function world(extra: Partial<Chat> = {}): StandIn {
   const w = makeStandIn();
-  w.chats[CHAT] = {
+  w.chats[CHAT] = chat({
     id: CHAT,
-    kind: "bot",
-    owner: "b1",
-    agent: "claude",
     model: "anthropic/claude-opus-5",
     context: { used: 76_000, window: 200_000 },
     settings: SETTINGS,
     messages: [person("m1", "Anything tomorrow?"), agent("m2", "A review at ten.")],
-    questions: [],
-    answered: [],
-    lastEventId: "5",
     ...extra,
-  };
+  });
   return w;
 }
 

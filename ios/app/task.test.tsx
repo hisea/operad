@@ -5,7 +5,7 @@
 import { expect, open, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
 import { OTHER_SERVER, SERVER, TOKEN, chatIn, event, makeStandIn, routes, type StandIn } from "./stand-in";
-import { chat, message, task } from "../../desktop/test/fixtures";
+import { bot, chat, message, task } from "../../desktop/test/fixtures";
 import type { AnsweredQuestion, LinkProgress, Message, Question, TaskDetail, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -971,7 +971,7 @@ for (const [language, field] of [
   test(`${language}: a task's chat still names its agent in the field and signs its replies with it`, async () => {
     const w = makeStandIn();
     withTask(w, "t1", { messages: [person("m1", "Do the work"), agent("m2", "On it.")] });
-    w.bots = [{ id: "b1", name: "Tech Lead", agent: "pi", chat: "chat-b1" }];
+    w.bots = [bot({ name: "Tech Lead", agent: "pi" })];
     const app = await openTask(w, "t1", { languages: [language] });
     await app.waitFor("id:who:m2");
     expect(app.shows(`text:${field}`)).toBe(true);

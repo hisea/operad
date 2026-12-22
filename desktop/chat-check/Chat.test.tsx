@@ -4210,8 +4210,10 @@ for (const height of [800, 560]) {
     const popup = boxOf(app, "id:skills-popup");
     const field = boxOf(app, "id:message-field");
     expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+    expect(popup.y - 6).toBeGreaterThanOrEqual(boxOf(app, "id:chat-area").y);
     expect(popup.x).toBe(field.x + 22 + 6);
-    expect(popup.y).toBeGreaterThanOrEqual(8);
+    // What gives way scrolls: the way to the bot's settings stays in the menu.
+    expect(app.layout("id:manage-skills")?.clipped).toBe(false);
   });
 }
 

@@ -7,8 +7,8 @@ import { openPhone } from "./test-app";
 import { operadClient } from "../../desktop/src/api/operad-api";
 import { addFiles, heldOf, removeFile } from "./files";
 import { SERVER, TOKEN, chatIn, event, makeStandIn, type StandIn } from "./stand-in";
-import { chat, message, task, taskDetail } from "../../desktop/test/fixtures";
-import type { Message } from "../../desktop/src/api/operad-api";
+import { bot, chat, message, task, taskDetail } from "../../desktop/test/fixtures";
+import type { Chat, Message } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const MINUTE = 60_000;
@@ -29,9 +29,9 @@ const person = (id: string, text: string, extra: Partial<Message> = {}) => messa
 const agent = (id: string, text: string) => message(id, text, { time: NOW - 5 * MINUTE });
 
 /** A bot's chat whose last message is the person's: a reply runs. `waiting` is there, so the server tells of waiting messages. */
-function botWorld(extra: Record<string, unknown> = {}, messages: readonly Message[] = [person("m1", "Anything tomorrow morning?")]): StandIn {
+function botWorld(extra: Partial<Chat> = {}, messages: readonly Message[] = [person("m1", "Anything tomorrow morning?")]): StandIn {
   const w = makeStandIn();
-  w.chats[CHAT] = { id: CHAT, kind: "bot", owner: "b1", agent: "claude", messages, questions: [], answered: [], lastEventId: "5", waiting: [], ...extra };
+  w.chats[CHAT] = chat({ id: CHAT, messages, waiting: [], ...extra });
   return w;
 }
 
@@ -376,7 +376,7 @@ test("the field is emptied on sending: a refused message comes back in front of 
   }
 });
 
-const waitingOf = (id: string, text: string, extra: Record<string, unknown> = {}) => person(id, text, { time: NOW - MINUTE, ...extra });
+const waitingOf = (id: string, text: string, extra: Partial<Message> = {}) => person(id, text, { time: NOW - MINUTE, ...extra });
 
 function waitingWorld(): StandIn {
   return botWorld({ waiting: [waitingOf("w1", "Also show the picture at half size on a narrow window."), waitingOf("w2", "And keep the alt text.")] });
@@ -574,7 +574,7 @@ test("in Chinese the words of the field are the desktop's Chinese words", async 
 // A bot's chat is the bot's: its field and its replies carry the bot's name, not the agent's.
 const namedWorld = (name: string): StandIn => {
   const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), agent("m2", "On it.")]);
-  w.bots = [{ id: "b1", name, agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name, agent: "pi" })];
   return w;
 };
 
@@ -599,7 +599,7 @@ for (const [language, field, other] of [
 test("a session's message in a bot's chat is signed with the bot's name, never its id", async () => {
   const report = message("m3", "Done.", { from: "person", time: 3_000, sender: { type: "session", id: "s1" } });
   const w = botWorld({ agent: "pi" }, [person("m1", "Status?"), report]);
-  w.bots = [{ id: "b1", name: "写作助手", agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name: "写作助手", agent: "pi" })];
   const app = await openBot(w);
   await app.waitFor("id:message:m3");
   expect(app.shows("id:message:m3 >> text:写作助手")).toBe(true);
@@ -612,7 +612,7 @@ test("a bot renamed while its chat is open shows the new name in the field and o
   const app = await openBot(w);
   await app.waitFor("id:who:m2");
   expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
-  w.bots = [{ id: "b1", name: "Architect", agent: "pi", chat: CHAT }];
+  w.bots = [bot({ name: "Architect", agent: "pi" })];
   await clockOf(app).runFor(6_000);
   await app.waitFor("id:who:m2 >> text:Architect");
   expect(app.shows("text:Message Architect…")).toBe(true);
