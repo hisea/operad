@@ -5,7 +5,8 @@
 import type { Inbox, Owner, TaskSummary } from "../api/operad-api";
 import { chainRows } from "./chain";
 import { itemTask, workingLine } from "./phoneinbox";
-import { ago, filterTasks, groupByState, shortModel, type TasksFilter } from "./steps";
+import { modelTextFrom } from "./modelnames";
+import { ago, filterTasks, groupByState, type TasksFilter } from "./steps";
 import { taskListRows, type TaskListOptions } from "./tasks";
 import { WORDS } from "./words";
 
@@ -83,7 +84,7 @@ export function nextShown(shown: number, total: number): number {
  */
 export function rowLine(task: TaskSummary, now: number): string {
   if (task.state !== "done" && task.state !== "closed") return workingLine(task, now);
-  return WORDS.joined([shortModel(task.model), WORDS.agoLine(ago(now, task.updatedAt))].filter((part) => part !== ""));
+  return WORDS.joined([modelTextFrom(task), WORDS.agoLine(ago(now, task.updatedAt))].filter((part) => part !== ""));
 }
 
 /** How many items of the inbox wait on a project or a bot: the number beside its row. */

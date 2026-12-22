@@ -23,7 +23,7 @@ import {
   createWorkerProcessSession,
   type WorkerProcessProgram,
 } from "../worker/process-session.ts";
-import { accessForNode, createNodeSession } from "../worker/node-session.ts";
+import { accessForNode, createNodeSession, nodeRefusal } from "../worker/node-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type {
@@ -138,9 +138,8 @@ export class PiAdapter implements AgentAdapter {
    */
   private openOnNode(request: AgentStartRequest, node: AgentNode, resume?: string): AgentSession {
     const options = this.options;
-    if ((request.skills ?? []).length > 0 || mcpServersOf(request).length > 0) {
-      return createRefusedSession(`an agent on worker node "${node.name}" takes no skills and no tool servers`, resume ?? null);
-    }
+    const refusal = nodeRefusal(request, node);
+    if (refusal !== undefined) return createRefusedSession(refusal, resume ?? null);
     const model = request.model ?? options.model;
     const thinkingLevel = THINKING_LEVELS.find((level) => level === request.effort) ?? options.thinkingLevel;
     const input: Omit<WorkerInput, "cwd" | "authPath" | "modelsPath" | "agentDir" | "sessionDir"> = {
@@ -157,6 +156,7 @@ export class PiAdapter implements AgentAdapter {
       ...(options.prune === undefined ? {} : { prune: options.prune }),
     };
     return createNodeSession({
+      agent: "pi",
       node,
       input: { ...input },
       ...(resume === undefined ? {} : { resume }),

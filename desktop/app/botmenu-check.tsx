@@ -9,6 +9,7 @@ import { ModelMenu } from "./botmenu";
 
 const params = (host.params ?? {}) as Record<string, unknown>;
 const models = (params["models"] as string[] | undefined) ?? [];
+const modelOptions = params["modelOptions"] as { readonly value: string; readonly displayName?: string }[] | undefined;
 const chosen = params["chosen"] as string | undefined;
 
 function App() {
@@ -20,7 +21,7 @@ function App() {
     model: chosen === undefined ? { value: models[0], isDefault: true } : { value: chosen, isDefault: false },
     effort: { isDefault: true },
     access: { value: "plan", isDefault: true },
-    options: { models, typed: false, efforts: ["low", "high"], access: ["plan", "edits", "full"] },
+    options: { models, ...(modelOptions === undefined ? {} : { modelOptions }), typed: false, efforts: ["low", "high"], access: ["plan", "edits", "full"] },
   };
   return (
     <View class="h-full justify-end bg-sheet p-6">

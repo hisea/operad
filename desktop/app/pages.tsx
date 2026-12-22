@@ -13,7 +13,8 @@ import { messageOf } from "../src/logic/host";
 import { taskControls, type DoneAsk } from "../src/logic/taskcontrols";
 import { httpsLink } from "../src/logic/links";
 import { clampListWidth, listMax } from "../src/logic/listwidth";
-import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
+import { ago, checkDuration, checksFailed, filterTasks, groupByState, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
+import { modelTextFrom } from "../src/logic/modelnames";
 import { askedApproval, chainFailed, chainLineChangeIn, chainRowLinksChangeIn, chainRows } from "../src/logic/chain";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
@@ -659,14 +660,22 @@ export function useTaskControls(options: {
 
 /** The line under a task title: step bars, state said once, and model at the right end. An id in the state's words is a pill; no elapsed time. */
 export function StateLine(props: { readonly task: TaskSummary; readonly check?: CheckResult; readonly asking?: boolean }) {
-  const model = shortModel(props.task.model);
+  const model = modelTextFrom(props.task);
   return (
     <View testID={`state-line:${props.task.id}`} class="flex-row items-center gap-[calc(var(--u)*10)]">
       <Steps task={props.task} {...(props.check === undefined ? {} : { check: props.check })} asking={props.asking === true} />
       <View class="min-w-0 flex-1">
         <IdLine testID={`state-text:${props.task.id}`} slot={`state:${props.task.id}`} line={taskStateLine(props.task)} class="text-(length:--fs-ui-13) leading-[18px] text-weak line-clamp-1" />
       </View>
-      {model === "" ? null : <Text testID={`state-model:${props.task.id}`} class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak">{model}</Text>}
+      {model === "" ? null : (
+        <Text
+          testID={`state-model:${props.task.id}`}
+          {...(props.task.model === undefined || props.task.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.task.model}</Text> })}
+          class="shrink-0 text-(length:--fs-ui-13) leading-[18px] text-weak"
+        >
+          {model}
+        </Text>
+      )}
     </View>
   );
 }
@@ -1105,7 +1114,7 @@ function TableRow(props: {
     }
     return note;
   };
-  const model = shortModel(task.model);
+  const model = modelTextFrom(task);
   const selected = props.selected === true;
   const chained = task.progress !== undefined;
   const expanded = (): boolean => chainRowOpen(task);
@@ -1177,7 +1186,12 @@ function TableRow(props: {
           {props.cols.showModel ? (
             <View testID={`col-model:${task.id}`} class="w-[156px] shrink-0 flex-row items-center gap-[calc(var(--u)*8)]">
               <AgentIcon agent={task.agent} color={token("weak")} />
-              <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-mid line-clamp-1">{model}</Text>
+              <Text
+                {...(task.model === undefined || task.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{task.model}</Text> })}
+                class="min-w-0 flex-1 text-(length:--fs-ui-13) text-mid line-clamp-1"
+              >
+                {model}
+              </Text>
             </View>
           ) : null}
         </BaseButton>

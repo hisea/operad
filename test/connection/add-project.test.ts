@@ -22,6 +22,8 @@ import {
   requestWorld,
   SecretMask,
   type Bot,
+  type ModelAnswer,
+  type ModelCatalog,
   type ProjectQuestions,
   defaultAccess,
   withAccessLevel,
@@ -48,8 +50,8 @@ interface World extends Fixture {
   readonly questions: ProjectQuestions;
 }
 
-async function world(mask?: SecretMask): Promise<World> {
-  const f = await fixture(mask === undefined ? {} : { mask });
+async function world(mask?: SecretMask, models?: ModelCatalog): Promise<World> {
+  const f = await fixture({ ...(mask === undefined ? {} : { mask }), ...(models === undefined ? {} : { models }) });
   open = f;
   const home = join(f.root, "home");
   mkdirSync(home, { recursive: true });
@@ -60,6 +62,7 @@ async function world(mask?: SecretMask): Promise<World> {
     served: () => f.served,
     home,
     agentNames: ["fake", "claude", "pi"],
+    ...(models === undefined ? {} : { models }),
     log: (line) => f.logged.push(line),
   });
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
@@ -98,6 +101,12 @@ function repositoryIn(root: string, name: string): string {
 
 const OWN = { agent: "claude", model: "opus", test_command: "bun test" };
 
+/** What the fake model catalog says of claude's opus. */
+const OPUS_NAMED: ModelCatalog = {
+  read: (agent: string): ModelAnswer =>
+    agent === "claude" ? { kind: "listed", models: [{ value: "opus", displayName: "Opus 5.6" }] } : { kind: "waiting" },
+};
+
 async function asked(f: Fixture, chat = "bot-ada") {
   const question = ((await f.chats.get(chat))?.pending ?? [])[0];
   if (question === undefined) throw new Error("no question");
@@ -132,6 +141,20 @@ describe("proposing a project", () => {
     expect(question.freeText).toBe(true);
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
     expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
+  });
+
+  test("the Agent detail shows the display name the agent gives, while the settings file keeps the raw value", async () => {
+    const f = await world(undefined, OPUS_NAMED);
+    const folder = repository(f, "tkrs");
+    await ok(f, "add_project", { folder, ...OWN }, f.token);
+    const question = await asked(f);
+    expect(question.details?.find((detail) => detail.label === "Agent")).toEqual({ label: "Agent", value: "claude · Opus 5.6" });
+    const file = question.details?.find((detail) => detail.label === ".operad/project.json")?.value ?? "";
+    expect(JSON.parse(file)).toEqual({ checks: ["bun test"], queues: { default: { agents: [{ agent: "claude", models: ["opus"] }], places: 1 } } });
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
+    expect(JSON.parse(readFileSync(join(folder, ".operad", "project.json"), "utf8"))).toMatchObject({
+      queues: { default: { agents: [{ agent: "claude", models: ["opus"] }] } },
+    });
   });
 
   test("a bot that has only a topic chat is asked in that chat", async () => {
@@ -785,6 +808,21 @@ describe("taking a project out of the list", () => {
     expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("Removed: project alpha.");
     expect(listed(f)).toEqual({});
     expect(existsSync(join(f.root, "alpha", ".operad", "project.json"))).toBe(true);
+  });
+
+  test("the Agent detail of a removal shows the display name, and the settings file keeps the raw value", async () => {
+    const f = await world(undefined, OPUS_NAMED);
+    const folder = repository(f, "named", {
+      ".operad/project.json": JSON.stringify({ queues: { default: { agents: [{ agent: "claude", models: ["opus"] }], places: 1 } } }),
+    });
+    writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { named: { path: folder } } }));
+    await ok(f, "remove_project", { project: "named" }, f.token);
+    const question = await asked(f);
+    expect(question.details?.find((detail) => detail.label === "Agent")).toEqual({ label: "Agent", value: "claude · Opus 5.6" });
+    const shown = question.details?.find((detail) => detail.label === ".operad/project.json")?.value ?? "";
+    expect(JSON.parse(shown)).toEqual({ queues: { default: { agents: [{ agent: "claude", models: ["opus"] }], places: 1 } } });
+    await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
+    expect(listed(f)).toEqual({});
   });
 
   test("a project whose settings file is empty or broken still can be removed, with its text in the row", async () => {

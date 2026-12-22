@@ -106,6 +106,8 @@ export interface ScheduledView {
   readonly lastSkip?: string | undefined;
   /** The model its runs use, when one is named or resolved. */
   readonly model?: string | undefined;
+  /** The name to show of the model, when its agent gives one. */
+  readonly modelDisplayName?: string | undefined;
   /** How many runs it opened in all. */
   readonly runCount: number;
   /** How many of all its runs went wrong, however old. */
@@ -140,6 +142,7 @@ export function scheduledView(
   task: Task,
   all: readonly Task[],
   modelOf: (task: Task) => string | undefined = () => undefined,
+  modelDisplayNameOf: (task: Task, model: string | undefined) => string | undefined = () => undefined,
 ): ScheduledView | undefined {
   const start = task.rules.start;
   if (start === undefined) return undefined;
@@ -149,6 +152,7 @@ export function scheduledView(
   const confirmed = isRepeatingStart(start) ? task.confirmed === true : true;
   const next = paused || !confirmed ? undefined : nextStartTime(task);
   const model = modelOf(task);
+  const modelDisplayName = modelDisplayNameOf(task, model);
   return {
     id: task.id,
     ...(task.title === undefined ? {} : { title: task.title }),
@@ -160,6 +164,7 @@ export function scheduledView(
     ...(next === undefined ? {} : { next }),
     ...(task.lastSkip === undefined ? {} : { lastSkip: task.lastSkip }),
     ...(model === undefined ? {} : { model }),
+    ...(modelDisplayName === undefined ? {} : { modelDisplayName }),
     runCount: runs.length,
     failedCount: runs.filter(runFailed).length,
     runs: runs.slice(0, SCHEDULED_RUNS).map(runOf),
@@ -170,9 +175,10 @@ export function scheduledView(
 export function listScheduled(
   all: readonly Task[],
   modelOf?: (task: Task) => string | undefined,
+  modelDisplayNameOf?: (task: Task, model: string | undefined) => string | undefined,
 ): readonly ScheduledView[] {
   return all
     .filter(isScheduled)
     .sort((left, right) => left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1))
-    .flatMap((task) => scheduledView(task, all, modelOf) ?? []);
+    .flatMap((task) => scheduledView(task, all, modelOf, modelDisplayNameOf) ?? []);
 }

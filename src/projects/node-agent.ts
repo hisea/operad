@@ -9,7 +9,7 @@
 import { closeSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentNode, AgentNodeFailure } from "../agents/adapter.ts";
+import { NODE_AGENTS, type AgentNode, type AgentNodeFailure } from "../agents/adapter.ts";
 import { readNodeSessionId } from "../agents/session-place.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { messageOf } from "../platform/support.ts";
@@ -21,9 +21,6 @@ import { lookAgain, runNodeCommand } from "./node-check.ts";
 import { nodeTaskKey, nodeTasksKey, noWorkerNodes, type WorkerNodeAgents, type WorkerNodeHost } from "./node-session.ts";
 import { resolveRemote } from "./worktree.ts";
 import { unknownWorkerNodeReason, workerNodeCouldNotTake, workerNodeDoesNotAnswer } from "./worker-nodes.ts";
-
-/** The only agent a worker node runs. */
-export const NODE_AGENT = "pi";
 
 export interface QueueNode {
   readonly queue: string;
@@ -38,8 +35,8 @@ export function agentQueueNode(settings: ProjectSettings, queue: string | undefi
 }
 
 /** The one line when a queue of a worker node gave the task another agent. */
-export function nodeRunsOnlyPi(at: QueueNode): string {
-  return `queue "${at.queue}" names worker node "${at.name}", which runs only the agent ${NODE_AGENT}`;
+export function nodeRunsOnlyThose(at: QueueNode): string {
+  return `queue "${at.queue}" names worker node "${at.name}", which runs only the agents ${NODE_AGENTS.join(" and ")}`;
 }
 
 /** A work tree of the server's machine an agent on a node works for. */

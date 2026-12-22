@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  ClaudeAdapter,
   PiAdapter,
   nodeSessionId,
   readNodeSessionId,
@@ -43,7 +44,12 @@ class PlayedNode implements AgentNode {
   }
 }
 
-const adapter = new PiAdapter({ home: "/server/home", piCommand: "/server/bin/pi", secretValues: ["hush"] });
+/** The agents a node runs, each as the server sets it up. */
+const ADAPTERS = {
+  pi: new PiAdapter({ home: "/server/home", piCommand: "/server/bin/pi", secretValues: ["hush"] }),
+  claude: new ClaudeAdapter({ command: "/server/bin/claude", home: "/server/home", secretValues: ["hush"] }),
+};
+const AGENTS: ("pi" | "claude")[] = ["pi", "claude"];
 
 async function eventsOf(session: AgentSession): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
@@ -54,10 +60,6 @@ async function eventsOf(session: AgentSession): Promise<AgentEvent[]> {
 /** How the session ends. */
 async function lastOf(session: AgentSession): Promise<AgentEvent | undefined> {
   return (await eventsOf(session)).at(-1);
-}
-
-function start(node: AgentNode): Promise<AgentSession> {
-  return adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, model: "fake/m", node });
 }
 
 const RESULT = { type: "result", result: "done", sessionId: "/there/s.jsonl", usage: {}, cost: null, finalMessage: "ok" };
@@ -74,14 +76,29 @@ describe("the place of a session", () => {
   });
 });
 
-describe("a pi session on a worker node", () => {
-  test("is given no path, no pi command and no secret of this machine", async () => {
+describe.each(AGENTS)("a session of %s on a worker node", (agent) => {
+  const adapter = ADAPTERS[agent];
+  const start = (node: AgentNode): Promise<AgentSession> => adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, model: "fake/m", node });
+
+  test("is given no path, no command and no secret of this machine", async () => {
     const node = new PlayedNode();
     const session = await start(node);
+    expect(node.request?.agent).toBe(agent);
     const input = node.request?.input ?? {};
     expect(Object.keys(input).sort()).toEqual(["access", "model", "prompt"]);
     expect(JSON.stringify(input)).not.toContain("/server");
     expect(JSON.stringify(input)).not.toContain("hush");
+    node.write(RESULT);
+    node.end();
+    await eventsOf(session);
+  });
+
+  test("a variable of the profile reaches it", async () => {
+    const node = new PlayedNode();
+    const env = { BUILD: "1", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", VERTEX_REGION_CLAUDE_X: "r" };
+    const session = await adapter.start({ cwd: "/server/tree", prompt: "go", access: { env }, node });
+    // claude signs in by the node's own sign-in and nothing else; pi takes keys as it always did.
+    expect(node.request?.input["access"]).toEqual({ env: agent === "claude" ? { BUILD: "1" } : env });
     node.write(RESULT);
     node.end();
     await eventsOf(session);
@@ -250,10 +267,10 @@ describe("a pi session on a worker node", () => {
   test("a missing sign-in says to sign in on the node, and offers no command for this machine", async () => {
     const node = new PlayedNode();
     const session = await start(node);
-    node.write({ ...RESULT, result: "failed", message: "No API key found", signInCommand: "pi login" });
+    node.write({ ...RESULT, result: "failed", message: "No API key found", signInCommand: `${agent} login` });
     node.end({ exitCode: 1 });
     const end = await lastOf(session);
-    expect(end).toMatchObject({ reason: "failed", message: 'No API key found (on worker node "linux", run: pi login)' });
+    expect(end).toMatchObject({ reason: "failed", message: `No API key found (on worker node "linux", run: ${agent} login)` });
     expect(end).not.toHaveProperty("signInCommand");
   });
 

@@ -25,6 +25,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { writeFileAtomicSync } from "../platform/atomic-write.ts";
 import { isRecord, messageOf, canonicalPath, readTextIfThere } from "../platform/support.ts";
+import { catalogModelName, type ModelCatalog } from "../agents/index.ts";
 import type { JsonObject, NewFact, Store } from "../store/index.ts";
 import {
   PROJECT_SETTINGS_FILE,
@@ -186,6 +187,8 @@ export interface ProjectRequestWorld {
   readonly unended: (project: string) => number;
   /** The agents this server can run. */
   readonly agentNames: readonly string[];
+  /** What the agents say of their models, for the names the questions show. */
+  readonly models?: ModelCatalog | undefined;
 }
 
 function isInside(folder: string, parent: string): boolean {
@@ -300,12 +303,13 @@ export interface ProposedSettings {
   readonly model?: string | undefined;
 }
 
-function agentOf(settings: ResolvedProjectSettings): string | undefined {
+function agentOf(settings: ResolvedProjectSettings, models?: ModelCatalog): string | undefined {
   const entry = settings.queues[settings.defaultQueue]?.agents[0];
   if (entry === undefined) return undefined;
   if (typeof entry === "string") return entry;
   const model = entry.models?.[0];
-  return model === undefined ? entry.agent : `${entry.agent} · ${model}`;
+  if (model === undefined) return entry.agent;
+  return `${entry.agent} · ${catalogModelName(models, entry.agent, model) ?? model}`;
 }
 
 /** The text of a settings file made for a folder: its test command, its default agent and model, and its branch when it is not `main`. */
@@ -385,7 +389,7 @@ export function planAdd(
     settingsHash: kept ? textHash(own) : "",
     identity: folderIdentity(path),
     testCommands: settings.checks.map(commandText),
-    agent: agentOf(settings),
+    agent: agentOf(settings, world.models),
   };
 }
 
@@ -418,7 +422,7 @@ export function planRemove(id: string, world: ProjectRequestWorld): RemovePlan {
     path,
     hasSettings: existsSync(file),
     testCommands: read.settings.checks.map(commandText),
-    agent: agentOf(read.settings),
+    agent: agentOf(read.settings, world.models),
     shown: readTextIfThere(file).trimEnd(),
   };
 }

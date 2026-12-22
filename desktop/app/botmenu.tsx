@@ -1,13 +1,13 @@
 // The menu on the model's name and the list of commands of a bot's message field (board Composer, states 4 and 5).
 import { computed, effect, keymap, linkedSignal, Scroll, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input, Menu, MenuItem, Submenu } from "nsh/base";
-import type { ViewRef } from "nsh/types";
+import type { JSX, ViewRef } from "nsh/types";
 import { AgentIcon } from "./agentmark";
 import { FILL, popupMotion, popupPresence } from "./motion";
 import type { ChatSettings, Context } from "../src/api/operad-api";
 import { choicesOf, hasList, markedRuns, modelGroups, modelRowsOf, moved, reasonFor, valueText, type Command, type MenuList, type ModelRow } from "../src/logic/botmenu";
 import { contextColumns, contextRing } from "../src/logic/context";
-import { shortModel } from "../src/logic/steps";
+import { modelEntriesOf, modelLabel, type ModelLabel } from "../src/logic/modelnames";
 import { WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
@@ -35,7 +35,15 @@ export function ModelMenu(props: {
   readonly onChoose: (list: MenuList, value: string | null) => void;
 }) {
   const { settings, open } = props;
-  const name = (): string => shortModel(settings.model.value ?? props.model) || WORDS.model;
+  const current = (): ModelLabel | undefined => {
+    const value = settings.model.value ?? props.model;
+    return value === undefined || value === "" ? undefined : modelLabel(value, modelEntriesOf(settings.options), { displayName: settings.model.displayName });
+  };
+  const name = (): string => current()?.label || WORDS.model;
+  const tooltip = (label: ModelLabel | undefined): { readonly tooltip?: JSX.Element } =>
+    label === undefined ? {} : { tooltip: <Text class="text-xs text-ink">{label.tooltip}</Text> };
+  const detailTip = (value: string | undefined): { readonly tooltip?: JSX.Element } =>
+    value === undefined || value === "" ? {} : { tooltip: <Text class="text-xs text-ink">{value}</Text> };
   // The model list: what is searched, the row the arrows are on, and the rows the list scrolls to.
   // The list opens on the chosen model, with an empty search: both start again whenever the menu changes what it shows.
   const query = linkedSignal(() => {
@@ -118,6 +126,7 @@ export function ModelMenu(props: {
         return (
           <MenuItem
             testID={`choice:${list}:${choice.value ?? "default"}`}
+            {...(list === "model" ? detailTip(choice.value ?? undefined) : {})}
             checked={choice.chosen}
             role="menuitemradio"
             disabled={choice.dimmed}
@@ -126,8 +135,9 @@ export function ModelMenu(props: {
             style={FILL} class="min-h-[34px] w-full flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) px-[calc(var(--u)*10)] hover:bg-fill focus:bg-fill disabled:opacity-45"
           >
             {list === "agent" ? <AgentIcon agent={choice.agent} color={token("ink")} /> : null}
-            <View class="min-w-0 flex-1">
+            <View class="min-w-0 flex-1 flex-row items-center gap-[calc(var(--u)*8)]">
               <Text class="text-(length:--fs-ui-13) text-ink line-clamp-1">{choice.label}</Text>
+              {choice.detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{choice.detail}</Text>}
               {list === "agent" && why !== undefined ? <Text testID={`why:${choice.value ?? "default"}`} class="text-xs text-weak">{why}</Text> : null}
             </View>
             {choice.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
@@ -142,6 +152,7 @@ export function ModelMenu(props: {
       {!hasList(settings, "model") ? null : (
       <MenuItem
         testID="menu:model"
+        {...tooltip(current())}
         onFocusIn={() => {
           onModel = true;
         }}
@@ -220,6 +231,7 @@ export function ModelMenu(props: {
                   return (
                     <BaseButton
                       testID={`choice:model:${row.value ?? "default"}`}
+                      {...(row.id === undefined ? {} : detailTip(row.id))}
                       ref={(el) => {
                         rowViews.set(at, el);
                       }}
@@ -235,6 +247,7 @@ export function ModelMenu(props: {
                       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-ink line-clamp-1">
                         {markedRuns(row.label, row.marked).map((run) => (run.marked ? <Text class="font-semibold underline">{run.text}</Text> : run.text))}
                       </Text>
+                      {row.detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{row.detail}</Text>}
                       {row.chosen ? <Icon name="check" color={token("mid")} size={14} /> : null}
                     </BaseButton>
                   );
@@ -265,6 +278,7 @@ export function ModelMenu(props: {
         <BaseButton
           testID="model-menu"
           accessibilityLabel={WORDS.joined([WORDS.model, name()])}
+          {...tooltip(current())}
           style={FILL}
           class={`h-7 flex-row items-center gap-[calc(var(--u)*6)] rounded-full pr-[calc(var(--u)*8)] pl-[calc(var(--u)*10)] hover:bg-fill focus-visible:ring-2 focus-visible:ring-now ${open() === undefined ? "" : "bg-fill"}`}
         >

@@ -28,6 +28,11 @@ const SETTINGS = {
   access: own(),
   options: {
     models: ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5", "openai/gpt-6"],
+    modelOptions: [
+      { value: "anthropic/claude-opus-5", displayName: "Opus 5.6" },
+      { value: "anthropic/claude-sonnet-5", displayName: "Sonnet 5.6" },
+      { value: "openai/gpt-6" },
+    ],
     efforts: ["low", "high"],
     access: ["plan", "edits", "full"],
   },
@@ -68,13 +73,58 @@ function takes(w: StandIn, answer: Record<string, unknown>): void {
   w.answers[`/v1/chats/${CHAT}/settings`] = () => ({ body: { ...SETTINGS, ...answer } });
 }
 
+test("the model sheet and its list show the agent's names, search both name and value, and show values when names repeat", async () => {
+  const w = world();
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:chat-sheet");
+  expect(app.accessibility("id:menu:model")?.label).toBe("Model, Opus 5.6");
+  await app.press("id:menu:model");
+  await app.waitFor("id:list:model");
+  expect(app.texts()).toContain("Opus 5.6");
+  expect(app.texts()).toContain("anthropic/claude-opus-5");
+  await app.type("id:model-search", "Sonnet 5.6");
+  await app.waitFor("id:choice:model:openai/gpt-6", { state: "gone" });
+  expect(app.shows("id:choice:model:anthropic/claude-sonnet-5")).toBe(true);
+  await app.clear("id:model-search");
+  await app.type("id:model-search", "openai/gpt-6");
+  expect(app.shows("id:choice:model:openai/gpt-6")).toBe(true);
+  expect(app.shows("id:choice:model:anthropic/claude-opus-5")).toBe(false);
+});
+
+test("two models with the same name both show their value too", async () => {
+  const w = world();
+  const chat = w.chats[CHAT] as Record<string, unknown>;
+  w.chats[CHAT] = {
+    ...chat,
+    settings: {
+      ...SETTINGS,
+      options: {
+        ...SETTINGS.options,
+        models: ["anthropic/claude-opus-5", "openai/opus"],
+        modelOptions: [
+          { value: "anthropic/claude-opus-5", displayName: "Opus" },
+          { value: "openai/opus", displayName: "Opus" },
+        ],
+      },
+    },
+  };
+  const app = await openBot(w);
+  await app.press("id:chat-menu");
+  await app.waitFor("id:chat-sheet");
+  await app.press("id:menu:model");
+  await app.waitFor("id:list:model");
+  expect(app.texts()).toContain("anthropic/claude-opus-5");
+  expect(app.texts()).toContain("openai/opus");
+});
+
 test("the ring beside Add a file opens a sheet with the model, the effort, the access and the context used", async () => {
   const app = await openBot(world());
   expect(app.shows("id:context-ring")).toBe(true);
   expect(app.accessibility("id:chat-menu")?.label).toBe("Agent, Model, Effort, Access, Context used: 38%");
   await app.press("id:chat-menu");
   await app.waitFor("id:chat-sheet");
-  expect(app.accessibility("id:menu:model")?.label).toBe("Model, claude-opus-5");
+  expect(app.accessibility("id:menu:model")?.label).toBe("Model, Opus 5.6");
   expect(app.accessibility("id:menu:effort")?.label).toBe("Effort, Default");
   expect(app.accessibility("id:menu:access")?.label).toBe("Access, Default");
   expect(app.texts()).toContain("Context used");
