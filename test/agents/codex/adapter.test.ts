@@ -400,7 +400,7 @@ describe("the codex adapter", () => {
     expect(env.methods()).toContain("turn/steer");
   });
 
-  test.each<{ title: string; vars: Readonly<Record<string, string>>; stop: boolean; ends: string }>([
+  test.each<{ title: string; vars: Readonly<Record<string, string>>; stop: boolean; ends: "failed" | "cancelled" }>([
     { title: "before a turn that never starts", vars: { FAKE_CODEX_TURN_START_ERROR: "the turn could not start" }, stop: false, ends: "failed" },
     { title: "and still waiting when the session is stopped", vars: {}, stop: true, ends: "cancelled" },
   ])("a message sent $title is reported not taken", async ({ vars, stop, ends }) => {
