@@ -1364,10 +1364,36 @@ describe("the codes and data of task waiting reasons", () => {
     });
     expect(taskReasonLine("the plan was closed")).toEqual({ code: "link-closed", text: "the plan was closed", kind: "plan" });
     expect(taskReasonLine("code could not be opened")).toEqual({ code: "link-could-not-be-opened", text: "code could not be opened", kind: "code" });
+    expect(taskReasonLine("claude could not be started: its files could not be downloaded")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded",
+    });
+    expect(taskReasonLine("claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded: offline",
+      detail: "offline",
+    });
+    expect(noteLine("claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "claude-download-failed",
+      text: "claude could not be started: its files could not be downloaded: offline",
+      detail: "offline",
+    });
     expect(taskReasonLine("the agent stopped (failed): detail")).toEqual({
       code: "agent-stopped",
       text: "the agent stopped (failed): detail",
       detail: "failed: detail",
+    });
+    expect(taskReasonLine("the agent stopped (failed): claude could not be started: its files could not be downloaded: offline")).toEqual({
+      code: "agent-stopped",
+      text: "the agent stopped (failed): claude could not be started: its files could not be downloaded: offline",
+      detail: "failed: claude could not be started: its files could not be downloaded: offline",
+      reasonLines: [
+        {
+          code: "claude-download-failed",
+          text: "claude could not be started: its files could not be downloaded: offline",
+          detail: "offline",
+        },
+      ],
     });
     expect(taskReasonLine("the agent stopped (timeout): the command (x) exited 1")).toEqual({
       code: "agent-stopped",

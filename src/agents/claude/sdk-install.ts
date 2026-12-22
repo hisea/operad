@@ -26,7 +26,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 import { writeJsonAtomicSync, withLockFile } from "../../platform/index.ts";
-import { isRecord, messageOf } from "../../platform/support.ts";
+import { abortError, isRecord, messageOf } from "../../platform/support.ts";
 
 /** The package whose query call the claude worker uses. */
 export const CLAUDE_SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -52,6 +52,9 @@ const FAILURE_FILE = "claude-sdk-error.json";
 
 /** The prefix of a fresh unpack folder beside the final package folder. */
 const TEMP_PREFIX = ".claude-agent-sdk-";
+
+/** The line a failed download records for a person. */
+export const CLAUDE_SDK_DOWNLOAD_FAILED = "claude could not be started: its files could not be downloaded";
 
 /** The type of the SDK module, for the worker and usage call sites. */
 export type ClaudeSdkModule = typeof import("@anthropic-ai/claude-agent-sdk");
@@ -81,9 +84,11 @@ export interface ClaudeSdkOptions {
   /** The fetch call; a test supplies its own. */
   readonly fetch?: ClaudeSdkFetch | undefined;
   /** How a lock waiter waits; a test supplies a clock-free waiter. */
-  readonly wait?: ((ms: number) => Promise<void>) | undefined;
+  readonly wait?: ((ms: number, signal?: AbortSignal) => Promise<void>) | undefined;
   /** How long a lock waiter waits for a live holder. */
   readonly lockTimeoutMs?: number | undefined;
+  /** Ends a waiting or running download when it aborts. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** The folder of the SDK inside an operad home. */
@@ -201,7 +206,7 @@ function oneLine(text: string): string {
 function failureLine(error: unknown): string {
   if (error instanceof ClaudeSdkError) return oneLine(error.message);
   const reason = oneLine(messageOf(error));
-  return `claude could not be started: its files could not be downloaded${reason.length === 0 ? "" : `: ${reason}`}`;
+  return `${CLAUDE_SDK_DOWNLOAD_FAILED}${reason.length === 0 ? "" : `: ${reason}`}`;
 }
 
 function tarballUrl(registry: string): string {
@@ -368,27 +373,100 @@ function removeOldTemps(parent: string): void {
   }
 }
 
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw abortError(signal);
+}
+
+/** Ends a promise waiting for an event when the signal aborts. */
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return promise;
+  if (signal.aborted) {
+    void promise.catch(() => undefined);
+    return Promise.reject(abortError(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      reject(abortError(signal));
+    };
+    const finish = (run: () => void): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      run();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => finish(() => resolve(value)),
+      (error: unknown) => finish(() => reject(error)),
+    );
+  });
+}
+
+/** Reads a response body, or ends the wait and cancels it on abort. */
+async function responseBytes(response: Response, signal: AbortSignal | undefined): Promise<Uint8Array> {
+  if (signal === undefined) return new Uint8Array(await response.arrayBuffer());
+  throwIfAborted(signal);
+  const body = response.body;
+  if (body === null) return new Uint8Array(await raceWithAbort(response.arrayBuffer(), signal));
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const next = await raceWithAbort(reader.read(), signal);
+      if (next.done) break;
+      chunks.push(next.value);
+      total += next.value.byteLength;
+    }
+    throwIfAborted(signal);
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return bytes;
+  } catch (error) {
+    void reader.cancel().catch(() => undefined);
+    if (signal.aborted) throw abortError(signal);
+    throw error;
+  } finally {
+    if (!signal.aborted) reader.releaseLock();
+  }
+}
+
 async function download(home: string, options: ClaudeSdkOptions): Promise<string> {
   const final = homeClaudeSdkDir(home);
   const parent = dirname(final);
+  const signal = options.signal;
+  throwIfAborted(signal);
   mkdirSync(parent, { recursive: true });
   removeOldTemps(parent);
   const registry = options.registry ?? CLAUDE_SDK_REGISTRY;
   const fetchImpl = options.fetch ?? fetch;
-  const response = await fetchImpl(tarballUrl(registry));
+  const url = tarballUrl(registry);
+  const response = await raceWithAbort(signal === undefined ? fetchImpl(url) : fetchImpl(url, { signal }), signal);
+  throwIfAborted(signal);
   if (!response.ok) {
     throw new Error(`the registry answered ${response.status}`);
   }
-  const archive = new Uint8Array(await response.arrayBuffer());
+  const archive = await responseBytes(response, signal);
+  throwIfAborted(signal);
   if (integrityOf(archive) !== (options.integrity ?? CLAUDE_SDK_INTEGRITY)) {
     throw new ClaudeSdkError("claude's files did not match the expected checksum");
   }
   const fresh = mkdtempSync(join(parent, TEMP_PREFIX));
   try {
+    throwIfAborted(signal);
     extractClaudeSdkArchive(archive, fresh);
+    throwIfAborted(signal);
     if (packageEntry(fresh) === undefined) {
       throw new ClaudeSdkError("claude's files did not hold the expected package");
     }
+    throwIfAborted(signal);
     rmSync(final, { recursive: true, force: true });
     renameSync(fresh, final);
   } catch (error) {
@@ -414,7 +492,7 @@ export async function ensureClaudeSdk(
     return checkout;
   }
   if (home === undefined) {
-    throw new ClaudeSdkError("claude could not be started: its files could not be downloaded");
+    throw new ClaudeSdkError(CLAUDE_SDK_DOWNLOAD_FAILED);
   }
   const existing = installedClaudeSdkEntry(home);
   if (existing !== undefined) {
@@ -435,6 +513,7 @@ export async function ensureClaudeSdk(
         clearFailure(home);
         return entry;
       } catch (error) {
+        if (options.signal?.aborted === true) throw error;
         const line = failureLine(error);
         recordFailure(home, line);
         throw new ClaudeSdkError(line);
@@ -444,6 +523,7 @@ export async function ensureClaudeSdk(
       label: "claude",
       timeoutMs: options.lockTimeoutMs ?? 5 * 60_000,
       ...(options.wait === undefined ? {} : { wait: options.wait }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
       onLog: () => undefined,
     },
   );

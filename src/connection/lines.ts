@@ -246,11 +246,22 @@ function feedTaskLine(text: string, zone?: string): ServerLine | undefined {
   return line("task-status", text, { ...base, detail: tail.slice(2) });
 }
 
+/** The line that says Claude's files could not be downloaded, with its reason when one came. */
+function claudeDownloadLine(text: string): ServerLine | undefined {
+  const prefix = "claude could not be started: its files could not be downloaded";
+  if (text === prefix) return line("claude-download-failed", text);
+  if (!text.startsWith(`${prefix}: `)) return undefined;
+  const detail = text.slice(prefix.length + 2);
+  return line("claude-download-failed", text, detail.length === 0 ? {} : { detail });
+}
+
 /** The waiting reason of a task as a line a person reads, with the schedule's zone when it is not this computer's. */
 export function taskReasonLine(reason: string, zone?: string): ServerLine {
   const zoned = zone === undefined ? {} : { zone };
   const fixed = fixedTaskLine(reason);
   if (fixed !== undefined) return fixed;
+  const downloaded = claudeDownloadLine(reason);
+  if (downloaded !== undefined) return downloaded;
   switch (reason) {
     case "waiting for acceptance":
       return line("waiting-for-acceptance", reason);
@@ -362,7 +373,17 @@ export function taskReasonLine(reason: string, zone?: string): ServerLine {
     });
   }
   found = matched(/^the agent stopped \(([^)]*)\)([\s\S]*)$/);
-  if (found !== undefined) return line("agent-stopped", reason, { detail: `${found[1] ?? ""}${found[2] ?? ""}` });
+  if (found !== undefined) {
+    const kind = found[1] ?? "";
+    const rest = found[2] ?? "";
+    const detail = `${kind}${rest}`;
+    const message = rest.startsWith(": ") ? rest.slice(2) : undefined;
+    const nested = message === undefined ? undefined : claudeDownloadLine(message);
+    return line("agent-stopped", reason, {
+      detail,
+      ...(nested === undefined ? {} : { reasonLines: [nested] }),
+    });
+  }
   found = matched(/^(.*) could not be opened$/);
   if (found !== undefined) return line("link-could-not-be-opened", reason, { kind: found[1] ?? "" });
   found = matched(/^(.*) changed files: ([\s\S]*)$/);
