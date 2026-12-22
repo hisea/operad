@@ -213,6 +213,30 @@ describe("the limit", () => {
     expect(record).toContain(SEARCH);
   });
 
+  test("a message of many short lines is cut to the cap with its name and indentation", async () => {
+    const f = await setup();
+    await turn(f.chats, f.claude, Array.from({ length: 1_500 }, () => "z").join("\n"), "reply-lines");
+    f.to("codex");
+    const prompt = (await turn(f.chats, f.codex, "next")).request.prompt;
+    const entry = prompt.slice(prompt.indexOf("Person: z"), prompt.indexOf("\n\nAssistant: reply-lines"));
+    expect(entry.endsWith(" … (cut)")).toBe(true);
+    expect(entry.length).toBe(HISTORY_MESSAGE_CHARS);
+  });
+
+  test("the server's text on a message is not told as the person's", async () => {
+    const f = await setup();
+    await f.chats.post("bot-ada", { text: "what I wrote" }, { appended: "SERVER TEXT" });
+    const running = f.chats.run("bot-ada");
+    const first = await f.claude.session();
+    expect(first.request.prompt).toContain("SERVER TEXT");
+    first.end("done");
+    await running;
+    f.to("codex");
+    const prompt = (await turn(f.chats, f.codex, "next")).request.prompt;
+    expect(prompt).toContain("Person: what I wrote");
+    expect(prompt).not.toContain("SERVER TEXT");
+  });
+
   test("an agent without tools is told of no search tool", async () => {
     expect(await long(false)).not.toContain("search_memory");
   });

@@ -7,9 +7,11 @@
  */
 
 import {
+  agentCapabilities,
   agentSettingsFor,
   defaultAccess,
   providersOfAgent,
+  type AccessLevel,
   type AgentsSettings,
   type ModelCatalog,
   type SubscriptionUsage,
@@ -51,7 +53,7 @@ import {
   mcpServerState,
 } from "../bots/index.ts";
 import { MCP_AGENTS } from "./bot-mcp.ts";
-import { chatContext, isPicture, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
+import { chatContext, isPicture, MissingAgentError, type ChatChoice, type ChatUpload, type Chat, type ChatMessage, type ChatMessageItem, type Chats, type PendingQuestion, type WaitingOutcome, type WaitingRefusal } from "../chats/index.ts";
 import { systemClock, type Clock } from "../platform/index.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
 import {
@@ -125,6 +127,8 @@ export interface ResourcesOptions {
   /** The home's agent settings and the agents it uses. */
   readonly agents: AgentsSettings;
   readonly agentNames: readonly string[];
+  /** Whether the program of an agent is on this computer; without it each of `agentNames` is. */
+  readonly installed?: ((agent: string) => boolean) | undefined;
   /** What the agents say of their models; without it they have no list of their own. */
   readonly models?: ModelCatalog | undefined;
   /** Reads the agents' subscription usage (the agents module's `readAgentUsage`). */
@@ -587,7 +591,7 @@ export function messageJson(message: ChatMessage): Json {
     ...optional("context", message.context),
     ...(message.items === undefined ? {} : { items: message.items.map(messageItemJson) }),
     ...optional("itemsOmitted", message.itemsOmitted),
-    ...(message.newSession === true ? { newSession: true } : {}),
+    ...(message.newSession === true || message.newAgent === true ? { newSession: true } : {}),
     ...optional("memoryHint", message.memoryHint),
     time: message.time,
   };
@@ -633,8 +637,9 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     id,
     kind: target.kind,
     owner,
-    ...optional("agent", chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
-    ...optional("model", chat?.model ?? unopenedModel(options, target)),
+    ...optional("agent", chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
+    // A chat on an agent of its own does not run the model its owner names.
+    ...optional("model", chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined),
     messages: (chat?.messages ?? []).map(messageJson),
     waiting: (chat?.waiting ?? []).map(messageJson),
     ...optional("context", chatContext(chat?.messages ?? [])),
@@ -837,9 +842,9 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
   }
   await ensureOwnChat(options, id, target);
   // A message sent while a reply runs waits for it to end, with its files.
-  const waiting = await options.chats.enqueue(id, { text, uploads });
+  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, { text, uploads }));
   if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await options.chats.post(id, { text, uploads });
+  const message = await refusingMissingAgent(() => options.chats.post(id, { text, uploads }));
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
@@ -853,9 +858,9 @@ async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promi
   if (target.kind !== "bot") throw new HttpRefusal(409, SAVE_MEMORY_REFUSED);
   await ensureOwnChat(options, id, target);
   const given = { text: SAVE_MEMORY_TEXT, saveMemory: true };
-  const waiting = await options.chats.enqueue(id, given);
+  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, given));
   if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await options.chats.post(id, given);
+  const message = await refusingMissingAgent(() => options.chats.post(id, given));
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
@@ -877,32 +882,66 @@ async function ownChat(input: HandlerInput, options: ResourcesOptions, why: stri
   return id;
 }
 
-/** What a chat of a bot runs with: each value in force and whether it is the bot's own. */
+/** An agent this server runs and this computer has. */
+function agentHere(options: ResourcesOptions, agent: string): boolean {
+  return options.agentNames.includes(agent) && (options.installed?.(agent) ?? true);
+}
+
+/** The words every client turns into "<agent> is not installed on this computer". */
+function missingAgent(agent: string): HttpRefusal {
+  return new HttpRefusal(409, `this server does not run an agent named "${agent}"`, "agent");
+}
+
+/** The levels of a bot that an agent can carry. */
+function levelsOf(agent: string): readonly AccessLevel[] {
+  return agentCapabilities(agent).access.filter(isBotAccess);
+}
+
+/**
+ * What a chat of a bot runs with: each value in force and whether it is the bot's own. A chat on another agent than
+ * the bot's has that agent's model and effort, not the bot's, and may choose an agent only at the bot's access level.
+ */
 function chatSettingsJson(options: ResourcesOptions, bot: Bot, chosen: ChatChoice): Json {
-  const choices = agentChoices(bot.agent, options.agents, bot.model, options.models);
-  const model = bot.model ?? agentSettingsFor(options.agents, bot.agent).model;
+  const agent = chosen.agent ?? bot.agent;
+  const botModel = agent === bot.agent ? bot.model : undefined;
+  const botEffort = agent === bot.agent ? bot.effort : undefined;
+  const choices = agentChoices(agent, options.agents, botModel, options.models);
+  const model = botModel ?? agentSettingsFor(options.agents, agent).model;
   const value = (chose: string | undefined, own: string | undefined): Json => ({
     ...optional("value", chose ?? own),
     isDefault: chose === undefined,
   });
+  const agents = options.agentNames
+    .filter((name) => agentHere(options, name))
+    .map((name) => ({ name, access: [...levelsOf(name)], choosable: levelsOf(name).includes(botAccess(bot)) }));
   return {
+    agent: value(chosen.agent, bot.agent),
     model: value(chosen.model, model),
-    effort: value(chosen.effort, bot.effort),
+    effort: value(chosen.effort, botEffort),
     access: value(chosen.access, botAccess(bot)),
-    options: { models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
+    options: { agents, botAccess: botAccess(bot), models: [...choices.models], typed: choices.typed, efforts: [...choices.efforts], access: [...choices.access] },
   };
 }
 
-/** Refuses a value the bot's agent cannot carry, with the reason; nothing is changed by it. */
-function checkChoice(options: ResourcesOptions, bot: Bot, given: Json): void {
-  const choices = agentChoices(bot.agent, options.agents, bot.model, options.models);
+/** Refuses a value the chat's agent, as it would be after the change, cannot carry, with the reason; nothing is changed by it. */
+function checkChoice(options: ResourcesOptions, bot: Bot, given: Json, now: ChatChoice): void {
+  const picked = given.agent;
+  const agent = typeof picked === "string" ? picked : picked === null ? bot.agent : (now.agent ?? bot.agent);
+  if (typeof picked === "string") {
+    if (!agentHere(options, picked)) throw missingAgent(picked);
+    // Choosing an agent never gives the chat more access than the bot has.
+    if (!levelsOf(picked).includes(botAccess(bot))) {
+      throw new HttpRefusal(409, `${picked} cannot carry the access "${botAccess(bot)}": it carries ${levelsOf(picked).join(", ")}`, "agent");
+    }
+  }
+  const choices = agentChoices(agent, options.agents, agent === bot.agent ? bot.model : undefined, options.models);
   const model = given.model;
   if (typeof model === "string" && !choices.typed && !choices.models.includes(model)) {
     throw new HttpRefusal(
       409,
       choices.models.length === 0
-        ? `${bot.agent} has no model to choose from`
-        : `"${model}" is not a model of ${bot.agent}: it has ${choices.models.join(", ")}`,
+        ? `${agent} has no model to choose from`
+        : `"${model}" is not a model of ${agent}: it has ${choices.models.join(", ")}`,
       "model",
     );
   }
@@ -911,14 +950,24 @@ function checkChoice(options: ResourcesOptions, bot: Bot, given: Json): void {
     throw new HttpRefusal(
       409,
       choices.efforts.length === 0
-        ? `${bot.agent} takes no effort`
-        : `"${effort}" is not an effort of ${bot.agent}: it takes ${choices.efforts.join(", ")}`,
+        ? `${agent} takes no effort`
+        : `"${effort}" is not an effort of ${agent}: it takes ${choices.efforts.join(", ")}`,
       "effort",
     );
   }
   const access = given.access;
   if (typeof access === "string" && !choices.access.some((level) => level === access)) {
-    throw new HttpRefusal(409, `${bot.agent} cannot carry the access "${access}": it carries ${choices.access.join(", ")}`, "access");
+    throw new HttpRefusal(409, `${agent} cannot carry the access "${access}": it carries ${choices.access.join(", ")}`, "access");
+  }
+}
+
+/** The chats' refusal of a message for a chosen agent that is gone, in the words of the settings' own. */
+async function refusingMissingAgent<T>(act: () => Promise<T>): Promise<T> {
+  try {
+    return await act();
+  } catch (error) {
+    if (error instanceof MissingAgentError) throw missingAgent(error.agent);
+    throw error;
   }
 }
 
@@ -933,12 +982,13 @@ function botOfOwnChat(input: HandlerInput, options: ResourcesOptions, why: strin
 async function changeChatSettings(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const { id, bot, target } = botOfOwnChat(input, options, "only the chat of a bot has these choices");
   const given = body(input);
-  checkChoice(options, bot, given);
+  checkChoice(options, bot, given, (await options.chats.get(id))?.chosen ?? {});
   const pick = (key: string): string | null | undefined =>
     given[key] === null ? null : typeof given[key] === "string" ? given[key] : undefined;
   const access = pick("access");
   await ensureOwnChat(options, id, target);
   const chosen = options.chats.choose(id, {
+    agent: pick("agent"),
     model: pick("model"),
     effort: pick("effort"),
     ...(access === null || isBotAccess(access) ? { access } : {}),
@@ -947,11 +997,12 @@ async function changeChatSettings(input: HandlerInput, options: ResourcesOptions
 }
 
 /** What the sessions of a bot's chat are given besides the agent: its skills and its tool servers, read at each request. */
-function readChatTools(input: HandlerInput, options: ResourcesOptions): Json {
-  const { bot } = botOfOwnChat(input, options, "only the chat of a bot has skills and tool servers");
-  const servers = MCP_AGENTS.includes(bot.agent) ? (bot.mcpServers ?? []) : [];
+async function readChatTools(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
+  const { id, bot } = botOfOwnChat(input, options, "only the chat of a bot has skills and tool servers");
+  const agent = (await options.chats.get(id))?.chosen?.agent ?? bot.agent;
+  const servers = MCP_AGENTS.includes(agent) ? (bot.mcpServers ?? []) : [];
   return {
-    skills: botSkillList(bot).map((skill) => ({ name: skill.name, ...optional("description", skill.description) })),
+    skills: botSkillList({ ...bot, agent }).map((skill) => ({ name: skill.name, ...optional("description", skill.description) })),
     // Names and states only: a command line may hold a secret.
     toolServers: servers.map((server) => ({ name: server.name, state: mcpServerState(options.store, bot.id, server) })),
   };
@@ -1029,7 +1080,7 @@ async function withdrawWaiting(input: HandlerInput, options: ResourcesOptions): 
 
 async function sendWaiting(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const message = param(input, "message");
-  const { id, outcome } = await waitingAction(input, options, (chat, found) => options.chats.sendWaitingNow(chat, found));
+  const { id, outcome } = await waitingAction(input, options, (chat, found) => refusingMissingAgent(() => options.chats.sendWaitingNow(chat, found)));
   if (outcome.ok) return { chat: id, sent: true, message: messageJson(outcome.message) };
   // The agent could not take it: it still waits, and the answer says so.
   const kept = (await options.chats.waiting(id)).find((item) => item.id === message);

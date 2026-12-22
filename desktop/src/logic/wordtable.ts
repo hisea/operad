@@ -72,6 +72,8 @@ function examples(words: Words): Readonly<Record<string, readonly (readonly [str
     tailnetNodeOff: [["a host", words.tailnetNodeOff("mac.example.ts.net")]],
     notUsed: [["a reason", words.notUsed("weak on sheet is 3.1:1, below 4.5:1")]],
     onlyFull: [["codex", words.onlyFull("codex")]],
+    noBotAccess: [["agy", words.noBotAccess("agy", words.accessEdits)]],
+    noAccess: [["agy", words.noAccess("agy", words.accessEdits)]],
     notInstalled: [["pi", words.notInstalled("pi")]],
     allRuns: [["128", words.allRuns(128)]],
     failedRuns: [["2", words.failedRuns(2)]],

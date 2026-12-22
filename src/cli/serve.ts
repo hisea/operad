@@ -5,7 +5,7 @@
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type ModelCatalog } from "../agents/index.ts";
+import { agentProgramFound, createModelCatalog, defaultAgentNames, readAgentUsage, readAgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { allMcpSecretValues, changeBotInHome, onMcpSecretsWritten, openBotSearch, openBots, OwnSearch, readHomeBots, type Bots } from "../bots/index.ts";
 import {
   checkListenAddresses,
@@ -387,6 +387,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         botTools: (bot, chat) => issueBotTools({ store, url: () => mcpUrl, directory: botCredentials, ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }) }, bot, chat),
         store,
         adapters,
+        installed: (agent: string) => agentProgramFound(agent, home),
         adaptersFor,
         agents: agents.settings,
         projects: projects.projects,
@@ -520,6 +521,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
           dreaming,
           agents: liveAgents,
           agentNames: defaultAgentNames(agents.settings),
+          installed: (agent: string) => agentProgramFound(agent, home),
           models: options.models ?? createModelCatalog({ log, clock: systemClock, home }),
           readUsage: () =>
             readAgentUsage({

@@ -34,6 +34,7 @@ import { brokenReply, replyOf, type UnstoredReply } from "./round-end.ts";
 import { Heard } from "./round-events.ts";
 import {
   accessChosen,
+  agentOfChat,
   promptFor,
   roundRequest,
   roundStart,
@@ -49,6 +50,7 @@ import {
   ChatInputError,
   ChatNotFoundError,
   ChatReplyFailedError,
+  MissingAgentError,
   UnknownAgentError,
 } from "./errors.ts";
 import {
@@ -70,6 +72,7 @@ import {
   MESSAGE_FACT,
   QUESTION_END_FACT,
   QUESTION_FACT,
+  NEW_AGENT_FACT,
   WAITING_EDIT_FACT,
   WAITING_END_FACT,
   WAITING_FACT,
@@ -218,6 +221,7 @@ class ChatService implements Chats {
   private readonly attachmentsDir: string | undefined;
   private readonly uploads: Uploads | undefined;
   private readonly sessions: AgentSessions;
+  private readonly installed: ((agent: string) => boolean) | undefined;
   private readonly clock: () => number;
   private readonly newId: () => string;
   private readonly newMessageId: () => string;
@@ -266,6 +270,7 @@ class ChatService implements Chats {
         ? undefined
         : new Uploads(join(options.attachmentsDir, UPLOADS_FOLDER), options.timers, options.uploadTtlMs);
     this.sessions = options.sessions ?? new AgentSessions();
+    this.installed = options.installed;
     this.placeFor = options.placeFor;
     this.nodeFor = options.nodeFor;
     this.memoryFor = options.memoryFor;
@@ -399,11 +404,12 @@ class ChatService implements Chats {
 
   async post(id: string, input: SendMessageInput, options: PostOptions = {}): Promise<ChatMessage> {
     await this.requireChat(id);
+    const sender: ChatMessageSender = options.sender ?? { type: "person" };
+    if (sender.type === "person") this.requireChosenAgent(id);
     const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
     const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
     const attachments = [...stored, ...taken];
-    const sender: ChatMessageSender = options.sender ?? { type: "person" };
     const appended = options.appended;
     // The person's request for a new session waits for a message of the person; the server's own is for its own message.
     const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
@@ -533,6 +539,7 @@ class ChatService implements Chats {
   async enqueue(id: string, input: SendMessageInput): Promise<ChatMessage | undefined> {
     await this.requireChat(id);
     if (!this.busy(id)) return undefined;
+    this.requireChosenAgent(id);
     const { messageId, text, attachmentsInput, uploadIds } = this.checkMessage(input);
     const stored = await storeAttachments(this.attachmentsDir, id, messageId, attachmentsInput);
     const taken = await this.takeUploads(id, messageId, uploadIds, stored.length);
@@ -609,6 +616,7 @@ class ChatService implements Chats {
     await this.requireChat(id);
     const found = this.findWaiting(id, messageId);
     if (!found.ok) return found;
+    this.requireChosenAgent(id);
     const message = found.message;
     const key = this.waiterKey(id, messageId);
     this.sending.add(key);
@@ -712,6 +720,8 @@ class ChatService implements Chats {
 
   /** The writes that send every waiting message not being sent already, in their order. */
   private releaseFacts(id: string): NewFact[] {
+    // They stay waiting while the chosen agent is gone: none could be read.
+    if (this.missingChosenAgent(id) !== undefined) return [];
     const waiting = this.readWaiting(id).waiting.filter((item) => !this.sending.has(this.waiterKey(id, item.id)));
     return this.releasedFacts(id, waiting);
   }
@@ -894,18 +904,22 @@ class ChatService implements Chats {
     if (!this.adapters.has(agent)) throw new UnknownAgentError(agent);
     const model = input.model === undefined ? undefined : requireText(input.model, "model");
     const meta = decodeChatMeta(stored);
+    // A chat that chose its own agent keeps it, and what it chose with it, whatever the owner's becomes.
+    const own = meta.chosen?.agent;
+    const moved = own === undefined && agent !== meta.agent;
     // What was chosen for one agent is not carried to another.
-    const chosen = agent === meta.agent ? meta.chosen : undefined;
+    const chosen = moved ? undefined : meta.chosen;
     const next: ChatMeta = {
       agent,
       ...(model === undefined ? {} : { model }),
       folder: requireText(input.folder, "folder"),
       access: input.access ?? defaultAccess(),
       // Another agent cannot resume this one's session.
-      ...(meta.sessionId === undefined || agent !== meta.agent ? {} : { sessionId: meta.sessionId }),
-      ...(sessionStartOf(meta, agent !== meta.agent) === undefined ? {} : { session: sessionStartOf(meta, agent !== meta.agent) }),
+      ...(meta.sessionId === undefined || moved ? {} : { sessionId: meta.sessionId }),
+      ...(sessionStartOf(meta, moved) === undefined ? {} : { session: sessionStartOf(meta, moved) }),
       ...(chosen === undefined ? {} : { chosen }),
       ...(meta.fresh === true ? { fresh: true } : {}),
+      ...(meta.switched === true && !moved ? { switched: true } : {}),
       ...(meta.title === undefined ? {} : { title: meta.title }),
       ...(meta.origin === undefined ? {} : { origin: meta.origin }),
       ...(meta.closedAt === undefined ? {} : { closedAt: meta.closedAt }),
@@ -930,26 +944,43 @@ class ChatService implements Chats {
     const stored = this.store.get(CHAT_OBJECT_TYPE, id);
     if (stored === undefined) throw new ChatNotFoundError(id);
     const meta = decodeChatMeta(stored);
-    const before = meta.chosen ?? {};
-    const pick = <T>(given: T | null | undefined, kept: T | undefined): T | undefined =>
-      given === undefined ? kept : given === null ? undefined : given;
+    const kept = meta.chosen ?? {};
+    const pick = <T>(given: T | null | undefined, held: T | undefined): T | undefined =>
+      given === undefined ? held : given === null ? undefined : given;
+    const agent = pick(change.agent, kept.agent);
+    if (agent !== undefined && change.agent !== undefined && !this.adapters.has(agent)) throw new UnknownAgentError(agent);
+    // The model, effort and access chosen for one agent are not carried to another.
+    const moved = (agent ?? meta.agent) !== agentOfChat(meta);
+    const before: ChatChoice = moved ? {} : kept;
     const model = pick(change.model, before.model);
     const effort = pick(change.effort, before.effort);
     const access = pick(change.access, before.access);
     const chosen: ChatChoice = {
+      ...(agent === undefined ? {} : { agent }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
     };
-    if (JSON.stringify(chosen) === JSON.stringify(before)) return chosen;
+    if (JSON.stringify(chosen) === JSON.stringify(kept)) return chosen;
     const { chosen: _dropped, ...rest } = meta;
+    // A chat stored before its sessions' starts were recorded: what it has was the earlier agent's.
+    const earlier = moved && meta.session === undefined && this.hasHadSession(meta, id) ? sessionStartOf(meta, true) : undefined;
     const next: ChatMeta = {
       ...rest,
+      ...(earlier === undefined ? {} : { session: earlier }),
+      ...(moved ? { switched: true } : {}),
       ...(Object.keys(chosen).length === 0 ? {} : { chosen }),
       updatedAt: this.clock(),
     };
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(next), "chats:choose");
     return chosen;
+  }
+
+  /** Whether an agent ever opened a session in the chat, as its record or one of its replies says. */
+  private hasHadSession(meta: ChatMeta, id: string): boolean {
+    if (meta.sessionId !== undefined) return true;
+    const facts = this.store.readSync({ object: { type: CHAT_OBJECT_TYPE, id }, kinds: [MESSAGE_FACT] });
+    return readChatFacts(facts).messages.some((message) => message.role === "agent" && message.sessionId !== undefined);
   }
 
   startNewSession(id: string): void {
@@ -958,6 +989,44 @@ class ChatService implements Chats {
     const meta = decodeChatMeta(stored);
     if (meta.fresh === true) return;
     this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta({ ...meta, fresh: true, updatedAt: this.clock() }), "chats:new-session");
+  }
+
+  /**
+   * The line "New chat" of a changed agent stands before the first message that
+   * agent reads, whichever way it came. Only the round that takes its messages
+   * knows which that is: one sent while the earlier agent replied may have gone
+   * to that reply.
+   */
+  private markNewAgent(id: string, first: ChatMessage | undefined, agent: string): void {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    if (stored === undefined || first === undefined) return;
+    const meta = decodeChatMeta(stored);
+    const { switched, ...rest } = meta;
+    // A choice made since the round was prepared is for the next round.
+    if (switched !== true || agentOfChat(meta) !== agent || meta.session === undefined || meta.session.agent === agent) return;
+    this.appendFacts([
+      {
+        kind: NEW_AGENT_FACT,
+        payload: messageFactPayload({ ...first, newAgent: true }),
+        cause: "chats:new-agent",
+        object: { type: CHAT_OBJECT_TYPE, id },
+      },
+    ]);
+    this.store.put(CHAT_OBJECT_TYPE, id, encodeChatMeta(rest), "chats:session");
+  }
+
+  /** The agent chosen for a chat that this server or computer no longer has. */
+  private missingChosenAgent(id: string): string | undefined {
+    const stored = this.store.get(CHAT_OBJECT_TYPE, id);
+    const agent = stored === undefined ? undefined : decodeChatMeta(stored).chosen?.agent;
+    if (agent === undefined || (this.adapters.has(agent) && (this.installed?.(agent) ?? true))) return undefined;
+    return agent;
+  }
+
+  /** Every way a message of the person comes in asks this before it stores or releases one. */
+  private requireChosenAgent(id: string): void {
+    const agent = this.missingChosenAgent(id);
+    if (agent !== undefined) throw new MissingAgentError(agent);
   }
 
   /** Whether the next message of a person starts a new session. The request stays until a round has started one. */
@@ -1368,6 +1437,7 @@ class ChatService implements Chats {
     let reply: ChatMessage | undefined;
     try {
       const round = await this.prepareRound(active, pending, messages);
+      this.markNewAgent(chatId, pending[0], round.start.session.agent);
       const session = await this.openSession(active, round);
       active.session = session;
       const startedAt = this.clock();
@@ -1442,8 +1512,9 @@ class ChatService implements Chats {
     const stored = this.store.get(CHAT_OBJECT_TYPE, chatId);
     if (stored === undefined) throw new ChatNotFoundError(chatId);
     const meta = decodeChatMeta(stored);
-    const adapter = this.adapters.get(meta.agent);
-    if (adapter === undefined) throw new UnknownAgentError(meta.agent);
+    const agent = agentOfChat(meta);
+    const adapter = this.adapters.get(agent);
+    if (adapter === undefined) throw new UnknownAgentError(agent);
     const access = accessChosen(meta.access, meta.chosen?.access);
     const mcp = await this.takeMcp(chatId, adapter.name);
     const heard = new Heard({
@@ -1651,8 +1722,11 @@ class ChatService implements Chats {
     if (stored === undefined) return;
     const meta = decodeChatMeta(stored);
     if (meta.sessionId === sessionId && JSON.stringify(meta.session) === JSON.stringify(start)) return;
+    const { switched, ...rest } = meta;
     const next: ChatMeta = {
-      ...meta,
+      ...rest,
+      // A reply of the earlier agent that ends after the choice leaves it standing.
+      ...(switched === true && start.agent !== agentOfChat(meta) ? { switched } : {}),
       sessionId,
       session: start,
       updatedAt: this.clock(),

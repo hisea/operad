@@ -103,6 +103,11 @@ function programIn(findPi: () => PiInstall | undefined): (agent: string) => stri
   };
 }
 
+/** Whether the program of an agent is on this computer now; the scripted agent of the tests has none. */
+export function agentProgramFound(agent: string, home: string | undefined): boolean {
+  return agent === "fake" || programIn(() => piInstallOf(home))(agent) !== undefined;
+}
+
 interface AgentState {
   models?: readonly string[] | undefined;
   /** The program the models were read from. */

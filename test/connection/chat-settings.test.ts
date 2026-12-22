@@ -32,10 +32,18 @@ describe("the model, effort and access of one bot's chat", () => {
     const f = await httpFixture();
     const chat = await f.api.readChat("bot-helper");
     expect(chat.settings).toEqual({
+      agent: { value: "fake", isDefault: true },
       model: { value: "small", isDefault: true },
       effort: { isDefault: true },
       access: { value: "edits", isDefault: true },
-      options: { models: ["small"], typed: false, efforts: [], access: ["plan", "edits", "full"] },
+      options: {
+        agents: ["fake", "pi"].map((name) => ({ name, access: ["plan", "edits", "full"], choosable: true })),
+        botAccess: "edits",
+        models: ["small"],
+        typed: false,
+        efforts: [],
+        access: ["plan", "edits", "full"],
+      },
     });
     await f.stop();
   });

@@ -81,7 +81,14 @@ describe("the models in the forms and in a bot's chat", () => {
     const catalog = said({ fake: { kind: "listed", models: ["huge", "large"] } });
     const f = await httpFixture({ models: catalog });
     const chat = await f.api.readChat("bot-helper");
-    expect(chat.settings?.options).toEqual({ models: ["huge", "large", "small"], typed: false, efforts: [], access: ["plan", "edits", "full"] });
+    expect(chat.settings?.options).toEqual({
+      agents: ["fake", "pi"].map((name) => ({ name, access: ["plan", "edits", "full"], choosable: true })),
+      botAccess: "edits",
+      models: ["huge", "large", "small"],
+      typed: false,
+      efforts: [],
+      access: ["plan", "edits", "full"],
+    });
     const chosen = await f.api.changeChatSettings("bot-helper", { model: "huge" });
     expect(chosen.model).toEqual({ value: "huge", isDefault: false });
     expect((await f.api.readChat("bot-helper")).settings?.model).toEqual({ value: "huge", isDefault: false });

@@ -20,6 +20,16 @@ export class ChatNotFoundError extends ChatError {
 
 export class ChatInputError extends ChatError {}
 
+/** A message of the person for a chat whose chosen agent is gone: nothing is stored, and the chat does not switch by itself. */
+export class MissingAgentError extends ChatError {
+  readonly agent: string;
+
+  constructor(agent: string) {
+    super(`this server does not run an agent named "${agent}"`);
+    this.agent = agent;
+  }
+}
+
 export class UnknownAgentError extends ChatError {
   readonly agent: string;
 

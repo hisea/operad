@@ -6,7 +6,7 @@
  */
 
 import { findBot, listBots, syncBotChat } from "../../bots/index.ts";
-import type { AttachmentInput, ChatMessageSender, Chats, SendMessageInput } from "../../chats/index.ts";
+import { MissingAgentError, type AttachmentInput, type ChatMessageSender, type Chats, type SendMessageInput } from "../../chats/index.ts";
 import { unansweredMessages } from "../../chats/persistence.ts";
 import { messageOf } from "../../platform/support.ts";
 import type { Store } from "../../store/index.ts";
@@ -361,8 +361,7 @@ export class TelegramSource {
       markHandled(this.home, key, this.clock(), this.botId);
       return;
     }
-    await this.sendText(message, raw, key);
-    await this.react(message);
+    if (await this.sendText(message, raw, key)) await this.react(message);
   }
 
   /** The chat a target writes into: the bot's own chat, or for a topic a chat of its own on the bound bot. */
@@ -401,10 +400,10 @@ export class TelegramSource {
     return true;
   }
 
-  private async sendText(message: TelegramMessage, text: string, key: string): Promise<void> {
+  private async sendText(message: TelegramMessage, text: string, key: string): Promise<boolean> {
     const target = targetOfMessage(message);
     const chatId = await this.openBotChat(target);
-    await this.take(chatId, target, { text }, personSender(message), () =>
+    return await this.take(chatId, target, { text }, personSender(message), () =>
       markHandled(this.home, key, this.clock(), this.botId),
     );
   }
@@ -423,10 +422,19 @@ export class TelegramSource {
     input: SendMessageInput,
     sender: ChatMessageSender,
     mark: () => void,
-  ): Promise<void> {
-    await this.chats.post(chatId, input, { sender, toRunning: true, stored: mark });
+  ): Promise<boolean> {
+    try {
+      await this.chats.post(chatId, input, { sender, toRunning: true, stored: mark });
+    } catch (error) {
+      if (!(error instanceof MissingAgentError)) throw error;
+      // Handled, so Telegram does not send it again: the person is told why nothing answers.
+      mark();
+      await this.sendLine(target, `${error.agent} is not installed on this computer.`);
+      return false;
+    }
     this.typing?.received(chatId, target);
     this.answer(chatId);
+    return true;
   }
 
   /** Answers what the chat has unanswered, after any reply that runs. */
@@ -531,11 +539,11 @@ export class TelegramSource {
       return;
     }
     const chatId = await this.openBotChat(target);
-    await this.take(chatId, target, { text: caption ?? "", attachments }, personSender(said?.message ?? first.message), () => {
+    const taken = await this.take(chatId, target, { text: caption ?? "", attachments }, personSender(said?.message ?? first.message), () => {
       for (const item of items) markHandled(this.home, String(item.update.update_id), this.clock(), this.botId);
       this.rememberAlbum(albumKey, highest);
     });
-    for (const item of items) {
+    for (const item of taken ? items : []) {
       await this.react(item.message);
     }
     await this.sendLines(target, lines);

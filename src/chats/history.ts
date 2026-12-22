@@ -9,7 +9,7 @@ import type { ChatMessage } from "./types.ts";
 
 /** The most characters of messages one new session is given: about 3,000 tokens. */
 export const HISTORY_CHARS = 12_000;
-/** The most characters one message of it keeps. */
+/** The most characters one message of it takes, with who said it and its indentation. */
 export const HISTORY_MESSAGE_CHARS = 4_000;
 
 const CUT_MARK = " … (cut)";
@@ -51,12 +51,12 @@ function speaker(message: ChatMessage): string {
 /** One message with who said it, its files by name only; undefined when it says nothing. */
 function entry(message: ChatMessage): string | undefined {
   const files = message.attachments.map((file) => `[file: ${file.name}]`);
-  const said = [message.text, message.appended ?? "", ...files].filter((part) => part.length > 0).join("\n");
+  // Not `appended`: that is the server's text, and would be told as the person's or the agent's.
+  const said = [message.text, ...files].filter((part) => part.length > 0).join("\n");
   if (said.length === 0) return undefined;
-  const kept =
-    said.length <= HISTORY_MESSAGE_CHARS ? said : `${said.slice(0, HISTORY_MESSAGE_CHARS - CUT_MARK.length)}${CUT_MARK}`;
   // Indented, so no line of a message can pass for the end of the record or for another speaker.
-  return `${speaker(message)}: ${kept.replaceAll("\n", "\n  ")}`;
+  const whole = `${speaker(message)}: ${said.replaceAll("\n", "\n  ")}`;
+  return whole.length <= HISTORY_MESSAGE_CHARS ? whole : `${whole.slice(0, HISTORY_MESSAGE_CHARS - CUT_MARK.length)}${CUT_MARK}`;
 }
 
 /**

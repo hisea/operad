@@ -905,8 +905,9 @@ export interface Message {
   /** How many items were left out past the per-message limit. Absent when none were. */
   readonly itemsOmitted?: number;
   /**
-   * True on the person's message that started a new session, as stored; a client draws the
-   * line where a session begins from it. Absent otherwise, and from older servers.
+   * True on the person's message that started a new session, on request or as the first for an
+   * agent chosen for the chat; a client draws the line where a session begins from it. Absent
+   * otherwise, and from older servers.
    */
   readonly newSession?: boolean;
   /**
@@ -1013,14 +1014,27 @@ export interface Chat {
 export interface ChatSettingValue {
   /** The value in force; absent when the agent's own is used. */
   readonly value?: string;
-  /** True when it is the bot's own, not one chosen for this chat. */
+  /**
+   * True when none is chosen for this chat: it is the bot's own, or on another agent than the
+   * bot's that agent's own.
+   */
   readonly isDefault: boolean;
 }
 
+export interface ChatAgentChoice {
+  readonly name: string;
+  /** The access levels the agent can carry. */
+  readonly access: readonly BotAccess[];
+  /** False when the agent cannot carry the bot's access level: it is shown and refused. */
+  readonly choosable: boolean;
+}
+
 export interface ChatChoices {
+  /** The agents of the server that are installed on this computer. */
+  readonly agents?: readonly ChatAgentChoice[];
   /**
-   * The models of the bot's agent: what it says it has, then the settings' model and the bot's
-   * own when they are not among them.
+   * The models of the chat's agent: what it says it has, then the settings' model, and on the
+   * bot's agent the bot's own, when they are not among them.
    */
   readonly models: readonly string[];
   /**
@@ -1032,10 +1046,13 @@ export interface ChatChoices {
   readonly efforts: readonly string[];
   /** The access levels the agent can carry. */
   readonly access: readonly BotAccess[];
+  /** The bot's access level: an agent that cannot carry it is not choosable. */
+  readonly botAccess?: BotAccess;
 }
 
 /** What a bot's chat runs with and what can be chosen. Only a bot's chat has it. */
 export interface ChatSettings {
+  readonly agent?: ChatSettingValue;
   readonly model: ChatSettingValue;
   readonly effort: ChatSettingValue;
   readonly access: ChatSettingValue;
@@ -1063,8 +1080,13 @@ export interface ChatTools {
   readonly toolServers: readonly ChatToolServer[];
 }
 
-/** What to set for the chat; what is not named stays, and null puts the bot's own back. */
+/**
+ * What to set for the chat; what is not named stays, and null puts the bot's own back. When
+ * the agent changes, the model, effort and access chosen for the earlier one are dropped.
+ */
 export interface ChatSettingsChange {
+  /** An agent of the options' `agents` whose `choosable` is true. */
+  readonly agent?: string | null;
   readonly model?: string | null;
   readonly effort?: string | null;
   /** One of plan, edits and full. */
@@ -1581,11 +1603,13 @@ export interface OperadClient {
    */
   changeBot(bot: string, body: BotUpdate, signal?: AbortSignal): Promise<Bot>;
   /**
-   * Set the model, the effort or the access of one chat of a bot, over the bot's own, which do
-   * not change. It holds from the next turn, a reply that runs keeps what it started with, and
-   * it is kept over a restart. A null puts the bot's own back. A value the bot's agent cannot
-   * carry is refused with 409 and the reason, and nothing changes. An app's token only: a
-   * session of a bot or a task can neither raise nor lower the access.
+   * Set the agent, the model, the effort or the access of one chat of a bot, over the bot's
+   * own, which do not change. It holds from the next turn, a reply that runs keeps what it
+   * started with, and it is kept over a restart. A null puts the bot's own back. Another agent
+   * starts a new session, with its own default model and effort and the bot's access. An agent
+   * that is not installed or cannot carry the bot's access, and a value the chat's agent
+   * cannot carry, are refused with 409 and the reason, and nothing changes. An app's token
+   * only: a session of a bot or a task can neither raise nor lower the access.
    */
   changeChatSettings(chat: string, body: ChatSettingsChange, signal?: AbortSignal): Promise<ChatSettings>;
   /**
