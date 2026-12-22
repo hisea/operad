@@ -6,10 +6,12 @@
  * after the server takes it.
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
+import { needsHttps } from "./address";
 import { messageOf, type Choice, type PairInput, type ServerState } from "./host";
 import { readPairing, tokensOf, withoutTokens } from "./pairing";
 import { serverFetch, type Fetch } from "./request";
 import type { Keychain, LocalResult } from "./service";
+import { WORDS } from "./words";
 
 export interface SessionPorts {
   /** The saved choice of server. */
@@ -24,6 +26,12 @@ export interface SessionPorts {
 interface Target {
   readonly url: string;
   readonly token: string;
+}
+
+/** The line the pairing page shows for a state, in the language in use; undefined when it has none. */
+export function problemOf(state: ServerState | undefined): string | undefined {
+  if (state === undefined || state.state === "running") return undefined;
+  return state.state === "unpaired" && state.plainHttp === true ? WORDS.plainHttp : state.message;
 }
 
 export class Session {
@@ -41,7 +49,7 @@ export class Session {
   /** The server the app is saved as paired with (an address and a token), read without any network; undefined when there is none. */
   async saved(): Promise<string | undefined> {
     const choice = await this.ports.readChoice();
-    if (choice.kind !== "remote") return undefined;
+    if (choice.kind !== "remote" || needsHttps(choice.address)) return undefined;
     const token = await this.ports.keychain.get(choice.address).catch(() => null);
     return token === null ? undefined : choice.address;
   }
@@ -50,6 +58,11 @@ export class Session {
   async start(ask: boolean, signal?: AbortSignal): Promise<ServerState> {
     const choice = await this.ports.readChoice();
     if (choice.kind === "local") return this.connectLocal(ask);
+    // Saved before the rule: nothing is sent to it.
+    if (needsHttps(choice.address)) {
+      this.target = undefined;
+      return { state: "unpaired", address: choice.address, plainHttp: true };
+    }
     const token = await this.ports.keychain.get(choice.address).catch(() => null);
     if (token === null) {
       this.target = undefined;

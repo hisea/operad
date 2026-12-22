@@ -427,6 +427,8 @@ async function openApp(
     // The system's preferred languages, most preferred first.
     readonly languages?: string[];
     readonly reducedMotion?: boolean;
+    // Routes beside those of the two servers.
+    readonly network?: Record<string, (request: StubRequest) => StubResponse>;
   } = {},
 ) {
   const app = await open("./App.tsx", {
@@ -438,7 +440,7 @@ async function openApp(
     ...(options.reducedMotion === undefined ? {} : { reducedMotion: options.reducedMotion }),
     clock: options.time === undefined ? {} : { time: options.time },
     ...(options.languages === undefined ? {} : { localeSettings: { languages: options.languages } }),
-    network: { ...routes(w, LOCAL), ...routes(w, REMOTE) },
+    network: { ...routes(w, LOCAL), ...routes(w, REMOTE), ...options.network },
     modules: {
       os: { homedir: () => HOME },
       // The system's notifications: a headless run has none.
@@ -623,6 +625,50 @@ test("pairs by address and token", async () => {
   await app.press("id:pair-button");
   await app.waitFor("id:nav:inbox");
   expect(w.items.get(REMOTE)).toBe("good");
+});
+
+const PLAIN_HTTP = "Plain HTTP works only for an address on this network: a private IP address, a .local name or a name without a dot. Use https for this address.";
+
+test("plain HTTP to an address beyond this network is refused on Pair, typed or linked, and nothing is kept", async () => {
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true }));
+  const app = await openApp(w);
+  await app.waitFor("id:pair-button");
+  // The app's runtime reads the odd spellings as Bun does: each is refused with the line, not with "does not answer".
+  for (const address of ["mac.tail1.ts.net", "100.64.0.2:8766", "0x08080808", "http://[::ffff:8.8.8.8]", "http://8.8.8.8.."]) {
+    await app.type("id:address", address);
+    await app.type("id:token", "good");
+    await app.press("id:pair-button");
+    // The answer draws the page again, with empty fields.
+    await app.waitUntil(() => app.value("id:address") === "");
+    expect(app.texts()).toContain(PLAIN_HTTP);
+  }
+  await app.type("id:link", `operad://pair?url=${encodeURIComponent("http://example.com")}&token=good`);
+  await app.press("id:pair-button");
+  await app.waitUntil(() => app.value("id:link") === "");
+  expect(app.texts()).toContain(PLAIN_HTTP);
+  expect(w.items.size).toBe(0);
+  expect(JSON.parse(w.files.get(SETTINGS) ?? "{}")).toEqual({ askedService: true });
+});
+
+test("a saved address beyond this network in plain HTTP gets no request: Pair says why and the token stays", async () => {
+  const stored = "http://mac.tail1.ts.net";
+  const w = world();
+  w.files.set(SETTINGS, JSON.stringify({ askedService: true, address: stored }));
+  w.items.set(stored, "good");
+  const sent: string[] = [];
+  const app = await openApp(w, {
+    network: {
+      [`GET ${stored}/v1/projects`]: (request) => {
+        sent.push(request.url);
+        return { body: { projects: [] } };
+      },
+    },
+  });
+  await app.waitFor(`text:${PLAIN_HTTP}`);
+  expect(app.shows("id:pair-button")).toBe(true);
+  expect(sent).toEqual([]);
+  expect(w.items.get(stored)).toBe("good");
 });
 
 test("each task offers the actions its state allows", async () => {

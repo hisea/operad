@@ -104,7 +104,7 @@ test("a late 401 of a request from before a new pairing does not unpair the new 
 });
 
 // The app opened away from home: the saved address gives no answer at all. A clock moved by hand stands in for time.
-const TAILNET = "http://operad-mac.example.ts.net:8766";
+const TAILNET = "https://operad-mac.example.ts.net:8766";
 
 class HandClock {
   now = 0;

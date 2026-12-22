@@ -1,3 +1,6 @@
+import { needsHttps } from "./address";
+import { WORDS } from "./words";
+
 /**
  * Where a request of the window goes: `path` on the server's origin, and only
  * under `/v1/`. A path that could name another host or leave `/v1/` (`//`,
@@ -32,7 +35,8 @@ export const REFUSED_LINE = "the app refused a request outside the server's /v1/
  * `base`: it sends a request only to that server's origin under `/v1/`
  * (`serverAddress`), and never follows a redirect, so the token in the
  * request's headers reaches no other origin or path. A redirect is refused
- * with the same line as a request outside `/v1/`.
+ * with the same line as a request outside `/v1/`. Nothing is sent to an
+ * address that needs https (`needsHttps`).
  */
 export function serverFetch(base: string, fetchImpl: Fetch): Fetch {
   return async (url, init) => {
@@ -44,6 +48,7 @@ export function serverFetch(base: string, fetchImpl: Fetch): Fetch {
     }
     const address = url.startsWith(`${origin}/`) ? serverAddress(origin, url.slice(origin.length)) : undefined;
     if (address === undefined) throw new Error(REFUSED_LINE);
+    if (needsHttps(address)) throw new Error(WORDS.plainHttp);
     const response = await fetchImpl(address, { ...init, redirect: "manual" });
     if (String(response.type) === "opaqueredirect" || (response.status >= 300 && response.status < 400) || response.redirected) {
       await response.body?.cancel();

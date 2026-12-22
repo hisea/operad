@@ -1,4 +1,6 @@
+import { needsHttps } from "./address";
 import type { PairInput } from "./host";
+import { WORDS } from "./words";
 
 /** A server's address and the token it gave this app. */
 export interface Pairing {
@@ -6,7 +8,10 @@ export interface Pairing {
   readonly token: string;
 }
 
-/** The address as the origin and path the server answers on, without a trailing slash. */
+/**
+ * The address as the origin and path the server answers on, without a trailing slash.
+ * Refused when it would send the token unencrypted beyond this network (`needsHttps`).
+ */
 export function normalizeAddress(address: string): string {
   const given = address.trim();
   let url: URL;
@@ -16,6 +21,7 @@ export function normalizeAddress(address: string): string {
     throw new Error(`"${given}" is not an address`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(`"${given}" is not an http address`);
+  if (needsHttps(url.href)) throw new Error(WORDS.plainHttp);
   return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
