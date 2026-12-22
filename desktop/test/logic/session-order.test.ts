@@ -173,7 +173,6 @@ describe("the newest action wins", () => {
   });
 
   for (const [when, step] of [
-    ["its token", `set ${A}`],
     ["its choice", `choice ${A}`],
     ["the removal of the token before", `delete ${OLD}`],
   ] as const) {
@@ -201,17 +200,55 @@ describe("the newest action wins", () => {
     await Promise.all([a, b]);
     expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
   });
+});
 
-  test("a start during a pairing's write reads what is saved once that write is taken back", async () => {
-    const w = world();
-    const stored = w.hold(`choice ${A}`);
-    const a = pairOf(w.session, A);
-    await stored.reached;
-    const starting = w.session.start(false);
-    stored.release();
-    expect(await a).toBeUndefined();
-    expect(await starting).toEqual({ state: "running", kind: "remote", url: OLD });
-  });
+// A is held in the middle of its save, after its token and before its choice: what comes of it by what B chooses.
+describe("an action that has begun to save", () => {
+  type World = ReturnType<typeof world>;
+  const pairing = { a: (w: World) => pairOf(w.session, A), token: `set ${A}` };
+  const thisComputer = { a: (w: World) => w.session.useLocal(), token: `set ${LOCAL}` };
+  const savedA = { choice: remote(A), items: { [A]: "good-a" } };
+  const savedLocal = { choice: { kind: "local" as const }, items: { [LOCAL]: "good-local" } };
+  const savedBefore = { choice: remote(OLD), items: { [OLD]: "good-old" } };
+
+  interface Row {
+    readonly name: string;
+    readonly a: (w: World) => Promise<unknown>;
+    /** The write A is held in: its token, made and not yet followed by its choice. */
+    readonly token: string;
+    readonly b: (w: World) => Promise<unknown>;
+    /** B is this computer, and its server answers only when the case lets it. */
+    readonly bWaits?: true;
+    readonly saved: { readonly choice: Choice; readonly items: Record<string, string> };
+    readonly gives: Record<string, unknown>;
+    readonly shown?: string;
+  }
+  const rows: readonly Row[] = [
+    { name: "B pairs with the same address and is refused: A's token and choice are saved", ...pairing, b: (w: World) => pairOf(w.session, A, "bad"), saved: savedA, gives: { state: "unpaired", address: A } },
+    { name: "B is a start: A's token and choice are saved and B connects to them", ...pairing, b: (w: World) => w.session.start(false), saved: savedA, gives: { state: "running", url: A }, shown: `${A} good-a` },
+    { name: "B's link cannot be read: A's token and choice are saved", ...pairing, b: (w: World) => w.session.pair({ link: "ftp://x" }), saved: savedA, gives: { state: "failed" } },
+    { name: "B pairs with another address and is refused: A's token and choice are taken back", ...pairing, b: (w: World) => pairOf(w.session, B, "bad"), saved: savedBefore, gives: { state: "unpaired", address: B } },
+    // B's own server answers only after A has ended, so what is saved then is what A left.
+    { name: "B is this computer: A is taken back", ...pairing, b: (w: World) => w.session.useLocal(), bWaits: true, saved: savedBefore, gives: { state: "running", url: LOCAL } },
+    { name: "A and B are both this computer: A is saved", ...thisComputer, b: (w: World) => w.session.useLocal(), bWaits: true, saved: savedLocal, gives: { state: "running", url: LOCAL }, shown: `${LOCAL} good-local` },
+  ];
+
+  for (const row of rows) {
+    test(row.name, async () => {
+      const w = world();
+      const stored = w.hold(row.token);
+      const a = row.a(w);
+      await stored.reached;
+      const local = row.bWaits === true ? w.hold("local") : undefined;
+      const b = row.b(w);
+      stored.release();
+      expect(await a).toBeUndefined();
+      expect(w.saved()).toEqual(row.saved);
+      local?.release();
+      expect(await b).toMatchObject(row.gives);
+      if (row.shown !== undefined) expect(await w.shown()).toBe(row.shown);
+    });
+  }
 });
 
 describe("this computer and a pairing", () => {
@@ -225,18 +262,6 @@ describe("this computer and a pairing", () => {
     expect(await a).toBeUndefined();
     expect(w.saved()).toEqual({ choice: { kind: "local" }, items: { [LOCAL]: "good-local" } });
     expect(await w.shown()).toBe(`${LOCAL} good-local`);
-  });
-
-  test("this computer chosen after the pairing stored its token: the token is taken away", async () => {
-    const w = world();
-    const stored = w.hold(`set ${A}`);
-    const a = pairOf(w.session, A);
-    await stored.reached;
-    const local = w.session.useLocal();
-    stored.release();
-    expect(await a).toBeUndefined();
-    await local;
-    expect(w.saved()).toEqual({ choice: { kind: "local" }, items: { [LOCAL]: "good-local" } });
   });
 
   test("a pairing overtakes this computer: no token is made for it, and the choice stays the pairing", async () => {

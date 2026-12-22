@@ -31,6 +31,14 @@ describe("takeForSend", () => {
     expect(text()).toBe(" first \n\nsecond");
   });
 
+  test("spaces sent with files and not taken come back in front of what was written since", () => {
+    const text = field("  ");
+    const putBack = takeForSend(text);
+    text.set("since");
+    putBack();
+    expect(text()).toBe("  \n\nsince");
+  });
+
   test("a message not taken comes back as it was when nothing was written since", () => {
     const text = field("first");
     takeForSend(text)();

@@ -24,7 +24,7 @@ export function takeForSend(text: FieldValue<string>, files?: FieldValue<readonl
     const since = text();
     // A message of files alone has no text to set before what was written since.
     if (since === "") text.set(written);
-    else if (written.trim() !== "") text.set(`${written}\n\n${since}`);
+    else if (written !== "") text.set(`${written}\n\n${since}`);
     files?.set([...taken, ...files()]);
   };
 }

@@ -6,9 +6,11 @@
  * after the server takes it.
  *
  * The newest of `start`, `useLocal` and `pair` wins, whichever answers first:
- * each takes a number, and one that is no longer the newest changes nothing
- * (what it had already saved is taken back) and answers undefined, which is
- * not shown.
+ * each takes a number, and one that is no longer the newest answers undefined,
+ * which is not shown, and saves nothing it has not begun to save. One that has
+ * begun is taken back only when a newer action chose another server; else it
+ * saves all of it. `useLocal` chooses this computer and `pair` the address it
+ * could read; `start` chooses nothing.
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
 import { needsHttps, type PlainHttpRule } from "./address";
@@ -35,9 +37,16 @@ interface Target {
   readonly token: string;
 }
 
-/** One `start`, `useLocal` or `pair`: whether it is still the newest, and the signal that ends its request once it is not. */
+/** The server `useLocal` chooses: no address reads as this. */
+const THIS_COMPUTER = "local";
+
+/** One `start`, `useLocal` or `pair`. */
 interface Action {
+  /** Whether no action started after it. */
   readonly newest: () => boolean;
+  /** Whether a newer action chose a server other than the one this one saves. */
+  readonly overruled: () => boolean;
+  /** Ends its request once it is not the newest. */
   readonly signal: AbortSignal;
 }
 
@@ -61,6 +70,8 @@ export class Session {
   private target: Target | undefined;
   /** The number of the newest action. */
   private turn = 0;
+  /** The newest choice of a server, and the number of the action that made it. */
+  private chosen: { readonly turn: number; readonly server: string } | undefined;
   /** Ends the newest action's request. */
   private asking: AbortController | undefined;
   /** The last write of what is saved: the next one waits for it. */
@@ -85,7 +96,7 @@ export class Session {
 
   /** Connects to the saved choice; `ask` lets it ask about this computer's server; `signal` ends the request that looks at the server. */
   async start(ask: boolean, signal?: AbortSignal): Promise<ServerState | undefined> {
-    const action = this.next(signal);
+    const action = this.next(undefined, signal);
     // Read behind the writes of an earlier action, so a change half made is never what is read.
     const { choice, token } = await this.write(async () => {
       const choice = await this.ports.readChoice();
@@ -114,7 +125,7 @@ export class Session {
 
   /** Uses this computer's server, registering it when none answers, and forgets another server's token. */
   async useLocal(): Promise<ServerState | undefined> {
-    const action = this.next();
+    const action = this.next(THIS_COMPUTER);
     const local = await this.connectLocal(true, action);
     if (local === undefined) return undefined;
     return this.settle(action, local, async () => {
@@ -127,14 +138,16 @@ export class Session {
 
   /** Pairs from a pairing link, or an address and a token; keeps the token only once the server takes it. */
   async pair(input: PairInput): Promise<ServerState | undefined> {
-    const action = this.next();
     const secrets = tokensOf(input);
     let pairing: Target;
     try {
       pairing = readPairing(input, this.ports.plainHttp);
     } catch (error) {
+      // Still the newest action, so an older one is not shown; but no server is chosen.
+      this.next();
       return { state: "failed", message: withoutTokens(messageOf(error), secrets) };
     }
+    const action = this.next(pairing.url);
     const checked = await this.check(pairing, action.signal);
     if (!action.newest()) return undefined;
     if (checked.state === "unpaired" && checked.message !== undefined) return { ...checked, message: withoutTokens(checked.message, secrets) };
@@ -145,7 +158,8 @@ export class Session {
         const previous = await this.ports.readChoice();
         const forget = previous.kind === "remote" && previous.address !== pairing.url ? [this.token(previous.address, null)] : [];
         const changes = [this.token(pairing.url, pairing.token), this.choice({ kind: "remote", address: pairing.url }), ...forget];
-        if (!(await this.change(action, changes))) return undefined;
+        await this.change(action, changes);
+        if (!action.newest()) return undefined;
         this.target = pairing;
         return checked;
       });
@@ -154,15 +168,24 @@ export class Session {
     }
   }
 
-  /** Starts an action: it is the newest until the next one starts, which ends its request. `outer` ends the request too. */
-  private next(outer?: AbortSignal): Action {
+  /**
+   * Starts an action: it is the newest until the next one starts, which ends its request. `choice` is the server it
+   * chooses; none for one that chooses nothing, which saves this computer's token only. `outer` ends the request too.
+   */
+  private next(choice?: string, outer?: AbortSignal): Action {
     this.asking?.abort();
     const controller = new AbortController();
     this.asking = controller;
     if (outer?.aborted === true) controller.abort();
     outer?.addEventListener("abort", () => controller.abort(), { once: true });
     const turn = (this.turn += 1);
-    return { newest: () => turn === this.turn, signal: controller.signal };
+    if (choice !== undefined) this.chosen = { turn, server: choice };
+    const server = choice ?? THIS_COMPUTER;
+    return {
+      newest: () => turn === this.turn,
+      overruled: () => this.chosen !== undefined && this.chosen.turn > turn && this.chosen.server !== server,
+      signal: controller.signal,
+    };
   }
 
   /** Runs `run` once every earlier write has ended, so the writes of two actions never interleave. */
@@ -172,18 +195,17 @@ export class Session {
     return done;
   }
 
-  /** Makes the changes in order while the action is the newest. False when it is not: those made are then taken back, the last first. */
-  private async change(action: Action, changes: readonly Change[]): Promise<boolean> {
+  /** Makes the changes in order, all of them unless the action is overruled: those made are then taken back, the last first. */
+  private async change(action: Action, changes: readonly Change[]): Promise<void> {
     const made: (() => Promise<void>)[] = [];
     try {
       for (const next of changes) {
-        if (!action.newest()) break;
+        if (action.overruled()) break;
         made.push(await next());
       }
     } finally {
-      if (!action.newest()) for (const back of made.reverse()) await back().catch(() => undefined);
+      if (action.overruled()) for (const back of made.reverse()) await back().catch(() => undefined);
     }
-    return action.newest();
   }
 
   /** Stores a server's token, or removes it (null; a failure to remove is left). */
@@ -233,17 +255,18 @@ export class Session {
 
   /**
    * Saves what this computer's server came to, then shows it: the token made for it and `more` in one write, so an
-   * action overtaken at any of them leaves none.
+   * action overruled at any of them leaves none.
    */
   private settle(action: Action, local: Local, more: () => Promise<readonly Change[]>): Promise<ServerState | undefined> {
     return this.write(async () => {
       try {
-        if (!(await this.change(action, [...local.store, ...(await more())]))) return undefined;
+        await this.change(action, [...local.store, ...(await more())]);
       } catch (error) {
         if (!action.newest()) return undefined;
         this.target = undefined;
         return { state: "failed", message: messageOf(error) };
       }
+      if (!action.newest()) return undefined;
       this.target = local.target;
       return local.state;
     });
