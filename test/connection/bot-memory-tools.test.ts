@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   createBot,
   createSessionToken,
+  FakeAdapter,
   memoryVersion,
   openBotFileGuard,
   personMark,
@@ -144,6 +145,22 @@ describe("anything else stays a proposal", () => {
     const refusal = (await add(f, "remember I like oolong")).refusal ?? "";
     expect(refusal).toContain("propose the change with propose_memory_change");
     await end();
+  });
+
+  test("the quoted words are only in the earlier conversation a new session is told", async () => {
+    const f = await world();
+    const earlier = await round(f, { text: "remember I like oolong" });
+    await earlier();
+    const other = new FakeAdapter("other");
+    f.chats.setAdapters([f.adapter, other]);
+    f.chats.configure("bot-ada", { agent: "other", folder: f.ada.folder });
+    await f.chats.post("bot-ada", { text: "What's the weather?" });
+    const running = f.chats.run("bot-ada");
+    await waitUntil(() => other.sessions.length === 1);
+    expect(other.lastSession?.request.prompt).toContain("Person: remember I like oolong");
+    expect((await add(f, "remember I like oolong")).refusal).toContain("are not in the person's message");
+    other.lastSession?.end("done");
+    await running;
   });
 
   test("the bot's own text and another bot's memory are never written", async () => {

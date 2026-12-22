@@ -15,6 +15,7 @@ import {
   sessionIsOn,
   withAccessLevel,
   agentCapabilities,
+  agentGoesOn,
   agentPlaceClaimed,
   defaultAccess,
   type AgentAdapter,
@@ -34,6 +35,7 @@ import type { Fact, NewFact, Store } from "../store/index.ts";
 import { attachmentTarget, safeFileName, storeAttachments } from "./attachments.ts";
 import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./uploads.ts";
 import { MessageItemBuilder } from "./items.ts";
+import { earlierConversation } from "./history.ts";
 import { maskedFactPayload } from "./mask-fact.ts";
 import { SecretMask } from "./secret-mask.ts";
 import {
@@ -1415,11 +1417,14 @@ class ChatService implements Chats {
       const given = this.settingsFor?.(chatId);
       const skills = [...(given?.skills ?? [])];
       const node = this.nodeFor?.(chatId);
-      // A session of another agent cannot be resumed, nor one that read other skills when it started, nor one on another machine.
+      // A session of another agent cannot be resumed, nor one that read other skills when it started, nor one on another machine,
+      // nor at a level where the agent cannot go on in one.
+      const goesOn = agentGoesOn(adapter.name, access);
       const earlier = currentSessionId(meta, messages);
       const sessionId =
         pending.some((message) => message.newSession === true) ||
-        (earlier !== undefined && (!sessionIsOn(earlier, node?.name) || !sessionFits(sessionStartOf(meta, true), adapter.name, skills)))
+        (earlier !== undefined &&
+          (!goesOn || !sessionIsOn(earlier, node?.name) || !sessionFits(sessionStartOf(meta, true), adapter.name, skills)))
           ? undefined
           : earlier;
       const model = meta.chosen?.model ?? meta.model;
@@ -1434,10 +1439,15 @@ class ChatService implements Chats {
             ? keeping.again()
             : undefined;
       tools = this.toolsFor?.(chatId, adapter.name);
+      // A new session that takes the place of an earlier one, not asked for, is told what was just said.
+      // Only a bot's own chats have the search tool.
+      const history =
+        sessionId === undefined && earlier !== undefined
+          ? earlierConversation(messages, pending, tools !== undefined && keeping !== undefined ? "search_memory" : undefined)
+          : undefined;
       const request = {
         cwd: meta.folder,
-        prompt:
-          memory === undefined || memory.length === 0 ? inputPrompt : `${memory}\n\n${inputPrompt}`,
+        prompt: [memory, history, inputPrompt].filter((part) => part !== undefined && part.length > 0).join("\n\n"),
         access,
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),
@@ -1608,7 +1618,7 @@ class ChatService implements Chats {
         seq: replyFact.seq,
       };
       if (endSessionId !== undefined) {
-        await this.updateSession(chatId, endSessionId, { agent: adapter.name, skills });
+        await this.updateSession(chatId, endSessionId, { agent: adapter.name, skills, ...(goesOn ? {} : { once: true }) });
       }
       this.settleMessageOutcome(chatId, reply);
       settled = true;
@@ -1852,10 +1862,12 @@ function sessionStartOf(meta: ChatMeta, mayHaveSession: boolean): SessionStart |
  * Whether the session the chat last started can go on with this agent and
  * these skills. An agent that takes no skills reads none, so they never end a
  * session; a chat with no record of its session's start is taken as fitting.
+ * One started where its agent cannot go on never does, at any level: it keeps
+ * what it was opened with.
  */
 function sessionFits(start: SessionStart | undefined, agent: string, skills: readonly string[]): boolean {
   if (start === undefined) return true;
-  if (start.agent !== agent) return false;
+  if (start.agent !== agent || start.once === true) return false;
   if (!agentCapabilities(agent).skills) return true;
   return JSON.stringify(start.skills) === JSON.stringify(skills);
 }

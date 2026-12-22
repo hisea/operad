@@ -1375,7 +1375,10 @@ class TaskRunner implements Runner {
       });
       if (result !== "wait") {
         this.cleanupTried.add(id);
-        if (result !== "nothing") this.store.put(TREE_CLEANUP_TYPE, id, { result }, "tasks:tree-cleanup");
+        // Every start looks at every ended task again; most have the result they had.
+        if (result !== "nothing" && this.store.get(TREE_CLEANUP_TYPE, id)?.data["result"] !== result) {
+          this.store.put(TREE_CLEANUP_TYPE, id, { result }, "tasks:tree-cleanup");
+        }
       }
       if (prune && (result === "removed" || result === "branch-failed")) git(served.projects.projectPath, ["worktree", "prune"]);
       return result;

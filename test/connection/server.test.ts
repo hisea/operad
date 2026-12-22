@@ -338,6 +338,59 @@ describe("events", () => {
     await f.stop();
   });
 
+  test("a connect reads what the session was told once, however many tasks it opened, and again after a write", async () => {
+    const f = await fixture();
+    const first = await listen(f);
+    for (const title of ["one", "two", "three", "four", "five"]) {
+      const task = await open(f, title);
+      f.alpha.tasks.close(task);
+      expect((await first.next())?.meta.id).toBe(task);
+    }
+    first.close();
+    const reads = { told: 0, tokens: 0 };
+    const get = f.store.get.bind(f.store);
+    const list = f.store.list.bind(f.store);
+    f.store.get = (type, id) => {
+      if (type === "mcp-told") reads.told += 1;
+      return get(type, id);
+    };
+    f.store.list = (type, options) => {
+      if (type === "mcp-token") reads.tokens += 1;
+      return list(type, options);
+    };
+    const again = await listen(f);
+    // The feed goes in order: when it tells of a new task, it has looked at the five.
+    const last = await open(f, "six");
+    f.alpha.tasks.close(last);
+    expect((await again.next())?.meta.id).toBe(last);
+    expect(reads.told).toBe(1);
+    // The check of the stream's request, one of the stream, and one of the call that opened the task.
+    expect(reads.tokens).toBeLessThanOrEqual(4);
+    // What another writer took out is seen: the task is told as if new.
+    f.store.put("mcp-told", "lead", { tasks: {} }, "test");
+    f.alpha.tasks.rename(last, "seven");
+    expect((await again.next())?.content).toStartWith(`${last} "seven" is closed`);
+    again.close();
+    await f.stop();
+  });
+
+  test("what a session was told is stored when it is told something, not when a task opens or starts", async () => {
+    const f = await fixture();
+    const stream = await listen(f);
+    const quiet = await open(f, "quiet");
+    const task = await open(f, "one");
+    f.alpha.tasks.close(task);
+    expect((await stream.next())?.meta.id).toBe(task);
+    // The feed goes in order: the other task was looked at first.
+    const told = f.store.get("mcp-told", "lead");
+    expect(told?.version).toBe(1);
+    expect(Object.keys(told?.data["tasks"] ?? {})).toEqual([task]);
+    f.alpha.tasks.close(quiet);
+    expect((await stream.next())?.meta.id).toBe(quiet);
+    stream.close();
+    await f.stop();
+  });
+
   test("a task that leaves pending and comes back is told again", async () => {
     const f = await fixture();
     const stream = await listen(f);

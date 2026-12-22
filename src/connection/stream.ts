@@ -28,7 +28,7 @@ import { chatEventOfFact } from "../chats/persistence.ts";
 import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import type { Fact } from "../store/index.ts";
+import type { Fact, WatchOptions } from "../store/index.ts";
 import { OBJECT_PUT_FACT, OBJECT_REMOVE_FACT } from "../store/sqlite.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
@@ -95,11 +95,17 @@ interface StreamHandle {
   /** Registers what ends with the stream; it runs at once if the stream already ended. */
   readonly own: (stop: () => void) => void;
   /**
-   * Watches the store's facts after `after`; a throw in `onFact` or a failed
+   * Watches the store's facts of `objects` after `after`, without the data of
+   * a stored object, which no event holds; a throw in `onFact` or a failed
    * watch is logged as `label` and closes the stream. Facts replayed after a
    * close are not passed on.
    */
-  readonly watchFacts: (label: string, after: number, onFact: (fact: Fact) => void) => void;
+  readonly watchFacts: (
+    label: string,
+    after: number,
+    objects: NonNullable<WatchOptions["objects"]>,
+    onFact: (fact: Fact) => void,
+  ) => void;
 }
 
 /**
@@ -223,7 +229,7 @@ function serveStream(
           // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
           piece: Math.max(1, Math.floor(limit / 8)),
           own,
-          watchFacts: (label, after, onFact) => {
+          watchFacts: (label, after, objects, onFact) => {
             own(
               options.store.watch(
                 (fact) => {
@@ -238,6 +244,8 @@ function serveStream(
                 },
                 {
                   after,
+                  objects,
+                  objectData: false,
                   onError: (error) => {
                     options.log(`the events of ${label} stopped: ${messageOf(error)}`);
                     close();
@@ -285,7 +293,12 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   const after = afterOf(input.lastEventId);
   return serveStream(options, input.track, (stream) => {
     let lastTask = "";
-    stream.watchFacts(`chat ${chat}`, after, (fact) => {
+    const followed = [
+      { type: CLIENT_TOKEN_OBJECT_TYPE },
+      { type: CHAT_OBJECT_TYPE, id: chat },
+      ...(owner.task === undefined ? [] : [{ type: TASK_OBJECT_TYPE, id: owner.task.task.id }]),
+    ];
+    stream.watchFacts(`chat ${chat}`, after, followed, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
       if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
@@ -403,7 +416,15 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // The tailnet login link and the node's state, name and address: a login finished in a browser, or a
     // node that came up after a start, is sent as a login change so an open settings page reads it again.
     let login: string | undefined = resumed ? undefined : tailnetShown(options);
-    stream.watchFacts("changes", after, (fact) => {
+    const followed = [
+      { type: CLIENT_TOKEN_OBJECT_TYPE },
+      { type: TASK_OBJECT_TYPE },
+      { type: CHAT_OBJECT_TYPE },
+      { type: BOT_OBJECT_TYPE },
+      { type: SERVED_PROJECTS_OBJECT_TYPE },
+      { type: NODE_TYPE, id: NODE_ID },
+    ];
+    stream.watchFacts("changes", after, followed, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
       if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
