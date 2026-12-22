@@ -77,17 +77,15 @@ function madeUp(random: (below: number) => number, id: string, ids: number): Tas
   return fields as unknown as Task;
 }
 
+// The order of the task list: by id, so `t10` stands before `t2`.
+const byId = (tasks: Task[]): Task[] => tasks.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+
 const ids = (families: readonly (readonly Task[])[]): readonly (readonly string[])[] =>
   families.map((family) => family.map((task) => task.id));
 
 function madeUpSet(random: (below: number) => number): Task[] {
   const count = 1 + random(30);
-  // In no order of their ids, so that the order given is what counts.
-  const all = Array.from({ length: count }, (_, index) => madeUp(random, `t${index}`, count));
-  return all
-    .map((task) => ({ task, key: random(1000) }))
-    .sort((a, b) => a.key - b.key)
-    .map(({ task }) => task);
+  return byId(Array.from({ length: count }, (_, index) => madeUp(random, `t${index}`, count)));
 }
 
 test("the runs to remove are those a scan of all tasks finds, in the same order", () => {
@@ -119,7 +117,8 @@ test("relations told of each change say what a scan of all tasks finds", () => {
       const kept = next && before ? { ...next, seriesId: before.seriesId, createdAt: before.createdAt } : next;
       relations.set(id, kept);
       if (kept === undefined) all = all.filter((task) => task.id !== id);
-      else if (before === undefined) all.push(kept);
+      // A task added during a pass stands where its id puts it, which may be before others.
+      else if (before === undefined) all = byId([...all, kept]);
       else all[all.indexOf(before)] = kept;
       const told = all.flatMap((task) => {
         const family = relations.expired(task.id, days, NOW);
