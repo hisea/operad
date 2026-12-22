@@ -164,7 +164,7 @@ export function stageCommit(repo: string, sha: string, build: string): void {
   const fresh = mkdtempSync(join(tmpdir(), "operad-desktop-stage-"));
   try {
     const archive = join(fresh, "desktop.tar");
-    const present = mustRun(["git", "-C", repo, "ls-tree", "--name-only", sha, "desktop/"]).split("\n");
+    const present = mustRun(["git", "-C", repo, "ls-tree", "-z", "--name-only", sha, "desktop/"]).split("\0");
     const entries = present.filter((entry) => entry !== "" && !UNBUILT_FOLDERS.includes(entry));
     mustRun(["git", "-C", repo, "archive", "--format=tar", "-o", archive, sha, "--", ...entries]);
     const tree = join(fresh, "tree");

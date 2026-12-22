@@ -16,6 +16,7 @@ import { messageOf } from "../src/logic/host";
 import { iconSource } from "../src/logic/icons";
 import { Markdown } from "./chat";
 import { LogTail } from "./pages";
+import type { Jumping } from "./jumping";
 import { shadow } from "./raised";
 import { codeStyle } from "./typeface";
 import { TaskId } from "./taskid";
@@ -308,6 +309,8 @@ export function LinkOutput(props: {
   readonly task: string;
   readonly link: () => TaskLink | undefined;
   readonly record: (link: TaskLink) => JSX.Element;
+  /** For the button that jumps to the end of the output (./pages.tsx's LogTail). */
+  readonly tail?: { readonly jump: Jumping; readonly bind: (toEnd: () => void) => void };
 }) {
   const output = signal<string | undefined>(undefined);
   const failure = signal<string | undefined>(undefined);
@@ -355,15 +358,21 @@ export function LinkOutput(props: {
     clearInterval(timer);
     stop.abort();
   });
+  // What is drawn, as a value that changes only when the kind does: output that grows leaves the box, and the place in it, alone.
+  const draws = computed((): string => {
+    if (failure() !== undefined) return "failed";
+    const link = props.link();
+    return output() === "" && link !== undefined && link.state !== "open" ? "record" : `log:${link?.number}`;
+  });
   return (
     <View>
       {() => {
-        const line = failure();
-        if (line !== undefined) {
+        const kind = draws();
+        if (kind === "failed") {
           return (
             <LoadFailed
               testID="link-output-error"
-              text={line}
+              text={untracked(failure) ?? ""}
               onRetry={() => {
                 const link = props.link();
                 if (link !== undefined) read(link.number);
@@ -371,11 +380,12 @@ export function LinkOutput(props: {
             />
           );
         }
-        const link = props.link();
-        if (output() === "" && link !== undefined && link.state !== "open") return props.record(link);
+        // Another link's output is another box, which opens at its end.
+        const link = kind === "record" ? props.link() : undefined;
+        if (link !== undefined) return props.record(link);
         return (
           <View testID="link-output" class="rounded-(--radius-16) border border-edge px-[calc(var(--u)*16)] py-[calc(var(--u)*12)]">
-            <LogTail testID="link-log" text={() => output() ?? ""} class="max-h-[420px]" small />
+            <LogTail testID="link-log" text={() => output() ?? ""} class="max-h-[420px]" small {...(props.tail === undefined ? {} : { tail: props.tail })} />
           </View>
         );
       }}

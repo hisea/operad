@@ -254,12 +254,12 @@ test('"/reflect" starts reflecting on the bot and sends nothing; "/review" and a
 
 test('"/reflect" refused says why under the field', async () => {
   const w = world();
-  w.answers["/v1/bots/b1/review"] = () => ({ status: 409, body: { message: "this server does not reflect bots" } });
+  w.answers["/v1/bots/b1/review"] = () => ({ status: 409, body: { message: "Bots cannot reflect on this server." } });
   const app = await openBot(w);
   await app.type("id:draft", "/reflect");
   await app.submit("id:draft");
   await app.waitFor("id:send-refusal");
-  expect(app.texts()).toContain("this server does not reflect bots");
+  expect(app.texts()).toContain("Bots cannot reflect on this server.");
   expect(app.shows("id:list:effort")).toBe(false);
 });
 

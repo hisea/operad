@@ -628,6 +628,22 @@ test("leaving a bot's chat while its turn runs and coming back keeps the turn's 
   await app.waitFor("id:working-line >> text:8s");
 });
 
+test("the working dot of a turn is there, and its pulse is low in the middle of a round but stands at full with reduced motion", async () => {
+  const app = await openBot(botWorld());
+  await app.waitFor("id:working-dot");
+  // The harness shows only an animation's end, which for a round is full: the pulse the dot is bound to is read where it moves.
+  for (const reducedMotion of [false, true]) {
+    const pulse = await open("./pulse-check.tsx", { platform: "ios", clock: {}, reducedMotion });
+    // A round is 1600 ms.
+    await pulse.clock?.runFor(800);
+    await pulse.press("id:read");
+    await pulse.waitFor("id:value");
+    const value = Number(pulse.texts().find((text) => text !== "read"));
+    if (reducedMotion) expect(value).toBe(1);
+    else expect(value).toBeLessThan(1);
+  }
+});
+
 test("the working line of a turn goes when reply text arrives, and when the turn ends", async () => {
   const w = botWorld();
   const reply = { id: "m2", from: "agent", text: "Done.", attachments: [], time: NOW };

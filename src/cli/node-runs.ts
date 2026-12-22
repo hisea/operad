@@ -5,7 +5,8 @@
  * Its folder holds `work/<project>/repo.git`, a bare repository that keeps
  * what the server sent, and one work tree per place beside it. A task whose
  * agent runs here has `tasks/<task>/` there instead, with its `tree` and its
- * agent's `sessions`, until the server no longer names the task. A run writes
+ * agent's `sessions`, until the server no longer names the task; one whose
+ * tree holds work the server did not get stays even then. A run writes
  * its output to `runs/<id>/output` first and its end to `runs/<id>/exit.json`;
  * what is in the file goes to the server from where the server says it got
  * to, so a dropped connection loses nothing and runs nothing twice.
@@ -57,6 +58,57 @@ const TREE = "tree";
 const SESSIONS = "sessions";
 /** The empty file beside a task's tree that says the project's prepare commands ran in it. */
 const PREPARED = "prepared";
+/**
+ * The record beside a task's tree of what the server holds of it. Every folder
+ * gets one as it is made; one without it says nothing about its tree.
+ */
+const RECORD = "server.json";
+
+interface TaskRecord {
+  /**
+   * The state of the tree with nothing of an agent's in it that the server
+   * lacks. None in a folder whose tree no bring has finished.
+   */
+  readonly has?: string | undefined;
+  /** The branch of an agent that may write. */
+  readonly branch?: string | undefined;
+}
+
+function readTaskRecord(folder: string): TaskRecord | undefined {
+  try {
+    const value = record(JSON.parse(readFileSync(join(folder, RECORD), "utf8")));
+    if (value === undefined) return undefined;
+    const { has, branch } = value;
+    return { ...(typeof has === "string" ? { has } : {}), ...(typeof branch === "string" ? { branch } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeTaskRecord(folder: string, value: TaskRecord): void {
+  const next = join(folder, `${RECORD}.next`);
+  writeFileSync(next, JSON.stringify(value));
+  renameSync(next, join(folder, RECORD));
+}
+
+/**
+ * Whether the tree of a task holds work the server did not get: commits or
+ * files beyond the state in its record, also in a tree that was only to be
+ * read. A tree that cannot be read is taken to hold some.
+ */
+async function holdsWork(bare: string, tree: string, { has, branch }: TaskRecord, scratch: string): Promise<boolean> {
+  if (has === undefined || !existsSync(join(tree, ".git"))) return false;
+  try {
+    await unlock(tree);
+    if ((await saveTreeState(tree, scratch)) !== has) return true;
+    if (branch === undefined) return false;
+    // The branch goes with the folder, also when the tree has left it.
+    const tip = await askGit(bare, ["rev-parse", "-q", "--verify", `refs/heads/${branch}`]);
+    return tip !== undefined && (await askGit(bare, ["merge-base", "--is-ancestor", tip, has])) === undefined;
+  } catch {
+    return true;
+  }
+}
 
 /** How much of what an agent's program wrote to stderr goes to the server when it ends. */
 const STDERR_TAIL = 4096;
@@ -65,7 +117,7 @@ const STDERR_TAIL = 4096;
 const PI_CHILD = fileURLToPath(new URL("../agents/pi/child.ts", import.meta.url));
 
 /** The files of the daemon's own folder an agent has no business with. */
-const DAEMON_FILES = ["node-key.pem", "node.json", "current", "previous", "runs"] as const;
+const DAEMON_FILES = ["node-key.pem", "node.json", "current", "previous", "runs", "tmp", "daemon.lock"] as const;
 
 /** A run the server waits for, with how much of its output it got. */
 export interface WaitedRun {
@@ -159,22 +211,30 @@ export class NodeRuns {
   private readonly runs = new Map<string, LocalRun>();
   /** The last work on each project's tasks. */
   private readonly turns = new Map<string, Promise<void>>();
+  /** The kept folders this connection's server was told of. */
+  private readonly toldHeld = new Set<string>();
+  /** For a tree that is only read, the noting of what it holds before its agent starts. */
+  private readonly noting = new Map<string, Promise<void>>();
   private readonly work: string;
   private readonly runsDir: string;
+  /** The daemon's temporary files: emptied at its start, so one that was killed leaves none for ever. */
+  private readonly scratch: string;
 
   constructor(private readonly options: NodeRunsOptions) {
     this.work = join(options.dir, "work");
     this.runsDir = join(options.dir, "runs");
+    this.scratch = join(options.dir, "tmp");
   }
 
   /**
    * At start: stops what runs of an earlier daemon in this folder left
-   * running and forgets them. The server is told they are lost when it names
-   * them.
+   * running, forgets them and empties its temporary folder. The server is told
+   * they are lost when it names them.
    */
   async sweep(): Promise<void> {
     await reapStale({ home: this.options.dir, activeRunIds: [], log: this.options.log, what: "daemon start" });
     rmSync(this.runsDir, { recursive: true, force: true });
+    rmSync(this.scratch, { recursive: true, force: true });
   }
 
   /** A connection began: the server named the runs it waits for. */
@@ -182,6 +242,7 @@ export class NodeRuns {
     this.connection?.abort();
     this.connection = new AbortController();
     this.session = session;
+    this.toldHeld.clear();
     const wanted = new Map(waited.map((one) => [one.id, one.from]));
     for (const run of [...this.runs.values()]) {
       if (!wanted.has(run.id)) this.forget(run);
@@ -212,6 +273,7 @@ export class NodeRuns {
     else if (message.type === "input") this.input(message);
     else if (message.type === "take") this.take(message);
     else if (message.type === "prepared") this.prepared(message);
+    else if (message.type === "taken") void this.taken(message);
     else if (message.type === "keep") void this.keep(message);
     else if (message.type === "stop" && typeof message.id === "string") {
       const run = this.runs.get(message.id);
@@ -224,11 +286,15 @@ export class NodeRuns {
     return [...this.runs.values()].filter((run) => !run.unwanted).length;
   }
 
-  /** Stops every run and waits until each has ended: the daemon ends, or the server refused it. */
+  /**
+   * Stops every run and waits until each has ended, and with them the work on
+   * folders that goes on: the daemon ends, or the server refused it.
+   */
   async stopAll(): Promise<void> {
     const all = [...this.runs.values()];
     for (const run of all) this.forget(run);
     await Promise.all(all.map((run) => run.ended));
+    await Promise.allSettled([...this.turns.values()]);
   }
 
   private async post(path: string, body: Record<string, unknown>): Promise<Response> {
@@ -276,6 +342,16 @@ export class NodeRuns {
       for (const task of ended) {
         const tree = join(folder, task, TREE);
         await this.stopTree(tree);
+        const known = readTaskRecord(join(folder, task));
+        // Without a record its work may exist nowhere else: a person may remove it.
+        if (known === undefined) {
+          await this.sayHeld(join(folder, task), { unrecorded: true });
+          continue;
+        }
+        if (await holdsWork(join(base, "repo.git"), tree, known, this.scratch)) {
+          await this.sayHeld(join(folder, task), { branch: known.branch });
+          continue;
+        }
         const branch = existsSync(tree) ? await askGit(tree, ["symbolic-ref", "-q", "HEAD"]) : undefined;
         rmSync(join(folder, task), { recursive: true, force: true });
         for (const ref of [`refs/operad/task-${task}`, `refs/operad/task-${task}-now`, ...(branch === undefined ? [] : [branch])]) {
@@ -285,6 +361,31 @@ export class NodeRuns {
       if (ended.length > 0) await git(["-C", join(base, "repo.git"), "worktree", "prune"]);
     }).catch((error: unknown) => {
       this.options.log(`could not remove the folders of ended tasks: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  private async sayHeld(folder: string, why: { readonly unrecorded?: true; readonly branch?: string | undefined }): Promise<void> {
+    if (this.toldHeld.has(folder)) return;
+    this.options.log(`kept ${folder}: ${why.unrecorded === true ? "there is no record of what the server holds of it" : "it holds work the server did not get"}`);
+    try {
+      if ((await this.post(NODE_PATHS.held, { folder, ...why })).ok) this.toldHeld.add(folder);
+    } catch {
+      // The connection went: the next keep says it again.
+    }
+  }
+
+  /** The server holds the state a take gave. */
+  private async taken(message: Record<string, unknown>): Promise<void> {
+    const { state } = message;
+    const tree = this.treeOf(message.tree);
+    if (tree === undefined || typeof state !== "string" || !SHA.test(state)) return;
+    const folder = dirname(tree);
+    // The tree is `work/<project>/tasks/<task>/tree`; its turn is the project's, so a later keep sees this.
+    await this.inTurn(dirname(dirname(folder)), async () => {
+      const branch = readTaskRecord(folder)?.branch;
+      if (branch !== undefined) writeTaskRecord(folder, { branch, has: state });
+    }).catch((error: unknown) => {
+      this.options.log(`could not note what the server holds: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
@@ -325,7 +426,10 @@ export class NodeRuns {
     try {
       // A run still going in this tree ends first, as a place is given to one run at a time.
       await this.stopTree(tree);
+      // A new folder holds nothing yet. One that is there without a record stays so until a bring succeeds.
+      const isNewFolder = typeof task === "string" && !existsSync(dirname(tree));
       mkdirSync(dirname(tree), { recursive: true });
+      if (isNewFolder) writeTaskRecord(dirname(tree), {});
       if (!existsSync(bare)) {
         const made = await git(["init", "-q", "--bare", bare]);
         if (!made.ok) throw new Error(made.out);
@@ -357,6 +461,7 @@ export class NodeRuns {
       if (typeof branch === "string") {
         const changed = await this.bringState({ bare, tree, isNew, state: commit, given, branch });
         if (changed) rmSync(marker, { force: true });
+        if (isTask) writeTaskRecord(dirname(tree), { branch, has: commit });
         await answer({ ok: true, tree, sessionLost, unprepared: !existsSync(marker) });
         return;
       }
@@ -372,6 +477,7 @@ export class NodeRuns {
       }
       // What git ignores in a task's tree is what its prepare commands made.
       await git(["-C", tree, "clean", "-q", isTask ? "-ffd" : "-ffdx"]);
+      if (isTask) writeTaskRecord(dirname(tree), { has: await saveTreeState(tree, this.scratch) });
       await answer({ ok: true, tree, sessionLost, ...(isTask ? { unprepared: !existsSync(marker) } : {}) });
     } catch (error) {
       await answer({ ok: false, detail: error instanceof Error ? error.message : String(error) });
@@ -401,13 +507,23 @@ export class NodeRuns {
       await unlock(tree);
       if (to.given === state) return false;
     }
-    return (await moveTree(tree, state, { branch })) !== "same";
+    return (await moveTree(tree, state, { branch, scratch: this.scratch })) !== "same";
   }
 
   /** The project's prepare commands ran in a task's tree: they need not again while it stays. */
   private prepared(message: Record<string, unknown>): void {
     const tree = this.treeOf(message.tree);
-    if (tree !== undefined) writeFileSync(join(dirname(tree), PREPARED), "");
+    if (tree === undefined) return;
+    const folder = dirname(tree);
+    writeFileSync(join(folder, PREPARED), "");
+    // In a tree that is only read, what those commands made is no agent's work.
+    const noted = this.inTurn(dirname(dirname(folder)), async () => {
+      const known = readTaskRecord(folder);
+      if (known !== undefined && known.branch === undefined) writeTaskRecord(folder, { has: await saveTreeState(tree, this.scratch) });
+    }).catch((error: unknown) => {
+      this.options.log(`could not note what the prepare commands made: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    this.noting.set(tree, noted);
   }
 
   /** Gives the state of a task's tree, once nothing runs in it: the objects the server lacks as the output, the state with the end. */
@@ -428,7 +544,7 @@ export class NodeRuns {
           end = { exitCode: null, signal: null, spawnError: `the agent left its work on ${on === undefined ? "no branch" : `"${on.replace("refs/heads/", "")}"`}, not "${branch}"` };
           return;
         }
-        const state = await saveTreeState(tree);
+        const state = await saveTreeState(tree, this.scratch);
         if (state !== given) {
           const child = Bun.spawn({
             cmd: ["git", "-C", tree, "pack-objects", "--revs", "--stdout", "-q"],
@@ -559,6 +675,8 @@ export class NodeRuns {
   /** Starts a line in a process group of its own. */
   private launch(id: string, tree: string, input: AgentInput | undefined, make: (folder: string, input: AgentInput | undefined) => Launch): void {
     this.hold(id, tree, input, async (run, outputPath) => {
+      // Nothing may change the tree before it is noted.
+      await this.noting.get(tree);
       const what = make(run.folder, input);
       const { cwd, agent } = what;
       const logger: StepLogger = {

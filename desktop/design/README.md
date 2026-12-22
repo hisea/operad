@@ -355,17 +355,15 @@ Differences from the boards:
 
 `ComposerExpand`, `ComposerSkills` and `ChatJump` (each in light, `Dark`,
 `Paper` and `PaperDark`) are design boards. `ComposerSkills` is built in
-`app/skillsmenu.tsx`; the other two are not built yet. `ComposerExpand`
+`app/skillsmenu.tsx` and `ChatJump` is built; `ComposerExpand` is not yet. `ComposerExpand`
 draws the line on the top right corner of the message field that expands it to
 half the height of the chat; `ComposerSkills` draws the skills menu and its
 list of tool servers; `ChatJump` draws the round button that jumps to the
 latest message (the phone's boards are `ios/design/boards/ChatJump*`). The
 captions on the boards give the sizes, the colours and the motion.
 
-These words on the boards are not approved yet: the name of the jump button
-("Jump to the latest", and "Jump to the latest, new messages below" for a
-screen reader). "Find a skill", "Nothing here", "Skills", "Tool servers",
-"Expand the message box" and "Collapse the message box" are words the app
-already has. "Manage skills" and the three states of a tool server ("On",
-"Off", "Waiting for you") were approved by the owner on 2026-12-22 (ADR 0002
-D2).
+The names of the jump button are in ADR 0002 D2. "Find a skill", "Nothing
+here", "Skills", "Tool servers", "Expand the message box" and "Collapse the
+message box" are words the app already has. "Manage skills" and the three
+states of a tool server ("On", "Off", "Waiting for you") were approved by the
+owner on 2026-12-22 (ADR 0002 D2).

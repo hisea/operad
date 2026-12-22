@@ -2,9 +2,12 @@
 // text tabs under the bar, and what a step shows when it is not the chat: its line, the end of its commands' log, a
 // review's findings and reviewer, an approval, and the earlier runs as rows. What is chosen and shown is decided in
 // desktop/src/logic/phonesteps.ts and chain.ts; this file only draws it.
+import { jumping } from "../../desktop/app/jumping";
+import { AT_END, newestOfText } from "../../desktop/src/logic/jump";
+import { JumpButton } from "./jump";
 import { cleanup, computed, effect, fontScale, Image, Scroll, signal, Text, token, untracked, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
-import type { JSX, ViewRef } from "nsh/types";
+import type { JSX, ScrollRef, ViewRef } from "nsh/types";
 import type { ApprovalAsked, OperadClient, TaskDetail, TaskLink } from "../../desktop/src/api/operad-api";
 import { StateMark } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
@@ -96,7 +99,14 @@ export function StepTabs(props: {
 }
 
 /** The end of what a run's commands wrote: read while it runs and once more when it ended; what was read stays when a read fails. */
-function LinkLog(props: { readonly client: OperadClient; readonly task: string; readonly number: number; readonly open: () => boolean }) {
+function LinkLog(props: {
+  readonly client: OperadClient;
+  readonly task: string;
+  readonly number: number;
+  readonly open: () => boolean;
+  /** Told the lines the box is about to show; `show` puts them there. */
+  readonly onShow: (lines: string, show: () => void) => void;
+}) {
   const output = signal<string | undefined>(undefined);
   const stop = new AbortController();
   let reading = false;
@@ -111,7 +121,9 @@ function LinkLog(props: { readonly client: OperadClient; readonly task: string; 
       .readLinkOutput(props.task, String(props.number), stop.signal)
       .then(
         (link) => {
-          if (!stop.signal.aborted) output.set(link.output ?? "");
+          if (stop.signal.aborted) return;
+          const text = link.output ?? "";
+          props.onShow(logEnd(text), () => output.set(text));
         },
         (error: unknown) => {
           if (!stop.signal.aborted && output() === undefined) output.set(messageOf(error));
@@ -324,15 +336,50 @@ export function StepPanel(props: {
   readonly onRun: (number: number, at: number) => void;
   readonly onOpenChat: (chat: string) => void;
 }): JSX.Element {
+  // The button that jumps to the end of the panel (./jump.tsx). A panel opens at its top, unlike a chat.
+  const jump = jumping();
+  jump.placed({ offset: 0 });
+  let panel: ScrollRef | undefined;
+  // What the output box last showed, and of which run. New lines below a reader put up the dot; a reader at the end
+  // stays at the end.
+  let shown: { readonly number: number; readonly lines: string } | undefined;
+  const onLog = (number: number, lines: string, show: () => void): void => {
+    const before = shown;
+    shown = { number, lines };
+    if (before?.number !== number) {
+      jump.replaced(newestOfText(lines));
+      show();
+      return;
+    }
+    const follow = before.lines !== lines && jump.distance() <= AT_END;
+    jump.arrived(newestOfText(lines));
+    show();
+    if (follow) panel?.scrollToEnd({ animated: false });
+  };
   return (
-    <Scroll testID="step-panel" class="min-h-0 flex-1" contentClass="gap-4 px-5 pt-2 pb-4">
-      {() => {
-        const detail = props.detail();
-        const link = props.link();
-        if (detail === undefined || link === undefined) return null;
-        return untracked(() => <StepBody {...props} detail={detail} link={link} />);
-      }}
-    </Scroll>
+    <View class="relative min-h-0 flex-1">
+      <Scroll
+        ref={(el) => {
+          panel = el;
+        }}
+        testID="step-panel"
+        class="min-h-0 flex-1"
+        onScroll={jump.scrolled}
+        onLayout={({ bounds }) => jump.placed({ viewport: bounds.size.height })}
+      >
+        {/* The whole content: how high it is says where its end stands. */}
+        <View class="gap-4 px-5 pt-2 pb-4" onLayout={({ bounds }) => jump.placed({ content: bounds.size.height })}>
+          {() => {
+            const detail = props.detail();
+            const link = props.link();
+            if (detail === undefined || link === undefined) return null;
+            return untracked(() => <StepBody {...props} detail={detail} link={link} onLog={onLog} />);
+          }}
+        </View>
+      </Scroll>
+      {/* No message field under a step's page: its own buttons, when a task has them, stand in the foot. */}
+      <JumpButton jump={jump} toEnd={() => panel?.scrollToEnd({ animated: false })} field={() => false} />
+    </View>
   );
 }
 
@@ -341,6 +388,7 @@ function StepBody(props: {
   readonly task: string;
   readonly detail: TaskDetail;
   readonly link: TaskLink;
+  readonly onLog: (number: number, lines: string, show: () => void) => void;
   readonly content: () => LinkView;
   /** What the chips of task ids in a review's findings and an approval's result do. */
   readonly env: ChipEnv;
@@ -380,7 +428,7 @@ function StepBody(props: {
           {command}
         </Text>
       )}
-      {content === "exec" ? <LinkLog client={client} task={props.task} number={link.number} open={open} /> : null}
+      {content === "exec" ? <LinkLog client={client} task={props.task} number={link.number} open={open} onShow={(lines, show) => props.onLog(link.number, lines, show)} /> : null}
       {review === undefined || review.findings === undefined || review.findings.length === 0 ? null : <Findings findings={orderFindings(review.findings)} env={props.env} />}
       {review === undefined || link.reviewTaskId === undefined ? null : (
         <ChatRow client={client} task={link.reviewTaskId} onOpen={() => props.onOpenChat(review.id)} />
