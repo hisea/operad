@@ -1,5 +1,5 @@
 // The message field of a bot's chat (board Composer, states 1 and 2, and the Stop button of state 3): the text,
-// the files as chips with their size, progress and reason, a button that adds files, the model's name, the ring
+// the files as chips with their size, progress and reason, a button that adds files, the skills menu, the model's name, the ring
 // for the context used, and one round button that sends, or stops a running reply while the field is empty.
 // What the field holds is kept by chat (./botfiles.ts), so it is there when the page is left and opened again.
 import { computed, effect, Image, keymap, linkedSignal, Picker, signal, Text, token, untracked, View } from "nsh";
@@ -7,12 +7,14 @@ import { FILL } from "./motion";
 import { Button as BaseButton } from "nsh/base";
 import type { InputRef, ViewRef } from "nsh/types";
 import type { ChatSettings, Context, Message, OperadClient } from "../src/api/operad-api";
-import { commandsFor, moved, type Command, type MenuList } from "../src/logic/botmenu";
+import { commandsFor, moved, skillCommandText, type Command, type MenuList } from "../src/logic/botmenu";
 import { chipLine, fieldEmpty, focusAfterRemoval, MAX_FILE_BYTES, uploading, type Chip } from "../src/logic/botfield";
 import { contextRing, contextRingSource, ringTokens } from "../src/logic/context";
 import { shortModel } from "../src/logic/steps";
 import { listRoom } from "../src/logic/messagefield";
 import { WORDS } from "../src/logic/words";
+import { skillsFor, toolsFor } from "./skills";
+import { SkillsMenu, type SettingsPart } from "./skillsmenu";
 import { addFiles, heldOf, incomingOfPaste, incomingOfPicked, removeFile } from "./botfiles";
 import { shadow } from "./raised";
 import { CommandList, ModelMenu } from "./botmenu";
@@ -112,9 +114,11 @@ export function BotField(props: {
   /** The messages that wait, none from an older server. */
   readonly waiting?: () => readonly Message[] | undefined;
   readonly waitingActions?: WaitingActions;
+  /** Opens the bot's settings at a part of them; without it the field has no skills menu. */
+  readonly onManage?: (part: SettingsPart) => void;
 }) {
   const held = heldOf(props.chat);
-  // How tall the field with all around it is, and how far down it the card starts: the room of the "/" list.
+  // How tall the field with all around it is, and how far down it the card starts: the room of the "/" list and the skills menu.
   const foot = signal(0);
   const above = signal(0);
   let inputRef: InputRef | undefined;
@@ -123,14 +127,27 @@ export function BotField(props: {
   // The menu on the model's name, open at a list when a command asked for it.
   const menu = signal<MenuList | "menu" | undefined>(undefined);
   // "/" at the start of the line: the commands it lists, the one marked, and whether Esc put the list away for this text.
-  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.()));
+  const skills = skillsFor(props.client, props.chat, () => held.text().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), props.settings?.(), skills()));
   const marked = linkedSignal(() => {
     commands();
     return 0;
   });
   const away = signal<string | undefined>(undefined);
-  const listed = computed((): boolean => commands().length > 0 && away() !== held.text());
+  // The skills menu beside the plus; the list "/" is away while it is open, so the arrows are the menu's.
+  const tools = toolsFor(props.client, props.chat, props.agent);
+  // Only whether there is a menu: a list read again does not make the button anew.
+  const offered = computed(() => tools.tools() !== undefined);
+  const picking = signal(false);
+  const fieldAnchor = signal<ViewRef | undefined>(undefined);
+  const listed = computed((): boolean => !picking() && commands().length > 0 && away() !== held.text());
   const run = (command: Command): void => {
+    // A skill is only put in the field, where the person writes what it is asked for; nothing is sent.
+    if (command.skill !== undefined) {
+      held.text.set(skillCommandText(untracked(held.text), command.skill));
+      void Promise.resolve().then(() => inputRef?.focus());
+      return;
+    }
     held.text.set("");
     if (command.name === "/new") props.onNewChat?.();
     else if (command.name === "/reflect") props.onReview?.();
@@ -209,6 +226,7 @@ export function BotField(props: {
             />
             <MessageCard
               areaHeight={props.areaHeight}
+              anchor={(el) => fieldAnchor.set(el)}
               onInput={(el) => {
                 inputRef = el;
               }}
@@ -246,8 +264,27 @@ export function BotField(props: {
                 </>
               }
             >
-              <View class="-ml-2">
+              <View class="-ml-2 flex-row gap-[calc(var(--u)*2)]">
                 <IconButton icon="plus" label={WORDS.addFile} testID="add-file" big color={token("mid")} onPress={() => void pick()} />
+                {() => {
+                  const manage = props.onManage;
+                  if (manage === undefined || !offered()) return null;
+                  return (
+                    <SkillsMenu
+                      data={tools}
+                      anchor={fieldAnchor}
+                      room={() => listRoom(props.areaHeight(), foot(), above())}
+                      open={picking}
+                      onOpenChange={(open) => picking.set(open)}
+                      onChoose={(name) => held.text.set(skillCommandText(untracked(held.text), name))}
+                      onChosen={() => {
+                        inputRef?.focus();
+                        inputRef?.setSelection(untracked(held.text).length);
+                      }}
+                      onManage={manage}
+                    />
+                  );
+                }}
               </View>
               {() => {
                 const settings = props.settings?.();

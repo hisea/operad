@@ -192,6 +192,29 @@ test("a restart sweeps ended tasks and keeps dirty trees", async () => {
   restarted.store.close();
 });
 
+test("a start that finds an ended task as the last one left it stores nothing again", async () => {
+  const w = await world({});
+  const task = w.open("closed");
+  await w.adapter.session();
+  const result = cleaned(w.store, task.id);
+  w.runner.tasks.close(task.id);
+  expect(await result).toBe("removed");
+  await w.runner.stop();
+  w.store.close();
+  // The next start finds the tree gone, which is a new result; the one after finds the same.
+  const versions: (number | undefined)[] = [];
+  for (let start = 0; start < 2; start += 1) {
+    const restarted = openWorld({ root: w.root });
+    await restarted.runner.sweepEnded();
+    const stored = restarted.store.get("task-tree-cleanup", task.id);
+    expect(stored?.data["result"]).toBe("absent");
+    versions.push(stored?.version);
+    await restarted.runner.stop();
+    restarted.store.close();
+  }
+  expect(versions).toEqual([2, 2]);
+});
+
 test("a failed removal is attempted once and retried at the next start", async () => {
   const w = await world({});
   const task = w.open("locked");

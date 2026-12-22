@@ -42,6 +42,15 @@ describe("paths under the home", () => {
     expect(now.read(join(root, "gone", ".operad", "logs", "a.log"))).toBe("/two/.operad/logs/a.log");
   });
 
+  test("a project's own .operad is known by dev.json alone, its logs too", async () => {
+    const root = await tempRoot();
+    const own = join(root, "repo", ".operad");
+    mkdirSync(own, { recursive: true });
+    writeFileSync(join(own, "dev.json"), "{}");
+    const now = homePaths("/two/.operad");
+    expect(now.read(join(own, "logs", "a.log"))).toBe(join(own, "logs", "a.log"));
+  });
+
   test("a home with a name of its own takes an old path only when it is gone and the new one is there", async () => {
     const root = await tempRoot();
     const home = join(root, "new", "data");

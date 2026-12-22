@@ -448,11 +448,11 @@ describe("a bot's settings", () => {
 
   test("Reflect now starts reflecting on the bot; a refusal shows under Memory and the next press clears it", async () => {
     let refuse = true;
-    const { form, reviewed } = settings({ startReview: () => (refuse ? Promise.reject(refusal("this server does not reflect bots")) : Promise.resolve({ started: true })) });
+    const { form, reviewed } = settings({ startReview: () => (refuse ? Promise.reject(refusal("Bots cannot reflect on this server.")) : Promise.resolve({ started: true })) });
     await form.load();
     await form.reviewNow();
     expect(reviewed).toEqual(["research"]);
-    expect(form.problems.fields.memory).toBe("this server does not reflect bots");
+    expect(form.problems.fields.memory).toBe("Bots cannot reflect on this server.");
     refuse = false;
     await form.reviewNow();
     expect(form.problems.fields.memory).toBeUndefined();

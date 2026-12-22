@@ -4,14 +4,15 @@
 // the field with the add button, the ring that opens the model sheet (./chatmenu.tsx), the text and the send button,
 // and the list "/" opens above it (boards BotChat, BotReview); the files, Stop and the waiting messages are the
 // desktop's, with the same words.
-import { computed, effect, Image, Picker, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { computed, effect, Image, Picker, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton, Input } from "nsh/base";
 import type { InputRef } from "nsh/types";
+import { skillsFor } from "../../desktop/app/skills";
 import type { Message } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
 import { MAX_FILE_BYTES, chipLine, fieldEmpty, uploading, type Chip } from "../../desktop/src/logic/botfield";
-import { commandsFor, waitingLine, type Command } from "../../desktop/src/logic/botmenu";
+import { commandsFor, skillCommandText, waitingLine, type Command } from "../../desktop/src/logic/botmenu";
 import { codeStyle } from "../../desktop/app/typeface";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { ChatSession } from "./chat";
@@ -72,21 +73,23 @@ function CommandList(props: { readonly commands: () => readonly Command[]; reado
         if (commands.length === 0) return null;
         return (
           <View testID="commands" role="listbox" accessibilityLabel={WORDS.commands} style={{ boxShadow: shadow("pop") }} class="mb-2 rounded-(--radius-20) bg-menu p-[6px]">
-            {commands.map((command, at) => (
-              <BaseButton
-                testID={`command:${command.name}`}
-                role="option"
-                accessibilityState={{ selected: at === 0 }}
-                accessibilityLabel={WORDS.joined([command.name, command.line])}
-                onPress={() => props.onChoose(command)}
-                class={`min-h-[52px] w-full justify-center rounded-[14px] px-[14px] py-2 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "bg-well" : ""}`}
-              >
-                <Text style={codeStyle()} class="font-mono text-sm leading-5 font-semibold text-ink">
-                  {command.name}
-                </Text>
-                <Text class="text-sm leading-5 text-mid">{command.line}</Text>
-              </BaseButton>
-            ))}
+            <Scroll testID="command-rows" class="max-h-[264px]">
+              {commands.map((command, at) => (
+                <BaseButton
+                  testID={`command:${command.name}`}
+                  role="option"
+                  accessibilityState={{ selected: at === 0 }}
+                  accessibilityLabel={WORDS.joined([command.name, command.line])}
+                  onPress={() => props.onChoose(command)}
+                  class={`min-h-[52px] w-full shrink-0 justify-center rounded-[14px] px-[14px] py-2 focus-visible:ring-2 focus-visible:ring-now ${at === 0 ? "bg-well" : ""}`}
+                >
+                  <Text style={codeStyle()} class="font-mono text-sm leading-5 font-semibold text-ink">
+                    {command.name}
+                  </Text>
+                  {command.line === "" ? null : <Text class="text-sm leading-5 text-mid line-clamp-2">{command.line}</Text>}
+                </BaseButton>
+              ))}
+            </Scroll>
           </View>
         );
       }}
@@ -112,8 +115,15 @@ export function BotMessageField(props: {
   const menu = signal<ChatMenu>(undefined);
   const settings = () => session.view()?.settings;
   // "/" at the start of the line lists the commands the server's settings carry; Return and Send run the first.
-  const commands = computed((): readonly Command[] => commandsFor(held.text(), settings()));
+  const skills = skillsFor(session.client, session.chat, () => held.text().startsWith("/"));
+  const commands = computed((): readonly Command[] => commandsFor(held.text(), settings(), skills()));
   const run = (command: Command): void => {
+    // A skill is only put in the field, where the person writes what it is asked for; nothing is sent.
+    if (command.skill !== undefined) {
+      held.text.set(skillCommandText(untracked(held.text), command.skill));
+      void Promise.resolve().then(() => inputRef?.focus());
+      return;
+    }
     held.text.set("");
     switch (command.name) {
       case "/new":

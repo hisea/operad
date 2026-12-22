@@ -6,7 +6,6 @@
  */
 
 import {
-  MCP_TOOL,
   findGrant,
   firstErrorLine,
   liveAccess,
@@ -15,15 +14,9 @@ import {
   type ToolCall,
   type Verdict,
 } from "../access/index.ts";
-import type {
-  AgentEndReason,
-  AgentEvent,
-  AgentModelError,
-  AgentUsage,
-} from "../adapter.ts";
-import { isRecord } from "../../platform/support.ts";
-import { isPassingFailureMessage } from "../failures.ts";
-import { AgentProcess, type AgentProcessExit } from "../runtime/process.ts";
+import type { AgentModelError, AgentUsage } from "../adapter.ts";
+import { isRecord, messageOf } from "../../platform/support.ts";
+import { AgentProcess } from "../runtime/process.ts";
 import {
   SessionRuntime,
   maskSecrets,
@@ -33,12 +26,13 @@ import type { Clock } from "../../platform/process-group.ts";
 import { TextBlocks } from "../worker/lines.ts";
 import {
   AcpClient,
+  type AcpClientOptions,
   type AcpEnd,
   type AcpPermissionAnswer,
   type AcpPermissionOption,
   type AcpPermissionRequest,
-  type AcpUsage,
 } from "./acp.ts";
+import { acpPassingFailure, type AcpEndMapping, type AcpRunResult } from "./end.ts";
 
 /** How long a cancel waits for the agent to answer before the process is ended. */
 export const CANCEL_GRACE_MS = 10_000;
@@ -323,40 +317,6 @@ export async function answerAcpPermission(options: AcpPermissionOptions): Promis
   return deny();
 }
 
-/** The reason and message a stage error names. */
-export function acpStageFailure(
-  end: Extract<AcpEnd, { kind: "error" }>,
-  resumeSession: string | undefined,
-  harness: string,
-): { readonly reason: string; readonly message: string } {
-  const message = end.error.message;
-  if (end.otherSession !== undefined) {
-    return {
-      reason: "session_missing",
-      message: `${harness} did not continue the session ${resumeSession}; it answered with ${end.otherSession}`,
-    };
-  }
-  if (resumeSession !== undefined && end.stage === "session") {
-    return {
-      reason: "session_missing",
-      message: `${harness} did not continue the session ${resumeSession}: ${message}`,
-    };
-  }
-  if (end.stage === "session") {
-    return { reason: "protocol", message: `${harness} failed to open a session: ${message}` };
-  }
-  if (end.stage === "initialize") {
-    return { reason: "protocol", message: `${harness} failed to initialize ACP: ${message}` };
-  }
-  if (end.stage === "config") {
-    return {
-      reason: "invalid_args",
-      message: `${harness} refused the setting ${end.configId ?? "it was given"}: ${message}`,
-    };
-  }
-  return { reason: "protocol", message: `${harness} failed while answering: ${message}` };
-}
-
 const UNAVAILABLE = /\b429\b|\b(?:503|529)\b|overloaded|rate[ _-]?limit|too many requests/i;
 const USAGE_LIMIT =
   /usage[ _-]?limit|quota|exceeded your (?:current )?(?:usage|plan|quota)|insufficient[ _-]credit|out of credits/i;
@@ -409,39 +369,14 @@ export function modelErrorFromText(message: string, kindOverride?: string): Agen
   };
 }
 
-/** The token counts of an ACP prompt response. */
-export function acpCountsOf(usage: AcpUsage | null | undefined): {
-  readonly input?: number;
-  readonly output?: number;
-  readonly cache_read?: number;
-  readonly cache_write?: number;
-} {
-  if (usage === null || usage === undefined) return {};
-  return {
-    ...(usage.inputTokens === undefined ? {} : { input: usage.inputTokens }),
-    ...(usage.outputTokens === undefined ? {} : { output: usage.outputTokens }),
-    ...(usage.cachedReadTokens == null ? {} : { cache_read: usage.cachedReadTokens }),
-    ...(usage.cachedWriteTokens == null ? {} : { cache_write: usage.cachedWriteTokens }),
-  };
-}
-
-export interface AcpEndMapping {
-  readonly reason: AgentEndReason;
-  readonly sessionId?: string | null | undefined;
-  readonly message?: string | undefined;
-  readonly retryable?: true | undefined;
-  readonly signInCommand?: string | undefined;
-  readonly modelError?: AgentModelError | undefined;
-  readonly usage?: AgentUsage | undefined;
-}
-
 export interface AcpRunOptions {
   readonly runtime: SessionRuntime;
   readonly cwd: string;
   readonly prompt: string;
   readonly profile: AccessProfile;
   readonly program: string;
-  readonly args: readonly string[];
+  /** The program's arguments, or what makes them: a throw there ends the run as any break of it does. */
+  readonly args: readonly string[] | (() => readonly string[]);
   readonly env?: Readonly<Record<string, string>> | undefined;
   readonly config?: readonly { readonly configId: string; readonly value: string }[] | undefined;
   readonly mcpServers?: readonly Readonly<Record<string, unknown>>[] | undefined;
@@ -470,6 +405,7 @@ export interface AcpRunOptions {
   readonly useGrant: (waitId: string) => Promise<boolean>;
   readonly usedGrants: Set<string>;
   readonly onReady?: ((sessionId: string, client: AcpClient) => void) | undefined;
+  /** Answers the agent's own questions; unset refuses them all. */
   readonly onQuestion?:
     | ((
         request: AcpPermissionRequest,
@@ -478,18 +414,10 @@ export interface AcpRunOptions {
       ) => Promise<AcpPermissionAnswer>)
     | undefined;
   readonly onTooOld?: ((stderr: string) => string | undefined) | undefined;
-  readonly missingMessage?: ((program: string) => string) | undefined;
   /** Stops the process at once on a session stop instead of asking the agent to cancel. */
   readonly stopImmediately?: (() => boolean) | undefined;
-  readonly mapEnd: (context: {
-    readonly end: AcpEnd | undefined;
-    readonly exit: AgentProcessExit;
-    readonly text: string;
-    readonly context: { readonly used: number; readonly window?: number } | undefined;
-    readonly stopRequested: boolean;
-    readonly client: AcpClient;
-  }) => AcpEndMapping;
-  readonly mapEndText?: ((text: string) => string) | undefined;
+  /** The end of a run whose agent was started; `acpEndOf` with the agent's own rules. */
+  readonly mapEnd: (run: AcpRunResult) => AcpEndMapping;
   readonly onCleanup?: (() => void | Promise<void>) | undefined;
 }
 
@@ -506,220 +434,187 @@ function hasUsage(usage: AgentUsage | undefined): usage is AgentUsage {
   );
 }
 
-/** Runs one ACP session to its end event. */
-export async function runAcpSession(options: AcpRunOptions): Promise<void> {
-  const runtime = options.runtime;
-  const secrets = options.secrets ?? [];
-  let finalText = "";
+/** Tells the session how it ended: its usage, then its one end event. */
+function endSession(runtime: SessionRuntime, mapped: AcpEndMapping): void {
+  if (hasUsage(mapped.usage)) runtime.emit({ type: "usage", usage: mapped.usage });
+  runtime.end(mapped.reason, {
+    ...(mapped.sessionId === undefined ? {} : { sessionId: mapped.sessionId }),
+    ...(mapped.message === undefined ? {} : { message: mapped.message }),
+    ...(mapped.retryable === true ? { retryable: true } : {}),
+    ...(mapped.signInCommand === undefined ? {} : { signInCommand: mapped.signInCommand }),
+    ...(mapped.modelError === undefined ? {} : { modelError: mapped.modelError }),
+    ...(mapped.usage === undefined ? {} : { usage: mapped.usage }),
+  });
+}
+
+/** Why the agent never ran, or ran too old to answer; undefined when it did run. */
+function neverRan(options: AcpRunOptions, run: AcpRunResult): string | undefined {
+  // A run a person stopped is cancelled, whatever its process says.
+  if (run.stopRequested) return undefined;
+  if (run.exit.missing === true) return `${options.program} was not found on PATH`;
+  if (run.exit.spawnError !== undefined) return `the agent could not be started: ${run.exit.spawnError}`;
+  return run.end === undefined ? options.onTooOld?.(run.exit.stderrTail) : undefined;
+}
+
+/** The one agent process of a run and the client that speaks to it. */
+interface AcpAgentRun {
+  client: AcpClient | undefined;
+  process: AgentProcess | undefined;
+  graceTimer: unknown;
+}
+
+/** Asks the agent to cancel its turn and gives it the grace to answer; with no turn to cancel its process is ended. */
+function stopAgent(options: AcpRunOptions, run: AcpAgentRun): void {
+  const { client, process } = run;
+  if (options.stopImmediately?.() === true) {
+    process?.kill();
+    return;
+  }
+  if (client === undefined || client.finished || !client.cancel()) {
+    void process?.terminate();
+    return;
+  }
+  run.graceTimer = options.clock.setTimeout(() => {
+    run.graceTimer = undefined;
+    void process?.terminate();
+  }, options.cancelGraceMs ?? CANCEL_GRACE_MS);
+}
+
+/** Decides one follow-up prompt for a turn that ended well without a word. */
+function followUpOnce(options: AcpRunOptions, text: () => string): Pick<AcpClientOptions, "nextPrompt"> {
+  const prompt = options.followUpWithoutText;
+  if (prompt === undefined) return {};
+  let followedUp = false;
+  return {
+    nextPrompt: (stopped) => {
+      const silent = stopped.stopReason === "end_turn" && text().trim().length === 0;
+      if (!silent || followedUp || options.runtime.stopped) return undefined;
+      followedUp = true;
+      return [{ type: "text", text: prompt }];
+    },
+  };
+}
+
+/** Answers what the agent asks: its own question, or whether a call may run. */
+async function answerRequest(
+  options: AcpRunOptions,
+  request: AcpPermissionRequest,
+  client: AcpClient,
+  tracker: AcpUpdateTracker,
+): Promise<AcpPermissionAnswer> {
+  if (acpIsQuestion(request)) return (await options.onQuestion?.(request, client, tracker)) ?? false;
+  const name = acpToolNameOf(request.toolCall);
+  if (name === undefined) {
+    tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
+    return false;
+  }
+  return await answerAcpPermission({
+    request,
+    profile: options.profile,
+    cwd: options.cwd,
+    secrets: options.secrets ?? [],
+    session: client.sessionId,
+    tracker,
+    verdictOf: options.verdictOf,
+    name,
+    usedGrants: options.usedGrants,
+    useGrant: options.useGrant,
+    runtime: options.runtime,
+  });
+}
+
+/** Starts the agent, gives it the prompt and waits until its process is gone. */
+async function runAgent(options: AcpRunOptions, run: AcpAgentRun): Promise<Omit<AcpRunResult, "stopRequested">> {
+  const { runtime, resumeSession, config, mcpServers, requireCommand } = options;
+  let text = "";
   const tracker = new AcpUpdateTracker({
     runtime,
     profile: options.profile,
     cwd: options.cwd,
     now: options.now,
-    secrets,
+    secrets: options.secrets ?? [],
     mapCall: options.mapCall,
-    onText: (text) => {
-      finalText += text;
+    onText: (piece) => {
+      text += piece;
     },
   });
-  let client: AcpClient | undefined;
-  let process: AgentProcess | undefined;
-  let graceTimer: unknown;
+  const args = typeof options.args === "function" ? options.args() : options.args;
+  const client: AcpClient = new AcpClient({
+    cwd: options.cwd,
+    prompt: [{ type: "text", text: options.prompt }],
+    resumeSession,
+    config,
+    mcpServers,
+    requireCommand,
+    clientName: "operad",
+    clientVersion: "0.1.0",
+    onReady: (sessionId) => options.onReady?.(sessionId, client),
+    onUpdate: (update) => tracker.update(update),
+    ...followUpOnce(options, () => text),
+    onPermission: (request) => answerRequest(options, request, client, tracker),
+  });
+  run.client = client;
+  let end: AcpEnd | undefined;
+  void client.ended.then((value) => {
+    end = value;
+    void run.process?.terminate();
+  });
+  const process = new AgentProcess({
+    program: options.program,
+    args,
+    cwd: options.cwd,
+    ...(options.env === undefined ? {} : { env: options.env }),
+    clock: options.clock,
+    onLine: (line) => client.handleLine(line, (reply) => run.process?.writeLine(reply)),
+    onOverflow: () => run.process?.kill(),
+  });
+  run.process = process;
+  process.writeLine(client.first);
+  const exit = await process.done;
+  if (end === undefined && client.finished) end = await client.ended;
+  return { end, exit, text, context: tracker.context };
+}
+
+/** Runs one ACP session to its end event. */
+export async function runAcpSession(options: AcpRunOptions): Promise<void> {
+  const { runtime } = options;
+  const asked = options.resumeSession ?? null;
+  const run: AcpAgentRun = { client: undefined, process: undefined, graceTimer: undefined };
   let settle: () => void = () => undefined;
   const settled = new Promise<void>((resolve) => {
     settle = resolve;
   });
-  let cleaned = false;
   let cleaning: Promise<void> | undefined;
   const cleanup = (): Promise<void> => {
-    if (cleaning !== undefined) return cleaning;
-    cleaning = (async () => {
-      if (cleaned) return;
-      cleaned = true;
-      if (graceTimer !== undefined) options.clock.clearTimeout(graceTimer);
+    cleaning ??= (async () => {
+      if (run.graceTimer !== undefined) options.clock.clearTimeout(run.graceTimer);
       await options.onCleanup?.();
     })();
     return cleaning;
   };
-
   runtime.setStopHandler(async () => {
-    const running = client;
-    const proc = process;
-    if (options.stopImmediately?.() === true) {
-      proc?.kill();
-    } else if (running !== undefined && !running.finished) {
-      if (!running.cancel()) void proc?.terminate();
-      else {
-        graceTimer = options.clock.setTimeout(() => {
-          graceTimer = undefined;
-          void proc?.terminate();
-        }, options.cancelGraceMs ?? CANCEL_GRACE_MS);
-      }
-    } else {
-      void proc?.terminate();
-    }
+    stopAgent(options, run);
     await settled;
   });
 
   try {
     if (runtime.stopped) {
       await cleanup();
-      runtime.end("cancelled", { sessionId: options.resumeSession ?? null });
+      runtime.end("cancelled", { sessionId: asked });
       return;
     }
-    const followUpPrompt = options.followUpWithoutText;
-    let followedUp = false;
-    client = new AcpClient({
-      cwd: options.cwd,
-      prompt: [{ type: "text", text: options.prompt }],
-      ...(options.resumeSession === undefined ? {} : { resumeSession: options.resumeSession }),
-      ...(options.config === undefined ? {} : { config: options.config }),
-      ...(options.mcpServers === undefined ? {} : { mcpServers: options.mcpServers }),
-      ...(options.requireCommand === undefined ? {} : { requireCommand: options.requireCommand }),
-      clientName: "operad",
-      clientVersion: "0.1.0",
-      onReady: (sessionId) => {
-        if (client !== undefined) options.onReady?.(sessionId, client);
-      },
-      onUpdate: (update) => {
-        tracker.update(update);
-      },
-      ...(followUpPrompt === undefined
-        ? {}
-        : {
-            nextPrompt: (stopped) => {
-              if (runtime.stopped) return undefined;
-              if (stopped.stopReason !== "end_turn") return undefined;
-              if (finalText.trim().length > 0) return undefined;
-              if (followedUp) return undefined;
-              followedUp = true;
-              return [{ type: "text", text: followUpPrompt }];
-            },
-          }),
-      onPermission: async (request) => {
-        const running = client;
-        if (running === undefined) return false;
-        if (options.onQuestion !== undefined && acpIsQuestion(request)) {
-          return await options.onQuestion(request, running, tracker);
-        }
-        const name = acpToolNameOf(request.toolCall);
-        if (name === undefined) {
-          tracker.denied(String(request.toolCall["toolCallId"] ?? ""));
-          return false;
-        }
-        return await answerAcpPermission({
-          request,
-          profile: options.profile,
-          cwd: options.cwd,
-          secrets,
-          session: running.sessionId,
-          tracker,
-          verdictOf: options.verdictOf,
-          name,
-          usedGrants: options.usedGrants,
-          useGrant: options.useGrant,
-          runtime,
-        });
-      },
-    });
-    const startedClient = client;
-    let end: AcpEnd | undefined;
-    void startedClient.ended.then((value) => {
-      end = value;
-      void process?.terminate();
-    });
-
-    process = new AgentProcess({
-      program: options.program,
-      args: options.args,
-      cwd: options.cwd,
-      ...(options.env === undefined ? {} : { env: options.env }),
-      clock: options.clock,
-      onLine: (line) => {
-        client?.handleLine(line, (text) => {
-          process?.writeLine(text);
-        });
-      },
-      onOverflow: () => {
-        process?.kill();
-      },
-    });
-    const proc = process;
-    proc.writeLine(startedClient.first);
-
-    const exit = await proc.done;
-    if (end === undefined && startedClient.finished) {
-      end = await startedClient.ended;
-    }
+    const result = await runAgent(options, run);
     await cleanup();
     if (runtime.finished) return;
-
-    if (runtime.stopped) {
-      const mapped = options.mapEnd({
-        end,
-        exit,
-        text: (options.mapEndText ?? ((value: string) => value))(finalText),
-        context: tracker.context,
-        stopRequested: true,
-        client: startedClient,
-      });
-      runtime.end(mapped.reason, {
-        ...(mapped.sessionId === undefined ? {} : { sessionId: mapped.sessionId }),
-        ...(mapped.message === undefined ? {} : { message: mapped.message }),
-        ...(mapped.signInCommand === undefined ? {} : { signInCommand: mapped.signInCommand }),
-        ...(mapped.modelError === undefined ? {} : { modelError: mapped.modelError }),
-        ...(mapped.usage === undefined ? {} : { usage: mapped.usage }),
-      });
-      return;
-    }
-    if (exit.missing === true) {
-      const program = options.program;
-      runtime.end("failed", {
-        sessionId: options.resumeSession ?? null,
-        message: options.missingMessage?.(program) ?? `${program} was not found on PATH`,
-      });
-      return;
-    }
-    if (exit.spawnError !== undefined) {
-      runtime.end("failed", {
-        sessionId: options.resumeSession ?? null,
-        message: `the agent could not be started: ${exit.spawnError}`,
-      });
-      return;
-    }
-    const tooOld = options.onTooOld?.(exit.stderrTail);
-    if (end === undefined && tooOld !== undefined) {
-      runtime.end("failed", { sessionId: options.resumeSession ?? null, message: tooOld });
-      return;
-    }
-
-    const mapped = options.mapEnd({
-      end,
-      exit,
-      text: (options.mapEndText ?? ((value: string) => value))(finalText),
-      context: tracker.context,
-      stopRequested: false,
-      client: startedClient,
-    });
-    if (hasUsage(mapped.usage)) runtime.emit({ type: "usage", usage: mapped.usage });
-    runtime.end(mapped.reason, {
-      ...(mapped.sessionId === undefined ? {} : { sessionId: mapped.sessionId }),
-      ...(mapped.message === undefined ? {} : { message: mapped.message }),
-      ...(mapped.retryable === true && mapped.reason === "failed" ? { retryable: true } : {}),
-      ...(mapped.signInCommand === undefined ? {} : { signInCommand: mapped.signInCommand }),
-      ...(mapped.modelError === undefined ? {} : { modelError: mapped.modelError }),
-      ...(mapped.usage === undefined ? {} : { usage: mapped.usage }),
-    });
+    const ended: AcpRunResult = { ...result, stopRequested: runtime.stopped };
+    const problem = neverRan(options, ended);
+    endSession(
+      runtime,
+      problem === undefined ? options.mapEnd(ended) : { reason: "failed", sessionId: asked, message: problem },
+    );
   } catch (error) {
     await cleanup();
-    if (!runtime.finished) {
-      const message = error instanceof Error ? error.message : String(error);
-      runtime.end("failed", {
-        sessionId: options.resumeSession ?? null,
-        message,
-        ...(isPassingFailureMessage(message) ? { retryable: true } : {}),
-      });
-    }
+    if (!runtime.finished) endSession(runtime, acpPassingFailure(messageOf(error), asked));
   } finally {
     await cleanup();
     settle();

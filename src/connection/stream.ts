@@ -7,13 +7,22 @@
  * its steps are not stored until the reply ends; each connect sends them again
  * from the start of the reply.
  *
- * A stream holds at most `streamLimitBytes` its client has not read: before
- * each event the unread backlog is looked at, and a stream further behind is
- * closed; its client resumes with `Last-Event-ID`. One event may be larger
- * than the limit, so a client that reads is never closed for it, and the
- * agent's output goes out in pieces below the limit. A comment line every
- * `heartbeatMs` of the injected clock keeps a quiet stream written to, so a
- * dead socket stops draining, falls behind and is closed too.
+ * A reader may fall behind; how far it may depends on whether it is still
+ * reading, not on whether it once did. A stream with more than
+ * `streamLimitBytes` unread stays open while its reader takes pieces, and is
+ * closed when the reader took nothing for `STALL_BEATS` heartbeats of the
+ * injected clock. Whatever the progress, a stream whose unread queue would
+ * pass `streamHardLimitBytes` is closed too. Everything queued goes out in
+ * slices of at most `SLICE_BYTES`, so a large event shows progress while it
+ * is read. A comment line every `heartbeatMs` keeps a quiet stream written
+ * to, so a dead socket stops draining, falls behind and is closed. The client
+ * of a closed stream resumes with `Last-Event-ID`.
+ *
+ * A close drops the queue at once. Two kinds of close still send what is
+ * queued, as fast as the reader takes it and only while it keeps taking: the
+ * server's own failure (a failed watch or event), and the hard limit reached
+ * by the replay of a connect, whose reader has only just arrived and must get
+ * a part to resume further on.
  *
  * The change stream (`changeEvents`) is the second stream on the same
  * machinery: it says that something a person sees in a list changed (a task,
@@ -28,7 +37,7 @@ import { chatEventOfFact } from "../chats/persistence.ts";
 import { systemClock } from "../platform/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { TASK_OBJECT_TYPE } from "../tasks/persistence.ts";
-import type { Fact } from "../store/index.ts";
+import type { Fact, WatchOptions } from "../store/index.ts";
 import { OBJECT_PUT_FACT, OBJECT_REMOVE_FACT } from "../store/sqlite.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { NODE_ID, NODE_TYPE, nodeDataOf } from "./tailnet/status.ts";
@@ -52,8 +61,22 @@ import {
   CLIENT_TOKEN_REVOKED_CAUSE,
 } from "./tokens.ts";
 
-/** How much a client may leave unread before its stream is closed. */
+/** How much a client may leave unread without having to keep taking it. */
 export const STREAM_LIMIT_BYTES = 1024 * 1024;
+
+/**
+ * The most one stream queues. A connect may queue the running reply (500 steps,
+ * each thinking step at most 4000 characters of up to 6 bytes in JSON: 12 MB),
+ * its text, and a stored message as large as a client takes (16 MiB); 64 MiB
+ * holds all three.
+ */
+export const STREAM_HARD_LIMIT_BYTES = 64 * 1024 * 1024;
+
+/** Heartbeats without a piece taken after which a reader above the limit is given up. */
+export const STALL_BEATS = 2;
+
+/** The most bytes handed to the reader at once. */
+const SLICE_BYTES = 64 * 1024;
 
 /** How often a stream is written to when nothing happens. */
 export const HEARTBEAT_MS = 15_000;
@@ -85,25 +108,32 @@ function afterOf(lastEventId: string | null): number {
 interface StreamHandle {
   /** Queues one event with an optional id. */
   readonly send: (event: Record<string, unknown>, id?: number) => void;
-  /** Queues frames; output frames are paced and never closed for their backlog. */
-  readonly write: (texts: readonly string[], output: boolean) => void;
+  /** Queues frames. */
+  readonly write: (texts: readonly string[]) => void;
   /** One event's frame, without an id. */
   readonly frame: (event: Record<string, unknown>) => string;
+  /** Ends the stream and drops what is queued. */
   readonly close: () => void;
   /** Bytes of one piece of output. */
   readonly piece: number;
   /** Registers what ends with the stream; it runs at once if the stream already ended. */
   readonly own: (stop: () => void) => void;
   /**
-   * Watches the store's facts after `after`; a throw in `onFact` or a failed
-   * watch is logged as `label` and closes the stream. Facts replayed after a
-   * close are not passed on.
+   * Watches the store's facts of `objects` after `after`, without the data of
+   * a stored object, which no event holds; a throw in `onFact` or a failed
+   * watch is logged as `label` and closes the stream once what is queued is
+   * sent. Facts replayed after a close are not passed on.
    */
-  readonly watchFacts: (label: string, after: number, onFact: (fact: Fact) => void) => void;
+  readonly watchFacts: (
+    label: string,
+    after: number,
+    objects: NonNullable<WatchOptions["objects"]>,
+    onFact: (fact: Fact) => void,
+  ) => void;
 }
 
 /**
- * The machinery both streams share: the queue and its limit for a reader that
+ * The machinery both streams share: the queue and its limits for a reader that
  * does not read, the heartbeat, tracking so a revoked token closes the stream,
  * and the body. `setup` connects the stream to what it follows.
  */
@@ -115,87 +145,85 @@ function serveStream(
   const encoder = new TextEncoder();
   const stops: (() => void)[] = [];
   let forget: (() => void) | undefined;
+  // `open` until the body is closed; `watching` while events are still queued.
   let open = true;
+  let watching = true;
+  // True while the stream is set up, when the replay is queued before the reader can take any.
+  let connecting = true;
   let beat: unknown;
   const clock = options.clock ?? systemClock;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   const limit = options.streamLimitBytes ?? STREAM_LIMIT_BYTES;
-  interface Outbound {
-    readonly data: Uint8Array;
-    readonly output: boolean;
-  }
-  const pending: Outbound[] = [];
+  const hardLimit = options.streamHardLimitBytes ?? STREAM_HARD_LIMIT_BYTES;
+  const pending: Uint8Array[] = [];
   let pendingBytes = 0;
-  let pendingNonOutputBytes = 0;
-  let inFlight: { readonly bytes: number; readonly output: boolean } | undefined;
-  let readOutput = false;
+  /** A slice was handed over and is not yet known to be taken. */
+  let inFlight = false;
+  /** The reader took a slice since the last heartbeat. */
+  let took = false;
+  let quietBeats = 0;
 
   const queuedBytes = (controller: ReadableStreamDefaultController<Uint8Array>): number =>
     Math.max(0, -(controller.desiredSize ?? 0));
   const noteRead = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
-    if (queuedBytes(controller) > 0 || inFlight === undefined) return;
-    if (inFlight.output) readOutput = true;
-    inFlight = undefined;
+    if (!inFlight || queuedBytes(controller) > 0) return;
+    inFlight = false;
+    took = true;
+  };
+  const stopWatching = (): void => {
+    if (!watching) return;
+    watching = false;
+    for (const stop of stops.splice(0)) stop();
+  };
+  const end = (): void => {
+    if (!open) return;
+    open = false;
+    pending.length = 0;
+    pendingBytes = 0;
+    if (beat !== undefined) clock.clearTimeout(beat);
+    stopWatching();
+    forget?.();
+  };
+  const close = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
+    if (!open) return;
+    end();
+    controller.close();
   };
   const pump = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
     if (!open) return;
     noteRead(controller);
-    const item = pending.shift();
-    if (item === undefined) return;
-    pendingBytes -= item.data.byteLength;
-    if (!item.output) pendingNonOutputBytes -= item.data.byteLength;
-    inFlight = { bytes: item.data.byteLength, output: item.output };
-    controller.enqueue(item.data);
+    const head = pending[0];
+    if (head === undefined) return;
+    const slice = head.subarray(0, SLICE_BYTES);
+    if (slice.byteLength === head.byteLength) pending.shift();
+    else pending[0] = head.subarray(slice.byteLength);
+    pendingBytes -= slice.byteLength;
+    inFlight = true;
+    controller.enqueue(slice);
+    if (!watching && pending.length === 0) close(controller);
   };
-
-  const end = (): void => {
-    if (!open) return;
-    open = false;
-    if (beat !== undefined) clock.clearTimeout(beat);
-    for (const stop of stops.splice(0)) stop();
-    forget?.();
+  /** Takes no more events, and closes once what is queued is sent. */
+  const finish = (controller: ReadableStreamDefaultController<Uint8Array>): void => {
+    stopWatching();
+    if (pending.length === 0) close(controller);
   };
 
   const body = new ReadableStream<Uint8Array>(
     {
       start(controller) {
-        const close = (): void => {
-          if (!open) return;
-          end();
-          for (const item of pending.splice(0)) controller.enqueue(item.data);
-          pendingBytes = 0;
-          pendingNonOutputBytes = 0;
-          inFlight = undefined;
-          controller.close();
-        };
-        /**
-         * Queues one event's lines. Non-output events check the unread backlog
-         * first; while output is in flight a reader that has read some output
-         * is not closed for it. Pieces go out as the reader pulls.
-         */
-        const write = (texts: readonly string[], output: boolean): void => {
-          if (!open) return;
+        /** Queues one event's lines, unless the queue would pass the hard limit. Slices go out as the reader pulls. */
+        const write = (texts: readonly string[]): void => {
+          if (!watching) return;
           noteRead(controller);
-          if (!output) {
-            const unread = queuedBytes(controller) + pendingBytes;
-            if (unread > limit) {
-              const hasOutput =
-                pending.some((item) => item.output) || inFlight?.output === true;
-              const nonOutputUnread =
-                pendingNonOutputBytes +
-                (inFlight !== undefined && !inFlight.output ? queuedBytes(controller) : 0);
-              if (!hasOutput || !readOutput || nonOutputUnread > limit) {
-                close();
-                return;
-              }
-            }
+          const frames = texts.map((text) => encoder.encode(text));
+          const bytes = frames.reduce((sum, data) => sum + data.byteLength, 0);
+          if (queuedBytes(controller) + pendingBytes + bytes > hardLimit) {
+            if (connecting) finish(controller);
+            else close(controller);
+            return;
           }
-          for (const text of texts) {
-            const data = encoder.encode(text);
-            pending.push({ data, output });
-            pendingBytes += data.byteLength;
-            if (!output) pendingNonOutputBytes += data.byteLength;
-          }
+          for (const data of frames) pending.push(data);
+          pendingBytes += bytes;
           if (queuedBytes(controller) === 0) pump(controller);
         };
         const frame = (event: Record<string, unknown>, id?: number): string => {
@@ -204,58 +232,65 @@ function serveStream(
         };
         const heartbeat = (): void => {
           beat = undefined;
-          write([HEARTBEAT], false);
+          noteRead(controller);
+          const unread = queuedBytes(controller) + pendingBytes;
+          quietBeats = took ? 0 : quietBeats + 1;
+          took = false;
+          if (quietBeats >= STALL_BEATS && (!watching || unread > limit)) {
+            close(controller);
+            return;
+          }
+          write([HEARTBEAT]);
           if (open) beat = clock.setTimeout(heartbeat, heartbeatMs);
         };
         const own = (stop: () => void): void => {
           // A close during a replay inside the call ran before the stop was known.
-          if (open) stops.push(stop);
+          if (watching) stops.push(stop);
           else stop();
         };
-        forget = track({ close });
-        write([": open\n\n"], false);
+        forget = track({ close: () => close(controller) });
+        write([": open\n\n"]);
         beat = clock.setTimeout(heartbeat, heartbeatMs);
         setup({
-          send: (event, id) => write([frame(event, id)], false),
+          send: (event, id) => write([frame(event, id)]),
           write,
           frame: (event) => frame(event),
-          close,
+          close: () => close(controller),
           // A character is at most 4 bytes in UTF-8 and up to 6 in JSON: a piece stays below the limit.
           piece: Math.max(1, Math.floor(limit / 8)),
           own,
-          watchFacts: (label, after, onFact) => {
+          watchFacts: (label, after, objects, onFact) => {
             own(
               options.store.watch(
                 (fact) => {
                   // The rest of a replay after a close is not sent.
-                  if (!open) return;
+                  if (!watching) return;
                   try {
                     onFact(fact);
                   } catch (error) {
                     options.log(`the events of ${label} failed: ${messageOf(error)}`);
-                    close();
+                    finish(controller);
                   }
                 },
                 {
                   after,
+                  objects,
+                  objectData: false,
                   onError: (error) => {
                     options.log(`the events of ${label} stopped: ${messageOf(error)}`);
-                    close();
+                    finish(controller);
                   },
                 },
               ),
             );
           },
         });
+        connecting = false;
       },
       pull(controller) {
         if (queuedBytes(controller) === 0) pump(controller);
       },
       cancel() {
-        pending.length = 0;
-        pendingBytes = 0;
-        pendingNonOutputBytes = 0;
-        inFlight = undefined;
         end();
       },
     },
@@ -285,7 +320,12 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
   const after = afterOf(input.lastEventId);
   return serveStream(options, input.track, (stream) => {
     let lastTask = "";
-    stream.watchFacts(`chat ${chat}`, after, (fact) => {
+    const followed = [
+      { type: CLIENT_TOKEN_OBJECT_TYPE },
+      { type: CHAT_OBJECT_TYPE, id: chat },
+      ...(owner.task === undefined ? [] : [{ type: TASK_OBJECT_TYPE, id: owner.task.task.id }]),
+    ];
+    stream.watchFacts(`chat ${chat}`, after, followed, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
       if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {
@@ -325,13 +365,12 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         for (let at = 0; at < output.text.length || at === 0; at += stream.piece) {
           frames.push(stream.frame({ type: "output", from: output.from + at, text: output.text.slice(at, at + stream.piece) }));
         }
-        stream.write(frames, true);
+        stream.write(frames);
       }),
     );
     stream.own(
       options.chats.watchItems(chat, (item) => {
-        // Steps of the running reply are paced like its output, never closed for their backlog.
-        stream.write([stream.frame({ type: "item", index: item.index, at: item.at, item: item.item })], true);
+        stream.write([stream.frame({ type: "item", index: item.index, at: item.at, item: item.item })]);
       }),
     );
   });
@@ -403,7 +442,15 @@ export function changeEventStream(options: ResourcesOptions, input: ChangeStream
     // The tailnet login link and the node's state, name and address: a login finished in a browser, or a
     // node that came up after a start, is sent as a login change so an open settings page reads it again.
     let login: string | undefined = resumed ? undefined : tailnetShown(options);
-    stream.watchFacts("changes", after, (fact) => {
+    const followed = [
+      { type: CLIENT_TOKEN_OBJECT_TYPE },
+      { type: TASK_OBJECT_TYPE },
+      { type: CHAT_OBJECT_TYPE },
+      { type: BOT_OBJECT_TYPE },
+      { type: SERVED_PROJECTS_OBJECT_TYPE },
+      { type: NODE_TYPE, id: NODE_ID },
+    ];
+    stream.watchFacts("changes", after, followed, (fact) => {
       const object = fact.object;
       if (object === undefined) return;
       if (object.type === CLIENT_TOKEN_OBJECT_TYPE) {

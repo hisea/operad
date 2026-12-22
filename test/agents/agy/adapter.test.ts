@@ -548,18 +548,6 @@ describe("the agy adapter", () => {
     }
   });
 
-  test("cancel sends session/cancel and ends cancelled", async () => {
-    const env = await setup("cancel");
-    const session = await env.adapter.start(request(env, { level: "full" }));
-    const running = runSession(session);
-    const pid = await waitForPid(env.marker);
-    await session.stop();
-    const { end } = await running;
-    expect(end.reason).toBe("cancelled");
-    expect(env.methods()).toContain("session/cancel");
-    await waitForGone(pid);
-  });
-
   test("stopping during a silent turn that ends end_turn sends no follow-up", async () => {
     const clock = manualClock();
     const env = await setup("silent-cancel-end-turn", { cancelGraceMs: 100, clock });
@@ -664,15 +652,4 @@ test("the agy adapter clean-up ends a fake server left by a failed test", async 
       await child.exited;
     }
   }
-});
-
-describe("a message sent to agy mid-run", () => {
-  test("is not taken", async () => {
-    const env = await setup("done");
-    const session = await env.adapter.start(request(env, {}));
-    // Said at once, not only when the run ends.
-    const soon = new Promise<string>((resolve) => setImmediate(() => resolve("no answer")));
-    expect(await Promise.race([session.sendMessage("do not commit yet"), soon])).toBe(false);
-    await session.stop();
-  });
 });

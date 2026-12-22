@@ -35,6 +35,8 @@ export function MessageCard(props: {
   readonly onPaste?: (paste: PasteEvent) => void;
   readonly pasteMaxSize?: number;
   readonly onInput?: (input: InputRef) => void;
+  /** Given the place on the card's top edge, 22 in, that a menu over the field opens at. */
+  readonly anchor?: (el: ViewRef) => void;
   /** What stands above the text: the attached files. */
   readonly above?: JSX.Element;
   /** The row of buttons. */
@@ -74,6 +76,7 @@ export function MessageCard(props: {
       style={sized()}
       class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)]"
     >
+      {props.anchor === undefined ? null : <View ref={(el: ViewRef) => props.anchor?.(el)} class="absolute top-0 left-[22px] h-0 w-px" />}
       <BaseButton
         testID="expand"
         accessibilityLabel={word()}

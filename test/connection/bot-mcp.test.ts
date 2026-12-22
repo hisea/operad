@@ -318,6 +318,19 @@ describe("tools that changed after the first start", () => {
     expect((await w.chats.get("bot-ada"))?.pending).toHaveLength(1);
   });
 
+  test("a server that offers the agreed tools again after a refusal is on, and the refusal is forgotten", async () => {
+    const w = await world();
+    await w.round("one");
+    w.setTools([{ ...READS, description: "changed" }]);
+    await w.round("two");
+    const question = (await w.chats.get("bot-ada"))?.pending[0];
+    if (question === undefined) throw new Error("no question");
+    await w.chats.answerQuestion("bot-ada", question.id, { choices: [DECLINE_CHOICE] });
+    w.setTools([READS]);
+    expect(servers(await w.round("three"))?.map((server) => server.name)).toEqual(["files"]);
+    expect(readPin(w.store, "ada", "files")?.declined).toBeUndefined();
+  });
+
   test("the person's refusal keeps it off without asking again for the same tools, and different ones are asked about", async () => {
     const w = await world();
     await w.round("one");

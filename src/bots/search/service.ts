@@ -25,10 +25,10 @@ import {
   botMemoryDirectories,
   chatDocument,
   chatMessages,
+  chatMessagesAt,
   chatOwner,
   chatTitle,
   documentDirectory,
-  type IndexedChatMessage,
   documentPath,
   fileName,
   markdownFiles,
@@ -196,9 +196,11 @@ export class MemorySearch {
   /** The index keeps a note's file relative to the home, so a moved home keeps its index. */
   private readonly paths: HomePaths;
   private readonly options: OpenSearchOptions;
-  private readonly chatCache = new Map<string, readonly IndexedChatMessage[]>();
   private readonly chatRevisions = new Map<string, number>();
+  /** The sequence each chat was looked at up to; its messages stay in the store and are not kept here. */
   private readonly knownChatRevisions = new Map<string, number>();
+  /** The store the chats were read from last. */
+  private chatStore: Store | undefined;
   private lastSeenSeq = 0;
 
   constructor(home: string, options: OpenSearchOptions = {}) {
@@ -347,16 +349,16 @@ export class MemorySearch {
   }
 
   /** Updates the per-chat latest fact sequence from the facts since the last refresh. */
-  private async readChatRevisions(store: Store): Promise<void> {
-    for await (const fact of store.read({ after: this.lastSeenSeq })) {
-      this.lastSeenSeq = Math.max(this.lastSeenSeq, fact.seq);
-      const object = fact.object;
-      if (object?.type === "chat") this.chatRevisions.set(object.id, fact.seq);
-    }
+  private readChatRevisions(store: Store): void {
+    // The end is read first: a fact stored in between is found again next time.
+    const last = store.lastSeq();
+    for (const [chat, seq] of store.latestSeqs("chat", this.lastSeenSeq)) this.chatRevisions.set(chat, seq);
+    this.lastSeenSeq = Math.max(this.lastSeenSeq, last);
   }
 
   private async refreshChats(store: Store): Promise<RefreshStats> {
-    await this.readChatRevisions(store);
+    this.readChatRevisions(store);
+    this.chatStore = store;
     const seen = new Set<string>();
     let indexed = 0;
     let unchanged = 0;
@@ -376,17 +378,12 @@ export class MemorySearch {
         const before = this.backend.get(id);
         const revision = this.chatRevisions.get(object.id) ?? 0;
         // Only this chat's own sequence matters: a write elsewhere leaves it alone.
-        if (
-          (before?.mtimeNs === String(revision) ||
-            this.knownChatRevisions.get(object.id) === revision) &&
-          this.chatCache.has(object.id)
-        ) {
+        if (this.knownChatRevisions.get(object.id) === revision) {
           unchanged += 1;
           continue;
         }
         const title = chatTitle(object.id, object.data);
         const messages = await chatMessages(store, object.id);
-        this.chatCache.set(object.id, messages);
         const text = chatDocument(object.id, title, messages);
         // The owner decides who reaches the chat, so it is part of the digest too.
         const digest = digestOf(`${owner}\u0000${text}`);
@@ -418,7 +415,6 @@ export class MemorySearch {
       if (key.scope !== "chats" || seen.has(key.id)) continue;
       const chatId = key.id.slice("chat:".length);
       this.backend.remove(key.id);
-      this.chatCache.delete(chatId);
       this.knownChatRevisions.delete(chatId);
       removed += 1;
     }
@@ -441,8 +437,12 @@ export class MemorySearch {
       limit,
       ...(inChat === undefined ? {} : { document: inChat, chunks: true }),
     });
+    const upTo = request.chat === undefined ? undefined : this.knownChatRevisions.get(request.chat);
+    // As the index read them, so its lines are theirs.
     const messages =
-      request.chat === undefined ? undefined : this.chatCache.get(request.chat);
+      request.chat === undefined || upTo === undefined || this.chatStore === undefined || hits.length === 0
+        ? undefined
+        : chatMessagesAt(this.chatStore, request.chat, upTo);
     const terms = queryTerms(query);
     const found = new Map<string, BackendHit>();
     for (const hit of hits) {

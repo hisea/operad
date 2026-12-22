@@ -71,6 +71,9 @@ import type { FilterValue } from "./types.ts";
 /** The fact kind a `put` writes with the object row. */
 export const OBJECT_PUT_FACT = "object.put";
 
+/** How many facts a watch reads at once for its replay, so a long one is never held whole. */
+const REPLAY_PAGE = 200;
+
 /** The fact kind a `remove` writes when it deletes the object row. */
 export const OBJECT_REMOVE_FACT = "object.remove";
 
@@ -103,6 +106,8 @@ interface WatchEntry {
   readonly onError: ((error: unknown) => void) | undefined;
   readonly object: ObjectRef | undefined;
   readonly kinds: ReadonlySet<string> | undefined;
+  readonly objects: WatchOptions["objects"];
+  readonly objectData: boolean;
   cursor: number;
 }
 
@@ -141,12 +146,13 @@ function objectOfRow(row: ObjectRow, paths: HomePaths): StoredObject {
 }
 
 /** The first id after every id that starts with `prefix`, in sqlite's byte order. */
-function prefixEnd(prefix: string): string {
+export function prefixEnd(prefix: string): string {
   const last = prefix.charCodeAt(prefix.length - 1);
   if (prefix.length === 0 || Number.isNaN(last) || last >= 0xd800) {
     throw new InvalidPayloadError("a list prefix must end in a character below U+D800");
   }
-  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
+  // U+D800 to U+DFFF are halves of a pair, not characters of their own: after U+D7FF comes U+E000.
+  return prefix.slice(0, -1) + String.fromCharCode(last === 0xd7ff ? 0xe000 : last + 1);
 }
 
 /** A field name sqlite's JSON path can quote as it is. */
@@ -329,6 +335,10 @@ class SqliteStore implements Store {
     if (options.onError !== undefined && typeof options.onError !== "function") {
       throw new InvalidPayloadError("watch error callback must be a function");
     }
+    for (const object of options.objects ?? []) {
+      assertName(object.type, "watched object type");
+      if (object.id !== undefined) assertName(object.id, "watched object id");
+    }
     this.assertOpen();
     this.ensureFollow();
     const latest = this.maxSeq();
@@ -338,15 +348,14 @@ class SqliteStore implements Store {
       onError: options.onError,
       object: options.object,
       kinds: options.kinds === undefined ? undefined : new Set(options.kinds),
+      objects: options.objects,
+      objectData: options.objectData !== false,
       cursor: start,
     };
     // Register before replaying, so a fact appended from inside the replay is
     // queued behind the replayed facts instead of being missed.
     this.listeners.add(entry);
-    const rows = this.selectFacts(start, options.object, options.kinds);
-    this.enqueue(
-      rows.map((row) => ({ fact: factOfRow(row, this.paths), target: entry })),
-    );
+    if (start < latest) this.replay(entry, start, latest, options);
     return () => {
       this.listeners.delete(entry);
       if (this.listeners.size === 0) this.stopNotifications();
@@ -622,6 +631,21 @@ class SqliteStore implements Store {
     return new Map(rows.map((row) => [row.id, row.version]));
   }
 
+  latestSeqs(type: string, after: number): ReadonlyMap<string, number> {
+    assertName(type, "object type");
+    assertPosition(after, "after");
+    this.assertOpen();
+    // Answered from the index on type, id and sequence alone.
+    const sql =
+      "SELECT object_id AS id, MAX(seq) AS seq FROM facts INDEXED BY facts_by_object " +
+      "WHERE object_type = ? AND seq > ? GROUP BY object_id";
+    this.onQuery?.(sql);
+    const rows = this.database
+      .query<{ readonly id: string; readonly seq: number }, [string, number]>(sql)
+      .all(type, after);
+    return new Map(rows.map((row) => [row.id, row.seq]));
+  }
+
   changeStamp(type: string): string {
     assertName(type, "object type");
     this.assertOpen();
@@ -726,6 +750,62 @@ class SqliteStore implements Store {
     this.assertOpen();
     const rows = this.selectFacts(options.after ?? 0, options.object, options.kinds);
     for (const row of rows) yield factOfRow(row, this.paths);
+  }
+
+  /** Hands a new watch the facts after `start` up to `latest`, a page at a time. */
+  private replay(entry: WatchEntry, start: number, latest: number, options: WatchOptions): void {
+    // A watch that begins inside a delivery gets its replay in order with what waits there.
+    const nested = this.draining;
+    this.draining = true;
+    try {
+      for (let after = start; !this.closed && this.listeners.has(entry); ) {
+        const rows = this.selectReplay(after, latest, options);
+        const last = rows[rows.length - 1];
+        if (last === undefined) break;
+        after = last.seq;
+        const facts = rows.map((row) => factOfRow(row, this.paths));
+        if (nested) this.enqueue(facts.map((fact) => ({ fact, target: entry })));
+        else for (const fact of facts) this.deliver({ fact, target: entry });
+        if (rows.length < REPLAY_PAGE) break;
+      }
+    } finally {
+      this.draining = nested;
+    }
+    // What was written during the replay waited for its end.
+    if (!nested) this.drain();
+  }
+
+  private selectReplay(after: number, latest: number, options: WatchOptions): FactRow[] {
+    const { object, objects, kinds } = options;
+    const where = ["seq > ?", "seq <= ?"];
+    const params: (string | number)[] = [after, latest];
+    if (object !== undefined) {
+      where.push("object_type = ?", "object_id = ?");
+      params.push(object.type, object.id);
+    }
+    if (objects !== undefined) {
+      if (objects.length === 0) return [];
+      // The plus keeps sqlite on the log's own order: one walk over the gap for all pages together.
+      const clauses = objects.map(({ type, id }) => {
+        params.push(type, ...(id === undefined ? [] : [id]));
+        return id === undefined ? "+object_type = ?" : "(+object_type = ? AND +object_id = ?)";
+      });
+      where.push(`(${clauses.join(" OR ")})`);
+    }
+    if (kinds !== undefined) {
+      if (kinds.length === 0) return [];
+      where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
+      params.push(...kinds);
+    }
+    const payload =
+      options.objectData === false
+        ? `CASE WHEN kind = '${OBJECT_PUT_FACT}' THEN 'null' ELSE payload END AS payload`
+        : "payload";
+    const sql =
+      `SELECT seq, kind, object_type, object_id, ${payload}, cause, time FROM facts ` +
+      `WHERE ${where.join(" AND ")} ORDER BY seq LIMIT ${REPLAY_PAGE}`;
+    this.onQuery?.(sql);
+    return this.database.query<FactRow, (string | number)[]>(sql).all(...params);
   }
 
   private assertReadOptions(options: ReadOptions): void {
@@ -953,6 +1033,10 @@ class SqliteStore implements Store {
       this.pending.push(...items);
       this.pending.sort((left, right) => left.fact.seq - right.fact.seq);
     }
+    this.drain();
+  }
+
+  private drain(): void {
     if (this.draining || this.closed) return;
     this.draining = true;
     try {
@@ -985,8 +1069,15 @@ class SqliteStore implements Store {
     if (entry.kinds !== undefined && !entry.kinds.has(fact.kind)) return;
     entry.cursor = Math.max(entry.cursor, fact.seq);
     if (!sameObject(fact, entry.object)) return;
+    if (
+      entry.objects !== undefined &&
+      !entry.objects.some(({ type, id }) => fact.object?.type === type && (id === undefined || fact.object.id === id))
+    ) {
+      return;
+    }
+    const bare = !entry.objectData && fact.kind === OBJECT_PUT_FACT;
     try {
-      entry.listener(fact);
+      entry.listener(bare ? { ...fact, payload: null } : fact);
     } catch {
       // A listener failure must not fail the committed write, skip other
       // listeners or escape a timer or filesystem callback.

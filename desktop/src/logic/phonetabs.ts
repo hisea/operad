@@ -1,19 +1,19 @@
 /**
- * The phone's five tabs, in the order of the boards (Inbox, Bots, Projects,
- * Tasks, Settings): each one's drawing from the design's set, its word, and
+ * The phone's five tabs, in the order of the boards (Inbox, Tasks, Bots,
+ * Projects, Settings): each one's drawing from the design's set, its word, and
  * the Inbox tab's mark, a dot while something waits. Pure; the system's tab
  * bar draws them.
  */
 import type { IconName } from "./icons";
 import { WORDS } from "./words";
 
-export type PhoneTab = "inbox" | "bots" | "projects" | "tasks" | "settings";
+export type PhoneTab = "inbox" | "tasks" | "bots" | "projects" | "settings";
 
 export const PHONE_TABS: readonly { readonly tab: PhoneTab; readonly icon: IconName }[] = [
   { tab: "inbox", icon: "inbox" },
+  { tab: "tasks", icon: "tasks" },
   { tab: "bots", icon: "bot" },
   { tab: "projects", icon: "stack" },
-  { tab: "tasks", icon: "tasks" },
   { tab: "settings", icon: "gear" },
 ];
 

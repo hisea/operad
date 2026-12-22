@@ -11,7 +11,7 @@ import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
 import type { Tasks } from "../tasks/types.ts";
-import { CHANNEL_METHOD, openFeed, type Feed } from "./events.ts";
+import { CHANNEL_METHOD, openFeed, readOnChange, type Feed } from "./events.ts";
 import { bearer, resourceServer, type ResourceServer } from "./http.ts";
 import { answerDesktopUpdate, isDesktopUpdatePath } from "./desktop-updates.ts";
 import { answerMessage, rpcFailure, RPC_ERRORS } from "./mcp.ts";
@@ -152,7 +152,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
           store,
           chats,
           served: projects,
-          grant: () => verifySessionToken(store, token),
+          grant: readOnChange(store, TOKEN_OBJECT_TYPE, () => verifySessionToken(store, token)),
           revoked: () => stream?.close(),
           send: (notification) => {
             const message = { jsonrpc: "2.0", method: CHANNEL_METHOD, params: notification };

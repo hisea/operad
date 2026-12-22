@@ -83,6 +83,14 @@ export interface ReadOptions {
 
 /** Options for watching new facts for a live stream. */
 export interface WatchOptions extends ReadOptions {
+  /** Only facts of these objects; one without an id stands for every object of its type. */
+  readonly objects?: readonly { readonly type: string; readonly id?: string | undefined }[] | undefined;
+  /**
+   * False when the listener reads no stored object from its fact: the payload
+   * of each `object.put` is then null, and is not read from the log. An object
+   * is stored whole with every change, so these payloads are most of the log.
+   */
+  readonly objectData?: boolean | undefined;
   /**
    * Called once when a poll meets an error that is not a busy retry, after
    * which the watch ends. Without it the watch ends silently.
@@ -171,6 +179,11 @@ export interface Store {
    * removal (also of an object that was not there, which writes nothing).
    */
   putMany(writes: readonly ObjectWrite[], cause: FactCause): readonly (StoredObject | undefined)[];
+  /**
+   * The latest sequence number after `after` of each object of a type that has
+   * a fact there, by id, without reading the facts themselves.
+   */
+  latestSeqs(type: string, after: number): ReadonlyMap<string, number>;
   /** The version of every object of a type, by id, without reading their data. */
   versions(type: string): ReadonlyMap<string, number>;
   /**

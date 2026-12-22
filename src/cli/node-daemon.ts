@@ -30,6 +30,7 @@ import {
   type Challenge,
 } from "../connection/node-crypto.ts";
 import { COMMIT_FILE } from "../connection/node-version.ts";
+import { LockTimeoutError, withLockFile } from "../platform/file-lock.ts";
 import { NodeRuns, type WaitedRun } from "./node-runs.ts";
 
 /** The longest wait between two tries. */
@@ -344,6 +345,16 @@ function why(error: unknown): string {
  * service starts it again on that version).
  */
 export async function runDaemon(options: DaemonOptions): Promise<DaemonEnd> {
+  try {
+    // One daemon to a folder: a second would end the first one's runs and remove its files.
+    return await withLockFile(join(options.dir, "daemon.lock"), () => runAlone(options), { timeoutMs: 0, label: "node", onLog: options.log });
+  } catch (error) {
+    if (error instanceof LockTimeoutError) throw new Error(`a daemon already runs from ${options.dir}`);
+    throw error;
+  }
+}
+
+async function runAlone(options: DaemonOptions): Promise<DaemonEnd> {
   const runs = new NodeRuns({ dir: options.dir, server: base(options.config.server), log: options.log });
   await runs.sweep();
   try {

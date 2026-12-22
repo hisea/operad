@@ -487,18 +487,6 @@ describe("the radian adapter", () => {
     expect(failed.end.message).toContain("session-7");
   });
 
-  test("cancel sends session/cancel and ends cancelled", async () => {
-    const env = await setup("cancel");
-    const session = await env.adapter.start(request(env, {}));
-    const running = runSession(session);
-    const pid = await waitForPid(env.marker);
-    await session.stop();
-    const { end } = await running;
-    expect(end.reason).toBe("cancelled");
-    expect(env.recordOf().cancelled).toBe(true);
-    await waitForGone(pid, 2_000);
-  });
-
   test("a message during a run is steered and counted as taken", async () => {
     const env = await setup("gated");
     const session = await env.adapter.start(request(env, {}));

@@ -128,6 +128,38 @@ describe("a bot's effort and skills go with each session it starts or resumes", 
     expect(claude?.resumes[0]).toMatchObject({ effort: "high", skills: [own, given] });
   });
 
+  test("a skill typed in its chat is put before the request", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Brewer", agent: "pi" });
+    ownSkill(made, "tea");
+    await say(h, made, "pi", "/tea for two");
+    expect(h.adapters["pi"]?.starts[0]?.prompt).toEndWith("follows.\n\nfor two");
+  });
+
+  test("a skill the person types in a reply to the bot's task is used, and one a session wrote is not", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Brewer", agent: "pi" });
+    const file = join(ownSkill(made, "tea"), "SKILL.md");
+    const task = h.runner.tasks.open({
+      owner: { type: "bot", id: made.id },
+      opener: { type: "chat", id: `bot-${made.id}` },
+      message: "/tea as the session wrote it",
+      sender: { type: "session", id: "s9" },
+      rules: { checks: ["true"] },
+    });
+    // Two replies before the work starts: the second is still read as a line of its own.
+    h.runner.tasks.reply(task.id, "hello");
+    h.runner.tasks.reply(task.id, "/tea for two");
+    await until(h.store, () => h.runner.tasks.get(task.id), (t) => t.state === "working");
+    const session = await h.adapters["pi"]?.session();
+    const prompt = session?.request.prompt;
+    expect(prompt).toContain("/tea as the session wrote it");
+    expect(prompt).toContain(`The skill "tea" (SKILL.md at ${file}) follows.\n\nfor two`);
+    // And one sent while the work runs.
+    await h.runner.reply(task.id, "/tea now");
+    expect(session?.messages).toEqual([`The skill "tea" (SKILL.md at ${file}) follows.\n\nnow`]);
+  });
+
   test("its own tasks start with the bot's effort and skills", async () => {
     const h = await openHome();
     const given = skillFolder(h.root, "given");

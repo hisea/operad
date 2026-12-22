@@ -279,11 +279,11 @@ export function CommandList(props: {
   // The list comes in and goes out as a menu does (a view of its own, not an nsh popup): it keeps the commands it showed while it goes.
   const presence = popupPresence(() => props.commands().length > 0);
   let last: readonly Command[] = [];
-  const rowViews = new Map<number, ViewRef>();
-  // The marked row stays in view as the arrows move it.
+  // A list longer than its room scrolls, and the marked row stays in view as the arrows go.
+  const rows = new Map<number, ViewRef>();
   effect(() => {
     const at = props.selected();
-    void Promise.resolve().then(() => rowViews.get(at)?.reveal({ vertical: "nearest", animated: false }));
+    void Promise.resolve().then(() => rows.get(at)?.reveal({ vertical: "nearest", animated: false }));
   });
   const boxStyle = () => {
     const room = props.room?.();
@@ -304,19 +304,17 @@ export function CommandList(props: {
             style={boxStyle()}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
-            <Scroll testID="command-rows" class="min-h-0 shrink">
+            <Scroll testID="command-rows" class="max-h-[calc(var(--u)*240)] min-h-0 shrink">
               {commands.map((command, index) => (
                 <BaseButton
                   testID={`command:${command.name}`}
-                  ref={(el) => {
-                    rowViews.set(index, el);
-                  }}
+                  ref={(el: ViewRef) => rows.set(index, el)}
                   role="option"
                   accessibilityState={{ selected: props.selected() === index }}
                   onPress={() => props.onChoose(index)}
                   class={`h-[34px] shrink-0 flex-row items-center gap-[calc(var(--u)*12)] rounded-(--radius-10) px-[calc(var(--u)*10)] ${props.selected() === index ? "bg-fill" : ""}`}
                 >
-                  <Text style={codeStyle()} class="w-[76px] shrink-0 font-mono text-(length:--fs-code-13) text-ink">{command.name}</Text>
+                  <Text style={codeStyle()} class={`shrink-0 font-mono text-(length:--fs-code-13) text-ink line-clamp-1 ${command.skill === undefined ? "w-[76px]" : "min-w-[76px] max-w-[180px]"}`}>{command.name}</Text>
                   <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) text-weak line-clamp-1">{command.line}</Text>
                 </BaseButton>
               ))}
