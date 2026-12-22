@@ -29,8 +29,7 @@ import { unansweredMessages } from "../chats/persistence.ts";
 import type { ChatMcp, ChatMessage, Chats } from "../chats/types.ts";
 import { systemClock, type Clock } from "../platform/process-group.ts";
 import { isRecord, messageOf } from "../platform/support.ts";
-import { cleanupEndedTask, KEPT_TREE_TYPE, sweepCleanup, type RemovalResult } from "../projects/cleanup.ts";
-import { git } from "../projects/git.ts";
+import { KEPT_TREE_TYPE } from "../projects/cleanup.ts";
 import { baseRef, commitOf, headOf, isAncestor } from "../projects/git.ts";
 import { resolveRemote } from "../projects/worktree.ts";
 import type { Projects } from "../projects/projects.ts";
@@ -71,11 +70,11 @@ import { HomeSettings, SettingsNotes } from "./home-settings.ts";
 import { LinkTasks, mayWrite, serverCommits } from "./link-tasks.ts";
 import { NodeFolders } from "./node-folders.ts";
 import { ReviewRounds } from "./review-rounds.ts";
+import { EndedTrees, TREE_CLEANUP_TYPE } from "./ended-trees.ts";
 
 export { MAX_FINDING_FIELD_CHARS, MAX_FINDINGS_PER_REPLY } from "./review-rounds.ts";
 export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 
-const TREE_CLEANUP_TYPE = "task-tree-cleanup";
 /** A removed run whose files are still to be deleted. */
 const EXPIRED_TYPE = "task-expired";
 /** How often old runs are looked for. */
@@ -140,6 +139,7 @@ class TaskRunner implements Runner {
   /** What the HTTP changes to a bot do besides writing `bots.json`. */
   readonly botEffects: BotEffects;
   private readonly settings: HomeSettings;
+  private readonly trees: EndedTrees;
   private readonly reviews: ReviewRounds;
   private readonly nodeFolders: NodeFolders;
   private readonly links: LinkTasks;
@@ -154,7 +154,6 @@ class TaskRunner implements Runner {
   private readonly timerClock: Clock | undefined;
   private readonly log: (message: string) => void;
   private readonly drivers = new Map<string, Promise<void>>();
-  private readonly cleanupTried = new Set<string>();
   /** How many of a task's messages the running round has, by task. */
   private readonly rounds = new Map<string, number>();
   /** Tasks that were working when this runner opened and were not resumed yet. */
@@ -168,7 +167,6 @@ class TaskRunner implements Runner {
   private scheduling = false;
   private closed = false;
   private stopping: Promise<void> | undefined;
-  private cleanupSweep: Promise<void> | undefined;
   private expiry: Promise<void> | undefined;
   private nextExpiry = 0;
   private readonly stopController = new AbortController();
@@ -316,6 +314,15 @@ class TaskRunner implements Runner {
     this.botEffects = this.settings.botEffects;
     this.links = new LinkTasks(this.store, this.tasks, this.chats, this.projects, () => this.schedule());
     this.reviews = new ReviewRounds(this.tasks, this.chats, this.projects, this.log, () => this.schedule());
+    this.trees = new EndedTrees(
+      this.store,
+      this.tasks,
+      this.chats,
+      this.projects,
+      this.log,
+      () => this.closed,
+      (id) => this.drivers.has(id),
+    );
     // A place can free after the last task fact, and a queued task may wait for it.
     const watches = time("settings changes", () => {
       const unwatchPlaces = limiter.onRelease(() => this.schedule());
@@ -398,6 +405,10 @@ class TaskRunner implements Runner {
     return this.tasks.reply(taskId, text, { delivered });
   }
 
+  sweepEnded(): Promise<void> {
+    return this.trees.sweepEnded();
+  }
+
   done(taskId: string, options: RunnerDoneOptions): Task {
     const task = this.tasks.get(taskId);
     const project = task?.owner.type === "project" ? this.projects.byId.get(task.owner.id) : undefined;
@@ -471,7 +482,7 @@ class TaskRunner implements Runner {
     for (const task of family) {
       if (this.drivers.has(task.id) || this.chats.replying(task.id)) return true;
       if (task.owner.type !== "project" || task.treeOf !== undefined || task.review !== undefined) continue;
-      this.cleanupTask(task.id);
+      this.trees.cleanupTask(task.id);
       const served = this.projects.byId.get(task.owner.id);
       if (served === undefined ? this.treeStored(task.id) : existsSync(served.projects.worktreePath(task.id))) return true;
     }
@@ -505,7 +516,7 @@ class TaskRunner implements Runner {
     forgetTold(this.store, new Set(family.map((task) => task.id)));
     for (const task of family) {
       this.chats.forget(task.id);
-      this.cleanupTried.delete(task.id);
+      this.trees.cleanupTried.delete(task.id);
     }
   }
 
@@ -541,24 +552,6 @@ class TaskRunner implements Runner {
     return this.stopping;
   }
 
-  sweepEnded(): Promise<void> {
-    if (this.closed) return Promise.resolve();
-    if (this.cleanupSweep !== undefined) return this.cleanupSweep;
-    const projects = new Set<string>();
-    this.cleanupSweep = sweepCleanup(
-      this.tasks.list(),
-      async (task) => {
-        if (this.closed || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
-        const project = this.projects.byId.get(task.owner.id);
-        if (project !== undefined) projects.add(project.projects.projectPath);
-        return this.cleanupTask(task.id, false);
-      },
-      () => { for (const project of projects) git(project, ["worktree", "prune"]); },
-      this.log,
-    );
-    return this.cleanupSweep;
-  }
-
   private async stopRunning(): Promise<void> {
     this.stopController.abort();
     this.tasks.stopActive();
@@ -577,7 +570,7 @@ class TaskRunner implements Runner {
       }
     }
     await this.projects.mergeAttempts.wait();
-    await this.cleanupSweep;
+    await this.trees.cleanupSweep;
     await this.expiry;
     this.projects.retiredTasks.clear();
   }
@@ -646,41 +639,12 @@ class TaskRunner implements Runner {
     }
     if (task?.state === "working") this.drive(id);
     if (task?.state === "done" || task?.state === "closed") {
-      this.cleanupTask(task.id);
-      if (task.review !== undefined) this.cleanupTask(task.review.of);
-      if (task.treeOf !== undefined) this.cleanupTask(task.treeOf);
+      this.trees.cleanupTask(task.id);
+      if (task.review !== undefined) this.trees.cleanupTask(task.review.of);
+      if (task.treeOf !== undefined) this.trees.cleanupTask(task.treeOf);
       this.nodeFolders.dropNodeFolders(task);
     }
     if (schedule) this.schedule();
-  }
-
-  private cleanupTask(id: string, prune = true): RemovalResult | "wait" | "nothing" {
-    if (this.closed || this.cleanupTried.has(id)) return "nothing";
-    const task = this.tasks.get(id);
-    if (task === undefined || task.owner.type !== "project" || (task.state !== "done" && task.state !== "closed")) return "nothing";
-    if (task.treeOf !== undefined) return "nothing";
-    if (this.tasks.list({ owner: task.owner }).some((child) => child.treeOf === task.id && (child.state !== "done" && child.state !== "closed" || this.drivers.has(child.id)))) return "wait";
-    const served = this.projects.of(task);
-    if (served === undefined) return "nothing";
-    try {
-      const result = cleanupEndedTask({
-        task, tasks: this.tasks, project: served.projects, store: this.store, chats: this.chats,
-        inUse: (candidate) => this.drivers.has(candidate), log: this.log,
-      });
-      if (result !== "wait") {
-        this.cleanupTried.add(id);
-        // Every start looks at every ended task again; most have the result they had.
-        if (result !== "nothing" && this.store.get(TREE_CLEANUP_TYPE, id)?.data["result"] !== result) {
-          this.store.put(TREE_CLEANUP_TYPE, id, { result }, "tasks:tree-cleanup");
-        }
-      }
-      if (prune && (result === "removed" || result === "branch-failed")) git(served.projects.projectPath, ["worktree", "prune"]);
-      return result;
-    } catch (error) {
-      this.cleanupTried.add(id);
-      this.log(`task ${id}: ${messageOf(error)}`);
-      return "failed";
-    }
   }
 
   /** Starts every queued task that can start now (ADR 0002 D8). */
@@ -737,9 +701,9 @@ class TaskRunner implements Runner {
         if (this.tasks.get(id)?.state === "working") this.drive(id);
         else {
           const ended = this.tasks.get(id);
-          this.cleanupTask(id);
-          if (ended?.review !== undefined) this.cleanupTask(ended.review.of);
-          if (ended?.treeOf !== undefined) this.cleanupTask(ended.treeOf);
+          this.trees.cleanupTask(id);
+          if (ended?.review !== undefined) this.trees.cleanupTask(ended.review.of);
+          if (ended?.treeOf !== undefined) this.trees.cleanupTask(ended.treeOf);
           this.projects.retiredTasks.delete(id);
         }
       });
