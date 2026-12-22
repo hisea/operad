@@ -23,7 +23,7 @@ export function pendingWith(task: Task, now: number, reason: string): Task {
 
 /**
  * Back in its queue to work again: after a reply, a merge that failed, or a
- * failed check that held no place. The caller says the line it waits with.
+ * failed check that held no place. The caller sets the line it waits with afterwards.
  */
 export function queuedAgain(task: Task, now: number, step?: "prepare"): Task {
   return {
