@@ -32,13 +32,11 @@ const namesOf = (task: Task): readonly string[] =>
  * reads that run, what it ran and who names them, and no other task.
  */
 export class RunRelations {
-  /** Each task, and its place in the order it was first told of. */
-  private readonly tasks = new Map<string, { readonly task: Task; readonly place: number }>();
+  private readonly tasks = new Map<string, Task>();
   /** Who names or has named an id, by the id named: each use asks what the task says now. */
   private readonly namers = new Map<string, Set<string>>();
   /** The latest run of each repeating task. */
   private readonly latest = new Map<string, Task>();
-  private places = 0;
 
   constructor(all: readonly Task[]) {
     for (const task of all) this.set(task.id, task);
@@ -46,17 +44,16 @@ export class RunRelations {
 
   /** Takes a task as it is now; `undefined` when it is gone. */
   set(id: string, task: Task | undefined): void {
-    const known = this.tasks.get(id);
     if (task === undefined) {
+      const series = this.tasks.get(id)?.seriesId;
       this.tasks.delete(id);
-      const series = known?.task.seriesId;
       if (series !== undefined && this.latest.get(series)?.id === id) {
         this.latest.delete(series);
-        for (const other of this.tasks.values()) if (other.task.seriesId === series) this.offerLatest(other.task);
+        for (const other of this.tasks.values()) if (other.seriesId === series) this.offerLatest(other);
       }
       return;
     }
-    this.tasks.set(id, { task, place: known?.place ?? this.places++ });
+    this.tasks.set(id, task);
     for (const name of namesOf(task)) {
       const namers = this.namers.get(name);
       if (namers === undefined) this.namers.set(name, new Set([id]));
@@ -70,7 +67,7 @@ export class RunRelations {
    * last, when it may be removed now; otherwise `undefined`.
    */
   expired(id: string, keptDays: (run: Task) => number, now: number): readonly Task[] | undefined {
-    const run = this.tasks.get(id)?.task;
+    const run = this.tasks.get(id);
     if (run?.seriesId === undefined || !ended(run) || this.isLast(run.id, run.seriesId)) return undefined;
     const days = keptDays(run);
     if (now - run.updatedAt < days * DAY_MS) return undefined;
@@ -78,7 +75,7 @@ export class RunRelations {
     if (!family.every(ended)) return undefined;
     const ids = new Set(family.map((task) => task.id));
     const named = family.some((member) =>
-      this.namersOf(member.id).some(({ task }) => !ids.has(task.id) && !ended(task) && refersTo(task, member.id)),
+      this.namersOf(member.id).some((task) => !ids.has(task.id) && !ended(task) && refersTo(task, member.id)),
     );
     return named ? undefined : [...family].reverse();
   }
@@ -92,21 +89,21 @@ export class RunRelations {
   }
 
   private isLast(id: string, series: string): boolean {
-    return this.latest.get(series)?.id === id || this.namersOf(id).some(({ task }) => task.lastRunId === id);
+    return this.latest.get(series)?.id === id || this.namersOf(id).some((task) => task.lastRunId === id);
   }
 
-  private namersOf(id: string): readonly { readonly task: Task; readonly place: number }[] {
+  private namersOf(id: string): readonly Task[] {
     return [...(this.namers.get(id) ?? [])].flatMap((namer) => this.tasks.get(namer) ?? []);
   }
 
-  /** A run with the tasks it ran: its review and link tasks, theirs too. */
+  /** A run with the tasks it ran: its review and link tasks, theirs too, each step's in id order, the order of the task list. */
   private familyOf(run: Task): readonly Task[] {
     const family = new Map<string, Task>([[run.id, run]]);
     // A Map visits what is added while it is walked.
     for (const member of family.values()) {
-      const reviewsAndTrees = this.namersOf(member.id).filter(({ task }) => task.review?.of === member.id || task.treeOf === member.id);
+      const reviewsAndTrees = this.namersOf(member.id).filter((task) => task.review?.of === member.id || task.treeOf === member.id);
       const linked = (member.links ?? []).flatMap((link) => (link.taskId === undefined ? [] : (this.tasks.get(link.taskId) ?? [])));
-      for (const { task } of [...reviewsAndTrees, ...linked].sort((left, right) => left.place - right.place)) {
+      for (const task of [...reviewsAndTrees, ...linked].sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))) {
         if (!family.has(task.id)) family.set(task.id, task);
       }
     }

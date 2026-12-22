@@ -343,6 +343,35 @@ describe("the full-text index", () => {
     r.search.close();
   });
 
+  for (const change of [{ kind: "withdraw" }, { kind: "text", text: "a first line\nnow of\nthree lines" }]) {
+    test(`an earlier message changed (${change.kind}) after a refresh leaves the line a search finds as it was indexed`, async () => {
+      const r = rig();
+      r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");
+      message(r.store, "C-1", "m1", "the first line");
+      message(r.store, "C-1", "m2", "the cardamom line");
+      await r.search.refresh(r.store);
+      r.store.append([
+        { kind: "chat.message_change", object: { type: "chat", id: "C-1" }, cause: "test", payload: { id: "m1", ...change } },
+      ]);
+      const found = r.search.search({ text: "cardamom", owner: r.botA, chat: "C-1" });
+      expect(found.hits.map((hit) => hit.message)).toEqual(["m2"]);
+      r.search.close();
+    });
+  }
+
+  test("a chat that holds its messages in its data is read as it was indexed, not as written since", async () => {
+    const r = rig();
+    const chat = { parent: "bot:default", cwd: r.botA, title: "Test" };
+    const first = { id: "m1", role: "user", text: "the first line" };
+    const second = { id: "m2", role: "user", text: "the cardamom line" };
+    r.store.put("chat", "C-1", { ...chat, messages: [first, second] }, "test");
+    await r.search.refresh(r.store);
+    r.store.put("chat", "C-1", { ...chat, messages: [second] }, "test");
+    const found = r.search.search({ text: "cardamom", owner: r.botA, chat: "C-1" });
+    expect(found.hits.map((hit) => hit.message)).toEqual(["m2"]);
+    r.search.close();
+  });
+
   test("a write elsewhere in the store leaves an unchanged chat unindexed", async () => {
     const r = rig();
     r.store.put("chat", "C-1", { parent: "bot:default", cwd: r.botA, title: "Test" }, "test");

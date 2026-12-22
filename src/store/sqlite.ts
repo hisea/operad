@@ -146,12 +146,13 @@ function objectOfRow(row: ObjectRow, paths: HomePaths): StoredObject {
 }
 
 /** The first id after every id that starts with `prefix`, in sqlite's byte order. */
-function prefixEnd(prefix: string): string {
+export function prefixEnd(prefix: string): string {
   const last = prefix.charCodeAt(prefix.length - 1);
   if (prefix.length === 0 || Number.isNaN(last) || last >= 0xd800) {
     throw new InvalidPayloadError("a list prefix must end in a character below U+D800");
   }
-  return prefix.slice(0, -1) + String.fromCharCode(last + 1);
+  // U+D800 to U+DFFF are halves of a pair, not characters of their own: after U+D7FF comes U+E000.
+  return prefix.slice(0, -1) + String.fromCharCode(last === 0xd7ff ? 0xe000 : last + 1);
 }
 
 /** A field name sqlite's JSON path can quote as it is. */

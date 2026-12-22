@@ -295,10 +295,10 @@ test("a forwarded reply with space around it, once taken, is not given again", a
 
 test("of two forwarded replies with the same text, the one the agent took is the one marked", async () => {
   const w = await setup();
+  const asked: ((taken: boolean) => void)[] = [];
   try {
     const task = w.open("same reply");
     const plan = await w.adapter.session();
-    const asked: ((taken: boolean) => void)[] = [];
     const both = Promise.withResolvers<void>();
     plan.sendMessage = () =>
       new Promise<boolean>((resolve) => {
@@ -319,11 +319,17 @@ test("of two forwarded replies with the same text, the one the agent took is the
     };
     const marks = () =>
       w.runner.tasks.list().find((item) => item.treeOf === task.id)?.messages.slice(1).map((message) => [message.delivered, message.offered]);
-    await settle(0, true);
-    expect(marks()).toEqual([[true, undefined], [undefined, true]]);
-    await settle(1, false);
-    expect(marks()).toEqual([[true, undefined], [undefined, undefined]]);
-  } finally { await w.runner.stop(); w.store.close(); }
+    // The second is answered first, so the answers come in another order than the offers were made.
+    await settle(1, true);
+    expect(marks()).toEqual([[undefined, true], [true, undefined]]);
+    await settle(0, false);
+    expect(marks()).toEqual([[undefined, undefined], [true, undefined]]);
+  } finally {
+    // An assertion that failed leaves an offer open, and a stop would wait for it.
+    for (const answer of asked) answer(false);
+    await w.runner.stop();
+    w.store.close();
+  }
 });
 
 test("a read-only task that commits fails its link", async () => {
