@@ -77,7 +77,7 @@ describe("Done", () => {
     const { controls, done } = make({ doneTask: () => Promise.resolve(TASK) }, { dependents: () => [{ ...TASK, id: "t2", title: "Ship it" }] });
     controls.requestDone();
     await settled();
-    expect(done).toEqual([[TASK, "Merging starts: Ship it"]]);
+    expect(done).toEqual([[TASK, "Merging. When it is merged, Ship it starts."]]);
   });
 });
 
