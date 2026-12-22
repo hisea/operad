@@ -584,6 +584,11 @@ export interface TaskDetail {
   /** The links the task has run, in the order they were opened. */
   readonly links?: readonly TaskLink[];
   /**
+   * What the task asks the person to approve while it is pending: an open person link, or its
+   * end waiting to be accepted.
+   */
+  readonly asks?: ApprovalAsked;
+  /**
    * True while the task works and the person may accept it all the same: its chain stands at a
    * link of commands.
    */

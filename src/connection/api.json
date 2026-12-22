@@ -1350,6 +1350,7 @@
           "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
+          "asks": { "$ref": "#/components/schemas/ApprovalAsked", "description": "What the task asks the person to approve while it is pending: an open person link, or its end waiting to be accepted." },
           "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },
           "reports": { "type": "array", "items": { "$ref": "#/components/schemas/Report" } },
           "result": { "type": "string" },

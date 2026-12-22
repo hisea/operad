@@ -857,6 +857,9 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var progress: [LinkProgress]?
     /// The links the task has run, in the order they were opened.
     public var links: [TaskLink]?
+    /// What the task asks the person to approve while it is pending: an open person link, or its
+    /// end waiting to be accepted.
+    public var asks: ApprovalAsked?
     /// True while the task works and the person may accept it all the same: its chain stands at a
     /// link of commands.
     public var mayAccept: Bool?
@@ -865,7 +868,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, reasonLine: ServerLine? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, reasonLine: ServerLine? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, asks: ApprovalAsked? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
@@ -891,6 +894,7 @@ public struct TaskDetail: Codable, Sendable, Equatable {
         self.steps = steps
         self.progress = progress
         self.links = links
+        self.asks = asks
         self.mayAccept = mayAccept
         self.reports = reports
         self.result = result

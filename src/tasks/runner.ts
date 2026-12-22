@@ -18,9 +18,11 @@ import {
   agentsSettingsPath,
   defaultAgentNames,
   readAgentsSettings,
+  sessionIsOn,
   withDefaultAccess,
   type AccessProfile,
   type AgentAdapter,
+  type AgentNode,
   type AgentsSettings,
 } from "../agents/index.ts";
 import {
@@ -71,6 +73,7 @@ import {
 } from "../projects/home-projects.ts";
 import { openProjects, type Projects } from "../projects/projects.ts";
 import type { WorkerNodeHost } from "../projects/node-session.ts";
+import { agentQueueNode, keepOnNodes, NODE_AGENT, nodeRunsOnlyPi, openTaskOnNode, type QueueNode } from "../projects/node-agent.ts";
 import { workerNodeRefusal } from "../projects/worker-nodes.ts";
 import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
@@ -92,6 +95,7 @@ import {
   taskReviewRange,
 } from "../projects/review.ts";
 import { openReviewLink } from "../projects/review-link.ts";
+import { workBranch } from "../projects/worktree.ts";
 import { failedExecLink } from "./exec-link.ts";
 import { filesExecMade } from "../projects/exec-record.ts";
 import { commitLeftWork } from "../projects/server-commit.ts";
@@ -123,6 +127,7 @@ import {
 import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./links.ts";
 import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
 import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
+import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 
 /** The store object of what a task's agent was already given. */
 const RUN_OBJECT_TYPE = "task-run";
@@ -448,6 +453,10 @@ class TaskRunner implements Runner {
   private readonly restarted = new Set<string>();
   /** Wakes a task's wait after a passing failure, by task id. */
   private readonly retryWaits = new Map<string, () => void>();
+  /** The worker node the running round of a task works on, by task id. */
+  private readonly nodeRounds = new Map<string, AgentNode>();
+  /** Ends a task's wait for its worker node, by task id. */
+  private readonly nodeWaits = new Map<string, AbortController>();
   /** Stops a task's running prepare command, by task id. */
   private readonly prepareStops = new Map<string, AbortController>();
   private readonly unwatch: () => void;
@@ -567,6 +576,7 @@ class TaskRunner implements Runner {
       adapters: this.adapters,
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
+      nodeFor: (id) => this.nodeRounds.get(id),
       memoryFor: (chatId, text) => this.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.memoryKeepingFor(chatId),
       settingsFor: (chatId) => {
@@ -1311,6 +1321,7 @@ class TaskRunner implements Runner {
       }
     }
     if (task?.state === "closed") this.prepareStops.get(id)?.abort();
+    if (task?.state !== "working" || task.step !== "work") this.nodeWaits.get(id)?.abort();
     const sent = this.rounds.get(id);
     // The running reply is out of date: the task left its work step, or got a
     // message the session did not take.
@@ -1329,6 +1340,7 @@ class TaskRunner implements Runner {
       this.cleanupTask(task.id);
       if (task.review !== undefined) this.cleanupTask(task.review.of);
       if (task.treeOf !== undefined) this.cleanupTask(task.treeOf);
+      this.dropNodeFolders(task);
     }
     if (schedule) this.schedule();
   }
@@ -1545,7 +1557,7 @@ class TaskRunner implements Runner {
       this.openReview(task);
       return;
     }
-    if (task.state !== "pending" || task.reason !== "waiting for acceptance") return;
+    if (task.state !== "pending" || !isWaitingReason(task.reason)) return;
     if (task.owner.type !== "project") return;
     const served = this.retiredTasks.get(task.id) ?? this.byId.get(task.owner.id);
     if (served === undefined) return;
@@ -1618,7 +1630,7 @@ class TaskRunner implements Runner {
     const findings = task.reviewHandled === true ? task.findings : parsed;
     if (task.reviewAutomatic !== true) return;
     if (task.reviewCancelled === true) {
-      this.releaseReviewed(task, "waiting for acceptance");
+      this.releaseReviewed(task, WAITING_FOR_ACCEPTANCE);
       return;
     }
     const reviewed = this.tasks.get(task.review.of);
@@ -1627,7 +1639,7 @@ class TaskRunner implements Runner {
     // A chain that waits has gone on from this review: its own end decides (`endChain`).
     const legacyPending =
       reviewed.chainRun === undefined &&
-      reviewed.state === "pending" && reviewed.reason === "waiting for acceptance";
+      reviewed.state === "pending" && isWaitingReason(reviewed.reason);
     if ((!inReview && !legacyPending) || !waitsForReview(reviewed, task.id)) return;
     const latest = this.latestAutomaticReview(reviewed);
     if (latest === undefined || latest.id !== task.id) return;
@@ -1904,7 +1916,10 @@ class TaskRunner implements Runner {
     const stoppedByServer = this.store.get(RUN_STOP_OBJECT_TYPE, id) !== undefined;
     if (stoppedByServer) this.store.remove(RUN_STOP_OBJECT_TYPE, id, "tasks:run-stop");
     const messages = (await this.chats.get(id))?.messages ?? [];
-    const session = sessionOf(messages);
+    const at = site.kind === "project" ? this.agentNodeOf(task, site.projects) : undefined;
+    const lastSession = sessionOf(messages);
+    // A session goes on only on the machine it is on.
+    let session = lastSession !== undefined && sessionIsOn(lastSession, at?.name) ? lastSession : undefined;
     const unanswered = unansweredMessages(messages);
     const fresh = unsent(task, record);
     const failures = task.failures ?? 0;
@@ -2048,6 +2063,15 @@ class TaskRunner implements Runner {
       }
     }
 
+    let node: AgentNode | undefined;
+    if (at !== undefined && site.kind === "project") {
+      if (agent !== NODE_AGENT) throw new Error(nodeRunsOnlyPi(at));
+      const opened = await this.openOnNode(task, site.projects, at, commit, session);
+      if (opened === undefined) return;
+      node = opened.node;
+      if (opened.sessionLost) session = undefined;
+    }
+
     // Messages still unanswered are answered first, in the session they can
     // resume; without one, only a first round holds everything recorded.
     const answeredBefore = messages.some((item) => item.role === "agent");
@@ -2131,7 +2155,7 @@ class TaskRunner implements Runner {
           id,
           {
             text: post.text,
-            ...(index === posts.length - 1 && full && session !== undefined
+            ...(index === posts.length - 1 && full && lastSession !== undefined
               ? { newSession: true }
               : {}),
           },
@@ -2180,6 +2204,7 @@ class TaskRunner implements Runner {
       return;
     }
     this.rounds.set(id, sent);
+    if (node !== undefined) this.nodeRounds.set(id, node);
     try {
       await this.chats.run(id);
     } catch (error) {
@@ -2188,6 +2213,71 @@ class TaskRunner implements Runner {
       if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
     } finally {
       this.rounds.delete(id);
+      const ended = this.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
+      if (ended?.state === "closed" || ended?.state === "done") this.dropNodeFolders(ended);
+    }
+  }
+
+  /** The worker node a task's agent runs on, when its queue names one. */
+  private agentNodeOf(task: Task, projects: Projects): QueueNode | undefined {
+    return agentQueueNode(projects.settings(), task.rules.queue);
+  }
+
+  /** The tasks of a project whose folders a worker node keeps: those that work, and those whose own task has not ended. */
+  private keptOnNodes(owner: Task["owner"]): readonly string[] {
+    const tasks = this.tasks.list({ owner });
+    const byId = new Map(tasks.map((task) => [task.id, task]));
+    const ended = (task: Task): boolean => {
+      const parent = byId.get(task.review?.of ?? task.treeOf ?? "");
+      return parent === undefined ? task.state === "done" || task.state === "closed" : ended(parent);
+    };
+    // One whose round still ends has work there to bring back.
+    const kept = tasks.filter((task) => task.state === "working" || this.nodeRounds.has(task.id) || !ended(task));
+    // A chain's link that writes works in the chain's own folder.
+    return [...new Set(kept.flatMap((task) => (task.treeOf === undefined ? [task.id] : [task.id, task.treeOf])))];
+  }
+
+  private dropNodeFolders(task: Task): void {
+    const site = this.siteFor(task);
+    if (site?.kind !== "project") return;
+    keepOnNodes(this.nodes, site.projects.settings(), site.projects.projectPath, () => this.keptOnNodes(task.owner));
+  }
+
+  /** Waits for the worker node and brings it the task's work; undefined when the task no longer waits for it. */
+  private async openOnNode(
+    task: Task,
+    projects: Projects,
+    at: QueueNode,
+    commit: string | undefined,
+    session: string | undefined,
+  ): Promise<{ readonly node: AgentNode; readonly sessionLost: boolean } | undefined> {
+    const folder = this.mayWrite(task) ? (task.treeOf ?? task.id) : undefined;
+    const work = folder === undefined ? commit : { path: projects.worktreePath(folder), branch: workBranch(folder) };
+    if (work === undefined) throw new Error("the task has no commit to work on");
+    const wait = new AbortController();
+    this.nodeWaits.set(task.id, wait);
+    try {
+      const opened = await openTaskOnNode({
+        at,
+        projectPath: projects.projectPath,
+        settings: projects.settings(),
+        folder: folder ?? task.id,
+        work,
+        session,
+        kept: () => this.keptOnNodes(task.owner),
+        nodes: this.nodes,
+        clock: this.timerClock,
+        signal: AbortSignal.any([this.stopController.signal, wait.signal]),
+        onWait: (reason) => this.tasks.workWaits(task.id, reason),
+        onStart: () => this.tasks.workWaits(task.id, undefined),
+        prepare: (tree, run, signal) => projects.prepareOnNode(task.id, tree, run, signal),
+      });
+      if (opened.kind === "failed") throw new Error(opened.reason);
+      const current = this.tasks.get(task.id);
+      if (opened.kind === "cancelled" || this.closed || current?.state !== "working" || current.step !== "work") return undefined;
+      return opened;
+    } finally {
+      this.nodeWaits.delete(task.id);
     }
   }
 

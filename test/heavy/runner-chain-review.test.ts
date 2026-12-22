@@ -162,7 +162,7 @@ describe("a clean review", () => {
       commits(await w.adapter.session(), "a.txt", "Written.");
       findsMinor(await w.adapter.session());
       const ended = await w.reach(task.id, (item) =>
-        item.state === "done" || (item.state === "pending" && item.reason !== "waiting for acceptance"));
+        item.state === "done" || (item.state === "pending" && item.reason !== "waiting for you to accept the task"));
       expect(ended).toMatchObject({ state: "done", acceptedBy: "server" });
       expect(git(w.path, ["ls-tree", "--name-only", "main"])).toContain("a.txt");
       const path = join(w.path, ".operad", "project.json");
@@ -426,7 +426,7 @@ describe("a server killed during a chain's review", () => {
         store.remove("task", review.id, "test:old-shape");
         saveTask(
           store,
-          { ...chain, state: "pending", step: undefined, reason: "waiting for acceptance", links: chain.links?.slice(0, 2) },
+          { ...chain, state: "pending", step: undefined, reason: "waiting for you to accept the task", links: chain.links?.slice(0, 2) },
           "test:old-shape",
         );
       },

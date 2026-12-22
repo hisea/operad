@@ -282,6 +282,15 @@ export interface AccessProfile {
    */
   readonly readPaths?: readonly string[] | undefined;
   /**
+   * Directories inside a denied one that a call may change all the same: an
+   * entry of `denyPaths` that holds one of them does not refuse a call under
+   * it, and an entry inside it still does. A `readPaths` entry that holds one
+   * asks about no write under it, and the level `edits` takes it as part of the
+   * working directory. A read-only profile (`readOnly`, the level `plan`) still
+   * asks. Deleting is judged as any other write.
+   */
+  readonly writePaths?: readonly string[] | undefined;
+  /**
    * The MCP tools that run without asking, as `<server>.<tool>` or `<server>.*`.
    * Having the field at all (even empty) puts MCP tools under the profile: a tool
    * not listed counts as a write and asks (the MCP-tool rule in
@@ -444,7 +453,7 @@ export function readProfile(value: unknown): ProfileRead {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, message: "the access profile must be an object" };
   }
-  const found: { level?: AccessLevel; levelFile?: string; defaultAsks?: boolean; denyPaths?: string[]; denyCommands?: string[]; askCommands?: string[]; askPaths?: string[]; readPaths?: string[]; allowMcp?: string[]; outwardAllow?: string[]; outwardCommands?: string[]; readOnly?: boolean; background?: boolean; grants?: AccessGrant[]; alwaysAllow?: AlwaysAllowEntry[]; env?: Readonly<Record<string, string>> } = {};
+  const found: { level?: AccessLevel; levelFile?: string; defaultAsks?: boolean; denyPaths?: string[]; denyCommands?: string[]; askCommands?: string[]; askPaths?: string[]; readPaths?: string[]; writePaths?: string[]; allowMcp?: string[]; outwardAllow?: string[]; outwardCommands?: string[]; readOnly?: boolean; background?: boolean; grants?: AccessGrant[]; alwaysAllow?: AlwaysAllowEntry[]; env?: Readonly<Record<string, string>> } = {};
   const levelFile: unknown = Reflect.get(value, "levelFile");
   if (levelFile !== undefined) {
     if (typeof levelFile !== "string" || levelFile.length === 0) {
@@ -487,7 +496,7 @@ export function readProfile(value: unknown): ProfileRead {
     }
     found.env = entries;
   }
-  for (const field of ["denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "allowMcp", "outwardAllow", "outwardCommands"] as const) {
+  for (const field of ["denyPaths", "denyCommands", "askCommands", "askPaths", "readPaths", "writePaths", "allowMcp", "outwardAllow", "outwardCommands"] as const) {
     const entry: unknown = Reflect.get(value, field);
     if (entry === undefined) continue;
     if (!Array.isArray(entry) || !entry.every((item): item is string => typeof item === "string")) {
@@ -578,6 +587,11 @@ function isUnder(path: string, entry: string, insensitive = false): boolean {
   return compared === under || compared.startsWith(under === "/" ? "/" : `${under}/`);
 }
 
+/** Whether a rule on `entry` is lifted for `path`: a directory of `writable` lies in the entry and holds the path. */
+function writableThrough(writable: readonly string[], path: string, entry: string, insensitive: boolean): boolean {
+  return writable.some((folder) => isUnder(folder, entry, insensitive) && isUnder(path, folder, insensitive));
+}
+
 /** Whether a person allowed this exact call always; never a deny, and never another cwd. */
 function alwaysAllowed(profile: AccessProfile, call: ToolCall): boolean {
   for (const entry of profile.alwaysAllow ?? []) {
@@ -606,6 +620,8 @@ interface Denied {
   readonly home: string;
   /** Normalised directories this call may read through a deny (`readPaths`). */
   readonly readable: readonly string[];
+  /** Normalised directories a call may change through a deny that holds them (`writePaths`). */
+  readonly writable: readonly string[];
   /** Whether the disk ignores case, so a differently cased path is the same path. */
   readonly caseInsensitive: boolean;
 }
@@ -615,6 +631,7 @@ function checkPath(denied: Denied, path: string, cwd: string = denied.cwd, writt
   if (denied.readable.some((entry) => isUnder(normal, entry, denied.caseInsensitive))) return ALLOW;
   for (const entry of denied.entries) {
     if (isUnder(normal, entry.path, denied.caseInsensitive)) {
+      if (writableThrough(denied.writable, normal, entry.path, denied.caseInsensitive)) continue;
       return { allow: false, reason: `path "${written}" is under denyPaths entry "${entry.written}"`, rule: entry.written };
     }
   }
@@ -727,16 +744,20 @@ function expandWord(word: string, home: string): Expanded {
 /**
  * A glob word is judged by the literal text before its first metacharacter,
  * not by evaluating the pattern: refused when a denied entry starts with that
- * prefix or the prefix starts with a denied entry.
+ * prefix or the prefix starts with a denied entry. `writePaths` lifts a deny
+ * only when the prefix is already inside one of them (`notes/`, not `notes`,
+ * which also starts `notes-old`) and the pattern has no `..` to climb out by.
  */
 function checkGlob(denied: Denied, text: string, cwd: string, written: string): Verdict {
   const prefix = text.slice(0, text.search(GLOB_META));
   const absolute = posix.normalize(prefix.startsWith("/") ? prefix : `${cwd}/${prefix}`);
   if (denied.readable.some((entry) => isUnder(absolute, entry, denied.caseInsensitive))) return ALLOW;
   const compared = foldCase(absolute, denied.caseInsensitive);
+  const inside = text.includes("..") ? "/" : posix.dirname(`${absolute}*`);
   for (const entry of denied.entries) {
     const path = foldCase(entry.path, denied.caseInsensitive);
     if (path.startsWith(compared) || compared.startsWith(path)) {
+      if (writableThrough(denied.writable, inside, entry.path, denied.caseInsensitive)) continue;
       return { allow: false, reason: `path "${written}" can match a path under denyPaths entry "${entry.written}"`, rule: entry.written };
     }
   }
@@ -910,10 +931,12 @@ function checkBash(profile: AccessProfile, command: string, denied: Denied | und
 
 interface AskedPaths {
   readonly entries: ReadonlyArray<{ readonly written: string; readonly pattern: RegExp }>;
+  /** Whether a write to this path is lifted from the entry (`writePaths`). */
+  readonly lifted: (normal: string, written: string) => boolean;
 }
 
 /** The `askPaths` entries as patterns over normalised paths; `*` stays within a segment. */
-function askedPaths(profile: AccessProfile, cwd: string, home: string): AskedPaths | undefined {
+function askedPaths(profile: AccessProfile, cwd: string, home: string, lifted: AskedPaths["lifted"]): AskedPaths | undefined {
   const entries = (profile.askPaths ?? [])
     .filter((written) => written.length > 0)
     .map((written) => {
@@ -923,11 +946,11 @@ function askedPaths(profile: AccessProfile, cwd: string, home: string): AskedPat
         .join("[^/]*");
       return { written, pattern: new RegExp(`^${source}(?:/.*)?$`) };
     });
-  return entries.length > 0 ? { entries } : undefined;
+  return entries.length > 0 ? { entries, lifted } : undefined;
 }
 
 function askedRule(asked: AskedPaths, normal: string): string | undefined {
-  return asked.entries.find((entry) => entry.pattern.test(normal))?.written;
+  return asked.entries.find((entry) => entry.pattern.test(normal) && !asked.lifted(normal, entry.written))?.written;
 }
 
 /** The path a word or the word after it redirects output to, if it does. */
@@ -1034,10 +1057,13 @@ function matchMcp(profile: AccessProfile, call: ToolCall): Verdict {
  * Whether the level alone makes a write ask. A level never lifts an ask from
  * the profile; the caller checks the profile's own asks first.
  */
-function levelAsksWrite(level: AccessLevel | undefined, normal: string, cwd: string): boolean {
+function levelAsksWrite(level: AccessLevel | undefined, normal: string, cwd: string, writable: readonly string[], insensitive: boolean): boolean {
   if (level === "ask") return true;
-  if (level === "edits") return !isUnder(normal, posix.resolve(cwd)) || claudeConfiguration(normal, cwd);
-  return false;
+  if (level !== "edits") return false;
+  // A folder of `writePaths` is written as the working directory is.
+  const holding = writable.filter((folder) => isUnder(normal, folder, insensitive));
+  if (holding.length === 0 && !isUnder(normal, posix.resolve(cwd))) return true;
+  return [cwd, ...holding].some((folder) => claudeConfiguration(normal, folder));
 }
 
 /**
@@ -1059,7 +1085,8 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
   const full = given.level === "full";
   // These asks come from `readOnly` and `readPaths`, not from the profile's own
   // ask list, so they still ask at `full`.
-  const structuralAsks = [...(readOnly ? [call.cwd] : []), ...readPaths];
+  const writePaths = (given.writePaths ?? []).filter((written) => written.length > 0);
+  const structuralAsks = [...(readOnly ? [call.cwd, ...writePaths] : []), ...readPaths];
   const profile: AccessProfile = {
     ...given,
     askPaths: full ? structuralAsks : [...(given.askPaths ?? []), ...structuralAsks],
@@ -1074,8 +1101,15 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
       ? typeof call.input["command"] === "string" && isReadOnlyCommand(call.input["command"])
       : call.tool === "read" || call.tool === "grep" || call.tool === "find" || call.tool === "ls";
   const readable = reads ? readPaths.map((written) => normalise(written, call.cwd, home)) : [];
+  const writable = writePaths.map((written) => normalise(written, call.cwd, home));
   const denied: Denied | undefined =
-    entries.length > 0 ? { entries, cwd: call.cwd, home, readable, caseInsensitive } : undefined;
+    entries.length > 0 ? { entries, cwd: call.cwd, home, readable, writable, caseInsensitive } : undefined;
+  // `writePaths` lifts the ask that comes from `readPaths` only: the profile's own asks and a read-only profile still ask.
+  const lifted: AskedPaths["lifted"] = (normal, written) =>
+    !readOnly &&
+    readPaths.includes(written) &&
+    (full || !(given.askPaths ?? []).includes(written)) &&
+    writableThrough(writable, normal, normalise(written, call.cwd, home), caseInsensitive);
 
   if (call.tool === "bash") {
     const command: unknown = call.input["command"];
@@ -1094,7 +1128,7 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
     const withOutward = (found: Verdict): Verdict =>
       found.ask === true && outward !== undefined ? { ...found, outward } : found;
     if (!verdict.allow) return withOutward(verdict);
-    const asked = askBash(profile, command, askedPaths(profile, call.cwd, home), call.cwd, home);
+    const asked = askBash(profile, command, askedPaths(profile, call.cwd, home, lifted), call.cwd, home);
     if (!asked.allow) return withOutward(asked);
     // A read-only directory runs only commands known to read.
     if (readOnly && !isReadOnlyCommand(command)) {
@@ -1181,12 +1215,12 @@ export function match(given: AccessProfile, call: ToolCall, options: MatchOption
       if (given.background !== true && alwaysAllowed(profile, call)) return ALLOW;
       // Ask comes after deny: a write to a path that is asked about asks.
       const normal = normalise(path, call.cwd, home);
-      const asked = call.tool === "write" || call.tool === "edit" ? askedPaths(profile, call.cwd, home) : undefined;
+      const asked = call.tool === "write" || call.tool === "edit" ? askedPaths(profile, call.cwd, home, lifted) : undefined;
       const hit = asked === undefined ? undefined : askedRule(asked, normal);
       if (hit !== undefined) {
         return { allow: false, ask: true, reason: `path "${path}" is under askPaths entry "${hit}"`, rule: hit, kind: "path", value: path, tool: call.tool };
       }
-      if ((call.tool === "write" || call.tool === "edit") && levelAsksWrite(given.level, normal, call.cwd)) {
+      if ((call.tool === "write" || call.tool === "edit") && levelAsksWrite(given.level, normal, call.cwd, writable, caseInsensitive)) {
         return {
           allow: false,
           ask: true,

@@ -13,7 +13,7 @@ import { homePaths, type HomePaths } from "../platform/home-paths.ts";
 import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 import type { AccessLevel } from "../agents/access/index.ts";
 import { BOT_ACCESS_LEVELS, BOT_NAME_PATTERN, botFolders, isBotAccess } from "./bots.ts";
-import { DEFAULT_KNOWLEDGE_INBOX, type KnowledgeBase } from "./knowledge.ts";
+import { DEFAULT_KNOWLEDGE_INBOX, writableFolderProblem, type KnowledgeBase } from "./knowledge.ts";
 import { checkMcpServers, mcpServerOf, McpSettingsError, type BotMcpServer } from "./mcp.ts";
 import { expandMemoryPath, memoryCaps, type MemoryCaps } from "./memory.ts";
 
@@ -86,14 +86,26 @@ export function memoryCapsOfSettings(value: unknown): MemoryCaps {
   return memoryCaps(caps);
 }
 
-/** The inbox as written: a folder inside the knowledge base, none of its parts hidden. */
-function inboxOf(value: unknown): string {
-  const written = nonEmpty(value, "knowledgeBase.inbox").replace(/\/+$/u, "");
+/** A folder inside the knowledge base as written, none of its parts hidden, `.` or `..`. */
+function insideFolder(value: unknown, field: string): string {
+  const written = nonEmpty(value, field).replace(/\/+$/u, "");
   const parts = written.split("/");
   if (written.includes("\\") || parts.some((part) => part === "" || part.startsWith("."))) {
-    fail("knowledgeBase.inbox", "must name a folder inside the knowledge base");
+    fail(field, "must name a folder inside the knowledge base");
   }
   return written;
+}
+
+/** The folders bots write in: each inside the knowledge base, with no symbolic link on the way to it. */
+function writableOf(value: unknown, directory: string): readonly string[] {
+  const folders = stringList(value, "knowledgeBase.writable").map((item, index) => {
+    const field = `knowledgeBase.writable[${index}]`;
+    const folder = insideFolder(item, field);
+    const problem = writableFolderProblem(directory, folder);
+    if (problem !== undefined) fail(field, problem);
+    return folder;
+  });
+  return [...new Set(folders)];
 }
 
 /** The knowledge base the file names (`knowledgeBase`): `<home>/wiki` with the inbox `Inbox` by default. */
@@ -101,13 +113,15 @@ export function knowledgeBaseOfSettings(home: string, value: unknown, userHome?:
   const given = isRecord(value) && Object.hasOwn(value, "knowledgeBase") ? value["knowledgeBase"] : {};
   if (!isRecord(given)) fail("knowledgeBase", "must be an object");
   for (const key of Object.keys(given)) {
-    if (key !== "directory" && key !== "inbox") fail(`knowledgeBase.${key}`, "is not a knowledge base setting");
+    if (key !== "directory" && key !== "inbox" && key !== "writable") fail(`knowledgeBase.${key}`, "is not a knowledge base setting");
   }
   const directory = Object.hasOwn(given, "directory") ? nonEmpty(given["directory"], "knowledgeBase.directory") : "wiki";
+  // Read as a bot's folder is: the store reads the saved access rules this way, so both name one folder.
+  const folder = homePaths(home).read(expandMemoryPath(directory, resolve(home), userHome));
   return {
-    // Read as a bot's folder is: the store reads the saved access rules this way, so both name one folder.
-    directory: homePaths(home).read(expandMemoryPath(directory, resolve(home), userHome)),
-    inbox: Object.hasOwn(given, "inbox") ? inboxOf(given["inbox"]) : DEFAULT_KNOWLEDGE_INBOX,
+    directory: folder,
+    inbox: Object.hasOwn(given, "inbox") ? insideFolder(given["inbox"], "knowledgeBase.inbox") : DEFAULT_KNOWLEDGE_INBOX,
+    writable: Object.hasOwn(given, "writable") ? writableOf(given["writable"], folder) : [],
   };
 }
 
@@ -117,14 +131,16 @@ const lastKnowledgeBase = new Map<string, KnowledgeBase>();
 /**
  * The knowledge base in force, read from the file when it is needed. While the
  * file is broken the last one read holds, so a slip in the file does not take
- * the person's notes out of the bots' access rules.
+ * the person's notes out of the bots' access rules; bots write in no folder of
+ * it until the file reads again, since the file may be refused because such a
+ * folder now leads elsewhere.
  */
 export function readKnowledgeBase(home: string): KnowledgeBase {
   let found: KnowledgeBase;
   try {
     found = knowledgeBaseOfSettings(home, JSON.parse(readFileSync(botsSettingsPath(home), "utf8")));
   } catch (error) {
-    if (!isMissingFile(error)) return lastKnowledgeBase.get(home) ?? knowledgeBaseOfSettings(home, {});
+    if (!isMissingFile(error)) return { ...(lastKnowledgeBase.get(home) ?? knowledgeBaseOfSettings(home, {})), writable: [] };
     found = knowledgeBaseOfSettings(home, {});
   }
   lastKnowledgeBase.set(home, found);

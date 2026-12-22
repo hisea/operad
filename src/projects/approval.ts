@@ -8,7 +8,6 @@
 import { existsSync } from "node:fs";
 import type { Store } from "../store/index.ts";
 import { previousApproval, resultToApprove } from "../tasks/approval.ts";
-import { openPersonLink } from "../tasks/person-link.ts";
 import type { ProjectSettings } from "../tasks/project-settings.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import { filesExecMade, untrackedFiles } from "./exec-record.ts";
@@ -54,7 +53,7 @@ function filesNotCommitted(tree: string, made: ReadonlySet<string>): readonly st
   return [...changedNames(tree, ["HEAD"]), ...untrackedFiles(tree).filter((file) => !made.has(file))];
 }
 
-/** What the open person link of a task asks approval of, or undefined when none is open. */
+/** What a pending task asks the person to approve, or undefined when it waits for nothing. */
 export function approvalAsked(
   project: {
     readonly projectPath: string;
@@ -65,9 +64,12 @@ export function approvalAsked(
   store: Store,
   task: Task,
 ): ApprovalAsked | undefined {
-  if (openPersonLink(task) === undefined) return undefined;
+  if (task.state !== "pending" || task.review !== undefined) return undefined;
   const { projectPath } = project;
-  const result = resultToApprove(task, (id) => project.tasks.get(id)?.result);
+  const result =
+    task.chainRun === undefined
+      ? task.result
+      : resultToApprove(task, (id) => project.tasks.get(id)?.result);
   const commit = taskCommit(projectPath, task.id);
   const base = baseRef(resolveRemote(projectPath, project.settings()));
   const committed =

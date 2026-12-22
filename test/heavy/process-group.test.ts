@@ -1179,4 +1179,43 @@ describe("a command's output log", () => {
       await running.catch(() => undefined);
     }
   });
+
+  test("a line given a stdin reads what is written to it, a live log has each line at once, and its own environment is all it sees", async () => {
+    const root = await tempRoot();
+    process.env.OPERAD_LINE_TEST = "of the server";
+    const lines: string[] = [];
+    let write: (text: string) => void = () => undefined;
+    const first = gate();
+    const clock = manualClock();
+    const running = runLine({
+      line: "echo \"seen:$OPERAD_LINE_TEST:$GIVEN\"; read -r said; echo \"said:$said\"",
+      cwd: root,
+      env: { PATH: process.env.PATH ?? "", GIVEN: "given" },
+      ownEnv: true,
+      live: true,
+      stdin: (writer) => {
+        write = writer;
+      },
+      signal: new AbortController().signal,
+      clock,
+      logger: {
+        path: join(root, "run.log"),
+        write: (text) => {
+          lines.push(text);
+          first.resolve();
+          return Promise.resolve(text);
+        },
+      },
+    });
+    try {
+      // No clock moved: the line did not wait for the log's flush.
+      await first.promise;
+      expect(lines).toEqual(["seen::given\n"]);
+      write("hello\n");
+      expect((await running).exitCode).toBe(0);
+      expect(lines.join("")).toBe("seen::given\nsaid:hello\n");
+    } finally {
+      delete process.env.OPERAD_LINE_TEST;
+    }
+  });
 });

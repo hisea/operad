@@ -27,6 +27,7 @@ import type { Store } from "../store/index.ts";
 import { reviewAgain } from "../tasks/chain-run.ts";
 import { TaskError } from "../tasks/errors.ts";
 import { onlyPersonEnds } from "../tasks/person-link.ts";
+import { isWaitingReason } from "../tasks/waiting.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
 import { readStart } from "../tasks/schedule.ts";
 import { isScheduled } from "../tasks/scheduled.ts";
@@ -391,16 +392,18 @@ async function readTask(args: Record<string, unknown>, context: ToolContext): Pr
   const model = project.projects.tasks.modelOf(task);
   const findings = findingsOf(project.projects.tasks, task);
   const review = reviewView(project.projects.tasks, task);
+  const asked = approvalAsked(project.projects, context.store, task);
   const links = taskLinksView(
     task,
     (id) => project.projects.tasks.get(id)?.findings,
     (link) => project.projects.linkOutput(task, link),
-    approvalAsked(project.projects, context.store, task),
+    asked,
   );
   return {
     ...summaryOf(project, task),
     ...(taskChainView(task) === undefined ? {} : { chain: taskChainView(task) }),
     ...(links === undefined ? {} : { links }),
+    ...(asked === undefined ? {} : { asks: asked }),
     opened_by_you: isOpener(context, task),
     rules: {
       after: task.rules.after,
@@ -809,7 +812,7 @@ async function listInbox(_args: Record<string, unknown>, context: ToolContext): 
       if (task.state === "pending") {
         const yours =
           isOpener(context, task) &&
-          (task.reason !== "waiting for acceptance" || (task.rules.openerAuthorised && !onlyPersonEnds(task)));
+          (!isWaitingReason(task.reason) || (task.rules.openerAuthorised && !onlyPersonEnds(task)));
         const findings = findingsOf(project.projects.tasks, task);
         items.push({
           ...summaryOf(project, task),

@@ -91,6 +91,12 @@ export interface LineRunOptions {
   readonly line: string;
   readonly cwd: string;
   readonly env?: Readonly<Record<string, string>> | undefined;
+  /** The line gets `env` and the run's marker only, nothing of this process's own environment. POSIX only. */
+  readonly ownEnv?: boolean | undefined;
+  /** Gives the line a stdin and hands over its writer once the line started; without it the line reads nothing. POSIX only. */
+  readonly stdin?: ((write: (text: string) => void) => void) | undefined;
+  /** Writes each complete line to the log at once, for output a reader follows. */
+  readonly live?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
   /** How long the line may write no output before its group is stopped. */
   readonly stallMs?: number | undefined;
@@ -154,11 +160,13 @@ class Output {
   private readonly logger: StepLogger | undefined;
   private readonly clock: Clock;
   private readonly onOutput: (() => void) | undefined;
+  private readonly live: boolean;
 
-  constructor(logger: StepLogger | undefined, clock: Clock, onOutput?: () => void) {
+  constructor(logger: StepLogger | undefined, clock: Clock, onOutput?: () => void, live = false) {
     this.logger = logger;
     this.clock = clock;
     this.onOutput = onOutput;
+    this.live = live;
   }
 
   push(text: string): void {
@@ -169,7 +177,7 @@ class Output {
 
     this.buffer += text;
     const newline = this.buffer.lastIndexOf("\n");
-    if (newline >= 0 && newline + 1 >= FLUSH_AT) {
+    if (newline >= 0 && (this.live || newline + 1 >= FLUSH_AT)) {
       this.cancelFlush();
       this.flushLines();
       if (this.buffer.length >= FLUSH_AT * 4) {
@@ -550,7 +558,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
           killWindowsTree(options.jobKernel ?? realJobKernel(), pid, signal)
       : undefined;
   let resetStallForOutput = (): void => {};
-  const output = new Output(options.logger, clock, () => resetStallForOutput());
+  const output = new Output(options.logger, clock, () => resetStallForOutput(), options.live === true);
   let child: ChildProcess;
   try {
     if (windowsKill === undefined) {
@@ -565,9 +573,9 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
         ],
         {
           cwd: options.cwd,
-          env: { ...process.env, ...markerEnv(), ...options.env },
+          env: { ...(options.ownEnv === true ? {} : process.env), ...markerEnv(), ...options.env },
           detached: true,
-          stdio: ["ignore", "pipe", "pipe"],
+          stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         },
       );
     } else {
@@ -599,6 +607,14 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   }
 
   trackRoot(child.pid);
+  const stdin = child.stdin;
+  if (stdin !== null && options.stdin !== undefined) {
+    // The line may end, or fail to start, with words still on their way to it.
+    stdin.on("error", () => undefined);
+    options.stdin((text) => {
+      if (!stdin.destroyed && !stdin.writableEnded) stdin.write(text);
+    });
+  }
   let sentinelExited = false;
   const failed = new Promise<string>((resolve) => {
     child.once("error", (error) => resolve(messageOf(error)));

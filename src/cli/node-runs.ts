@@ -1,9 +1,11 @@
 /**
- * The check commands a worker node's daemon runs for the server (ADR 0002
- * D8; the server's side is `src/connection/node-work.ts`).
+ * The check commands and agents a worker node's daemon runs for the server
+ * (ADR 0002 D8; the server's side is `src/connection/node-work.ts`).
  *
  * Its folder holds `work/<project>/repo.git`, a bare repository that keeps
- * what the server sent, and one work tree per place beside it. A run writes
+ * what the server sent, and one work tree per place beside it. A task whose
+ * agent runs here has `tasks/<task>/` there instead, with its `tree` and its
+ * agent's `sessions`, until the server no longer names the task. A run writes
  * its output to `runs/<id>/output` first and its end to `runs/<id>/exit.json`;
  * what is in the file goes to the server from where the server says it got
  * to, so a dropped connection loses nothing and runs nothing twice.
@@ -15,14 +17,28 @@
  * started a program in a session of its own leaves nothing behind. A daemon
  * that died leaves its groups to their sentinels, which end them, and sweeps
  * what still carries one of its markers when it starts again.
+ *
+ * A task whose agent may write has its tree in the state the server gave
+ * (`src/platform/tree-state.ts`), and a `take` gives back the state the agent
+ * left it in. The tree keeps work the server did not get: a bring that names
+ * the state it gave last changes nothing in it.
+ *
+ * An agent is pi, run by this copy's own `src/agents/pi/child.ts` as on the
+ * server's machine. pi signs itself in with the node's own files: nothing here
+ * opens or sends `~/.pi/agent/auth.json`, and the agent may not read it.
  */
 
-import { closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { workerEnvironment } from "../agents/worker/environment.ts";
 import { NODE_PATHS, NODE_SESSION_HEADER } from "../connection/node-crypto.ts";
+import { BUN_SCRIPT_FLAGS } from "../platform/command-program.ts";
 import { runLine } from "../platform/process-group.ts";
 import { enterStep, reapStale, reapStep, withStepMarker, type StepMarker } from "../platform/step-reap.ts";
 import type { StepLogger } from "../platform/support.ts";
+import { askGit, moveTree, readTreeState, runGit, saveTreeState } from "../platform/tree-state.ts";
 
 /** The most output one request carries. */
 export const OUTPUT_PART_BYTES = 64 * 1024;
@@ -31,8 +47,25 @@ export const OUTPUT_PART_BYTES = 64 * 1024;
 const STEP = "check";
 
 const RUN_ID = /^[A-Za-z0-9_-]{43}$/;
+/** The folder name of a project, and of a task in it. */
 const PROJECT_KEY = /^[0-9a-f]{16}$/;
 const SHA = /^[0-9a-f]{40}$/;
+
+/** The folder of a project's tasks, and in a task's folder its work tree and its agent's sessions. */
+const TASKS = "tasks";
+const TREE = "tree";
+const SESSIONS = "sessions";
+/** The empty file beside a task's tree that says the project's prepare commands ran in it. */
+const PREPARED = "prepared";
+
+/** How much of what an agent's program wrote to stderr goes to the server when it ends. */
+const STDERR_TAIL = 4096;
+
+/** The program that runs one pi session, in this same copy of operad. */
+const PI_CHILD = fileURLToPath(new URL("../agents/pi/child.ts", import.meta.url));
+
+/** The files of the daemon's own folder an agent has no business with. */
+const DAEMON_FILES = ["node-key.pem", "node.json", "current", "previous", "runs"] as const;
 
 /** A run the server waits for, with how much of its output it got. */
 export interface WaitedRun {
@@ -44,6 +77,8 @@ interface RunEnd {
   readonly exitCode: number | null;
   readonly signal: string | null;
   readonly spawnError?: string | undefined;
+  /** The state of the tree, for a take. */
+  readonly state?: string | undefined;
 }
 
 interface LocalRun {
@@ -59,6 +94,30 @@ interface LocalRun {
   unwanted: boolean;
   pumping: boolean;
   again: boolean;
+  /** An agent's stdin; undefined for a command, which has none. */
+  readonly input: AgentInput | undefined;
+}
+
+/** The lines the server sends a running agent. They are numbered, so one that comes again after a drop is left out. */
+interface AgentInput {
+  taken: number;
+  /** Set once the program started; lines wait in `early` until then. */
+  write: ((text: string) => void) | undefined;
+  readonly early: string[];
+}
+
+/** What a run starts, besides its shell line. */
+interface Launch {
+  readonly line: string;
+  readonly cwd: string | undefined;
+  /** Why it cannot start. */
+  readonly refusal?: string | undefined;
+  readonly env: Readonly<Record<string, string>>;
+  readonly agent?: { readonly input: AgentInput; readonly stderr: string } | undefined;
+}
+
+function shellWord(text: string): string {
+  return `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 export interface NodeRunsOptions {
@@ -86,12 +145,20 @@ async function git(args: readonly string[], stdin?: ReadableStream<Uint8Array>):
   return { ok: code === 0, out: code === 0 ? out : `${out}${err}`.trim() };
 }
 
+/** Removes a lock a git command of a killed run left in this tree; nothing runs there now. */
+async function unlock(tree: string): Promise<void> {
+  const lock = await askGit(tree, ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"]);
+  if (lock !== undefined) rmSync(lock, { force: true });
+}
+
 /** The work the daemon does for the server, across its connections. */
 export class NodeRuns {
   private session: string | undefined;
   /** Aborted when the connection ends, so no request outlives it. */
   private connection: AbortController | undefined;
   private readonly runs = new Map<string, LocalRun>();
+  /** The last work on each project's tasks. */
+  private readonly turns = new Map<string, Promise<void>>();
   private readonly work: string;
   private readonly runsDir: string;
 
@@ -141,6 +208,11 @@ export class NodeRuns {
   handle(message: Record<string, unknown>): void {
     if (message.type === "bring") void this.bring(message);
     else if (message.type === "run") this.start(message);
+    else if (message.type === "agent") this.startAgent(message);
+    else if (message.type === "input") this.input(message);
+    else if (message.type === "take") this.take(message);
+    else if (message.type === "prepared") this.prepared(message);
+    else if (message.type === "keep") void this.keep(message);
     else if (message.type === "stop" && typeof message.id === "string") {
       const run = this.runs.get(message.id);
       if (run !== undefined) this.forget(run);
@@ -184,8 +256,50 @@ export class NodeRuns {
     await Promise.all(going.map((run) => run.ended));
   }
 
+  /** Work on a project's tasks one at a time: they share its repository, and git's own locks do not wait. */
+  private inTurn(base: string, work: () => Promise<void>): Promise<void> {
+    const next = (this.turns.get(base) ?? Promise.resolve()).then(work, work);
+    this.turns.set(base, next);
+    return next;
+  }
+
+  /** Removes the folders of the project's tasks the server does not name: those tasks ended. */
+  private async keep(message: Record<string, unknown>): Promise<void> {
+    const { project, tasks } = message;
+    if (typeof project !== "string" || !PROJECT_KEY.test(project) || !Array.isArray(tasks)) return;
+    const base = join(this.work, project);
+    const kept = new Set<unknown>(tasks);
+    await this.inTurn(base, async () => {
+      const folder = join(base, TASKS);
+      if (!existsSync(folder)) return;
+      const ended = readdirSync(folder).filter((task) => PROJECT_KEY.test(task) && !kept.has(task));
+      for (const task of ended) {
+        const tree = join(folder, task, TREE);
+        await this.stopTree(tree);
+        const branch = existsSync(tree) ? await askGit(tree, ["symbolic-ref", "-q", "HEAD"]) : undefined;
+        rmSync(join(folder, task), { recursive: true, force: true });
+        for (const ref of [`refs/operad/task-${task}`, `refs/operad/task-${task}-now`, ...(branch === undefined ? [] : [branch])]) {
+          await git(["-C", join(base, "repo.git"), "update-ref", "-d", ref]);
+        }
+      }
+      if (ended.length > 0) await git(["-C", join(base, "repo.git"), "worktree", "prune"]);
+    }).catch((error: unknown) => {
+      this.options.log(`could not remove the folders of ended tasks: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
   private async bring(message: Record<string, unknown>): Promise<void> {
-    const { id, project, place, commit } = message;
+    const { project, task } = message;
+    if (typeof project === "string" && PROJECT_KEY.test(project) && task !== undefined) {
+      await this.inTurn(join(this.work, project), () => this.bringNow(message));
+    } else {
+      await this.bringNow(message);
+    }
+  }
+
+  private async bringNow(message: Record<string, unknown>): Promise<void> {
+    const { id, project, place, task, commit, branch } = message;
+    const refs = Object.entries(record(message.refs) ?? {}).flatMap(([ref, sha]) => (typeof sha === "string" && SHA.test(sha) ? [{ ref, sha }] : []));
     if (typeof id !== "string") return;
     const answer = async (body: Record<string, unknown>): Promise<void> => {
       try {
@@ -194,33 +308,60 @@ export class NodeRuns {
         // The connection went: the server counts the bring as failed.
       }
     };
-    if (typeof project !== "string" || !PROJECT_KEY.test(project) || typeof place !== "number" || !Number.isSafeInteger(place) || place < 0 || typeof commit !== "string" || !SHA.test(commit)) {
+    const spot =
+      typeof task === "string" && PROJECT_KEY.test(task)
+        ? { ref: `task-${task}`, tree: join(TASKS, task, TREE) }
+        : typeof place === "number" && Number.isSafeInteger(place) && place >= 0
+          ? { ref: `place-${place}`, tree: `place-${place}` }
+          : undefined;
+    if (typeof project !== "string" || !PROJECT_KEY.test(project) || spot === undefined || typeof commit !== "string" || !SHA.test(commit)) {
       await answer({ ok: false, detail: "the bring names no project, place or commit this node reads" });
       return;
     }
     const base = join(this.work, project);
     const bare = join(base, "repo.git");
-    const tree = join(base, `place-${place}`);
+    const tree = join(base, spot.tree);
+    const sessionLost = typeof message.session === "string" && !existsSync(message.session);
     try {
       // A run still going in this tree ends first, as a place is given to one run at a time.
       await this.stopTree(tree);
-      mkdirSync(base, { recursive: true });
+      mkdirSync(dirname(tree), { recursive: true });
       if (!existsSync(bare)) {
         const made = await git(["init", "-q", "--bare", bare]);
         if (!made.ok) throw new Error(made.out);
       }
-      const has = await git(["-C", bare, "cat-file", "-e", `${commit}^{commit}`]);
-      if (!has.ok) {
-        const refs = await git(["-C", bare, "for-each-ref", "--format=%(objectname)", "refs/operad/"]);
-        const haves = refs.ok ? refs.out.split("\n").filter((one) => SHA.test(one)) : [];
+      const wanted = [commit, ...refs.map((one) => one.sha)];
+      const has = await Promise.all(wanted.map((one) => git(["-C", bare, "cat-file", "-e", `${one}^{commit}`])));
+      if (has.some((one) => !one.ok)) {
+        const known = await git(["-C", bare, "for-each-ref", "--format=%(objectname)", "refs/operad/"]);
+        const haves = known.ok ? known.out.split("\n").filter((one) => SHA.test(one)) : [];
         const response = await this.post(NODE_PATHS.pack, { id, haves });
         if (!response.ok || response.body === null) throw new Error(`the server gave no content (${response.status})`);
         const indexed = await git(["-C", bare, "index-pack", "--stdin"], response.body);
         if (!indexed.ok) throw new Error(indexed.out);
       }
-      const pinned = await git(["-C", bare, "update-ref", `refs/operad/place-${place}`, commit]);
+      const given = await askGit(bare, ["rev-parse", "-q", "--verify", `refs/operad/${spot.ref}`]);
+      const pinned = await git(["-C", bare, "update-ref", `refs/operad/${spot.ref}`, commit]);
       if (!pinned.ok) throw new Error(pinned.out);
-      if (!existsSync(join(tree, ".git"))) {
+      const isTask = typeof task === "string";
+      if (isTask) {
+        for (const one of refs) await runGit(bare, ["update-ref", one.ref, one.sha]);
+        const author = record(message.author);
+        for (const name of ["name", "email"]) {
+          const value = author?.[name];
+          if (typeof value === "string") await runGit(bare, ["config", `user.${name}`, value]);
+        }
+      }
+      const marker = join(dirname(tree), PREPARED);
+      const isNew = !existsSync(join(tree, ".git"));
+      if (typeof branch === "string") {
+        const changed = await this.bringState({ bare, tree, isNew, state: commit, given, branch });
+        if (changed) rmSync(marker, { force: true });
+        await answer({ ok: true, tree, sessionLost, unprepared: !existsSync(marker) });
+        return;
+      }
+      if (isTask && (isNew || given !== commit)) rmSync(marker, { force: true });
+      if (isNew) {
         rmSync(tree, { recursive: true, force: true });
         await git(["-C", bare, "worktree", "prune"]);
         const added = await git(["-C", bare, "worktree", "add", "-q", "--detach", tree, commit]);
@@ -229,11 +370,81 @@ export class NodeRuns {
         const checked = await git(["-C", tree, "checkout", "-q", "--detach", "--force", commit]);
         if (!checked.ok) throw new Error(checked.out);
       }
-      await git(["-C", tree, "clean", "-q", "-ffdx"]);
-      await answer({ ok: true, tree });
+      // What git ignores in a task's tree is what its prepare commands made.
+      await git(["-C", tree, "clean", "-q", isTask ? "-ffd" : "-ffdx"]);
+      await answer({ ok: true, tree, sessionLost, ...(isTask ? { unprepared: !existsSync(marker) } : {}) });
     } catch (error) {
       await answer({ ok: false, detail: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  /**
+   * Puts a task's tree in the state the server gave, on its branch, and says
+   * whether that changed it. A server that gives the same state again did not
+   * get what the agent did since: the tree keeps it.
+   */
+  private async bringState(to: {
+    readonly bare: string;
+    readonly tree: string;
+    readonly isNew: boolean;
+    readonly state: string;
+    readonly given: string | undefined;
+    readonly branch: string;
+  }): Promise<boolean> {
+    const { bare, tree, state, branch } = to;
+    if (to.isNew) {
+      rmSync(tree, { recursive: true, force: true });
+      await runGit(bare, ["worktree", "prune"]);
+      const { head } = await readTreeState(bare, state);
+      await runGit(bare, ["worktree", "add", "-q", "--detach", "--no-checkout", tree, head]);
+    } else {
+      await unlock(tree);
+      if (to.given === state) return false;
+    }
+    return (await moveTree(tree, state, { branch })) !== "same";
+  }
+
+  /** The project's prepare commands ran in a task's tree: they need not again while it stays. */
+  private prepared(message: Record<string, unknown>): void {
+    const tree = this.treeOf(message.tree);
+    if (tree !== undefined) writeFileSync(join(dirname(tree), PREPARED), "");
+  }
+
+  /** Gives the state of a task's tree, once nothing runs in it: the objects the server lacks as the output, the state with the end. */
+  private take(message: Record<string, unknown>): void {
+    const { id, project, branch, given } = message;
+    if (typeof id !== "string" || !RUN_ID.test(id) || this.runs.has(id)) return;
+    if (typeof project !== "string" || !PROJECT_KEY.test(project) || typeof branch !== "string" || typeof given !== "string" || !SHA.test(given)) return;
+    const tree = this.treeOf(message.tree);
+    const base = join(this.work, project);
+    this.hold(id, "", undefined, async (_run, output) => {
+      let end: RunEnd = { exitCode: null, signal: null, spawnError: "the task's tree is not on this node" };
+      if (tree === undefined) return end;
+      await this.inTurn(base, async () => {
+        await this.stopTree(tree);
+        await unlock(tree);
+        const on = await askGit(tree, ["symbolic-ref", "-q", "HEAD"]);
+        if (on !== `refs/heads/${branch}`) {
+          end = { exitCode: null, signal: null, spawnError: `the agent left its work on ${on === undefined ? "no branch" : `"${on.replace("refs/heads/", "")}"`}, not "${branch}"` };
+          return;
+        }
+        const state = await saveTreeState(tree);
+        if (state !== given) {
+          const child = Bun.spawn({
+            cmd: ["git", "-C", tree, "pack-objects", "--revs", "--stdout", "-q"],
+            stdin: Buffer.from(`${state}\n^${given}\n`),
+            stdout: Bun.file(output),
+            stderr: "pipe",
+          });
+          const [err, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+          if (code !== 0) throw new Error(err.trim());
+        }
+        // Kept for the next bring, which then sends only what is new.
+        await runGit(tree, ["update-ref", `refs/operad/task-${basename(dirname(tree))}-now`, state]);
+        end = { exitCode: 0, signal: null, state };
+      });
+      return end;
+    });
   }
 
   private start(message: Record<string, unknown>): void {
@@ -244,15 +455,84 @@ export class NodeRuns {
     for (const [name, value] of Object.entries(record(message.env) ?? {})) {
       if (typeof value === "string") env[name] = value;
     }
-    // The node's own bun runs what the check runs with bun.
-    env.PATH = [dirname(process.execPath), env.PATH ?? process.env.PATH ?? ""].filter((part) => part.length > 0).join(":");
+    env.PATH = this.pathWith(env.PATH);
+    this.launch(id, tree ?? "", undefined, () => ({
+      line,
+      cwd: tree,
+      ...(tree === undefined ? { refusal: "the place's tree is not on this node" } : {}),
+      env,
+    }));
+  }
+
+  /** The node's own bun runs what a check or an agent runs with bun. */
+  private pathWith(path: string | undefined): string {
+    return [dirname(process.execPath), path ?? process.env.PATH ?? ""].filter((part) => part.length > 0).join(":");
+  }
+
+  /** A line for a running agent's stdin. */
+  private input(message: Record<string, unknown>): void {
+    const { id, at, line } = message;
+    if (typeof id !== "string" || typeof at !== "number" || typeof line !== "string") return;
+    const input = this.runs.get(id)?.input;
+    // Lines come in order; one the agent has already comes again after a drop.
+    if (input === undefined || at !== input.taken) return;
+    input.taken += 1;
+    if (input.write === undefined) input.early.push(`${line}\n`);
+    else input.write(`${line}\n`);
+  }
+
+  /** Starts pi in a task's tree, with the node's own sign-in, models and session folder. */
+  private startAgent(message: Record<string, unknown>): void {
+    const { id, resume } = message;
+    const given = record(message.input);
+    if (typeof id !== "string" || !RUN_ID.test(id) || this.runs.has(id) || given === undefined) return;
+    const tree = this.treeOf(message.tree);
+    const task = tree === undefined ? "" : dirname(tree);
+    const sessions = join(task, SESSIONS);
+    const pi = join(homedir(), ".pi", "agent");
+    const access = record(given.access) ?? {};
+    const denied = Array.isArray(access.denyPaths) ? (access.denyPaths as readonly unknown[]) : [];
+    const input: Record<string, unknown> = {
+      ...given,
+      cwd: tree,
+      // The path goes to pi, which signs itself in; operad opens the file nowhere on a node.
+      authPath: join(pi, "auth.json"),
+      authFileClosed: true,
+      modelsPath: join(pi, "models.json"),
+      agentDir: join(task, "agent"),
+      sessionDir: sessions,
+      piHome: this.options.dir,
+      ...(typeof resume === "string" ? { resumeSession: resume } : {}),
+      access: {
+        ...access,
+        denyPaths: [...denied, join(pi, "auth.json"), ...DAEMON_FILES.map((name) => join(this.options.dir, name))],
+      },
+    };
+    this.launch(id, tree ?? "", { taken: 0, write: undefined, early: [`${JSON.stringify(input)}\n`] }, (folder, stdin) => {
+      const stderr = join(folder, "stderr");
+      const env = workerEnvironment(undefined, input);
+      env.PATH = this.pathWith(env.PATH);
+      const words = [process.execPath, ...BUN_SCRIPT_FLAGS, PI_CHILD, tree ?? ""];
+      return {
+        line: `exec ${words.map(shellWord).join(" ")} 2>>${shellWord(stderr)}`,
+        cwd: folder,
+        ...(tree === undefined ? { refusal: "the task's tree is not on this node" } : {}),
+        env,
+        ...(stdin === undefined ? {} : { agent: { input: stdin, stderr } }),
+      };
+    });
+  }
+
+  /** Keeps what a piece of work gives and its end in a folder, until the server has both. */
+  private hold(id: string, tree: string, input: AgentInput | undefined, work: (run: LocalRun, output: string) => Promise<RunEnd>): void {
     const folder = join(this.runsDir, id);
     mkdirSync(folder, { recursive: true });
-    const outputPath = join(folder, "output");
-    writeFileSync(outputPath, "");
+    const output = join(folder, "output");
+    writeFileSync(output, "");
     const run: LocalRun = {
       id,
-      tree: tree ?? "",
+      tree,
+      input,
       folder,
       controller: new AbortController(),
       ended: Promise.resolve(),
@@ -263,33 +543,10 @@ export class NodeRuns {
       again: false,
     };
     this.runs.set(id, run);
-    const logger: StepLogger = {
-      path: outputPath,
-      write: (text) => {
-        appendFileSync(outputPath, text);
-        void this.pump(run);
-        return Promise.resolve(text);
-      },
-    };
     run.ended = (async () => {
-      let end: RunEnd;
-      if (tree === undefined) {
-        end = { exitCode: null, signal: null, spawnError: "the place's tree is not on this node" };
-      } else {
-        const marker: StepMarker = { runId: id, step: STEP, home: this.options.dir };
-        const leave = enterStep(marker);
-        try {
-          const outcome = await withStepMarker(marker, () =>
-            runLine({ line, cwd: tree, env, signal: run.controller.signal, logger }),
-          );
-          end = { exitCode: outcome.exitCode, signal: outcome.signal, ...(outcome.spawnError === undefined ? {} : { spawnError: outcome.spawnError }) };
-        } catch (error) {
-          end = { exitCode: null, signal: null, spawnError: error instanceof Error ? error.message : String(error) };
-        } finally {
-          // What left the group, or the session, carries the marker: it ends here too.
-          if (leave()) await reapStep(marker, logger);
-        }
-      }
+      const end = await work(run, output).catch(
+        (error: unknown): RunEnd => ({ exitCode: null, signal: null, spawnError: error instanceof Error ? error.message : String(error) }),
+      );
       const written = join(folder, "exit.json.next");
       writeFileSync(written, JSON.stringify(end));
       renameSync(written, join(folder, "exit.json"));
@@ -297,6 +554,58 @@ export class NodeRuns {
       if (run.unwanted) this.remove(run);
       else void this.pump(run);
     })();
+  }
+
+  /** Starts a line in a process group of its own. */
+  private launch(id: string, tree: string, input: AgentInput | undefined, make: (folder: string, input: AgentInput | undefined) => Launch): void {
+    this.hold(id, tree, input, async (run, outputPath) => {
+      const what = make(run.folder, input);
+      const { cwd, agent } = what;
+      const logger: StepLogger = {
+        path: outputPath,
+        write: (text) => {
+          appendFileSync(outputPath, text);
+          void this.pump(run);
+          return Promise.resolve(text);
+        },
+      };
+      let end: RunEnd;
+      if (cwd === undefined || what.refusal !== undefined) {
+        end = { exitCode: null, signal: null, spawnError: what.refusal ?? "it has no folder to run in" };
+      } else {
+        const marker: StepMarker = { runId: id, step: STEP, home: this.options.dir };
+        const leave = enterStep(marker);
+        try {
+          const outcome = await withStepMarker(marker, () =>
+            runLine({
+              line: what.line,
+              cwd,
+              env: what.env,
+              signal: run.controller.signal,
+              logger,
+              ...(agent === undefined
+                ? {}
+                : {
+                    ownEnv: true,
+                    live: true,
+                    stdin: (write: (text: string) => void): void => {
+                      agent.input.write = write;
+                      for (const text of agent.input.early.splice(0)) write(text);
+                    },
+                  }),
+            }),
+          );
+          const said = outcome.spawnError ?? (agent === undefined || !existsSync(agent.stderr) ? "" : readFileSync(agent.stderr, "utf8").trim().slice(-STDERR_TAIL));
+          end = { exitCode: outcome.exitCode, signal: outcome.signal, ...(said.length === 0 ? {} : { spawnError: said }) };
+        } catch (error) {
+          end = { exitCode: null, signal: null, spawnError: error instanceof Error ? error.message : String(error) };
+        } finally {
+          // What left the group, or the session, carries the marker: it ends here too.
+          if (leave()) await reapStep(marker, logger);
+        }
+      }
+      return end;
+    });
   }
 
   /** Stops a run the server no longer waits for; its folder goes once it ended. */

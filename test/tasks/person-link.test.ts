@@ -5,6 +5,7 @@ import { linkProblem, type ChainLink, type Task, type TaskLink } from "../../src
 import { approvalIsStale, approvalWentStale, personApproved, previousApproval, resultToApprove } from "../../src/tasks/approval.ts";
 import { atCheckAgain, linkPassed, replyReturn, withoutCheck } from "../../src/tasks/chain-run.ts";
 import { approvesNextLink, onlyPersonEnds, openPersonLink } from "../../src/tasks/person-link.ts";
+import { waitingForApproval } from "../../src/tasks/waiting.ts";
 
 const code: ChainLink = { kind: "code", doer: "agent", changes: true, reviews: false, queue: "q", brief: "code.md" };
 const check: ChainLink = { kind: "check", doer: "exec", changes: false, reviews: false, commands: ["true"], queue: "checks" };
@@ -29,7 +30,7 @@ function standing(chain: readonly ChainLink[], position: number, links: readonly
     messages: [{ text: "do it", time: 1 }],
     rules: { after: [], queue: "q", checks: ["true"], doneBy: "accept", openerAuthorised: true },
     state: "pending",
-    reason: "waiting for acceptance",
+    reason: "waiting for you to approve the look link",
     fails: 0,
     head: 1,
     checked: -1,
@@ -57,9 +58,22 @@ describe("a person link", () => {
     const working = standing(CHAIN, 0, [link(1, "code", "open")], { state: "working", step: "work", reason: undefined, agent: "fake" });
     const asked = linkPassed(working, 5, "c1");
     expect(linkProblem(asked)).toBeUndefined();
-    expect(asked).toMatchObject({ state: "pending", reason: "waiting for acceptance", chainRun: { position: 1 } });
+    expect(asked).toMatchObject({ state: "pending", reason: "waiting for you to approve the look link", chainRun: { position: 1 } });
     expect(asked.agent).toBeUndefined();
     expect(states(asked)).toEqual(["1 code passed", "2 look open"]);
+  });
+
+  test("whose kind is a built-in id is named by its name, not its id", () => {
+    expect(["code", "check", "review", "merge"].map(waitingForApproval)).toEqual([
+      "waiting for you to approve the Code link",
+      "waiting for you to approve the Checks link",
+      "waiting for you to approve the Review link",
+      "waiting for you to approve the Merge link",
+    ]);
+    const checkPerson: ChainLink = { kind: "check", doer: "person", changes: false, reviews: false };
+    const working = standing([code, checkPerson], 0, [link(1, "code", "open")], { state: "working", step: "work", reason: undefined, agent: "fake" });
+    const asked = linkPassed(working, 5, "c1");
+    expect(asked).toMatchObject({ state: "pending", reason: "waiting for you to approve the Checks link", chainRun: { position: 1 } });
   });
 
   test("that the person approves names the commit and begins the next link in the same record", () => {
@@ -93,7 +107,7 @@ describe("a person link", () => {
   test("with no agent link before it goes on asking after a reply", () => {
     const first = standing([look, code], 0, [link(1, "look", "open")]);
     const after = replyReturn(first, { ...first, messages: [...first.messages, { text: "b too", time: 2 }], reason: undefined }, 5);
-    expect(after).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+    expect(after).toMatchObject({ state: "pending", reason: "waiting for you to approve the look link" });
     expect(after?.chainRun).toEqual({ position: 0, rounds: 0, news: 1 });
     expect(after === undefined ? undefined : openPersonLink(after)?.number).toBe(1);
   });

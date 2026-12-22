@@ -422,4 +422,14 @@ describe("agy's per-run settings", () => {
       ),
     ).rejects.toThrow("names swarm, which agy runs without asking");
   });
+
+  test("a write path below a denied directory keeps the write denies of what lies beside it only", async () => {
+    const root = await tempRoot();
+    const vault = join(root, "vault");
+    const open = join(vault, "notes");
+    mkdirSync(open, { recursive: true });
+    writeFileSync(join(vault, "RULES.md"), "rules");
+    const rules = await agyPermissionRules({ level: "full", denyPaths: [vault], readPaths: [vault], writePaths: [open] }, root);
+    expect(rules.deny).toEqual([`write_file(${join(vault, "RULES.md")})`, `edit_file(${join(vault, "RULES.md")})`]);
+  });
 });
