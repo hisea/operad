@@ -129,6 +129,33 @@ describe("a link whose work the server commits", () => {
     }
   });
 
+  test("whose merge still has a conflict is not committed, and is once the conflict is settled", async () => {
+    const w = await chainWorld({ chain: ["image", "read"], server: ["image"] });
+    try {
+      const task = w.open("one");
+      const image = await w.adapter.session();
+      const tree = image.request.cwd;
+      commitFile(tree, "a.txt", "ours\n");
+      commitFile(w.path, "a.txt", "theirs\n");
+      expect(() => git(tree, ["merge", "--no-ff", "--no-edit", "main"])).toThrow();
+      says(image, "Merged.");
+      const stopped = await w.reach(task.id, (item) => item.state === "pending");
+      expect(stopped.reason).toStartWith("step failed: git commit: error: Committing is not possible because you have unmerged files.");
+      expect(stopped.reason).not.toContain("hint:");
+      await w.runner.reply(task.id, "Settle it.");
+      const again = await w.adapter.session();
+      // The same content as before: only the merge itself is left to commit.
+      writeFileSync(join(tree, "a.txt"), "ours\n");
+      says(again, "Settled.");
+      await w.adapter.session();
+      expect(git(tree, ["log", "-1", "--format=%s"])).toBe(`image of one (${task.id}-1)`);
+      expect(git(tree, ["log", "-1", "--format=%p"]).split(" ")).toHaveLength(2);
+      expect(readFileSync(join(tree, "a.txt"), "utf8")).toBe("ours\n");
+    } finally {
+      await w.close();
+    }
+  });
+
   test("waits for the person with git's words when git refuses the commit, at either kind of link", async () => {
     const w = await chainWorld({ chain: ["image", "code"], server: ["image", "code"] });
     try {
