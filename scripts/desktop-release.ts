@@ -345,6 +345,10 @@ export function releaseProblems(app: string, identity: string, local: readonly s
   for (const needed of ["bun", "bin/operad.ts", PACKAGED_SERVER_FILE, "THIRD-PARTY-NOTICES", "docs/user/index.md", "skills/lead/SKILL.md", `${LIBRARY_FOLDER}/libtailscale.dylib`]) {
     if (!existsSync(join(server, needed))) problems.push(`the server has no ${needed}`);
   }
+  // Bun fetches the newest version of a missing package by itself where no
+  // `node_modules` is found above the code: without this folder it would fetch
+  // the SDK that is not shipped.
+  if (!existsSync(join(server, "node_modules"))) problems.push("the server has no node_modules");
   const team = (file: string): string => /TeamIdentifier=(.*)/.exec(runCommand(["codesign", "-dv", "--verbose=4", file]).stderr)?.[1] ?? "";
   const appTeam = team(app);
   for (const file of filesUnder(app)) {

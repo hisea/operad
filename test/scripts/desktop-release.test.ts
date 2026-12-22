@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { BUN_VERSION, noticesText, placeBun, reachablePackages, releaseProblems } from "../../scripts/desktop-release.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -74,5 +74,62 @@ describe("the check of a release app", () => {
     const problems = releaseProblems(app, "-", ["/builder/of"]).join("\n");
     expect(problems).toContain("the Claude SDK is shipped");
     expect(problems).toContain("server/built-at names /builder/of, a folder of this machine");
+  });
+});
+
+/** What a Bun child started in `folder` asked a package registry of the test's own for, on loading and resolving the SDK. */
+async function askedForTheSdk(folder: string): Promise<string[]> {
+  const asked: string[] = [];
+  const registry = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      asked.push(new URL(request.url).pathname);
+      return new Response("not found", { status: 404 });
+    },
+  });
+  try {
+    const source = join(folder, "src", "agents", "claude");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(
+      join(source, "probe.ts"),
+      `const name = "@anthropic-ai/claude-agent-sdk";
+try { await import(name); } catch {}
+try { Bun.resolveSync(name, import.meta.dir); } catch {}
+`,
+    );
+    const home = await tempRoot();
+    const child = Bun.spawn([process.execPath, "--no-env-file", "--config=/dev/null", join(source, "probe.ts")], {
+      cwd: home,
+      env: { HOME: home, BUN_CONFIG_REGISTRY: `http://127.0.0.1:${registry.port}/`, BUN_INSTALL_CACHE_DIR: join(home, "cache") },
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    expect(await child.exited).toBe(0);
+    return asked;
+  } finally {
+    await registry.stop(true);
+  }
+}
+
+function underNodeModules(folder: string): boolean {
+  if (existsSync(join(folder, "node_modules"))) return true;
+  return dirname(folder) !== folder && underNodeModules(dirname(folder));
+}
+
+describe("the SDK that is not shipped", () => {
+  test.skipIf(process.platform === "win32")("is never fetched by Bun itself for a server with its own node_modules", async () => {
+    const server = await tempRoot();
+    // Without the folder Bun does ask, so the silence below means something.
+    if (!underNodeModules(server)) expect(await askedForTheSdk(server)).not.toEqual([]);
+    mkdirSync(join(server, "node_modules"));
+    expect(await askedForTheSdk(server)).toEqual([]);
+  });
+
+  test.skipIf(process.platform !== "darwin")("and a release server without node_modules is refused", async () => {
+    const app = join(await tempRoot(), "fixture.app");
+    mkdirSync(join(app, "Contents", "Resources", "server"), { recursive: true });
+    expect(releaseProblems(app, "-", [])).toContain("the server has no node_modules");
   });
 });
