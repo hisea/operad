@@ -14,7 +14,7 @@ What changes each setting:
 
 - **Language**: `language`
 - **Theme**: `theme` and `transparency`. **Import a theme…** adds a [theme file](settings-theme.md).
-- **App icon**, only on a Mac: `appIcon`. Light, Dark, Paper or Paper dark; Dark unless another is chosen. The icon in the Dock changes at once. While the app is closed, the Dock shows the dark one it was packaged with. The iPhone app has no such choice.
+- **App icon**, only on a Mac: `appIcon`. Light, Dark, Paper or Paper dark; Dark unless another is chosen. The icon in the Dock changes at once. While the app is closed, the Dock shows the dark one it was packaged with. The iPhone app has [its own choice](iphone.md#settings-on-the-phone).
 - **Fonts**: `fonts` and, under **Interface scale**, `scale`
 - **Notifications**: `notifications`. See [Notifications](notifications.md).
 - Dragging the edge of a list: `listWidth`

@@ -12,7 +12,7 @@ logic in `desktop/src/logic` and the generated API in
   module is the desktop's (`desktop/native/nsh-keychain`).
 - `tailnet-probe/`: a small app that checks the tailnet module.
 - `design/`: the boards the pages follow.
-- `icon/`: the operad mark in its four looks.
+- `app/icons/`: the operad mark in its four looks, copies of `desktop/assets/icon/<look>/AppIcon-1024.png`.
 
 ## Building and testing
 
@@ -24,11 +24,14 @@ The script says what it runs and needs. Without cargo, nsh or Xcode it says what
 it skipped; with `--require-tools`, a missing cargo or nsh fails it.
 `OPERAD_IOS_DEVICE` names the simulator to test on.
 
-The app is built with the dark icon, `icon/dark/`, named by `icon` in
-`app/nsh.json`. The other three looks wait in `icon/`: a choice of the icon as on
-the desktop needs what nsh 0.10.1 lacks. It packs one icon, refuses
-`CFBundleIcons` in `ios.infoPlist` (so an app has no alternate icons), and has no
-call that sets the alternate icon's name.
+The app's own icon is the dark one (`icon` in `app/nsh.json`); the other three
+looks are its alternate icons, chosen in Settings. nsh 0.10.1 packs one icon and
+refuses `CFBundleIcons` in `ios.infoPlist`, so **package the app with
+`bun ../../scripts/ios-nsh.ts`, not with `nsh package` alone**: it runs nsh with
+an `xcrun` of its own first on `PATH`, which adds the three looks to the asset
+catalog nsh compiles, before nsh signs. A package made by `nsh package` alone,
+like the development host of `nsh run` and `nsh test`, has no alternate icons:
+iOS refuses a choice there and Settings says so.
 
 In the simulator (`bun scripts/ios-stand-in.ts` prints a made-up address and
 token to pair with; the simulator has no camera, so Pair shows only the fields):
@@ -43,7 +46,7 @@ credential):
 ```sh
 bash scripts/build-libtailscale-ios.sh       # once: libtailscale for the device and the simulator (needs Go)
 cd ios/app
-nsh package --target ios --sign "<identity>" --profile <profile.mobileprovision>
+bun ../../scripts/ios-nsh.ts package --target ios --sign "<identity>" --profile <profile.mobileprovision>
 # install the .ipa it writes (Xcode's Devices window, or `xcrun devicectl device install app --device <id> <ipa>`)
 ```
 

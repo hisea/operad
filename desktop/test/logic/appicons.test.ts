@@ -7,7 +7,7 @@ import { LOOKS, macosIcon, readPng, shapedOf, shippedOf, sourceOf } from "../../
 import { APP_ICONS } from "../../src/logic/appicon.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
-const PHONE_ICONS = join(ROOT, "ios", "icon");
+const PHONE_ICONS = join(ROOT, "ios", "app", "icons");
 
 /** The width and height in a PNG's header; throws when the file is missing or not a PNG. */
 function pngSize(path: string): { width: number; height: number } {
@@ -28,14 +28,25 @@ const SQUARE = { width: 1024, height: 1024 };
 describe("app icons", () => {
   test("the desktop app and the phone app are built with the dark look, a 1024×1024 PNG", () => {
     expect(namedIcon("desktop/app")).toBe(shapedOf("dark"));
-    expect(namedIcon("ios/app")).toBe(join(PHONE_ICONS, "dark", "AppIcon-1024.png"));
+    expect(namedIcon("ios/app")).toBe(join(PHONE_ICONS, "dark.png"));
     for (const app of ["desktop/app", "ios/app"]) expect(pngSize(namedIcon(app))).toEqual(SQUARE);
   });
 
-  test("there is a folder for each look Settings offers, and the phone has the same marks", () => {
+  test("there is a picture for each look Settings offers, and the phone has the same marks", () => {
     expect([...LOOKS]).toEqual([...APP_ICONS]);
-    for (const folder of [join(ROOT, "desktop", "assets", "icon"), PHONE_ICONS]) expect(readdirSync(folder).filter((name) => !name.startsWith(".")).sort()).toEqual([...LOOKS].sort());
-    for (const look of LOOKS) expect(readFileSync(join(PHONE_ICONS, look, "AppIcon-1024.png")).equals(readFileSync(sourceOf(look)))).toBe(true);
+    const listed = (folder: string): string[] => readdirSync(folder).filter((name) => !name.startsWith(".")).sort();
+    expect(listed(join(ROOT, "desktop", "assets", "icon"))).toEqual([...LOOKS].sort());
+    expect(listed(PHONE_ICONS)).toEqual(LOOKS.map((look) => `${look}.png`).sort());
+    for (const look of LOOKS) expect(readFileSync(join(PHONE_ICONS, `${look}.png`)).equals(readFileSync(sourceOf(look)))).toBe(true);
+  });
+
+  // iOS takes an icon as a full square: it cuts the corners itself and allows no transparency.
+  test("the phone's pictures have no transparency: 8-bit RGB, no transparent colour", () => {
+    for (const look of LOOKS) {
+      const bytes = readFileSync(join(PHONE_ICONS, `${look}.png`));
+      expect([bytes[24], bytes[25]]).toEqual([8, 2]);
+      expect(bytes.includes("tRNS")).toBe(false);
+    }
   });
 
   for (const look of LOOKS) {

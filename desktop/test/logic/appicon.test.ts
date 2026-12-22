@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { APP_ICON_DEFAULT, APP_ICONS, appIconName, isAppIcon, RunningIcon, type AppIconLook } from "../../src/logic/appicon";
+import { ALTERNATE_APP_ICONS, alternateIconName, APP_ICON_DEFAULT, APP_ICONS, appIconName, isAppIcon, lookOfAlternateIcon, RunningIcon, SystemIcon, type AppIconLook } from "../../src/logic/appicon";
 import { appIconOf, withAppIcon } from "../../src/logic/settings";
 import { listedSections } from "../../src/logic/settingspage";
 import { WORD_TABLES } from "../../src/logic/words";
@@ -99,5 +99,71 @@ describe("the running app's icon", () => {
     refused.reads[0]?.done();
     await shown;
     expect(refused.set).toEqual([]);
+  });
+});
+
+describe("a phone's icon", () => {
+  /** A system that holds a name, refuses when told to, and takes a change when the test says so. */
+  function setUp(options: { held?: string | null; refuses?: boolean; silent?: boolean } = {}) {
+    const system = { held: options.held ?? null, refuses: options.refuses === true };
+    const asked: (string | null)[] = [];
+    const shown: AppIconLook[] = [];
+    const refusals: boolean[] = [];
+    const icon = new SystemIcon({
+      chosen: () => (options.silent === true ? Promise.reject(new Error("no answer")) : Promise.resolve(system.held)),
+      choose: (name) => {
+        asked.push(name);
+        if (system.refuses) return Promise.reject(new Error("the system refused the icon"));
+        system.held = name;
+        return Promise.resolve();
+      },
+      show: (look) => shown.push(look),
+      refused: (refused) => refusals.push(refused),
+    });
+    return { icon, system, asked, shown, refusals };
+  }
+
+  test("dark is the app's own icon and has no name; the other looks are alternate icons under their ids", () => {
+    expect([...ALTERNATE_APP_ICONS]).toEqual(["light", "paper", "paper-dark"]);
+    expect(APP_ICONS.map(alternateIconName)).toEqual(["light", null, "paper", "paper-dark"]);
+    for (const look of APP_ICONS) expect(lookOfAlternateIcon(alternateIconName(look))).toBe(look);
+    expect(lookOfAlternateIcon("from-an-older-version")).toBe("dark");
+  });
+
+  test("shows the look of the name the system holds", async () => {
+    const { icon, shown } = setUp({ held: "paper" });
+    await icon.read();
+    expect(shown).toEqual(["paper"]);
+  });
+
+  test("a choice asks the system by name, null for dark, and the chosen one is not asked for again", async () => {
+    const { icon, asked, shown, refusals } = setUp();
+    await icon.choose("dark");
+    expect(asked).toEqual([]);
+    await icon.choose("paper-dark");
+    await icon.choose("paper-dark");
+    await icon.choose("dark");
+    expect(asked).toEqual(["paper-dark", null]);
+    expect(shown.at(-1)).toBe("dark");
+    expect(refusals).toEqual([false, false]);
+  });
+
+  test("a refusal puts the choice back and is told, and the next choice takes the telling away", async () => {
+    const { icon, system, shown, refusals } = setUp({ held: "light", refuses: true });
+    await icon.read();
+    await icon.choose("paper");
+    expect(shown).toEqual(["light", "paper", "light", "light"]);
+    expect(refusals).toEqual([false, true]);
+    system.refuses = false;
+    await icon.choose("paper");
+    expect(shown.at(-1)).toBe("paper");
+    expect(refusals).toEqual([false, true, false]);
+  });
+
+  test("a refusal puts the choice back also when the system does not say which it holds", async () => {
+    const { icon, shown, refusals } = setUp({ refuses: true, silent: true });
+    await icon.choose("light");
+    expect(shown).toEqual(["light", "dark"]);
+    expect(refusals).toEqual([false, true]);
   });
 });
