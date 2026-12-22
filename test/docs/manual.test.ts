@@ -20,8 +20,11 @@ import {
   settingRows,
   withSettings,
 } from "../../scripts/manual.ts";
+import { agentSettingsFor } from "../../src/agents/settings.ts";
 import { validateBotsSettings } from "../../src/bots/index.ts";
+import { DEFAULT_MEMORY_CAPS } from "../../src/bots/memory.ts";
 import { projectSettingsFromText } from "../../src/tasks/index.ts";
+import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -186,6 +189,29 @@ describe("what the manual says", () => {
     expect(levels.map((level) => `\`${level[1] ?? ""}\``).join(", ")).toBe(row?.allowed ?? "");
     const unset = levels.filter((level) => level[2]?.includes("unless you choose another")).map((level) => level[1]);
     expect(unset).toEqual([/Without it: (\w+)\./u.exec(row?.text ?? "")?.[1]]);
+    // What the page says of a level is what the schema says of it; full, which asks for nothing, is said in other words.
+    const said = new Map((row?.text ?? "").replace(/^[^:]*: /u, "").split("; ").map((part) => [part.split(" ")[0], part]));
+    const others = levels.filter((level) => level[1] !== "full").flatMap(([, name, text]) =>
+      (text ?? "").split(". ").filter((part) => !part.startsWith("A bot has")).map((part) => part.replace(/\.$/u, "").toLowerCase())
+        .filter((part) => !said.get(name)?.endsWith(part) && !said.get(name)?.includes(`${part}, `)).map((part) => `${name ?? ""}: ${part}`));
+    expect(others).toEqual([]);
+    expect(said.get("full")).toStartWith("full asks for nothing.");
+  });
+
+  test("gives the defaults the server uses", () => {
+    const defaults = (path: string): ReadonlyMap<string, string> =>
+      new Map(settingRows(readSchema(path)).filter((row) => row.fallback.startsWith("default ")).map((row) => [row.path, row.fallback]));
+    const shown = (value: unknown): string => `default \`${typeof value === "string" ? value : JSON.stringify(value)}\``;
+    const project = defaults(TWIN.of);
+    const used = Object.entries(defaultProjectSettings()).filter(([key]) => project.has(key));
+    expect(used.map(([key]) => key).sort()).toEqual(
+      ["acceptByPerson", "checks", "commandTimeoutSecs", "defaultQueue", "doneBy", "mainBranch", "mergedCheck", "prepare", "queues", "worktreeRoot"],
+    );
+    for (const [key, value] of used) expect([key, project.get(key)]).toEqual([key, shown(value)]);
+    const agents = defaults("src/agents/agents.schema.json");
+    for (const [key, value] of Object.entries(agentSettingsFor({ agents: {} }, "claude"))) expect([key, agents.get(`agents.<agent>.${key}`)]).toEqual([key, shown(value)]);
+    const bots = defaults("src/bots/bots.schema.json");
+    for (const [key, value] of Object.entries(DEFAULT_MEMORY_CAPS)) expect([key, bots.get(`memoryCaps.${key}`)]).toEqual([key, shown(value)]);
   });
 
   test("gives examples that the readers of the files take", () => {

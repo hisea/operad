@@ -4,7 +4,7 @@
 
 **Access** in a bot's settings has three levels:
 
-- **Ask first** (`plan`): reads files and runs commands that only read. Asks before it writes.
+- **Ask first** (`plan`): reads files and runs read-only commands. Asks before a write or another command.
 - **Edit its folder** (`edits`): reads and writes files in its own folder. Asks before a command. A bot has this level unless you choose another.
 - **Full access** (`full`): does everything that is not forbidden, without asking.
 
@@ -24,7 +24,7 @@ Whatever the level, these are refused:
 
 - **Files**: your keys and logins (such as `~/.ssh`, `~/.gnupg`, `~/.aws` and `~/.config/gh`), the system's keychains, the profiles of browsers, and a repository's `.git/config` and `.git/hooks`.
 - **Commands**: becoming another user (`sudo`, `su`), wiping a disk or your home folder, shutting the computer down, force pushes, piping a download into a shell, and stopping programs by name (`pkill`, `killall`).
-- **Memory and skills** of any bot, and the wiki, for writing by the agent itself. See [Memory and its review](memory.md) and [The wiki](wiki.md).
+- **Memory and skills** of any bot, and the wiki, for writing by the agent itself. The folders of the wiki that you list under `knowledgeBase.writable` are open to it. See [Memory and its review](memory.md) and [The wiki](wiki.md).
 - **The secrets** of tool servers.
 
 ## Always asked

@@ -40,7 +40,7 @@ An agent's proposal cannot loosen a limit. Only you, in the file, can:
 - `review` (group; no default): Automatic reviews: when a task that changed code passes its checks, the server opens its review in this queue, and merges the task when the review has no critical or major finding and no changed file matches acceptByPerson.
 - `review.queue` (text; required; not empty): The queue that reviews tasks for this project.
 - `review.rounds` (whole number; default `2`; 1 or more): How many rounds with major findings the server sends back before the task waits in the inbox.
-- `queues` (group; default `{"default":{"agents":[],"places":1}}`; at least 1): The project's queues by name. A task waits in one queue until a place in it is free.
+- `queues` (group; default `{"default":{"agents":["claude","pi","codex"],"places":1}}`; at least 1): The project's queues by name. A task waits in one queue until a place in it is free. A project with no settings file has one, named default; the agents that agents.json names work on it, or claude, pi and codex when it names none.
 - `queues.<queue>.agents` (list of text or groups; default `[]`; each once): The agents that work on this queue, in the order they are tried; empty or omitted means no agent works on this queue. An entry is an agent name or an object with the agent's name and the models it may run in this queue; the first model is its default for the queue and all are models a task may name. An agent may appear only once.
 - `queues.<queue>.agents[].agent` (text; required; not empty): The agent's name.
 - `queues.<queue>.agents[].models` (list of text; required; at least 1; each once): The models the agent may run in this queue. The first is used when a task names none.
