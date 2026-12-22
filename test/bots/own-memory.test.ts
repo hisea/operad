@@ -9,7 +9,7 @@ import { openChats } from "../../src/chats/index.ts";
 import { openStore, type Store } from "../../src/store/index.ts";
 import {
   answerProposalWith,
-  createBot,
+  saveBot,
   expireProposals,
   finishProposal,
   getProposal,
@@ -40,8 +40,8 @@ function rig() {
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const ada = createBot({ store, home }, { name: "ada", agent: "pi" });
-  const bob = createBot({ store, home }, { name: "bob", agent: "pi" });
+  const ada = saveBot({ store, home }, { name: "ada", agent: "pi" });
+  const bob = saveBot({ store, home }, { name: "bob", agent: "pi" });
   return { root, home, store, ada, bob };
 }
 

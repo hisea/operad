@@ -11,6 +11,7 @@ import {
   proposeTask,
   readHomeBots,
   type ProposedTaskInput,
+  getBot,
 } from "../../src/index.ts";
 import { startServe, type RunningServe } from "../../src/cli/serve.ts";
 import { AwaitedAdapter, until } from "../fixtures/runner-world.ts";
@@ -149,7 +150,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      const bot = bots.create({ name: "helper", agent: "fake", model: "small" });
+      const bot = bots.apply({ name: "helper", agent: "fake", model: "small" });
       // The person's profile is shared by every bot, in the home.
       writeFileSync(join(home, "profile.md"), "PROFILE_SECRET\n");
       memoryFile(bot.ownFolder, "instructions.md", "INSTRUCTIONS_SECRET\n");
@@ -210,7 +211,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite"), clock });
     try {
       const bots = openBots({ store, home, clock });
-      const bot = bots.create({ name: "helper", agent: "fake" });
+      const bot = bots.apply({ name: "helper", agent: "fake" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,
@@ -272,7 +273,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      const bot = bots.create({ name: "helper", agent: "fake" });
+      const bot = bots.apply({ name: "helper", agent: "fake" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,
@@ -329,7 +330,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      bots.create({ name: "helper", agent: "fake" });
+      bots.apply({ name: "helper", agent: "fake" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,
@@ -384,7 +385,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      bots.create({ name: "helper", agent: "fake", model: "small" });
+      bots.apply({ name: "helper", agent: "fake", model: "small" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,
@@ -440,7 +441,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      bots.create({ name: "helper", agent: "fake", model: "small" });
+      bots.apply({ name: "helper", agent: "fake", model: "small" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,
@@ -533,7 +534,7 @@ describe("a bot's chat memory and tasks", () => {
       write("second");
       clock.advance(60_000);
       await changed.promise;
-      expect(bots.get("helper").model).toBe("second");
+      expect(getBot(store, "helper").model).toBe("second");
       const task = runner.tasks.open({
         owner: { type: "bot", id: "helper" },
         opener: { type: "chat", id: "bot-helper" },
@@ -545,7 +546,7 @@ describe("a bot's chat memory and tasks", () => {
       writeFileSync(path, "{ nope");
       clock.advance(60_000);
       await invalid.promise;
-      expect(bots.get("helper").model).toBe("second");
+      expect(getBot(store, "helper").model).toBe("second");
       const before = logged.filter((line) => line.includes(path) && line.includes("not valid JSON")).length;
       clock.advance(60_000);
       await Promise.resolve();
@@ -563,7 +564,7 @@ describe("a bot's chat memory and tasks", () => {
     const store = openStore({ path: join(root, "store.sqlite") });
     try {
       const bots = openBots({ store, home });
-      bots.create({ name: "helper", agent: "fake" });
+      bots.apply({ name: "helper", agent: "fake" });
       const adapter = new AwaitedAdapter("fake");
       const runner = openRunner({
         store,

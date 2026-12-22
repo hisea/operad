@@ -295,7 +295,7 @@ export async function createTelegramWorld(options: {
   const botName = options.bot ?? "default";
   const bots = openBots({ store, home, clock: () => 1_700_000_000_000 });
   const createdName = options.withBot === null ? undefined : (options.withBot ?? botName);
-  if (createdName !== undefined) bots.create({ name: createdName, agent: "fake" });
+  if (createdName !== undefined) bots.apply({ name: createdName, agent: "fake" });
   const { adapter, chats } = openTelegramChats(store, home);
   const tasks = openTasks({
     store,

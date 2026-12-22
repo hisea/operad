@@ -110,7 +110,7 @@ describe("sending a reply", () => {
   test("a chat not bound to Telegram and a reply older than the first start send nothing", async () => {
     const { w, chat, api } = await bound();
     const other = "bot-other";
-    w.bots.create({ name: "other", agent: "fake" });
+    w.bots.apply({ name: "other", agent: "fake" });
     w.chats.open({ id: other, agent: "fake", folder: w.root });
     reply(w, other, "for the app");
     await sender(w, api).sweepAll();

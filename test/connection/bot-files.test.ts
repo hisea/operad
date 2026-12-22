@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  createBot,
+  saveBot,
   openBotFileGuard,
   openProposalQuestions,
   sharedProfilePath,
@@ -26,7 +26,7 @@ afterEach(async () => {
 async function world() {
   const f = await fixture();
   open = f;
-  const ada = createBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
   const guard = openBotFileGuard({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
   return { f, ada, guard };
@@ -57,7 +57,7 @@ describe("a round that changed the bot's memory or skills", () => {
     const f = await fixture();
     open = f;
     const home = join(f.root, "home");
-    const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+    const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
     f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
     const guard = openBotFileGuard({ store: f.store, home, chats: f.chats, log: (line) => f.logged.push(line) });
     say(f, "person", "hello");
@@ -252,7 +252,7 @@ describe("a round that changed another bot's memory or skills", () => {
   /** Two bots in one home, working in the shared folder; bob has a chat too. */
   async function two() {
     const { f, ada, guard } = await world();
-    const bob = createBot({ store: f.store, home: join(f.root, "home") }, { name: "bob", agent: "fake" });
+    const bob = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "bob", agent: "fake" });
     f.chats.open({ id: "bot-bob", agent: "fake", folder: bob.folder });
     return { f, ada, bob, guard };
   }
@@ -291,7 +291,7 @@ describe("a round that changed another bot's memory or skills", () => {
   test("a bot made after the round started is taken as it is, not told as a change", async () => {
     const { f, guard } = await world();
     say(f, "person", "hello");
-    createBot({ store: f.store, home: join(f.root, "home") }, { name: "cyd", agent: "fake" });
+    saveBot({ store: f.store, home: join(f.root, "home") }, { name: "cyd", agent: "fake" });
     say(f, "agent", "done");
     expect(await notes(f)).toEqual([]);
     guard.close();
@@ -300,7 +300,7 @@ describe("a round that changed another bot's memory or skills", () => {
   test("a bot with a folder of its own outside the shared folder is watched too, named by its whole path", async () => {
     const { f, guard } = await world();
     const outside = join(f.root, "elsewhere");
-    const dee = createBot({ store: f.store, home: join(f.root, "home") }, { name: "dee", agent: "fake", folder: outside });
+    const dee = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "dee", agent: "fake", folder: outside });
     say(f, "person", "hello");
     write(dee, "memory/index.md", "changed\n");
     say(f, "agent", "done");

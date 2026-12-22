@@ -65,7 +65,7 @@ describe("the model, effort and access of one bot's chat", () => {
   test("a model the agent has can be chosen, kept over a message, and put back to the default with null", async () => {
     const f = await httpFixture();
     // The model of the bot and that of the agent's settings are the models of the agent.
-    f.bots.create({ name: "other", agent: "fake", model: "large" });
+    f.bots.apply({ name: "other", agent: "fake", model: "large" });
     const bot = (await f.api.listBots()).bots.find((item) => item.name === "other");
     if (bot === undefined) throw new Error("no bot");
     const chat = bot.chat;
@@ -85,7 +85,7 @@ describe("the model, effort and access of one bot's chat", () => {
 
   test("a value the agent cannot carry is refused with the reason, and nothing changes, not even a valid value beside it", async () => {
     const f = await httpFixture();
-    f.bots.create({ name: "codex-bot", agent: "codex" });
+    f.bots.apply({ name: "codex-bot", agent: "codex" });
     const bot = (await f.api.listBots()).bots.find((item) => item.agent === "codex");
     if (bot === undefined) throw new Error("no bot");
     expect((await refusal(f.api.changeChatSettings(bot.chat, { access: "plan" }))).message).toBe(
@@ -166,7 +166,7 @@ describe("the effort of one bot's chat", () => {
     const f = await httpFixture();
     const claude = new AwaitedAdapter("claude");
     f.chats.setAdapters([f.adapter, claude]);
-    f.bots.create({ name: "thinker", agent: "claude", effort: "low" });
+    f.bots.apply({ name: "thinker", agent: "claude", effort: "low" });
     const bot = (await f.api.listBots()).bots.find((item) => item.name === "thinker");
     if (bot === undefined) throw new Error("no bot");
     expect((await f.api.readChat(bot.chat)).settings?.effort).toEqual({ value: "low", isDefault: true });

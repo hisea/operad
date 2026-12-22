@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeAdapter } from "../../src/agents/fake.ts";
-import { createBot, removeBot } from "../../src/bots/bots.ts";
+import { saveBot, removeBot } from "../../src/bots/bots.ts";
 import { validateBotsSettings } from "../../src/bots/settings.ts";
 import { EXEC_RUN_TYPE } from "../../src/projects/exec-record.ts";
 import { BATCH_LOG_TYPE, noteBatchLog } from "../../src/projects/log.ts";
@@ -148,7 +148,7 @@ async function fixture(): Promise<Fixture> {
     JSON.stringify({ remote: null, keepRunsDays: 7, queues: { default: { agents: ["fake"], places: 5 } } }),
   );
   const store = openStore({ path: join(root, "store.sqlite") });
-  createBot({ store, home }, { name: "ada", agent: "fake", keepRunsDays: 9 });
+  saveBot({ store, home }, { name: "ada", agent: "fake", keepRunsDays: 9 });
   const now = { value: START };
   const runner = openRunner({
     store,

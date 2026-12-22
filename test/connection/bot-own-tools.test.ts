@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  createBot,
+  saveBot,
   createSessionToken,
   DECLINE_CHOICE,
   getProposal,
@@ -48,8 +48,8 @@ async function world(): Promise<World> {
   });
   open = f;
   const home = join(f.root, "home");
-  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
-  const bob = createBot({ store: f.store, home }, { name: "bob", agent: "fake" });
+  const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const bob = saveBot({ store: f.store, home }, { name: "bob", agent: "fake" });
   // Both kinds of question are answered in the same server.
   openSettingsQuestions({ store: f.store, chats: f.chats, served: () => f.served, log: (line) => f.logged.push(line) });
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
@@ -208,7 +208,7 @@ describe("a bot whose shown name is not its id", () => {
     const f = await httpFixture();
     try {
       openProposalQuestions({ store: f.store, chats: f.chats, log: () => undefined });
-      const bot = f.bots.create({ id: "lovelace", name: "Ada Lovelace", agent: "fake" });
+      const bot = f.bots.apply({ id: "lovelace", name: "Ada Lovelace", agent: "fake" });
       f.chats.open({ id: "bot-lovelace", agent: "fake", folder: bot.folder });
       const token = createSessionToken(f.store, { session: "bot:lovelace", projects: [], bot: "lovelace" }).token;
       const response = await post(f.server.url, token, {

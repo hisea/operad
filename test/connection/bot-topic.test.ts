@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   APPLY_CHOICE,
-  createBot,
+  saveBot,
   createSessionToken,
   openBotFeeds,
   openBotFileGuard,
@@ -30,7 +30,7 @@ afterEach(async () => {
 async function world(): Promise<{ f: Fixture; ada: Bot; token: string }> {
   const f = await fixture();
   open = f;
-  const ada = createBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
   f.chats.open({ id: TOPIC, agent: "fake", folder: ada.folder });
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line) });
   const token = createSessionToken(f.store, { session: "bot:ada.telegram-555-7", projects: [], bot: "ada" }).token;

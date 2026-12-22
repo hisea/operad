@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   ADD_CHOICE,
   ADD_QUESTION,
-  createBot,
+  saveBot,
   createSessionToken,
   DONT_ADD_CHOICE,
   FakeAdapter,
@@ -53,7 +53,7 @@ async function world(mask?: SecretMask): Promise<World> {
   open = f;
   const home = join(f.root, "home");
   mkdirSync(home, { recursive: true });
-  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   const questions = openProjectQuestions({
     store: f.store,
     chats: f.chats,

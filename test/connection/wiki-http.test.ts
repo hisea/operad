@@ -4,7 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
-import { createBot, openBotSearch, OwnSearch, WIKI_NOTE_BYTES, type MemorySearch } from "../../src/index.ts";
+import { saveBot, openBotSearch, OwnSearch, WIKI_NOTE_BYTES, type MemorySearch } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture, raw, type HttpFixture } from "./http-support.ts";
 
@@ -191,7 +191,7 @@ describe("the wiki over HTTP", () => {
   test("searches the text with the bots' index, the wiki only", async () => {
     const w = await world();
     // A bot's own memory note and its chat with the same word are not the wiki's.
-    const ada = createBot({ store: w.f.store, home: w.home }, { name: "ada", agent: "fake" });
+    const ada = saveBot({ store: w.f.store, home: w.home }, { name: "ada", agent: "fake" });
     file(join(ada.ownFolder, "memory", "topics", "recall.md"), "# Recall\n\nAda's own recall notes.\n");
     w.f.store.put("chat", "C-ada", { parent: `bot:${ada.id}`, cwd: ada.ownFolder, title: "Talk" }, "test");
     w.f.store.append([

@@ -23,6 +23,7 @@ import {
   type BotManageContext,
   type Runner,
   type Store,
+  getBot,
 } from "../../src/index.ts";
 import { AwaitedAdapter, makeProject, openWorld, until } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
@@ -142,14 +143,14 @@ describe("the bot's own work beside a chat that chose another agent", () => {
     h.runner.chats.choose(chat, { model: "gpt" });
     await say(h, made, "codex", "one");
 
-    const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), canPropose: () => true });
+    const reviews = openBotReviews({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [getBot(h.store, made.id)], log: (line) => h.logged.push(line), canPropose: () => true });
     const review = reviews.start(made.id, "person");
     const reviewing = await h.adapters["claude"]?.session();
     reviewing?.text("ok");
     reviewing?.end("done");
     await review;
 
-    const dreaming = openBotDreaming({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [h.bots.get(made.id)], log: (line) => h.logged.push(line), reviewing: () => false });
+    const dreaming = openBotDreaming({ store: h.store, chats: h.runner.chats, home: h.home, bots: () => [getBot(h.store, made.id)], log: (line) => h.logged.push(line), reviewing: () => false });
     expect(dreaming.request(made.id)).toBe(true);
     const tidied = dreaming.running(made.id);
     const tidying = await h.adapters["claude"]?.session();

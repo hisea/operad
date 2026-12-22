@@ -7,14 +7,13 @@ import {
   answerProposalWith,
   automaticReviewDue,
   changeFingerprint,
-  createBot,
+  saveBot,
   lineExpired,
   listMemoryBackups,
   newestForReview,
   openStore,
   proposeMemoryChange,
   readReviewState,
-  rejectedCount,
   rejectedRecently,
   recordRejectedChange,
   removeExpiredLines,
@@ -41,7 +40,7 @@ async function rig(): Promise<{ readonly home: string; readonly store: Store; re
   const root = await tempRoot();
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
-  const bot = createBot({ store, home }, { name: "ada", agent: "fake" });
+  const bot = saveBot({ store, home }, { name: "ada", agent: "fake" });
   return { home, store, bot };
 }
 
@@ -178,7 +177,7 @@ describe("a change the person rejected", () => {
     const r = await rig();
     const proposal = proposeMemoryChange(r.store, "ada", [{ path: "topics/tea.md", content: "- likes tea\n" }], { clock: () => NOON });
     expect(answerProposalWith(r.store, proposal, true, [], () => NOON)).toBe(true);
-    expect(rejectedCount(r.store, "ada")).toBe(0);
+    expect(rejectedRecently(r.store, "ada", proposal.changes, NOON)).toBeUndefined();
     r.store.close();
   });
 
@@ -187,7 +186,7 @@ describe("a change the person rejected", () => {
     for (let at = 0; at < REJECTED_MOST + 3; at += 1) {
       recordRejectedChange(r.store, "ada", [{ path: "index.md", before: null, after: `- line ${at}\n` }], NOON + at);
     }
-    expect(rejectedCount(r.store, "ada")).toBe(REJECTED_MOST);
+    expect(rejectedRecently(r.store, "ada", [{ path: "index.md", before: null, after: "- line 2\n" }], NOON + 600)).toBeUndefined();
     expect(rejectedRecently(r.store, "ada", [{ path: "index.md", before: null, after: "- line 0\n" }], NOON + 600)).toBeUndefined();
     expect(rejectedRecently(r.store, "ada", [{ path: "index.md", before: null, after: "- line 3\n" }], NOON + 600)).toBe(NOON + 3);
     r.store.close();

@@ -102,7 +102,7 @@ describe("reading updates", () => {
 
   test("an update that keeps failing is retried with growing capped waits and skipped with one line", async () => {
     const w = await createTelegramWorld({ users: [42, 43], bot: "default", withBot: null });
-    w.bots.create({ name: "default", agent: "fake" });
+    w.bots.apply({ name: "default", agent: "fake" });
     writeBindings(w.home, { "42": "missing", "43": "default" });
     const api = new FakeApi();
     const logged: string[] = [];
@@ -133,7 +133,7 @@ describe("reading updates", () => {
     expect((await w.chats.get("bot-default"))?.messages.map((message) => message.text)).toEqual(["second"]);
 
     // The skipped update is not tried again after a restart or a repeated read.
-    w.bots.create({ name: "missing", agent: "fake" });
+    w.bots.apply({ name: "missing", agent: "fake" });
     await source.poll();
     expect(waits).toEqual([100, 150]);
     expect(logged).toHaveLength(1);
@@ -161,7 +161,7 @@ describe("reading updates", () => {
       updateRetry: { attempts: 3, baseMs: 100, maxMs: 150 },
       wait: async (ms) => {
         waits.push(ms);
-        if (ms === 100) w.bots.create({ name: "missing", agent: "fake" });
+        if (ms === 100) w.bots.apply({ name: "missing", agent: "fake" });
       },
       log: (line) => logged.push(line),
     });

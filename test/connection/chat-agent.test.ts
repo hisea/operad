@@ -7,6 +7,7 @@ import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { chatEvent, follow, httpFixture, type HttpFixture } from "./http-support.ts";
+import { getBot } from "../../src/bots/bots.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -20,7 +21,7 @@ async function world(bot: { readonly access?: "plan" | "edits" | "full"; readonl
   const codex = new AwaitedAdapter("codex");
   const agy = new AwaitedAdapter("agy");
   f.chats.setAdapters([claude, codex, agy]);
-  const made = f.bots.create({
+  const made = f.bots.apply({
     name: "thinker",
     agent: "claude",
     model: "opus",
@@ -235,7 +236,7 @@ describe("the agent of one bot's chat", () => {
     await f.api.changeChatSettings(chat, { agent: "codex" });
     await f.api.changeChatSettings(chat, { agent: null });
     await turn(f, claude, chat, "two", 2);
-    f.bots.update("thinker", { agent: "agy" });
+    f.bots.apply({ ...getBot(f.store, "thinker"), agent: "agy" });
     await turn(f, agy, chat, "three", 3);
     expect(await lines(f, chat)).toEqual([]);
     await f.stop();
@@ -247,7 +248,7 @@ describe("the agent of one bot's chat", () => {
     const topic = `${chat}.topic`;
     f.chats.open({ id: topic, agent: "claude", folder: "/work" });
     await f.api.changeChatSettings(chat, { agent: "claude" });
-    f.bots.update("thinker", { agent: "agy" });
+    f.bots.apply({ ...getBot(f.store, "thinker"), agent: "agy" });
     await f.api.changeChatSettings(chat, { model: "sonnet" });
 
     const kept = await turn(f, claude, chat, "two", 2);
@@ -261,7 +262,7 @@ describe("the agent of one bot's chat", () => {
   test("a bot's access lowered later is the chat's: the chosen agent is given no more than it", async () => {
     const { f, codex, chat } = await world({ access: "full" });
     await f.api.changeChatSettings(chat, { agent: "codex" });
-    f.bots.apply({ ...f.bots.get("thinker"), access: "edits" });
+    f.bots.apply({ ...getBot(f.store, "thinker"), access: "edits" });
     const session = await turn(f, codex, chat, "one", 1);
     expect(session.request.access.level).toBe("edits");
     expect((await f.api.readChat(chat)).settings?.options.agents?.find((agent) => agent.name === "codex")?.choosable).toBe(false);
