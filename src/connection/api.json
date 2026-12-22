@@ -1192,6 +1192,7 @@
           "reviewOf": { "type": "string", "description": "The id of the task this task reviews, when this task is a review." },
           "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
+          "offered": { "type": "array", "items": { "$ref": "#/components/schemas/Message" }, "description": "Messages stored and offered to the running agent, which has not said yet whether it took them. The task's chat shows them after its own messages; one that was taken is among those, with the same id. Absent when there are none, and from older servers." },
           "createdAt": { "type": "integer" },
           "updatedAt": { "type": "integer" }
         },
@@ -1384,6 +1385,7 @@
           "chain": { "type": "array", "items": { "$ref": "#/components/schemas/ChainLink" }, "description": "The chain fixed when a project task was opened." },
           "steps": { "type": "array", "items": { "$ref": "#/components/schemas/TaskBarStep" }, "description": "The steps a task with no chain goes through, in order; absent for a task with a chain." },
           "progress": { "type": "array", "items": { "$ref": "#/components/schemas/LinkProgress" }, "description": "The links of the task's chain in order and how each stands. Absent for a task with no chain." },
+          "offered": { "type": "array", "items": { "$ref": "#/components/schemas/Message" }, "description": "Messages stored and offered to the running agent, which has not said yet whether it took them. The task's chat shows them after its own messages; one that was taken is among those, with the same id. Absent when there are none, and from older servers." },
           "links": { "type": "array", "items": { "$ref": "#/components/schemas/TaskLink" }, "description": "The links the task has run, in the order they were opened." },
           "asks": { "$ref": "#/components/schemas/ApprovalAsked", "description": "What the task asks the person to approve while it is pending: an open person link, or its end waiting to be accepted." },
           "mayAccept": { "type": "boolean", "description": "True while the task works and the person may accept it all the same: its chain stands at a link of commands." },
@@ -1900,7 +1902,7 @@
         "type": "object",
         "properties": {
           "chat": { "type": "string", "description": "The chat the reply went to; for a reply to a done task, the new task's chat." },
-          "delivered": { "type": "boolean", "description": "True when the agent got the reply now (a reply to a task); false when it gets it in its next round." },
+          "delivered": { "type": "boolean", "description": "True when the agent is known to have the message. A reply to a task is answered as soon as it is stored, before that is known, so it is false: a running agent gets it at its next step, or else the next round does." },
           "message": { "$ref": "#/components/schemas/Message" },
           "waiting": { "$ref": "#/components/schemas/Message" },
           "task": { "$ref": "#/components/schemas/TaskSummary" }

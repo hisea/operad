@@ -1,22 +1,26 @@
 /**
  * What the stored tasks need after the server started again (ADR 0002 D3), done
- * once when the tasks module opens and before anything starts: the link that ran
- * is ended and its next attempt opened, a task and its review agree again, and
- * a working task has its agent's place back. The runner starts their work again.
+ * once when the tasks module opens and before anything starts: a task whose
+ * project is not served waits in its queue, the link that ran is ended and its
+ * next attempt opened, a task and its review agree again, and a working task has
+ * its agent's place back. The runner starts their work again.
  */
 
 import type { Store } from "../store/index.ts";
 import {
   beginRestoredReviewLink,
+  endOpenLink,
   latestAutomaticReviewOf,
   restartedTaskLinks,
   reviewLinkToOpen,
   reviewRestoredWait,
+  taskLinks,
 } from "./links.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import { saveTask, taskMap } from "./persistence.ts";
 import type { Task } from "./types.ts";
-import { listTasks } from "./task-record.ts";
+import { changeTask, listTasks } from "./task-record.ts";
+import { queuedAgain } from "./task-moves.ts";
 import { oneLine } from "./one-line.ts";
 import type { QueuePlaces } from "./queue-places.ts";
 
@@ -68,6 +72,26 @@ function restoreReviewStates(store: Store, clock: () => number): void {
   }
 }
 
+/** Nothing drives a task of a project that is not served: it waits in its queue at the step it was at. */
+function queueUnserved(store: Store, clock: () => number, places: QueuePlaces): void {
+  const now = clock();
+  for (const task of listTasks(store)) {
+    const reason = places.unservedReason(task);
+    if (reason === undefined) continue;
+    if (task.state === "queued") {
+      if (task.reason !== reason) saveTask(store, changeTask(task, now, { reason }), "tasks:waiting");
+      continue;
+    }
+    // At its review, or at a link with a task of its own, it is that other task that waits.
+    const other = task.step === "review" || taskLinks(task).some((link) => link.state === "open" && link.taskId !== undefined);
+    if (task.state !== "working" || other) continue;
+    const prepares = task.step === "prepare" || task.prepareAgain === true;
+    const step = task.step === "check" ? "check" : prepares ? "prepare" : undefined;
+    const queued = queuedAgain(endOpenLink(task, now, "stoppedByRestart"), now);
+    saveTask(store, { ...queued, step, reason, prepareCancelled: undefined }, "tasks:unserved");
+  }
+}
+
 function reconcileWorkingAgents(store: Store, places: QueuePlaces): void {
   for (const task of listTasks(store, { state: "working" })) {
     if (task.agent === undefined || task.step === "merge" || task.step === "review") continue;
@@ -77,6 +101,7 @@ function reconcileWorkingAgents(store: Store, places: QueuePlaces): void {
 
 /** Puts the stored tasks right after a restart, in this order. */
 export function restoreTasks(store: Store, clock: () => number, places: QueuePlaces): void {
+  queueUnserved(store, clock, places);
   for (const task of restartedTaskLinks(taskMap(store), clock)) {
     saveTask(store, task, "tasks:link-restart");
   }

@@ -515,7 +515,7 @@ class ChatService implements Chats {
       } catch {
         return false;
       }
-      const messageId = this.newMessageId();
+      const messageId = options?.messageId ?? this.newMessageId();
       // Taken before the append, so no drain sees it as unanswered.
       active.taken.add(messageId);
       this.appendFacts([
@@ -532,6 +532,7 @@ class ChatService implements Chats {
           object: { type: CHAT_OBJECT_TYPE, id },
         },
       ]);
+      options?.taken?.();
       return true;
     })();
     // The round waits for this before it writes its reply.

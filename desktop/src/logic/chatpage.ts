@@ -128,6 +128,12 @@ export function instructionMessages(detail: Pick<TaskDetail, "instructions" | "i
   }));
 }
 
+/** The chat's messages, then those its running agent has not said it took; one it took is the chat's own, with the same id. */
+export function withOffered(view: Pick<ChatView, "messages" | "task">): readonly Message[] {
+  const offered = (view.task?.offered ?? []).filter((one) => !view.messages.some((message) => message.id === one.id));
+  return offered.length === 0 ? view.messages : [...view.messages, ...offered];
+}
+
 /** The single-letter mark shown in the circle before an agent's name. */
 export function agentMark(name: string): string {
   const first = Array.from(name.trim())[0];

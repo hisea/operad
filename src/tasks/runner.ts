@@ -49,6 +49,7 @@ import {
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
 import { nextLinkToRun, reviewLinkToOpen, taskLinks } from "./links.ts";
+import { replyToTask, settleLeftOffers } from "./reply.ts";
 import type { Task, Tasks } from "./types.ts";
 import {
   clearStopMarker,
@@ -195,6 +196,7 @@ class TaskRunner implements Runner {
       agentLimiter: limiter,
       agents,
       projectSettings: settings,
+      servedProjects: Object.keys(settings),
       checks: {
         run: (task, signal, wait) => {
           if (task.owner.type !== "bot") {
@@ -299,7 +301,7 @@ class TaskRunner implements Runner {
       isClosed: () => this.closed,
     });
     this.botEffects = this.settings.botEffects;
-    this.links = new LinkTasks(this.store, this.tasks, this.chats, this.projects, () => this.schedule());
+    this.links = new LinkTasks(this.store, this.tasks, this.projects, () => this.schedule());
     this.reviews = new ReviewRounds(this.tasks, this.chats, this.projects, this.log, () => this.schedule());
     this.trees = new EndedTrees(
       this.store,
@@ -329,12 +331,6 @@ class TaskRunner implements Runner {
       const unwatch = this.store.watch((fact) => {
         if (fact.object?.type !== TASK_OBJECT_TYPE) return;
         const id = fact.object.id;
-        const changed = fact.cause === "tasks:reply" ? this.tasks.get(id) : undefined;
-        const forwarded = changed?.messages.at(-1);
-        const linkTask = changed?.links?.find((link) => link.state === "open")?.taskId;
-        if (linkTask !== undefined && forwarded !== undefined && forwarded.delivered !== true) {
-          void this.links.forwardAgentReply(linkTask, forwarded).catch((error: unknown) => this.log(`task ${id}: ${messageOf(error)}`));
-        }
         // The end of a merge schedules the next merge and the queue itself.
         const schedule = fact.cause !== "tasks:merged";
         queueMicrotask(() => this.changed(id, schedule));
@@ -390,19 +386,7 @@ class TaskRunner implements Runner {
   }
 
   async reply(taskId: string, text: string): Promise<Task> {
-    const task = this.tasks.get(taskId);
-    const running = task === undefined ? undefined : taskLinks(task).find((link) => link.state === "open")?.taskId;
-    if (task?.state === "working" && running !== undefined) {
-      await this.reply(running, text);
-      return this.tasks.reply(taskId, text, { delivered: true });
-    }
-    let delivered = false;
-    if (task?.state === "working" && task.step === "work") {
-      if ((await this.chats.get(taskId)) !== undefined) {
-        delivered = await this.chats.deliver(taskId, text);
-      }
-    }
-    return this.tasks.reply(taskId, text, { delivered });
+    return (await replyToTask(this.tasks, this.chats, taskId, text)).task;
   }
 
   sweepEnded(): Promise<void> {
@@ -685,6 +669,8 @@ class TaskRunner implements Runner {
 
   private async work(task: Task, site: Site): Promise<void> {
     const id = task.id;
+    // No round runs here. The next pass reads the task again, with its offers settled.
+    if (await settleLeftOffers(this.tasks, this.chats, task)) return;
     const commit = site.kind === "project" ? this.workTree(task, site.projects) : undefined;
     const agent = this.agentOf(task, site);
     const record = readRecord(this.store, id);

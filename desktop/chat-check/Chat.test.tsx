@@ -177,6 +177,24 @@ test("reads the chat, follows from its last event id and applies the events in o
   expect(app.shows("id:yes:q1")).toBe(false);
 });
 
+test("a message the running agent has not taken yet is shown at once, and once when it is taken", async () => {
+  const w = world(chat({ kind: "task", owner: "t9", task: task("working", { step: "work" }) }));
+  const { app, named, push } = await openChat(w);
+  await app.waitUntil(() => named("chatEvents").length === 1);
+  const sent = message("t9/00000001", "Also the docs", { from: "person" });
+  await push(1, { type: "task", task: task("working", { step: "work", offered: [sent] }) }, "6");
+  await app.waitFor("id:message:t9/00000001");
+  expect(app.shows("id:message:m1")).toBe(true);
+  // The agent took it: the chat's own message has the same id.
+  await push(1, { type: "message", message: sent }, "7");
+  await push(1, { type: "message", message: message("m3", "Done.") }, "8");
+  await app.waitFor("id:message:m3");
+  expect(app.count("id:message:t9/00000001")).toBe(1);
+  await push(1, { type: "task", task: task("pending", { reason: "waits to be accepted" }) }, "9");
+  await app.waitFor("text:Pending, waits to be accepted");
+  expect(app.count("id:message:t9/00000001")).toBe(1);
+});
+
 test("an agent's reply shows its time and tokens under it, and a reply that has neither shows no line", async () => {
   const w = world(
     chat({

@@ -37,6 +37,7 @@ import {
   speakerKindOf,
   splitMessageBrief,
   svgSource,
+  withOffered,
   withSent,
   type ChatRow,
 } from "../src/logic/chatpage";
@@ -894,7 +895,7 @@ const CHAT_HEADER_TOP = 18;
 
 /** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(now: ChatView, loaded: DetailLoad): readonly Message[] {
-  if (now.messages.length > 0 || loaded.state !== "loaded") return now.messages;
+  if (now.messages.length > 0 || loaded.state !== "loaded") return withOffered(now);
   return instructionMessages(loaded.value);
 }
 

@@ -231,6 +231,159 @@ describe("project prepare", () => {
   });
 });
 
+describe("work a cut-off round left, when the next preparation merges a newer main", () => {
+  const TEXT = Array.from({ length: 9 }, (_, line) => `line ${line}\n`).join("");
+  const PLAN = {
+    kinds: { plan: { queue: "q", brief: "plan.md", changes: false, then: "code" }, code: { queue: "q", brief: "code.md" } },
+    defaultKind: "plan",
+    defaultQueue: "q",
+    queues: { q: { agents: ["claude"], places: 1 } },
+  };
+
+  /** A task whose agent was stopped with `leave` in its tree, while main changed `a.txt`, sent back to its queue by a reply. */
+  async function cutOff(leave: (tree: string, repo: string) => void, settings: Record<string, unknown> = {}) {
+    const { root, repo } = await makeRepo();
+    commitMain(repo, "a.txt", TEXT);
+    writeSettings(repo, { prepare: ["true"], checks: ["true"], ...settings });
+    mkdirSync(join(repo, ".operad", "brief"), { recursive: true });
+    for (const name of ["plan.md", "code.md"]) writeFileSync(join(repo, ".operad", "brief", name), "Brief.");
+    const opened = openProject(root, repo);
+    const { projects } = opened;
+    openTask(projects, "t1");
+    projects.tasks.start("t1", { prepare: true });
+    await projects.prepare("t1");
+    const tree = projects.worktreePath("t1");
+    leave(tree, repo);
+    commitMain(repo, "a.txt", TEXT.replace("line 0", "main 0"));
+    projects.tasks.stepFailed("t1", "the agent stopped (limit)");
+    projects.tasks.reply("t1", "Go on.");
+    projects.tasks.start("t1", { prepare: true });
+    return { ...opened, repo, tree, prepare: () => projects.runPrepare("t1") };
+  }
+
+  const subject = (tree: string, ref: string): string => git(tree, ["log", "-1", "--format=%s", ref]);
+  const leaves = (tree: string): void => {
+    writeFileSync(join(tree, "a.txt"), TEXT.replace("line 8", "task 8"));
+    writeFileSync(join(tree, "new [1].txt"), "new\n");
+    writeFileSync(join(tree, "skipped.tmp"), "ignored\n");
+  };
+
+  for (const [branch, before] of [
+    ["with no commit of its own", (): void => undefined],
+    ["with a commit", (tree: string): void => void commitIn(tree, "own.txt", "own\n")],
+  ] as const) {
+    test(`is committed, new files too, and the task goes on: a branch ${branch}`, async () => {
+      const w = await cutOff((tree, repo) => {
+        writeFileSync(join(repo, ".git", "info", "exclude"), ".operad/\n.operad-worktrees/\n*.tmp\n");
+        before(tree);
+        leaves(tree);
+      });
+      try {
+        const { task, kind } = await w.prepare();
+        expect({ kind, step: task.step }).toEqual({ kind: "ready", step: "work" });
+        const merged = readFileSync(join(w.tree, "a.txt"), "utf8");
+        expect([merged.includes("main 0"), merged.includes("task 8")]).toEqual([true, true]);
+        expect(git(w.tree, ["ls-files"]).split("\n")).toContain("new [1].txt");
+        expect(git(w.tree, ["ls-files"])).not.toContain("skipped.tmp");
+        expect(readFileSync(join(w.tree, "skipped.tmp"), "utf8")).toBe("ignored\n");
+        expect(git(w.tree, ["status", "--porcelain"])).toBe("");
+        expect(subject(w.tree, "HEAD^1")).toBe("Unfinished work of t1 (t1)");
+        const commit = git(w.tree, ["rev-parse", "HEAD^1"]).slice(0, 12);
+        expect(task.messages.at(-1)).toMatchObject({
+          text: `Your unfinished changes were committed as ${commit}.`,
+          sender: { type: "server" },
+        });
+      } finally {
+        w.store.close();
+      }
+    });
+  }
+
+  test("leaves main out of this preparation when git refuses the commit, and nothing is lost", async () => {
+    const w = await cutOff((tree, repo) => {
+      const hooks = join(repo, "..", "hooks");
+      mkdirSync(hooks);
+      writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      leaves(tree);
+      rmSync(join(tree, "skipped.tmp"));
+    });
+    try {
+      git(w.repo, ["config", "core.hooksPath", join(w.repo, "..", "hooks")]);
+      const { task, kind } = await w.prepare();
+      expect({ kind, step: task.step }).toEqual({ kind: "ready", step: "work" });
+      expect(task.messages.at(-1)?.text).toBe("Go on.");
+      expect(readFileSync(join(w.tree, "a.txt"), "utf8")).toContain("task 8");
+      expect(readFileSync(join(w.tree, "new [1].txt"), "utf8")).toBe("new\n");
+    } finally {
+      w.store.close();
+    }
+  });
+
+  for (const [state, text, kind] of [
+    ["a conflict that is not settled goes to the agent as it is", undefined, "conflict"],
+    ["a conflict settled in the file is committed", "both\n", "ready"],
+  ] as const) {
+    test(`a merge in progress: ${state}`, async () => {
+      const w = await cutOff((tree, repo) => {
+        commitIn(tree, "b.txt", "ours\n");
+        commitMain(repo, "b.txt", "theirs\n");
+        expect(() => git(tree, ["merge", "--no-ff", "--no-edit", "main"])).toThrow();
+        if (text !== undefined) writeFileSync(join(tree, "b.txt"), text);
+      });
+      try {
+        const left = readFileSync(join(w.tree, "b.txt"), "utf8");
+        const outcome = await w.prepare();
+        expect({ kind: outcome.kind, step: outcome.task.step }).toEqual({ kind, step: "work" });
+        expect(readFileSync(join(w.tree, "b.txt"), "utf8")).toBe(left);
+        expect(mergeInProgress(w.tree)).toBe(kind === "conflict");
+      } finally {
+        w.store.close();
+      }
+    });
+  }
+
+  test("is not what a failed preparation made before any agent ran", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, { prepare: ["echo made > made.txt; test -f ../../ready"], checks: ["true"] });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      expect((await projects.prepare("t1")).state).toBe("pending");
+      writeFileSync(join(repo, "ready"), "");
+      projects.tasks.reply("t1", "Go on.");
+      const ready = await projects.prepare("t1");
+      expect(ready.step).toBe("work");
+      expect(ready.messages.at(-1)?.text).toBe("Go on.");
+      expect(git(projects.worktreePath("t1"), ["status", "--porcelain"])).toBe("?? made.txt");
+    } finally {
+      store.close();
+    }
+  });
+
+  test("is not committed for a link that may not write", async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, { prepare: ["true"], checks: ["true"], ...PLAN });
+    mkdirSync(join(repo, ".operad", "brief"), { recursive: true });
+    for (const name of ["plan.md", "code.md"]) writeFileSync(join(repo, ".operad", "brief", name), "Brief.");
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      writeFileSync(join(ensured.path, "stray.txt"), "stray\n");
+      commitMain(repo, "moved.txt", "main moved\n");
+      projects.tasks.start("t1", { prepare: true });
+      await projects.prepare("t1");
+      expect(git(ensured.path, ["status", "--porcelain"])).toBe("?? stray.txt");
+      projects.tasks.restartPrepare("t1");
+      await projects.prepare("t1");
+      expect(git(ensured.path, ["status", "--porcelain"])).toBe("?? stray.txt");
+    } finally {
+      store.close();
+    }
+  });
+});
+
 describe("project checks", () => {
   test("a failed test that passes alone makes the check pass and is recorded as flaky", async () => {
     const { root, repo } = await makeRepo();

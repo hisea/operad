@@ -307,6 +307,10 @@ export interface PostOptions {
 export interface DeliverOptions {
   /** Internal: the session that sent it; omitted when the person sends it. */
   readonly sender?: ChatMessageSender | undefined;
+  /** The id the chat stores the message under; a new one without it. */
+  readonly messageId?: string | undefined;
+  /** Called once the session took the message and it is stored, before the round can end. */
+  readonly taken?: (() => void) | undefined;
 }
 
 /** One step of the running reply on the live stream, with its place in the reply. */
