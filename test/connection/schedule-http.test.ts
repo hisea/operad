@@ -161,6 +161,31 @@ describe("a scheduled task a person opened over HTTP", () => {
     expect(await f.api.changeSchedule(id, { start: { kind: "at", at: 99_000_000 } })).toMatchObject({ next: 99_000_000 });
     await f.stop();
   });
+
+  test("a project's task that starts once, given a time already past, starts at once", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Later", text: "later", start: { at: 90_000_000 } })).id;
+    // The answer says the task is not scheduled any more: it has started.
+    await f.api.changeSchedule(id, { start: { kind: "at", at: 500 } });
+    expect(f.alpha.tasks.get(id)?.state).toBe("working");
+    await f.stop();
+  });
+
+  test("a bot's task that starts once, given a time already past, starts at once", async () => {
+    const f = await httpFixture();
+    const { id } = f.alpha.tasks.open(
+      {
+        owner: { type: "bot", id: "helper" },
+        opener: { type: "chat", id: "bot-helper" },
+        message: "later",
+        rules: { start: { kind: "at", at: 90_000_000 } },
+      },
+      { confirmed: true },
+    );
+    await f.api.changeSchedule(id, { start: { kind: "at", at: 500 } });
+    expect(f.alpha.tasks.get(id)?.state).toBe("working");
+    await f.stop();
+  });
 });
 
 describe("the runs of a scheduled task, a page at a time", () => {

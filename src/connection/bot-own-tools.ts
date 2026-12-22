@@ -354,6 +354,8 @@ export interface ProposalQuestionsOptions {
   readonly home?: string | undefined;
   /** Told when a proposal was applied, so the files are as accepted now. */
   readonly applied?: ((bot: string, proposal: BotProposal) => void) | undefined;
+  /** Told of the memory files put back from a copy before a proposal was written. */
+  readonly repaired?: ((bot: string, paths: readonly string[]) => void) | undefined;
 }
 
 /** What starting the answering of proposal questions gives back. */
@@ -382,6 +384,8 @@ export function openProposalQuestions(options: ProposalQuestionsOptions): Propos
   const clock = {
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.home === undefined ? {} : { home: options.home }),
+    ...(options.repaired === undefined ? {} : { repaired: options.repaired }),
+    log: (line: string) => log(line),
   };
   const tell = (proposal: BotProposal, outcome: Told): Promise<void> =>
     tellBot(chats, proposal.bot, toldOf(proposal, outcome), log, `its proposal ${proposal.id}`, proposal.chat ?? `bot-${proposal.bot}`);

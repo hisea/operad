@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { agentCapabilities, NO_MODEL_CATALOG, type AccessLevel, type AgentsSettings, type ModelCatalog } from "../agents/index.ts";
 import { homePaths } from "../platform/home-paths.ts";
 import { writeJsonAtomic } from "../platform/index.ts";
@@ -190,7 +190,7 @@ function sameName(left: string, right: string): boolean {
 
 function isInside(parent: string, child: string): boolean {
   const path = relative(parent, child);
-  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 }
 
 interface Others {

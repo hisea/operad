@@ -103,7 +103,7 @@ export function BotField(props: {
   readonly onChoose?: (list: MenuList, value: string | null) => void;
   /** /new: the next message starts a new session. */
   readonly onNewChat?: () => void;
-  /** /review: the bot reviews its recent chats now; its chat says when the review starts and ends. */
+  /** /reflect: the bot reflects on its recent chats now; its chat says when reflecting starts and ends. */
   readonly onReview?: () => void;
   /** The messages that wait, none from an older server. */
   readonly waiting?: () => readonly Message[] | undefined;
@@ -126,7 +126,7 @@ export function BotField(props: {
   const run = (command: Command): void => {
     held.text.set("");
     if (command.name === "/new") props.onNewChat?.();
-    else if (command.name === "/review") props.onReview?.();
+    else if (command.name === "/reflect") props.onReview?.();
     else menu.set(command.name === "/model" ? "model" : "effort");
   };
   // Return sends the text, or confirms the command that is marked while the list is shown.

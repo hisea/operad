@@ -31,8 +31,10 @@ with a test that fails when the working name appears outside `docs/backlog/`,
 
 Done on 2026-12-20 (owner decision): the default home is `~/.operad`, and the
 name is changed in code, docs, tests and the design boards' sample names. Not
-done there: the repository folder, the GitHub repository and the Claude MCP
-server name. `serve` and `doctor` refuse a folder with the earlier operad's
+done there: the repository folder, the GitHub repository, the Claude MCP
+server name, and the service labels and app identifier that carry the name with
+a dot (`io.operad.next`, `io.operad.next.node`, the iPhone app's
+`io.operad.ios.next`); `serve install` shows the first of them. `serve` and `doctor` refuse a folder with the earlier operad's
 layout.
 
 ### Steps left for the owner

@@ -840,7 +840,7 @@ function ServersSection(props: { readonly form: BotSettingsForm; readonly server
 }
 
 /**
- * Memory: the switch of the bot's automatic review with its line (the words of the phone board BotMemory), and Review
+ * Memory: the switch of the bot's automatic reflecting with its line (the words of the phone board BotMemory), and Reflect
  * now, which starts one at once; the bot's chat says when it starts and ends. The desktop has no board for it yet.
  */
 function MemorySection(props: { readonly form: BotSettingsForm; readonly on: () => boolean; readonly problem: () => string | undefined }) {
@@ -933,7 +933,7 @@ function RemoveRow(props: { readonly form: BotSettingsForm; readonly removing: (
 
 /**
  * A bot's settings: the same page with no Create. `back` goes to the bot's pages, `removed` leaves them; both are the
- * app's. Between Skills and Remove stand Memory (the automatic review and Review now) and the tool servers.
+ * app's. Between Skills and Remove stand Memory (Reflect automatically and Reflect now) and the tool servers.
  */
 export function BotSettingsPage(props: {
   readonly client: SettingsClient;

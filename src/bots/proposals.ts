@@ -15,7 +15,7 @@ import type { OpenTaskInput, Task, Tasks } from "../tasks/types.ts";
 import { BotError, ProposalError } from "./errors.ts";
 import { getBot, listBots, validateBotName, type Bot } from "./bots.ts";
 import { memoryDirectory, safeChildPath, skillsDirectory } from "./memory.ts";
-import { backUpMemoryFile, localDate, withMemoryLock } from "./memory-backups.ts";
+import { backUpMemoryFile, keepMemorySafe, localDate, withMemoryLock } from "./memory-backups.ts";
 import { recordRejectedChange, rejectedRecently, REJECTED_KEPT_MS } from "./review.ts";
 
 /** The store object type of a bot proposal. */
@@ -83,6 +83,9 @@ export interface ProposeOptions {
   readonly home?: string | undefined;
   /** A review of the bot makes the proposal. */
   readonly review?: boolean | undefined;
+  /** Told of the memory files put back from a copy before an accepted proposal wrote. */
+  readonly repaired?: ((bot: string, paths: readonly string[]) => void) | undefined;
+  readonly log?: ((line: string) => void) | undefined;
 }
 
 function readIfFile(path: string): string | null {
@@ -393,7 +396,12 @@ function writeProposalFiles(store: Store, proposal: BotProposal, options: Propos
   const bot = getBot(store, proposal.bot);
   const home = options.home;
   if (proposal.kind === "memory" && home !== undefined) {
-    withMemoryLock(home, bot.id, () => writeResolvedFiles(bot, proposal, (path) => backUpMemoryFile(home, bot, path, options)));
+    withMemoryLock(home, bot.id, () => {
+      const clock = options.clock === undefined ? {} : { clock: options.clock };
+      const repaired = keepMemorySafe(home, bot, options.log ?? (() => undefined), clock);
+      if (repaired.length > 0) options.repaired?.(bot.id, repaired);
+      writeResolvedFiles(bot, proposal, (path) => backUpMemoryFile(home, bot, path, options));
+    });
     return;
   }
   writeResolvedFiles(bot, proposal, () => undefined);
