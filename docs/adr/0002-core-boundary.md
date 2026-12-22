@@ -199,6 +199,8 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Running | 运行 |
 | waiting for you | 等你处理 |
 | waiting for a place | 等待空位 |
+| waiting for you to approve the Look link (Look) | 等你批准 Look 环节 |
+| waiting for you to accept the task | 等你验收任务 |
 | second time | 第二次 |
 | failed 3 times (3) | 失败 3 次 |
 | sent back 3 times (3) | 退回 3 次 |
@@ -380,6 +382,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - "Search models" (搜索模型), the placeholder and the screen-reader name of the search field at the top of the model list in the menu on the model's name of a bot's chat; owner, 2026-12-20.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
+- The reason a task waits for the person, replacing "waiting for acceptance": at a person link, "waiting for you to approve the <kind> link" (等你批准 <kind> 环节), with the kind shown by its name as written and the built-in kinds by their names; at the end of a chain and for a task with no chain, "waiting for you to accept the task" (等你验收任务); owner, 2026-12-21.
 - "the context is full" (上下文已满), the reason of a turn that failed because the agent's session has no room left, also after it was made smaller; owner, 2026-12-19.
 - "git commit: …" with git's own words, and "<kind> failed: git commit: …" on a link with its own task, the reason when git refuses the commit the server makes of an agent's work; and a chain that waits for the person refuses a session with "task "…" waits for the person: only the person may accept it, or its opener may relay the person's decision with relayed: true" (approved in advance by the owner for the task kinds, 2026-12-18).
 
