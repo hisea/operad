@@ -831,6 +831,78 @@ const LINE_CASES: readonly LineCase[] = [
     reading: EN_NOW,
     expected: "could not open repeat at 28 Dec, 18:30: disk full",
   },
+  {
+    name: "skipped-times-next-at today",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${today}`, { times: 2, at: today }),
+    reading: ZH_NOW,
+    expected: "跳过 2 次，下一次：今天 18:00",
+  },
+  {
+    name: "skipped-times-next-at later",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${later}`, { times: 2, at: later }),
+    reading: ZH_NOW,
+    expected: "跳过 2 次，下一次：12月28日 18:30",
+  },
+  {
+    name: "skipped-times-next-at in another zone",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at, zone: "Europe/Paris" }),
+    reading: ZH_NOW,
+    expected: "跳过 2 次，下一次：周二 09:05 (Europe/Paris)",
+  },
+  {
+    name: "skipped-times-next-at from an older server",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`),
+    reading: ZH_NOW,
+    expected: "skipped 2 times, next at 12月22日 09:05",
+  },
+  {
+    name: "English skipped-times-next-at today",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${today}`, { times: 2, at: today }),
+    reading: EN_NOW,
+    expected: "skipped 2 times, Next: today at 18:00",
+  },
+  {
+    name: "English skipped-times-next-at later",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${later}`, { times: 2, at: later }),
+    reading: EN_NOW,
+    expected: "skipped 2 times, Next: 28 Dec, 18:30",
+  },
+  {
+    name: "English skipped-times-next-at in another zone",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at, zone: "Europe/Paris" }),
+    reading: EN_NOW,
+    expected: "skipped 2 times, Next: Tuesday at 09:05 (Europe/Paris)",
+  },
+  {
+    name: "English skipped-times-next-at from an older server",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`),
+    reading: EN_NOW,
+    expected: "skipped 2 times, next at 22 Dec, 09:05",
+  },
+  {
+    name: "repeat-could-not-open in another zone",
+    line: line("repeat-could-not-open", `could not open repeat at ${at}: disk full`, { at, detail: "disk full", zone: "Europe/Paris" }),
+    reading: ZH_NOW,
+    expected: "无法打开重复任务：在 周二 09:05 (Europe/Paris)：disk full",
+  },
+  {
+    name: "repeat-could-not-open from an older server",
+    line: line("repeat-could-not-open", "could not open repeat: disk full", { detail: "disk full" }),
+    reading: ZH_NOW,
+    expected: "无法打开重复任务：disk full",
+  },
+  {
+    name: "English repeat-could-not-open in another zone",
+    line: line("repeat-could-not-open", `could not open repeat at ${at}: disk full`, { at, detail: "disk full", zone: "Europe/Paris" }),
+    reading: EN_NOW,
+    expected: "could not open repeat Tuesday at 09:05 (Europe/Paris): disk full",
+  },
+  {
+    name: "English repeat-could-not-open from an older server",
+    line: line("repeat-could-not-open", "could not open repeat: disk full", { detail: "disk full" }),
+    reading: EN_NOW,
+    expected: "could not open repeat: disk full",
+  },
   { name: "English other line", line: line("check-failed", "check failed 2 times: boom", { times: 2, detail: "boom" }), reading: EN, expected: "check failed 2 times: boom" },
 ];
 
