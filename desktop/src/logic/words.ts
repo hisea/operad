@@ -202,6 +202,8 @@ const en = {
   // ADR 0002 D2: the words of a chain (owner, 2026-12-19). A kind's name is the project's own.
   waitingForYou: "waiting for you",
   waitingForPlace: "waiting for a place",
+  waitingForApproval: (kind: string): string => `waiting for you to approve the ${kind} link`,
+  waitingForAcceptance: "waiting for you to accept the task",
   secondTime: "second time",
   failedTimes: (count: number): string => `failed ${count} times`,
   sentBack: (count: number): string => `sent back ${count} ${count === 1 ? "time" : "times"}`,
@@ -549,6 +551,8 @@ const zhHans: Words = {
 
   waitingForYou: "等你处理",
   waitingForPlace: "等待空位",
+  waitingForApproval: (kind) => `等你批准 ${kind} 环节`,
+  waitingForAcceptance: "等你验收任务",
   secondTime: "第二次",
   failedTimes: (count) => `失败 ${count} 次`,
   sentBack: (count) => `退回 ${count} 次`,

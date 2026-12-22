@@ -18,7 +18,7 @@ operad does four things for one person:
 
 - **Bots.** A bot is a chat that does not end. It has its own memory, shares a wiki (the knowledge base) with your other bots, and can run work on a schedule.
 - **Tasks in a project.** You talk to the project's chat; its agent splits the work into tasks, follows them and gets them merged.
-- **Any coding agent.** Claude Code, Codex, pi, Grok, Antigravity (agy) and radian. A chat, a bot or a task names the agent it runs on.
+- **Any coding agent.** Claude Code, Codex, pi, Grok and Antigravity (agy). A chat, a bot or a task names the agent it runs on.
 - **Desktop and phone.** Both are apps for the one server on your computer. No cloud service sits between them.
 
 There is no command line for daily work ([ADR 0001](docs/adr/0001-direction.md), [ADR 0002](docs/adr/0002-core-boundary.md)).

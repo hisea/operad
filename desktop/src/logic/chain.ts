@@ -157,8 +157,12 @@ export function chainLine(task: TaskSummary, now: number): string | undefined {
   if (task.state === "pending") {
     if (link?.state === "failed") return link.failures > 1 ? WORDS.failedTimes(link.failures) : (task.reason ?? WORDS.failed);
     // The end of a chain waits for the person as a person link does; any other reason says what stopped it.
-    if (link?.state === "waiting" && link.doer === "person") return WORDS.waitingForYou;
-    return task.reason === undefined || task.reason === "waiting for acceptance" ? WORDS.waitingForYou : task.reason;
+    if (link?.state === "waiting" && link.doer === "person") return WORDS.waitingForApproval(kindName(link.kind));
+    return task.reason === undefined || task.reason === "waiting for acceptance"
+      ? WORDS.waitingForYou
+      : task.reason === "waiting for you to accept the task"
+        ? WORDS.waitingForAcceptance
+        : task.reason;
   }
   if (waitsForPlace(task.reason)) return WORDS.waitingForPlace;
   if (task.step === "prepare" || task.step === "merge" || link === undefined) {
@@ -209,7 +213,7 @@ function rowLinkText(task: TaskSummary, link: LinkProgress, now: number): string
     case "later":
       return "";
     case "waiting":
-      return link.doer === "person" ? WORDS.waitingForYou : (task.reason ?? "");
+      return link.doer === "person" ? WORDS.waitingForApproval(kindName(link.kind)) : (task.reason ?? "");
     case "failed":
       return task.state === "pending" ? (task.reason ?? WORDS.failed) : WORDS.failed;
     case "stopped":
@@ -239,7 +243,7 @@ export function mayCheckAgain(task: ChainState): boolean {
 
 // --- the opened task ------------------------------------------------------
 
-type ChainDetail = Pick<TaskDetail, "chain" | "links"> & { readonly step?: TaskDetail["step"] };
+type ChainDetail = Pick<TaskDetail, "chain" | "links" | "asks"> & { readonly step?: TaskDetail["step"] };
 
 /** What shows a link: the task's own chat, another task's chat, the output of commands, an approval or findings. */
 export type LinkView = "own" | "agent" | "exec" | "person" | "review";
@@ -462,7 +466,7 @@ export interface LinkRecord {
 function recordState(detail: ChainDetail, link: TaskLink): Pick<LinkRecord, "icon" | "state"> {
   const doer = detail.chain?.find((item) => item.kind === link.kind)?.doer ?? "agent";
   if (link.state === "open") {
-    if (doer === "person") return { icon: namedStateIcon("state-pending"), state: WORDS.waitingForYou };
+    if (doer === "person") return { icon: namedStateIcon("state-pending"), state: WORDS.waitingForApproval(kindName(link.kind)) };
     if (detail.step === "merge" || link.kind === "merge") return { icon: namedStateIcon("state-merging"), state: STATE_WORDS.working };
     return { icon: namedStateIcon(doer === "exec" ? "state-checking" : "state-working"), state: STATE_WORDS.working };
   }
@@ -496,12 +500,12 @@ export function linkRecord(detail: ChainDetail, link: TaskLink, now: number): Li
 
 /** Whether an approval names anything to look at. */
 export function asksSomething(asks: TaskLink["asks"]): asks is NonNullable<TaskLink["asks"]> {
-  return asks !== undefined && ((asks.result ?? "") !== "" || asks.files.length > 0);
+  return asks !== undefined && ((asks.result ?? "") !== "" || asks.files.length > 0 || asks.commit !== undefined);
 }
 
-/** The open person link of a task and what it asks approval of. */
+/** The task's approval: its own when it waits, else that of its open person link. */
 export function askedApproval(detail: ChainDetail | undefined): TaskLink["asks"] {
-  return detail?.links?.find((link) => link.state === "open")?.asks;
+  return detail?.asks ?? detail?.links?.find((link) => link.state === "open")?.asks;
 }
 
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
