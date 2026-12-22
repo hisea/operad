@@ -121,14 +121,14 @@ WantedBy=default.target
     expect(systemdUnitText(spec("linux", { path: unix }))).toContain('Environment="PATH=/usr/bin:/opt/bin"');
 
     const windows = ["C:\\bin", "", ".", "rel\\bin", "C:\\bin", "D:\\tools", "C:\\bin"].join(";");
-    expect(servicePath(windows, "win32")).toBe("C:\\bin;D:\\tools");
+    expect(servicePath(windows, "", [], "win32", true)).toBe("C:\\bin;D:\\tools");
     // The Windows task carries no PATH.
     expect(taskXmlText(spec("win32", { path: windows }))).not.toContain("PATH");
   });
 
   test("a PATH with no absolute folder keeps the default system PATH", () => {
-    expect(servicePath("./bin::.:rel/path", "linux")).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
-    expect(servicePath("", "win32")).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
+    expect(servicePath("./bin::.:rel/path", "", [], "linux", true)).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
+    expect(servicePath("", "", [], "win32", true)).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
     expect(launchAgentText(spec("darwin", { path: "./bin" }))).toContain("<string>/usr/bin:/bin:/usr/sbin:/sbin</string>");
     expect(systemdUnitText(spec("linux", { path: "./bin" }))).toContain('Environment="PATH=/usr/bin:/bin:/usr/sbin:/sbin"');
   });
