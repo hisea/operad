@@ -394,6 +394,11 @@ const en = {
   lastSeen: (span: string): string => `Last seen ${span} ago`,
   // ADR 0002 D2: a bot's tool servers in its settings (not yet approved by the owner). "Name", "Command", "Add", "Cancel", "Remove" and "Nothing here" are the words above.
   toolServers: "Tool servers",
+  // ADR 0002 D2: the skills menu of a bot's message field (owner, 2026-12-22, approved). "On", "Off" and "Waiting for you" are a tool server's states only.
+  manageSkills: "Manage skills",
+  serverOn: "On",
+  serverOff: "Off",
+  serverWaiting: "Waiting for you",
   addToolServer: "Add a tool server…",
   // ADR 0002 D2 (owner, 2026-12-21): reading the wiki, the knowledge base the bots write.
   wiki: "Wiki",
@@ -715,6 +720,10 @@ const zhHans: Words = {
   offline: "离线",
   lastSeen: (span) => `${span}前在线`,
   toolServers: "工具服务",
+  manageSkills: "管理技能",
+  serverOn: "开",
+  serverOff: "关",
+  serverWaiting: "等你确认",
   addToolServer: "添加工具服务…",
   wiki: "知识库",
   searchTheWiki: "搜索知识库",

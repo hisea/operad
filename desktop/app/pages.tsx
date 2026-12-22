@@ -63,8 +63,8 @@ export type Route =
   | { readonly page: "bot"; readonly bot: string; readonly name: string; readonly chat: string }
   /** The New bot page on the sheet; `back` is where the person was, which Cancel goes back to. */
   | { readonly page: "botnew"; readonly back: Route }
-  /** A bot's settings, from the bar of its chat. */
-  | { readonly page: "botsettings"; readonly bot: string; readonly name: string; readonly chat: string }
+  /** A bot's settings, from the bar of its chat or the skills menu of its message field; `section` is where the page opens. */
+  | { readonly page: "botsettings"; readonly bot: string; readonly name: string; readonly chat: string; readonly section?: "skills" | "servers" }
   // One topic of a bot (a chat beside its own); `rename` opens it with the title in edit.
   | { readonly page: "topic"; readonly bot: string; readonly name: string; readonly chat: string; readonly rename?: boolean }
   // A bot's All topics page.

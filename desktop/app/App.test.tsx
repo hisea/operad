@@ -70,6 +70,9 @@ interface World {
   readonly chainAsked: string[];
   /** Optional chats by id. */
   readonly chats: Map<string, unknown>;
+  toolServers?: { name: string; state: string }[];
+  /** The tool servers bot b1 has in its settings; unset, none. */
+  botServers?: { name: string; command: string; args: string[]; envNames: string[] }[];
   /** The skills `GET /v1/chats/<id>/tools` says; none set answers as an older server does. */
   skills?: { name: string; description?: string }[];
   /** How often that was asked. */
@@ -242,7 +245,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     // Before the bot itself: its topics.
     [`GET ${origin}/v1/bots/*/topics`]: guard(() => ({ body: { topics: w.topics } })),
     [`GET ${origin}/v1/bots/*`]: guard((request) => {
-      if (request.url.split("/").at(-1) !== "options") return { body: { id: "b1", name: "Scout", agent: "claude", chat: "chat-b1", folder: `${HOME}/.operad/bots/scout`, access: "full", skillPaths: [] } };
+      if (request.url.split("/").at(-1) !== "options") return { body: { id: "b1", name: "Scout", agent: "claude", chat: "chat-b1", folder: `${HOME}/.operad/bots/scout`, access: "full", skillPaths: [], ...(w.botServers === undefined ? {} : { mcpServers: w.botServers }) } };
       return w.botOptions === undefined ? { status: 404, body: { message: "there are no options" } } : { body: w.botOptions };
     }),
     [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
@@ -304,7 +307,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     ),
     [`GET ${origin}/v1/chats/*/tools`]: guard(() => {
       w.toolReads = (w.toolReads ?? 0) + 1;
-      return w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: [] } };
+      return w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: w.toolServers ?? [] } };
     }),
     [`GET ${origin}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
@@ -10991,6 +10994,8 @@ test('"/" lists the bot\'s skills after the commands, and choosing one puts its 
   w.chats.set("chat-b1", skillChat());
   w.skills = [{ name: "pdf", description: "Reads PDF files." }, { name: "new", description: "Named like a command." }];
   const app = await openBotChat(w);
+  // Each message field made so far has read once, for its skills button.
+  const before = w.toolReads ?? 0;
   await app.type("id:draft", "/");
   await app.waitFor("id:command:/pdf");
   expect(app.shows("id:command:/pdf >> text:Reads PDF files.")).toBe(true);
@@ -11005,13 +11010,13 @@ test('"/" lists the bot\'s skills after the commands, and choosing one puts its 
   await app.keyboard.press("x");
   expect(app.value("id:draft")).toBe("/pdf x");
   expect(w.sent.get("message") ?? []).toEqual([]);
-  expect(w.toolReads).toBe(1);
+  expect(w.toolReads).toBe(before + 1);
   // Asked again the next time, so a skill added since shows.
   w.skills = [{ name: "tea" }];
   for (let left = "/pdf x".length; left > 0; left -= 1) await app.keyboard.press("Backspace");
   await app.type("id:draft", "/");
   await app.waitFor("id:command:/tea");
-  expect(w.toolReads).toBe(2);
+  expect(w.toolReads).toBe(before + 2);
 });
 
 test("a long list of skills scrolls, and the arrows keep the marked row in view", async () => {
@@ -11037,9 +11042,10 @@ test("a server that says nothing of skills lists only the commands", async () =>
   w.botsResponse = () => namedBot("Tech Lead");
   w.chats.set("chat-b1", skillChat());
   const app = await openBotChat(w);
+  const before = w.toolReads ?? 0;
   await app.type("id:draft", "/");
   await app.waitFor("id:command:/model");
-  await app.waitUntil(() => w.toolReads === 1);
+  await app.waitUntil(() => w.toolReads === before + 1);
   expect(app.shows("id:command:/pdf")).toBe(false);
   expect(app.shows("id:command:/reflect")).toBe(true);
 });
@@ -11100,6 +11106,242 @@ test("a task event read with its detail keeps a held review task's chip at one b
   await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
   expect(app.count(`id:chip:${B} >> id:bar:done`)).toBe(0);
+});
+
+// --- The skills menu (board ComposerSkills) ----------------------------------
+
+const SKILLS = [
+  { name: "review", description: "Read the recent chats and propose what to remember." },
+  { name: "learn-link", description: "Fetch a page, a post or a video, write a summary in two languages and file it in the wiki with its tags and the notes it relates to." },
+  { name: "weread" },
+];
+const SERVERS = [
+  { name: "wiki", state: "on" },
+  { name: "calendar", state: "waiting" },
+  { name: "linear", state: "off" },
+];
+
+/** A claude bot whose chat has the skills and tool servers given; `takes` is what the server's options say of claude. */
+function skillWorld(skills: { name: string; description?: string }[] | null = SKILLS, servers = SERVERS, takes = true): World {
+  const w = running();
+  w.botsResponse = () => namedBot("Tech Lead");
+  w.chats.set("chat-b1", { ...skillChat(), agent: "claude" });
+  if (skills !== null) w.skills = skills;
+  w.toolServers = servers;
+  w.botOptions = { ...BOT_OPTIONS, agents: BOT_OPTIONS.agents.map((agent) => ({ ...agent, skills: takes })) };
+  return w;
+}
+
+async function openSkills(w: World, options: Parameters<typeof openBotChat>[1] = {}) {
+  const app = await openBotChat(w, options);
+  await app.waitFor("id:skills-menu");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skills-popup");
+  return app;
+}
+
+const marked = (app: TestApp): string | undefined => SKILLS.map((skill) => skill.name).find((name) => app.accessibility(`id:skill-row:${name}`)?.selected === true);
+
+test("the skills button stands between the plus and the model's name, and its menu lists the skills and the tool servers over the field", async () => {
+  const app = await openSkills(skillWorld());
+  const plus = box(app, "id:add-file");
+  const button = box(app, "id:skills-menu");
+  expect([button.width, button.height]).toEqual([32, 32]);
+  expect(button.x).toBe(plus.x + plus.width + 2);
+  expect(box(app, "id:model-menu").x).toBeGreaterThan(button.x + button.width);
+  const popup = box(app, "id:skills-popup");
+  const field = box(app, "id:message-field");
+  // 360 wide with 6 of padding, its bottom 8 above the field, 22 in from the field's left edge.
+  expect(popup.width).toBe(360 - 12);
+  expect(popup.x).toBe(field.x + 22 + 6);
+  expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+  expect(app.shows("id:skill-row:review >> text:Read the recent chats and propose what to remember.")).toBe(true);
+  // At most two lines of a description, 16 each.
+  expect(box(app, "id:skill-description:learn-link").height).toBe(32);
+  expect(app.shows("id:skills-popup >> text:Tool servers")).toBe(true);
+  expect(app.shows("id:manage-skills >> text:Manage skills")).toBe(true);
+});
+
+test("with messages waiting over the field, the skills menu still opens 8 above the field and 22 in", async () => {
+  const w = skillWorld();
+  const waiting = ["First", "Second"].map((text, index) => ({ id: `w${index}`, from: "person", text, attachments: [], time: 2_000 + index }));
+  w.chats.set("chat-b1", { ...skillChat(), agent: "claude", waiting });
+  const app = await openSkills(w);
+  const popup = box(app, "id:skills-popup");
+  const field = box(app, "id:message-field");
+  expect(box(app, "id:waiting").height).toBeGreaterThan(0);
+  expect(popup.x).toBe(field.x + 22 + 6);
+  expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+});
+
+for (const [language, on, off, waiting, manage] of [
+  ["en-US", "On", "Off", "Waiting for you", "Manage skills"],
+  ["zh-CN", "开", "关", "等你确认", "管理技能"],
+] as const) {
+  test(`${language}: each tool server's state is said in words, and only a waiting one has a dot`, async () => {
+    const app = await openSkills(skillWorld(), { languages: [language] });
+    expect(app.shows(`id:tool-server:wiki >> text:${on}`)).toBe(true);
+    expect(app.shows(`id:tool-server:linear >> text:${off}`)).toBe(true);
+    expect(app.shows(`id:tool-server:calendar >> text:${waiting}`)).toBe(true);
+    expect(app.accessibility("id:tool-server:calendar")?.name).toContain(waiting);
+    expect(app.shows("id:tool-server-dot:calendar")).toBe(true);
+    expect(app.shows("id:tool-server-dot:wiki")).toBe(false);
+    expect(app.shows(`id:manage-skills >> text:${manage}`)).toBe(true);
+  });
+}
+
+test("choosing a skill puts its name in place of the /word, keeps the rest, closes the menu, sends nothing and leaves the caret at the end", async () => {
+  const w = skillWorld();
+  const app = await openBotChat(w);
+  await app.waitFor("id:skills-menu");
+  await app.type("id:draft", "/old about tea");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skills-popup");
+  await app.press("id:skill-row:learn-link");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/learn-link about tea");
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("/learn-link about teax");
+  expect(w.sent.get("message") ?? []).toEqual([]);
+});
+
+test("in the skills menu the arrows, Home and End mark a skill and Return chooses it", async () => {
+  const w = skillWorld();
+  const app = await openSkills(w);
+  expect(marked(app)).toBe("review");
+  await app.keyboard.press("ArrowDown");
+  expect(marked(app)).toBe("learn-link");
+  await app.keyboard.press("ArrowUp");
+  await app.keyboard.press("ArrowUp");
+  expect(marked(app)).toBe("weread");
+  await app.keyboard.press("Home");
+  expect(marked(app)).toBe("review");
+  await app.keyboard.press("End");
+  expect(marked(app)).toBe("weread");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/weread ");
+  expect(w.sent.get("message") ?? []).toEqual([]);
+});
+
+test("Escape closes the skills menu and gives the focus back to its button", async () => {
+  const app = await openSkills(skillWorld());
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  // Return presses what has the focus.
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:skills-popup");
+});
+
+test("the search narrows the skills and leaves the tool servers, says when no skill fits, and starts empty again", async () => {
+  const app = await openSkills(skillWorld());
+  await app.type("id:skill-search", "wiki");
+  await app.waitFor("id:skill-row:review", { state: "gone" });
+  expect(app.shows("id:skill-row:learn-link")).toBe(true);
+  expect(app.shows("id:tool-server:linear")).toBe(true);
+  await app.clear("id:skill-search");
+  await app.type("id:skill-search", "zz");
+  await app.waitFor("id:skills-empty");
+  expect(app.shows("id:skills-popup >> text:Nothing here")).toBe(true);
+  expect(app.shows("id:tool-server:wiki")).toBe(true);
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skill-row:review");
+  expect(app.value("id:skill-search")).toBe("");
+});
+
+test("a long list in the skills menu is 252 high and scrolls with the arrows", async () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({ name: `skill-${String(index).padStart(2, "0")}` }));
+  const app = await openSkills(skillWorld(many));
+  expect(box(app, "id:skill-rows").height).toBe(252);
+  await app.keyboard.press("End");
+  const rows = box(app, "id:skill-rows");
+  const last = box(app, "id:skill-row:skill-29");
+  expect(last.y + last.height).toBeLessThanOrEqual(rows.y + rows.height + 1);
+});
+
+test("an agent that takes skills and has none, and no tool server, gets the menu with no search field", async () => {
+  const app = await openSkills(skillWorld([], []));
+  expect(app.shows("id:skill-search")).toBe(false);
+  expect(app.shows("id:skills-empty")).toBe(true);
+  expect(app.shows("id:tool-servers-empty")).toBe(true);
+  expect(app.shows("id:skills-popup >> text:Nothing here >> nth=1")).toBe(true);
+  // The keyboard is in the menu: Return presses its row to the bot's settings.
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:bot-settings");
+});
+
+for (const [name, world] of [
+  ["a server that cannot say", () => skillWorld(null, [])],
+  ["an agent that takes neither skills nor tool servers", () => skillWorld([], [], false)],
+] as const) {
+  test(`${name}: there is no skills button`, async () => {
+    const w = world();
+    const app = await openBotChat(w);
+    await app.waitUntil(() => (w.toolReads ?? 0) > 0);
+    expect(app.shows("id:add-file")).toBe(true);
+    expect(app.shows("id:skills-menu")).toBe(false);
+  });
+}
+
+test("the skills menu's list is read again each time it opens", async () => {
+  const w = skillWorld();
+  const app = await openSkills(w);
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:skills-popup", { state: "gone" });
+  w.skills = [{ name: "tea" }];
+  w.toolServers = [{ name: "files", state: "on" }];
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skill-row:tea");
+  expect(app.shows("id:skill-row:review")).toBe(false);
+  expect(app.shows("id:tool-server:files")).toBe(true);
+});
+
+test('the list "/" is away while the skills menu is open', async () => {
+  const app = await openBotChat(skillWorld());
+  await app.waitFor("id:skills-menu");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:commands");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:skills-popup");
+  await app.waitFor("id:commands", { state: "gone" });
+});
+
+for (const [row, part] of [
+  ["id:manage-skills", "id:section:skills"],
+  ["id:tool-server:linear", "id:section:servers"],
+] as const) {
+  test(`${row} opens the bot's settings at ${part}`, async () => {
+    const w = skillWorld();
+    // Enough tool servers that the page is long enough to bring either part to its top.
+    w.botServers = Array.from({ length: 14 }, (_, index) => ({ name: `server-${index}`, command: "true", args: [], envNames: [] }));
+    const app = await openSkills(w);
+    await app.press(row);
+    await app.waitFor("id:bot-settings");
+    await app.waitFor(part);
+    // The part stands at the top of the page's scrolling area.
+    await app.waitUntil(() => Math.abs(box(app, part).y - box(app, "id:bot-scroll").y) <= 1);
+  });
+}
+
+test("Back from the settings opened in a topic goes to the bot's own chat, not the topic", async () => {
+  const w = topicWorld();
+  w.chats.set("chat-b1", botChat());
+  w.skills = SKILLS;
+  const app = await openApp(w);
+  await app.waitFor("id:nav:bot:b1");
+  await app.press("id:nav:bot:b1");
+  await app.waitFor("id:nav:topic:bot-b1.topic-1");
+  await app.press("id:nav:topic:bot-b1.topic-1");
+  await app.waitFor("id:skills-menu");
+  await app.press("id:skills-menu");
+  await app.waitFor("id:manage-skills");
+  await app.press("id:manage-skills");
+  await app.waitFor("id:bot-settings");
+  await app.press("id:back");
+  // The bot's page, with the bot's own chat beside its tasks.
+  await app.waitFor("id:who:m2");
 });
 
 // The button that jumps to the end of a chat or a running output (boards ChatJump).
