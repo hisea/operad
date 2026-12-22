@@ -197,7 +197,7 @@ const PASSES: readonly (readonly [string, TaskFields, boolean, Partial<Task>])[]
 describe("a task of the fixed steps whose checks passed", () => {
   test.each(PASSES)("%s", (_name, fields, busy, expected) => {
     const other = taskRecord({ id: "o", state: "working", step: "merge" });
-    const next = afterCheckPassed(taskRecord(fields), NOW, () => byId(...(busy ? [other] : [])));
+    const next = afterCheckPassed(taskRecord(fields), NOW, () => byId(...(busy ? [other] : [])), undefined);
     for (const [key, value] of Object.entries(expected)) {
       expect([key, next[key as keyof Task]]).toEqual([key, value]);
     }
@@ -216,7 +216,7 @@ const FAILS: readonly (readonly [string, TaskFields, number, "wait" | "requeue" 
 describe("a task of the fixed steps whose check failed", () => {
   test.each(FAILS)("%s", (_name, fields, fails, kind, expected) => {
     const task = taskRecord({ ...atCheck, ...fields });
-    const result = afterCheckFailed(task, { ...task, fails, lastFailure: "red" }, NOW, 2);
+    const result = afterCheckFailed(task, { ...task, fails }, "check failed 2 times: red", NOW, 2);
     expect(result.kind).toBe(kind);
     for (const [key, value] of Object.entries(expected)) {
       expect([key, result.task[key as keyof Task]]).toEqual([key, value]);

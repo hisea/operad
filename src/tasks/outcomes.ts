@@ -8,7 +8,7 @@ import { chainMayBeAccepted, checksFailedOn, mergeCheckDecides, replyReturn } fr
 import { MergeCancelledError, TaskAuthorisationError, TaskClosedError, TaskStateError } from "./errors.ts";
 import { replyLinks } from "./links.ts";
 import { changeTask } from "./task-record.ts";
-import { doneWith, mergingOrWaiting, pendingWith, queuedAgain, workingAgain } from "./task-moves.ts";
+import { doneWith, mergingOrWaiting, NO_AGENT, pendingWith, queuedAgain, workingAgain } from "./task-moves.ts";
 import {
   closedReason,
   mergeInProgress,
@@ -146,19 +146,25 @@ export function assertMayMerge(task: Task, revision: number | undefined): void {
   }
 }
 
-/** An accepted task ends when it has nothing to merge; otherwise it merges, or waits for the merge before it. */
-export function doneOrMerging(accepted: Task, now: number, tasks: Tasks): Task {
+/**
+ * An accepted task ends when it has nothing to merge; otherwise it merges, or
+ * waits for the merge before it, or, when its project is not served any more
+ * (`unserved`), for the project.
+ */
+export function doneOrMerging(accepted: Task, now: number, tasks: Tasks, unserved: string | undefined): Task {
   if (!needsMerge(accepted)) return doneWith(accepted, now, accepted.result ?? lastMessage(accepted));
-  return mergingOrWaiting(accepted, now, mergeInProgress(accepted, tasks()));
+  const busy = mergeInProgress(accepted, tasks());
+  const next = mergingOrWaiting(accepted, now, busy);
+  return busy ? { ...next, reason: unserved ?? next.reason } : next;
 }
 
 /** A task of the fixed steps whose checks passed: it goes on by itself, or waits for the person. */
-export function afterCheckPassed(passed: Task, now: number, tasks: Tasks): Task {
+export function afterCheckPassed(passed: Task, now: number, tasks: Tasks, unserved: string | undefined): Task {
   if (passed.rules.doneBy === "checks") {
     const accepted = needsMerge(passed)
       ? changeTask(passed, now, { accepted: true, acceptedBy: "itself" })
       : passed;
-    return doneOrMerging(accepted, now, tasks);
+    return doneOrMerging(accepted, now, tasks, unserved);
   }
   return doneUnchanged(passed)
     ? doneWith(passed, now, passed.result ?? lastMessage(passed))
@@ -167,18 +173,18 @@ export function afterCheckPassed(passed: Task, now: number, tasks: Tasks): Task 
 
 /**
  * A task of the fixed steps whose check failed, `failed` with the failure
- * already counted: it waits for the person, waits for a place in its queue to
+ * already counted and `waits` the line that says so: it waits for the person, waits for a place in its queue to
  * work again, or works again where it is.
  */
 export function afterCheckFailed(
   task: Task,
   failed: Task,
+  waits: string,
   now: number,
   maxFailures: number,
 ): { readonly kind: "wait" | "requeue" | "again"; readonly task: Task } {
   if (failed.fails >= maxFailures) {
-    const reason = `check failed ${failed.fails} times: ${failed.lastFailure ?? ""}`;
-    return { kind: "wait", task: pendingWith(failed, now, reason) };
+    return { kind: "wait", task: pendingWith(failed, now, waits) };
   }
   const prepare = task.prepareAgain === true;
   // It held no place at its check, so it waits for one, as after a review.
@@ -221,7 +227,7 @@ export function checkedAgainLater(
       state: "queued",
       step: task.head > 0 ? "check" : undefined,
       reason: `waiting for tasks: ${waiting.join(", ")}`,
-      agent: undefined,
+      ...NO_AGENT,
     });
   }
   if (task.head === 0) {
@@ -229,10 +235,10 @@ export function checkedAgainLater(
       state: "queued",
       step: undefined,
       reason: places.queuedReason(task),
-      agent: undefined,
+      ...NO_AGENT,
     });
   }
-  const queued = changeTask(invalidated, now, { state: "queued", step: "check", reason: note });
+  const queued = changeTask(invalidated, now, { ...NO_AGENT, state: "queued", step: "check", reason: note });
   const decision = places.decide(queued);
   if (decision.ok) return places.start(queued);
   if (decision.blockedBy === "closed") {

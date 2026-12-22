@@ -100,6 +100,7 @@ const zh = {
   acceptedAfterReview: (id: string): string => `已按审查 ${id} 验收。`,
   acceptedRelayed: (session: string): string => `你已验收，由 ${session} 转达。`,
   mergedInto: (branch: string): string => `已合并到 ${branch}。`,
+  unfinishedCommitted: (commit: string): string => `未完成的改动已提交为 ${commit}。`,
   mergedUnchecked: (branch: string): string => `未通过测试就合并到了 ${branch}。`,
   toolServersOff: (reason: string): string => `其他来源的工具服务已关闭：${reason}。`,
   toolServerOff: (server: string, reason: string): string => `工具服务 “${server}” 已关闭：${reason}。`,
@@ -443,6 +444,8 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.acceptedRelayed(line.session ?? "");
     case "merged-into":
       return zh.mergedInto(line.branch ?? "");
+    case "unfinished-committed":
+      return zh.unfinishedCommitted(line.id ?? "");
     case "merged-unchecked":
       return zh.mergedUnchecked(line.branch ?? "");
     case "tool-servers-off":
