@@ -109,6 +109,15 @@ import { QueueStart } from "./queue-start.ts";
 import { TaskOpening } from "./task-opening.ts";
 import { RepeatSchedule } from "./repeat-schedule.ts";
 import { restoreTasks } from "./task-restart.ts";
+import {
+  doneWith,
+  inReview,
+  mergingOrWaiting,
+  pendingWith,
+  queuedAgain,
+  uncheckedAgain,
+  workingAgain,
+} from "./task-moves.ts";
 
 /**
  * What stands for a task's result when its agent said nothing. A review has
@@ -349,16 +358,7 @@ class TaskService implements Tasks {
       if (task.state === "working") this.places.stopTaskSession(id);
       clearCheckWait(this.store, id);
       this.running.abortActive(id);
-      const invalidated = changeTask(changed, now, {
-        checked: -1,
-        fails: 0,
-        lastFailure: undefined,
-        accepted: false,
-        acceptedBy: undefined,
-        unchecked: undefined,
-        failedRevision: undefined,
-        mergingRevision: undefined,
-      });
+      const invalidated = uncheckedAgain(changed, now);
       const again = changed.unworked === true ? invalidated : atCheckAgain(invalidated);
       if (again === undefined) {
         changed = withoutCheck(invalidated, changed.accepted, now);
@@ -490,16 +490,7 @@ class TaskService implements Tasks {
     const now = this.clock();
     clearCheckWait(this.store, id);
     this.running.abortActive(id);
-    const invalidated = changeTask(again, now, {
-      checked: -1,
-      fails: 0,
-      lastFailure: undefined,
-      accepted: false,
-      acceptedBy: undefined,
-      unchecked: undefined,
-      failedRevision: undefined,
-      mergingRevision: undefined,
-    });
+    const invalidated = uncheckedAgain(again, now);
     const next =
       task.state === "pending"
         ? this.checkAgain(task, invalidated, map, now, "checks run again")
@@ -669,13 +660,7 @@ class TaskService implements Tasks {
       const map = taskMap(this.store);
       const queued = replyLinks(
         task,
-        changeTask(withMessage, now, {
-          state: "queued",
-          step: unplacedCheck && task.prepareAgain === true ? "prepare" : undefined,
-          reason: undefined,
-          agent: undefined,
-          mergingRevision: undefined,
-        }),
+        queuedAgain(withMessage, now, unplacedCheck && task.prepareAgain === true ? "prepare" : undefined),
         now,
         fromPersonOrOpener,
       );
@@ -688,12 +673,7 @@ class TaskService implements Tasks {
       // A merge holds no place: a reply stops it and returns the task to its queue.
       const preparing = task.prepareAgain === true;
       const map = taskMap(this.store);
-      const queued = changeTask(withMessage, now, {
-        state: "queued",
-        step: preparing ? "prepare" : undefined,
-        reason: undefined,
-        agent: undefined,
-        mergingRevision: undefined,
+      const queued = changeTask(queuedAgain(withMessage, now, preparing ? "prepare" : undefined), now, {
         prepareCancelled: undefined,
       });
       const next = this.places.refreshDependencyState(queued, map, now);
@@ -704,17 +684,8 @@ class TaskService implements Tasks {
     if (task.state === "working") {
       this.places.stopTaskSession(id);
       const preparing = task.step === "prepare" || task.prepareAgain === true;
-      const moved = changeTask(withMessage, now, {
-        state: "working",
-        step: preparing ? "prepare" : "work",
-        reason: undefined,
-        mergingRevision: undefined,
-        ...(preparing
-          ? {
-              prepareRun: task.prepareRun + 1,
-              prepareCancelled: task.step === "prepare" ? true : undefined,
-            }
-          : { prepareCancelled: undefined }),
+      const moved = changeTask(workingAgain(withMessage, now, preparing), now, {
+        prepareCancelled: task.step === "prepare" ? true : undefined,
       });
       return saveTask(this.store, replyLinks(task, moved, now, true), "tasks:reply");
     }
@@ -722,13 +693,8 @@ class TaskService implements Tasks {
     const map = taskMap(this.store);
     const blockedClosed = unwaivedClosedAfter(task, map);
     if (blockedClosed.length > 0) {
-      const waivedTask = changeTask(withMessage, now, {
+      const waivedTask = changeTask(queuedAgain(withMessage, now), now, {
         waived: [...task.waived, ...blockedClosed],
-        state: "queued",
-        step: undefined,
-        reason: undefined,
-        agent: undefined,
-        mergingRevision: undefined,
       });
       const next = this.places.refreshDependencyState(waivedTask, map, now);
       const saved = saveTask(this.store, next, "tasks:reply");
@@ -737,13 +703,7 @@ class TaskService implements Tasks {
     }
     // A pending task holds no place (D8): it goes back to its queue and waits
     // for a place before it works on the new message.
-    const queued = changeTask(withMessage, now, {
-      state: "queued",
-      step: undefined,
-      reason: undefined,
-      agent: undefined,
-      mergingRevision: undefined,
-    });
+    const queued = queuedAgain(withMessage, now);
     const next = this.places.refreshDependencyState(queued, map, now);
     const saved = saveTask(this.store, next, "tasks:reply");
     this.places.leaveWorking(id);
@@ -783,13 +743,7 @@ class TaskService implements Tasks {
       const closedIds = unwaivedClosedAfter(candidate, map);
       if (closedIds.length === 0) continue;
       if (candidate.state === "working") this.running.abortActive(candidate.id);
-      const next = changeTask(endOpenLink(candidate, now, "stoppedByPerson"), now, {
-        state: "pending",
-        reason: closedReason(candidate, closedIds),
-        step: undefined,
-        agent: undefined,
-        mergingRevision: undefined,
-      });
+      const next = pendingWith(endOpenLink(candidate, now, "stoppedByPerson"), now, closedReason(candidate, closedIds));
       saveTask(this.store, next, "tasks:dependency-closed");
       this.closeLinkTasks(candidate.id);
     }
@@ -867,13 +821,7 @@ class TaskService implements Tasks {
     }
     const text = requireText(answer, "answer");
     const now = this.clock();
-    const next = changeTask(task, now, {
-      state: "done",
-      step: undefined,
-      reason: undefined,
-      result: text,
-      agent: undefined,
-      mergingRevision: undefined,
+    const next = changeTask(doneWith(task, now, text), now, {
       prepareCancelled: undefined,
       prepareAgain: undefined,
     });
@@ -905,11 +853,7 @@ class TaskService implements Tasks {
     if (run !== undefined && run !== task.prepareRun) return task;
     const text = requireText(conflict, "conflict");
     const now = this.clock();
-    const next = changeTask(task, now, {
-      state: "working",
-      step: "work",
-      reason: undefined,
-      mergingRevision: undefined,
+    const next = changeTask(workingAgain(task, now, false), now, {
       prepareCancelled: undefined,
       prepareAgain: true,
       messages: [...task.messages, { text, time: now, sender: { type: "server" } }],
@@ -944,16 +888,10 @@ class TaskService implements Tasks {
     });
     const changed = accumulatedChanged(task.changed, result.changed);
     if (doneUnchanged({ ...task, changed })) {
-      const done = changeTask(ended, now, {
+      const done = changeTask(doneWith(ended, now, result.result ?? lastMessage(task)), now, {
         head: task.head + 1,
         unworked: undefined,
-        state: "done",
-        step: undefined,
-        reason: undefined,
-        mergingRevision: undefined,
-        agent: undefined,
         changed,
-        result: result.result ?? lastMessage(task),
       });
       const saved = saveTask(this.store, done, "tasks:work-finished");
       this.places.leaveWorking(id);
@@ -1000,13 +938,7 @@ class TaskService implements Tasks {
     // done unseen by a pass that ran nothing; it waits for the person (D3).
     if (task.owner.type === "bot" && task.rules.checks.length === 0) {
       const now = this.clock();
-      const next = changeTask(task, now, {
-        state: "pending",
-        step: undefined,
-        reason: WAITING_FOR_ACCEPTANCE,
-        agent: undefined,
-        mergingRevision: undefined,
-      });
+      const next = pendingWith(task, now, WAITING_FOR_ACCEPTANCE);
       const saved = saveTask(this.store, next, "tasks:awaiting-acceptance");
       this.places.leaveWorking(id);
       return saved;
@@ -1137,40 +1069,18 @@ class TaskService implements Tasks {
       ...(stopsExec ? { changed: task.changed === true } : {}),
     });
     if (!needsMerge(accepted)) {
-      const next = changeTask(accepted, now, {
-        state: "done",
-        step: undefined,
-        result: accepted.result ?? lastMessage(accepted),
-        agent: undefined,
-        mergingRevision: undefined,
-      });
+      const next = doneWith(accepted, now, accepted.result ?? lastMessage(accepted));
       const saved = saveTask(this.store, next, "tasks:accepted");
       this.places.leaveWorking(id);
       return saved;
     }
-    const map = taskMap(this.store);
-    map.set(id, accepted);
-    if (mergeInProgress(accepted, map)) {
-      const queued = changeTask(accepted, now, {
-        state: "queued",
-        step: undefined,
-        reason: "waiting to merge",
-        agent: undefined,
-        mergingRevision: undefined,
-      });
-      const saved = saveTask(this.store, queued, "tasks:accepted-waiting");
+    if (mergeInProgress(accepted, taskMap(this.store))) {
+      const saved = saveTask(this.store, mergingOrWaiting(accepted, now, true), "tasks:accepted-waiting");
       this.places.leaveWorking(id);
       return saved;
     }
     this.places.leaveWorking(id);
-    const next = changeTask(accepted, now, {
-      state: "working",
-      step: "merge",
-      reason: undefined,
-      mergingRevision: accepted.head,
-      agent: undefined,
-      agentModel: undefined,
-    });
+    const next = { ...mergingOrWaiting(accepted, now, false), agentModel: undefined };
     return saveTask(this.store, next, "tasks:accepted");
   }
 
@@ -1197,15 +1107,10 @@ class TaskService implements Tasks {
     }
     this.assertDependenciesDone(task);
     const now = this.clock();
-    const next = changeTask(task, now, {
+    const next = changeTask(doneWith(task, now), now, {
       merged: task.head,
       // The checks passed on the merged content, which is what wrote main.
       ...(mergeCheckDecides(task) && task.unchecked !== task.head ? { checked: task.head } : {}),
-      state: "done",
-      step: undefined,
-      reason: undefined,
-      agent: undefined,
-      mergingRevision: undefined,
     });
     const saved = saveTask(this.store, next, "tasks:merged");
     this.places.leaveWorking(id);
@@ -1243,12 +1148,7 @@ class TaskService implements Tasks {
     if (task.step === "merge") {
       return this.queueAfterMergeFailure(task, now, "tasks:merge-failed", { text, time: now });
     }
-    const next = changeTask(endOpenLink(task, now, "failed"), now, {
-      state: "pending",
-      step: undefined,
-      reason: text,
-      agent: undefined,
-      mergingRevision: undefined,
+    const next = changeTask(pendingWith(endOpenLink(task, now, "failed"), now, text), now, {
       prepareCancelled: undefined,
     });
     const saved = saveTask(this.store, next, "tasks:step-failed");
@@ -1268,14 +1168,9 @@ class TaskService implements Tasks {
       return this.moveChain(task.id, cause, (at, time, limit) => chainFailed(at, failure, time, limit));
     }
     const again = task.prepareAgain === true;
-    const queued = changeTask(task, now, {
-      state: "queued",
-      step: again ? "prepare" : undefined,
-      reason: undefined,
+    const queued = changeTask(queuedAgain(task, now, again ? "prepare" : undefined), now, {
       accepted: false,
       acceptedBy: undefined,
-      mergingRevision: undefined,
-      agent: undefined,
       prepareCancelled: undefined,
       messages: [...task.messages, posted],
     });
@@ -1322,14 +1217,7 @@ class TaskService implements Tasks {
     const latest = latestAutomaticReviewOf(map.values(), id);
     const reviewId = reviewTaskId ?? latest?.id;
     const reviewCommit = reviewId === undefined ? undefined : map.get(reviewId)?.review?.commit;
-    const next = changeTask(task, now, {
-      state: "working",
-      step: "review",
-      reason: undefined,
-      agent: undefined,
-      agentModel: undefined,
-      mergingRevision: undefined,
-    });
+    const next = inReview(task, now);
     const saved = saveTask(
       this.store,
       beginReviewLink(next, now, reviewId, reviewCommit),
@@ -1449,13 +1337,7 @@ class TaskService implements Tasks {
     const queued = this.requireTask(id);
     if (queued.state === "queued" && mergesOnStart(queued)) {
       const now = this.clock();
-      const started = changeTask(queued, now, {
-        state: "working",
-        step: "merge",
-        reason: undefined,
-        mergingRevision: queued.head,
-        agent: undefined,
-      });
+      const started = mergingOrWaiting(queued, now, false);
       saveTask(this.store, started, "tasks:merge-start");
     }
     const task = this.requireWorkingStep(id, "merge");
@@ -1516,14 +1398,7 @@ class TaskService implements Tasks {
     if (task.chainRun !== undefined) return this.moveChain(task.id, "tasks:check-passed", () => linkPassed(passed, now));
     if (passed.rules.doneBy === "checks") {
       if (!needsMerge(passed)) {
-        const next = changeTask(passed, now, {
-          state: "done",
-          step: undefined,
-          reason: undefined,
-          result: passed.result ?? lastMessage(passed),
-          agent: undefined,
-          mergingRevision: undefined,
-        });
+        const next = doneWith(passed, now, passed.result ?? lastMessage(passed));
         const saved = saveTask(this.store, next, "tasks:check-passed");
         this.places.leaveWorking(task.id);
         return saved;
@@ -1532,40 +1407,14 @@ class TaskService implements Tasks {
         accepted: true,
         acceptedBy: "itself",
       });
-      const map = taskMap(this.store);
-      map.set(task.id, accepted);
-      if (mergeInProgress(accepted, map)) {
-        const next = changeTask(accepted, now, {
-          state: "queued",
-          step: undefined,
-          reason: "waiting to merge",
-          agent: undefined,
-          mergingRevision: undefined,
-        });
-        const saved = saveTask(this.store, next, "tasks:check-passed");
-        this.places.leaveWorking(task.id);
-        return saved;
-      }
-      const next = changeTask(accepted, now, {
-        state: "working",
-        step: "merge",
-        reason: undefined,
-        mergingRevision: passed.head,
-        agent: undefined,
-      });
+      const next = mergingOrWaiting(accepted, now, mergeInProgress(accepted, taskMap(this.store)));
       const saved = saveTask(this.store, next, "tasks:check-passed");
       this.places.leaveWorking(task.id);
       return saved;
     }
-    const unchanged = doneUnchanged(passed);
-    const next = changeTask(passed, now, {
-      state: unchanged ? "done" : "pending",
-      step: undefined,
-      reason: unchanged ? undefined : WAITING_FOR_ACCEPTANCE,
-      ...(unchanged ? { result: passed.result ?? lastMessage(passed) } : {}),
-      agent: undefined,
-      mergingRevision: undefined,
-    });
+    const next = doneUnchanged(passed)
+      ? doneWith(passed, now, passed.result ?? lastMessage(passed))
+      : pendingWith(passed, now, WAITING_FOR_ACCEPTANCE);
     const saved = saveTask(this.store, next, "tasks:check-passed");
     this.places.leaveWorking(task.id);
     return saved;
@@ -1577,12 +1426,7 @@ class TaskService implements Tasks {
     const ended = endOpenLink(task, now, "failed", {
       ...(commit === undefined ? {} : { commit }),
     });
-    const next = changeTask(ended, now, {
-      state: "pending",
-      step: undefined,
-      reason: failure,
-      agent: undefined,
-      mergingRevision: undefined,
+    const next = changeTask(pendingWith(ended, now, failure), now, {
       failedRevision: task.head,
     });
     const saved = saveTask(this.store, next, "tasks:check-waiting");
@@ -1606,13 +1450,7 @@ class TaskService implements Tasks {
       return this.moveChain(task.id, "tasks:check-failed", (_at, time, limit) => chainFailed(base, { reason: waits, commit }, time, limit));
     }
     if (fails >= this.maxCheckFailures) {
-      const next = changeTask(base, now, {
-        state: "pending",
-        step: undefined,
-        reason: waits,
-        agent: undefined,
-        mergingRevision: undefined,
-      });
+      const next = pendingWith(base, now, waits);
       const saved = saveTask(
         this.store,
         linkFailedCheck(task, next, now, commit),
@@ -1624,12 +1462,7 @@ class TaskService implements Tasks {
     const again = task.prepareAgain === true;
     if (task.checkUnplaced === true) {
       // It held no place at its check, so it waits for one, as after a review.
-      const queued = changeTask(base, now, {
-        state: "queued",
-        step: again ? "prepare" : undefined,
-        reason: undefined,
-        agent: undefined,
-        mergingRevision: undefined,
+      const queued = changeTask(queuedAgain(base, now, again ? "prepare" : undefined), now, {
         prepareCancelled: undefined,
       });
       const map = taskMap(this.store);
@@ -1639,13 +1472,7 @@ class TaskService implements Tasks {
       this.places.leaveWorking(task.id);
       return saved;
     }
-    const next = changeTask(base, now, {
-      state: "working",
-      step: again ? "prepare" : "work",
-      reason: undefined,
-      mergingRevision: undefined,
-      ...(again ? { prepareRun: task.prepareRun + 1, prepareCancelled: undefined } : {}),
-    });
+    const next = workingAgain(base, now, again);
     return saveTask(
       this.store,
       linkFailedCheck(task, next, now, commit),
