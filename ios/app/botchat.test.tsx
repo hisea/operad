@@ -3,6 +3,8 @@
 // stay in the background, and the messages that wait (edit, withdraw, send now). The server is a stand-in
 // (./stand-in.ts) and the keychain a map; no word here is new: the words are the desktop's.
 import { expect, open, test, type App, type PickFile } from "nsh/test";
+import { operadClient } from "../../desktop/src/api/operad-api";
+import { addFiles, heldOf, removeFile } from "./files";
 import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
@@ -168,6 +170,57 @@ test("a chip is taken back with Remove: an upload on its way stops and what the 
   expect(app.accessibility("id:send")?.disabled).toBe(false);
   await app.press("id:send");
   expect(callsTo(w, "POST", `/v1/chats/${CHAT}/messages`)).toHaveLength(0);
+});
+
+test("Remove while a file is still uploading takes the chip away, and the upload brings nothing back", async () => {
+  const w = botWorld({}, [agent("m1", "A review at ten.")]);
+  w.answers[`/v1/chats/${CHAT}/uploads`] = () => ({ delay: 2_000, body: kept("u1", "notes.txt", 4) });
+  w.answers[`/v1/chats/${CHAT}/uploads/u1`] = () => ({ body: kept("u1", "notes.txt", 4) });
+  const app = await openBot(w);
+  app.onPick(() => [textFile("notes.txt")]);
+  await app.press("id:add-file");
+  await app.waitFor("text:uploading…");
+  await app.press("id:remove:file-1");
+  await app.waitFor("id:chips", { state: "gone" });
+  // The answer comes after the chip went: it stays gone, and the next message carries no file.
+  await clockOf(app).runFor(2_000);
+  expect(app.shows("id:chips")).toBe(false);
+  await app.type("id:draft", "without");
+  await app.press("id:send");
+  await app.waitUntil(() => w.posts.some((post) => post.path === `/v1/chats/${CHAT}/messages`));
+  expect(JSON.parse(w.posts.find((post) => post.path === `/v1/chats/${CHAT}/messages`)?.body ?? "{}")).toEqual({ text: "without" });
+});
+
+// The stand-in of the page's tests drops the answer of a request that was stopped. Here the answer arrives all the same, as
+// when the server had kept the file before the stop reached it.
+test("the server's answer to an upload that was taken back deletes what it kept", async () => {
+  let answer: () => void = () => undefined;
+  let deleted: (path: string) => void = () => undefined;
+  const removal = new Promise<string>((resolve) => {
+    deleted = resolve;
+  });
+  const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const client = operadClient({
+    baseUrl: SERVER,
+    token: TOKEN,
+    fetch: (url, init) => {
+      if (init.method === "DELETE") {
+        deleted(new URL(url).pathname);
+        return Promise.resolve(json(kept("u1", "notes.txt", 4)));
+      }
+      return new Promise<Response>((resolve) => {
+        answer = () => resolve(json(kept("u1", "notes.txt", 4)));
+      });
+    },
+  });
+  const chat = "chat-late";
+  addFiles(client, chat, [{ name: "notes.txt", size: 4, type: "text/plain", blob: new Blob([new Uint8Array(4)]) }]);
+  const [chip] = heldOf(chat).chips();
+  if (chip === undefined) throw new Error("no chip");
+  removeFile(client, chat, chip.key);
+  answer();
+  expect(await removal).toBe(`/v1/chats/${chat}/uploads/u1`);
+  expect(heldOf(chat).chips()).toEqual([]);
 });
 
 test("a file over 25 MB is not uploaded and says why; a refusal of the server is said in its words; the message goes without them", async () => {
@@ -415,6 +468,10 @@ test("Chinese typed into the field of a waiting message is saved once it is comm
   await app.press("id:save:w2");
   expect(callsTo(w, "PATCH", `/v1/chats/${CHAT}/waiting/w2`)).toHaveLength(0);
   expect(app.shows("id:waiting-edit:w2")).toBe(true);
+  // Return does nothing either while the input method composes.
+  await app.keyboard.press("Enter");
+  expect(callsTo(w, "PATCH", `/v1/chats/${CHAT}/waiting/w2`)).toHaveLength(0);
+  expect(app.shows("id:waiting-edit:w2")).toBe(true);
   await app.compose("id:waiting-edit:w2", "");
   await app.clear("id:waiting-edit:w2");
   await app.type("id:waiting-edit:w2", "你好");
@@ -497,7 +554,8 @@ for (const [language, field, other] of [
     expect(app.shows(`text:${other}`)).toBe(false);
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
     expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
-    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
+    // Beside the bot's name the circle is decoration: it is not in the accessibility tree.
+    expect(app.accessibility("id:mark:m2")).toBeNull();
     expect(app.shows("id:who:m2 >> text:T")).toBe(false);
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
@@ -557,6 +615,18 @@ for (const [language, thinking, reading, five] of [
     expect(app.shows(`id:working-line >> text:${five}`)).toBe(true);
   });
 }
+
+test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
+  const app = await openBot(botWorld());
+  await app.waitFor("id:working-line");
+  await clockOf(app).runFor(5_000);
+  await app.waitFor("id:working-line >> text:5s");
+  await app.press("id:back");
+  await app.waitFor("id:owner:bot:b1");
+  await clockOf(app).runFor(3_000);
+  await app.press("id:owner:bot:b1");
+  await app.waitFor("id:working-line >> text:8s");
+});
 
 test("the working line of a turn goes when reply text arrives, and when the turn ends", async () => {
   const w = botWorld();

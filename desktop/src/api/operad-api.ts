@@ -94,8 +94,9 @@ export interface McpEnvInput {
 }
 
 /**
- * How far a bot may act without asking: plan asks before every write and command, edits
- * writes in its own folder, full asks for nothing.
+ * How far a bot may act without asking: plan reads files and runs read-only commands, and
+ * asks before a write or another command; edits reads and writes files in its own folder,
+ * and asks before a command; full asks for nothing.
  */
 export type BotAccess = "plan" | "edits" | "full";
 
@@ -301,6 +302,46 @@ export type TaskState = "queued" | "working" | "pending" | "done" | "closed";
 
 export type TaskStep = "prepare" | "work" | "check" | "merge" | "review";
 
+/**
+ * A line the server shows a person: its code and the data to say it in the reader's
+ * language, with the English text kept for older clients and MCP. A reader that does not
+ * know the code shows text.
+ */
+export interface ServerLine {
+  /** What the line says, such as check-failed or accepted-after-review. */
+  readonly code: string;
+  /** The line in English, as the server said it before the code was added. */
+  readonly text: string;
+  readonly queue?: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly models?: readonly string[];
+  readonly tasks?: readonly string[];
+  readonly files?: readonly string[];
+  readonly holders?: readonly string[];
+  readonly times?: number;
+  readonly at?: number;
+  readonly used?: number;
+  readonly limit?: number;
+  readonly detail?: string;
+  readonly id?: string;
+  readonly kind?: string;
+  readonly branch?: string;
+  readonly node?: string;
+  readonly paths?: readonly string[];
+  readonly proposals?: number;
+  readonly expired?: number;
+  readonly toolServer?: string;
+  readonly reason?: string;
+  readonly session?: string;
+  readonly restarted?: boolean;
+  readonly path?: string;
+  readonly personWrote?: string;
+  readonly title?: string;
+  readonly state?: string;
+  readonly reasonLines?: readonly ServerLine[];
+}
+
 export type OwnerType = "project" | "bot";
 
 export interface Owner {
@@ -315,6 +356,8 @@ export interface TaskSummary {
   readonly state: TaskState;
   /** Why a task waits, in one line. */
   readonly reason?: string;
+  /** The same reason as a code with its data and the English text. Absent from older servers. */
+  readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
@@ -505,6 +548,8 @@ export interface TaskDetail {
   readonly owner: Owner;
   readonly state: TaskState;
   readonly reason?: string;
+  /** The same reason as a code with its data and the English text. Absent from older servers. */
+  readonly reasonLine?: ServerLine;
   readonly step?: TaskStep;
   readonly queue: string;
   /** The agent that has the task, had it last, or is first in line for it. */
@@ -815,6 +860,11 @@ export interface Message {
   readonly id: string;
   readonly from: MessageFrom;
   readonly text: string;
+  /**
+   * For a note or a line from the server, the same line as a code with its data and the
+   * English text. Absent on other messages and from older servers.
+   */
+  readonly line?: ServerLine;
   /** Text the server added to the message for the agent, kept apart from its own text. */
   readonly added?: string;
   readonly sender?: Sender;

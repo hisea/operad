@@ -96,7 +96,7 @@ export type WorktreeResult =
     }
   | { readonly kind: "failed"; readonly message: string };
 
-function conflictMessage(files: readonly string[], heading = "main"): string {
+export function conflictMessage(files: readonly string[], heading = "main"): string {
   const list =
     files.length === 0
       ? ""

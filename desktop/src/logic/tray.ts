@@ -6,6 +6,7 @@ import { LOGIN_ITEM, openInboxLink } from "./links";
 import { ago } from "./steps";
 import { questionHeading } from "./serverquestion";
 import { itemChat, taskNote, withoutReviews } from "./tasks";
+import { taskReasonText } from "./serverlines";
 import { WORDS } from "./words";
 
 /** One entry of the native menu (a secondary click, and a system that does not say where its icon is); `nativeMenu` turns it into nsh's tray menu. */
@@ -122,7 +123,7 @@ export function nativeMenu(entries: readonly TrayEntry[], choose: (action: strin
 
 /** Why a task waits: its reason, or for a chain what its row says. */
 function waitLine(task: TaskSummary): string | undefined {
-  return task.progress === undefined ? task.reason : taskNote(task);
+  return task.progress === undefined ? taskReasonText(task) : taskNote(task);
 }
 
 /** The native menu line of one inbox item and the chat it opens: a chain's says what it waits for, as its row does. */

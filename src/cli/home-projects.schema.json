@@ -9,6 +9,7 @@
     "projects": {
       "type": "object",
       "default": {},
+      "description": "The projects by name. The name is what the apps show and what tasks and tools use.",
       "propertyNames": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
       "additionalProperties": {
         "type": "object",
