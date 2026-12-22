@@ -4868,3 +4868,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-wr33-M9 | src/connection/stream.ts | an event is handed over whole, not in slices | test/connection/stream.test.ts: a chat's stream > a reader that keeps taking stays open above the limit, also inside one large event |
 | 261222-wr33-M10 | src/connection/stream.ts | a failed event drops what was queued | test/connection/stream.test.ts: a chat's stream > a failed event closes the stream once what was queued is sent |
 | 261222-wr33-M11 | src/connection/stream.ts | a resume starts at the present | test/connection/stream.test.ts: a chat's stream > a client closed during a reply resumes it with nothing shown twice and nothing missing |
+| 261222-3fum-M1 | desktop/src/logic/phonetabs.ts | Tasks stays in its old place, after Projects | desktop/test/logic/phonetabs.test.ts: the tabs are the boards' five, in their order |
