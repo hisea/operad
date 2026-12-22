@@ -71,6 +71,10 @@ interface World {
   readonly chainAsked: string[];
   /** Optional chats by id. */
   readonly chats: Map<string, unknown>;
+  /** The skills `GET /v1/chats/<id>/tools` says; none set answers as an older server does. */
+  skills?: { name: string; description?: string }[];
+  /** How often that was asked. */
+  toolReads?: number;
   /** Optional custom StubResponse handler for `GET /v1/chats/<id>`. */
   readonly chatResponses: Map<string, () => StubResponse>;
   readonly streams: Map<string, StubResponse>;
@@ -299,6 +303,10 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
         }),
       ]),
     ),
+    [`GET ${origin}/v1/chats/*/tools`]: guard(() => {
+      w.toolReads = (w.toolReads ?? 0) + 1;
+      return w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: [] } };
+    }),
     [`GET ${origin}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const response = w.chatResponses.get(id);
@@ -10949,6 +10957,72 @@ test("the Notifications section in Chinese", async () => {
   const app = await noticesPage(themed(undefined), { languages: ["zh-Hans-CN"] });
   expect(app.shows("text:有事情等你处理时弹出通知。")).toBe(true);
   expect(app.accessibility("id:notifications-switch")?.label).toBe("通知");
+});
+
+// --- A bot's skills in the list "/" ------------------------------------------
+
+const skillChat = () => ({
+  ...botChat(),
+  settings: { model: { isDefault: true }, effort: { isDefault: true }, access: { isDefault: true }, options: { models: ["a/one"], typed: false, efforts: ["low"], access: ["plan"] } },
+});
+
+test('"/" lists the bot\'s skills after the commands, and choosing one puts its name in the field and sends nothing', async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("Tech Lead");
+  w.chats.set("chat-b1", skillChat());
+  w.skills = [{ name: "pdf", description: "Reads PDF files." }, { name: "new", description: "Named like a command." }];
+  const app = await openBotChat(w);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/pdf");
+  expect(app.shows("id:command:/pdf >> text:Reads PDF files.")).toBe(true);
+  expect(app.layout("id:command:/pdf")?.y ?? 0).toBeGreaterThan(app.layout("id:command:/reflect")?.y ?? 0);
+  expect(app.shows("id:command:/new >> text:Named like a command.")).toBe(false);
+  await app.type("id:draft", "p");
+  await app.waitFor("id:command:/model", { state: "gone" });
+  await app.press("id:command:/pdf");
+  await app.waitFor("id:commands", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/pdf ");
+  // The caret is at the end: what is typed next follows the name.
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("/pdf x");
+  expect(w.sent.get("message") ?? []).toEqual([]);
+  expect(w.toolReads).toBe(1);
+  // Asked again the next time, so a skill added since shows.
+  w.skills = [{ name: "tea" }];
+  for (let left = "/pdf x".length; left > 0; left -= 1) await app.keyboard.press("Backspace");
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/tea");
+  expect(w.toolReads).toBe(2);
+});
+
+test("a long list of skills scrolls, and the arrows keep the marked row in view", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("Tech Lead");
+  w.chats.set("chat-b1", skillChat());
+  w.skills = Array.from({ length: 30 }, (_, index) => ({ name: `skill-${String(index).padStart(2, "0")}` }));
+  const app = await openBotChat(w);
+  await app.type("id:draft", "/skill");
+  await app.waitFor("id:command:/skill-00");
+  expect(app.layout("id:command-rows")?.height ?? 999).toBeLessThanOrEqual(240);
+  await app.keyboard.press("ArrowUp");
+  const box = app.layout("id:command-rows");
+  const last = app.layout("id:command:/skill-29");
+  expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual((box?.y ?? 0) + (box?.height ?? 0) + 1);
+  // Return chooses the marked skill.
+  await app.keyboard.press("Enter");
+  expect(app.value("id:draft")).toBe("/skill-29 ");
+});
+
+test("a server that says nothing of skills lists only the commands", async () => {
+  const w = running();
+  w.botsResponse = () => namedBot("Tech Lead");
+  w.chats.set("chat-b1", skillChat());
+  const app = await openBotChat(w);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/model");
+  await app.waitUntil(() => w.toolReads === 1);
+  expect(app.shows("id:command:/pdf")).toBe(false);
+  expect(app.shows("id:command:/reflect")).toBe(true);
 });
 
 test("a task that changed files only the person accepts is short in the Inbox and Tasks, and names the files when opened", async () => {

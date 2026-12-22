@@ -55,6 +55,8 @@ export interface StandIn {
   chats: Record<string, unknown>;
   /** How long the read of a chat takes, in milliseconds, and how many reads were made. */
   chatDelay: number;
+  /** The skills `GET /v1/chats/<id>/tools` says; none set answers as an older server does. */
+  skills: { name: string; description?: string }[] | undefined;
   chatReads: number;
   /** What each open of a chat's stream sends, by chat id; it then stays open unless `end`. */
   chatStreams: Record<string, { body: string; parts?: { body: string; delay: number }[]; end?: boolean }>;
@@ -102,6 +104,7 @@ export function makeStandIn(): StandIn {
     wiki: { notes: [], details: {}, found: {}, hits: {}, reads: [] },
     chats: {},
     chatDelay: 0,
+    skills: undefined,
     chatReads: 0,
     chatStreams: {},
     chatOpened: [],
@@ -180,6 +183,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       const next = w.chatStreams[id];
       return { body: next?.body ?? "", ...(next?.parts === undefined ? {} : { parts: next.parts }), open: next?.end !== true };
     }),
+    [`GET ${server}/v1/chats/*/tools`]: guard(() => (w.skills === undefined ? { status: 404, body: { message: "no such call" } } : { body: { skills: w.skills, toolServers: [] } })),
     [`GET ${server}/v1/chats/*`]: guard((request) => {
       const id = request.url.split("/").at(-1) ?? "";
       const chat = w.chats[id];

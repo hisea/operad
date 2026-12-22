@@ -19,10 +19,9 @@ import {
   type Bot,
   type MemoryEdit,
 } from "../bots/index.ts";
-import type { ChatMessage } from "../chats/index.ts";
+import { isPersonsOwn, type ChatMessage } from "../chats/index.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { ownBot } from "./bot-own-tools.ts";
-import { isPersonsOwn } from "./persons-own.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
 import { optionalText, schema, string, ToolRefused, type ToolContext, type ToolDefinition } from "./tools.ts";
 

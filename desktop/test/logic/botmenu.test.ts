@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatSettings } from "../../src/api/operad-api";
-import { choicesOf, commandsFor, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { choicesOf, commandsFor, skillCommandText, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
@@ -35,6 +35,26 @@ describe("the commands", () => {
     expect(commandsFor("/", undefined)).toEqual([]);
     const bare = settings({ options: { models: [], typed: false, efforts: [], access: ["full"] } });
     expect(commandsFor("/", bare).map((command) => command.name)).toEqual(["/new", "/reflect"]);
+  });
+
+  const skills = [{ name: "pdf", description: "Reads PDF files." }, { name: "new" }, { name: "effortless" }];
+
+  test("the skills follow the commands, filtered by what is typed; one named like a command of the field is left out", () => {
+    expect(commandsFor("/", settings(), skills).map((command) => command.name)).toEqual(["/model", "/effort", "/new", "/reflect", "/pdf", "/effortless"]);
+    expect(commandsFor("/P", settings(), skills)).toEqual([{ name: "/pdf", line: "Reads PDF files.", skill: "pdf" }]);
+    expect(commandsFor("/new", settings(), skills).map((command) => command.line)).toEqual(["New topic"]);
+    // A server with no menu still says its skills.
+    expect(commandsFor("/p", undefined, skills).map((command) => command.name)).toEqual(["/pdf"]);
+    // The first line is what is typed; a space on it ends the list.
+    expect(commandsFor("/p\nthe rest", settings(), skills).map((command) => command.name)).toEqual(["/pdf"]);
+    expect(commandsFor("/pdf this", settings(), skills)).toEqual([]);
+  });
+
+  test("a chosen skill stands at the start with a space, and the rest of the text is kept", () => {
+    expect(skillCommandText("/p", "pdf")).toBe("/pdf ");
+    expect(skillCommandText("/", "pdf")).toBe("/pdf ");
+    expect(skillCommandText("/p\nthe rest", "pdf")).toBe("/pdf \nthe rest");
+    expect(skillCommandText("sum this up", "pdf")).toBe("/pdf sum this up");
   });
 
   test("the mark wraps at both ends", () => {

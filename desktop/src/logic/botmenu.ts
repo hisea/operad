@@ -1,7 +1,7 @@
 // What a bot's message field offers beside the text (board Composer, states 4 and 5): the menu on the model's name
 // (model, effort and access for this chat only) and the list of commands that "/" at the start of the line opens.
 // What can be chosen comes from the server (`ChatSettings.options`); a server that sends none offers none of it.
-import type { BotAccess, ChatSettings, ChatSettingsChange, Message } from "../api/operad-api";
+import type { BotAccess, ChatSettings, ChatSkill, ChatSettingsChange, Message } from "../api/operad-api";
 import { ACCESS_LEVELS } from "./botform";
 import { entryScore, matchPositions } from "./fuzzy";
 import { shortModel } from "./steps";
@@ -10,26 +10,51 @@ import { WORDS } from "./words";
 /** The commands that are built: the board's `/retry` and `/status` are not. */
 export type CommandName = "/model" | "/effort" | "/new" | "/reflect";
 
+/** A row of the list "/": a command of the field, or a skill of the bot. */
 export interface Command {
-  readonly name: CommandName;
+  readonly name: CommandName | `/${string}`;
   /** The line after the name. */
   readonly line: string;
+  /** The skill's name, on a skill's row. */
+  readonly skill?: string;
 }
 
 /** The menu's three lists. */
 export type MenuList = "model" | "effort" | "access";
 
-/** The commands the field offers for what is typed, in the board's order; none when the server has no menu or the text is not a "/" and a name's start. */
-export function commandsFor(text: string, settings: ChatSettings | undefined): readonly Command[] {
-  if (settings === undefined || !text.startsWith("/")) return [];
+/** The names of the field's own commands: a skill of the same name is not listed. */
+const COMMAND_NAMES: readonly string[] = ["/model", "/effort", "/new", "/reflect"];
+
+/**
+ * The rows the field offers for what is typed: the commands in the board's order, then the bot's skills. Commands
+ * are offered while the whole text is the start of a name and the server has a menu; skills while the first line is,
+ * so what is on the lines below stays.
+ */
+export function commandsFor(text: string, settings: ChatSettings | undefined, skills: readonly ChatSkill[] = []): readonly Command[] {
+  if (!text.startsWith("/")) return [];
   const typed = text.toLowerCase();
-  const all: readonly Command[] = [
+  const all: readonly (Command & { readonly name: CommandName })[] = [
     { name: "/model", line: WORDS.chooseModel },
     { name: "/effort", line: WORDS.chooseEffort },
     { name: "/new", line: WORDS.newTopic },
     { name: "/reflect", line: WORDS.reviewCommandLine },
   ];
-  return all.filter((command) => command.name.startsWith(typed) && (command.name !== "/model" || hasList(settings, "model")) && (command.name !== "/effort" || hasList(settings, "effort")));
+  const commands =
+    settings === undefined
+      ? []
+      : all.filter((command) => command.name.startsWith(typed) && (command.name !== "/model" || hasList(settings, "model")) && (command.name !== "/effort" || hasList(settings, "effort")));
+  const first = typed.split("\n", 1)[0] ?? "";
+  const found = /\s/.test(first)
+    ? []
+    : skills
+        .filter((skill) => !COMMAND_NAMES.includes(`/${skill.name}`) && `/${skill.name}`.startsWith(first))
+        .map((skill): Command => ({ name: `/${skill.name}`, line: skill.description ?? "", skill: skill.name }));
+  return [...commands, ...found];
+}
+
+/** The field's text with `/<name> ` at its start, in place of a `/word` that stood there; the rest is kept. */
+export function skillCommandText(text: string, name: string): string {
+  return `/${name} ${text.replace(/^\/\S*[ \t]*/, "")}`;
 }
 
 /** The highlighted row after an arrow: it wraps at both ends. */

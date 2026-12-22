@@ -58,7 +58,18 @@ export interface Feed {
   close(): void;
 }
 
-function readTold(store: Store, session: string): Map<string, Told> {
+/** What `read` makes of the objects of one type, read again only after one of them was written. */
+export function readOnChange<T>(store: Store, type: string, read: () => T): () => T {
+  let last: { readonly stamp: string; readonly value: T } | undefined;
+  return () => {
+    // The stamp is taken first: a write during the read makes the next call read again.
+    const stamp = store.changeStamp(type);
+    if (last?.stamp !== stamp) last = { stamp, value: read() };
+    return last.value;
+  };
+}
+
+function readTold(store: Store, session: string): ReadonlyMap<string, Told> {
   const data = store.get(TOLD_OBJECT_TYPE, session)?.data.tasks;
   const told = new Map<string, Told>();
   if (!isRecord(data)) return told;
@@ -128,6 +139,13 @@ export function openFeed(options: FeedOptions): Feed {
   const { store } = options;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
+  // It holds every task the session was told of, and a connect looks at each of them.
+  const toldBy = new Map<string, () => ReadonlyMap<string, Told>>();
+  const toldOf = (session: string): ReadonlyMap<string, Told> => {
+    const read = toldBy.get(session) ?? readOnChange(store, TOLD_OBJECT_TYPE, () => readTold(store, session));
+    toldBy.set(session, read);
+    return read();
+  };
 
   const tell = async (id: string): Promise<void> => {
     if (closed) return;
@@ -146,15 +164,16 @@ export function openFeed(options: FeedOptions): Feed {
         ? found
         : undefined;
     if (task === undefined || !openedBy(task, grant)) return;
-    const before = readTold(store, grant.session).get(id);
+    const before = toldOf(grant.session).get(id);
     const key = stateKey(task);
     const reports = task.reports ?? [];
     const openQuestions = (await options.chats.openQuestions(id)).get(id) ?? [];
     const toldQuestions = new Set(before?.questions ?? []);
     const newQuestions = openQuestions.filter((question) => !toldQuestions.has(question.seq));
+    // A task nothing was told of has no entry, which reads as this one: the map is not stored whole for it.
     if (
-      before?.key === key &&
-      before.reports === reports.length &&
+      (before?.key ?? "") === key &&
+      (before?.reports ?? 0) === reports.length &&
       newQuestions.length === 0
     ) {
       return;
@@ -181,7 +200,7 @@ export function openFeed(options: FeedOptions): Feed {
     }
     if (closed) return;
     for (const item of out) options.send(item);
-    const told = readTold(store, grant.session);
+    const told = new Map(toldOf(grant.session));
     told.set(id, {
       key,
       reports: reports.length,
