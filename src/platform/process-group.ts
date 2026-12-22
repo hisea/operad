@@ -90,6 +90,9 @@ const FLUSH_AT = 16 * 1024;
 /** How long complete lines wait before they are written to the log. */
 const FLUSH_AFTER_MS = 1000;
 
+/** Most characters of a line carried to decide whether it holds the timeout. */
+const HOLD_LINE_LIMIT = 16 * 1024;
+
 export interface LineRunOptions {
   readonly line: string;
   readonly cwd: string;
@@ -171,6 +174,7 @@ class Output {
   private readonly onOutput: (() => void) | undefined;
   private readonly onLine: ((line: string) => void) | undefined;
   private lineCarry = "";
+  private lineOverflow = false;
   private readonly live: boolean;
 
   constructor(
@@ -191,11 +195,7 @@ class Output {
     if (text.length === 0) return;
     this.tail = (this.tail + text).slice(-TAIL_LIMIT);
     this.onOutput?.();
-    if (this.onLine !== undefined) {
-      const lines = (this.lineCarry + text).split("\n");
-      this.lineCarry = lines.pop() ?? "";
-      for (const line of lines) this.onLine(line);
-    }
+    if (this.onLine !== undefined) this.notifyLines(text);
     if (this.logger === undefined) return;
 
     this.buffer += text;
@@ -217,10 +217,13 @@ class Output {
 
   async end(): Promise<void> {
     this.cancelFlush();
-    if (this.lineCarry.length > 0) {
-      const last = this.lineCarry;
-      this.lineCarry = "";
-      this.onLine?.(last);
+    if (this.onLine !== undefined) {
+      if (this.lineCarry.length > 0) {
+        const last = this.lineCarry;
+        this.lineCarry = "";
+        this.onLine(last);
+      }
+      this.lineOverflow = false;
     }
     if (this.logger !== undefined) {
       if (this.buffer.length > 0) {
@@ -236,6 +239,36 @@ class Output {
 
   tailLines(count: number): readonly string[] {
     return lastLines(this.tail, count);
+  }
+
+  /** Calls `onLine` for each complete line; an overlong line counts as a non-match. */
+  private notifyLines(text: string): void {
+    const onLine = this.onLine;
+    if (onLine === undefined) return;
+    let start = 0;
+    while (start < text.length) {
+      const newline = text.indexOf("\n", start);
+      const end = newline < 0 ? text.length : newline;
+      const piece = text.slice(start, end);
+      if (!this.lineOverflow) {
+        if (this.lineCarry.length + piece.length > HOLD_LINE_LIMIT) {
+          this.lineCarry = "";
+          this.lineOverflow = true;
+          onLine("");
+        } else {
+          this.lineCarry += piece;
+        }
+      }
+      if (newline < 0) return;
+      if (this.lineOverflow) {
+        this.lineOverflow = false;
+      } else {
+        const line = this.lineCarry;
+        this.lineCarry = "";
+        onLine(line);
+      }
+      start = newline + 1;
+    }
   }
 
   /** Writes the complete lines waiting in the buffer, newline included. */
@@ -587,13 +620,15 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
       : undefined;
   let resetStallForOutput = (): void => {};
   let holdTimeoutForLine = (_line: string): void => {};
-  const output = new Output(
-    options.logger,
-    clock,
-    () => resetStallForOutput(),
-    options.live === true,
-    (line) => holdTimeoutForLine(line),
-  );
+  const output = options.timeoutHold === undefined
+    ? new Output(options.logger, clock, () => resetStallForOutput(), options.live === true)
+    : new Output(
+        options.logger,
+        clock,
+        () => resetStallForOutput(),
+        options.live === true,
+        (line) => holdTimeoutForLine(line),
+      );
   let child: ChildProcess;
   try {
     if (windowsKill === undefined) {

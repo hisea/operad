@@ -1319,4 +1319,37 @@ describe("a command's output log", () => {
       await running.catch(() => undefined);
     }
   });
+
+  test("a line too long to hold the timeout is treated as a non-match", async () => {
+    const root = await tempRoot();
+    const release = join(root, "release");
+    const script = join(root, "long.sh");
+    const long = "x".repeat(20_000);
+    writeFileSync(
+      script,
+      [
+        `printf '%s\\n' '${CHECK_MACHINE_WAIT_PREFIX} held by another check'`,
+        `printf '%s' '${long}'`,
+        waitLine(release),
+      ].join("\n") + "\n",
+    );
+    const clock = manualClock();
+    const running = runLine({
+      line: `sh '${script}'`,
+      cwd: root,
+      timeoutMs: 1000,
+      clock,
+      timeoutHold: (line) => line.startsWith(CHECK_MACHINE_WAIT_PREFIX),
+      signal: new AbortController().signal,
+    });
+    try {
+      await clock.when(() => clock.scheduled >= 2);
+      clock.advance(1000);
+      const outcome = await running;
+      expect(outcome.timedOut).toBe(true);
+    } finally {
+      writeFileSync(release, "go\n");
+      await running.catch(() => undefined);
+    }
+  });
 });
