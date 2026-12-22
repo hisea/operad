@@ -18,7 +18,7 @@ operad 为一个人做四件事：
 
 - **Bot。** Bot 是一段不会结束的聊天。它有自己的记忆，和你的其他 Bot 共用一个知识库（wiki），还能定时做事。
 - **项目里的任务。** 你在项目的聊天里说话，它的 Agent 把工作拆成任务、盯着进展、直到合并。
-- **任意编码 Agent。** Claude Code、Codex、pi、Grok、Antigravity（agy）和 radian。聊天、Bot 和任务各自指定用哪个 Agent。
+- **任意编码 Agent。** Claude Code、Codex、pi、Grok 和 Antigravity（agy）。聊天、Bot 和任务各自指定用哪个 Agent。
 - **电脑和手机。** 两个应用连的是你电脑上的同一个服务器，中间没有云服务。
 
 日常使用没有命令行（[ADR 0001](docs/adr/0001-direction.md)、[ADR 0002](docs/adr/0002-core-boundary.md)）。
