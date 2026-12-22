@@ -664,7 +664,9 @@ export class NodeRuns {
     this.launch(id, tree ?? "", { taken: 0, write: undefined, early: [`${JSON.stringify(input)}\n`] }, (folder, stdin) => {
       const stderr = join(folder, "stderr");
       const env = this.agentEnvironment(agent, input);
-      const words = [process.execPath, ...BUN_SCRIPT_FLAGS, AGENT_CHILD[agent], tree ?? ""];
+      // The node holds no packages, and Bun would otherwise fetch the newest of
+      // one it lacks by itself: claude's SDK is fetched pinned and checked.
+      const words = [process.execPath, ...BUN_SCRIPT_FLAGS, "--no-install", AGENT_CHILD[agent], tree ?? ""];
       return {
         line: `exec ${words.map(shellWord).join(" ")} 2>>${shellWord(stderr)}`,
         cwd: folder,

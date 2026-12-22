@@ -1,14 +1,17 @@
 /** An agent on a worker node, through its daemon: a real server child, a real daemon child and a real pi or the scripted claude, with a model service of the test's own. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { SCRIPTED_CLAUDE_VERSION } from "../fixtures/scripted-claude.ts";
+import { CLAUDE_SDK_INTEGRITY, CLAUDE_SDK_PACKAGE, CLAUDE_SDK_REGISTRY, homeClaudeSdkDir } from "../../src/agents/claude/sdk-install.ts";
+import { COMMIT_FILE, sourceCommit } from "../../src/connection/node-version.ts";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
-import { AGENTS, chatOf, connected, dropped, findings, MINOR, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
+import { AGENTS, chatOf, connected, dropped, findings, MINOR, MODELS, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
 import { holdingScript, joinedFolder, startDaemon, startProxy, startServer } from "../fixtures/node-world.ts";
+import { integrityOf, packageEntries, tarGz } from "../fixtures/npm-tarball.ts";
 import { git } from "../fixtures/runner-world.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
 import { cleanupTempRoots, groupOf, tempRoot, waitForGone, waitForPid, waitUntil } from "../support.ts";
@@ -443,5 +446,86 @@ describe("what only one of the node's agents has", () => {
     expect(existsSync(join(folder, "no"))).toBe(false);
     third.say(findings([]));
     await reach(served, (task) => task.id === review.id && task.findings !== undefined);
+  });
+
+  test("a task whose agent is missing on the node stops and says so", async () => {
+    const where = await worldOf();
+    const served = await startServer(SERVER, where, 0, "linux");
+    // The node has claude and no pi: nothing of this machine's PATH is on the daemon's.
+    const bin = join(where.env.HOME ?? "", "..", "bin");
+    rmSync(join(bin, "pi"));
+    startDaemon(await joinedFolder(served), { ...where.env, PATH: `${bin}:/usr/bin:/bin` });
+    await connected(served);
+    served.say("open a default");
+    const review = await reach(served, (task) => task.of === "a" && task.state === "pending");
+    expect(review.reason).toContain("no pi command was found");
+  });
+
+  test("one queue that names claude and pi gives each its task, with the model meant for it", async () => {
+    const claudes = "claude-second";
+    const both = { agents: [{ agent: "claude", models: [MODELS.claude, claudes] }, { agent: "pi", models: [MODELS.pi] }], places: 5, workerNode: "linux" };
+    const where = await worldOf({ queues: { default: { agents: ["fake"], places: 5 }, node: both } , review: undefined });
+    const served = await startServer(SERVER, where, 0, "linux");
+    startDaemon(await joinedFolder(served), where.env);
+    await connected(served);
+
+    served.say(`open one node ${claudes}`);
+    const first = await where.model.next();
+    served.say(`open two node ${MODELS.pi}`);
+    const second = await where.model.next();
+    // claude sends the model's name as given; pi drops the provider it chose the service by.
+    expect(first.text).toContain("make-file one");
+    expect(first.text).toContain(`"model":"${claudes}"`);
+    expect(second.text).toContain("make-file two");
+    expect(second.text).toContain(`"model":"${MODELS.pi.split("/")[1]}"`);
+    first.say("done");
+    second.say("done");
+    await reach(served, (task) => task.id === "one" && task.state === "done");
+    await reach(served, (task) => task.id === "two" && task.state === "done");
+  });
+});
+
+describe("claude on a node, whose code has no packages", () => {
+  test("fetches its SDK into the node's own folder the first time, and works with it", async () => {
+    const root = resolve(import.meta.dir, "../..");
+    // The server's code as a node holds it: no node_modules, so the SDK does not resolve from it.
+    const code = await tempRoot("operad-code-");
+    for (const name of ["bin", "src", "package.json"]) cpSync(join(root, name), join(code, name), { recursive: true });
+    writeFileSync(join(code, COMMIT_FILE), `${sourceCommit(root) ?? ""}\n`);
+    // What is fetched hands on this checkout's SDK.
+    const archive = tarGz(packageEntries(`export * from ${JSON.stringify(Bun.resolveSync(CLAUDE_SDK_PACKAGE, root))};\n`));
+    let fetched = 0;
+    const registry = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => {
+        fetched += 1;
+        return new Response(archive);
+      },
+    });
+    // The child takes no setting for the registry, so the copy names the stand-in itself.
+    const install = join(code, "src/agents/claude/sdk-install.ts");
+    const source = readFileSync(install, "utf8");
+    expect(source).toContain(`"${CLAUDE_SDK_REGISTRY}"`);
+    writeFileSync(install, source.replace(`"${CLAUDE_SDK_REGISTRY}"`, `"${registry.url.origin}"`).replace(CLAUDE_SDK_INTEGRITY, integrityOf(archive)));
+    try {
+      const where = await worldOf({}, "claude");
+      const served = await startServer(SERVER, where, 0, "linux");
+      const dir = await joinedFolder(served);
+      startDaemon(dir, where.env, join(code, "bin", "operad.ts"));
+      await connected(served);
+
+      served.say("open a default");
+      const asked = await Promise.race([
+        where.model.next(),
+        reach(served, (task) => task.of === "a" && task.state === "pending").then((task) => Promise.reject(new Error(task.reason))),
+      ]);
+      expect(fetched).toBe(1);
+      expect(existsSync(join(homeClaudeSdkDir(dir), "index.js"))).toBe(true);
+      asked.say(findings([]));
+      await reach(served, (task) => task.of === "a" && task.findings !== undefined);
+    } finally {
+      await registry.stop(true);
+    }
   });
 });

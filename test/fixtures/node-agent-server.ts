@@ -7,7 +7,7 @@
  *
  * It reads commands on stdin, one per line:
  *
- * - `open <task> [<queue>]`: opens a task, in that queue.
+ * - `open <task> [<queue> [<model>]]`: opens a task, in that queue, for that model.
  * - `reply <task> <text>`, `close <task>`, `accept <task>`: the person's.
  * - `remove <node>`: removes the node, as Remove in the apps does.
  * - `answer <task> <choice>`: answers the task's open question; `asks <task>` is
@@ -100,6 +100,7 @@ async function work(): Promise<void> {
 async function command(line: string): Promise<void> {
   const [verb = "", id = "", ...rest] = line.split(" ");
   const text = rest.join(" ");
+  const [queue, model] = rest;
   const projects = runner.served[0]?.projects;
   if (projects === undefined) throw new Error("there is no project");
   if (verb === "open") {
@@ -109,7 +110,8 @@ async function command(line: string): Promise<void> {
       opener: { type: "chat", id: "c" },
       title: id,
       message: `make-file ${id}`,
-      rules: text.length === 0 ? {} : { queue: text },
+      ...(model === undefined ? {} : { model }),
+      rules: queue === undefined ? {} : { queue },
     });
     runner.tick();
   } else if (verb === "reply") await runner.reply(id, text);

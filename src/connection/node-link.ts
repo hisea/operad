@@ -119,7 +119,7 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | undef
 }
 
 /** What a node says it has, for the log: ", with claude 2.1.355 and pi 1.10.0". */
-function agentsSaid(value: unknown): string {
+export function agentsSaid(value: unknown): string {
   if (typeof value !== "object" || value === null) return "";
   const said = NODE_AGENTS.flatMap((agent) => {
     const version: unknown = Reflect.get(value, agent);

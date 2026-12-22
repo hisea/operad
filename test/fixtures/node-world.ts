@@ -225,12 +225,12 @@ export interface Daemon {
   readonly err: Lines;
 }
 
-export function startDaemon(dir: string, env: Readonly<Record<string, string>> = {}): Daemon {
+export function startDaemon(dir: string, env: Readonly<Record<string, string>> = {}, operad: string = OPERAD): Daemon {
   // A daemon asks its claude for its version: it finds the scripted one first, never this machine's own.
   const bin = join(dir, "..", "test-bin");
   installScriptedClaude(bin);
   const child = Bun.spawn({
-    cmd: [process.execPath, OPERAD, "node", "run", "--dir", dir],
+    cmd: [process.execPath, operad, "node", "run", "--dir", dir],
     env: { ...process.env, ...env, PATH: env.PATH ?? `${bin}:${process.env.PATH ?? ""}` },
     stdin: "ignore",
     stdout: "ignore",

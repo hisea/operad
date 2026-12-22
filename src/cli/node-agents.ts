@@ -57,19 +57,30 @@ async function claudeVersion(command: string, path: string, signal: AbortSignal)
   }
 }
 
-function piVersion(home: string): string | undefined {
+function piVersion(home: string, path: string): string | undefined {
   try {
-    return findPi(undefined, { home }).version;
+    return findPi(undefined, { home, path }).version;
   } catch {
     return undefined;
   }
 }
 
+/** What the agents are looked for in; a test says, so that no program of its machine is found. */
+export interface NodeMachine {
+  readonly path: string;
+  readonly home: string;
+  readonly exists: (folder: string) => boolean;
+}
+
 /** What this node has now. `dir` is the daemon's folder, whose plugin project may hold a pi. */
-export async function nodeAgentVersions(dir: string, signal: AbortSignal): Promise<NodeAgentVersions> {
-  const path = claudePath(process.env.PATH ?? "");
+export async function nodeAgentVersions(
+  dir: string,
+  signal: AbortSignal,
+  machine: NodeMachine = { path: process.env.PATH ?? "", home: homedir(), exists: existsSync },
+): Promise<NodeAgentVersions> {
+  const path = claudePath(machine.path, machine.home, process.platform, machine.exists);
   const claude = findNodeClaude(path);
-  const pi = piVersion(dir);
+  const pi = piVersion(dir, machine.path);
   return {
     ...(claude === undefined ? {} : { claude: await claudeVersion(claude, path, signal) }),
     ...(pi === undefined ? {} : { pi }),
