@@ -1,7 +1,13 @@
 /** Encoding a task as a store object and reading it back. */
 
-import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../store/index.ts";
-import type { JsonObject, JsonValue, ObjectWrite, Store } from "../store/index.ts";
+import {
+  TASK_MESSAGE_OBJECT_TYPE,
+  TASK_TEXT_FIELDS,
+  TASK_TEXT_OBJECT_TYPE,
+  taskMessageId,
+  taskTextId,
+} from "../store/index.ts";
+import type { JsonObject, JsonValue, ObjectRef, ObjectWrite, Store } from "../store/index.ts";
 import { isRecord } from "../platform/support.ts";
 import type { ChainDoer, ChainLink } from "./chain.ts";
 import type { LinkReturnCause, TaskLink, TaskLinkState } from "./links.ts";
@@ -276,7 +282,7 @@ function encodeChain(chain: readonly ChainLink[]): JsonValue {
 }
 
 /**
- * A task from its row and its message rows. A row written before messages had
+ * A task from its row, its long texts put in, and its message rows. A row written before messages had
  * rows of their own (or left so by the store's migration) still holds them,
  * and those are read instead.
  */
@@ -507,6 +513,7 @@ function encodeLinks(links: readonly TaskLink[]): JsonValue {
   }));
 }
 
+/** A task's own row: all of it but its messages and long texts (`encodeBeside`). */
 function encodeTask(task: Task): JsonObject {
   const data: { [key: string]: JsonValue } = {
     ownerType: task.owner.type,
@@ -532,12 +539,8 @@ function encodeTask(task: Task): JsonObject {
   };
   if (task.title !== undefined) data.title = task.title;
   if (task.brief !== undefined) data.brief = task.brief;
-  if (task.openerText !== undefined) data.openerText = task.openerText;
   if (task.review !== undefined) data.review = { of: task.review.of, commit: task.review.commit };
   if (task.treeOf !== undefined) data.treeOf = task.treeOf;
-  if (task.findings !== undefined) {
-    data.findings = task.findings.map((finding) => ({ ...finding }));
-  }
   if (task.reviewAutomatic === true) data.reviewAutomatic = true;
   if (task.reviewHandled === true) data.reviewHandled = true;
   if (task.reviewCancelled === true) data.reviewCancelled = true;
@@ -549,7 +552,6 @@ function encodeTask(task: Task): JsonObject {
   if (task.step !== undefined) data.step = task.step;
   if (task.lastFailure !== undefined) data.lastFailure = task.lastFailure;
   if (task.acceptedBy !== undefined) data.acceptedBy = task.acceptedBy;
-  if (task.result !== undefined) data.result = task.result;
   if (task.mergingRevision !== undefined) data.mergingRevision = task.mergingRevision;
   if (task.changed !== undefined) data.changed = task.changed;
   if (task.model !== undefined) data.model = task.model;
@@ -582,59 +584,95 @@ function encodeTask(task: Task): JsonObject {
 }
 
 
-/** The message rows the store holds for one task, by their place. */
-type MessageRows = ReadonlyMap<number, JsonObject>;
+/** Rows of one type beside a task's own row, by their id and in its order. */
+type Rows = ReadonlyMap<string, JsonObject>;
 
-const MESSAGE_PLACE = /^\d{8}$/;
-
-/** The task and place a message row's id names, or undefined for another id. */
-function messagePlace(id: string): { readonly task: string; readonly place: number } | undefined {
-  const slash = id.lastIndexOf("/");
-  const place = id.slice(slash + 1);
-  if (slash < 1 || !MESSAGE_PLACE.test(place)) return undefined;
-  return { task: id.slice(0, slash), place: Number(place) };
+/** What the store holds beside a task's own row: its messages and its long texts. */
+interface Beside {
+  readonly messages: Rows;
+  readonly texts: Rows;
 }
 
-/** Every message row whose id starts with `prefix`, grouped by task. */
-function readMessageRows(store: Store, prefix: string | undefined): Map<string, Map<number, JsonObject>> {
-  const byTask = new Map<string, Map<number, JsonObject>>();
+const NO_ROWS: Rows = new Map();
+const MESSAGE_PLACE = /^\d{8}$/;
+
+/** Every row of `type` whose id starts with `prefix`, grouped by the task its id names. */
+function readRows(store: Store, type: string, prefix: string | undefined): ReadonlyMap<string, Rows> {
+  const byTask = new Map<string, Map<string, JsonObject>>();
   let cursor: string | undefined;
   for (;;) {
-    const page = store.list(TASK_MESSAGE_OBJECT_TYPE, {
+    const page = store.list(type, {
       ...(prefix === undefined ? {} : { prefix }),
       ...(cursor === undefined ? {} : { cursor }),
       limit: PAGE_LIMIT,
     });
-    for (const stored of page.objects) {
-      const place = messagePlace(stored.id);
-      if (place === undefined) continue;
-      const rows = byTask.get(place.task) ?? new Map<number, JsonObject>();
-      rows.set(place.place, stored.data);
-      byTask.set(place.task, rows);
+    for (const { id, data } of page.objects) {
+      const slash = id.lastIndexOf("/");
+      if (slash < 1 || (type === TASK_MESSAGE_OBJECT_TYPE && !MESSAGE_PLACE.test(id.slice(slash + 1)))) continue;
+      const task = id.slice(0, slash);
+      const rows = byTask.get(task) ?? new Map<string, JsonObject>();
+      rows.set(id, data);
+      byTask.set(task, rows);
     }
     if (page.next === undefined) return byTask;
     cursor = page.next;
   }
 }
 
-function inPlaceOrder(rows: MessageRows): JsonObject[] {
-  return [...rows.entries()].sort((left, right) => left[0] - right[0]).map(([, data]) => data);
+/** Reads what is beside the row of one task, or of every task; the answer is by task. */
+function readBeside(store: Store, task?: string): (id: string) => Beside {
+  const prefix = task === undefined ? undefined : `${task}/`;
+  const messages = readRows(store, TASK_MESSAGE_OBJECT_TYPE, prefix);
+  const texts = readRows(store, TASK_TEXT_OBJECT_TYPE, prefix);
+  return (id) => ({ messages: messages.get(id) ?? NO_ROWS, texts: texts.get(id) ?? NO_ROWS });
 }
 
-/** One task as the store holds it: its row's version and data, and what it decodes to. */
+/** What a task has beside its own row, encoded. */
+function encodeBeside(task: Task): Beside {
+  const messages = new Map<string, JsonObject>();
+  for (const [place, message] of task.messages.entries()) {
+    messages.set(taskMessageId(task.id, place), encodeMessage(message));
+  }
+  const texts = new Map<string, JsonObject>();
+  for (const field of TASK_TEXT_FIELDS) {
+    const text = task[field];
+    if (text === undefined) continue;
+    texts.set(taskTextId(task.id, field), {
+      value: typeof text === "string" ? text : text.map((finding) => ({ ...finding })),
+    });
+  }
+  return { messages, texts };
+}
+
+/** Every object the store may hold for a task itself, also a text it no longer has. */
+export function taskRowRefs(task: Task): readonly ObjectRef[] {
+  return [
+    { type: TASK_OBJECT_TYPE, id: task.id },
+    ...TASK_TEXT_FIELDS.map((field) => ({ type: TASK_TEXT_OBJECT_TYPE, id: taskTextId(task.id, field) })),
+    ...task.messages.map((_, place) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place) })),
+  ];
+}
+
+/** One task as the store holds it: its row's version and data, what is beside it, and what it decodes to. */
 interface Entry {
   readonly version: number;
   readonly data: JsonObject;
-  readonly rows: MessageRows;
+  readonly beside: Beside;
   readonly task?: Task | undefined;
   readonly error?: unknown;
 }
 
-function entryOf(id: string, version: number, data: JsonObject, rows: MessageRows): Entry {
+function entryOf(id: string, version: number, data: JsonObject, beside: Beside): Entry {
+  const texts: { [field: string]: JsonValue } = {};
+  for (const field of TASK_TEXT_FIELDS) {
+    const value = beside.texts.get(taskTextId(id, field))?.value;
+    if (value !== undefined) texts[field] = value;
+  }
   try {
-    return { version, data, rows, task: decodeTask(id, data, inPlaceOrder(rows)) };
+    // A text still inside the row is one the store's migration left there.
+    return { version, data, beside, task: decodeTask(id, { ...texts, ...data }, [...beside.messages.values()]) };
   } catch (error) {
-    return { version, data, rows, error };
+    return { version, data, beside, error };
   }
 }
 
@@ -699,15 +737,14 @@ class TaskCopy {
       for (const [id] of changed) {
         const stored = this.store.get(TASK_OBJECT_TYPE, id);
         if (stored === undefined) continue;
-        const rows = readMessageRows(this.store, `${id}/`).get(id) ?? new Map<number, JsonObject>();
-        this.remember(id, entryOf(id, stored.version, stored.data, rows));
+        this.remember(id, entryOf(id, stored.version, stored.data, readBeside(this.store, id)(id)));
       }
     });
     this.stamp = stamp;
   }
 
   private readAll(wanted: ReadonlySet<string>): void {
-    const messages = readMessageRows(this.store, undefined);
+    const besideOf = readBeside(this.store);
     let cursor: string | undefined;
     for (;;) {
       const page = this.store.list(TASK_OBJECT_TYPE, {
@@ -716,8 +753,7 @@ class TaskCopy {
       });
       for (const stored of page.objects) {
         if (!wanted.has(stored.id)) continue;
-        const rows = messages.get(stored.id) ?? new Map<number, JsonObject>();
-        this.remember(stored.id, entryOf(stored.id, stored.version, stored.data, rows));
+        this.remember(stored.id, entryOf(stored.id, stored.version, stored.data, besideOf(stored.id)));
       }
       if (page.next === undefined) return;
       cursor = page.next;
@@ -743,8 +779,8 @@ function taskOf(entry: Entry): Task {
 
 /**
  * Saves one task with the cause of the change, in one store write: its row,
- * and only those of its messages that are new or changed, each in a row of
- * its own; rows past its last message are deleted.
+ * and only those of its messages and long texts that are new or changed, each
+ * in a row of its own; rows of what it no longer has are deleted.
  */
 export function saveTask(store: Store, task: Task, cause: string): Task {
   const [saved] = saveTasks(store, [task], cause);
@@ -758,12 +794,12 @@ export function saveTasks(store: Store, tasks: readonly Task[], cause: string): 
   const pending = tasks.map((task) => taskWrites(store, task));
   const stored = store.putMany(pending.flatMap((item) => item.writes), cause);
   let end = 0;
-  return pending.map(({ task, rows, writes }) => {
+  return pending.map(({ task, beside, writes }) => {
     // A task's own row is the last of its writes.
     end += writes.length;
     const row = stored[end - 1];
     if (row === undefined) throw new TaskRuleError(`task "${task.id}" was not stored`);
-    const entry = entryOf(task.id, row.version, row.data, rows);
+    const entry = entryOf(task.id, row.version, row.data, beside);
     copy.remember(task.id, entry);
     return taskOf(entry);
   });
@@ -772,24 +808,26 @@ export function saveTasks(store: Store, tasks: readonly Task[], cause: string): 
 function taskWrites(
   store: Store,
   task: Task,
-): { readonly task: Task; readonly rows: Map<number, JsonObject>; readonly writes: readonly ObjectWrite[] } {
-  const copy = copyOf(store);
-  const before = copy.entry(task.id)?.rows ?? readMessageRows(store, `${task.id}/`).get(task.id) ?? new Map();
-  const messages = task.messages.map(encodeMessage);
+): { readonly task: Task; readonly beside: Beside; readonly writes: readonly ObjectWrite[] } {
+  const before = copyOf(store).entry(task.id)?.beside ?? readBeside(store, task.id)(task.id);
+  const beside = encodeBeside(task);
+  const writes: ObjectWrite[] = [
+    ...changedRows(TASK_MESSAGE_OBJECT_TYPE, before.messages, beside.messages),
+    ...changedRows(TASK_TEXT_OBJECT_TYPE, before.texts, beside.texts),
+    { type: TASK_OBJECT_TYPE, id: task.id, data: encodeTask(task) },
+  ];
+  return { task, beside, writes };
+}
+
+/** The writes that make the rows of one type `after`: the new and changed ones, then the removals. */
+function changedRows(type: string, before: Rows, after: Rows): readonly ObjectWrite[] {
   const writes: ObjectWrite[] = [];
-  messages.forEach((data, place) => {
-    const old = before.get(place);
-    if (old === undefined || JSON.stringify(old) !== JSON.stringify(data)) {
-      writes.push({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place), data });
-    }
-  });
-  for (const place of before.keys()) {
-    if (place >= messages.length) {
-      writes.push({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place), remove: true });
-    }
+  for (const [id, data] of after) {
+    const old = before.get(id);
+    if (old === undefined || JSON.stringify(old) !== JSON.stringify(data)) writes.push({ type, id, data });
   }
-  writes.push({ type: TASK_OBJECT_TYPE, id: task.id, data: encodeTask(task) });
-  return { task, rows: new Map(messages.map((data, place) => [place, data])), writes };
+  for (const id of before.keys()) if (!after.has(id)) writes.push({ type, id, remove: true });
+  return writes;
 }
 
 /** Reads one task, or undefined when it does not exist. */

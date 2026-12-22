@@ -1,6 +1,6 @@
 /**
- * How tasks are kept in the store and read back: messages in rows of their
- * own, written only when new or changed, and one in-memory copy of the tasks
+ * How tasks are kept in the store and read back: messages and long texts in
+ * rows of their own, written only when new or changed, and one in-memory copy of the tasks
  * that reads the store again only when it changed.
  */
 
@@ -10,6 +10,7 @@ import {
   OBJECT_PUT_FACT,
   OBJECT_REMOVE_FACT,
   TASK_MESSAGE_OBJECT_TYPE,
+  TASK_TEXT_OBJECT_TYPE,
   openStore,
   openTasks,
   type Store,
@@ -44,10 +45,10 @@ function open(tasks: Tasks, message = "do the work"): Task {
   return tasks.open({ owner: PROJECT, opener: { type: "chat", id: "c1" }, message, rules: {} });
 }
 
-function messageWrites(store: Store, after: number): string[] {
+function writesOf(store: Store, type: string, after: number): string[] {
   return store
     .readSync({ after })
-    .filter((fact) => fact.object?.type === TASK_MESSAGE_OBJECT_TYPE)
+    .filter((fact) => fact.object?.type === type)
     .map((fact) => `${fact.kind === OBJECT_REMOVE_FACT ? "-" : "+"}${fact.object?.id ?? ""}`);
 }
 
@@ -58,7 +59,7 @@ describe("a task's messages are rows of their own", () => {
     tasks.reply(task.id, "second");
     const seq = store.lastSeq();
     tasks.reply(task.id, "third");
-    expect(messageWrites(store, seq)).toEqual([`+${task.id}/00000002`]);
+    expect(writesOf(store, TASK_MESSAGE_OBJECT_TYPE, seq)).toEqual([`+${task.id}/00000002`]);
     const taskFacts = store.readSync({ after: seq, object: { type: TASK_OBJECT_TYPE, id: task.id } });
     expect(taskFacts.map((fact) => fact.kind)).toEqual([OBJECT_PUT_FACT]);
     expect(store.get(TASK_OBJECT_TYPE, task.id)?.data).not.toHaveProperty("messages");
@@ -77,7 +78,7 @@ describe("a task's messages are rows of their own", () => {
     const [first, second] = current.messages;
     if (first === undefined || second === undefined) throw new Error("no messages");
     saveTask(store, { ...current, messages: [first, { ...second, delivered: true }] }, "test:shorter");
-    expect(messageWrites(store, seq)).toEqual([`+${task.id}/00000001`, `-${task.id}/00000002`]);
+    expect(writesOf(store, TASK_MESSAGE_OBJECT_TYPE, seq)).toEqual([`+${task.id}/00000001`, `-${task.id}/00000002`]);
     expect(readTask(store, task.id)?.messages).toEqual([first, { ...second, delivered: true }]);
     store.close();
   });
@@ -94,6 +95,70 @@ describe("a task's messages are rows of their own", () => {
     if (first === undefined) throw new Error("no message");
     saveTask(store, { ...current, messages: [first] }, "test:again");
     expect(readTask(store, task.id)?.messages).toEqual([first]);
+    store.close();
+  });
+});
+
+describe("a task's long texts are rows of their own", () => {
+  const FINDINGS = [{ severity: "minor", file: "a.ts", line: 1, summary: "s", fix: "f" }] as const;
+
+  function texts(store: Store, after: number): string[] {
+    return writesOf(store, TASK_TEXT_OBJECT_TYPE, after);
+  }
+
+  test("each is written with the task when it is new or changed, and not when another field changes", async () => {
+    const { store, tasks, path } = await setup();
+    const opened = tasks.open({ owner: PROJECT, opener: { type: "chat", id: "c1" }, message: "do it, by the brief", openerText: "do it", rules: {} });
+    expect(texts(store, 0)).toEqual([`+${opened.id}/openerText`]);
+    let seq = store.lastSeq();
+    tasks.start(opened.id);
+    expect(texts(store, seq)).toEqual([]);
+    tasks.finishWork(opened.id, { result: "written" });
+    expect(texts(store, seq)).toEqual([`+${opened.id}/result`]);
+    const worked = tasks.get(opened.id);
+    if (worked === undefined) throw new Error("no task");
+    seq = store.lastSeq();
+    saveTask(store, { ...worked, findings: FINDINGS }, "test:findings");
+    expect(texts(store, seq)).toEqual([`+${opened.id}/findings`]);
+    for (const field of ["openerText", "result", "findings"]) {
+      expect(store.get(TASK_OBJECT_TYPE, opened.id)?.data).not.toHaveProperty(field);
+    }
+    const elsewhere = openStore({ path });
+    expect(readTask(elsewhere, opened.id)).toEqual({ ...worked, findings: FINDINGS });
+    expect(readTask(elsewhere, opened.id)?.openerText).toBe("do it");
+    elsewhere.close();
+    store.close();
+  });
+
+  test("a text the task no longer has is removed, also from what is read again", async () => {
+    const { store, tasks, path } = await setup();
+    const task = open(tasks);
+    saveTask(store, { ...task, result: "first" }, "test");
+    const seq = store.lastSeq();
+    saveTask(store, task, "test");
+    expect(texts(store, seq)).toEqual([`-${task.id}/result`]);
+    expect(readTask(store, task.id)).toEqual(task);
+    const elsewhere = openStore({ path });
+    expect(readTask(elsewhere, task.id)).toEqual(task);
+    elsewhere.close();
+    store.close();
+  });
+
+  test("a task and its texts are stored in one write: a refused one stores neither", async () => {
+    const { store, tasks } = await setup();
+    const task = open(tasks);
+    const seq = store.lastSeq();
+    // The task's own row, the last of the write, is refused: its time is no JSON number.
+    expect(() => saveTask(store, { ...task, result: "new", createdAt: Number.NaN }, "test")).toThrow();
+    expect(store.lastSeq()).toBe(seq);
+    const puts: string[][] = [];
+    const putMany = store.putMany.bind(store);
+    store.putMany = (writes, cause) => {
+      puts.push(writes.map((write) => write.type));
+      return putMany(writes, cause);
+    };
+    saveTask(store, { ...task, result: "new" }, "test");
+    expect(puts).toEqual([[TASK_TEXT_OBJECT_TYPE, TASK_OBJECT_TYPE]]);
     store.close();
   });
 });
@@ -127,8 +192,8 @@ describe("one in-memory copy of the tasks", () => {
     expect(tasks.get(other.id)?.title).toBe("renamed");
     expect(tasks.get(task.id)?.title).toBeUndefined();
     const rowReads = queries.filter((sql) => sql.startsWith("SELECT type, id, data"));
-    // The one changed task row, then its message rows.
-    expect(rowReads).toHaveLength(2);
+    // The one changed task row, then its message rows and its long texts.
+    expect(rowReads).toHaveLength(3);
     store.close();
   });
 
@@ -139,10 +204,11 @@ describe("one in-memory copy of the tasks", () => {
     const elsewhere = openStore({ path });
     const stored = readTask(elsewhere, task.id);
     if (stored === undefined) throw new Error("no task");
-    saveTask(elsewhere, { ...stored, title: "from elsewhere", messages: [...stored.messages, { text: "more", time: 2 }] }, "test");
+    saveTask(elsewhere, { ...stored, title: "from elsewhere", result: "theirs", messages: [...stored.messages, { text: "more", time: 2 }] }, "test");
     saveTask(elsewhere, { ...stored, id: "t-elsewhere" }, "test");
     elsewhere.close();
     expect(tasks.get(task.id)?.title).toBe("from elsewhere");
+    expect(tasks.get(task.id)?.result).toBe("theirs");
     expect(tasks.get(task.id)?.messages.map((message) => message.text)).toEqual(["do the work", "more"]);
     expect(tasks.list().map((found) => found.id)).toEqual(["t-elsewhere", task.id]);
     store.remove(TASK_OBJECT_TYPE, "t-elsewhere", "test");

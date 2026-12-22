@@ -2,7 +2,7 @@
  * Measures the server at work: its CPU time, its resident memory and the bytes
  * its store grows by, once with no ended task and once with 1,000, on homes
  * made in a temporary folder with filler text only. The store has the shape of
- * the owner's on 2026-12-22: 14 stored copies of a 15 KB row for each task, a
+ * the owner's on 2026-12-22: 14 stored copies of an 8 KB row and a result of 7 KB for each task, a
  * chat of about 60 KB, and what a lead was told of each task.
  *
  * An app follows the change stream and one chat and reads its lists again as
@@ -31,9 +31,16 @@ import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClientToken, createSessionToken } from "../../src/connection/tokens.ts";
 import { openProjects } from "../../src/index.ts";
-import { openStore, type JsonObject, type ObjectWrite } from "../../src/store/index.ts";
+import {
+  TASK_TEXT_OBJECT_TYPE,
+  TOLD_OBJECT_TYPE,
+  openStore,
+  taskTextId,
+  toldId,
+  type JsonObject,
+  type ObjectWrite,
+} from "../../src/store/index.ts";
 import { TASK_OBJECT_TYPE } from "../../src/tasks/persistence.ts";
-import { TOLD_OBJECT_TYPE } from "../../src/tasks/told.ts";
 import {
   BUN,
   callTool,
@@ -56,7 +63,6 @@ const STREAMING = 5;
 const CHECKING = 3;
 const ROW_CHARS = 15_000;
 const ROW_COPIES = 13;
-const TOLD_COPIES_PER_TASK = 3;
 const MERGED = 3;
 const ASKED_CHARS = 5_400;
 /** What the server logs once it has looked at the folder of every ended task, the last work of a start. */
@@ -114,7 +120,6 @@ function seed(home: string, count: number): Home {
     const lead = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
     const client = createClientToken(store, { client: "app" }).token;
     const project = openProjects({ store, projectPath: repo, projectId: "p", home });
-    const told: Record<string, JsonObject> = {};
     let writes: ObjectWrite[] = [];
     const flush = (): void => {
       store.putMany(writes, "measure:seed");
@@ -132,9 +137,9 @@ function seed(home: string, count: number): Home {
       if (row === undefined) throw new Error("the seeded task is gone");
       const data: JsonObject = {
         ...row.data,
-        result: filler(ROW_CHARS / 2, index + 1),
         reports: [{ text: filler(ROW_CHARS / 2, index), time: 1, silent: true }],
       };
+      writes.push({ type: TASK_TEXT_OBJECT_TYPE, id: taskTextId(id, "result"), data: { value: filler(ROW_CHARS / 2, index + 1) } });
       for (let copy = 0; copy < ROW_COPIES; copy += 1) writes.push({ type: TASK_OBJECT_TYPE, id, data });
       store.append(
         [0, 1, 2].map((at) => ({
@@ -149,14 +154,8 @@ function seed(home: string, count: number): Home {
           },
         })),
       );
-      told[id] = {
-        key: `closed|${closed.reason ?? ""}|${closed.head}|${closed.messages.length}`,
-        reports: 1,
-        questions: [],
-      };
-      for (let copy = 0; copy < TOLD_COPIES_PER_TASK; copy += 1) {
-        writes.push({ type: TOLD_OBJECT_TYPE, id: "lead", data: { tasks: { ...told } } });
-      }
+      const key = `closed|${closed.reason ?? ""}|${closed.head}|${closed.messages.length}`;
+      writes.push({ type: TOLD_OBJECT_TYPE, id: toldId("lead", id), data: { key, reports: 1, questions: [] } });
       // What an earlier start stored when it looked at the folder of this ended task.
       writes.push({ type: "task-tree-cleanup", id, data: { result: "absent" } });
       if (index % 20 === 19) flush();

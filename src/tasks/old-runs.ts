@@ -6,7 +6,6 @@
  * only writer of `task-expired`, the note of files still to go.
  */
 
-import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../store/schema.ts";
 import { basename } from "node:path";
 import { CHAT_OBJECT_TYPE } from "../chats/types.ts";
 import type { Chats } from "../chats/types.ts";
@@ -18,8 +17,8 @@ import { KEEP_RUNS_DAYS, RunRelations } from "./retention.ts";
 import { CHECK_WAIT_TYPE } from "./check-wait.ts";
 import { existsSync } from "node:fs";
 import type { Store } from "../store/index.ts";
-import { TASK_OBJECT_TYPE } from "./persistence.ts";
-import { forgetTold } from "./told.ts";
+import { TASK_OBJECT_TYPE, taskRowRefs } from "./persistence.ts";
+import { toldRefs } from "./told.ts";
 import type { Task, Tasks } from "./types.ts";
 import { RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE } from "./run-record.ts";
 import type { BotSessions } from "./bot-sessions.ts";
@@ -128,13 +127,12 @@ export class OldRuns {
       "tasks:expired",
     );
     const objects = family.flatMap((task) => [
-      ...[TASK_OBJECT_TYPE, CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]
+      ...taskRowRefs(task),
+      ...[CHAT_OBJECT_TYPE, RUN_OBJECT_TYPE, RUN_STOP_OBJECT_TYPE, CHECK_WAIT_TYPE, TREE_CLEANUP_TYPE, KEPT_TREE_TYPE]
           .map((type) => ({ type, id: task.id })),
-      ...task.messages.map((_, place) => ({ type: TASK_MESSAGE_OBJECT_TYPE, id: taskMessageId(task.id, place) })),
     ]);
-    const records = taskRecordRefs(this.store, new Set(family.map((task) => task.id)));
-    this.store.purge([...objects, ...records], "tasks:expired");
-    forgetTold(this.store, new Set(family.map((task) => task.id)));
+    const ids = new Set(family.map((task) => task.id));
+    this.store.purge([...objects, ...taskRecordRefs(this.store, ids), ...toldRefs(this.store, ids)], "tasks:expired");
     for (const task of family) {
       this.chats.forget(task.id);
       this.trees.cleanupTried.delete(task.id);
