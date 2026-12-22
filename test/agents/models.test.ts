@@ -16,11 +16,11 @@ import { manualClock } from "../manual-clock.ts";
 const CLAUDE_INITIALIZE = {
   commands: [{ name: "init", description: "Set up a project", argumentHint: "", source: "builtin" }],
   models: [
-    { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", description: "Opus 5.5", supportsEffort: true },
-    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus", description: "Opus 5.5", supportsEffort: true },
-    { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable", description: "Fable 5.2", supportsEffort: true },
-    { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet", description: "Sonnet 5.5", supportsEffort: true },
-    { value: "haiku", resolvedModel: "claude-haiku-5-5", displayName: "Haiku", description: "Haiku 5.5", supportsEffort: true },
+    { value: "default", resolvedModel: "claude-opus-5-6", displayName: "Default (recommended)", description: "Opus 5.6", supportsEffort: true },
+    { value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus 5.6", description: "Opus 5.6", supportsEffort: true },
+    { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable 5.2", description: "Fable 5.2", supportsEffort: true },
+    { value: "sonnet", resolvedModel: "claude-sonnet-5-5", displayName: "Sonnet 5.5", description: "Sonnet 5.5", supportsEffort: true },
+    { value: "haiku", resolvedModel: "claude-haiku-5-5", displayName: "Haiku 5.5", description: "Haiku 5.5", supportsEffort: true },
   ],
   pid: 4242,
 };
@@ -67,24 +67,53 @@ const GROK_LIST = [
 ].join("\n");
 
 describe("what each agent's own program says", () => {
-  test("claude: the names of the models of its initialize answer, `default` left out and no other field read", () => {
-    expect(parseClaudeModels(CLAUDE_INITIALIZE)).toEqual(["opus", "fable", "sonnet", "haiku"]);
+  test("claude: the values and display names of its initialize answer, `default` left out and no other field read", () => {
+    expect(parseClaudeModels(CLAUDE_INITIALIZE)).toEqual([
+      { value: "opus", displayName: "Opus 5.6" },
+      { value: "fable", displayName: "Fable 5.2" },
+      { value: "sonnet", displayName: "Sonnet 5.5" },
+      { value: "haiku", displayName: "Haiku 5.5" },
+    ]);
     expect(parseClaudeModels({ models: "none" })).toEqual([]);
     expect(parseClaudeModels(null)).toEqual([]);
   });
 
-  test("codex: the names of its model list in its order, a hidden one left out, and the next page's cursor", () => {
-    expect(parseCodexModels(CODEX_LIST)).toEqual({ models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"] });
+  test("claude: a display name is one trimmed line of limited length and an empty one counts as none", () => {
+    expect(
+      parseClaudeModels({
+        models: [
+          { value: " opus ", displayName: "  Opus\n 5.6  " },
+          { value: "sonnet", displayName: "   " },
+          { value: "haiku", displayName: 7 },
+          { value: "long", displayName: "x".repeat(200) },
+        ],
+      }),
+    ).toEqual([
+      { value: "opus", displayName: "Opus 5.6" },
+      { value: "sonnet" },
+      { value: "haiku" },
+      { value: "long", displayName: "x".repeat(80) },
+    ]);
+  });
+
+  test("codex: the values and display names of its model list in its order, a hidden one left out, and the next page's cursor", () => {
+    expect(parseCodexModels(CODEX_LIST)).toEqual({
+      models: [
+        { value: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" },
+        { value: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" },
+        { value: "gpt-6-luna", displayName: "GPT-6-Luna" },
+      ],
+    });
     expect(parseCodexModels({ data: [], nextCursor: "page-2" })).toEqual({ models: [], next: "page-2" });
     expect(parseCodexModels("nothing")).toEqual({ models: [] });
   });
 
   test("pi: provider/model of each row of its table, the header left out and a model that repeats named once; a slash in the model stays", () => {
     expect(parsePiModels(PI_TABLE)).toEqual([
-      "google/gemini-2.5-flash",
-      "google/gemini-2.5-pro",
-      "lmstudio/qwen/qwen3.6-27b",
-      "opencode-go/claude-haiku-5-5",
+      { value: "google/gemini-2.5-flash" },
+      { value: "google/gemini-2.5-pro" },
+      { value: "lmstudio/qwen/qwen3.6-27b" },
+      { value: "opencode-go/claude-haiku-5-5" },
     ]);
     expect(parsePiModels("")).toEqual([]);
   });
@@ -92,20 +121,29 @@ describe("what each agent's own program says", () => {
   test("pi: only the rows after its header and of its shape are models; a notice before or after is none, and with no header there are none", () => {
     const notice = "Update available: pi 1.11.0 is out";
     expect(parsePiModels(`${notice}\ngoogle gemini-x 1M 1K yes yes\n${PI_TABLE}${notice}\ngoogle  wrong shape here\n`)).toEqual([
-      "google/gemini-2.5-flash",
-      "google/gemini-2.5-pro",
-      "lmstudio/qwen/qwen3.6-27b",
-      "opencode-go/claude-haiku-5-5",
+      { value: "google/gemini-2.5-flash" },
+      { value: "google/gemini-2.5-pro" },
+      { value: "lmstudio/qwen/qwen3.6-27b" },
+      { value: "opencode-go/claude-haiku-5-5" },
     ]);
     expect(parsePiModels("google        gemini-2.5-flash                    1.0M     65.5K    yes       yes\n")).toEqual([]);
   });
 
-  test("agy: the name before the tab; a line without a tab is not a model", () => {
-    expect(parseAgyModels(`Fetching available models...\nLoading\n${AGY_LIST}`)).toEqual(["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"]);
+  test("agy: the name before the tab as value and the title after it as display name; a line without a tab is not a model", () => {
+    expect(parseAgyModels(`Fetching available models...\nLoading\n${AGY_LIST}`)).toEqual([
+      { value: "gemini-4-neon-high", displayName: "Gemini Neon (High)" },
+      { value: "gemini-4-neon-low", displayName: "Gemini Neon (Low)" },
+      { value: "claude-opus-5-5-low", displayName: "Claude Opus 5.5 (Low)" },
+    ]);
   });
 
   test("grok: the names under Available models, with the star and the mark taken off, and `default` left out", () => {
-    expect(parseGrokModels(GROK_LIST)).toEqual(["grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"]);
+    expect(parseGrokModels(GROK_LIST)).toEqual([
+      { value: "grok-4.7" },
+      { value: "grok-4.6" },
+      { value: "composer-2.5" },
+      { value: "gpt-6.2-sol" },
+    ]);
     expect(parseGrokModels("You are logged in.\n")).toEqual([]);
   });
 });
@@ -169,7 +207,12 @@ describe("the talks with claude and codex", () => {
         }
       },
     });
-    expect(await askClaudeModels(envOf(runner), "claude")).toEqual(["opus", "fable", "sonnet", "haiku"]);
+    expect(await askClaudeModels(envOf(runner), "claude")).toEqual([
+      { value: "opus", displayName: "Opus 5.6" },
+      { value: "fable", displayName: "Fable 5.2" },
+      { value: "sonnet", displayName: "Sonnet 5.5" },
+      { value: "haiku", displayName: "Haiku 5.5" },
+    ]);
     expect(started).toHaveLength(1);
     expect(started[0]?.argv).toEqual(["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
     expect(started[0]?.written).toHaveLength(1);
@@ -198,7 +241,12 @@ describe("the talks with claude and codex", () => {
         }
       },
     });
-    expect(await askCodexModels(envOf(runner), "codex")).toEqual(["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-7"]);
+    expect(await askCodexModels(envOf(runner), "codex")).toEqual([
+      { value: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" },
+      { value: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" },
+      { value: "gpt-6-luna", displayName: "GPT-6-Luna" },
+      { value: "gpt-7" },
+    ]);
     expect(started[0]?.argv).toEqual(["codex", "app-server"]);
     expect(started[0]?.written.map((line) => line.method)).toEqual(["initialize", "initialized", "model/list", "model/list"]);
     expect(started[0]?.stopped).toBe(true);
@@ -380,11 +428,41 @@ describe("the catalog of the agents' models", () => {
     });
     for (const agent of ["claude", "codex", "pi", "agy", "grok"]) f.catalog.read(agent);
     await settle();
-    expect(f.catalog.read("claude")).toEqual({ kind: "listed", models: ["opus", "fable", "sonnet", "haiku"] });
-    expect(f.catalog.read("codex")).toEqual({ kind: "listed", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"] });
+    expect(f.catalog.read("claude")).toEqual({
+      kind: "listed",
+      models: [
+        { value: "opus", displayName: "Opus 5.6" },
+        { value: "fable", displayName: "Fable 5.2" },
+        { value: "sonnet", displayName: "Sonnet 5.5" },
+        { value: "haiku", displayName: "Haiku 5.5" },
+      ],
+    });
+    expect(f.catalog.read("codex")).toEqual({
+      kind: "listed",
+      models: [
+        { value: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" },
+        { value: "gpt-6.2-sol", displayName: "GPT-6.2-Sol" },
+        { value: "gpt-6-luna", displayName: "GPT-6-Luna" },
+      ],
+    });
     expect(f.catalog.read("pi")).toMatchObject({ kind: "listed" });
-    expect(f.catalog.read("agy")).toEqual({ kind: "listed", models: ["gemini-4-neon-high", "gemini-4-neon-low", "claude-opus-5-5-low"] });
-    expect(f.catalog.read("grok")).toEqual({ kind: "listed", models: ["grok-4.7", "grok-4.6", "composer-2.5", "gpt-6.2-sol"] });
+    expect(f.catalog.read("agy")).toEqual({
+      kind: "listed",
+      models: [
+        { value: "gemini-4-neon-high", displayName: "Gemini Neon (High)" },
+        { value: "gemini-4-neon-low", displayName: "Gemini Neon (Low)" },
+        { value: "claude-opus-5-5-low", displayName: "Claude Opus 5.5 (Low)" },
+      ],
+    });
+    expect(f.catalog.read("grok")).toEqual({
+      kind: "listed",
+      models: [
+        { value: "grok-4.7" },
+        { value: "grok-4.6" },
+        { value: "composer-2.5" },
+        { value: "gpt-6.2-sol" },
+      ],
+    });
     expect(f.ran.map((argv) => argv.join(" ")).sort()).toEqual(["/h/bun /h/pi.js --list-models", "agy models", "grok models"]);
   });
 

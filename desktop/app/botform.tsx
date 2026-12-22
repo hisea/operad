@@ -33,6 +33,7 @@ import {
 import { canAdd, commandLine, isPasted, secretNames } from "../src/logic/botservers";
 import { listTone } from "../src/logic/agentmarks";
 import { svgColor } from "../src/logic/icons";
+import { modelEntriesOf, modelLabel } from "../src/logic/modelnames";
 import { WORDS } from "../src/logic/words";
 import { AgentIcon } from "./agentmark";
 import { BackButton } from "./pages";
@@ -48,6 +49,8 @@ interface Ops {
   readonly options: () => BotOptions | undefined;
   readonly problems: () => Problems;
   readonly agent: () => AgentOption | undefined;
+  /** The name the server gave the stored model in force, when it gave one. */
+  readonly modelName?: (() => string | undefined) | undefined;
   /** The text of the name or of a typed model, as it is typed. */
   readonly type: (key: "name" | "model", text: string) => void;
   /** The field was left, or Return was pressed in it. */
@@ -139,16 +142,25 @@ function Line(props: {
   );
 }
 
+/** One choice in a pill's list: what it sets, what it is called, and an optional value shown beside it. */
+interface ChoiceItem {
+  readonly value: string;
+  readonly title: string;
+  readonly detail?: string;
+}
+
 /** The pill that opens a list of choices: its value and a chevron, 190px wide. */
-function Pill(props: { readonly testID: string; readonly value: string; readonly agent?: string | undefined }) {
+function Pill(props: { readonly testID: string; readonly value: string; readonly detail?: string; readonly tooltip?: string; readonly agent?: string | undefined }) {
   return (
     <BaseButton
       testID={props.testID}
+      {...(props.tooltip === undefined || props.tooltip === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.tooltip}</Text> })}
       style={{ boxShadow: shadow("lift") }}
       class="h-(--size-control) w-[calc(var(--u)*190)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-full bg-lift pr-[calc(var(--u)*10)] pl-[calc(var(--u)*12)] focus-visible:ring-2 focus-visible:ring-now"
     >
       {props.agent === undefined ? null : <AgentIcon agent={props.agent} color={token("ink")} />}
       <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) font-medium text-ink line-clamp-1">{props.value}</Text>
+      {props.detail === undefined ? null : <Text class="max-w-[calc(var(--u)*84)] shrink-0 text-xs text-weak line-clamp-1">{props.detail}</Text>}
       <Icon name="down" color={token("weak")} size={14} />
     </BaseButton>
   );
@@ -161,14 +173,19 @@ const LIST_MAX = "max-h-[calc(var(--u)*320)]";
 function Choice(props: {
   readonly testID: string;
   readonly label: string;
-  readonly items: () => readonly { readonly value: string; readonly title: string }[];
+  readonly items: () => readonly ChoiceItem[];
   readonly value: () => string;
   readonly onChoose: (value: string) => void;
   readonly describedBy: () => ViewRef | undefined;
   /** The values are agents: each has its mark before its name. */
   readonly marked?: boolean;
+  /** The full value to show as a tooltip for one choice, when the choice is a model. */
+  readonly tooltipOf?: (value: string) => string | undefined;
 }) {
-  const shown = (): string => props.items().find((item) => item.value === props.value())?.title ?? props.value();
+  const shown = (): ChoiceItem | undefined => props.items().find((item) => item.value === props.value());
+  const detailOf = (value: string): string | undefined => props.items().find((item) => item.value === value)?.detail;
+  const detailed = (): boolean => props.items().some((item) => item.detail !== undefined);
+  const rendered = (): boolean => props.marked === true || detailed() || props.tooltipOf !== undefined;
   return (
     <Select
       testID={`${props.testID}:list`}
@@ -185,17 +202,42 @@ function Choice(props: {
       popupEndingStyle={popupMotion().popupEndingStyle}
       listClass={LIST_MAX}
       itemClass={CHOICE_ITEM_CLASS}
-      {...(props.marked === true
+      {...(rendered()
         ? {
-            renderItem: (item: { readonly value: string; readonly title: string }) => (
-              <View testID={`choice:${item.value}`} class="flex-row items-center gap-[calc(var(--u)*8)]">
-                <AgentIcon agent={item.value} color={token(listTone(item.value, props.value()))} />
-                <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
-              </View>
-            ),
+            renderItem: (item: { readonly value: string; readonly title: string }) => {
+              const detail = detailOf(item.value);
+              if (props.marked === true) {
+                return (
+                  <View testID={`choice:${item.value}`} class="flex-row items-center gap-[calc(var(--u)*8)]">
+                    <AgentIcon agent={item.value} color={token(listTone(item.value, props.value()))} />
+                    <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
+                    {detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{detail}</Text>}
+                  </View>
+                );
+              }
+              const full = props.tooltipOf?.(item.value);
+              return (
+                <View
+                  testID={`choice:${item.value}`}
+                  {...(full === undefined || full === "" ? {} : { tooltip: <Text class="text-xs text-ink">{full}</Text> })}
+                  class="flex-row items-center gap-[calc(var(--u)*8)]"
+                >
+                  <Text class="min-w-0 flex-1 text-(length:--fs-ui-13) leading-[18px] text-ink line-clamp-1">{item.title}</Text>
+                  {detail === undefined ? null : <Text class="shrink-0 text-xs text-weak line-clamp-1">{detail}</Text>}
+                </View>
+              );
+            },
           }
         : {})}
-      trigger={<Pill testID={props.testID} value={shown()} agent={props.marked === true ? props.value() : undefined} />}
+      trigger={
+        <Pill
+          testID={props.testID}
+          value={shown()?.title ?? props.value()}
+          {...(shown()?.detail === undefined ? {} : { detail: shown()?.detail })}
+          {...(props.tooltipOf?.(props.value()) === undefined ? {} : { tooltip: props.tooltipOf(props.value()) })}
+          agent={props.marked === true ? props.value() : undefined}
+        />
+      }
     />
   );
 }
@@ -502,9 +544,23 @@ function SkillsSection(props: { readonly ops: Ops; readonly onRef?: (el: ViewRef
 }
 
 /** Default, then what the agent offers; what the bot has and the list does not name is still shown as chosen. */
-function choiceItems(offered: readonly string[] = [], current: string | undefined): readonly { readonly value: string; readonly title: string }[] {
+function choiceItems(offered: readonly string[] = [], current: string | undefined): readonly ChoiceItem[] {
   const named = current !== undefined && current !== "" && !offered.includes(current) ? [current] : [];
   return [{ value: DEFAULT_CHOICE, title: WORDS.defaultChoice }, ...[...offered, ...named].map((value) => ({ value, title: value }))];
+}
+
+/** Default, then the agent's models by their names, with the value beside a name two models share. */
+function modelChoiceItems(agent: AgentOption | undefined, current: string | undefined, currentName?: string): readonly ChoiceItem[] {
+  const offered = agent?.models ?? [];
+  const entries = modelEntriesOf(agent);
+  const named = current !== undefined && current !== "" && !offered.includes(current) ? [current] : [];
+  return [
+    { value: DEFAULT_CHOICE, title: WORDS.defaultChoice },
+    ...[...offered, ...named].map((value) => {
+      const label = modelLabel(value, entries, { fallback: value, ...(value === current && currentName !== undefined ? { displayName: currentName } : {}) });
+      return { value, title: label.label, ...(label.detail === undefined ? {} : { detail: label.detail }) };
+    }),
+  ];
 }
 
 /** Name, agent, model and effort. */
@@ -575,9 +631,10 @@ function IdentitySection(props: { readonly ops: Ops }) {
             <Choice
               testID="model"
               label={WORDS.model}
-              items={() => choiceItems(ops.agent()?.models, ops.draft()?.model)}
+              items={() => modelChoiceItems(ops.agent(), ops.draft()?.model, ops.modelName?.())}
               value={() => ops.draft()?.model ?? DEFAULT_CHOICE}
               onChoose={(value) => ops.choose({ model: value === DEFAULT_CHOICE ? undefined : value })}
+              tooltipOf={(value) => (value === DEFAULT_CHOICE ? undefined : value)}
               describedBy={described}
             />
           )
@@ -994,6 +1051,7 @@ export function BotSettingsPage(props: {
     options: read(() => form.options),
     problems,
     agent: read(() => form.agent()),
+    modelName: read(() => (form.bot?.model === form.draft?.model ? form.bot?.modelDisplayName : undefined)),
     type: (key, text) => form.type(key, text),
     leave: (key) => form.leave(key),
     choose: (change) => form.choose(change),

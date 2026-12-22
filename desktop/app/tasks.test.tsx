@@ -17,6 +17,12 @@ async function opened() {
   return { app, counts };
 }
 
+test("a task row shows the model's display name, not its stored value", async () => {
+  const { app } = await opened();
+  expect(app.shows("id:col-model:p000 >> text:Opus 5.6")).toBe(true);
+  expect(app.shows("id:col-model:p000 >> text:anthropic/opus")).toBe(false);
+});
+
 test("Done with 443 tasks makes a few rows, and Active asks the server for the open tasks only", async () => {
   const { app, counts } = await opened();
   expect((await counts()).calls).toEqual(["pending+working+queued", "queued"]);

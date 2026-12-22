@@ -5,7 +5,7 @@ import { OperadApiError, type BotAccess, type ChatSettings, type ChatSkill, type
 import { ACCESS_LEVELS, refusalLine } from "./botform";
 import { entryScore, matchPositions } from "./fuzzy";
 import { messageOf } from "./host";
-import { shortModel } from "./steps";
+import { modelEntriesOf, modelLabel } from "./modelnames";
 import { WORDS } from "./words";
 
 /** The commands that are built: the board's `/retry` and `/status` are not. */
@@ -76,6 +76,8 @@ export interface Choice {
   /** What to send for it; null puts the bot's own back. */
   readonly value: string | null;
   readonly label: string;
+  /** The full value shown beside a model whose name repeats, or undefined. */
+  readonly detail?: string;
   readonly chosen: boolean;
   /** The agent cannot carry it: shown dimmed and not chosen. */
   readonly dimmed: boolean;
@@ -101,18 +103,37 @@ export function choicesOf(settings: ChatSettings, list: MenuList): readonly Choi
   if (list === "access") {
     return [own, ...ACCESS_LEVELS.map((level) => ({ value: level, label: accessWord(level), chosen: !now.isDefault && now.value === level, dimmed: !settings.options.access.includes(level) }))];
   }
-  const values = list === "model" ? settings.options.models : settings.options.efforts;
-  const rows = values.map((value) => ({ value, label: list === "model" ? shortModel(value) : value, chosen: !now.isDefault && now.value === value, dimmed: false }));
+  if (list === "model") {
+    const entries = modelEntriesOf(settings.options);
+    const rows = settings.options.models.map((value) => {
+      const label = modelLabel(value, entries);
+      return { value, label: label.label, ...(label.detail === undefined ? {} : { detail: label.detail }), chosen: !now.isDefault && now.value === value, dimmed: false };
+    });
+    return [own, ...rows];
+  }
+  const rows = settings.options.efforts.map((value) => ({ value, label: value, chosen: !now.isDefault && now.value === value, dimmed: false }));
   return [own, ...rows];
 }
 
 /** What a list's row at the top of the menu shows as its value: the value in force (the bot's own too), or Default when the agent's own is used. */
 export function valueText(settings: ChatSettings, list: MenuList, model: string | undefined): string {
   const value = settings[list]?.value;
-  if (list === "model") return shortModel(value ?? model) || WORDS.defaultChoice;
+  if (list === "model") {
+    const shown = value ?? model;
+    if (shown === undefined || shown === "") return WORDS.defaultChoice;
+    const entries = modelEntriesOf(settings.options);
+    const explicit = typeof settings.model === "object" && settings.model !== null ? (settings.model as { readonly displayName?: unknown; readonly modelDisplayName?: unknown }) : undefined;
+    const name = explicit?.displayName ?? explicit?.modelDisplayName;
+    return modelLabel(shown, entries, { displayName: typeof name === "string" ? name : undefined }).label || WORDS.defaultChoice;
+  }
   if (value === undefined) return WORDS.defaultChoice;
   const level = ACCESS_LEVELS.find((one) => one === value);
   return list === "access" && level !== undefined ? accessWord(level) : value;
+}
+
+/** The full model value in force, for a tooltip beside a model's name; empty when none is named. */
+export function valueFullText(settings: ChatSettings, model: string | undefined): string {
+  return settings.model?.value ?? model ?? "";
 }
 
 /** The body of the request that makes a choice. */
@@ -144,9 +165,11 @@ export function chatRefusalLine(error: unknown): string {
 export interface ModelRow {
   /** What to send for it; null puts the bot's own back (the row Default). */
   readonly value: string | null;
-  /** The name the row shows: the model's name without its provider, or Default. */
+  /** The name the row shows: the model's display name, or its short value without a name, or Default. */
   readonly label: string;
-  /** The model's full id, which the search reads too; undefined on Default. */
+  /** The full value to show beside the name when two models share the name; undefined otherwise and on Default. */
+  readonly detail?: string;
+  /** The model's full value, which the search reads too and a tooltip shows; undefined on Default. */
   readonly id: string | undefined;
   readonly chosen: boolean;
   /** The positions in the label that the search matched, to mark; none without a search. */
@@ -174,10 +197,12 @@ export function providerOf(model: string): string | undefined {
 export function modelGroups(settings: ChatSettings, query: string): readonly ModelGroup[] {
   const now = settings.model;
   const searching = query.trim() !== "";
+  const entries = modelEntriesOf(settings.options);
   const found = settings.options.models
     .map((id, order) => {
-      const entry = { name: shortModel(id), group: providerOf(id) ?? "", title: id };
-      return { id, order, entry, score: searching ? entryScore(query, entry) : 0 };
+      const label = modelLabel(id, entries);
+      const entry = { name: label.label, group: providerOf(id) ?? "", title: id };
+      return { id, order, entry, label, score: searching ? entryScore(query, entry) : 0 };
     })
     .filter((model) => model.score !== undefined);
   if (searching) found.sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || a.order - b.order);
@@ -188,7 +213,8 @@ export function modelGroups(settings: ChatSettings, query: string): readonly Mod
     groups.set(provider ?? "", group);
     const row: ModelRow = {
       value: model.id,
-      label: model.entry.name,
+      label: model.label.label,
+      ...(model.label.detail === undefined ? {} : { detail: model.label.detail }),
       id: model.id,
       chosen: !now.isDefault && now.value === model.id,
       marked: searching ? matchPositions(query, model.entry) : [],

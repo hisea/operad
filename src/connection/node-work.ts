@@ -4,7 +4,7 @@
  *
  * The server sends work on the connection's stream: `bring` (a commit to a
  * place's or a task's tree), `run` (a shell line in that tree, with its
- * environment), `agent` (pi in a task's tree, with its input), `input` (a
+ * environment), `agent` (claude or pi in a task's tree, with its input), `input` (a
  * line for a running agent, numbered, so one sent twice is taken once),
  * `take` (what an agent left in a task's tree), `prepared` (the project's
  * prepare commands ran in it), `taken` (the server holds what a take gave),
@@ -304,6 +304,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     run: (request) => {
       const started = startText(node, request, {
         type: "agent",
+        agent: request.agent,
         tree: request.tree,
         input: request.input,
         ...(request.resume === undefined ? {} : { resume: request.resume }),

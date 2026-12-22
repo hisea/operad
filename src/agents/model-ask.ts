@@ -20,8 +20,52 @@ export interface AskEnv {
   readonly cwd: string;
 }
 
+/** One model an agent lists: the value operad stores and passes to the agent, and the name it gives to show instead. */
+export interface ModelOption {
+  readonly value: string;
+  readonly displayName?: string;
+}
+
 /** Asks the agent's program for its models; the answer lists them in the agent's order, or the question throws. */
-export type AskModels = (env: AskEnv) => Promise<readonly string[]>;
+export type AskModels = (env: AskEnv) => Promise<readonly ModelOption[]>;
+
+/** The longest name to show of a model, in characters. */
+export const MODEL_DISPLAY_NAME_MAX = 80;
+
+/**
+ * A model's name to show, as one line of at most MODEL_DISPLAY_NAME_MAX characters, or undefined when empty. Control
+ * characters and line breaks become spaces; runs of spaces become one; the ends are trimmed.
+ */
+export function modelDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const line = value
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Cf}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (line === "") return undefined;
+  const cut = [...line].slice(0, MODEL_DISPLAY_NAME_MAX).join("").trim();
+  return cut === "" ? undefined : cut;
+}
+
+/** One model of an answer, or undefined when its value is empty; its display name is cleaned and left out when none. */
+export function modelOption(value: unknown, displayName?: unknown): ModelOption | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed === "") return undefined;
+  const name = modelDisplayName(displayName);
+  return { value: trimmed, ...(name === undefined ? {} : { displayName: name }) };
+}
+
+/** The models of a list with no repeated value and none empty, in their order; the first occurrence of a value keeps its name. */
+export function uniqueModels(models: readonly ModelOption[]): readonly ModelOption[] {
+  const seen = new Set<string>();
+  return models.filter((model) => model.value.length > 0 && !seen.has(model.value) && seen.add(model.value));
+}
+
+/** The values of models in their order. */
+export function modelValues(models: readonly ModelOption[]): readonly string[] {
+  return models.map((model) => model.value);
+}
 
 /** Why a question got no list, in one short line for the log. It never holds what the program printed. */
 export class AskFailed extends Error {

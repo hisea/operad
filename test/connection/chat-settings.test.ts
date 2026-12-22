@@ -29,6 +29,7 @@ describe("the model, effort and access of one bot's chat", () => {
         agents: ["fake", "pi"].map((name) => ({ name, access: ["plan", "edits", "full"], choosable: true })),
         botAccess: "edits",
         models: ["small"],
+        modelOptions: [{ value: "small" }],
         typed: false,
         efforts: [],
         access: ["plan", "edits", "full"],
