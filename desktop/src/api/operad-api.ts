@@ -94,8 +94,9 @@ export interface McpEnvInput {
 }
 
 /**
- * How far a bot may act without asking: plan asks before every write and command, edits
- * writes in its own folder, full asks for nothing.
+ * How far a bot may act without asking: plan reads files and runs read-only commands, and
+ * asks before a write or another command; edits reads and writes files in its own folder,
+ * and asks before a command; full asks for nothing.
  */
 export type BotAccess = "plan" | "edits" | "full";
 

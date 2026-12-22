@@ -34,7 +34,7 @@ An agent has room for only so much text. When a bot's chat has used most of it, 
 
 A review reads the bot's recent chats and proposes what to remember. It runs beside the chat and can change nothing by itself.
 
-- **Review now** in the bot's settings in the desktop app, or `/review` in its chat, starts one.
+- **Review now** in the bot's settings in the desktop app, or `/review` in its chat there, starts one. The iPhone app cannot start one yet.
 - **Review automatically**, there too, lets the server start them. It is off until you turn it on. A review then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them yours, or when a message of yours has waited 3 days. It never starts while the bot is replying.
 
 The bot's chat says when a review starts and when it ends.

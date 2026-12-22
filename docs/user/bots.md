@@ -17,7 +17,7 @@ Later, **Settings** on the bot's page has all of these, and two more:
 - **Tool servers**: tools of other makers. See [Tool servers](tool-servers.md).
 - **Memory**: **Review automatically** and **Review now**. See [Memory and its review](memory.md).
 
-The model, the effort and the access can also be chosen for one chat only, from the model's name in its message field, on the iPhone too.
+The model, the effort and the access can also be chosen for one chat only: in the desktop app from the model's name in its message field, on the iPhone from the ring beside **Add a file**, which shows how much of the agent's room for text is used. Where the agent does not say how much, a chevron stands there instead.
 
 The same settings are in the file `bots.json`: see [Bots settings](settings-bots.md).
 

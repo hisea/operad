@@ -180,6 +180,14 @@ describe("what the manual says", () => {
     expect(unknown).toEqual([]);
   });
 
+  test("gives a bot the levels of access its schema has, and the same one when none is chosen", () => {
+    const row = settingRows(readSchema("src/bots/bots.schema.json")).find((one) => one.path === "bots.<bot>.access");
+    const levels = [...(PAGES.get("access.md") ?? "").matchAll(/^- \*\*[^*]+\*\* \(`(\w+)`\): (.*)$/gmu)];
+    expect(levels.map((level) => `\`${level[1] ?? ""}\``).join(", ")).toBe(row?.allowed ?? "");
+    const unset = levels.filter((level) => level[2]?.includes("unless you choose another")).map((level) => level[1]);
+    expect(unset).toEqual([/Without it: (\w+)\./u.exec(row?.text ?? "")?.[1]]);
+  });
+
   test("gives examples that the readers of the files take", () => {
     const home = tempRootSync("operad-manual-");
     /** The keys of a value its schema does not have. */

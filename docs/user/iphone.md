@@ -18,7 +18,7 @@ Run `operad pair` on the computer with the server and scan the code with the app
 - **Tasks**: every task, under the filters **Active**, **Done**, **Closed** and **Scheduled**. A task's page has **Done** and **Run checks again** above the message field, and **Move to front** and **Close** in the `⋯` menu, each when it can be used.
 - **Settings**: the server in use, the theme, the text size, the Tailnet node and **Unpair**.
 
-A bot's chat has the files, the commands and the menu of the model that [the desktop app](desktop.md) has. An https link in a message opens in the browser.
+A bot's chat has the files, the menu of the model and the commands `/model`, `/effort` and `/new` that [the desktop app](desktop.md) has. `/review` is not on the iPhone yet, although the list of commands shows it: start a review in the desktop app. An https link in a message opens in the browser.
 
 You make a bot, change its settings and close a scheduled task in the desktop app; the iPhone app cannot do these yet. This manual is not in it yet either. Ask a bot from the phone instead: it can read these pages.
 

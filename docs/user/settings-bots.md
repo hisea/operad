@@ -4,7 +4,7 @@ How to read these lists is in [Settings: where each one is](settings.md). What t
 
 ## bots.json
 
-In the home. The apps write it; you can edit it too, and the server takes the change at once.
+In the home. The desktop app writes it; you can edit it too, and the server takes the change at once.
 
 ```json bots.json
 {
@@ -37,7 +37,7 @@ In the desktop app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Fo
 - `knowledgeBase.inbox` (text; default `Inbox`; not empty): The folder inside the knowledge base that bots add new notes to, made when missing. No part of it may start with a dot.
 - `bots` (group; default `{}`; names of small letters, digits, `-` and `_`): The bots by id. The id is made of small letters, digits, - and _, and never changes.
 - `bots.<bot>.name` (text; no default; 1 to 60 characters on one line): What a person sees: free text in any language, 1 to 60 characters on one line with no control characters, read without the spaces around it. No two bots are made or renamed to the same name. Without it the bot's key is its name. The key is the bot's id and does not change with the name.
-- `bots.<bot>.access` (text; no default; `plan`, `edits`, `full`): How far the bot may act without asking: plan asks before every write and command, edits writes in its own folder, full asks for nothing. Without it: edits.
+- `bots.<bot>.access` (text; no default; `plan`, `edits`, `full`): How far the bot may act without asking: plan reads files and runs read-only commands, and asks before a write or another command; edits reads and writes files in its own folder, and asks before a command; full asks for nothing. Without it: edits.
 - `bots.<bot>.folder` (text; no default; not empty): The folder the bot works in and keeps its memory and skills in; absolute, relative to the home, or starting with ~ (the server writes a folder under the home relative to it). Without it, or naming the shared folder `<home>/bots`: the bot works in `<home>/bots`, which every such bot shares, and keeps its memory and skills in `<home>/bots/<name>`.
 - `bots.<bot>.path` (text; no default; not empty): The bot's folder, another name of folder.
 - `bots.<bot>.cwd` (text; no default; not empty): The bot's folder, the older name of folder.
