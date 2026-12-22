@@ -4859,6 +4859,22 @@ test("language: the notice of Done on a failed check says Checks failed in the l
   expect(JSON.parse(w.sentDone[0] ?? "{}")).toEqual({ pastFailedChecks: true });
 });
 
+test("language: the notice of Done on a failed chain says its reason from the server's Chinese line", async () => {
+  const made = chainWorld("pending", [link("Test", "exec", "failed")], [], {
+    reason: "check failed 3 times: boom",
+    reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+  });
+  made.w.done = () => ({ body: task("t1", "done", { progress: [link("Test", "exec", "failed")] }) });
+  const app = await openApp(made.w, { languages: ["zh-CN"] });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:done:t1");
+  await app.press("id:done:t1");
+  await app.waitFor("id:risk-done:t1");
+  expect(app.shows("id:risk-done:t1 >> text:失败 3 次：boom")).toBe(true);
+  expect(app.shows("id:risk-done:t1 >> text:check failed 3 times: boom")).toBe(false);
+});
+
 test("radios say checked: a language row, a swatch and a scale are radios, as the terminal's choices are", async () => {
   const w = fontsFile();
   const app = await openApp(w);

@@ -64,6 +64,11 @@ describe("the codes and data of task waiting reasons", () => {
       text: "after task a, b was closed",
       tasks: ["a", "b"],
     });
+    expect(taskReasonLine('project "alpha" is not served')).toEqual({
+      code: "project-not-served",
+      text: 'project "alpha" is not served',
+      id: "alpha",
+    });
     expect(taskReasonLine("prepare failed: bad")).toEqual({ code: "prepare-failed", text: "prepare failed: bad", detail: "bad" });
     expect(taskReasonLine("check failed 3 times: the command exited 1")).toEqual({
       code: "check-failed",
@@ -105,6 +110,13 @@ describe("the codes and data of task waiting reasons", () => {
     expect(taskReasonLine("code failed: stopped")).toEqual({ code: "link-failed", text: "code failed: stopped", kind: "code", detail: "stopped" });
     expect(taskReasonLine("code was closed")).toEqual({ code: "link-closed", text: "code was closed", kind: "code" });
     expect(taskReasonLine("code changed files")).toEqual({ code: "link-changed-files", text: "code changed files", kind: "code" });
+    expect(taskReasonLine("package changed files: a.txt, b.txt")).toEqual({
+      code: "link-changed-files",
+      text: "package changed files: a.txt, b.txt",
+      kind: "package",
+      files: ["a.txt", "b.txt"],
+    });
+    expect(taskReasonLine("the plan was closed")).toEqual({ code: "link-closed", text: "the plan was closed", kind: "plan" });
     expect(taskReasonLine("code could not be opened")).toEqual({ code: "link-could-not-be-opened", text: "code could not be opened", kind: "code" });
     expect(taskReasonLine("the agent stopped (failed): detail")).toEqual({
       code: "agent-stopped",

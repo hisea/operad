@@ -63,6 +63,8 @@ export function taskReasonLine(reason: string): ServerLine {
   const matched = (pattern: RegExp): RegExpExecArray | undefined => pattern.exec(reason) ?? undefined;
   let found = matched(/^waiting for tasks: ([\s\S]*)$/);
   if (found !== undefined) return line("waiting-for-tasks", reason, { tasks: list(found[1] ?? "") });
+  found = matched(/^project "(.*)" is not served$/);
+  if (found !== undefined) return line("project-not-served", reason, { id: found[1] ?? "" });
   found = matched(/^skipped (\d+) times, next at (\d+)$/);
   if (found !== undefined) {
     return line("skipped-times-next-at", reason, { times: Number(found[1]), at: Number(found[2]) });
@@ -129,14 +131,16 @@ export function taskReasonLine(reason: string): ServerLine {
   if (found !== undefined) return line("agent-stopped", reason, { detail: `${found[1] ?? ""}${found[2] ?? ""}` });
   found = matched(/^(.*) could not be opened$/);
   if (found !== undefined) return line("link-could-not-be-opened", reason, { kind: found[1] ?? "" });
+  found = matched(/^(.*) changed files: ([\s\S]*)$/);
+  if (found !== undefined) {
+    return line("link-changed-files", reason, { kind: found[1] ?? "", files: list(found[2] ?? "") });
+  }
   found = matched(/^(.*) changed files$/);
   if (found !== undefined) return line("link-changed-files", reason, { kind: found[1] ?? "" });
   found = matched(/^(.*) failed: ([\s\S]*)$/);
   if (found !== undefined) return line("link-failed", reason, { kind: found[1] ?? "", detail: found[2] ?? "" });
-  found = matched(/^(.*) was closed$/);
+  found = matched(/^(?:the )?(.*) was closed$/);
   if (found !== undefined) return line("link-closed", reason, { kind: found[1] ?? "" });
-  found = matched(/^(.*) could not be opened$/);
-  if (found !== undefined) return line("link-could-not-be-opened", reason, { kind: found[1] ?? "" });
   return line("text", reason);
 }
 

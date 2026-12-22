@@ -443,6 +443,25 @@ test("Done on failed checks asks first, without a call, and says why; Done anywa
   expect(JSON.parse(w.posts[0]?.body ?? "{}")).toEqual({ pastFailedChecks: true });
 });
 
+test("Done on a failed chain shows its reason from the server's Chinese line", async () => {
+  const w = makeStandIn();
+  const progress = [{ kind: "Test", doer: "exec", state: "failed", runs: 1, failures: 1, sentBack: 0 }];
+  withTask(w, "t1", {
+    state: "pending",
+    summary: {
+      progress,
+      reason: "check failed 3 times: boom",
+      reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+    },
+  });
+  const app = await openTask(w, "t1", { languages: ["zh-CN"] });
+  await app.waitFor("id:done");
+  await app.press("id:done");
+  await app.waitFor("id:risk-done");
+  expect(app.texts()).toContain("失败 3 次：boom");
+  expect(app.texts()).not.toContain("check failed 3 times: boom");
+});
+
 test("Close is in More and asks before it closes the task", async () => {
   const w = makeStandIn();
   pending(w);

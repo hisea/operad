@@ -29,12 +29,20 @@ describe("the server's lines in the app's language", () => {
       "队列 “q” 里没有 Agent 支持模型 “m”；可用模型：a, b",
     );
     expect(serverLineText(line("after-task-closed", "after task a was closed", { tasks: ["a"] }))).toBe("任务 a 已关闭");
+    expect(serverLineText(line("project-not-served", 'project "alpha" is not served', { id: "alpha" }))).toBe(
+      "项目 “alpha” 未由这台服务器提供",
+    );
     expect(serverLineText(line("prepare-failed", "prepare failed: boom", { detail: "boom" }))).toBe("准备失败：boom");
     expect(serverLineText(line("check-failed", "check failed 3 times: boom", { times: 3, detail: "boom" }))).toBe("失败 3 次：boom");
     expect(serverLineText(line("review-found-major-problems", "review", { times: 2 }))).toBe("审查发现重要问题 2 次");
     expect(serverLineText(line("changes-files-only-person-accepts", "files", { files: ["one.txt"] }))).toBe("改动文件只能由你验收：one.txt");
     expect(serverLineText(line("worker-node-does-not-answer", "node", { node: "linux" }))).toBe("Worker 节点 “linux” 没有应答");
     expect(serverLineText(line("link-failed", "code failed: stopped", { kind: "code", detail: "stopped" }))).toBe("code 失败：stopped");
+    expect(serverLineText(line("link-changed-files", "package changed files: a.txt, b.txt", { kind: "package", files: ["a.txt", "b.txt"] }))).toBe(
+      "package 改了文件：a.txt, b.txt",
+    );
+    expect(serverLineText(line("link-changed-files", "code changed files", { kind: "code" }))).toBe("code 改了文件");
+    expect(serverLineText(line("link-closed", "the plan was closed", { kind: "plan" }))).toBe("plan 已关闭");
   });
 
   test("Chinese words the server's lines in chats from their codes and data", () => {
@@ -60,6 +68,18 @@ describe("the server's lines in the app's language", () => {
     expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason: "it could not be started" }))).toBe(
       "工具服务 “files” 已关闭：它无法启动。",
     );
+    expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason: "it could not be started: boom" }))).toBe(
+      "工具服务 “files” 已关闭：它无法启动：boom。",
+    );
+    for (const [reason, chinese] of [
+      ['the file of secrets has a name that is not allowed: "x", so the secrets of this bot are not used', '密钥文件里有不允许的名字:"x",所以这个 bot 的密钥都不使用'],
+      ['the file of secrets has a name that is not allowed: "x", so it is not used', '密钥文件里有不允许的名字:"x",所以不使用'],
+      ['the file of secrets has no list of values under "files", so the secrets of this bot are not used', '密钥文件里 "files" 下没有值的列表,所以这个 bot 的密钥都不使用'],
+      ["the file of secrets has no list of servers for this bot, so its secrets are not used", "密钥文件里没有这个 bot 的服务列表,所以它的密钥不使用"],
+      ['the file of secrets has a value of API_KEY that is not a text of 6 to 20000 characters, so the secrets of this bot are not used', "密钥文件里 API_KEY 的值不是 6 到 20000 个字符的文字,所以这个 bot 的密钥都不使用"],
+    ] as const) {
+      expect(serverLineText(line("tool-servers-off", "Tool servers", { reason }))).toBe(`其他来源的工具服务已关闭：${chinese}。`);
+    }
     expect(serverLineText(line("settings-changed", "Changed .operad/project.json.", { detail: ".operad/project.json", restarted: true }))).toBe(
       "已更改 .operad/project.json。服务器重新启动了。",
     );

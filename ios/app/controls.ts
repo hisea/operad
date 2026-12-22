@@ -8,6 +8,7 @@ import { OperadApiError, type CheckResult, type Done, type TaskSummary } from ".
 import { chainFailed } from "../../desktop/src/logic/chain";
 import { messageOf } from "../../desktop/src/logic/host";
 import { checksFailed } from "../../desktop/src/logic/steps";
+import { taskReasonText } from "../../desktop/src/logic/serverlines";
 import { confirmationFor, taskActions, type TaskAction } from "../../desktop/src/logic/tasks";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { ChatSession } from "./chat";
@@ -63,7 +64,7 @@ export class TaskControls {
 
   /** Why a Done goes past failed checks: a chain's own reason, as an older check may say another. */
   private knownReason(task: TaskSummary): string | undefined {
-    return task.progress === undefined ? this.check()?.reason : task.reason;
+    return task.progress === undefined ? this.check()?.reason : taskReasonText(task);
   }
 
   private async act(call: () => Promise<TaskSummary>, sent?: Done): Promise<void> {

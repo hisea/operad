@@ -541,7 +541,7 @@ export function useTaskControls(options: {
   const doneKind = (task: TaskSummary): "pri" | "fill" =>
     checksFailed(task, options.check?.()) || chainFailed(task) || task.state === "working" ? "fill" : "pri";
   /** Why a Done goes past failed checks: a chain's own reason, as an older check may say another. */
-  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : task.reason);
+  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : taskReasonText(task));
 
   if (options.initialRisk === "close") {
     confirmClose.set(true);

@@ -16,6 +16,7 @@ const zh = {
   reviewCouldNotOpen: "审查无法打开",
   reviewClosed: "审查已关闭",
   tasks: (ids: readonly string[]): string => `等待任务：${ids.join(", ")}`,
+  projectNotServed: (id: string): string => `项目 “${id}” 未由这台服务器提供`,
   startsAt: (at: string): string => `在 ${at} 开始`,
   nextAt: (at: string): string => `下一次：${at}`,
   skipped: (times: number, at: string): string => `跳过 ${times} 次，下一次：${at}`,
@@ -47,7 +48,8 @@ const zh = {
   agentStopped: (detail: string): string => `Agent 已停止：${detail}`,
   linkClosed: (kind: string): string => `${kind} 已关闭`,
   linkFailed: (kind: string, detail: string): string => `${kind} 失败：${detail}`,
-  linkChanged: (kind: string): string => `${kind} 改了文件`,
+  linkChanged: (kind: string, files: readonly string[]): string =>
+    files.length === 0 ? `${kind} 改了文件` : `${kind} 改了文件：${files.join(", ")}`,
   linkNotOpened: (kind: string): string => `${kind} 无法打开`,
   reviewStarted: "回顾开始：正在读最近的对话。",
   nothingToDo: "没有要做的事。",
@@ -74,6 +76,19 @@ const zh = {
 
 /** What a tool server's off reason says, in Chinese when it is one the app knows. */
 function toolReasonText(reason: string): string {
+  let found = /^the file of secrets has a name that is not allowed: "(.*)", so it is not used$/.exec(reason);
+  if (found !== null) return `密钥文件里有不允许的名字:"${found[1] ?? ""}",所以不使用`;
+  found = /^the file of secrets has a name that is not allowed: "(.*)", so the secrets of this bot are not used$/.exec(reason);
+  if (found !== null) return `密钥文件里有不允许的名字:"${found[1] ?? ""}",所以这个 bot 的密钥都不使用`;
+  found = /^the file of secrets has no list of values under "(.*)", so the secrets of this bot are not used$/.exec(reason);
+  if (found !== null) return `密钥文件里 "${found[1] ?? ""}" 下没有值的列表,所以这个 bot 的密钥都不使用`;
+  if (reason === "the file of secrets has no list of servers for this bot, so its secrets are not used") {
+    return "密钥文件里没有这个 bot 的服务列表,所以它的密钥不使用";
+  }
+  found = /^the file of secrets has a value of (.*) that is not a text of (\d+) to (\d+) characters, so the secrets of this bot are not used$/.exec(reason);
+  if (found !== null) {
+    return `密钥文件里 ${found[1] ?? ""} 的值不是 ${found[2] ?? ""} 到 ${found[3] ?? ""} 个字符的文字,所以这个 bot 的密钥都不使用`;
+  }
   if (reason.endsWith(" is not given them")) return `${reason.slice(0, -" is not given them".length)} 不使用它们`;
   if (reason === "they could not be looked at") return "无法查看它们";
   if (reason === "the file of secrets cannot be read") return "无法读取密钥文件";
@@ -118,6 +133,8 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.reviewClosed;
     case "waiting-for-tasks":
       return zh.tasks(line.tasks ?? []);
+    case "project-not-served":
+      return zh.projectNotServed(line.id ?? "");
     case "skipped-times-next-at":
       return zh.skipped(line.times ?? 0, at());
     case "next-at":
@@ -167,7 +184,7 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
     case "link-failed":
       return zh.linkFailed(line.kind ?? "", line.detail ?? "");
     case "link-changed-files":
-      return zh.linkChanged(line.kind ?? "");
+      return zh.linkChanged(line.kind ?? "", line.files ?? []);
     case "link-could-not-be-opened":
       return zh.linkNotOpened(line.kind ?? "");
     case "bot-review-started":
