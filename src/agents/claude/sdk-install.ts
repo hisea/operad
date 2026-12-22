@@ -409,7 +409,10 @@ export async function ensureClaudeSdk(
   options: ClaudeSdkOptions = {},
 ): Promise<string> {
   const checkout = checkoutClaudeSdkEntry(options.serverRoot);
-  if (checkout !== undefined) return checkout;
+  if (checkout !== undefined) {
+    if (home !== undefined) clearFailure(home);
+    return checkout;
+  }
   if (home === undefined) {
     throw new ClaudeSdkError("claude could not be started: its files could not be downloaded");
   }

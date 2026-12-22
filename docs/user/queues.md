@@ -6,7 +6,7 @@ Answers: which agents operad uses, how many run at once, which agent a task gets
 
 The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). claude and pi can also run on [a worker node](worker-nodes.md).
 
-`agents.json` in the home (`~/.operad`) names the ones to use and how many sessions of each may run at once, over all projects:
+`agents.json` in the home (`~/.operad`) names the ones to use and how many sessions of each the tasks may run at once, over all projects:
 
 ```json agents.json
 {
@@ -16,6 +16,8 @@ The agents are programs on the server's computer, with the person's own logins: 
   }
 }
 ```
+
+A message of the person in a chat of a bot or a project is not counted: it is answered at once, also while tasks use every session.
 
 Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every field and name is in [Agents settings](settings-agents.md).
 

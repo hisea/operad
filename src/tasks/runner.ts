@@ -268,6 +268,7 @@ class TaskRunner implements Runner {
       ...(options.installed === undefined ? {} : { installed: options.installed }),
       sessions: new AgentSessions({ limiter, settings: agents }),
       placeFor: (id) => this.tasks.agentPlace(id),
+      taskChat: (id) => this.tasks.get(id) !== undefined,
       nodeFor: (id) => this.nodeFolders.nodeRounds.get(id),
       memoryFor: (chatId, text) => this.bots.memoryFor(chatId, text),
       memoryKeepingFor: (chatId) => this.bots.memoryKeepingFor(chatId),
@@ -831,6 +832,11 @@ class TaskRunner implements Runner {
     }
     this.rounds.set(id, sent);
     if (node !== undefined) this.nodeFolders.nodeRounds.set(id, node);
+    let waitsFrom: number | undefined;
+    const unwatch = this.chats.watchPlace(id, ({ waits, runs }) => {
+      if (runs && waitsFrom !== undefined) this.tasks.roundWaited(id, this.nowMs() - waitsFrom);
+      waitsFrom = waits ? this.nowMs() : undefined;
+    });
     try {
       await this.chats.run(id);
     } catch (error) {
@@ -838,6 +844,7 @@ class TaskRunner implements Runner {
       this.log(`the reply of task ${id} failed: ${messageOf(error)}`);
       if (unansweredMessages((await this.chats.get(id))?.messages ?? []).length > 0) throw error;
     } finally {
+      unwatch();
       this.rounds.delete(id);
       const ended = this.nodeFolders.nodeRounds.delete(id) ? this.tasks.get(id) : undefined;
       if (ended?.state === "closed" || ended?.state === "done") this.nodeFolders.dropNodeFolders(ended);

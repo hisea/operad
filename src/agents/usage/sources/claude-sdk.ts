@@ -1,8 +1,8 @@
 /**
- * The one place the Claude Agent SDK is imported. Its usage control request is
- * experimental, so nothing outside this file names it: the caller sees the
- * answer as an unknown value, and `parseClaudeUsage` says whether it has the
- * shape this plugin knows.
+ * The Claude usage reader. It gets the Agent SDK through the shared loader,
+ * which is the one place its value is imported; its usage control request is
+ * experimental, so the caller sees the answer as an unknown value, and
+ * `parseClaudeUsage` says whether it has the shape this plugin knows.
  *
  * The SDK is not shipped with operad. It is loaded only when a reading runs,
  * from this package's own install in a source checkout or from the copy the

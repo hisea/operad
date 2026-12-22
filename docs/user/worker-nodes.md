@@ -11,7 +11,7 @@ Merging, bots, and every queue that names no node stay on the server's computer.
 - A clone of the operad repository for the first command. After it joined, the node takes the server's version by itself.
 - To run agents: claude, pi or both, installed and signed in on the node, by the person, once. operad neither reads nor sends those logins. In a terminal on the node:
   - claude: [install it](https://code.claude.com), then `claude auth login` signs in. operad looks for it on the PATH of its service and in the usual folders of your home, such as `~/.local/bin`. The first claude session there downloads claude's SDK, so the node must reach the npm registry.
-  - pi: `pi auth login <provider>` signs in, and `/login` in pi lists the providers.
+  - pi: install it with its own installer (which keeps releases under `~/.pi/agent/install` and links `~/.local/bin/pi`); `pi update` updates it without restarting operad. `pi auth login <provider>` signs in, and `/login` in pi lists the providers.
 
   claude there uses that sign-in only: API keys and account variables in the service's environment are left out.
 
