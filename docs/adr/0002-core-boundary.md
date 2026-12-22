@@ -645,6 +645,8 @@ A packaged app opened from Finder has the system's short PATH, without `operad` 
 
 A person works through the desktop and phone apps; an agent works through MCP tools and the skills that say how to use them. There are no commands for tasks, chats, bots or settings.
 
+The user manual, `docs/user/`, is for agents (owner, 2026-12-22: "user doc是给agent用的，不是给用户阅读的"): they read it to answer a person or to change a setting, by the two tools `search_manual` and `read_manual`, which only read. A bot's session and a session that leads tasks have them; a task's agent and a bot reflecting do not. No app shows it. It is part of the server's own files, so an agent reads the pages of the version that runs, and its lists of settings are made from the settings' JSON Schemas.
+
 The command `operad` keeps only what must work when no server answers or no app is there:
 
 - `serve`: start and stop the server, and install it as a service of the machine (a headless machine has no app to start it);

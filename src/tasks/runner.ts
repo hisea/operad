@@ -46,6 +46,7 @@ import {
   MEMORY_COMPACT_AT,
   MEMORY_SAVE_PROMPT,
   knowledgeBasePrompt,
+  MANUAL_PROMPT,
   readKnowledgeBase,
   readMemoryCaps,
   type SnapshotOptions,
@@ -742,12 +743,18 @@ class TaskRunner implements Runner {
     return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }
 
-  /** How memory is read now: the home's shared profile and the caps the bots settings give. */
-  private snapshotOptions(): SnapshotOptions {
+  /**
+   * How memory is read now: the home's shared profile and the caps the bots
+   * settings give. The manual is told of only where its tools are: in the bot's
+   * own chats, with an agent that takes tools.
+   */
+  private snapshotOptions(bot: Bot, chatId: string): SnapshotOptions {
+    const wiki = knowledgeBasePrompt(readKnowledgeBase(this.home));
+    const hasTools = botOfChat(chatId) !== undefined && agentCapabilities(bot.agent).mcp;
     return {
       home: this.home,
       caps: readMemoryCaps(this.home),
-      knowledge: knowledgeBasePrompt(readKnowledgeBase(this.home)),
+      knowledge: hasTools ? `${wiki}\n\n${MANUAL_PROMPT}` : wiki,
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     };
   }
@@ -758,7 +765,7 @@ class TaskRunner implements Runner {
     // Damaged files are put back and today's snapshot taken before the session reads its memory.
     const repaired = keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
     if (repaired.length > 0) this.memoryRepaired?.(bot.id, repaired);
-    return sessionMemoryPrefix(bot, text, this.snapshotOptions());
+    return sessionMemoryPrefix(bot, text, this.snapshotOptions(bot, chatId));
   }
 
   /** A bot's own chat or a chat beside it (not its tasks) keeps its memory across a compaction (ADR 0002 D12). */
@@ -767,7 +774,7 @@ class TaskRunner implements Runner {
     const bot = id === undefined ? undefined : this.botOf(id);
     if (bot === undefined) return undefined;
     return {
-      again: () => memoryAfterCompaction(bot, this.snapshotOptions()),
+      again: () => memoryAfterCompaction(bot, this.snapshotOptions(bot, chatId)),
       save: MEMORY_SAVE_PROMPT,
       compactAt: MEMORY_COMPACT_AT,
     };

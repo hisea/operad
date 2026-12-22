@@ -19,7 +19,8 @@
           "properties": {
             "run": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "description": "The shell line, run in the task's folder. It passes when it exits 0."
             },
             "queue": {
               "type": "string",
@@ -28,6 +29,7 @@
             },
             "failed": {
               "type": "object",
+              "description": "How the failed tests are found in this check's log and run again alone. Without it a failed check names no tests.",
               "additionalProperties": false,
               "properties": {
                 "match": {
@@ -164,14 +166,14 @@
     "access": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Rules added to the access profile of every task agent of the project.",
+      "description": "Rules added to the access rules of every task agent of the project. A project can add rules here and cannot take away the ones that always hold.",
       "properties": {
-        "denyPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "denyCommands": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "askCommands": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "askPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "readPaths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
-        "allowMcp": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        "denyPaths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Files and folders the agents may neither read nor write: absolute, relative to the task's folder, or starting with ~. Added to the paths that are always refused." },
+        "denyCommands": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Commands that are always refused, as a command line starts, such as git push --force. Added to the ones that are always refused." },
+        "askCommands": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Commands that wait for the person's answer, written as in denyCommands." },
+        "askPaths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Files and folders a write to waits for the person's answer; * matches within one name." },
+        "readPaths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Folders the agents may read although denyPaths covers them. A write there waits for the person's answer." },
+        "allowMcp": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Tools of tool servers that run without asking, as <server>.<tool> or <server>.*. Once this list is given, any other tool of a tool server waits for the person's answer." }
       }
     },
     "$schema": {
@@ -179,7 +181,8 @@
     },
     "name": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "A name for the project in this file. The project is known by its name in projects.json, which this does not change."
     },
     "remote": {
       "type": [
@@ -219,6 +222,7 @@
     },
     "mergedCheck": {
       "type": "object",
+      "description": "The check of the merged main branch: what runs on main with the task's changes in it, before main is written.",
       "additionalProperties": false,
       "properties": {
         "commands": {
@@ -264,6 +268,7 @@
     },
     "queues": {
       "type": "object",
+      "description": "The project's queues by name. A task waits in one queue until a place in it is free. A project with no settings file has one, named default; the agents that agents.json names work on it, or claude, pi and codex when it names none.",
       "minProperties": 1,
       "propertyNames": {
         "type": "string",
@@ -288,7 +293,8 @@
                   "properties": {
                     "agent": {
                       "type": "string",
-                      "minLength": 1
+                      "minLength": 1,
+                      "description": "The agent's name."
                     },
                     "models": {
                       "type": "array",
@@ -297,7 +303,8 @@
                       "items": {
                         "type": "string",
                         "minLength": 1
-                      }
+                      },
+                      "description": "The models the agent may run in this queue. The first is used when a task names none."
                     }
                   },
                   "required": [
@@ -319,13 +326,13 @@
           "workerNode": {
             "type": "string",
             "minLength": 1,
-            "description": "The worker node this queue's checks, exec links and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine."
+            "description": "The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine."
           }
         }
       },
       "default": {
         "default": {
-          "agents": [],
+          "agents": ["claude", "pi", "codex"],
           "places": 1
         }
       }
@@ -401,6 +408,7 @@
     },
     "check": {
       "type": "object",
+      "description": "How a failed check is run again, and when a test counts as flaky.",
       "additionalProperties": false,
       "properties": {
         "rerun": {
@@ -417,11 +425,13 @@
         },
         "loadLimit": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "The machine's load average below which a failed check is trusted. A check that ran out of time waits until the load is below it and runs once more. Unset uses the number of processor cores."
         },
         "flakyLoadLimit": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "The machine's load average from which a failure that later passed does not count a test as flaky. Unset uses twice the number of processor cores."
         }
       }
     }
