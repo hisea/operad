@@ -392,6 +392,7 @@ function decodeTask(id: string, data: JsonObject, messageRows: readonly JsonValu
     ...(failedRevision === undefined ? {} : { failedRevision }),
     ...(unchecked === undefined ? {} : { unchecked }),
     ...(data.unworked === true ? { unworked: true } : {}),
+    ...(data.checkUnplaced === true ? { checkUnplaced: true } : {}),
   };
 }
 
@@ -574,6 +575,7 @@ function encodeTask(task: Task): JsonObject {
   if (task.failedRevision !== undefined) data.failedRevision = task.failedRevision;
   if (task.unchecked !== undefined) data.unchecked = task.unchecked;
   if (task.unworked === true) data.unworked = true;
+  if (task.checkUnplaced === true) data.checkUnplaced = true;
   return data;
 }
 

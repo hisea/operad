@@ -1852,8 +1852,9 @@ class TaskRunner implements Runner {
   }
 
   private async ensureChat(task: Task, site: Site): Promise<void> {
-    // A chain's check has no agent: the chat stays as its last agent link had it.
-    if (task.chainRun !== undefined && task.step !== "work" && (await this.chats.get(task.id)) !== undefined) return;
+    // A chain's check, and a check that holds no place, has no agent: the chat stays as its last work had it.
+    const agentless = task.chainRun !== undefined ? task.step !== "work" : task.step === "check" && task.agent === undefined;
+    if (agentless && (await this.chats.get(task.id)) !== undefined) return;
     const model = this.tasks.modelOf(task);
     const input = {
       agent: this.agentOf(task, site),

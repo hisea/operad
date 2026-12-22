@@ -220,6 +220,8 @@ export interface Task {
   readonly model?: string | undefined;
   /** The model the task's agent runs or last ran with, when one was resolved. */
   readonly agentModel?: string | undefined;
+  /** Internal: the task is at a check whose commands have places of their own, so it holds none. */
+  readonly checkUnplaced?: boolean | undefined;
   /** The agent chosen from its queue while it holds a place. */
   readonly agent?: string | undefined;
   /** The agent that last took the task; it stays when the place is given up. */

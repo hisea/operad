@@ -35,9 +35,9 @@ import type {
   TasksOptions,
 } from "../tasks/types.ts";
 import { openTasks } from "../tasks/tasks.ts";
+import { taskCheckDefinitions } from "../tasks/project-settings.ts";
 import {
   runPrepareCommands,
-  taskCheckDefinitions,
   type CheckRunOutcome,
   type CommandOutcome,
   type PrepareResult,

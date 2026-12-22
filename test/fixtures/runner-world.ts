@@ -151,6 +151,8 @@ export interface WorldOptions {
   readonly onLog?: ((line: string) => void) | undefined;
   /** False turns off the file watches of the store and the runner. */
   readonly follow?: boolean | undefined;
+  // Listed before the fake one, for a test that tells the two apart.
+  readonly firstAdapters?: readonly FakeAdapter[] | undefined;
 }
 
 export function openWorld(options: WorldOptions) {
@@ -175,7 +177,7 @@ export function openWorld(options: WorldOptions) {
   const logged: string[] = [];
   const runner = openRunner({
     store,
-    adapters: [adapter],
+    adapters: [...(options.firstAdapters ?? []), adapter],
     agents,
     projects,
     home,

@@ -314,6 +314,11 @@ describe("links record what each step ran", () => {
     });
     setNow(1_300);
     task = tasks.checkFailed(opened.id, "tests failed");
+    // Its check held no place, so it waits for one before its code link goes on.
+    expect(task.state).toBe("queued");
+    expect(links(task)[0]).toMatchObject({ state: "passed" });
+    expect(linkProblem(task)).toBeUndefined();
+    task = tasks.start(opened.id);
     expect(links(task)).toHaveLength(2);
     expect(links(task)[0]).toMatchObject({
       id: `${opened.id}-1`,
@@ -425,7 +430,8 @@ describe("links record what each step ran", () => {
     tasks.start(opened.id);
     tasks.finishWork(opened.id, { commit: "c1" });
     setNow(3_100);
-    const task = tasks.reply(opened.id, "change it");
+    expect(tasks.reply(opened.id, "change it")).toMatchObject({ state: "queued" });
+    const task = tasks.start(opened.id);
     expect(task).toMatchObject({ state: "working", step: "work" });
     expect(links(task)[0]).toMatchObject({
       id: `${opened.id}-1`,
@@ -594,6 +600,7 @@ describe("the link check", () => {
       }),
     ).toContain("returned to 9");
 
+    tasks.start(opened.id);
     tasks.finishWork(opened.id, { commit: "c2" });
     tasks.checkPassed(opened.id);
     openReview(tasks, opened.id, "rx", "c2");
