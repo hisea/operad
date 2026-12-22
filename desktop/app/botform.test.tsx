@@ -650,7 +650,7 @@ test("Settings: from the bar of the bot's chat, the same page with no Create and
   // The place of the later groups is between Skills and Remove, empty; Remove is the last row.
   expect(frame(app, "id:section:remove").y).toBeGreaterThan(frame(app, "id:section:skills").y);
   // The new-chat line stands with the Agent row before the agent is changed.
-  expect(app.texts()).toContain("Changing the agent starts a new chat. The bot keeps its memory.");
+  expect(app.texts()).toContain("Changing the agent keeps the chat going. The bot keeps its memory and is given the recent messages.");
 });
 
 test("Settings: a choice takes effect at once, a name when the field is left or Return is pressed, a typed model likewise", async () => {
@@ -1145,7 +1145,7 @@ test("Chinese: Settings and its end state are in the owner's words", async () =>
   const w = world();
   const app = await settingsPage(w, { languages: ["zh-Hans"] });
   expect(app.texts()).toContain("设置");
-  expect(app.texts()).toContain("更换 Agent 会开始新的对话，Bot 的记忆会保留。");
+  expect(app.texts()).toContain("更换 Agent 后对话会继续，Bot 的记忆会保留，并会看到最近的消息。");
   expect(app.shows("id:create")).toBe(false);
   await app.scroll("id:bot-scroll", 100000);
   expect(app.accessibility("id:remove")?.name).toBe("移除");

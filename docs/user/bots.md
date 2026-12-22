@@ -7,7 +7,7 @@ Answers: how a bot is made, changed and removed, what it can and cannot do, how 
 Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
 
 - **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
-- **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent starts a new chat; the bot keeps its memory.
+- **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent keeps the chat going: the bot keeps its memory and is given the recent messages.
 - **Access**: how far it may act without asking. See [What an agent may do](access.md).
 - **Folder**: where it works. Without one, it works in the folder that all such bots share.
 - **Skills**: folders of instructions. Only bots on claude and pi take them. In the bot's chat, or in a reply to one of its tasks, the person can use one by starting a message with `/name`, the skill's name, then what they ask; the list that `/` opens in the bot chat's message field shows the bot's skills after the field's own commands. `/model`, `/effort`, `/new` and `/reflect` stay the field's commands, so a skill with one of those names cannot be typed this way.

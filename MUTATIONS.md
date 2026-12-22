@@ -4817,3 +4817,5 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-f6rn-M17 | src/bots/search/service.ts | a search in one chat reads none of its messages | test/bots/search.test.ts: the full-text index > a search inside one chat returns every place in it with the message, and reaches no other chat |
 | 261222-f6rn-M18 | src/bots/search/service.ts | an unchanged chat is read again at each refresh | test/bots/search.test.ts: the full-text index > an unchanged chat's facts are not read on the next refresh |
 | 261222-f6rn-M19 | src/store/sqlite.ts | the latest facts of a type are told though they are not after the position | test/store/watch.test.ts: the latest facts of a type are told by object after a position |
+| 261222-ccb6-M1 | src/chats/history.ts | the server's text on a message is told as the person's | test/chats/history.test.ts: the limit > the server's text on a message is not told as the person's |
+| 261222-ccb6-M2 | src/chats/history.ts | the cap is applied before the name and the indentation | test/chats/history.test.ts: the limit > a message of many short lines is cut to the cap with its name and indentation |
