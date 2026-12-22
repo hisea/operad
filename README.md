@@ -33,10 +33,10 @@ From a clone of this repository:
 bun install
 bun link                          # puts `operad` on your PATH
 operad serve install              # runs the server as your user's service
-bun scripts/desktop-package.ts --sign -   # packages the desktop app into dist/desktop/
+bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"   # into dist/desktop/
 ```
 
-Move `operad.app` to `/Applications`. The packaged app can update itself from your server; setting that up takes a signing identity and a key, see [Install and update the desktop app](docs/dogfood.md#install-and-update-the-desktop-app).
+Move `operad.app` to `/Applications`. The app is signed with your own Developer ID and updates itself from your server; before you package it for the first time, follow [Install and update the desktop app](docs/dogfood.md#install-and-update-the-desktop-app) to make your updater key and turn updates on.
 
 If the server does not start or answer, `operad doctor` says why. A `~/.operad` left by the earlier operad is refused; move it aside first.
 

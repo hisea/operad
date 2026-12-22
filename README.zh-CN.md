@@ -33,10 +33,10 @@ operad 为一个人做四件事：
 bun install
 bun link                          # 让 `operad` 进入 PATH
 operad serve install              # 把服务器装成当前用户的系统服务
-bun scripts/desktop-package.ts --sign -   # 把桌面应用打包到 dist/desktop/
+bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"   # 打包到 dist/desktop/
 ```
 
-把 `operad.app` 移到 `/Applications`。打包的应用可以从你的服务器自我更新；配置它需要签名身份和一把密钥，见 [Install and update the desktop app](docs/dogfood.md#install-and-update-the-desktop-app)。
+把 `operad.app` 移到 `/Applications`。应用用你自己的 Developer ID 签名，从你的服务器自我更新；第一次打包前，先按 [Install and update the desktop app](docs/dogfood.md#install-and-update-the-desktop-app) 生成你的更新密钥并打开更新。
 
 服务器启动不了或没有回应时，`operad doctor` 会说明原因。旧版 operad 留下的 `~/.operad` 会被拒绝，先把它挪开。
 
