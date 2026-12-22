@@ -20,6 +20,10 @@ Where the phone differs from the desktop:
   after Projects before). Projects' icon is `stack`.
   List pages and opened pages are all on `sheet`. The phone has no selected
   row.
+- **The top bar** of an opened page (261221-s2sk; where this differs from the
+  boards, which lay the title between the two buttons, this wins): the title is
+  centred on the screen, as in iOS's own navigation bars. A long title takes the
+  back label's room first, down to the arrow alone, then ends in an ellipsis.
 - **Lists.** Inbox, Tasks, Projects and Bots are plain lists: no ground under
   a group, a hairline (`ink` at 9%) between rows that runs from the left edge
   of the row's content to its right edge, the same margin on both sides. A

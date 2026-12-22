@@ -932,8 +932,11 @@ export function ChatPage(props: ChatPageProps) {
   const stop = new AbortController();
   cleanup(() => stop.abort());
   openChats.count += 1;
+  openChats.chats = [...openChats.chats, chat];
   cleanup(() => {
     openChats.count -= 1;
+    const at = openChats.chats.indexOf(chat);
+    openChats.chats = openChats.chats.filter((_, index) => index !== at);
   });
 
   if (props.onBack !== undefined) {
@@ -1639,12 +1642,14 @@ export function ChatPage(props: ChatPageProps) {
   const chooseLink = (number: number): void => {
     // A press on the link already shown changes nothing: the offset, the saved place and the strip stay.
     if (linkNow()?.number === number) return;
+    const fromChat = linkBody() === "own";
     const apply = (): void => {
       const now = chain();
       // The present link is followed as the chain goes on; another one stays.
       chosenLink.set(now !== undefined && presentLink(now)?.number === number ? undefined : number);
       scrollOffset.set(0);
-      if (linkBody() === "own") savedPlace = undefined;
+      // The chat's list stays as it is: there is nothing to put back. Coming back to it, the new list takes the place, maybe after this.
+      if (fromChat && linkBody() === "own") savedPlace = undefined;
     };
     const list = listRef;
     if (linkBody() !== "own" || list === undefined) {
