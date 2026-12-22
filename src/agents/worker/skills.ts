@@ -126,6 +126,20 @@ export function skillDescription(content: string): string | undefined {
   return frontmatterValue(content, "description");
 }
 
+/** Whether a `SKILL.md` says the model may not start the skill by itself. */
+export function skillBarsModel(content: string): boolean {
+  return frontmatterValue(content, "disable-model-invocation")?.toLowerCase() === "true";
+}
+
+/** A `SKILL.md`'s text after its frontmatter, or the whole text when it has none. */
+export function skillBody(content: string): string {
+  const text = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return text.trim();
+  const close = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  return (close === -1 ? text : lines.slice(close + 1).join("\n")).trim();
+}
+
 /** Reads the directories the step gave: the skills that can be loaded, and the ones it skips. */
 export function readGivenSkills(paths: readonly string[]): GivenSkills {
   const skills: GivenSkill[] = [];
@@ -180,7 +194,7 @@ export const MAX_PROMPT_SKILLS = 20;
 export const MAX_PROMPT_DESCRIPTION_CHARS = 160;
 
 /** A description on one line, cut at the cap. */
-function promptDescription(description: string): string {
+export function promptDescription(description: string): string {
   const oneLine = description.replace(/\s+/g, " ").trim();
   if (oneLine.length <= MAX_PROMPT_DESCRIPTION_CHARS) return oneLine;
   return `${oneLine.slice(0, MAX_PROMPT_DESCRIPTION_CHARS).trimEnd()}...`;

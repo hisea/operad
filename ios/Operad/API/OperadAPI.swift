@@ -1512,6 +1512,46 @@ public struct ChatSettings: Codable, Sendable, Equatable {
     }
 }
 
+/// A skill the sessions of a bot's chat have.
+public struct ChatSkill: Codable, Sendable, Equatable {
+    public var name: String
+    /// From its SKILL.md, on one line and cut short; absent when it has none.
+    public var description: String?
+
+    public init(name: String, description: String? = nil) {
+        self.name = name
+        self.description = description
+    }
+}
+
+/// waiting: off until the person agrees to a change of its tools.
+public enum ChatToolServerState: String, Codable, Sendable, Equatable, CaseIterable {
+    case on
+    case off
+    case waiting
+}
+
+/// A tool server of the bot: its name and how it stands, never its command or a secret.
+public struct ChatToolServer: Codable, Sendable, Equatable {
+    public var name: String
+    public var state: ChatToolServerState
+
+    public init(name: String, state: ChatToolServerState) {
+        self.name = name
+        self.state = state
+    }
+}
+
+public struct ChatTools: Codable, Sendable, Equatable {
+    public var skills: [ChatSkill]
+    public var toolServers: [ChatToolServer]
+
+    public init(skills: [ChatSkill], toolServers: [ChatToolServer]) {
+        self.skills = skills
+        self.toolServers = toolServers
+    }
+}
+
 /// What to set for the chat; what is not named stays, and null puts the bot's own back.
 public struct ChatSettingsChange: Codable, Sendable, Equatable {
     public var model: String?
@@ -2584,6 +2624,14 @@ public struct OperadAPI: Sendable {
     /// follow it from.
     public func readChat(chat: String) async throws -> Chat {
         try await send("GET", path: "/v1/chats/\(Self.segment(chat))", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// The skills and the tool servers the sessions of a bot's chat have, read when asked: a
+    /// skill added or removed shows at once. Skills are the ones ticked in the bot's settings and
+    /// its own; a message that starts with /<name> uses one. An agent that takes no skills or no
+    /// tool servers has none. A chat that is not a bot's is refused with 409.
+    public func readChatTools(chat: String) async throws -> ChatTools {
+        try await send("GET", path: "/v1/chats/\(Self.segment(chat))/tools", query: [], body: Optional<NoBody>.none)
     }
 
     /// The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link

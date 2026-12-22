@@ -37,10 +37,9 @@ import {
   type ReviewedMessage,
   type ReviewState,
 } from "../bots/index.ts";
-import type { ChatMessage, Chats } from "../chats/index.ts";
+import { isPersonsOwn, type ChatMessage, type Chats } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import type { Store } from "../store/index.ts";
-import { isPersonsOwn } from "./bot-memory-tools.ts";
 
 /** How a review came to start. */
 export type ReviewStart = "person" | "automatic";

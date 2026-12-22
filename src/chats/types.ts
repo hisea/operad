@@ -383,6 +383,8 @@ export interface ChatAgentSettings {
   readonly effort?: string | undefined;
   /** The skill folders the session reads. */
   readonly skills?: readonly string[] | undefined;
+  /** True where the person's own message may start with `/<name>` to use one of them: a bot's chat. */
+  readonly typedSkills?: boolean | undefined;
 }
 
 /**

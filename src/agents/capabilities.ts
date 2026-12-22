@@ -19,20 +19,22 @@ export interface AgentCapabilities {
   readonly efforts: readonly string[];
   /** Whether the agent takes skill folders; false for an agent that ignores them. */
   readonly skills: boolean;
+  /** Whether the agent uses a given skill when a message says `/<name>`; another is given the skill's text. */
+  readonly slashSkills: boolean;
   /** Whether the agent can be given operad's own tools as an MCP server. */
   readonly mcp: boolean;
 }
 
 const BY_AGENT: Readonly<Record<string, AgentCapabilities>> = {
-  claude: { access: ACCESS_LEVELS, efforts: CLAUDE_EFFORTS, skills: true, mcp: true },
-  codex: { access: CODEX_ACCESS, efforts: CODEX_EFFORTS, skills: false, mcp: true },
-  grok: { access: GROK_ACCESS, efforts: GROK_EFFORTS, skills: false, mcp: true },
-  agy: { access: AGY_ACCESS, efforts: AGY_EFFORTS, skills: false, mcp: true },
-  radian: { access: ACCESS_LEVELS, efforts: [], skills: false, mcp: true },
-  pi: { access: ACCESS_LEVELS, efforts: PI_EFFORTS, skills: true, mcp: true },
+  claude: { access: ACCESS_LEVELS, efforts: CLAUDE_EFFORTS, skills: true, slashSkills: true, mcp: true },
+  codex: { access: CODEX_ACCESS, efforts: CODEX_EFFORTS, skills: false, slashSkills: false, mcp: true },
+  grok: { access: GROK_ACCESS, efforts: GROK_EFFORTS, skills: false, slashSkills: false, mcp: true },
+  agy: { access: AGY_ACCESS, efforts: AGY_EFFORTS, skills: false, slashSkills: false, mcp: true },
+  radian: { access: ACCESS_LEVELS, efforts: [], skills: false, slashSkills: false, mcp: true },
+  pi: { access: ACCESS_LEVELS, efforts: PI_EFFORTS, skills: true, slashSkills: false, mcp: true },
 };
 
 /** What an agent carries; an agent no adapter of ours names carries every level and has no efforts. */
 export function agentCapabilities(agent: string): AgentCapabilities {
-  return BY_AGENT[agent] ?? { access: ACCESS_LEVELS, efforts: [], skills: false, mcp: false };
+  return BY_AGENT[agent] ?? { access: ACCESS_LEVELS, efforts: [], skills: false, slashSkills: false, mcp: false };
 }

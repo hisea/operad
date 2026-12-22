@@ -354,3 +354,22 @@ test("an event of the stream changes the context used on the ring", async () => 
   await app.clock?.runFor(2_000);
   await app.waitUntil(() => app.accessibility("id:chat-menu")?.label?.endsWith("90%") === true);
 });
+
+test('"/" lists the skills after the commands, choosing one only puts its name in the field, and a long list scrolls', async () => {
+  const w = world();
+  w.skills = [{ name: "pdf", description: "Reads PDF files." }, ...Array.from({ length: 20 }, (_, index) => ({ name: `skill-${index}` }))];
+  const app = await openBot(w);
+  await app.type("id:draft", "/");
+  await app.waitFor("id:command:/pdf");
+  expect(app.shows("id:command:/pdf >> text:Reads PDF files.")).toBe(true);
+  expect(app.layout("id:command:/pdf")?.y ?? 0).toBeGreaterThan(app.layout("id:command:/reflect")?.y ?? 0);
+  expect(app.layout("id:command-rows")?.height ?? 999).toBeLessThanOrEqual(264);
+  await app.type("id:draft", "pd");
+  await app.waitFor("id:command:/model", { state: "gone" });
+  await app.press("id:command:/pdf");
+  await app.waitFor("id:commands", { state: "gone" });
+  expect(app.value("id:draft")).toBe("/pdf ");
+  await app.keyboard.press("x");
+  expect(app.value("id:draft")).toBe("/pdf x");
+  expect(w.posts).toHaveLength(0);
+});

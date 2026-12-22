@@ -588,7 +588,8 @@ class TaskRunner implements Runner {
         const bot = this.botOfChat(chatId);
         if (bot === undefined) return undefined;
         this.noteSkillsUnused(bot);
-        return botSessionSettings(bot);
+        // Only a bot's chat has a message field where a skill is typed; a bot's task does not.
+        return { ...botSessionSettings(bot), typedSkills: botOfChat(chatId) !== undefined };
       },
       toolsFor: (chatId, agent) => this.toolsFor(chatId, agent),
       mcpFor: async (chatId, agent) => await this.mcpSource?.(chatId, agent),

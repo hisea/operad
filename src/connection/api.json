@@ -471,6 +471,17 @@
         }
       }
     },
+    "/v1/chats/{chat}/tools": {
+      "get": {
+        "operationId": "readChatTools",
+        "summary": "The skills and the tool servers the sessions of a bot's chat have, read when asked: a skill added or removed shows at once. Skills are the ones ticked in the bot's settings and its own; a message that starts with /<name> uses one. An agent that takes no skills or no tool servers has none. A chat that is not a bot's is refused with 409.",
+        "parameters": [{ "$ref": "#/components/parameters/chat" }],
+        "responses": {
+          "200": { "description": "The skills and the tool servers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChatTools" } } } },
+          "default": { "$ref": "#/components/responses/Refusal" }
+        }
+      }
+    },
     "/v1/chats/{chat}/settings": {
       "patch": {
         "operationId": "changeChatSettings",
@@ -1728,6 +1739,40 @@
           "options": { "$ref": "#/components/schemas/ChatChoices" }
         },
         "required": ["model", "effort", "access", "options"],
+        "additionalProperties": false
+      },
+      "ChatSkill": {
+        "type": "object",
+        "description": "A skill the sessions of a bot's chat have.",
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "description": "From its SKILL.md, on one line and cut short; absent when it has none." }
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      },
+      "ChatToolServerState": {
+        "type": "string",
+        "description": "waiting: off until the person agrees to a change of its tools.",
+        "enum": ["on", "off", "waiting"]
+      },
+      "ChatToolServer": {
+        "type": "object",
+        "description": "A tool server of the bot: its name and how it stands, never its command or a secret.",
+        "properties": {
+          "name": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/ChatToolServerState" }
+        },
+        "required": ["name", "state"],
+        "additionalProperties": false
+      },
+      "ChatTools": {
+        "type": "object",
+        "properties": {
+          "skills": { "type": "array", "items": { "$ref": "#/components/schemas/ChatSkill" } },
+          "toolServers": { "type": "array", "items": { "$ref": "#/components/schemas/ChatToolServer" } }
+        },
+        "required": ["skills", "toolServers"],
         "additionalProperties": false
       },
       "ChatSettingsChange": {

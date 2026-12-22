@@ -977,6 +977,27 @@ export interface ChatSettings {
   readonly options: ChatChoices;
 }
 
+/** A skill the sessions of a bot's chat have. */
+export interface ChatSkill {
+  readonly name: string;
+  /** From its SKILL.md, on one line and cut short; absent when it has none. */
+  readonly description?: string;
+}
+
+/** waiting: off until the person agrees to a change of its tools. */
+export type ChatToolServerState = "on" | "off" | "waiting";
+
+/** A tool server of the bot: its name and how it stands, never its command or a secret. */
+export interface ChatToolServer {
+  readonly name: string;
+  readonly state: ChatToolServerState;
+}
+
+export interface ChatTools {
+  readonly skills: readonly ChatSkill[];
+  readonly toolServers: readonly ChatToolServer[];
+}
+
 /** What to set for the chat; what is not named stays, and null puts the bot's own back. */
 export interface ChatSettingsChange {
   readonly model?: string | null;
@@ -1608,6 +1629,13 @@ export interface OperadClient {
    */
   readChat(chat: string, signal?: AbortSignal): Promise<Chat>;
   /**
+   * The skills and the tool servers the sessions of a bot's chat have, read when asked: a
+   * skill added or removed shows at once. Skills are the ones ticked in the bot's settings and
+   * its own; a message that starts with /<name> uses one. An agent that takes no skills or no
+   * tool servers has none. A chat that is not a bot's is refused with 409.
+   */
+  readChatTools(chat: string, signal?: AbortSignal): Promise<ChatTools>;
+  /**
    * The inbox: pending tasks, the questions agents ask the person, and a Tailscale login link
    * when the tailnet node waits for one.
    */
@@ -1901,6 +1929,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<BotOptions>(send("GET", "/v1/bots/options", undefined, {}, signal)),
     readChat: (chat, signal) =>
       json<Chat>(send("GET", `/v1/chats/${segment(chat)}`, undefined, {}, signal)),
+    readChatTools: (chat, signal) =>
+      json<ChatTools>(send("GET", `/v1/chats/${segment(chat)}/tools`, undefined, {}, signal)),
     readInbox: (signal) =>
       json<Inbox>(send("GET", "/v1/inbox", undefined, {}, signal)),
     readLinkFiles: (task, link, signal) =>

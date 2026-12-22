@@ -36,6 +36,7 @@ import { moveUpload, Uploads, type ChatUpload, type UploadClaim } from "./upload
 import { MessageItemBuilder } from "./items.ts";
 import { maskedFactPayload } from "./mask-fact.ts";
 import { SecretMask } from "./secret-mask.ts";
+import { isPersonsOwn, typedSkillText, type TypedMessage } from "./typed-skill.ts";
 import {
   ChatAttachmentError,
   ChatError,
@@ -96,6 +97,8 @@ import {
 } from "./types.ts";
 
 interface ActiveRun {
+  /** The text of a message as this round's agent is given it. */
+  textFor: (message: TypedMessage) => string;
   readonly chatId: string;
   session: AgentSession | undefined;
   readonly sessionReady: Promise<AgentSession | undefined>;
@@ -121,7 +124,11 @@ interface QuestionClaim {
 }
 
 /** The prompt for a set of messages: each in its own block, with its files. */
-export function promptFor(messages: readonly ChatMessage[], savePrompt?: string | undefined): string {
+export function promptFor(
+  messages: readonly ChatMessage[],
+  savePrompt?: string | undefined,
+  textFor: (message: TypedMessage) => string = (message) => message.text,
+): string {
   const parts = messages.map((message) => {
     // A person's "Save memory" gives the agent the bot's save prompt, not the words on the button.
     if (message.saveMemory === true && savePrompt !== undefined) return savePrompt;
@@ -129,7 +136,7 @@ export function promptFor(messages: readonly ChatMessage[], savePrompt?: string 
       (file) => `- ${file.path} (${file.name}, ${file.type}, ${file.size} B)`,
     );
     const body = [
-      message.text,
+      textFor(message),
       fileLines.length === 0 ? "" : `Attached files:\n${fileLines.join("\n")}`,
     ]
       .filter((part) => part.length > 0)
@@ -484,7 +491,8 @@ class ChatService implements Chats {
       const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
       if (session === undefined || active.ended) return false;
       try {
-        if (!(await session.sendMessage(message))) return false;
+        const given = active.textFor({ role: "person", text: message, sender: options?.sender });
+        if (!(await session.sendMessage(given))) return false;
       } catch {
         return false;
       }
@@ -621,7 +629,7 @@ class ChatService implements Chats {
         const session = active.session ?? (await Promise.race([active.sessionReady, active.queued]));
         if (session === undefined || active.ended) return false;
         try {
-          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save)))) return false;
+          if (!(await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(id)?.save, active.textFor)))) return false;
         } catch {
           return false;
         }
@@ -1206,7 +1214,7 @@ class ChatService implements Chats {
       const session = active.session ?? (await active.sessionReady);
       if (session === undefined || active.ended) return;
       try {
-        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save));
+        const delivered = await session.sendMessage(promptFor([message], this.memoryKeepingFor?.(chatId)?.save, active.textFor));
         if (delivered) active.taken.add(message.id);
       } catch {
         // The message waits for the next round.
@@ -1355,6 +1363,7 @@ class ChatService implements Chats {
       resolveSession,
       taken: new Set(pending.map((message) => message.id)),
       delivering: new Set(),
+      textFor: (message) => message.text,
       questions: new Map(),
       agentClosed: new Set(),
       abort: new AbortController(),
@@ -1421,7 +1430,14 @@ class ChatService implements Chats {
       const model = meta.chosen?.model ?? meta.model;
       const effort = meta.chosen?.effort ?? given?.effort;
       const keeping = this.memoryKeepingFor?.(chatId);
+      // What the person typed stays in the chat; the agent may be given a skill's text before it. A message
+      // sent during the reply is read with the same skills.
+      if (given?.typedSkills === true) {
+        active.textFor = (message) => (isPersonsOwn(message) ? typedSkillText(message.text, skills, adapter.name) : message.text);
+      }
+      // The memory a message names is found in the person's words, not in a skill's.
       const inputPrompt = promptFor(pending, keeping?.save);
+      const agentPrompt = promptFor(pending, keeping?.save, active.textFor);
       // A new session starts with the bot's memory; a session whose context was compacted gets L0 and L1 again.
       const memory =
         sessionId === undefined
@@ -1433,7 +1449,7 @@ class ChatService implements Chats {
       const request = {
         cwd: meta.folder,
         prompt:
-          memory === undefined || memory.length === 0 ? inputPrompt : `${memory}\n\n${inputPrompt}`,
+          memory === undefined || memory.length === 0 ? agentPrompt : `${memory}\n\n${agentPrompt}`,
         access,
         ...(model === undefined ? {} : { model }),
         ...(effort === undefined ? {} : { effort }),

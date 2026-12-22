@@ -128,6 +128,14 @@ describe("a bot's effort and skills go with each session it starts or resumes", 
     expect(claude?.resumes[0]).toMatchObject({ effort: "high", skills: [own, given] });
   });
 
+  test("a skill typed in its chat is put before the request for an agent that does not read /name", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Brewer", agent: "pi" });
+    ownSkill(made, "tea");
+    await say(h, made, "pi", "/tea for two");
+    expect(h.adapters["pi"]?.starts[0]?.prompt).toEndWith("follows.\n\nfor two");
+  });
+
   test("its own tasks start with the bot's effort and skills", async () => {
     const h = await openHome();
     const given = skillFolder(h.root, "given");
