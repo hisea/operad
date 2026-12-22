@@ -113,7 +113,6 @@ import type {
   TasksOptions,
   TickResult,
   WorkResult,
-  CheckWaitHooks,
 } from "./types.ts";
 import { changeTask, isEnded, listTasks, oneLine, requireTask, requireText } from "./task-record.ts";
 import {
@@ -129,6 +128,7 @@ import {
   unwaivedClosedAfter,
 } from "./task-waits.ts";
 import { compareQueueTasks, holdsPlace, QueuePlaces, queueOrderKey } from "./queue-places.ts";
+import { RunningChecks } from "./running-checks.ts";
 
 const TASK_ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 const TASK_ID_RANDOM_LENGTH = 4;
@@ -267,12 +267,8 @@ class TaskService implements Tasks {
   private readonly maxCheckFailures: number;
   private readonly checks: TaskCheckRunner | undefined;
   private readonly merge: TaskMerger | undefined;
-  private readonly active = new Map<string, AbortController>();
-  /** Looks for a free queue place, for each check that waits to take one again. */
-  private readonly placeWaits = new Set<() => void>();
-  /** The check runs that have taken a place for a command of theirs. */
-  private readonly begunChecks = new WeakSet<AbortController>();
   private readonly places: QueuePlaces;
+  private readonly running: RunningChecks;
   private frontCounter = 0;
 
   constructor(options: TasksOptions) {
@@ -291,6 +287,7 @@ class TaskService implements Tasks {
     this.checks = options.checks;
     this.merge = options.merge;
     this.places = new QueuePlaces(this.store, options);
+    this.running = new RunningChecks(this.store, this.clock, this.places);
     for (const task of restartedTaskLinks(taskMap(this.store), this.clock)) {
       saveTask(this.store, task, "tasks:link-restart");
     }
@@ -660,7 +657,7 @@ class TaskService implements Tasks {
     if (checksChanged) {
       if (task.state === "working") this.places.stopTaskSession(id);
       clearCheckWait(this.store, id);
-      this.abortActive(id);
+      this.running.abortActive(id);
       const invalidated = changeTask(changed, now, {
         checked: -1,
         fails: 0,
@@ -826,61 +823,7 @@ class TaskService implements Tasks {
 
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     this.places.setProjectSettings(projectId, settings);
-    this.decideWaitingChecks();
-  }
-
-  /**
-   * A check still waiting for places its commands no longer have leaves the line,
-   * and its task takes its queue place again. A check that runs keeps what it
-   * started with.
-   */
-  private decideWaitingChecks(): void {
-    const waiting: Task[] = [];
-    for (const [id, controller] of this.active) {
-      const task = readTask(this.store, id);
-      if (task?.state !== "working" || task.step !== "check" || task.checkUnplaced !== true) continue;
-      if (!this.begunChecks.has(controller)) waiting.push(task);
-    }
-    for (const task of waiting.sort(compareQueueTasks)) {
-      if (this.places.settingsFor(task) === undefined || this.places.checksTakePlaces(task)) continue;
-      this.abortActive(task.id);
-      this.decideCheckPlace(task);
-    }
-  }
-
-  /** Decides again, for a check about to start, whether its task holds a place of its queue. */
-  private decideCheckPlace(task: Task): Task {
-    if (startsWithoutPlace(task) || this.places.settingsFor(task) === undefined) return task;
-    const unplaced = this.places.checksTakePlaces(task);
-    if (unplaced === (task.checkUnplaced === true)) return task;
-    if (unplaced) {
-      const saved = saveTask(this.store, this.places.enterCheck(task), "tasks:check-unplaced");
-      this.places.leaveWorking(task.id);
-      return saved;
-    }
-    const now = this.clock();
-    const queued = changeTask(task, now, {
-      state: "queued",
-      reason: undefined,
-      agent: undefined,
-      agentModel: undefined,
-      checkUnplaced: undefined,
-    });
-    const decision = this.places.placementDecision(queued, taskMap(this.store));
-    if (!decision.ok) {
-      const waiting = changeTask(endOpenLink(queued, now, "stoppedByPerson"), now, { reason: decision.reason });
-      const saved = saveTask(this.store, waiting, "tasks:check-placed");
-      this.places.leaveWorking(task.id);
-      return saved;
-    }
-    const acquired = this.places.acquireAgent(task);
-    const placed = changeTask(task, now, {
-      checkUnplaced: undefined,
-      reason: undefined,
-      agent: acquired?.agent,
-      ...(acquired?.model === undefined ? {} : { agentModel: acquired.model }),
-    });
-    return saveTask(this.store, placed, "tasks:check-placed");
+    this.running.decideWaitingChecks();
   }
 
   unserveProject(projectId: string): void {
@@ -946,7 +889,7 @@ class TaskService implements Tasks {
     const map = taskMap(this.store);
     const now = this.clock();
     clearCheckWait(this.store, id);
-    this.abortActive(id);
+    this.running.abortActive(id);
     const invalidated = changeTask(again, now, {
       checked: -1,
       fails: 0,
@@ -1042,7 +985,7 @@ class TaskService implements Tasks {
     const messages = task.messages.with(at, taken ? { ...message, delivered: true } : message);
     if (!taken) {
       clearCheckWait(this.store, id);
-      this.abortActive(id);
+      this.running.abortActive(id);
     }
     saveTask(this.store, changeTask(task, this.clock(), { messages }), "tasks:offer");
   }
@@ -1077,7 +1020,7 @@ class TaskService implements Tasks {
     const returned = replyReturn(task, withMessage, now);
     if (returned !== undefined) {
       clearCheckWait(this.store, id);
-      this.abortActive(id);
+      this.running.abortActive(id);
       const waived = [...task.waived, ...unwaivedClosedAfter(task, taskMap(this.store))];
       return this.moveChain(id, "tasks:reply", () => ({ ...returned, waived }));
     }
@@ -1119,7 +1062,7 @@ class TaskService implements Tasks {
       return saveTask(this.store, { ...withMessage, messages: taken }, "tasks:reply");
     }
     clearCheckWait(this.store, id);
-    this.abortActive(id);
+    this.running.abortActive(id);
     const unplacedCheck = task.step === "check" && task.checkUnplaced === true;
     if (task.state === "working" && (task.step === "review" || unplacedCheck)) {
       // A review holds no place and no agent, nor does such a check: a reply returns the task to its queue.
@@ -1213,7 +1156,7 @@ class TaskService implements Tasks {
       throw new TaskStateError(`task "${id}" is already ${task.state}`);
     }
     clearCheckWait(this.store, id);
-    this.abortActive(id);
+    this.running.abortActive(id);
     const now = this.clock();
     const ended = endOpenLink(task, now, "stoppedByPerson");
     const closed = changeTask(ended, now, {
@@ -1239,7 +1182,7 @@ class TaskService implements Tasks {
       if (!candidate.rules.after.includes(id)) continue;
       const closedIds = unwaivedClosedAfter(candidate, map);
       if (closedIds.length === 0) continue;
-      if (candidate.state === "working") this.abortActive(candidate.id);
+      if (candidate.state === "working") this.running.abortActive(candidate.id);
       const next = changeTask(endOpenLink(candidate, now, "stoppedByPerson"), now, {
         state: "pending",
         reason: closedReason(candidate, closedIds),
@@ -1568,7 +1511,7 @@ class TaskService implements Tasks {
     scope: { readonly owner?: TaskOwner | undefined; readonly prepare?: boolean | undefined } = {},
   ): readonly Task[] {
     // A check that waits for its place again is ahead of the queued tasks.
-    for (const look of [...this.placeWaits]) look();
+    this.running.lookForPlaces();
     const started: Task[] = [];
     const groups = new Set<string>();
     const filter = scope.owner === undefined ? {} : { owner: scope.owner };
@@ -1765,27 +1708,11 @@ class TaskService implements Tasks {
       throw new TaskStateError("no check runner is configured for the tasks module");
     }
     // The settings may have changed since the task came to its check.
-    task = this.decideCheckPlace(task);
+    task = this.running.decideCheckPlace(task);
     if (task.state !== "working") return task;
     const revision = task.head;
-    const controller = new AbortController();
-    this.abortActive(id);
-    this.active.set(id, controller);
-    const wait: CheckWaitHooks = {
-      onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
-      onStart: () => {
-        this.begunChecks.add(controller);
-        this.clearWaitReason(id, controller, "check");
-      },
-      onBegun: () => this.begunChecks.add(controller),
-      // Only a check that holds its task's place gives it up for a quiet machine.
-      ...(holdsPlace(task)
-        ? {
-            onQuietWait: () => this.releaseForQuiet(id, controller),
-            placeAgain: () => this.placeAgain(id, controller),
-          }
-        : {}),
-    };
+    const controller = this.running.begin(id);
+    const wait = this.running.checkHooks(task, controller);
     let result;
     try {
       result = await Promise.resolve(runner.run(task, controller.signal, wait));
@@ -1793,10 +1720,7 @@ class TaskService implements Tasks {
       if (controller.signal.aborted) return this.requireTask(id);
       throw error;
     } finally {
-      if (this.active.get(id) === controller) {
-        this.active.delete(id);
-        this.places.placedAgain.delete(id);
-      }
+      this.running.end(id, controller);
     }
     const current = this.requireTask(id);
     if (
@@ -1891,7 +1815,7 @@ class TaskService implements Tasks {
     if (inReview) this.closeLinkTasks(id);
     if (stopsExec) {
       clearCheckWait(this.store, id);
-      this.abortActive(id);
+      this.running.abortActive(id);
     }
     const now = this.clock();
     const ended = approves
@@ -1997,7 +1921,7 @@ class TaskService implements Tasks {
   }
 
   stopActive(): void {
-    for (const id of [...this.active.keys()]) this.abortActive(id);
+    this.running.stopActive();
   }
 
   stepFailed(id: string, reason: string): Task {
@@ -2005,7 +1929,7 @@ class TaskService implements Tasks {
     if (task.state !== "working") {
       throw new TaskStateError(`task "${id}" is ${task.state}, not working`);
     }
-    this.abortActive(id);
+    this.running.abortActive(id);
     const text = requireText(reason, "reason");
     const now = this.clock();
     if (task.step === "merge") {
@@ -2232,43 +2156,38 @@ class TaskService implements Tasks {
       throw new TaskStateError("no merger is configured for the tasks module");
     }
     const revision = task.mergingRevision ?? task.head;
-    const controller = new AbortController();
-    this.abortActive(id);
-    this.active.set(id, controller);
+    const controller = this.running.begin(id);
     let committed = false;
     const commit = (): void => {
       if (committed) return;
       const current = this.requireTask(id);
-      if (!this.mergeStillActive(current, controller, revision)) {
+      if (!this.running.mergeStillActive(current, controller, revision)) {
         throw new MergeCancelledError(`the merge of task "${id}" was cancelled`);
       }
       this.completeMerge(id, revision);
       committed = true;
     };
     let result;
-    const wait: CheckWaitHooks = {
-      onWait: (reason) => this.setWaitReason(id, controller, "merge", reason),
-      onStart: () => this.clearWaitReason(id, controller, "merge"),
-    };
+    const wait = this.running.mergeHooks(id, controller);
     try {
       result = await Promise.resolve(merger.merge(task, controller.signal, commit, wait));
     } catch (error) {
       if (committed || controller.signal.aborted) return this.requireTask(id);
       throw error;
     } finally {
-      if (this.active.get(id) === controller) this.active.delete(id);
+      this.running.end(id, controller);
     }
     const current = this.requireTask(id);
     if (result.ok) {
       if (committed) return current;
-      if (!this.mergeStillActive(current, controller, revision)) return current;
+      if (!this.running.mergeStillActive(current, controller, revision)) return current;
       // A simple synchronous merger need not call commit; its resolution is the
       // commit point while the merge is still in progress.
       commit();
       return this.requireTask(id);
     }
     if (committed) return current;
-    if (!this.mergeStillActive(current, controller, revision)) return current;
+    if (!this.running.mergeStillActive(current, controller, revision)) return current;
     const { notApproved } = result;
     if (notApproved !== undefined) return this.moveChain(id, "tasks:approval-stale", (at, now) => approvalWentStale(at, now, notApproved));
     return this.mergeConflicted(id, result.conflict, revision);
@@ -2441,82 +2360,6 @@ class TaskService implements Tasks {
     saveTask(this.store, changeTask(task, this.clock(), { reason }), "tasks:waiting");
   }
 
-  private setWaitReason(
-    id: string,
-    controller: AbortController,
-    step: "check" | "merge",
-    reason: string,
-  ): void {
-    if (this.active.get(id) !== controller) return;
-    const task = readTask(this.store, id);
-    if (task === undefined || task.state !== "working" || task.step !== step) return;
-    if (task.reason === reason) return;
-    saveTask(
-      this.store,
-      changeTask(task, this.clock(), { reason }),
-      "tasks:waiting",
-    );
-  }
-
-  private clearWaitReason(
-    id: string,
-    controller: AbortController,
-    step: "check" | "merge",
-  ): void {
-    if (this.active.get(id) !== controller) return;
-    const task = readTask(this.store, id);
-    if (
-      task === undefined ||
-      task.state !== "working" ||
-      task.step !== step ||
-      task.reason === undefined
-    ) {
-      return;
-    }
-    saveTask(
-      this.store,
-      changeTask(task, this.clock(), { reason: undefined }),
-      "tasks:waiting",
-    );
-  }
-
-  private releaseForQuiet(id: string, controller: AbortController): void {
-    if (this.active.get(id) !== controller) return;
-    this.places.placedAgain.delete(id);
-    const task = readTask(this.store, id);
-    if (task === undefined || task.state !== "working" || task.step !== "check") return;
-    // The fact this writes is what lets a queued task start in the freed place.
-    saveTask(this.store, changeTask(task, this.clock(), { reason: undefined }), "tasks:waiting");
-  }
-
-  /** Takes a queue place for a check's second run, waiting while the queue is full. */
-  private placeAgain(id: string, controller: AbortController): Promise<boolean> {
-    return new Promise((resolve) => {
-      const finish = (placed: boolean): void => {
-        this.placeWaits.delete(look);
-        controller.signal.removeEventListener("abort", cancel);
-        resolve(placed);
-      };
-      const cancel = (): void => finish(false);
-      const look = (): void => {
-        const task = readTask(this.store, id);
-        if (task === undefined || task.state !== "working" || task.step !== "check") return cancel();
-        const places = this.places.placesFor(task.rules.queue, task);
-        if (places !== undefined && this.places.usedPlaces(task.rules.queue, undefined, task) >= places) {
-          this.setWaitReason(id, controller, "check", fullQueueReason(task.rules.queue));
-          return;
-        }
-        this.places.placedAgain.add(id);
-        this.clearWaitReason(id, controller, "check");
-        finish(true);
-      };
-      if (controller.signal.aborted) return cancel();
-      controller.signal.addEventListener("abort", cancel, { once: true });
-      this.placeWaits.add(look);
-      look();
-    });
-  }
-
   private assertDependenciesDone(task: Task): void {
     const map = taskMap(this.store);
     const closed = unwaivedClosedAfter(task, map);
@@ -2531,20 +2374,6 @@ class TaskService implements Tasks {
     }
   }
 
-  private mergeStillActive(
-    task: Task,
-    controller: AbortController,
-    revision: number,
-  ): boolean {
-    return (
-      !controller.signal.aborted &&
-      task.state === "working" &&
-      task.step === "merge" &&
-      task.mergingRevision === revision &&
-      task.head === revision
-    );
-  }
-
   private requireWorkingStep(id: string, step: Task["step"]): Task {
     const task = this.requireTask(id);
     if (task.state !== "working" || task.step !== step) {
@@ -2555,13 +2384,6 @@ class TaskService implements Tasks {
     return task;
   }
 
-  private abortActive(id: string): void {
-    const controller = this.active.get(id);
-    if (controller === undefined) return;
-    controller.abort();
-    this.active.delete(id);
-    this.places.placedAgain.delete(id);
-  }
 }
 
 /** Opens the tasks module on a store. */
