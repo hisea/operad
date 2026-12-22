@@ -164,7 +164,7 @@ function stripBracketsAndTrailingDots(host: string): string {
   return name;
 }
 
-function parseIpv4(host: string): number | undefined {
+export function parseIpv4(host: string): number | undefined {
   const parts = host.split(".");
   if (parts.length !== 4) return undefined;
   let value = 0;
@@ -177,7 +177,7 @@ function parseIpv4(host: string): number | undefined {
   return value;
 }
 
-function parseIpv6Bytes(host: string): Uint8Array | undefined {
+export function parseIpv6Bytes(host: string): Uint8Array | undefined {
   if (!host.includes(":")) return undefined;
   const zoneIndex = host.indexOf("%");
   const clean = zoneIndex >= 0 ? host.slice(0, zoneIndex) : host;

@@ -33,8 +33,14 @@ async function run(
   resumeSession?: string,
   compact?: WorkerInput["compact"],
   seen: unknown[] = [],
+  steering: {
+    readonly onMessage?: (handler: (text: string) => Promise<boolean>) => void;
+    // Called as the model is asked, with which request of this run it is.
+    readonly onStream?: (call: number) => void;
+  } = {},
 ): Promise<Record<string, unknown>> {
   const provider = new FakeProvider();
+  provider.onStream = () => steering.onStream?.(provider.startCount);
   for (const response of responses) provider.enqueue(response);
   const lines: Record<string, unknown>[] = [];
   const input: WorkerInput = {
@@ -55,6 +61,7 @@ async function run(
         lines.push(line as unknown as Record<string, unknown>);
       },
       log: () => undefined,
+      ...(steering.onMessage === undefined ? {} : { onMessage: steering.onMessage }),
     },
     new AbortController().signal,
     {
@@ -149,5 +156,32 @@ describe("a message that stopped for lack of room", () => {
     );
     expect(result["result"]).toBe("failed");
     expect(result["finalMessage"]).toBeNull();
+  });
+});
+
+describe("a message sent while a bot saves before a compaction", () => {
+  test("is not taken: that turn shows nothing", async () => {
+    const { where, session } = await earlier();
+    let give: ((text: string) => Promise<boolean>) | undefined;
+    let answered: Promise<boolean> | undefined;
+    const seen: unknown[] = [];
+    const result = await run(
+      where,
+      [{ text: "", length: true }, { text: "SAVED" }, { text: "SUMMARY" }, { text: "CONTINUED" }],
+      session,
+      { at: 0.99, flush: "SAVE" },
+      seen,
+      {
+        onMessage: (handler) => {
+          give = handler;
+        },
+        onStream: (call) => {
+          if (call === 2) answered = give?.("WRAP_UP_MARKER");
+        },
+      },
+    );
+    expect(result["result"]).toBe("done");
+    expect(await answered).toBe(false);
+    expect(JSON.stringify(seen)).not.toContain("WRAP_UP_MARKER");
   });
 });

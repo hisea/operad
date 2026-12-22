@@ -339,7 +339,7 @@ test("Settings shows the server in use, the four themes as swatches that are cho
   await app.waitFor("id:inbox");
   await goTo(app, "settings");
   await app.waitFor("id:settings");
-  for (const line of ["Settings", "This computer", "Address", "stand-in.test:8766", "Connected", "Theme", "Light", "Dark", "Paper", "Paper dark", "Unpair"]) expect(app.texts()).toContain(line);
+  for (const line of ["Settings", "This computer", "Address", "stand-in.local:8766", "Connected", "Theme", "Light", "Dark", "Paper", "Paper dark", "Unpair"]) expect(app.texts()).toContain(line);
   expect(app.accessibility("id:theme:light")?.checked).toBe("true");
   expect(app.accessibility("id:theme:paper")?.checked).toBe("false");
   // The swatch of a theme is drawn in that theme's own colors.
@@ -450,7 +450,7 @@ test("Settings while the network is down shows a hollow dot and Reconnecting…,
   expect(app.shows("id:dot:connected")).toBe(false);
   expect(app.texts()).toContain("Reconnecting…");
   expect(app.texts()).not.toContain("Connected");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.setNetworkState({ kind: "wifi" });
   await app.waitFor("id:dot:connected");
   expect(app.texts()).toContain("Connected");
@@ -476,7 +476,7 @@ test("Settings of a phone whose server did not answer at the start shows the hol
   await goTo(app, "settings");
   await app.waitFor("id:dot:away");
   expect(app.texts()).toContain("Reconnecting…");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.press("id:unpair");
   await app.waitFor("id:pair");
   expect(keychain.has(SERVER)).toBe(false);
@@ -548,7 +548,7 @@ test("Settings of a phone whose server gives no answer at all opens at once with
   await goTo(app, "settings");
   expect(app.shows("id:dot:connected")).toBe(false);
   await app.waitFor("id:dot:away");
-  expect(app.texts()).toContain("stand-in.test:8766");
+  expect(app.texts()).toContain("stand-in.local:8766");
   await app.press("id:unpair");
   await app.waitFor("id:pair");
   expect(keychain.has(SERVER)).toBe(false);
@@ -658,6 +658,34 @@ test("an inbox row has a bar for each step the server says its task has", async 
   const bars = (id: string) => ["done", "now", "todo"].map((bar) => app.count(`id:steps:${id} >> id:bar:${bar}`));
   expect(bars("t1")).toEqual([0, 1, 0]);
   expect(bars("t2")).toEqual([0, 1, 1]);
+});
+
+// 261221-qhd6: the server's waiting reasons in the language of the phone.
+test("a task's waiting reason comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = makeStandIn();
+  w.tasks = [
+    row("t1", "pending", "Failed", {
+      reason: "check failed 3 times: boom",
+      reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+    }),
+    row("t2", "queued", "Future", { reason: "a future reason", reasonLine: { code: "future-reason", text: "a future reason" } }),
+    row("t3", "pending", "Conflict", {
+      reason: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+      reasonLine: {
+        code: "task-conflicts",
+        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
+        branch: "main",
+      },
+    }),
+  ];
+  const app = await openApp(w, { languages: ["zh-CN"] });
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t1");
+  expect(app.texts().some((text) => text.includes("失败 3 次：boom"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("a future reason"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("任务与最新的 main 冲突。"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("check failed 3 times: boom"))).toBe(false);
 });
 
 // 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's text tabs.

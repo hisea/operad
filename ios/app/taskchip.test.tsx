@@ -132,6 +132,26 @@ test("a task's transcript shows the chip of another task", async () => {
   await app.waitFor("id:message:n1");
 });
 
+const finding = { severity: "major", file: "src/a.ts", line: 12, summary: `Breaks ${ID}`, fix: "" };
+
+test("an id in the summary or the fix of a finding in a message is a chip", async () => {
+  const w = world();
+  const block = ["```findings", JSON.stringify([{ ...finding, summary: "Breaks the pairing", fix: `Follow ${ID}` }]), "```"].join("\n");
+  w.chats["chat-b1"] = chatOf("chat-b1", "bot", "b1", [agent("m1", block)]);
+  const app = await openBot(w);
+  expect(app.shows(`id:finding:0 >> id:chip:${ID}`)).toBe(true);
+});
+
+test("an id in a finding of the card of a pending task is a chip", async () => {
+  const w = world();
+  w.details["t9"] = { ...(w.details["t9"] as Record<string, unknown>), review: { id: "r1", state: "done", commit: "abc", findings: [finding] } };
+  w.inbox = () => ({ body: { items: [{ kind: "task", time: NOW, task: w.tasks[1] }] } });
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t9");
+  await app.press("id:row:task:t9");
+  await app.waitFor(`id:meta-review >> id:chip:${ID}`);
+});
+
 test("a change the server names reads the task of a chip again, and the chip shows what it is now", async () => {
   const w = world("working");
   w.inbox = () => ({ body: { items: [{ kind: "task", time: NOW, task: w.tasks[0] }] } });

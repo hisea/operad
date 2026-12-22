@@ -44,7 +44,7 @@ describe("a scanned pairing link", () => {
   });
 
   test("a refusal's line is a word of the table, in the language in use, and never holds the scanned text", () => {
-    const refusals: PairLinkRefusal[] = ["notLink", "notOperad", "notPairing", "noAddress", "badAddress", "noToken"];
+    const refusals: PairLinkRefusal[] = ["notLink", "notOperad", "notPairing", "noAddress", "badAddress", "plainHttp", "noToken"];
     const read = readScannedLink(`operad://pair?url=ftp%3A%2F%2Fa&token=${TOKEN}`);
     expect(read.ok).toBe(false);
     for (const language of ["en", "zh-Hans"] as const) {

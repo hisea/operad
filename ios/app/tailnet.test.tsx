@@ -128,7 +128,7 @@ async function goToSettings(app: App): Promise<void> {
 
 test("Settings has the node's group: the switch, the state word, the login link opened only when it is https, and Log out", async () => {
   const node = makeNode();
-  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]) });
+  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.local:8766" }) }, keychain: new Map([["http://stand-in.local:8766", TOKEN]]) });
   await goToSettings(app);
   for (const line of ["Tailnet node", "Stopped", "Runs the node in this app. It stops when the app goes to the background and starts again when you return."]) expect(app.texts()).toContain(line);
   // Nothing to log out of while the node is stopped, nor while it waits for a login.
@@ -179,7 +179,7 @@ test("Log out of a running node asks the node to forget its login", async () => 
 
 test("a login link that is not https is shown and never opened", async () => {
   const node = makeNode();
-  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]), login: "http://login.tailscale.test/a/abc123" });
+  const app = await openApp(makeStandIn(), node, { storage: { settings: JSON.stringify({ address: "http://stand-in.local:8766" }) }, keychain: new Map([["http://stand-in.local:8766", TOKEN]]), login: "http://login.tailscale.test/a/abc123" });
   await goToSettings(app);
   await app.press("id:tailnet-switch");
   await app.waitFor("id:tailnet-login");
@@ -206,7 +206,7 @@ test("a server on the local network does not go through the node", async () => {
   const w = makeStandIn();
   w.inbox = inboxOf("On the same network");
   const node = makeNode();
-  const app = await openApp(w, node, { storage: { settings: JSON.stringify({ address: "http://stand-in.test:8766" }), "tailnet.enabled": "1" }, keychain: new Map([["http://stand-in.test:8766", TOKEN]]), running: true });
+  const app = await openApp(w, node, { storage: { settings: JSON.stringify({ address: "http://stand-in.local:8766" }), "tailnet.enabled": "1" }, keychain: new Map([["http://stand-in.local:8766", TOKEN]]), running: true });
   await app.waitFor("text:On the same network");
   expect(node.via).toEqual([]);
 });
@@ -277,8 +277,8 @@ test("in Chinese the group's words and the node's refusal are Chinese", async ()
 
 test("Settings in Chinese and in the dark theme", async () => {
   const node = makeNode();
-  const base = { settings: JSON.stringify({ address: "http://stand-in.test:8766" }) };
-  const keychain = new Map([["http://stand-in.test:8766", TOKEN]]);
+  const base = { settings: JSON.stringify({ address: "http://stand-in.local:8766" }) };
+  const keychain = new Map([["http://stand-in.local:8766", TOKEN]]);
   const app = await openApp(makeStandIn(), node, { storage: { ...base, theme: "dark" }, keychain, languages: ["zh-Hans"] });
   await goToSettings(app);
   for (const line of ["Tailnet 节点", "已停止", "在此应用中运行节点。应用进入后台时会停止，回到前台时重新启动。"]) expect(app.texts()).toContain(line);
@@ -388,3 +388,41 @@ test("the way back from the background ends a request that hangs and the app ask
   await app.clock?.runFor(500);
   await app.waitFor("text:Back again");
 });
+
+test("Unpair stops the node and keeps the person's choice; pairing again starts it", async () => {
+  const w = makeStandIn();
+  w.inbox = inboxOf("Over the tailnet");
+  const node = makeNode();
+  const { storage, keychain } = onTailnet();
+  const app = await openApp(w, node, { storage, keychain, running: true });
+  await goToSettings(app);
+  await app.press("id:unpair");
+  await app.waitFor("id:pair");
+  await app.waitUntil(() => node.backend === "Stopped");
+  expect(app.storage()["tailnet.enabled"]).toBe("1");
+  await app.type("id:address", TAILNET_SERVER);
+  await app.type("id:token", TOKEN);
+  await app.press("id:pair-button");
+  await app.waitFor("text:Over the tailnet");
+  expect(node.starts).toBe(2);
+});
+
+for (const when of ["opens", "runs"] as const) {
+  test(`a refused token stops the node, when the app ${when}`, async () => {
+    const w = makeStandIn();
+    w.inbox = inboxOf("Over the tailnet");
+    w.refuse = when === "opens";
+    const node = makeNode();
+    const { storage, keychain } = onTailnet();
+    const app = await openApp(w, node, { storage, keychain, running: true });
+    if (when === "runs") {
+      await app.waitFor("text:Over the tailnet");
+      w.refuse = true;
+      await app.setNetworkState({ kind: "cellular" });
+      await app.clock?.runFor(500);
+    }
+    await app.waitFor("id:pair");
+    await app.waitUntil(() => node.backend === "Stopped");
+    expect(app.storage()["tailnet.enabled"]).toBe("1");
+  });
+}

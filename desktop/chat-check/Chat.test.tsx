@@ -1834,7 +1834,7 @@ test("the chip is as the board draws it: 21px, fill, radius 6, steps 7 by 4 and 
     expect([bar.width, bar.height]).toEqual([7, 4]);
     if (index > 0) expect(bar.x - (bars[index - 1]?.x ?? 0)).toBe(9);
   }
-  expect(app.spanStyle(`${chipOf(A)} >> text:${A}`)).toMatchObject({ fontFamily: "'JetBrains Mono', 'PingFang SC', 'Noto Sans SC', monospace", fontSize: 12, color: "#1a1a1eff" });
+  expect(app.spanStyle(`${chipOf(A)} >> text:${A}`)).toMatchObject({ fontFamily: "'JetBrains Mono', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', monospace", fontSize: 12, color: "#1a1a1eff" });
 });
 
 test("a chip does not make its line taller", async () => {
@@ -3234,7 +3234,7 @@ for (const reducedMotion of [false, true]) {
 }
 
 for (const reducedMotion of [false, true]) {
-  test(`motion, the fold of a long message (reduced motion ${reducedMotion ? "on" : "off"}): a person's press is one movement with its content fading in; closing moves the height only; an event adds nothing`, async () => {
+  test(`motion, the fold of a long message (reduced motion ${reducedMotion ? "on" : "off"}): a person's press is one movement with its content fading in; closing moves the height only`, async () => {
     const longLines = ["Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6", "Line 7 hidden"].join("\n");
     const w = world(
       chat({

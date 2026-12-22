@@ -68,10 +68,12 @@ export const PENDING: readonly Allowed[] = [
   allow("chat.tsx", u("mt", -2), `${ASKED}; a failed call's reason stands close under its call (board TaskReview draws 1 above it)`),
   allow("ui.tsx", u("pl", 26), `${ASKED}; the start of the toolbar off the 32 edge (narrow window, Terminal)`),
   allow("ui.tsx", u("gap", 1), `${ASKED}; between the two halves of a failed step's bar`),
-  allow("chat.tsx", u("mt", -12), `${ASKED}; cancels the chat input's own padding, so it reaches the field's edge`),
-  allow("chat.tsx", u("mb", -8), `${ASKED}; cancels the chat input's own padding, so it reaches the field's edge`),
-  allow("composer.tsx", u("mt", -12), `${ASKED}; cancels the message input's own padding, so it reaches the field's edge`),
-  allow("composer.tsx", u("mb", -8), `${ASKED}; cancels the message input's own padding, so it reaches the field's edge`),
+  // Boards Main, Project, TaskReview and others draw `margin:-12px 0 -8px` on the message input; whether such a
+  // cancellation is an approved exception is the owner's question.
+  allow("chat.tsx", u("mt", -12), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the chat input's own padding (asked in the result)"),
+  allow("chat.tsx", u("mb", -8), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the chat input's own padding (asked in the result)"),
+  allow("composer.tsx", u("mt", -12), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the message input's own padding (asked in the result)"),
+  allow("composer.tsx", u("mb", -8), "boards Main, Project, TaskReview: margin -12 0 -8 cancels the message input's own padding (asked in the result)"),
   allow("panel.tsx", "pb-9", `${ASKED}; the clear margin of the menu bar window, room for the card's shadow`),
   allow("panel.tsx", "paddingLeft: 96", `${ASKED}; an agent's note starts under its bar (the 88 name column and the 8 gap)`),
   allow("settings.tsx", u("m", 1), `${ASKED}; around each scale choice: 3 from its well's edge, 2 between choices`),

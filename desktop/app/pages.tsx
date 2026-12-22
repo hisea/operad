@@ -38,7 +38,8 @@ import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { TopicMenu } from "./topics";
-import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
+import { withoutTemplates } from "../src/logic/scheduled";
+import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
 
@@ -540,7 +541,7 @@ export function useTaskControls(options: {
   const doneKind = (task: TaskSummary): "pri" | "fill" =>
     checksFailed(task, options.check?.()) || chainFailed(task) || task.state === "working" ? "fill" : "pri";
   /** Why a Done goes past failed checks: a chain's own reason, as an older check may say another. */
-  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : task.reason);
+  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : taskReasonText(task));
 
   if (options.initialRisk === "close") {
     confirmClose.set(true);
@@ -1044,7 +1045,7 @@ function itemLine(item: InboxItem, now: number): string | undefined {
 function rowLine(item: InboxItem, now: number): string | undefined {
   const line = itemLine(item, now);
   if (line !== undefined) return line;
-  return item.kind === "task" && item.task.state === "queued" && item.task.reason !== undefined ? withTimesRead(item.task.reason) : undefined;
+  return item.kind === "task" && item.task.state === "queued" ? taskReasonText(item.task) : undefined;
 }
 
 /** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */

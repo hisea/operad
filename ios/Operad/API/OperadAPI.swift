@@ -115,8 +115,9 @@ public struct McpEnvInput: Codable, Sendable, Equatable {
     }
 }
 
-/// How far a bot may act without asking: plan asks before every write and command, edits
-/// writes in its own folder, full asks for nothing.
+/// How far a bot may act without asking: plan reads files and runs read-only commands, and
+/// asks before a write or another command; edits reads and writes files in its own folder,
+/// and asks before a command; full asks for nothing.
 public enum BotAccess: String, Codable, Sendable, Equatable, CaseIterable {
     case plan
     case edits
@@ -429,6 +430,77 @@ public enum TaskStep: String, Codable, Sendable, Equatable, CaseIterable {
     case review
 }
 
+/// A line the server shows a person: its code and the data to say it in the reader's
+/// language, with the English text kept for older clients and MCP. A reader that does not
+/// know the code shows text.
+public struct ServerLine: Codable, Sendable, Equatable {
+    /// What the line says, such as check-failed or accepted-after-review.
+    public var code: String
+    /// The line in English, as the server said it before the code was added.
+    public var text: String
+    public var queue: String?
+    public var agent: String?
+    public var model: String?
+    public var models: [String]?
+    public var tasks: [String]?
+    public var files: [String]?
+    public var holders: [String]?
+    public var times: Int?
+    public var at: Int?
+    public var used: Int?
+    public var limit: Int?
+    public var detail: String?
+    public var id: String?
+    public var kind: String?
+    public var branch: String?
+    public var node: String?
+    public var paths: [String]?
+    public var proposals: Int?
+    public var expired: Int?
+    public var toolServer: String?
+    public var reason: String?
+    public var session: String?
+    public var restarted: Bool?
+    public var path: String?
+    public var personWrote: String?
+    public var title: String?
+    public var state: String?
+    public var reasonLines: [ServerLine]?
+
+    public init(code: String, text: String, queue: String? = nil, agent: String? = nil, model: String? = nil, models: [String]? = nil, tasks: [String]? = nil, files: [String]? = nil, holders: [String]? = nil, times: Int? = nil, at: Int? = nil, used: Int? = nil, limit: Int? = nil, detail: String? = nil, id: String? = nil, kind: String? = nil, branch: String? = nil, node: String? = nil, paths: [String]? = nil, proposals: Int? = nil, expired: Int? = nil, toolServer: String? = nil, reason: String? = nil, session: String? = nil, restarted: Bool? = nil, path: String? = nil, personWrote: String? = nil, title: String? = nil, state: String? = nil, reasonLines: [ServerLine]? = nil) {
+        self.code = code
+        self.text = text
+        self.queue = queue
+        self.agent = agent
+        self.model = model
+        self.models = models
+        self.tasks = tasks
+        self.files = files
+        self.holders = holders
+        self.times = times
+        self.at = at
+        self.used = used
+        self.limit = limit
+        self.detail = detail
+        self.id = id
+        self.kind = kind
+        self.branch = branch
+        self.node = node
+        self.paths = paths
+        self.proposals = proposals
+        self.expired = expired
+        self.toolServer = toolServer
+        self.reason = reason
+        self.session = session
+        self.restarted = restarted
+        self.path = path
+        self.personWrote = personWrote
+        self.title = title
+        self.state = state
+        self.reasonLines = reasonLines
+    }
+}
+
 public enum OwnerType: String, Codable, Sendable, Equatable, CaseIterable {
     case project
     case bot
@@ -451,6 +523,8 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var state: TaskState
     /// Why a task waits, in one line.
     public var reason: String?
+    /// The same reason as a code with its data and the English text. Absent from older servers.
+    public var reasonLine: ServerLine?
     public var step: TaskStep?
     public var queue: String
     /// The agent that has the task, had it last, or is first in line for it.
@@ -468,12 +542,13 @@ public struct TaskSummary: Codable, Sendable, Equatable {
     public var createdAt: Int
     public var updatedAt: Int
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, reasonLine: ServerLine? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, reviewOf: String? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.title = title
         self.owner = owner
         self.state = state
         self.reason = reason
+        self.reasonLine = reasonLine
         self.step = step
         self.queue = queue
         self.agent = agent
@@ -756,6 +831,8 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var owner: Owner
     public var state: TaskState
     public var reason: String?
+    /// The same reason as a code with its data and the English text. Absent from older servers.
+    public var reasonLine: ServerLine?
     public var step: TaskStep?
     public var queue: String
     /// The agent that has the task, had it last, or is first in line for it.
@@ -798,12 +875,13 @@ public struct TaskDetail: Codable, Sendable, Equatable {
     public var check: CheckResult?
     public var review: Review?
 
-    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, asks: ApprovalAsked? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
+    public init(id: String, title: String? = nil, owner: Owner, state: TaskState, reason: String? = nil, reasonLine: ServerLine? = nil, step: TaskStep? = nil, queue: String, agent: String? = nil, model: String? = nil, chat: String, createdAt: Int, updatedAt: Int, reviewOf: String? = nil, after: [String], checks: [String], doneBy: DoneRule, openerMayAccept: Bool, instructions: [String], instructionMessages: [InstructionMessage]? = nil, brief: String? = nil, chain: [ChainLink]? = nil, steps: [TaskBarStep]? = nil, progress: [LinkProgress]? = nil, links: [TaskLink]? = nil, asks: ApprovalAsked? = nil, mayAccept: Bool? = nil, reports: [Report], result: String? = nil, check: CheckResult? = nil, review: Review? = nil) {
         self.id = id
         self.title = title
         self.owner = owner
         self.state = state
         self.reason = reason
+        self.reasonLine = reasonLine
         self.step = step
         self.queue = queue
         self.agent = agent
@@ -1277,6 +1355,9 @@ public struct Message: Codable, Sendable, Equatable {
     public var id: String
     public var from: MessageFrom
     public var text: String
+    /// For a note or a line from the server, the same line as a code with its data and the
+    /// English text. Absent on other messages and from older servers.
+    public var line: ServerLine?
     /// Text the server added to the message for the agent, kept apart from its own text.
     public var added: String?
     public var sender: Sender?
@@ -1304,10 +1385,11 @@ public struct Message: Codable, Sendable, Equatable {
     public var memoryHint: Int?
     public var time: Int
 
-    public init(id: String, from: MessageFrom, text: String, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, memoryHint: Int? = nil, time: Int) {
+    public init(id: String, from: MessageFrom, text: String, line: ServerLine? = nil, added: String? = nil, sender: Sender? = nil, attachments: [Attachment], failed: Bool? = nil, tookMs: Int? = nil, tokens: Int? = nil, context: Context? = nil, items: [MessageItem]? = nil, itemsOmitted: Int? = nil, newSession: Bool? = nil, memoryHint: Int? = nil, time: Int) {
         self.id = id
         self.from = from
         self.text = text
+        self.line = line
         self.added = added
         self.sender = sender
         self.attachments = attachments

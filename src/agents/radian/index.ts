@@ -447,20 +447,6 @@ export class RadianAdapter implements AgentAdapter {
         if (text.length === 0 && metaText !== null && metaText.length > 0) {
           runtime.emit({ type: "text", text: maskSecrets(metaText, secrets) });
         }
-        if (
-          resumeSession !== undefined &&
-          end.stopReason !== "cancelled" &&
-          end.sessionId !== resumeSession
-        ) {
-          return {
-            reason: "failed",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-            message: `radian did not continue the session ${resumeSession}; it answered with ${
-              end.sessionId.length > 0 ? end.sessionId : "no session"
-            }`,
-          };
-        }
         if (end.stopReason === "end_turn") {
           return {
             reason: "done",

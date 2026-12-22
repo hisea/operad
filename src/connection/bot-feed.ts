@@ -30,8 +30,8 @@ export interface BotFeeds {
 }
 
 /**
- * Tells a bot something as a message from the server: handed to its running
- * session, or else a new message that starts a reply. `about` names what it is
+ * Tells a bot something as a message from the server: stored in its chat, then
+ * handed to its running session, or else answered by a new reply. `about` names what it is
  * for in the log.
  */
 export async function tellBot(
@@ -47,8 +47,8 @@ export async function tellBot(
     return;
   }
   const sender = { type: "server" } as const;
-  if (await chats.deliver(chat, content, { sender })) return;
-  await chats.post(chat, { text: content }, { sender });
+  // Stored before a running reply is given it: what told of it is not told again.
+  await chats.post(chat, { text: content }, { sender, toRunning: true });
   void chats.run(chat).catch((error: unknown) => {
     log(`bot ${bot}: the reply to ${about} failed: ${messageOf(error)}`);
   });

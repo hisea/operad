@@ -449,6 +449,10 @@ class ChatService implements Chats {
       time: fact.time,
       seq: fact.seq,
     };
+    options.stored?.();
+    // Stored first, then given to the reply that runs: not waited for, since the agent may read it much later.
+    // A message that asks for a new session is not the running one's.
+    if (options.toRunning === true && !fresh) void this.deliverMidRun(id, message).catch(() => undefined);
     return message;
   }
 
@@ -1541,6 +1545,8 @@ class ChatService implements Chats {
       this.closeQuestions(chatId, active);
       const finalText = this.maskFor(replyText.trim());
       const failed = reason !== "done";
+      // A failed round never moves the chat to another session than the one it asked for.
+      if (failed && sessionId !== undefined && endSessionId !== undefined) endSessionId = sessionId;
       const replyId = this.newMessageId();
       const tookMs =
         turnStart === undefined || lastPiece === undefined

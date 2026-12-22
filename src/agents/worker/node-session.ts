@@ -81,7 +81,7 @@ export function createNodeSession(options: NodeSessionOptions): LocalSession {
           onOutput: (text) => lines.take(text),
         });
         send = run.send;
-        io.onMessage?.((text) => run.send(JSON.stringify({ type: "message", text })));
+        io.onMessage?.((text) => lines.send(text));
         const end = await run.ended;
         lines.end();
         // A node can lose the run after its result came: what the agent did is still in its tree there, so it

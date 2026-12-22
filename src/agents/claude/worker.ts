@@ -486,6 +486,13 @@ interface Turn {
   /** Whether the run's own last message says claude could not authenticate. */
   signedOut: boolean;
   continued: boolean;
+  /** Messages given to claude that it has not said it started on, by their uuid. */
+  readonly unread: Map<string, (taken: boolean) => void>;
+  /** Messages that were still unread when the result came. */
+  readonly late: Set<string>;
+  /** Resolves once claude has said what it supports, or the turn ended first. */
+  readonly ready: Promise<void>;
+  readonly resolveReady: () => void;
   settled: boolean;
   readonly done: Promise<void>;
   readonly resolveDone: () => void;
@@ -501,7 +508,15 @@ function newTurn(input: WorkerInput, io: WorkerIo, cancel: AbortSignal, incremen
   const done = new Promise<void>((resolve) => {
     resolveDone = resolve;
   });
+  let resolveReady: () => void = () => {};
+  const ready = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
   return {
+    unread: new Map(),
+    late: new Set(),
+    ready,
+    resolveReady,
     input,
     io,
     cancel,
@@ -659,6 +674,26 @@ export function spawnWatched(
       stdio: ["pipe", "pipe", "pipe"],
     },
   );
+}
+
+/** The capability of a claude that says when it starts on a message it was given. */
+const MESSAGE_LIFECYCLE = "msg_lifecycle_v1";
+
+/** The turn can read no more messages. */
+function turnOver(turn: Turn): boolean {
+  return turn.cancelled || turn.settled || turn.final !== undefined;
+}
+
+/** Answers one message still unread. */
+function answerMessage(turn: Turn, uuid: string, taken: boolean): void {
+  turn.unread.get(uuid)?.(taken);
+  turn.unread.delete(uuid);
+}
+
+/** The turn is over: what claude has not started on was not taken. */
+function refuseUnread(turn: Turn): void {
+  for (const uuid of [...turn.unread.keys()]) answerMessage(turn, uuid, false);
+  turn.resolveReady();
 }
 
 /** One claude session with its query stream and event stream. */
@@ -843,6 +878,7 @@ class ClaudeSession {
     this.costBaseMicros = saved ?? 0;
     const onCancel = (): void => {
       turn.cancelled = true;
+      refuseUnread(turn);
       this.removeSkillPlugin();
       this.controller.abort();
     };
@@ -866,14 +902,7 @@ class ClaudeSession {
       io.line(failure("model_error", messageOf(error)));
       return EXIT_FAILED;
     }
-    io.onMessage?.((text) => {
-      const next = (async function* () {
-        yield { ...userMessage(text), priority: "next" as const };
-      })();
-      this.session?.streamInput(next).catch((error: unknown) => {
-        io.log(`a message to claude was not delivered: ${messageOf(error)}`);
-      });
-    });
+    io.onMessage?.((text) => this.give(turn, text));
     this.account = this.session.initializationResult().then(
       (init) => init.account,
       () => undefined,
@@ -889,9 +918,51 @@ class ClaudeSession {
     return outcome.code;
   }
 
+  /**
+   * Gives claude a message for the running turn; true once claude says it
+   * started on it. `streamInput` is no answer: it writes the message and then
+   * resolves only when the run has ended.
+   */
+  private async give(turn: Turn, text: string): Promise<boolean> {
+    // Before the init line claude has said nothing about what it supports.
+    await turn.ready;
+    const session = this.session;
+    // A claude that cannot say it read a message is not given one: it waits for the next turn.
+    if (session === undefined || turnOver(turn) || !this.capabilities.has(MESSAGE_LIFECYCLE)) return false;
+    const uuid = crypto.randomUUID();
+    const answer = new Promise<boolean>((resolve) => {
+      turn.unread.set(uuid, resolve);
+    });
+    const next = (async function* () {
+      yield { ...userMessage(text), priority: "next" as const, uuid };
+    })();
+    session.streamInput(next).catch((error: unknown) => {
+      turn.io.log(`a message to claude was not delivered: ${messageOf(error)}`);
+      answerMessage(turn, uuid, false);
+    });
+    return answer;
+  }
+
+  /** Reads what claude says it did with a message it was given. */
+  private messageState(turn: Turn, frame: object): "stop" | undefined {
+    const uuid: unknown = Reflect.get(frame, "command_uuid");
+    const state: unknown = Reflect.get(frame, "state");
+    if (typeof uuid !== "string") return undefined;
+    if (state === "cancelled") answerMessage(turn, uuid, false);
+    if (state !== "started" && state !== "completed") return undefined;
+    if (turn.late.has(uuid)) {
+      // claude starts a turn of its own for it, after the result: the reply is complete without it.
+      turn.io.log("claude started on a message after its result; stopping");
+      return "stop";
+    }
+    answerMessage(turn, uuid, true);
+    return undefined;
+  }
+
   private resolve(turn: Turn): void {
     if (turn.settled) return;
     turn.settled = true;
+    refuseUnread(turn);
     turn.resolveDone();
   }
 
@@ -905,6 +976,9 @@ class ClaudeSession {
       return undefined;
     }
     if ("session_id" in message && typeof message.session_id === "string") this.sessionId = message.session_id;
+    // Not one of the SDK's message types, though claude writes it and the SDK hands it on.
+    const frame: object = message;
+    if (Reflect.get(frame, "type") === "command_lifecycle") return this.messageState(turn, frame);
     switch (message.type) {
       case "system":
         if (message.subtype === "api_retry") {
@@ -970,6 +1044,7 @@ class ClaudeSession {
           }
           turn.io.log(`claude ${message.claude_code_version}`);
           this.capabilities = new Set(message.capabilities ?? []);
+          turn.resolveReady();
           if (this.sessionSkillNote !== undefined) {
             turn.io.log(this.sessionSkillNote);
             turn.io.line({ type: "log", text: this.sessionSkillNote });
@@ -1050,6 +1125,8 @@ class ClaudeSession {
       }
       case "result":
         turn.final = message;
+        for (const uuid of turn.unread.keys()) turn.late.add(uuid);
+        refuseUnread(turn);
         break;
       default:
         break;

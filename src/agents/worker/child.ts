@@ -5,7 +5,7 @@
  */
 
 import { messageOf } from "../../platform/support.ts";
-import { messageText, type CallAnswer, type FormAnswer, type WorkerIo } from "./io.ts";
+import { readMessageLine, type CallAnswer, type FormAnswer, type WorkerIo } from "./io.ts";
 import type { AskQuestionAnswer } from "../access/index.ts";
 
 export const EXIT_FAILED = 1;
@@ -70,11 +70,11 @@ export class ChildChannel {
   private readonly waiting = new Map<number, (used: boolean) => void>();
   private readonly questions = new Map<number, (answer: CallAnswer) => void>();
   private readonly forms = new Map<number, (answer: FormAnswer) => void>();
-  private readonly early: string[] = [];
+  private readonly early: { readonly id: number; readonly text: string }[] = [];
   private readonly onGone: (() => void) | undefined;
   private readonly onStop: (() => void) | undefined;
   private readonly write: (text: string) => void;
-  private onMessage: ((text: string) => void) | undefined;
+  private onMessage: ((text: string) => Promise<boolean>) | undefined;
   private nextAsk = 1;
   private nextGrant = 1;
   private hostGone = false;
@@ -95,7 +95,7 @@ export class ChildChannel {
       line: (line) => write(`${JSON.stringify(line)}\n`),
       onMessage: (handler) => {
         this.onMessage = handler;
-        for (const text of this.early.splice(0)) handler(text);
+        for (const said of this.early.splice(0)) this.give(handler, said);
       },
       log,
       useGrant: (waitId) =>
@@ -142,6 +142,13 @@ export class ChildChannel {
     };
   }
 
+  private give(handler: (text: string) => Promise<boolean>, said: { readonly id: number; readonly text: string }): void {
+    const answer = (taken: boolean): void => {
+      this.write(`${JSON.stringify({ type: "message_ack", id: said.id, taken })}\n`);
+    };
+    void handler(said.text).then(answer, () => answer(false));
+  }
+
   next(): Promise<string | undefined> {
     return this.lines.next();
   }
@@ -165,10 +172,10 @@ export class ChildChannel {
         this.onStop?.();
         continue;
       }
-      const said = messageText(line);
+      const said = readMessageLine(line);
       if (said !== undefined) {
         if (this.onMessage === undefined) this.early.push(said);
-        else this.onMessage(said);
+        else this.give(this.onMessage, said);
         continue;
       }
       try {

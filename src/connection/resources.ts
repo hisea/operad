@@ -67,6 +67,7 @@ import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { isFullQueueReason } from "../tasks/rules.ts";
+import { noteLine, taskReasonLine } from "./lines.ts";
 import { readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
@@ -377,7 +378,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...optional("title", task.title),
     owner: { type: task.owner.type, id: task.owner.id },
     state: task.state,
-    ...(reason ? optional("reason", task.reason) : {}),
+    ...(reason ? { ...optional("reason", task.reason), reasonLine: taskReasonLine(task.reason ?? "") } : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
     ...optional("agent", tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined)),
@@ -561,6 +562,7 @@ export function messageJson(message: ChatMessage): Json {
     id: message.id,
     from: message.role,
     text: message.text,
+    ...(message.role === "note" || message.sender?.type === "server" ? { line: noteLine(message.text) } : {}),
     ...optional("added", message.appended),
     ...(sender === undefined
       ? {}

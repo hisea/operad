@@ -315,8 +315,10 @@ describe("the pi adapter session", () => {
     const session = await h.adapter.start(request(h));
     const running = runSession(session);
     await h.provider.started;
-    expect(await session.sendMessage("WRAP_UP_MARKER")).toBe(true);
+    // Answered once pi reads it, which is after this reply's first model call.
+    const taken = session.sendMessage("WRAP_UP_MARKER");
     writeFileSync(release, "go");
+    expect(await taken).toBe(true);
     const { end } = await running;
     expect(end.reason).toBe("done");
     const calls = contexts(h);
@@ -681,5 +683,113 @@ describe("the MCP servers of a request to pi", () => {
     const h = setup([{ text: "hi" }]);
     const { end } = await runSession(await h.adapter.start({ ...request(h), mcpServers: [] }));
     expect(end.reason).toBe("done");
+  });
+});
+
+describe("a message pi is given mid-run", () => {
+  // pi's own library, with a `prompt` that refuses to steer.
+  async function refusingPi(): Promise<NonNullable<PiAdapterOptions["pi"]>> {
+    const pi = await import("@earendil-works/pi-coding-agent");
+    return {
+      ...pi,
+      createAgentSession: async (options) => {
+        const made = await pi.createAgentSession(options);
+        const prompt = made.session.prompt.bind(made.session);
+        made.session.prompt = (text, given) =>
+          given?.streamingBehavior === "steer" ? Promise.reject(new Error("pi takes no more input")) : prompt(text, given);
+        return made;
+      },
+    };
+  }
+
+  test("is not taken when pi refuses it, early or while the model answers", async () => {
+    const h = setup([], { adapter: { pi: await refusingPi() } });
+    const release = join(h.dir, "release");
+    h.provider.enqueue({ text: "FIRST", before: waitForFile(release) });
+    const session = await h.adapter.start(request(h));
+    const early = session.sendMessage("EARLY_MARKER");
+    const running = runSession(session);
+    expect(await early).toBe(false);
+    await h.provider.started;
+    expect(await session.sendMessage("LATER_MARKER")).toBe(false);
+    writeFileSync(release, "go");
+    expect((await running).end.reason).toBe("done");
+    expect(contexts(h)).toHaveLength(1);
+  });
+
+  test("is not taken when the run ends with it still in pi's queue, before anything that follows the run", async () => {
+    // pi's own library, with a steering `prompt` that queues what the run never reads.
+    const pi = await import("@earendil-works/pi-coding-agent");
+    const holding: NonNullable<PiAdapterOptions["pi"]> = {
+      ...pi,
+      createAgentSession: async (options) => {
+        const made = await pi.createAgentSession(options);
+        const prompt = made.session.prompt.bind(made.session);
+        made.session.prompt = (said, given) => (given?.streamingBehavior === "steer" ? Promise.resolve() : prompt(said, given));
+        return made;
+      },
+    };
+    const h = setup([], { adapter: { pi: holding, compact: { at: 0, flush: "SAVE" } } });
+    const release = join(h.dir, "release");
+    const later = join(h.dir, "later");
+    h.provider.enqueue({ text: "FIRST", before: waitForFile(release) });
+    h.provider.enqueue({ text: "SAVED", before: waitForFile(later) });
+    const session = await h.adapter.start(request(h));
+    const running = runSession(session);
+    await h.provider.started;
+    const taken = session.sendMessage("WRAP_UP_MARKER");
+    writeFileSync(release, "go");
+    // Answered while the memory save that follows the run still waits for its model.
+    expect(await taken).toBe(false);
+    writeFileSync(later, "go");
+    await running;
+  });
+
+  test("is not taken when pi does not queue it, and a run pi starts for it is aborted", async () => {
+    for (const disposition of ["handled", "started"] as const) {
+      // pi's own library, with a steering `prompt` that reports something other than "queued".
+      const pi = await import("@earendil-works/pi-coding-agent");
+      let aborts = 0;
+      const other: NonNullable<PiAdapterOptions["pi"]> = {
+        ...pi,
+        createAgentSession: async (options) => {
+          const made = await pi.createAgentSession(options);
+          const prompt = made.session.prompt.bind(made.session);
+          made.session.prompt = (said, given) => {
+            if (given?.streamingBehavior !== "steer") return prompt(said, given);
+            given.preflightResult?.(disposition);
+            return Promise.resolve();
+          };
+          made.session.abort = () => {
+            aborts += 1;
+            return Promise.resolve();
+          };
+          return made;
+        },
+      };
+      const h = setup([], { adapter: { pi: other } });
+      const release = join(h.dir, "release");
+      h.provider.enqueue({ text: "FIRST", before: waitForFile(release) });
+      const session = await h.adapter.start(request(h));
+      const running = runSession(session);
+      await h.provider.started;
+      // Answered while the run still waits for its model.
+      expect(await session.sendMessage("WRAP_UP_MARKER")).toBe(false);
+      expect(aborts).toBe(disposition === "started" ? 1 : 0);
+      writeFileSync(release, "go");
+      await running;
+    }
+  });
+
+  test("is not taken when the run is stopped before pi reads it", async () => {
+    const h = setup([]);
+    h.provider.enqueue({ text: "FIRST", before: new Promise<void>(() => undefined) });
+    const session = await h.adapter.start(request(h));
+    const running = runSession(session);
+    await h.provider.started;
+    const taken = session.sendMessage("WRAP_UP_MARKER");
+    await session.stop();
+    expect(await taken).toBe(false);
+    await running;
   });
 });

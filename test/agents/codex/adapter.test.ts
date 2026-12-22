@@ -509,6 +509,24 @@ describe("the codex adapter", () => {
     expect(events.some((event) => event.type === "tool-start" && event.id === "old1")).toBe(false);
   });
 
+  test("a resume answered with another thread fails before any turn is asked for", async () => {
+    const env = await setup("done", { vars: { FAKE_CODEX_RESUME_THREAD: "fresh-session" } });
+    const session = await env.adapter.resume({ ...accessOf(env, {}), sessionId: "old-session" });
+    const { end } = await runSession(session);
+    expect(end.reason).toBe("failed");
+    expect(end.message).toBe("codex did not continue the session old-session; it answered with fresh-session");
+    expect(end.sessionId).toBe("old-session");
+    expect(env.methods()).toEqual(["initialize", "initialized", "thread/resume"]);
+  });
+
+  test("a turn that ends without a status fails the run and keeps the text", async () => {
+    const env = await setup("no-status");
+    const { events, end } = await runSession(await env.adapter.start(accessOf(env, {})));
+    expect(events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("")).toBe("half a reply");
+    expect(end.reason).toBe("failed");
+    expect(end.message).toBe("Codex failed at turn: the app-server ended a turn without a status");
+  });
+
   test("a thread that cannot be resumed ends failed", async () => {
     const env = await setup("no-load");
     const session = await env.adapter.resume({ ...accessOf(env, {}), sessionId: "old-session" });
@@ -737,4 +755,17 @@ test("the codex adapter clean-up ends a fake server left by a failed test", asyn
       await child.exited;
     }
   }
+});
+
+describe("a message codex refuses", () => {
+  test("is not taken when the app-server answers the steer with an error", async () => {
+    const env = await setup("steer", { vars: { FAKE_CODEX_HOLD_TURN_START: "1", FAKE_CODEX_STEER_ERROR: "no turn to steer" } });
+    const session = await env.adapter.start(accessOf(env, {}));
+    const running = runSession(session);
+    await waitForFile(env.marker);
+    const taken = session.sendMessage("please stop");
+    writeFileSync(env.release, "");
+    expect(await taken).toBe(false);
+    expect((await running).end.reason).toBe("done");
+  });
 });

@@ -46,6 +46,7 @@ import {
   MEMORY_COMPACT_AT,
   MEMORY_SAVE_PROMPT,
   knowledgeBasePrompt,
+  MANUAL_PROMPT,
   readKnowledgeBase,
   readMemoryCaps,
   type SnapshotOptions,
@@ -743,12 +744,18 @@ class TaskRunner implements Runner {
     return task?.owner.type === "bot" ? this.botOf(task.owner.id) : undefined;
   }
 
-  /** How memory is read now: the home's shared profile and the caps the bots settings give. */
-  private snapshotOptions(): SnapshotOptions {
+  /**
+   * How memory is read now: the home's shared profile and the caps the bots
+   * settings give. The manual is told of only where its tools are: in the bot's
+   * own chats, with an agent that takes tools.
+   */
+  private snapshotOptions(bot: Bot, chatId: string): SnapshotOptions {
+    const wiki = knowledgeBasePrompt(readKnowledgeBase(this.home));
+    const hasTools = botOfChat(chatId) !== undefined && agentCapabilities(bot.agent).mcp;
     return {
       home: this.home,
       caps: readMemoryCaps(this.home),
-      knowledge: knowledgeBasePrompt(readKnowledgeBase(this.home)),
+      knowledge: hasTools ? `${wiki}\n\n${MANUAL_PROMPT}` : wiki,
       ...(this.clock === undefined ? {} : { clock: this.clock }),
     };
   }
@@ -759,7 +766,7 @@ class TaskRunner implements Runner {
     // Damaged files are put back and today's snapshot taken before the session reads its memory.
     const repaired = keepMemorySafe(this.home, bot, this.log, this.clock === undefined ? {} : { clock: this.clock });
     if (repaired.length > 0) this.memoryRepaired?.(bot.id, repaired);
-    return sessionMemoryPrefix(bot, text, this.snapshotOptions());
+    return sessionMemoryPrefix(bot, text, this.snapshotOptions(bot, chatId));
   }
 
   /** A bot's own chat or a chat beside it (not its tasks) keeps its memory across a compaction (ADR 0002 D12). */
@@ -768,7 +775,7 @@ class TaskRunner implements Runner {
     const bot = id === undefined ? undefined : this.botOf(id);
     if (bot === undefined) return undefined;
     return {
-      again: () => memoryAfterCompaction(bot, this.snapshotOptions()),
+      again: () => memoryAfterCompaction(bot, this.snapshotOptions(bot, chatId)),
       save: MEMORY_SAVE_PROMPT,
       compactAt: MEMORY_COMPACT_AT,
     };
@@ -1338,7 +1345,7 @@ class TaskRunner implements Runner {
       sent !== undefined &&
       (task?.state !== "working" ||
         task.step !== "work" ||
-        task.messages.slice(sent).some((item) => item.note !== true && item.delivered !== true))
+        task.messages.slice(sent).some((item) => item.note !== true && item.delivered !== true && item.offered !== true))
     ) {
       void this.chats.stop(id).catch((error: unknown) => {
         this.log(`stopping the reply of task ${id} failed: ${messageOf(error)}`);
@@ -1439,11 +1446,18 @@ class TaskRunner implements Runner {
   private async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
     const child = this.tasks.get(id);
     if (child === undefined || child.state === "done" || child.state === "closed") return;
-    let delivered = false;
-    if (child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined) {
-      delivered = await this.chats.deliver(id, message.text, { sender: message.sender });
+    const offered = child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined;
+    // Stored on the link before its agent is waited for: the person was already told the reply is in.
+    const replied = this.tasks.reply(id, message.text, { offered, sender: message.sender });
+    // A task's messages only grow, so the index stays this message's.
+    const at = replied.messages.length - 1;
+    if (replied.messages[at]?.offered !== true) return;
+    let taken = false;
+    try {
+      taken = await this.chats.deliver(id, message.text, { sender: message.sender });
+    } finally {
+      this.tasks.settleOffer(id, at, taken);
     }
-    this.tasks.reply(id, message.text, { delivered, sender: message.sender });
   }
 
   private changedTree(id: string, projects: Projects): boolean {
@@ -1540,7 +1554,7 @@ class TaskRunner implements Runner {
       acceptProjectTask(this.tasks, projects.projectPath, task.id, "server");
     } catch (error) {
       const why = oneLine(messageOf(error));
-      this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : why);
+      this.tasks.reviewWait(task.id, reviewed ? `could not accept after review: ${why}` : `waiting for review: ${why}`);
       return;
     }
     const review = reviewed ? this.latestAutomaticReview(task) : undefined;
@@ -1802,7 +1816,7 @@ class TaskRunner implements Runner {
         if (this.closed) return;
         this.log(`task ${id} failed: ${messageOf(error)}`);
         if (this.tasks.get(id)?.state === "working") {
-          this.tasks.stepFailed(id, messageOf(error));
+          this.tasks.stepFailed(id, `step failed: ${messageOf(error)}`);
         }
       })
       .finally(() => {

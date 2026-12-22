@@ -41,7 +41,7 @@ export interface AppServerError {
 }
 
 /** The stage of the run an error came from. */
-export type AppServerStage = "initialize" | "session" | "prompt";
+export type AppServerStage = "initialize" | "session" | "prompt" | "turn";
 
 /** How a turn ended, or the stage that failed before it could. */
 export type AppServerEnd =
@@ -58,6 +58,8 @@ export type AppServerEnd =
       readonly stage: AppServerStage;
       readonly error: AppServerError;
       readonly sessionId: string | null;
+      /** The thread the app-server answered a resume with, when it is not the one asked for. */
+      readonly otherSession?: string;
     };
 
 /** One approval request of the app-server. */
@@ -266,7 +268,8 @@ export class AppServerClient {
   private session: string | null = null;
   private turn: string | null = null;
   private settle: (end: AppServerEnd) => void = () => undefined;
-  /** What each request in flight waits for, by id. A `steer` and a `cancel` are fire-and-forget. */
+  private readonly steerWaiters = new Map<number, (taken: boolean) => void>();
+  /** What each request in flight waits for, by id. A `cancel` is fire-and-forget. */
   private readonly pending = new Map<number, Stage>();
   private readonly items = new Map<string, Readonly<Record<string, unknown>>>();
   private cancelling = false;
@@ -328,6 +331,8 @@ export class AppServerClient {
   private end(end: AppServerEnd): void {
     if (this.phase === "done") return;
     this.phase = "done";
+    for (const resolve of this.steerWaiters.values()) resolve(false);
+    this.steerWaiters.clear();
     this.settle(end);
   }
 
@@ -352,10 +357,13 @@ export class AppServerClient {
    * a caller keeps the message instead of treating it as taken: a turn whose
    * `turn/start` fails never exists, and nothing could deliver it.
    */
-  steer(text: string): boolean {
-    if (this.phase === "done" || this.cancelling || this.turn === null || this.session === null) return false;
-    this.sendSteer(text);
-    return true;
+  steer(text: string): Promise<boolean> {
+    if (this.phase === "done" || this.cancelling || this.turn === null || this.session === null) return Promise.resolve(false);
+    const id = this.nextId;
+    return new Promise<boolean>((resolve) => {
+      this.steerWaiters.set(id, resolve);
+      this.sendSteer(text);
+    });
   }
 
   private sendSteer(text: string): void {
@@ -426,7 +434,11 @@ export class AppServerClient {
     }
     if (method === "turn/completed") {
       const turn = isRecord(params["turn"]) ? params["turn"] : {};
-      const status = typeof turn["status"] === "string" ? turn["status"] : "failed";
+      const status = turn["status"];
+      if (typeof status !== "string") {
+        this.fail("turn", { code: -32603, message: "the app-server ended a turn without a status" });
+        return;
+      }
       const fromTurn = turnErrorOf(turn["error"]);
       this.end({
         kind: "stopped",
@@ -522,6 +534,14 @@ export class AppServerClient {
   }
 
   private handleResponse(id: number, message: Record<string, unknown>): void {
+    const steer = this.steerWaiters.get(id);
+    if (steer !== undefined) {
+      this.steerWaiters.delete(id);
+      this.pending.delete(id);
+      // The app-server answers an error when the turn cannot be steered, for one when it has ended.
+      steer(!isRecord(message.error));
+      return;
+    }
     const stage = this.pending.get(id);
     if (stage === undefined) return;
     this.pending.delete(id);
@@ -550,6 +570,17 @@ export class AppServerClient {
         const idValue = thread["id"];
         if (typeof idValue !== "string" || idValue.length === 0) {
           this.fail("session", { code: -32603, message: "the app-server opened a thread without an id" });
+          return;
+        }
+        const resumed = this.options.resumeSession;
+        if (resumed !== undefined && idValue !== resumed) {
+          this.end({
+            kind: "error",
+            stage: "session",
+            error: { code: -32603, message: "the app-server answered with another thread" },
+            sessionId: this.session,
+            otherSession: idValue,
+          });
           return;
         }
         this.session = idValue;

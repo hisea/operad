@@ -517,8 +517,21 @@ describe("the grok adapter", () => {
       await other.adapter.resume({ ...request(other, { level: "full" }), sessionId: "session-7" }),
     );
     expect(failed.end.reason).toBe("failed");
-    expect(failed.end.message).toContain("session-7");
+    expect(failed.end.message).toBe("grok did not continue the session session-7; it answered with fresh-session");
+    expect(failed.end.sessionId).toBe("session-7");
+    expect(other.methods()).not.toContain("session/set_config_option");
+    expect(other.methods()).not.toContain("session/prompt");
   });
+
+  for (const mode of ["no-stop-reason", "bad-stop-reason"]) {
+    test(`a prompt answer of the kind ${mode} fails the run and keeps the text`, async () => {
+      const env = await setup(mode);
+      const { events, end } = await runSession(await env.adapter.start(request(env, { level: "full" })));
+      expect(events.flatMap((event) => (event.type === "text" ? [event.text] : [])).join("")).toBe("grok says hello");
+      expect(end.reason).toBe("failed");
+      expect(end.message).toBe("grok failed while answering: the agent ended the turn without a stop reason");
+    });
+  }
 
   test("a grok that is not on PATH fails with a clear reason", async () => {
     const root = await tempRoot();
@@ -559,4 +572,15 @@ test("the grok adapter clean-up ends a fake server left by a failed test", async
       await child.exited;
     }
   }
+});
+
+describe("a message sent to grok mid-run", () => {
+  test("is not taken", async () => {
+    const env = await setup("done");
+    const session = await env.adapter.start(request(env, {}));
+    // Said at once, not only when the run ends.
+    const soon = new Promise<string>((resolve) => setImmediate(() => resolve("no answer")));
+    expect(await Promise.race([session.sendMessage("do not commit yet"), soon])).toBe(false);
+    await session.stop();
+  });
 });

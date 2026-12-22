@@ -106,6 +106,25 @@ export function Problem(props: { readonly line: () => string | undefined }) {
   );
 }
 
+/** Why the topics could not be read, in the server's words, and the button that reads them again. */
+function ReadFailed(props: { readonly feed: Feed<TopicList> }) {
+  return (
+    <>
+      {() => {
+        const failure = props.feed.failure();
+        return failure === undefined ? null : (
+          <View testID="topics-failed" class="shrink-0 flex-row flex-wrap items-center gap-3 px-5 pb-2">
+            <Text role="alert" class="text-sm leading-5 text-err">
+              {failure}
+            </Text>
+            <ActionButton label={WORDS.tryAgain} kind="fill" compact testID="retry-topics" onPress={() => props.feed.reload()} />
+          </View>
+        );
+      }}
+    </>
+  );
+}
+
 /** A topic's title with the Telegram mark, and its last line. */
 function TopicText(props: { readonly title: string; readonly line: string | undefined; readonly mark: string | undefined; readonly closed?: boolean }) {
   return (
@@ -187,8 +206,10 @@ export function BotPage(props: {
             .client()
             ?.readChat(props.opened.chat)
             .then((chat) => {
-              const last = chat.messages.at(-1);
-              return { line: last?.text.trim().split("\n")[0], at: last?.time };
+              // As the server's line of a topic: the last thing the person or the bot said, not a note of the server's.
+              const last = chat.messages.findLast((message) => message.from !== "note");
+              const line = last?.text.trim().split(/\r?\n/, 1)[0]?.trim();
+              return { line: line === "" ? undefined : line, at: last?.time };
             })
         : undefined,
     () => connection.client(),
@@ -219,6 +240,7 @@ export function BotPage(props: {
     <View testID={`bot-page:${bot}`} class="flex-1 bg-sheet">
       <Top back={from()} onBack={props.onBack} title={name} connection={connection} right={<RoundButton icon="plus" label={WORDS.newTopic} testID="new-topic" color={token("mid")} onPress={add} />} />
       <Problem line={problem} />
+      <ReadFailed feed={topics} />
       <Scroll testID="topic-list" class="flex-1" contentClass="px-5 pb-6">
         {() => {
           const groups = topicGroups(topics.value()?.topics ?? []);
@@ -299,6 +321,7 @@ export function ClosedTopicsPage(props: { readonly connection: Connection; reado
     <View testID="closed-page" class="flex-1 bg-sheet">
       <Top back={props.from} onBack={props.onBack} title={() => STATE_WORDS.closed} connection={props.connection} />
       <Problem line={problem} />
+      <ReadFailed feed={topics} />
       <Scroll testID="closed-list" class="flex-1" contentClass="px-5 pb-6">
         {() => {
           const closed = topicGroups(topics.value()?.topics ?? []).closed;
@@ -343,13 +366,19 @@ export function TopicSheet(props: {
   readonly draft: Signal<string>;
   readonly onSave: () => void;
   readonly problem: () => string | undefined;
+  /** The person dismissed the sheet (Cancel or the backdrop): what was said in it goes with it. */
+  readonly onDismiss: () => void;
 }) {
   const insets = safeAreaInsets();
+  const dismiss = (): void => {
+    props.onDismiss();
+    props.mode.set(undefined);
+  };
   return (
     <Sheet
       open={props.mode() !== undefined}
       onOpenChange={({ open }) => {
-        if (!open) props.mode.set(undefined);
+        if (!open) dismiss();
       }}
       accessibilityLabel={props.mode() === "rename" ? WORDS.rename : "…"}
       backdropClass="bg-black/28"
@@ -364,7 +393,7 @@ export function TopicSheet(props: {
                   <Field label={WORDS.rename} testID="rename-input" autoFocus value={props.draft} onChange={(value) => props.draft.set(value)} onSubmit={props.onSave} />
                   <Problem line={props.problem} />
                   <View class="flex-row gap-2">
-                    <ActionButton label={WORDS.cancel} kind="fill" testID="rename-cancel" onPress={() => props.mode.set(undefined)} />
+                    <ActionButton label={WORDS.cancel} kind="fill" testID="rename-cancel" onPress={dismiss} />
                     <ActionButton label={WORDS.save} kind="pri" testID="rename-save" disabled={titleToSave(props.draft()) === undefined} onPress={props.onSave} />
                   </View>
                 </View>
