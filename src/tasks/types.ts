@@ -586,6 +586,8 @@ export interface Tasks {
   reviewStarted(id: string, reviewTaskId?: string): Task;
   /** Records the commit the task's own link begins on; `fresh` when the branch has no commits of its own. */
   ownLinkStarted(id: string, commit: string, fresh: boolean): Task;
+  /** A round of the task got its place after it waited this long: the time of its link does not count the wait. */
+  roundWaited(id: string, waited: number): void;
   agentLinkStarted(id: string, taskId: string, commit: string): Task;
   agentLinkFinished(id: string, state: "passed" | "failed" | "stoppedByPerson", commit: string | undefined, reason?: string, work?: WorkResult): Task;
   /** Stores one move of a chain in one write; `move` is a function of `chain-run.ts`. */

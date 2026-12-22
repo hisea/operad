@@ -5,6 +5,7 @@ import {
   type Chat,
   type Context,
   type ChatEvent,
+  type ChatInclude,
   type ChatSettings,
   type Message,
   type OperadClient,
@@ -42,6 +43,10 @@ export interface ChatView {
    * tell (an older one): the page then shows none and offers nothing for them.
    */
   readonly waiting?: readonly Message[];
+  /** The chat's round waits for a place: its agent has not started, and no time counts. */
+  readonly waitsForPlace?: true;
+  /** The round that waited has its place: a reply runs, though nothing of it has come yet. */
+  readonly gotPlace?: true;
   /** What a bot's chat runs with and what can be chosen; absent from an older server and from a chat that is not a bot's. */
   readonly settings?: ChatSettings;
   /** The next message starts a new session: the chat shows where, after its last message. */
@@ -81,6 +86,7 @@ export function chatView(chat: Chat): ChatView {
     ...(chat.context === undefined ? {} : { context: chat.context }),
     messages: chat.messages,
     ...(chat.waiting === undefined ? {} : { waiting: chat.waiting }),
+    ...(chat.waitsForPlace === true ? { waitsForPlace: true } : {}),
     ...(chat.settings === undefined ? {} : { settings: chat.settings }),
     ...(chat.newSession === true ? { fresh: true } : {}),
     begins: beginsOf(chat.messages),
@@ -124,7 +130,7 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       // An agent's reply brings its own numbers, or none: an older reply's are never kept beside it.
       const reply = data.message.from === "agent" && !known;
       const { context: _older, ...withoutContext } = next;
-      const base = reply ? withoutContext : next;
+      const base = reply ? withoutPlace(withoutContext) : next;
       return {
         // A message the page holds is added no second time; told again, it may say a new session began with it.
         ...withMessage(base, data.message),
@@ -152,6 +158,10 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
         : { ...next, steps: withStep(next.steps, data.index, data.item, data.at) };
     case "output":
       return { ...next, output: next.output.slice(0, data.from) + data.text };
+    case "place":
+      if (data.waits) return { ...withoutPlace(next), waitsForPlace: true };
+      // A round that gave its wait up, or went with the server, has not started.
+      return next.waitsForPlace === true ? { ...withoutPlace(next), ...(data.runs ? { gotPlace: true } : {}) } : next;
     case "waiting":
       return withWaiting(next, data.message);
     case "waiting-edit":
@@ -160,6 +170,12 @@ export function applyEvent(view: ChatView, event: StreamEvent<ChatEvent>): ChatV
       // A message that was sent comes as a message event too, which puts it among the messages.
       return withoutWaiting(next, data.message);
   }
+}
+
+/** The chat without what was known of a round's place: none has waited since its last reply. */
+function withoutPlace(view: ChatView): ChatView {
+  const { waitsForPlace: _waits, gotPlace: _got, ...rest } = view;
+  return rest;
 }
 
 /** A message that waits, once, at the end of those that wait. An older server tells nothing of waiting messages: then none is kept. */
@@ -233,15 +249,24 @@ export function rememberAnswer(view: ChatView, question: string, answer: string)
   };
 }
 
-export type FollowState = "live" | "reconnecting";
+/** What to ask the chat's stream for: only what the server that answered the read knows, since an older one refuses the rest. */
+export function includesOf(chat: Pick<Chat, "waiting" | "waitsForPlace">): { readonly include?: readonly ChatInclude[] } {
+  const include: readonly ChatInclude[] = [
+    ...(chat.waiting === undefined ? [] : ["waiting" as const]),
+    ...(chat.waitsForPlace === undefined ? [] : ["place" as const]),
+  ];
+  return include.length === 0 ? {} : { include };
+}
+
+export type FollowState ="live" | "reconnecting";
 
 export interface FollowOptions {
   readonly client: OperadClient;
   readonly chat: string;
   /** The event id to follow from: the chat read's `lastEventId`. */
   readonly from: string;
-  /** Ask for the events of waiting messages too. */
-  readonly include?: "waiting";
+  /** The events to ask for beside those every client gets: `includesOf` the chat's read. */
+  readonly include?: readonly ChatInclude[];
   readonly onEvent: (event: StreamEvent<ChatEvent>) => void;
   readonly onState?: (state: FollowState) => void;
   readonly signal: AbortSignal;
