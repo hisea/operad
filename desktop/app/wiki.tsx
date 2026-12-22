@@ -346,11 +346,14 @@ function Reader(props: {
   );
 }
 
-function NoteBody(props: {
+/** A note's title, tags and Markdown with its links; the manual's pages (help.tsx) are read in it too. */
+export function NoteBody(props: {
   readonly note: WikiNote;
   readonly notes: () => readonly WikiEntry[];
   readonly follow: (target: WikiTarget, from: { readonly path: string; readonly name: string }) => void;
   readonly openNote: (path: string) => void;
+  /** A pressed link that is none of the notes'; without it nothing opens. */
+  readonly onOther?: (url: string) => void;
 }) {
   const note = props.note;
   const links = new WikiLinks(note.links);
@@ -379,6 +382,7 @@ function NoteBody(props: {
         onLinkPress={(event) => {
           const target = links.pressed(event.url);
           if (target !== undefined) props.follow(target, from);
+          else props.onOther?.(event.url);
         }}
         contextMenu={[{ id: "copy" }]}
         classes={{

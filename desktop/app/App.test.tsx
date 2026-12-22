@@ -950,6 +950,25 @@ test("Wiki is in the sidebar under Terminal, with the book icon, and opens the w
   expect(app.accessibility("id:nav:wiki")?.selected).toBe(true);
 });
 
+test("Help is in the sidebar over Settings and opens the manual, with nothing asked of the server; closed it keeps its name", async () => {
+  const app = await openApp(running());
+  await app.waitFor("id:nav:help >> text:Help");
+  const help = app.layout("id:nav:help");
+  const settings = app.layout("id:nav:settings");
+  expect((settings?.y ?? 0) > (help?.y ?? Number.POSITIVE_INFINITY)).toBe(true);
+  await app.press("id:nav:help");
+  await app.waitFor("id:help-list");
+  expect(app.accessibility("id:nav:help")?.selected).toBe(true);
+  expect(app.count("id:help-reader >> text:operad user manual")).toBe(2);
+  await app.press("id:page:telegram.md");
+  await app.waitUntil(() => app.count("id:help-reader >> text:Telegram") >= 2);
+  await app.press("id:note-text >> text:BotFather");
+  await app.waitUntil(() => app.openedUrls().includes("https://t.me/BotFather"));
+  await app.press("id:sidebar-toggle");
+  await app.waitUntil(() => app.layout("id:sidebar")?.width === 72);
+  expect(app.accessibility("id:nav:help")?.label).toBe("Help");
+});
+
 test("the Terminal page shows the output, and Esc, Ctrl+C, Shift+Tab, a paste and Chinese text reach the shell in order", async () => {
   const w = running();
   w.terminals = [terminal("x1", { project: "p1", command: "bash" })];

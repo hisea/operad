@@ -115,6 +115,14 @@ asked).
   Find a note, and ⇥ there takes the words to the search of the text. The
   logic is `src/logic/wiki.ts`; `app/wiki-check.tsx` runs the page alone
   under `nsh test`.
+- **Help** (`app/help.tsx`), opened by Help in the sidebar over Settings: the
+  user manual, read only and in the wiki's reader. The app carries the pages of
+  `docs/user/` in `src/logic/manual.gen.json`, because nsh packs only what is
+  imported from the app; `bun scripts/manual.ts --write` at the root writes it,
+  and a test fails when it is old. A link to another page opens it, an https
+  link opens in the browser. The logic is `src/logic/manual.ts`;
+  `app/help-check.tsx` runs the page alone under `nsh test`. The iPhone app has
+  no Help yet.
 - **Menu bar.** The menu bar item below, on nsh's tray (`app/menubar.ts`).
 - **Terminal.** The Terminal page below, on nsh's own terminal element
   (`app/terminal.tsx`).

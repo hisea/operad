@@ -180,7 +180,7 @@ test.skipIf(!ready)("publishes the whole app first, then code packages, then the
   expect(left.filter((entry) => !entry.endsWith(".tar.gz"))).toEqual(["latest.json", "latest.json.sig", "state.json"]);
 }, BUILD_MS);
 
-test.skipIf(!ready)("packages the real desktop app with its icon and its themes", () => {
+test.skipIf(!ready)("packages the real desktop app with its icon, its themes and the user manual", () => {
   // This repository's commit, cloned with only desktop/app checked out, and
   // the throwaway updater key committed on top.
   const clone = join(root, "operad");
@@ -216,5 +216,17 @@ test.skipIf(!ready)("packages the real desktop app with its icon and its themes"
   for (const theme of themes) {
     const tokens = JSON.parse(readFileSync(join(ROOT, "desktop/themes", theme), "utf8")) as { $description: string };
     expect([theme, bundle.includes(tokens.$description)]).toEqual([theme, true]);
+  }
+
+  // Every page of the user manual, each of its lines. A line with a letter
+  // outside ASCII is kept in another encoding, so those are left out.
+  const pages = readdirSync(join(ROOT, "docs/user")).filter((entry) => entry.endsWith(".md"));
+  expect(pages.length).toBeGreaterThan(20);
+  for (const page of pages) {
+    const lines = readFileSync(join(ROOT, "docs/user", page), "utf8")
+      .split("\n")
+      .filter((line) => line.length > 20 && !/^<!-- |^ *```/.test(line) && !/[^ -~]/.test(line));
+    expect([page, lines.length > 0]).toEqual([page, true]);
+    expect([page, lines.filter((line) => !bundle.includes(line))]).toEqual([page, []]);
   }
 }, BUILD_MS);

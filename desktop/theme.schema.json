@@ -17,6 +17,7 @@
       "properties": {
         "io.operad.desktop": {
           "type": "object",
+          "description": "What the operad desktop app reads of the theme besides its tokens.",
           "additionalProperties": false,
           "properties": {
             "name": {
@@ -1919,12 +1920,14 @@
           "properties": {
             "value": {
               "type": "number",
-              "minimum": 0
+              "minimum": 0,
+              "description": "The number of the size."
             },
             "unit": {
               "enum": [
                 "px"
-              ]
+              ],
+              "description": "The unit of the size: always px."
             }
           }
         },

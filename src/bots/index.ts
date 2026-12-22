@@ -7,6 +7,7 @@
 export * from "./errors.ts";
 export * from "./memory.ts";
 export * from "./knowledge.ts";
+export { MANUAL_PROMPT, readManual, searchManual } from "./manual.ts";
 export * from "./memory-backups.ts";
 export * from "./memory-write.ts";
 export * from "./bots.ts";

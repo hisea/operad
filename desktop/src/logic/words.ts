@@ -408,6 +408,9 @@ const en = {
   notificationsLine: "Show a notification when something waits for you.",
   notificationsRefused: "Notifications are off in System Settings.",
   moreWaiting: (count: number): string => (count === 1 ? "1 more is waiting for you" : `${count} more are waiting for you`),
+  // The user manual in the app (ADR 0002 D2, 261221-tcfq): the sidebar's item with the page's heading, and its search field.
+  help: "Help",
+  searchTheManual: "Search the manual",
 };
 
 /** The words of one language: the same keys in every language. */
@@ -717,6 +720,8 @@ const zhHans: Words = {
   notificationsLine: "有事情等你处理时弹出通知。",
   notificationsRefused: "系统设置里关闭了通知。",
   moreWaiting: (count) => `还有 ${count} 件事在等你`,
+  help: "帮助",
+  searchTheManual: "搜索手册",
 };
 
 /** The words of each language, for a test or a table to read whole. */

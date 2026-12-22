@@ -40,9 +40,26 @@ The check runs only the parts the change touches (documents, desktop, phone or
 server) against the merge base of the main branch: every run installs, type
 checks and lints; server changes run the server tests (and the client checks
 for shared or generated files), desktop changes run the desktop check, phone
-changes run the phone check and documents alone run no test suite. If the base
+changes run the phone check and documents alone run no test suite, but for the
+user manual (`docs/user/`), which the server tests check. If the base
 cannot be found or the change cannot be read, it runs everything; set
 `OPERAD_CHECK_ALL=1` to run everything by hand.
+
+## The user manual
+
+`docs/user/` says how operad works for the person who uses it. The lists of
+settings in it are made from the JSON Schemas: change a setting's
+`description` in its schema, not in the page. After a change to a schema or a
+page, run
+
+```sh
+bun scripts/manual.ts --write
+```
+
+It writes the lists and the desktop app's copy of the pages. Tests fail when
+either is old, when a setting has no description, and when a page names a
+setting that no schema has. Bots read the same pages with `search_manual` and
+`read_manual`.
 
 ## Addresses
 

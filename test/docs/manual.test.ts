@@ -1,0 +1,238 @@
+/**
+ * The user manual (`docs/user/`) against the program: every setting of every
+ * settings schema is in it, it names no setting there is not, its examples are
+ * taken by the readers of the files, and its links lead somewhere.
+ */
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  desktopCopy,
+  DESKTOP_COPY,
+  manualFiles,
+  outOfDate,
+  pageOrder,
+  readSchema,
+  ROOT,
+  schemasOf,
+  settingLine,
+  settingRows,
+  withSettings,
+} from "../../scripts/manual.ts";
+import { validateBotsSettings } from "../../src/bots/index.ts";
+import { projectSettingsFromText } from "../../src/tasks/index.ts";
+import { cleanupTempRoots, tempRootSync } from "../support.ts";
+
+afterAll(cleanupTempRoots);
+
+const PAGES = manualFiles();
+
+/** Every settings schema there is, found and not listed, so a new one is missed by nobody. */
+const SCHEMAS = ["src/**/*.schema.json", "desktop/*.schema.json"].flatMap((pattern) => [
+  ...new Bun.Glob(pattern).scanSync({ cwd: ROOT }),
+]).sort();
+
+/** The same file in two packages; the manual lists it once. */
+const TWIN = { of: "src/tasks/project.schema.json", at: "src/projects/project.schema.json" };
+
+type Json = Readonly<Record<string, unknown>>;
+
+function isRecord(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The names a schema's properties have, wherever they are in it, read without the script that makes the lists. */
+function propertyNames(node: unknown): readonly string[] {
+  if (Array.isArray(node)) return node.flatMap(propertyNames);
+  if (!isRecord(node)) return [];
+  return Object.entries(node).flatMap(([key, value]) =>
+    key === "properties" && isRecord(value) ? [...Object.keys(value), ...Object.values(value).flatMap(propertyNames)] : propertyNames(value),
+  );
+}
+
+/** The text a person wrote: no made lists and no examples. */
+function prose(page: string): string {
+  return page
+    .replaceAll(/^<!-- settings: [\s\S]*?^<!-- \/settings -->$/gmu, "")
+    .replaceAll(/^ *```[\s\S]*?^ *```$/gmu, "");
+}
+
+function examples(page: string): readonly { readonly file: string; readonly text: string }[] {
+  return [...page.matchAll(/^ *```json (\S+)\n([\s\S]*?)^ *```$/gmu)].map((match) => ({ file: match[1] ?? "", text: match[2] ?? "" }));
+}
+
+describe("the settings in the manual", () => {
+  test("every schema is listed by one page, and the two copies of the project's are one", () => {
+    const listed = [...PAGES.values()].flatMap(schemasOf).sort();
+    expect(listed).toEqual(SCHEMAS.filter((path) => path !== TWIN.at));
+    expect(readFileSync(join(ROOT, TWIN.at), "utf8")).toBe(readFileSync(join(ROOT, TWIN.of), "utf8"));
+  });
+
+  test("every property of every schema, nested ones too, has a line with its type, its default and what it does", () => {
+    const missing: string[] = [];
+    for (const [name, page] of PAGES) {
+      for (const path of schemasOf(page)) {
+        const schema = readSchema(path);
+        const rows = settingRows(schema);
+        const listed = new Set(rows.flatMap((row) => row.path.replaceAll("[]", "").split(".")));
+        // A name with dots in it, such as io.operad.desktop, is in the path as it is.
+        const known = (property: string): boolean => listed.has(property) || rows.some((row) => row.path.includes(property));
+        missing.push(...propertyNames(schema).filter((property) => !known(property)).map((property) => `${path}: ${property}`));
+        for (const row of rows) {
+          if (!page.includes(`\n${settingLine(row)}\n`)) missing.push(`${name}: ${row.path}`);
+          if (row.text.trim() === "") missing.push(`${path}: ${row.path} says nothing`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  test("the lists and the desktop app's copy are what the schemas and the pages say now", () => {
+    expect([...outOfDate().keys()]).toEqual([]);
+    expect(readFileSync(join(ROOT, DESKTOP_COPY), "utf8")).toBe(desktopCopy(PAGES));
+  });
+
+  test("two lists on a page, still empty, are each filled, and what is between them stays", () => {
+    const root = tempRootSync("operad-manual-");
+    const schema = (key: string): string =>
+      JSON.stringify({ properties: { [key]: { type: "integer", minimum: 1, default: 2, description: `What ${key} does.` } } });
+    writeFileSync(join(root, "a.json"), schema("first"));
+    writeFileSync(join(root, "b.json"), schema("second"));
+    const page = "<!-- settings: a.json -->\n<!-- /settings -->\n\n## Between\n\n<!-- settings: b.json -->\n<!-- /settings -->\n";
+    const line = (key: string): string => `- \`${key}\` (whole number; default \`2\`; 1 or more): What ${key} does.`;
+    const filled = `<!-- settings: a.json -->\n\n${line("first")}\n\n<!-- /settings -->\n\n## Between\n\n<!-- settings: b.json -->\n\n${line("second")}\n\n<!-- /settings -->\n`;
+    expect(withSettings(page, root)).toBe(filled);
+    expect(withSettings(filled, root)).toBe(filled);
+  });
+
+  test("a property no page has yet makes the manual out of date", () => {
+    const root = tempRootSync("operad-manual-");
+    mkdirSync(join(root, "docs/user"), { recursive: true });
+    mkdirSync(join(root, "desktop/src/logic"), { recursive: true });
+    const property = { type: "boolean", description: "What it does." };
+    writeFileSync(join(root, "a.json"), JSON.stringify({ properties: { one: property } }));
+    const page = withSettings("# A page\n\n<!-- settings: a.json -->\n<!-- /settings -->\n", root);
+    writeFileSync(join(root, "docs/user/index.md"), page);
+    writeFileSync(join(root, DESKTOP_COPY), desktopCopy(new Map([["index.md", page]])));
+    expect([...outOfDate(root).keys()]).toEqual([]);
+    writeFileSync(join(root, "a.json"), JSON.stringify({ properties: { one: property, two: property } }));
+    expect([...outOfDate(root).keys()]).toEqual(["docs/user/index.md", DESKTOP_COPY]);
+  });
+});
+
+/** Words in code marks that look like a setting and are something else. A new one is added here on purpose. */
+const NOT_SETTINGS = new Set([
+  // The agents, and the levels of access and other values.
+  "claude", "codex", "pi", "grok", "agy", "radian", "plan", "edits", "full", "hard", "null", "paused",
+  // Commands, branches, folders and what a command prints.
+  "sudo", "su", "pkill", "killall", "open", "nsh", "main", "origin", "ios", "wiki", "Inbox", "telegram", "themes", "operad-desktop", "FAIL",
+  // The environment, and an example's name.
+  "OPERAD_HOME", "OPERAD_PORT", "OPERAD_MCP_URL", "OPERAD_TOKEN", "OPERAD_TOKEN_FILE", "OPERAD_NODE_DIR", "$OPERAD_HOME", "greeter-lead",
+  // What the pasted JSON of a tool server calls its environment.
+  "env",
+  // Files.
+  "agents.json", "bots.json", "desktop.json", "desktop-updates.json", "listen.json", "mcp-secrets.json", "projects.json", "tailnet.json",
+  "telegram.json", "profile.md", "review.md", "work.md", "serve.log", "store.sqlite", "operad.app",
+  // The tools of a session that leads tasks.
+  "accept_task", "answer_question", "change_schedule", "close_task", "dismiss_findings", "list_inbox", "list_projects", "list_scheduled",
+  "list_tasks", "move_task_to_front", "open_review", "open_task", "pause_scheduled", "propose_settings_change", "read_project_settings",
+  "read_task", "rename_task", "reply_to_task", "report_on_task", "resume_scheduled", "run_checks_again", "run_scheduled_now",
+]);
+
+describe("what the manual says", () => {
+  test("names no setting that no schema has", () => {
+    const paths = SCHEMAS.flatMap((path) => settingRows(readSchema(path)).map((row) => row.path.replaceAll("[]", "")));
+    const known = (name: string): boolean => paths.some((path) => `.${path}.`.includes(`.${name}.`));
+    const unknown = [...PAGES].flatMap(([page, text]) =>
+      [...prose(text).matchAll(/`([a-zA-Z$][\w$]*(?:[.-][\w$<>]+)*)`/gu)]
+        .map((match) => match[1] ?? "")
+        .filter((name) => !known(name) && !NOT_SETTINGS.has(name))
+        .map((name) => `${page}: ${name}`),
+    );
+    expect(unknown).toEqual([]);
+  });
+
+  test("gives examples that the readers of the files take", () => {
+    const home = tempRootSync("operad-manual-");
+    /** The keys of a value its schema does not have. */
+    const strangers = (value: unknown, node: Json, root: Json, at: string): readonly string[] => {
+      const ref = node["$ref"];
+      const defs = root["$defs"];
+      const target = typeof ref === "string" && isRecord(defs) ? defs[ref.split("/").at(-1) ?? ""] : node;
+      const shape = isRecord(target) ? target : {};
+      const choices = [shape["oneOf"], shape["anyOf"]].flatMap((list) => (Array.isArray(list) ? list.filter(isRecord) : []));
+      if (choices.length > 0 && shape["properties"] === undefined) {
+        return choices.map((choice) => strangers(value, choice, root, at)).sort((left, right) => left.length - right.length)[0] ?? [];
+      }
+      if (Array.isArray(value)) {
+        const items = shape["items"];
+        return isRecord(items) ? value.flatMap((item) => strangers(item, items, root, `${at}[]`)) : [];
+      }
+      if (!isRecord(value)) return [];
+      const properties = isRecord(shape["properties"]) ? shape["properties"] : {};
+      return Object.entries(value).flatMap(([key, inner]) => {
+        const next = properties[key] ?? shape["additionalProperties"];
+        return isRecord(next) ? strangers(inner, next, root, `${at}.${key}`) : [`${at}.${key}`];
+      });
+    };
+    const seen: string[] = [];
+    for (const [page, text] of PAGES) {
+      for (const example of examples(text)) {
+        const name = example.file === "mine.tokens" ? "theme" : (example.file.split("/").at(-1) ?? "").replace(".json", "");
+        const path = SCHEMAS.find((one) => one !== TWIN.at && one.endsWith(`/${name}.schema.json`));
+        expect([page, example.file, path === undefined]).toEqual([page, example.file, false]);
+        const schema = readSchema(path ?? "");
+        const value: unknown = JSON.parse(example.text);
+        expect([page, strangers(value, schema, schema, example.file)]).toEqual([page, []]);
+        if (name === "project" && isRecord(value)) {
+          // A page about one setting shows that one; the queues every file has are left out.
+          projectSettingsFromText(JSON.stringify({ queues: { default: { agents: ["claude"] } }, ...value }));
+        }
+        if (name === "bots") validateBotsSettings(home, value);
+        seen.push(name);
+      }
+    }
+    expect([...new Set(seen)].sort()).toEqual(["agents", "bots", "desktop-updates", "listen", "project", "tailnet", "telegram", "theme"]);
+    // Every JSON example says which file it is, or it would not be read here.
+    expect([...PAGES].filter(([, text]) => /^ *```json$/mu.test(text)).map(([page]) => page)).toEqual([]);
+  });
+
+  test("links only to pages it has, and the index links to every one", () => {
+    const targets = (text: string): readonly string[] =>
+      [...prose(text).matchAll(/\]\(([^)]+)\)/gu)].map((match) => match[1] ?? "").filter((target) => !target.startsWith("https://"));
+    const dead = [...PAGES].flatMap(([page, text]) => targets(text).filter((target) => !PAGES.has(target)).map((target) => `${page}: ${target}`));
+    expect(dead).toEqual([]);
+    const linked = new Set(targets(PAGES.get("index.md") ?? ""));
+    expect([...PAGES.keys()].filter((page) => page !== "index.md" && !linked.has(page))).toEqual([]);
+    expect(pageOrder(PAGES)[0]).toBe("index.md");
+  });
+
+  test("has one title a page, is in English, and holds no internal name and no person's folder", () => {
+    const wrong: string[] = [];
+    for (const [page, text] of PAGES) {
+      if ([...prose(text).matchAll(/^# /gmu)].length !== 1 || !text.startsWith("# ")) wrong.push(`${page}: the title`);
+      for (const found of text.matchAll(/\p{Script=Han}|\/Users\/|\b(?:modules?|adapters?|worktree pipeline)\b/giu)) wrong.push(`${page}: ${found[0]}`);
+      // The theme's schema says "a card of facts" of facts in the word's own sense.
+      for (const found of prose(text).matchAll(/\bfacts?\b/giu)) wrong.push(`${page}: ${found[0]}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("the README in both languages leads to it", () => {
+    for (const readme of ["README.md", "README.zh-CN.md"]) {
+      expect([readme, readFileSync(join(ROOT, readme), "utf8").includes("](docs/user/index.md)")]).toEqual([readme, true]);
+    }
+  });
+});
+
+test("the desktop app's copy leaves out the marks of the lists and the file's name of an example", () => {
+  const copy = JSON.parse(desktopCopy(new Map([
+    ["index.md", "# Home\n\n- [Two](two.md)\n"],
+    ["two.md", "# Two\n\n   ```json bots.json\n   {}\n   ```\n\n<!-- settings: a.json -->\n\n- `one`\n\n<!-- /settings -->\n"],
+  ]))) as { pages: { path: string; lines: string[] }[] };
+  expect(copy.pages).toEqual([
+    { path: "index.md", lines: ["# Home", "", "- [Two](two.md)"] },
+    { path: "two.md", lines: ["# Two", "", "   ```json", "   {}", "   ```", "", "- `one`"] },
+  ]);
+});

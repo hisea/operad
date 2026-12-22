@@ -73,6 +73,8 @@ export type Route =
   | { readonly page: "terminal" }
   /** The wiki, the knowledge base the bots write: read here, never changed. */
   | { readonly page: "wiki" }
+  /** The user manual the app carries, read only. */
+  | { readonly page: "help" }
   | { readonly page: "settings" }
   | { readonly page: "server" };
 

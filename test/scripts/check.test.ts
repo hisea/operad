@@ -110,6 +110,7 @@ describe("scripts/check.ts path table", () => {
   test("sorts paths into parts, with unknown paths as server", () => {
     const cases: readonly (readonly [string, Part])[] = [
       ["docs/guide.md", "documents"],
+      ["docs/user/index.md", "server"],
       ["docs/guide.txt", "documents"],
       ["docs/sub/notes.rst", "documents"],
       ["README.md", "documents"],

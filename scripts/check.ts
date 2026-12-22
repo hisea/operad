@@ -80,6 +80,8 @@ export interface CheckTable {
  */
 export const CHECK_TABLE: CheckTable = {
   paths: [
+    // The user manual ships with the server and the app, and tests hold it to the schemas.
+    { part: "server", pattern: "docs/user/**" },
     { part: "documents", pattern: "docs/**" },
     // The app's theme and icon tests read desktop/design/system/, so changes
     // there run the desktop check; the boards and the design README stay documents.

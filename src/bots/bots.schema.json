@@ -33,6 +33,7 @@
     "bots": {
       "type": "object",
       "default": {},
+      "description": "The bots by id. The id is made of small letters, digits, - and _, and never changes.",
       "propertyNames": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
       "additionalProperties": {
         "type": "object",
@@ -83,7 +84,8 @@
           },
           "effort": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "How hard the agent thinks, as one of the words the agent takes, such as low or high; unset uses the agent's own default."
           },
           "skillPaths": {
             "type": "array",
