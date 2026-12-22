@@ -39,6 +39,10 @@ describe("the card kind", () => {
   }
 });
 
+// The colour of a drawn run mark is not something a view test can ask for, so the call is read where it is written.
+test("a run's mark in the scheduled runs has the colour of its outcome", () =>
+  expect(text("desktop/app/scheduled.tsx")).toContain("<StateMark icon={{ name: runIcon(run), color: runMark(run) }} />"));
+
 describe("the soft kind: the message field and the question card", () => {
   test("the phone's field and question card have it", () => {
     expect(text("ios/app/foot.tsx")).toContain('testID={`question-card:${id}`} style={{ boxShadow: shadow("soft") }}');

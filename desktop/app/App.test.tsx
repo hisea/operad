@@ -3191,6 +3191,12 @@ test("Theme files: each file of the folder with its theme's name, its file and R
   expect(app.shows("id:theme-file:night.tokens >> text:VS Code theme")).toBe(true);
   expect(app.shows("id:theme-file:dim.tokens >> text:Not used: weak on ground is 2.10:1, below 4.5:1")).toBe(true);
   expect(app.shows("id:theme-file:huge.tokens >> text:Not used:")).toBe(true);
+  // A file whose name shows nothing is named by what is shown of it, once.
+  w.files.set(themeFile("\u202E.tokens"), "{nope");
+  const hidden = await openApp(w);
+  await hidden.press("id:nav:settings");
+  await hidden.waitFor("id:theme-files");
+  expect(hidden.texts().filter((line) => line === ".tokens")).toHaveLength(1);
   // A refused file has no swatch, a used one has.
   expect(app.shows("id:swatch:light:dawn")).toBe(true);
   expect(app.shows("id:swatch:light:dim")).toBe(false);
@@ -9142,7 +9148,8 @@ for (const [language, field, other] of [
     expect(app.shows("id:who:m2 >> text:Tech Lead")).toBe(true);
     expect(app.shows("id:mark:m2 >> id:agent-mark:pi")).toBe(true);
     expect(app.shows("id:mark:m2 >> text:T")).toBe(false);
-    expect(app.accessibility("id:mark:m2")?.label).toBe("pi");
+    // Beside the bot's name the circle is decoration: it is not in the accessibility tree.
+    expect(app.accessibility("id:mark:m2")).toBeNull();
     expect(app.shows("id:who:m2 >> text:pi")).toBe(false);
   });
 
@@ -10669,4 +10676,41 @@ test("the Notifications section in Chinese", async () => {
   const app = await noticesPage(themed(undefined), { languages: ["zh-Hans-CN"] });
   expect(app.shows("text:有事情等你处理时弹出通知。")).toBe(true);
   expect(app.accessibility("id:notifications-switch")?.label).toBe("通知");
+});
+
+test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
+  const w = running();
+  w.chats.set("chat-b1", turnChat());
+  const app = await openRunningBot(w);
+  await app.waitFor("id:working-line");
+  await app.clock?.runFor(5_000);
+  await app.waitUntil(() => says(app, "working-time", "5s"));
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:working-line", { state: "gone" });
+  await app.clock?.runFor(3_000);
+  await app.press("id:nav:bot:b1");
+  await app.press("id:chat:b1");
+  await app.waitFor("id:working-line");
+  await app.waitUntil(() => says(app, "working-time", "8s"));
+});
+
+test("a task event read with its detail keeps a held review task's chip at one bar", async () => {
+  const w = running();
+  const own = task("t9", "working", { title: "Own task", step: "work" });
+  const B = "261219-bbbb";
+  const review =task(B, "working", { title: "Review of Own task", step: "work", reviewOf: "t9", updatedAt: 2 });
+  w.tasks = [own, review];
+  w.chats.set("chat-t9", { id: "chat-t9", kind: "task", owner: "t9", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: `See ${B}.`, attachments: [], time: 1 }] });
+  w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
+  const app = await openApp(w, { time: 0 });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t9");
+  await app.waitFor(`id:chip:${B} >> id:bar:now`);
+  expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
+  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, after: [], checks: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] });
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
+  expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
+  expect(app.count(`id:chip:${B} >> id:bar:done`)).toBe(0);
 });

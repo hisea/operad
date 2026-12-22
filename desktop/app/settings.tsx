@@ -131,7 +131,7 @@ function ThemeFileRow(props: { readonly row: FileRow; readonly first: boolean })
       <View class="min-w-0 flex-1 py-[calc(var(--u)*4)]">
         <View class="flex-row flex-wrap items-baseline gap-x-[calc(var(--u)*10)]">
           <Text testID={`theme-file-name:${row.file}`} class="text-(length:--fs-ui-14) leading-5 text-ink">{row.name}</Text>
-          <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{row.shown}</Text>
+          {row.shown === row.name ? null : <Text style={codeStyle()} class="font-mono text-(length:--fs-code-12) text-weak">{row.shown}</Text>}
           {row.vsCode ? <Text class="text-(length:--fs-ui-13) text-weak">{WORDS.vsCodeTheme}</Text> : null}
         </View>
         {row.problem === undefined ? null : (

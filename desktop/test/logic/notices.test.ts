@@ -130,6 +130,15 @@ describe("one inbox after another", () => {
     expect(next(many.state, items.slice(0, 3))).toMatchObject({ close: [MORE_ID], show: [] });
   });
 
+  test("a line that was taken away is not taken away again, and a later one is", () => {
+    const items = ["1", "2", "3", "4", "5"].map((id) => task(id));
+    const more = ["6", "7", "8", "9"].map((id) => task(id));
+    const one = next(next(after([]), items).state, items.slice(0, 4));
+    expect(next(one.state, items.slice(0, 3))).toMatchObject({ close: [], show: [] });
+    const later = next(one.state, [...items.slice(0, 4), ...more]);
+    expect(next(later.state, [...items.slice(0, 4), ...more.slice(0, 3)]).close).toEqual([MORE_ID]);
+  });
+
   test("a new line counts the earlier ones that still wait, and takes the place of the one before", () => {
     const items = ["1", "2", "3", "4", "5"].map((id) => task(id));
     const more = ["6", "7", "8", "9"].map((id) => task(id));

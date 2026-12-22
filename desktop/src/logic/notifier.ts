@@ -76,7 +76,7 @@ export class Notifier {
     if (this.on === on) return;
     this.on = on;
     if (!on) {
-      if (this.state !== undefined) this.state = { ...this.state, shown: new Map(), rest: new Set() };
+      if (this.state !== undefined) this.state = { ...this.state, shown: new Map(), rest: new Set(), restShown: false };
       this.takeAllAway();
       return;
     }

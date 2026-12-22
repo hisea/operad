@@ -17,8 +17,21 @@ import {
   replyRuns,
   sizeText,
   tooLarge,
+  turnStartIn,
   type Chip,
 } from "../../src/logic/botfield";
+
+test("when a turn began is kept by chat for a page opened again, until the turn ends or answers another message", () => {
+  const view = (...ids: readonly string[]) => ({ messages: ids.map((id) => message(id, "person")), output: "", steps: [] });
+  expect(turnStartIn("kept", view("m1"), undefined, null, 100)).toBe(100);
+  expect(turnStartIn("kept", view("m1"), undefined, undefined, 700)).toBe(100);
+  expect(turnStartIn("other", view("m1"), undefined, undefined, 700)).toBe(700);
+  // Ended while the page was away and another message began a new turn.
+  expect(turnStartIn("kept", view("m1", "m2"), undefined, undefined, 900)).toBe(900);
+  // Seen to end: a later turn starts anew, even for the same message.
+  expect(turnStartIn("kept", view("m1", "m2"), "m2", 900, 1_000)).toBeNull();
+  expect(turnStartIn("kept", view("m1", "m2"), undefined, undefined, 1_100)).toBe(1_100);
+});
 
 const chip = (key: string, state: Chip["state"], extra: Partial<Chip> = {}): Chip => ({ key, name: `${key}.png`, size: 482 * 1024, picture: true, state, ...extra });
 const message = (id: string, from: Message["from"]): Message => ({ id, from, text: "x", attachments: [], time: 1 });
