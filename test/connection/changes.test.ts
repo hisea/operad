@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { changeEventStream, chatEventStream } from "../../src/connection/stream.ts";
 import { API, schemaProblem } from "../../src/connection/api.ts";
-import { BOT_OBJECT_TYPE } from "../../src/bots/bots.ts";
+import { BOT_OBJECT_TYPE, getBot } from "../../src/bots/bots.ts";
 import { NODE_ID, NODE_TYPE } from "../../src/connection/tailnet/index.ts";
 import { readEvents, type ChangeEvent, type StreamEvent } from "../../desktop/src/api/operad-api.ts";
 import {
@@ -133,7 +133,7 @@ describe("the change stream", () => {
   test("a bot and a waiting login are sent, and a login that stays is not sent again", async () => {
     const f = await httpFixture();
     const stream = await followChanges(f);
-    const bot = f.bots.create({ name: "second", agent: "fake", model: "small" });
+    const bot = f.bots.apply({ name: "second", agent: "fake", model: "small" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
     const node = { state: "needs login", enabled: true, authUrl: "https://login.example/a", checkedAt: 5 };
     f.store.put(NODE_TYPE, NODE_ID, node, "test");
@@ -168,13 +168,13 @@ describe("the change stream", () => {
 
   test("a bot is sent when what the list shows of it changes, is created or is removed, and not for a stored change nobody sees", async () => {
     const f = await httpFixture();
-    const bot = f.bots.create({ name: "first", agent: "fake", model: "small" });
+    const bot = f.bots.apply({ name: "first", agent: "fake", model: "small" });
     const stream = await followChanges(f);
     // The same model saved again, and a save that changes nothing the list shows: facts are stored, nothing is sent.
-    f.bots.update(bot.id, { model: "small" });
-    f.bots.update(bot.id, {});
+    f.bots.apply({ ...getBot(f.store, bot.id), model: "small" });
+    f.bots.apply(getBot(f.store, bot.id));
     // A new model is what the list shows, and the first event: the two silent changes before it sent none.
-    f.bots.update(bot.id, { model: "large" });
+    f.bots.apply({ ...getBot(f.store, bot.id), model: "large" });
     expect((await stream.next()).data).toEqual({ type: "bot", bot: bot.id });
     // A new name is what the list shows too: one event.
     const stored = f.store.get(BOT_OBJECT_TYPE, bot.id);
@@ -190,7 +190,7 @@ describe("the change stream", () => {
       while (data.type === "task") data = (await stream.next()).data;
       return data;
     };
-    const second = f.bots.create({ name: "second", agent: "fake", model: "small" });
+    const second = f.bots.apply({ name: "second", agent: "fake", model: "small" });
     expect(await botEvent()).toEqual({ type: "bot", bot: second.id });
     f.bots.remove(second.id);
     expect(await botEvent()).toEqual({ type: "bot", bot: second.id });

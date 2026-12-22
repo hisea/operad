@@ -9,7 +9,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  createBot,
+  saveBot,
   createSessionToken,
   issueBotTools,
   listMemoryBackups,
@@ -54,7 +54,7 @@ async function world(options: { readonly autoReview?: boolean; readonly canPropo
   open = f;
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line), clock: () => time.now });
   const home = join(f.root, "home");
-  const made = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const made = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   const ada: Bot = options.autoReview === true ? { ...made, autoReview: true } : made;
   const bots = [ada];
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });

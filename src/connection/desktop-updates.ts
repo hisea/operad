@@ -15,14 +15,15 @@
  * script publishes nothing when nothing under `desktop/` changed.
  */
 
-import { appendFile, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, stat, writeFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { runLine, type LineOutcome } from "../platform/index.ts";
-import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import { messageOf } from "../platform/support.ts";
 import { shellQuote } from "../projects/commands.ts";
 import type { Store } from "../store/index.ts";
 import { SOURCE_ROOT } from "./node-version.ts";
+import { readSettingsObject } from "./settings-file.ts";
 
 /** Where the app's updater asks: `/updates/desktop/latest.json`. */
 export const DESKTOP_UPDATES_PATH = "/updates/desktop/";
@@ -117,23 +118,9 @@ export type DesktopUpdatesSettingsRead =
 export async function readDesktopUpdatesSettings(home: string): Promise<DesktopUpdatesSettingsRead> {
   const path = join(home, DESKTOP_UPDATES_SETTINGS_FILE);
   const invalid = (detail: string): DesktopUpdatesSettingsRead => ({ ok: false, message: `the desktop updates file "${path}" ${detail}` });
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, settings: undefined };
-    return invalid(`cannot be read: ${messageOf(error)}`);
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (error) {
-    return invalid(`is not valid JSON: ${messageOf(error)}`);
-  }
-  if (!isRecord(raw)) return invalid("must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "project" && key !== "sign" && key !== "$schema") return invalid(`has unknown field "${key}"`);
-  }
+  const raw = await readSettingsObject(path, ["project", "sign", "$schema"]);
+  if (raw === undefined) return { ok: true, settings: undefined };
+  if (typeof raw === "string") return invalid(raw);
   const { project, sign } = raw;
   if (typeof project !== "string" || project.trim() === "") return invalid("needs project, a project's name");
   if (typeof sign !== "string" || sign.trim() === "") return invalid("needs sign, a code signing identity or -");

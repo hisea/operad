@@ -14,7 +14,7 @@ import {
 } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot, waitUntil } from "../support.ts";
 import { httpFixture } from "./http-support.ts";
-import { fixture, listen, ok, post, refused, type Fixture } from "./support.ts";
+import { fixture, listen, ok, post, refused, type Fixture, chatTexts } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -45,25 +45,6 @@ const BOT_TOOLS = [
   "search_memory",
   "write_memory",
 ];
-
-/** Waits, on the store's own facts, until a chat has this many messages. */
-async function messagesReach(f: Fixture, chat: string, count: number): Promise<void> {
-  let stop: (() => void) | undefined;
-  const reached = new Promise<void>((resolve) => {
-    const check = (): void => {
-      void f.chats.get(chat).then((found) => {
-        if ((found?.messages.length ?? 0) >= count) resolve();
-      });
-    };
-    stop = f.store.watch(check);
-    check();
-  });
-  try {
-    await reached;
-  } finally {
-    stop?.();
-  }
-}
 
 function botToken(f: Fixture, bot = "ada"): string {
   return createSessionToken(f.store, { session: `bot:${bot}`, projects: [], bot }).token;
@@ -187,7 +168,7 @@ describe("what happens to a bot's tasks", () => {
     const id = String((await ok(f, "open_task", { project: "alpha", title: "one", text: "x" }, botToken(f))).task);
     f.alpha.tasks.finishWork(id);
     f.alpha.tasks.checkPassed(id);
-    await messagesReach(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     const message = (await f.chats.get("bot-ada"))?.messages[0];
     expect(message?.sender).toEqual({ type: "server" });
     expect(message?.text).toContain(`${id} "one" is pending`);
@@ -206,7 +187,7 @@ describe("what happens to a bot's tasks", () => {
     const id = String((await ok(f, "open_task", { project: "alpha", title: "one", text: "x" }, token)).task);
     f.alpha.tasks.finishWork(id);
     f.alpha.tasks.checkPassed(id);
-    await messagesReach(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     // The stream was open first, so a message it would carry is already in it; ending the token ends the stream.
     revokeBotTokens(f.store);
     expect(await stream.next()).toBeUndefined();
@@ -221,11 +202,11 @@ describe("what happens to a bot's tasks", () => {
     const id = String((await ok(f, "open_task", { project: "alpha", title: "one", text: "x" }, botToken(f))).task);
     f.alpha.tasks.finishWork(id);
     f.alpha.tasks.checkPassed(id);
-    await messagesReach(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     first.close();
     const again = openBotFeeds({ store: f.store, chats: f.chats, served: f.served, log: (line) => f.logged.push(line) });
     f.alpha.tasks.close(id);
-    await messagesReach(f, "bot-ada", 2);
+    await chatTexts(f, "bot-ada", 2);
     const texts = (await f.chats.get("bot-ada"))?.messages.map((message) => message.text) ?? [];
     expect(texts.filter((text) => text.includes("is pending"))).toHaveLength(1);
     expect(texts.some((text) => text.includes("is closed"))).toBe(true);
@@ -249,7 +230,7 @@ describe("what happens to a bot's tasks", () => {
     f.alpha.tasks.checkPassed(mine.id);
     f.beta.tasks.finishWork(bobs);
     f.beta.tasks.checkPassed(bobs);
-    await messagesReach(f, "bot-bob", 1);
+    await chatTexts(f, "bot-bob", 1);
     expect((await f.chats.get("bot-ada"))?.messages).toEqual([]);
     expect((await f.chats.get("bot-bob"))?.messages[0]?.text).toContain(bobs);
     feeds.close();

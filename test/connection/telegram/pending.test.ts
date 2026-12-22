@@ -3,7 +3,6 @@ import { cleanupTempRoots } from "../../support.ts";
 import {
   InboxSender,
   PENDING_STATE_MAX,
-  TelegramSource,
   prunePending,
   readPending,
   writePending,
@@ -11,11 +10,9 @@ import {
   type SentItem,
 } from "../../../src/connection/telegram/index.ts";
 import { questionFactPayload } from "../../../src/chats/persistence.ts";
-import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramTestWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, replyUpdate, tap, update, type TelegramTestWorld, telegramSource } from "./support.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 async function setupQuestion(question: {
   readonly id: string;
@@ -25,16 +22,7 @@ async function setupQuestion(question: {
 }) {
   const w = await createTelegramWorld({ users: [42], bot: "default" });
   const api = new FakeApi();
-  const source = new TelegramSource({
-    api,
-    store: w.store,
-    chats: w.chats,
-    home: w.home,
-    allowed: [42],
-    defaultBot: "default",
-    clock: () => 1_700_000_000_000,
-    wait: instant,
-  });
+  const source = telegramSource(w, api);
   api.updates = [update(100, 42, 42, "start")];
   await source.poll();
   await w.adapter.session();
@@ -179,16 +167,7 @@ describe("inbox messages in Telegram", () => {
   test("a new question wakes the inbox watcher and is sent once across a restart", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     await w.adapter.session();

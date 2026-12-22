@@ -12,7 +12,7 @@ import {
   startTailnet,
   tailnetSettingsPath,
   TailscaleRuntime,
-  waitForControlReply,
+  readControlReply,
   writeControlRequest,
 } from "../../../src/connection/tailnet/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
@@ -159,9 +159,8 @@ test("a logout request in another process waits for the running source and repor
   mkdirSync(join(home, "tailnet"), { recursive: true });
   writeFileSync(join(home, "tailnet", "tailscaled.state"), "node");
   writeControlRequest(home, "logout");
-  const answer = waitForControlReply(home, "logout", { timeoutMs: 2_000 });
   await runtime.sync(runtimeSettings({ enabled: false }));
-  expect((await answer)?.message).toBe("Tailscale forgot this node.");
+  expect(readControlReply(home, "logout")?.message).toBe("Tailscale forgot this node.");
   expect(binding.node.logoutCount).toBe(1);
   expect(existsSync(controlRequestPath(home))).toBe(false);
   expect(existsSync(controlReplyPath(home))).toBe(true);
@@ -182,9 +181,8 @@ test("a logout failure reaches the waiting caller and is tried again on a later 
   mkdirSync(join(home, "tailnet"), { recursive: true });
   writeFileSync(join(home, "tailnet", "tailscaled.state"), "node");
   writeControlRequest(home, "logout");
-  const answer = waitForControlReply(home, "logout", { timeoutMs: 2_000 });
   await runtime.sync(runtimeSettings({ enabled: false }));
-  const reply = await answer;
+  const reply = readControlReply(home, "logout");
   expect(reply?.ok).toBe(false);
   expect(reply?.message).toContain("state was kept");
   expect(binding.node.logoutCount).toBe(1);
@@ -201,16 +199,4 @@ test("a logout failure reaches the waiting caller and is tried again on a later 
   expect(binding.node.logoutCount).toBe(2);
   expect(existsSync(controlRequestPath(home))).toBe(false);
   await runtime.stop();
-});
-
-test("a logout that gets no answer says the request is still pending", async () => {
-  const home = await tempRoot();
-  writeFileSync(join(home, "tailnet-runtime.json"), `${JSON.stringify({ pid: process.pid })}\n`);
-  let now = 0;
-  const reply = await waitForControlReply(home, "logout", {
-    timeoutMs: 5,
-    clock: () => (now += 10),
-    wait: async () => undefined,
-  });
-  expect(reply).toBeUndefined();
 });

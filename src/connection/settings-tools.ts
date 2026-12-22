@@ -38,6 +38,7 @@ import {
   list,
   optionalText,
   projectNamed,
+  refusing,
   schema,
   string,
   strings,
@@ -52,6 +53,11 @@ import type { SessionGrant } from "./tokens.ts";
 /** The two answers of the question that asks the person about a change. */
 export const APPLY_CHOICE = "Apply";
 export const DECLINE_CHOICE = "Do not apply";
+
+/** A question the person answers with Apply or not, and nothing else. */
+export function applyQuestion(id: string, prompt: string) {
+  return { id, prompt, choices: [{ label: APPLY_CHOICE }, { label: DECLINE_CHOICE }], multiple: false, freeText: false };
+}
 
 /** Most changed lines of each side that a question shows; the rest is counted. */
 const SHOWN_LINES = 40;
@@ -122,19 +128,16 @@ async function proposeChange(args: Record<string, unknown>, context: ToolContext
     throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
   }
   const file = projectSettingsPath(project.projects.projectPath);
-  let change: SettingsChange;
-  try {
-    change = workOutSettingsChange(
-      readTextIfThere(file),
-      (list(args.changes) ?? []).map(parseEditLine),
-      project.projects.projectPath,
-    );
-  } catch (error) {
-    if (error instanceof SettingsChangeRefused || error instanceof SettingsEditError) {
-      throw new ToolRefused(error.message);
-    }
-    throw error;
-  }
+  const change = refusing(
+    () =>
+      workOutSettingsChange(
+        readTextIfThere(file),
+        (list(args.changes) ?? []).map(parseEditLine),
+        project.projects.projectPath,
+      ),
+    SettingsChangeRefused,
+    SettingsEditError,
+  );
   const id = randomUUID();
   recordSettingsChange(context.store, {
     id,
@@ -143,13 +146,7 @@ async function proposeChange(args: Record<string, unknown>, context: ToolContext
     beforeHash: textHash(change.before),
     after: change.after,
   });
-  await context.chats.ask(chat, {
-    id,
-    prompt: settingsQuestionText(project.id, change, optionalText(args.reason)),
-    choices: [{ label: APPLY_CHOICE }, { label: DECLINE_CHOICE }],
-    multiple: false,
-    freeText: false,
-  });
+  await context.chats.ask(chat, applyQuestion(id, settingsQuestionText(project.id, change, optionalText(args.reason))));
   return {
     project: project.id,
     question: id,
