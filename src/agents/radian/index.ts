@@ -193,7 +193,6 @@ export interface RadianAdapterOptions extends AcpAdapterOptions {
   /** Extra radian arguments, such as `--thinking off` or `--max-model-calls`. */
   readonly args?: readonly string[] | undefined;
   readonly model?: string | undefined;
-  readonly provider?: string | undefined;
 }
 
 /** Puts a request's model into radian's extra arguments, over the one they name. */
@@ -206,13 +205,9 @@ function withModel(args: readonly string[], model: string): readonly string[] {
   return next !== undefined && !next.startsWith("-") ? args.with(at + 1, model) : args.toSpliced(at + 1, 0, model);
 }
 
-/** The person's extra arguments with the provider and the model in force. */
+/** The person's extra arguments with the model in force. */
 function extraArgs(options: RadianAdapterOptions, requested: string | undefined): readonly string[] {
-  const { args = [], provider, model } = options;
-  const extra = [
-    ...args,
-    ...(provider !== undefined && flagValue(args, "--provider") === undefined ? ["--provider", provider] : []),
-  ];
+  const { args: extra = [], model } = options;
   if (requested !== undefined) return withModel(extra, requested);
   return model !== undefined && flagValue(extra, "--model") === undefined ? [...extra, "--model", model] : extra;
 }

@@ -739,6 +739,16 @@ describe("the claude adapter session", () => {
     expect(existsSync(String(pluginDir))).toBe(false);
   });
 
+  test("a first prompt that starts with a slash goes to claude as text it must not dispatch", async () => {
+    const h = setup({ steps: doneSteps });
+    const { end } = await runSession(await h.adapter.start({ ...request(join(h.root, "work")), prompt: "/clear it" }));
+    expect(end.reason).toBe("done");
+    expect(h.lines().find((entry) => "user" in entry)).toEqual({
+      user: { role: "user", content: [{ type: "text", text: "/clear it" }] },
+      clientComposed: true,
+    });
+  });
+
   test("isolation is the default: no own setting sources and isolation environment set", async () => {
     const h = setup({ steps: doneSteps });
     const { end } = await runSession(await h.adapter.start(request(join(h.root, "work"))));

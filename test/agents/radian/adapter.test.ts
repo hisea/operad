@@ -66,7 +66,6 @@ async function setup(
   options: {
     readonly args?: readonly string[];
     readonly model?: string;
-    readonly provider?: string;
     readonly secretValues?: readonly string[];
     readonly env?: Record<string, string>;
     readonly clock?: ManualClock;
@@ -88,7 +87,6 @@ async function setup(
     clock,
     ...(options.args === undefined ? {} : { args: options.args }),
     ...(options.model === undefined ? {} : { model: options.model }),
-    ...(options.provider === undefined ? {} : { provider: options.provider }),
     ...(options.secretValues === undefined ? {} : { secretValues: options.secretValues }),
   });
   const recordOf = (): Recorded => JSON.parse(readFileSync(record, "utf8")) as Recorded;
@@ -205,9 +203,12 @@ describe("the radian adapter", () => {
       args: ["--thinking", "off", "--model", "--thinking", "high"],
       expected: ["--thinking", "off", "--model", "task-model", "--thinking", "high"],
     },
-  ])("$title", async ({ args, expected }) => {
-    const env = await setup("done", { args });
-    const { end } = await runSession(await env.adapter.start({ ...request(env, {}), model: "task-model" }));
+    { title: "the adapter's model is radian's when the task names none", set: "set-model", args: [], expected: ["--model", "set-model"] },
+    { title: "a --model in the extra arguments wins over the adapter's model", set: "set-model", args: ["--model", "mine"], expected: ["--model", "mine"] },
+  ])("$title", async ({ args, expected, set }) => {
+    const env = await setup("done", { args, ...(set === undefined ? {} : { model: set }) });
+    const task = set === undefined ? { model: "task-model" } : {};
+    const { end } = await runSession(await env.adapter.start({ ...request(env, {}), ...task }));
     expect(end.reason).toBe("done");
     const argv = env.recordOf().argv;
     expect(argv).not.toContain("old-model");
