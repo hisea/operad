@@ -47,7 +47,7 @@ describe.each(AGENTS)("a review on a worker node, with %s", (agent) => {
     await reach(served, (task) => task.id === "a" && task.state === "done");
     const chat = await chatOf(served, review.id);
     // What it used comes back with the reply.
-    expect(chat.at(-1)?.usage?.input).toBeGreaterThan(0);
+    expect(chat.at(-1)?.tokens).toBeGreaterThan(0);
     // pi names a session by its file in the task's folder, claude by an id.
     const sessions = `worker-node:linux:${join(tasksFolder(dir, where), nodeTaskKey(review.id), "sessions")}`;
     expect(chat.at(-1)?.sessionId).toMatch(agent === "pi" ? new RegExp(`^${sessions}`) : /^worker-node:linux:[0-9a-f-]{36}$/);

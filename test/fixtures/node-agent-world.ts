@@ -54,7 +54,7 @@ export interface ChatLine {
   readonly role: string;
   readonly text: string;
   readonly sessionId?: string;
-  readonly usage?: { readonly input?: number; readonly output?: number };
+  readonly tokens?: number;
   readonly failed?: boolean;
   readonly failureMessage?: string;
 }
