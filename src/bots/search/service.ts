@@ -35,7 +35,7 @@ import {
   messageAtLine,
 } from "./sources.ts";
 import { DORMANT_DIR } from "../memory.ts";
-import { REVIEW_CHAT_PREFIX } from "../review.ts";
+import { botOfApartChat } from "../dreaming.ts";
 import { readKnowledgeBase } from "../settings.ts";
 import {
   SEARCH_SCOPES,
@@ -369,8 +369,8 @@ export class MemorySearch {
       });
       for (const object of page.objects) {
         const owner = chatOwner(object.data, botOfStoredChat(store, object.id), ownFolders);
-        // A review's own chat is the bot reading its chats and memory: no search reaches it, its own bot's either.
-        if (owner === undefined || object.data["run"] === true || object.id.startsWith(REVIEW_CHAT_PREFIX)) continue;
+        // The chat of a review or of Dreaming is the bot reading its chats and memory: no search reaches it, its own bot's either.
+        if (owner === undefined || object.data["run"] === true || botOfApartChat(object.id) !== undefined) continue;
         const id = `chat:${object.id}`;
         seen.add(id);
         const before = this.backend.get(id);

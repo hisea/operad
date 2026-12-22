@@ -331,7 +331,7 @@ export type TopicSheetMode = "menu" | "rename" | undefined;
 
 /** One choice of the sheet. */
 export interface TopicChoice {
-  readonly id: "rename" | "close" | "new";
+  readonly id: "rename" | "close" | "new" | "settings";
   readonly label: string;
   readonly onSelect: () => void;
 }

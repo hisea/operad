@@ -152,6 +152,12 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
+    [`GET ${server}/v1/bots/options`]: guard(() => ({ body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
+    [`GET ${server}/v1/bots/*`]: guard((request) => {
+      const bot = w.bots.find((one) => one.id === request.url.split("/").at(-1));
+      return bot === undefined ? { status: 404, body: { message: "no such bot" } } : { body: bot };
+    }),
+    [`PATCH ${server}/v1/bots/*`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/bots/*/review`]: guard((request) => called(w, request)),
     [`POST ${server}/v1/bots/*`]: guard((request) => called(w, request)),
     [`GET ${server}/v1/inbox`]: guard(() => {

@@ -40,7 +40,7 @@ import {
   removeBot,
   saveBot,
   keepMemorySafe,
-  botOfReviewChat,
+  botOfApartChat,
   sessionMemoryPrefix,
   memoryAfterCompaction,
   MEMORY_COMPACT_AT,
@@ -718,8 +718,8 @@ class TaskRunner implements Runner {
 
   /** The server's tools for a session of a bot's own chat; an agent that cannot take them says so once and runs without. */
   private toolsFor(chatId: string, agent: string): ChatSessionTools | undefined {
-    // A review's session has its own short list of tools (`issueBotTools`).
-    const botName = botOfChat(chatId) ?? botOfReviewChat(chatId);
+    // A session apart from the chats (a review, Dreaming) has its own short list of tools (`issueBotTools`).
+    const botName = botOfChat(chatId) ?? botOfApartChat(chatId);
     if (this.botTools === undefined || botName === undefined) return undefined;
     const bot = this.botOf(botName);
     if (bot === undefined) return undefined;

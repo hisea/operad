@@ -841,39 +841,75 @@ function ServersSection(props: { readonly form: BotSettingsForm; readonly server
 
 /**
  * Memory: the switch of the bot's automatic reflecting with its line (the words of the phone board BotMemory), and Reflect
- * now, which starts one at once; the bot's chat says when it starts and ends. The desktop has no board for it yet.
+ * now, which starts one at once; the bot's chat says when it starts and ends. Under them the same for Dreaming. The
+ * desktop has no board for it yet, and Dreaming has none at all: its row follows reflecting's.
  */
-function MemorySection(props: { readonly form: BotSettingsForm; readonly on: () => boolean; readonly problem: () => string | undefined }) {
+function MemorySection(props: { readonly form: BotSettingsForm; readonly draft: () => BotDraft | undefined; readonly problem: (field: FormField) => string | undefined }) {
   const { form } = props;
   return (
     <View testID="section:memory">
       <Heading text={WORDS.memory} />
       <Card>
-        <Line
+        <SwitchLine
           field="memory"
           label={WORDS.reviewAutomatically}
           first
           hint={WORDS.reviewAutomaticallyLine}
-          problem={props.problem}
-          control={(describedBy) => (
-            <Switch
-              testID="review-switch"
-              accessibilityLabel={WORDS.reviewAutomatically}
-              accessibilityDescribedBy={describedBy()}
-              checked={props.on()}
-              onChange={({ checked }) => form.choose({ autoReview: checked })}
-              class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
-              trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
-              thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
-              thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
-            />
-          )}
+          problem={() => props.problem("memory")}
+          testID="review-switch"
+          on={() => props.draft()?.autoReview === true}
+          onChange={(on) => form.choose({ autoReview: on })}
+        />
+        <SwitchLine
+          field="dreaming"
+          label={WORDS.dreaming}
+          hint={WORDS.dreamingLine}
+          problem={() => props.problem("dreaming")}
+          testID="dreaming-switch"
+          on={() => props.draft()?.dreaming === true}
+          onChange={(on) => form.choose({ dreaming: on })}
         />
       </Card>
-      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row">
+      <View class="mx-[calc(var(--u)*4)] mt-[calc(var(--u)*12)] flex-row gap-[calc(var(--u)*8)]">
         <Button label={WORDS.reviewNow} testID="review-now" kind="fill" onPress={() => void form.reviewNow()} />
+        <Button label={WORDS.dreamNow} testID="dream-now" kind="fill" onPress={() => void form.dreamNow()} />
       </View>
     </View>
+  );
+}
+
+/** A row of the Memory section: its name, its line and a switch at its end. */
+function SwitchLine(props: {
+  readonly field: FormField;
+  readonly label: string;
+  readonly first?: boolean;
+  readonly hint: string;
+  readonly problem: () => string | undefined;
+  readonly testID: string;
+  readonly on: () => boolean;
+  readonly onChange: (on: boolean) => void;
+}) {
+  return (
+    <Line
+      field={props.field}
+      label={props.label}
+      first={props.first === true}
+      hint={props.hint}
+      problem={props.problem}
+      control={(describedBy) => (
+        <Switch
+          testID={props.testID}
+          accessibilityLabel={props.label}
+          accessibilityDescribedBy={describedBy()}
+          checked={props.on()}
+          onChange={({ checked }) => props.onChange(checked)}
+          class="shrink-0 focus-visible:ring-2 focus-visible:ring-now"
+          trackClass="h-[22px] w-[38px] justify-center rounded-full bg-faint p-[2px] checked:bg-now"
+          thumbClass="size-[18px] rounded-full bg-white checked:translate-x-4"
+          thumbStyle={{ boxShadow: "0 1px 2px rgba(0,0,0,.25)" }}
+        />
+      )}
+    />
   );
 }
 
@@ -979,7 +1015,7 @@ export function BotSettingsPage(props: {
           if (!ready()) return null;
           return (
             <Fields ops={ops}>
-              <MemorySection form={form} on={() => draft()?.autoReview === true} problem={() => problems().fields.memory} />
+              <MemorySection form={form} draft={draft} problem={(field) => problems().fields[field]} />
               <ServersSection form={form} servers={servers} problem={() => problems().fields.servers} />
               <RemoveRow form={form} removing={removing} problem={() => problems().form} />
             </Fields>

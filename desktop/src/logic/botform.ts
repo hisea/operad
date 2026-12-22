@@ -14,6 +14,7 @@ import {
   type BotUpdate,
   type McpServer,
   type NewBot,
+  type DreamingStarted,
   type ReviewStarted,
   type SkillOption,
 } from "../api/operad-api";
@@ -27,7 +28,7 @@ export const ACCESS_LEVELS: readonly BotAccess[] = ["plan", "edits", "full"];
 export const DEFAULT_ACCESS: BotAccess = "edits";
 
 /** The rows a refusal can stand under. */
-export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills" | "servers" | "memory";
+export type FormField = "name" | "agent" | "model" | "effort" | "access" | "folder" | "skills" | "servers" | "memory" | "dreaming";
 
 /** What the form holds. `model`, `effort` and `folder` are undefined for the agent's own default, and (new bot) the default folder. */
 export interface BotDraft {
@@ -40,6 +41,8 @@ export interface BotDraft {
   readonly skillPaths: readonly string[];
   /** The bot reflects on its recent chats by itself; a bot's settings show it, a new bot starts without. */
   readonly autoReview: boolean;
+  /** Dreaming runs once a night; shown and starting as the one above. */
+  readonly dreaming: boolean;
 }
 
 export type DraftKey = keyof BotDraft;
@@ -63,7 +66,7 @@ export function startingAccess(agent: AgentOption | undefined): BotAccess {
 export function startingDraft(options: BotOptions): BotDraft | undefined {
   const agent = options.agents[0];
   if (agent === undefined) return undefined;
-  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [], autoReview: false };
+  return { name: "", agent: agent.name, model: undefined, effort: undefined, access: startingAccess(agent), folder: undefined, skillPaths: [], autoReview: false, dreaming: false };
 }
 
 /** The form of a bot that is made already. */
@@ -77,6 +80,7 @@ export function draftOf(bot: Bot): BotDraft {
     folder: bot.folder,
     skillPaths: bot.skillPaths ?? [],
     autoReview: bot.autoReview === true,
+    dreaming: bot.dreaming === true,
   };
 }
 
@@ -167,7 +171,7 @@ function valueOf(draft: BotDraft, key: DraftKey): string | boolean | readonly st
 
 /** The keys of `after` that are not what `before` holds. */
 export function changedKeys(before: BotDraft, after: BotDraft): readonly DraftKey[] {
-  const keys: DraftKey[] = ["name", "agent", "model", "effort", "access", "folder", "skillPaths", "autoReview"];
+  const keys: DraftKey[] = ["name", "agent", "model", "effort", "access", "folder", "skillPaths", "autoReview", "dreaming"];
   return keys.filter((key) => {
     const was = valueOf(before, key);
     const now = valueOf(after, key);
@@ -188,6 +192,7 @@ export function updateBody(after: BotDraft, keys: readonly DraftKey[]): BotUpdat
       const folder = after.folder?.trim() ?? "";
       if (folder !== "") body.folder = folder;
     } else if (key === "autoReview") body.autoReview = after.autoReview;
+    else if (key === "dreaming") body.dreaming = after.dreaming;
     else body.skillPaths = [...after.skillPaths];
   }
   return body;
@@ -241,6 +246,7 @@ const KEY_FIELD: Readonly<Record<DraftKey, FormField>> = {
   folder: "folder",
   skillPaths: "skills",
   autoReview: "memory",
+  dreaming: "dreaming",
 };
 
 /** The refusals left once the tool servers are changed again: their own line and the one above the buttons are gone. */
@@ -508,6 +514,7 @@ export interface SettingsClient {
   changeBot(id: string, body: BotUpdate): Promise<Bot>;
   deleteBot(id: string): Promise<Bot>;
   startReview(id: string): Promise<ReviewStarted>;
+  startDreaming(id: string): Promise<DreamingStarted>;
 }
 
 interface Sent {
@@ -766,16 +773,26 @@ export class BotSettingsForm {
   }
 
   /** Reflect now: the bot reflects on its recent chats; its chat says when reflecting starts and ends. A refusal shows under Memory. */
-  async reviewNow(): Promise<void> {
+  reviewNow(): Promise<void> {
+    return this.start("memory", () => this.client.startReview(this.id));
+  }
+
+  /** Dream now: Dreaming looks at the bot's memory; its chat says what it proposed. A refusal shows under Dreaming. */
+  dreamNow(): Promise<void> {
+    return this.start("dreaming", () => this.client.startDreaming(this.id));
+  }
+
+  /** Asks the server to start something of the bot; a refusal shows under `field` until the next press. */
+  private async start(field: "memory" | "dreaming", ask: () => Promise<unknown>): Promise<void> {
     const fields: Partial<Record<FormField, string>> = { ...this.problems.fields };
-    delete fields.memory;
+    delete fields[field];
     this.problems = { fields, form: this.problems.form };
     this.onChange();
     try {
-      await this.client.startReview(this.id);
+      await ask();
     } catch (error) {
       if (!this.live) return;
-      this.problems = { fields: { ...this.problems.fields, memory: error instanceof Error ? error.message : String(error) }, form: this.problems.form };
+      this.problems = { fields: { ...this.problems.fields, [field]: error instanceof Error ? error.message : String(error) }, form: this.problems.form };
       this.onChange();
     }
   }

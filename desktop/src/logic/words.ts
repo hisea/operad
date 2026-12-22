@@ -382,6 +382,10 @@ const en = {
   reviewAutomaticallyLine: "Reflecting reads the recent chats and proposes what to remember. At most 4 times a day.",
   reviewCommandLine: "Read the recent chats and propose what to remember.",
   reviewNow: "Reflect now",
+  // ADR 0002 D2: Dreaming is the name the owner gave (2026-12-22); its line and its button wait for the owner.
+  dreaming: "Dreaming",
+  dreamingLine: "Once a night at 03:30, Dreaming looks at the bot's memory and proposes how to tidy it.",
+  dreamNow: "Dream now",
   // ADR 0002 D2: the Settings section of worker nodes (not yet approved by the owner). Its button is "Remove", the word above.
   workerNodes: "Worker nodes",
   online: "Online",
@@ -702,6 +706,9 @@ const zhHans: Words = {
   reviewAutomaticallyLine: "回顾会读最近的对话，提议该记住什么。每天最多 4 次。",
   reviewCommandLine: "读最近的对话，提议该记住什么。",
   reviewNow: "立即回顾",
+  dreaming: "梦境整理",
+  dreamingLine: "每天凌晨 3:30 看一遍 Bot 的记忆，提议怎么整理。",
+  dreamNow: "立即整理",
   workerNodes: "Worker 节点",
   online: "在线",
   offline: "离线",

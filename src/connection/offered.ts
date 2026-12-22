@@ -9,7 +9,7 @@
  * each call, so a tool left off it is refused by name, not only left unlisted.
  */
 
-import { botOfReviewChat } from "../bots/index.ts";
+import { botOfApartChat } from "../bots/index.ts";
 import { BOT_MEMORY_TOOL_NAMES, BOT_MEMORY_TOOLS } from "./bot-memory-tools.ts";
 import { BOT_OWN_TOOL_NAMES, BOT_OWN_TOOLS } from "./bot-own-tools.ts";
 import { PROJECT_TOOL_NAMES, PROJECT_TOOLS } from "./project-tools.ts";
@@ -35,7 +35,7 @@ export const BOT_TOOL_NAMES: readonly string[] = [
 ];
 
 /**
- * The tools of a bot's review (ADR 0002 D12): it searches and reads its own
+ * The tools of a bot's review and of its Dreaming (ADR 0002 D12): it searches and reads its own
  * chats and memory and proposes changes to its memory, and has no tool that
  * writes memory or does anything else.
  */
@@ -48,7 +48,7 @@ function allTools(): readonly ToolDefinition[] {
 
 /** The tools a session with this grant sees and may call. */
 export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
-  if (grant.bot !== undefined && botOfReviewChat(grant.session) === grant.bot) {
+  if (grant.bot !== undefined && botOfApartChat(grant.session) === grant.bot) {
     return BOT_OWN_TOOLS.filter((tool) => REVIEW_TOOL_NAMES.includes(tool.name));
   }
   if (grant.bot !== undefined) {

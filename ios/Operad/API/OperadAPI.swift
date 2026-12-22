@@ -36,10 +36,13 @@ public struct Bot: Codable, Sendable, Equatable {
     /// or a message of the person has waited 3 days, never while its chat writes a reply. Absent
     /// when it is off.
     public var autoReview: Bool?
+    /// True when Dreaming runs once a night, at 03:30 in the server's time zone: it looks at the
+    /// memory the bot has written and proposes how to tidy it. Absent when it is off.
+    public var dreaming: Bool?
     /// The id of the bot's chat.
     public var chat: String
 
-    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServer]? = nil, autoReview: Bool? = nil, chat: String) {
+    public init(id: String, name: String, agent: String, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, mcpServers: [McpServer]? = nil, autoReview: Bool? = nil, dreaming: Bool? = nil, chat: String) {
         self.id = id
         self.name = name
         self.agent = agent
@@ -50,6 +53,7 @@ public struct Bot: Codable, Sendable, Equatable {
         self.skillPaths = skillPaths
         self.mcpServers = mcpServers
         self.autoReview = autoReview
+        self.dreaming = dreaming
         self.chat = chat
     }
 }
@@ -184,8 +188,10 @@ public struct BotUpdate: Codable, Sendable, Equatable {
     public var addServersText: String?
     /// True turns on the bot reflecting by itself, false turns it off.
     public var autoReview: Bool?
+    /// True turns Dreaming on, once a night; false turns it off.
+    public var dreaming: Bool?
 
-    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil, autoReview: Bool? = nil) {
+    public init(name: String? = nil, agent: String? = nil, model: String? = nil, effort: String? = nil, folder: String? = nil, access: BotAccess? = nil, skillPaths: [String]? = nil, servers: [McpServerInput]? = nil, serversText: String? = nil, addServersText: String? = nil, autoReview: Bool? = nil, dreaming: Bool? = nil) {
         self.name = name
         self.agent = agent
         self.model = model
@@ -197,6 +203,7 @@ public struct BotUpdate: Codable, Sendable, Equatable {
         self.serversText = serversText
         self.addServersText = addServersText
         self.autoReview = autoReview
+        self.dreaming = dreaming
     }
 }
 
@@ -350,6 +357,16 @@ public struct MemoryRestored: Codable, Sendable, Equatable {
         self.path = path
         self.version = version
         self.backup = backup
+    }
+}
+
+public struct DreamingStarted: Codable, Sendable, Equatable {
+    /// True when Dreaming started, or starts once the bot's reply or reflecting has ended. False
+    /// when it runs or waits already: nothing new is started.
+    public var started: Bool
+
+    public init(started: Bool) {
+        self.started = started
     }
 }
 
@@ -2738,6 +2755,18 @@ public struct OperadAPI: Sendable {
     /// changeWaiting.
     public func sendWaiting(chat: String, message: String) async throws -> WaitingReceipt {
         try await send("POST", path: "/v1/chats/\(Self.segment(chat))/waiting/\(Self.segment(message))/send", query: [], body: Optional<NoBody>.none)
+    }
+
+    /// Start Dreaming of a bot, as the person, whether or not its memory changed: a session of
+    /// the bot apart from its chats, with no tool that writes memory, reads its memory and the
+    /// messages of its chats since the last Dreaming (the newest 80), and proposes in the bot's
+    /// chat how to tidy the memory, at most 5 changes. First the memory lines that ended on a day
+    /// before today are removed, with a backup. It waits while the bot writes a reply or
+    /// reflects. The bot's chat gets a line only when something was proposed or it failed. It
+    /// answers at once; Dreaming goes on. Refused with 409 while a proposal of an earlier
+    /// Dreaming waits for an answer.
+    public func startDreaming(bot: String) async throws -> DreamingStarted {
+        try await send("POST", path: "/v1/bots/\(Self.segment(bot))/dreaming", query: [], body: Optional<NoBody>.none)
     }
 
     /// Start a bot reflecting, as the person: a session of the bot apart from its chats, with no

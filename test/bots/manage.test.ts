@@ -125,6 +125,32 @@ describe("a bot's automatic review", () => {
   });
 });
 
+describe("a bot's Dreaming", () => {
+  test("off by default; turned on and off from the app, written in the file and read back, kept when another field changes", async () => {
+    const w = await world(JSON.stringify({ bots: { ada: { agent: "fake" } } }));
+    try {
+      expect(w.ctx.bots.find("ada")?.dreaming).toBeUndefined();
+      expect((await changeBotInHome(w.ctx, "ada", { dreaming: true })).dreaming).toBe(true);
+      expect(w.file()).toMatchObject({ bots: { ada: { dreaming: true } } });
+      const renamed = await changeBotInHome(w.ctx, "ada", { name: "Ada" });
+      expect([renamed.dreaming, renamed.autoReview]).toEqual([true, undefined]);
+      const read = await readHomeBots(w.home);
+      expect(read.ok && read.bots.find((bot) => bot.id === "ada")?.dreaming).toBe(true);
+      expect((await changeBotInHome(w.ctx, "ada", { dreaming: false })).dreaming).toBeUndefined();
+      expect(JSON.stringify(w.file())).not.toContain("dreaming");
+    } finally {
+      w.close();
+    }
+  });
+
+  test("a value that is not true or false is refused in the file", async () => {
+    const root = await tempRoot();
+    writeFileSync(botsSettingsPath(root), JSON.stringify({ bots: { ada: { agent: "fake", dreaming: "yes" } } }));
+    const read = await readHomeBots(root);
+    expect(read.ok ? "" : read.message).toContain("bots.ada.dreaming");
+  });
+});
+
 async function refusal(work: Promise<unknown>): Promise<{ field: unknown; message: string }> {
   try {
     await work;

@@ -46,6 +46,8 @@ export interface BotChange {
   readonly skillPaths?: readonly string[] | undefined;
   /** Whether the bot reviews its chats by itself. */
   readonly autoReview?: boolean | undefined;
+  /** True when the bot tidies its memory by itself once a night (Dreaming, ADR 0002 D12); off when absent. */
+  readonly dreaming?: boolean | undefined;
   /** All the servers the bot has from now on; each secret is a text, or null to keep the stored one. */
   readonly mcpServers?: readonly McpServerGiven[] | undefined;
   /** Servers added after the ones the bot has, instead of `mcpServers`; one with the name of a server the bot has is refused. */
@@ -158,6 +160,7 @@ export function entryOf(bot: Bot, home: string): Record<string, unknown> {
     ...(bot.access === undefined ? {} : { access: bot.access }),
     ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
     ...(bot.autoReview === true ? { autoReview: true } : {}),
+    ...(bot.dreaming === true ? { dreaming: true } : {}),
     ...(folder === undefined ? {} : { folder }),
     ...(bot.skillPaths.length === 0 ? {} : { skillPaths: bot.skillPaths.map(paths.stored) }),
     ...((bot.mcpServers ?? []).length === 0
@@ -393,6 +396,7 @@ export function botsSignature(bots: readonly (Bot | HomeBot)[]): string {
         access: bot.access,
         keepRunsDays: bot.keepRunsDays,
         autoReview: bot.autoReview === true,
+        dreaming: bot.dreaming === true,
         skillPaths: [...bot.skillPaths],
         mcpServers: bot.mcpServers ?? [],
       })),
@@ -505,6 +509,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       ...(access === undefined ? {} : { access }),
       ...(before.keepRunsDays === undefined ? {} : { keepRunsDays: before.keepRunsDays }),
       ...((change.autoReview ?? before.autoReview) === true ? { autoReview: true } : {}),
+      ...((change.dreaming ?? before.dreaming) === true ? { dreaming: true } : {}),
       skillPaths,
       ...((mcp?.servers ?? before.mcpServers) === undefined ? {} : { mcpServers: mcp?.servers ?? before.mcpServers ?? [] }),
     });

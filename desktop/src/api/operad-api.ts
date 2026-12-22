@@ -37,6 +37,11 @@ export interface Bot {
    * when it is off.
    */
   readonly autoReview?: boolean;
+  /**
+   * True when Dreaming runs once a night, at 03:30 in the server's time zone: it looks at the
+   * memory the bot has written and proposes how to tidy it. Absent when it is off.
+   */
+  readonly dreaming?: boolean;
   /** The id of the bot's chat. */
   readonly chat: string;
 }
@@ -160,6 +165,8 @@ export interface BotUpdate {
   readonly addServersText?: string;
   /** True turns on the bot reflecting by itself, false turns it off. */
   readonly autoReview?: boolean;
+  /** True turns Dreaming on, once a night; false turns it off. */
+  readonly dreaming?: boolean;
 }
 
 export interface AgentOption {
@@ -261,6 +268,14 @@ export interface MemoryRestored {
   readonly version: string;
   /** The backup kept of the file as it was; absent when it was missing or empty. */
   readonly backup?: string;
+}
+
+export interface DreamingStarted {
+  /**
+   * True when Dreaming started, or starts once the bot's reply or reflecting has ended. False
+   * when it runs or waits already: nothing new is started.
+   */
+  readonly started: boolean;
 }
 
 export interface ReviewStarted {
@@ -1723,6 +1738,17 @@ export interface OperadClient {
    */
   sendWaiting(chat: string, message: string, signal?: AbortSignal): Promise<WaitingReceipt>;
   /**
+   * Start Dreaming of a bot, as the person, whether or not its memory changed: a session of
+   * the bot apart from its chats, with no tool that writes memory, reads its memory and the
+   * messages of its chats since the last Dreaming (the newest 80), and proposes in the bot's
+   * chat how to tidy the memory, at most 5 changes. First the memory lines that ended on a day
+   * before today are removed, with a backup. It waits while the bot writes a reply or
+   * reflects. The bot's chat gets a line only when something was proposed or it failed. It
+   * answers at once; Dreaming goes on. Refused with 409 while a proposal of an earlier
+   * Dreaming waits for an answer.
+   */
+  startDreaming(bot: string, signal?: AbortSignal): Promise<DreamingStarted>;
+  /**
    * Start a bot reflecting, as the person: a session of the bot apart from its chats, with no
    * tool that writes memory, reads the messages of its chats since it last reflected (the
    * newest 80) and its memory, and proposes memory changes in the bot's chat. First the memory
@@ -1949,6 +1975,8 @@ export function operadClient(options: OperadClientOptions): OperadClient {
       json<MessageReceipt>(send("POST", `/v1/chats/${segment(chat)}/messages`, body, {}, signal)),
     sendWaiting: (chat, message, signal) =>
       json<WaitingReceipt>(send("POST", `/v1/chats/${segment(chat)}/waiting/${segment(message)}/send`, undefined, {}, signal)),
+    startDreaming: (bot, signal) =>
+      json<DreamingStarted>(send("POST", `/v1/bots/${segment(bot)}/dreaming`, undefined, {}, signal)),
     startReview: (bot, signal) =>
       json<ReviewStarted>(send("POST", `/v1/bots/${segment(bot)}/review`, undefined, {}, signal)),
     startTerminal: (body, signal) =>

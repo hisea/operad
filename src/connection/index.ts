@@ -38,6 +38,14 @@ export {
 } from "./terminals.ts";
 export { toolsOffered, REVIEW_TOOL_NAMES } from "./offered.ts";
 export {
+  dreamingLine,
+  DreamingRefused,
+  DREAMING_WAITS_LINE,
+  openBotDreaming,
+  type BotDreaming,
+  type BotDreamingOptions,
+} from "./bot-dreaming.ts";
+export {
   openBotReviews,
   reviewEndedLine,
   REVIEW_STARTED_LINE,

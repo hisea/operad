@@ -41,6 +41,9 @@ interface World {
   /** The bots a review was started of. */
   readonly reviewed: string[];
   review: () => StubResponse;
+  /** The bots Dreaming was started of. */
+  readonly dreamt: string[];
+  dream: () => StubResponse;
   /** The answers: a function, or a refusal as [status, message, field]. */
   make: (body: Record<string, unknown>) => StubResponse;
   change: (id: string, body: Record<string, unknown>) => StubResponse;
@@ -63,6 +66,8 @@ function world(): World {
     removed: [],
     reviewed: [],
     review: () => ({ status: 202, body: { started: true } }),
+    dreamt: [],
+    dream: () => ({ status: 202, body: { started: true } }),
     make: (body) => {
       const bot = { id: String(body["name"]).toLowerCase(), name: body["name"], agent: body["agent"], chat: `chat-${String(body["name"]).toLowerCase()}`, ...body };
       w.bots = [...w.bots, bot];
@@ -110,6 +115,10 @@ function routes(w: World, origin: string = LOCAL): Record<string, (request: Stub
       const body = JSON.parse(request.body ?? "{}") as Record<string, unknown>;
       w.changed.push({ id: lastPart(request), body });
       return w.change(lastPart(request), body);
+    },
+    [`POST ${origin}/v1/bots/*/dreaming`]: (request) => {
+      w.dreamt.push(decodeURIComponent(request.url.split("/").at(-2) ?? ""));
+      return w.dream();
     },
     [`POST ${origin}/v1/bots/*/review`]: (request) => {
       w.reviewed.push(decodeURIComponent(request.url.split("/").at(-2) ?? ""));
@@ -1060,6 +1069,40 @@ test("Memory: Reflect automatically with its line, a switch that sends the chang
   expect(app.accessibility("id:review-switch")?.description).toBe("this server does not reflect bots");
 });
 
+test("Memory: Dreaming with its line, off at first, a switch that sends the change at once, and Dream now", async () => {
+  const w = world();
+  const app = await settingsPage(w);
+  await app.waitFor("id:row:dreaming");
+  expect(app.texts()).toContain("Dreaming");
+  expect(app.texts()).toContain("Once a night at 03:30, Dreaming looks at the bot's memory and proposes how to tidy it.");
+  expect(app.texts()).toContain("Dream now");
+  expect(app.accessibility("id:dreaming-switch")).toMatchObject({ role: "switch", label: "Dreaming", checked: "false" });
+  await app.press("id:dreaming-switch");
+  await app.waitUntil(() => w.changed.length === 1);
+  expect(w.changed).toEqual([{ id: "research", body: { dreaming: true } }]);
+  await app.waitUntil(() => app.accessibility("id:dreaming-switch")?.checked === "true");
+  expect(app.accessibility("id:review-switch")?.checked).toBe("false");
+  await app.press("id:dream-now");
+  await app.waitUntil(() => w.dreamt.length === 1);
+  expect(w.dreamt).toEqual(["research"]);
+  expect(w.reviewed).toEqual([]);
+  // A refusal shows under Dreaming, not under Reflect automatically.
+  w.dream = () => refused("Answer what Dreaming proposed before it runs again.");
+  await app.press("id:dream-now");
+  await app.waitFor("id:problem:dreaming");
+  expect(app.shows("id:problem:memory")).toBe(false);
+  expect(app.accessibility("id:dreaming-switch")?.description).toBe("Answer what Dreaming proposed before it runs again.");
+});
+
+test("Memory in Chinese: 梦境整理 with its line, and 立即整理", async () => {
+  const w = world();
+  const app = await settingsPage(w, { languages: ["zh-Hans"] });
+  await app.waitFor("id:row:dreaming");
+  expect(app.texts()).toContain("梦境整理");
+  expect(app.texts()).toContain("每天凌晨 3:30 看一遍 Bot 的记忆，提议怎么整理。");
+  expect(app.texts()).toContain("立即整理");
+});
+
 test("Memory in Chinese: 记忆, 自动回顾 with its line, and 立即回顾", async () => {
   const w = world();
   const app = await settingsPage(w, { languages: ["zh-Hans"] });
@@ -1440,7 +1483,7 @@ test("640px: a refusal under its field, and one above the buttons, fit the windo
 test("keyboard: Settings is reached by Tab in the reading order of its rows, Memory and the tool servers after Skills, Remove last", async () => {
   const w = world();
   const app = await settingsPage(w);
-  const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "review-switch", "remove"];
+  const ids = [...CONTROLS.filter((id) => id !== "cancel" && id !== "create"), "review-switch", "dreaming-switch", "remove"];
   const seen: string[] = [];
   for (let step = 0; step < 30; step += 1) {
     await app.keyboard.press("Tab");
@@ -1448,7 +1491,7 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, Mem
   }
   const start = seen.indexOf("field:name");
   expect(start).toBeGreaterThanOrEqual(0);
-  expect(seen.slice(start, start + 15)).toEqual([
+  expect(seen.slice(start, start + 17)).toEqual([
     "field:name",
     "?",
     "?",
@@ -1459,9 +1502,11 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, Mem
     "skill:better-colors",
     "skill:better-layout",
     "skill:writing",
-    // Add a folder…, then after the switch Reflect now and Add a tool server…: a button's focus ring is not told apart here.
+    // Add a folder…, then after the switches Reflect now, Dream now and Add a tool server…: a button's focus ring is not told apart here.
     "?",
     "review-switch",
+    "dreaming-switch",
+    "?",
     "?",
     "?",
     "remove",
