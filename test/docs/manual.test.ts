@@ -164,6 +164,10 @@ const NOT_SETTINGS = new Set([
 ]);
 
 describe("what the manual says", () => {
+  test("names radian only where the names agents.json takes are listed", () => {
+    expect([...PAGES].filter(([, text]) => /radian/iu.test(text)).map(([page]) => page)).toEqual(["settings-agents.md"]);
+  });
+
   test("names no setting that no schema has", () => {
     const paths = SCHEMAS.flatMap((path) => settingRows(readSchema(path)).map((row) => row.path.replaceAll("[]", "")));
     const known = (name: string): boolean => paths.some((path) => `.${path}.`.includes(`.${name}.`));

@@ -9,7 +9,6 @@ operad runs the coding agents installed on the server's computer, with your own 
 - `pi`: pi, which runs inside the server
 - `grok`: Grok
 - `agy`: Antigravity
-- `radian`: radian
 
 Which ones it uses, and how many sessions of each may run at once, is in `agents.json` in [the home](server.md). These limits count for all projects together, because they are the limits of your computer and your subscriptions:
 
@@ -22,7 +21,7 @@ Which ones it uses, and how many sessions of each may run at once, is in `agents
 }
 ```
 
-Only the agents named there are used. With no file, those are claude, pi and codex, one session each. See [Agents settings](settings-agents.md).
+Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every name the file takes is in [Agents settings](settings-agents.md).
 
 ## Queues
 

@@ -12,7 +12,7 @@ When a bot asks, the question is in its chat and in the inbox.
 
 Not every agent can be held at every level:
 
-- claude, pi and radian take all three.
+- claude and pi take all three.
 - agy takes Ask first and Full access.
 - codex and grok take only Full access.
 

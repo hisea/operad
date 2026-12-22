@@ -6,7 +6,7 @@ How to read these lists is in [Settings: where each one is](settings.md). What a
 
 In the home. No page of the apps changes it; edit the file, and the server takes the change at once.
 
-The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agents named in the file are used. With no file, or none named, they are claude, pi and codex with the defaults below.
+The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agents named in the file are used. With no file, or none named, they are claude, pi and codex with the defaults below. What each agent may be allowed to do is in [What an agent may do](access.md); `radian` takes all three levels of access.
 
 ```json agents.json
 {

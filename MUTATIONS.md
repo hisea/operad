@@ -4395,3 +4395,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-tcfq-M25 | docs/user/pairing.md | `pairing.md` names a button only the phone has as one of the desktop app | desktop/test/logic/manual-views.test.ts: a page, a button or a filter is a word the app it speaks of draws |
 | 261221-tcfq-M26 | docs/user/settings-theme.md | an internal word in a list made from a schema | test/docs/manual.test.ts: has one title a page, is in English, and holds no internal name and no person's folder |
 | 261221-tcfq-M27 | desktop/src/logic/manual.gen.json | the packaged app misses a page of the manual | test/heavy/desktop-package.test.ts: packages the real desktop app with its icon, its themes and the user manual |
+| 261221-tcfq-M28 | docs/user/quickstart.md | the quickstart names radian among the agents | test/docs/manual.test.ts: names radian only where the names agents.json takes are listed |

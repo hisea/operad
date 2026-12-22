@@ -3,7 +3,7 @@
 ## What you need
 
 - [Bun](https://bun.com) and git.
-- At least one coding agent, installed and signed in: Claude Code, Codex, pi, Grok, Antigravity (agy) or radian. operad uses your own agents and logins. pi runs inside the server and needs no program of its own.
+- At least one coding agent, installed and signed in: Claude Code, Codex, pi, Grok or Antigravity (agy). operad uses your own agents and logins. pi runs inside the server and needs no program of its own.
 - For the desktop app: macOS, [Native Shell](https://nsh.dev) (`nsh`) and Rust, to package it. There is no download yet.
 
 ## Install
