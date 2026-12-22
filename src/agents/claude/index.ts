@@ -139,8 +139,3 @@ export class ClaudeAdapter implements AgentAdapter {
     });
   }
 }
-
-/** Creates a claude adapter with the given configuration. */
-export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): ClaudeAdapter {
-  return new ClaudeAdapter(options);
-}

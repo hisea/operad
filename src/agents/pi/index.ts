@@ -262,8 +262,3 @@ export class PiAdapter implements AgentAdapter {
     });
   }
 }
-
-/** Creates a pi adapter with the given configuration. */
-export function createPiAdapter(options: PiAdapterOptions): PiAdapter {
-  return new PiAdapter(options);
-}
