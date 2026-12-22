@@ -404,7 +404,10 @@ export function openBotMcp(options: BotMcpOptions): BotMcp {
     }
     if (hash === (pin.hash ?? toolsHash(pin.tools))) {
       // The same tools. A value that became a secret since the pin was written is masked in the kept text now.
-      if (toolsHash(tools) !== toolsHash(pin.tools) || pin.hash !== hash) writePin(store, bot.id, server.name, { ...pin, tools, hash }, mask);
+      // A server that offers the agreed tools again is on: an earlier "no" to other tools no longer holds it off.
+      if (toolsHash(tools) !== toolsHash(pin.tools) || pin.hash !== hash || pin.declined !== undefined) {
+        writePin(store, bot.id, server.name, { ...pin, tools, hash, declined: undefined }, mask);
+      }
       return undefined;
     }
     if (pin.asked?.hash === hash) return "its tools changed and wait for you in the inbox";
