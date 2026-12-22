@@ -99,12 +99,12 @@ describe("an exec link whose queue names a worker node", () => {
   test("brings the link's commit to a tree of its own queue, prepares it and runs there", async () => {
     const w = await nodeWorld();
     try {
-      const after = await w.projects.runChecks(w.id);
+      const after = await w.projects.tasks.runChecks(w.id);
       expect(w.calls.lines.slice(0, 2)).toEqual(["prepare it", "package it"]);
       expect(after.links?.map((link) => `${link.kind} ${link.state}`)).toEqual([
         "code passed", "package passed", "check open",
       ]);
-      await w.projects.runChecks(w.id);
+      await w.projects.tasks.runChecks(w.id);
       expect(w.calls.lines.at(-1)).toBe("check it");
       expect(new Set(w.calls.commits).size).toBe(1);
       // Place 0 of one queue is not the tree of place 0 of the other.
@@ -117,7 +117,7 @@ describe("an exec link whose queue names a worker node", () => {
   test("fails when a tracked file of the node's tree differs after the run", async () => {
     const w = await nodeWorld((line) => (line.startsWith("git ") ? "a.txt\n" : ""));
     try {
-      const after = await w.projects.runChecks(w.id);
+      const after = await w.projects.tasks.runChecks(w.id);
       expect(after.lastFailure).toBe("package changed files: a.txt");
       expect(after.links?.at(-1)?.state).toBe("returned");
     } finally {

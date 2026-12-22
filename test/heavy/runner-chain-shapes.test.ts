@@ -132,21 +132,6 @@ describe("a chain without the review or the check", () => {
     }
   });
 
-  test("code and check wait to be accepted when the task's done rule says so", async () => {
-    const w = await chainWorld({ chain: ["code", "check"], settings: { doneBy: "accept" } });
-    try {
-      const task = w.open("asks");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      await w.reach(task.id, (item) => item.state === "pending" && item.chainRun?.position === 2);
-      expect(w.task(task.id).reason).toBe("waiting for you to accept the task");
-      expect(w.runner.tasks.list().some((item) => item.review !== undefined)).toBe(false);
-      w.accept(task.id);
-      await w.done(task.id);
-    } finally {
-      await w.close();
-    }
-  });
-
   test("a chain with no check still merges only when the checks pass on the merged content", async () => {
     const w = await chainWorld({ chain: ["code"], settings: { doneBy: "checks" } });
     try {
@@ -185,20 +170,6 @@ describe("a chain without the review or the check", () => {
     }
   });
 
-  test("a chain that changed nothing ends with its last link's message and no check", async () => {
-    const w = await chainWorld({ chain: ["code", "read", "check", "review"] });
-    try {
-      const task = w.open("nothing");
-      says(await w.adapter.session(), "No change needed.");
-      says(await w.adapter.session(), "I agree: nothing to do.");
-      const done = await w.done(task.id);
-      expect(done.result).toBe("I agree: nothing to do.");
-      expect(done.changed).toBe(false);
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 read passed"]);
-    } finally {
-      await w.close();
-    }
-  });
 });
 
 describe("the kinds given for one task", () => {

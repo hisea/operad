@@ -90,6 +90,12 @@ Run before you say a change is done. It must pass.
 bash scripts/verify.sh
 ```
 
+While working, `bash scripts/verify.sh quick` (`scripts/quick.ts`) runs the type
+check, the lint and only the light test files that reach a changed file through
+their imports, in under a minute for an ordinary change. It never replaces the
+check above, or the check of a task or a merge: it runs nothing of `test/heavy/`
+and misses a test that reads a file or starts a program without importing it.
+
 It runs `scripts/check.ts` from `scripts/verify.sh`. The script compares the
 work tree, committed, uncommitted and untracked, with the merge base of the
 main branch, sorts the changed files into documents, desktop, phone and server

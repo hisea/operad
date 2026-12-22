@@ -12,11 +12,12 @@ import {
 import {
   agentLinkPassed,
   chainFailed,
+  linkPassed,
   mergeCheckDecides,
   replyChanges,
   replyReturn,
 } from "../../src/tasks/chain-run.ts";
-import { beginNextWorkLink } from "../../src/tasks/links.ts";
+import { beginNextWorkLink, startOwnLink } from "../../src/tasks/links.ts";
 import { readTask, saveTask } from "../../src/tasks/persistence.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -135,6 +136,66 @@ describe("a chain's moves", () => {
     expect(mergeCheckDecides({ ...end, checked: 2 })).toBe(false);
     expect(mergeCheckDecides({ ...end, failedRevision: 2 })).toBe(false);
     expect(mergeCheckDecides({ ...end, chainRun: undefined })).toBe(false);
+  });
+});
+
+const PLAN = agent("plan", false);
+const READ = agent("read", false);
+
+/** The chain, where it stands, its links, and the task as the passing link leaves it. */
+const ENDS: readonly (readonly [string, readonly ChainLink[], number, Partial<Task>, Partial<Task>])[] = [
+  ["a check before a review opens the review", CHAIN, 2, {}, { state: "working", step: "review" }],
+  ["a review before a check goes on to it", [agent("code", true), agent("review", false, true), CHECK], 1, { step: "review" }, { state: "working", step: "check" }],
+  ["the last link, with changes, waits for acceptance", [agent("code", true), CHECK], 1, {}, { state: "pending", reason: "waiting for you to accept the task" }],
+  ["nothing changed and no agent left: done, with no check or review", [agent("code", true), READ, CHECK, agent("review", false, true)], 1, { changed: false, result: "Nothing to do." }, { state: "done", result: "Nothing to do.", changed: false }],
+  ["nothing changed, a person still to ask: they are asked", [PLAN, { kind: "look", doer: "person", changes: false, reviews: false }], 0, { changed: false, step: "work" }, { state: "pending", reason: "waiting for you to approve the look link" }],
+];
+
+describe("where a passing link leaves the chain", () => {
+  test.each([...ENDS])("%s", (_name, chain, position, more, expected) => {
+    const link = chain[position]?.kind ?? "";
+    const next = linkPassed(standing(position, [open(position + 1, link, 1)], { chain, ...more }), 10);
+    for (const [key, value] of Object.entries(expected)) {
+      expect([key, next[key as keyof Task]]).toEqual([key, value]);
+    }
+  });
+
+  test("a failure with no changing link before it waits, and the reply goes to the read-only link", () => {
+    const chain = [PLAN, CHECK, agent("code", true)];
+    const at = standing(1, [passed(1, "plan", 1), open(2, "check", 3)], { chain });
+    const waits = chainFailed(at, { reason: "the reason" }, 10, 2);
+    expect(waits).toMatchObject({ state: "pending", reason: "the reason", accepted: false, chainRun: { position: 1 } });
+    const told = { ...waits, ...replyChanges(waits, true) };
+    expect(replyReturn(waits, told, 11)).toMatchObject({ state: "queued", chainRun: { position: 0, rounds: 0 } });
+  });
+
+  test("a reply to a waiting chain goes to the nearest agent link before, a read-only one included", () => {
+    const chain = [agent("code", true), READ, CHECK];
+    const waiting = standing(3, [passed(1, "code", 1), passed(2, "read", 3), passed(3, "check", 5)], {
+      chain, state: "pending", step: undefined,
+    });
+    const told = { ...waiting, ...replyChanges(waiting, true) };
+    expect(replyReturn(waiting, told, 10)).toMatchObject({ chainRun: { position: 1, rounds: 0 } });
+  });
+
+  test("a merge that failed returns to the changing link and takes the acceptance back", () => {
+    const merging = standing(2, [passed(1, "code", 1), passed(2, "check", 3)], {
+      chain: [agent("code", true), CHECK], step: "merge", accepted: true, acceptedBy: "person",
+    });
+    const back = chainFailed(merging, { text: "conflict", reason: "conflict" }, 10, 3);
+    expect(back).toMatchObject({ state: "queued", accepted: false, chainRun: { position: 0, rounds: 1 } });
+    expect(back.acceptedBy).toBeUndefined();
+  });
+});
+
+describe("where the chain's own link begins", () => {
+  test.each([
+    ["not yet recorded", undefined, false, "new"],
+    ["entered again with commits of its own: keeps its first", "first", false, "first"],
+    ["entered again on a branch with none: where the branch is now", "first", true, "new"],
+  ] as const)("%s", (_name, began, fresh, kept) => {
+    const link: TaskLink = { ...open(1, "image", 1), ...(began === undefined ? {} : { startCommit: began }) };
+    expect(startOwnLink(standing(0, [link], { step: "work" }), "new", fresh).links?.[0]?.startCommit).toBe(kept);
   });
 });
 

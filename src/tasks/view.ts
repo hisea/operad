@@ -3,6 +3,7 @@
  * HTTP task detail. Pure functions over a task record; no I/O.
  */
 
+import { commandText } from "./project-settings.ts";
 import { linkWithOutput } from "./exec-link.ts";
 import type { TaskLink } from "./links.ts";
 import { openPersonLink } from "./person-link.ts";
@@ -20,7 +21,7 @@ export function taskChainView(task: Task): readonly Record<string, unknown>[] | 
       ? {}
       : {
           commands: link.commands.map((command) =>
-            typeof command === "string" ? command : command.run,
+            commandText(command),
           ),
         }),
     changes: link.changes,

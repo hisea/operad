@@ -11,7 +11,7 @@
 
 import { rm } from "node:fs/promises";
 import type { Clock } from "../platform/process-group.ts";
-import type { CheckCommand, FailedRerun, ProjectSettings } from "../tasks/project-settings.ts";
+import { commandQueue, type CheckCommand, type FailedRerun, type ProjectSettings } from "../tasks/project-settings.ts";
 import type { CheckWaitHooks } from "../tasks/types.ts";
 import {
   acquireCheckPlace,
@@ -30,11 +30,6 @@ import {
 import { createProjectLogger, type CapLogOptions, type ProjectLogger } from "./log.ts";
 import { acquireWorkerPlace } from "./node-check.ts";
 import type { WorkerNodeHost } from "./node-session.ts";
-
-/** The queue an entry names, absent for a plain command line. */
-export function queueOfCheck(command: CheckCommand): string | undefined {
-  return typeof command === "string" ? undefined : command.queue;
-}
 
 /**
  * The entries of several lists as one list, each distinct entry once. An entry is
@@ -86,7 +81,7 @@ export function groupChecks(
   const order: (string | undefined)[] = [];
   const found = new Map<string | undefined, { commands: CheckCommand[]; numbers: number[] }>();
   commands.forEach((command, index) => {
-    const queue = queueOfCheck(command) ?? settings.checksQueue;
+    const queue = commandQueue(command) ?? settings.checksQueue;
     let group = found.get(queue);
     if (group === undefined) {
       group = { commands: [], numbers: [] };
