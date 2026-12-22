@@ -28,6 +28,7 @@ import {
   type Month,
 } from "../src/logic/scheduled";
 import { shortModel } from "../src/logic/steps";
+import { modelTextFrom } from "../src/logic/modelnames";
 import { stateIcon } from "../src/logic/stateicon";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import { shadow } from "./raised";
@@ -428,10 +429,16 @@ export function ScheduledTaskPage(props: { readonly client: OperadClient; readon
                         <Text testID="next" class="text-sm leading-[18px] text-weak">{when}</Text>
                       </>
                     )}
-                    {shortModel(task.model) === "" ? null : (
+                    {modelTextFrom(task) === "" ? null : (
                       <>
                         <View class="flex-1" />
-                        <Text testID="model" class="text-sm leading-[18px] text-weak">{shortModel(task.model)}</Text>
+                        <Text
+                          testID="model"
+                          {...(task.model === undefined || task.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{task.model}</Text> })}
+                          class="text-sm leading-[18px] text-weak"
+                        >
+                          {modelTextFrom(task)}
+                        </Text>
                       </>
                     )}
                   </View>

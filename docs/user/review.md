@@ -19,7 +19,7 @@ This is the review of a task's change by an agent. What a bot does with its own 
 }
 ```
 
-- `queue`: the queue whose agent reviews. It can be on [a worker node](worker-nodes.md), with pi.
+- `queue`: the queue whose agent reviews. It can be on [a worker node](worker-nodes.md), with claude or pi.
 - `rounds`: how many times a review sends the task back before it waits for the person, default `2`.
 
 What the reviewer looks at is in the project's `.operad/brief/review.md`. Without the setting no review starts by itself; `open_review` starts one from [an agent session](lead.md).

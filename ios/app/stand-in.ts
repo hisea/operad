@@ -48,6 +48,8 @@ export interface StandIn {
     broken?: string;
     /** Only the search of the text is refused with this line while it is set. */
     unsearchable?: string;
+    /** An answer of its own for a read of the wiki, by URL; undefined leaves the read to the list. */
+    hook?: (url: URL) => Answer | undefined;
   };
   /** Details of tasks by id (for the check of a pending task). */
   details: Record<string, unknown>;
@@ -77,6 +79,8 @@ export interface StandIn {
   inboxReads: number;
   /** How long the answers to the list of projects take, in milliseconds, after the first (the one pairing makes). */
   projectsDelay: number;
+  /** How long the first answer to the list of projects takes, in milliseconds. */
+  projectsFirstDelay: number;
   projectsReads: number;
   /** Every request is refused with 401 while true. */
   refuse: boolean;
@@ -116,6 +120,7 @@ export function makeStandIn(): StandIn {
     opened: [],
     inboxReads: 0,
     projectsDelay: 0,
+    projectsFirstDelay: 0,
     projectsReads: 0,
     refuse: false,
     seen: [],
@@ -141,7 +146,8 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
     guard((request) => {
       const url = new URL(request.url);
       w.wiki.reads.push(`${url.pathname}${url.search}`);
-      return w.wiki.broken === undefined ? answer(url) : { status: 409, body: { message: w.wiki.broken } };
+      if (w.wiki.broken !== undefined) return { status: 409, body: { message: w.wiki.broken } };
+      return w.wiki.hook?.(url) ?? answer(url);
     });
   return {
     [`GET ${server}/v1/wiki`]: wiki(() => ({ body: { notes: w.wiki.notes } })),
@@ -154,7 +160,7 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       w.wiki.unsearchable === undefined ? { body: { notes: w.wiki.hits[url.searchParams.get("q") ?? ""] ?? [] } } : { status: 409, body: { message: w.wiki.unsearchable } },
     ),
     [`GET ${server}/v1/projects`]: guard(() => ({
-      delay: (w.projectsReads += 1) === 1 ? 0 : w.projectsDelay,
+      delay: (w.projectsReads += 1) === 1 ? w.projectsFirstDelay : w.projectsDelay,
       body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },
     })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),

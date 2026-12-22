@@ -15,6 +15,7 @@ import {
   startMcpServer,
   type ChannelNotification,
   type Chats,
+  type ModelCatalog,
   type OwnSearch,
   type SecretMask,
   type Store,
@@ -38,6 +39,8 @@ export interface FixtureOptions {
   readonly prepareFolder?: (folder: string) => void;
   /** The search a bot's session uses, made once the store is open. */
   readonly ownSearch?: (store: Store, root: string) => OwnSearch;
+  /** What the agents say of their models. */
+  readonly models?: ModelCatalog;
   /** The one set of secret values every chat and call is masked with. */
   readonly mask?: SecretMask;
   /** Sessions of the agent that may run at once; one without it. */
@@ -96,6 +99,7 @@ export async function fixture(options: FixtureOptions = {}) {
     tasks: home,
     home: join(root, "home"),
     agentNames: ["fake", "claude", "pi"],
+    ...(options.models === undefined ? {} : { models: options.models }),
     log: (line) => logged.push(line),
     ...(options.ownSearch === undefined ? {} : { ownSearch: options.ownSearch(store, root) }),
     ...(options.mask === undefined ? {} : { mask: options.mask }),

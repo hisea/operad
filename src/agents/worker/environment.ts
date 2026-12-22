@@ -332,6 +332,20 @@ function allowed(name: string): boolean {
   return lower.startsWith(VERTEX_PREFIX);
 }
 
+/**
+ * The variables of `env` without any that names a provider or an account: on a
+ * worker node claude signs in as the person signed in there, and by nothing else.
+ */
+export function withoutAccountNames(env: Readonly<Record<string, string>>): Record<string, string> {
+  const names = new Set(PROVIDER_NAMES.map((name) => name.toLowerCase()));
+  return Object.fromEntries(
+    Object.entries(env).filter(([name]) => {
+      const lower = name.toLowerCase();
+      return !names.has(lower) && !lower.startsWith(VERTEX_PREFIX);
+    }),
+  );
+}
+
 function quotedNames(value: unknown, found: Set<string>): void {
   if (typeof value === "string") {
     for (const match of value.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g)) {

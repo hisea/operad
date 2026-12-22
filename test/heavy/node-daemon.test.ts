@@ -6,6 +6,7 @@ import { sourceCommit } from "../../src/connection/node-version.ts";
 import { RESTART_EXIT_CODE } from "../../src/cli/node-daemon.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { Lines } from "../fixtures/lines.ts";
+import { installScriptedClaude } from "../fixtures/scripted-claude-install.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -68,8 +69,12 @@ async function joinedFolder(served: Served): Promise<string> {
 }
 
 function startDaemon(dir: string): { readonly child: Bun.Subprocess<"ignore", "ignore", "pipe">; readonly err: Lines } {
+  // A daemon asks its claude for its version: it finds the scripted one first, never this machine's own.
+  const bin = join(dir, "..", "test-bin");
+  installScriptedClaude(bin);
   const child = Bun.spawn({
     cmd: [process.execPath, OPERAD, "node", "run", "--dir", dir],
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
     stdin: "ignore",
     stdout: "ignore",
     stderr: "pipe",
@@ -90,7 +95,7 @@ describe("the worker node daemon, as real processes", () => {
     const first = await startServer(home, ownVersion(), 0, "linux");
     const dir = await joinedFolder(first);
     const daemon = startDaemon(dir);
-    await first.out.next((line) => line === `worker node linux: online, version ${ownVersion().commit.slice(0, 12)}`, 0);
+    await first.out.next((line) => line.startsWith(`worker node linux: online, version ${ownVersion().commit.slice(0, 12)}, with claude `), 0);
     await daemon.err.next((line) => line.endsWith(`connected to http://127.0.0.1:${first.port} as linux, version ${ownVersion().commit.slice(0, 12)}`), 0);
 
     // Taken before the kill: the daemon sees the drop at once, and may print

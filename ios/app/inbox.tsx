@@ -137,7 +137,13 @@ function WorkingRow(props: { readonly task: TaskSummary; readonly last: boolean;
         {line === "" ? null : (
           <View class="flex-row items-center gap-2">
             <AgentIcon agent={props.task.agent} color={token("weak")} />
-            <Text class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1">{() => workingLine(props.task, props.now())}</Text>
+            <Text
+              testID="row-line"
+              {...(props.task.model === undefined || props.task.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.task.model}</Text> })}
+              class="min-w-0 flex-1 text-sm leading-[18px] tabular-nums text-weak line-clamp-1"
+            >
+              {() => workingLine(props.task, props.now())}
+            </Text>
           </View>
         )}
         <View class="mt-1">

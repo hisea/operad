@@ -21,7 +21,7 @@ import { agentSettingsFor } from "../../src/agents/settings.ts";
 import { validateBotsSettings } from "../../src/bots/index.ts";
 import { DEFAULT_MEMORY_CAPS } from "../../src/bots/memory.ts";
 import { projectSettingsFromText } from "../../src/tasks/index.ts";
-import { nodeRunsOnlyPi } from "../../src/projects/node-agent.ts";
+import { nodeRunsOnlyThose } from "../../src/projects/node-agent.ts";
 import { unknownWorkerNodeReason, workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
 import { WAITING_FOR_ACCEPTANCE, waitingForApproval } from "../../src/tasks/waiting.ts";
@@ -151,7 +151,7 @@ const NOT_SETTINGS = new Set([
   // Commands, branches, folders and what a command prints.
   "sudo", "su", "pkill", "killall", "open", "nsh", "main", "origin", "ios", "wiki", "Inbox", "telegram", "themes", "operad-desktop", "FAIL",
   // The environment, and an example's name.
-  "OPERAD_HOME", "OPERAD_PORT", "OPERAD_MCP_URL", "OPERAD_TOKEN", "OPERAD_TOKEN_FILE", "OPERAD_NODE_DIR", "$OPERAD_HOME", "greeter-lead", "linux", "linux-pi",
+  "OPERAD_HOME", "OPERAD_PORT", "OPERAD_MCP_URL", "OPERAD_TOKEN", "OPERAD_TOKEN_FILE", "OPERAD_NODE_DIR", "$OPERAD_HOME", "greeter-lead", "linux", "linux-agents",
   // What the pasted JSON of a tool server calls its environment.
   "env",
   // Files.
@@ -215,7 +215,7 @@ describe("what the manual says", () => {
   test("quotes the reasons a task waits as the server says them", () => {
     const said = [
       WAITING_FOR_ACCEPTANCE, waitingForApproval("…"), waitingForApproval("approve"), "waiting for tasks: …", "waiting to merge",
-      workerNodeDoesNotAnswer("…"), workerNodeDoesNotAnswer("linux"), unknownWorkerNodeReason("…", "…"), nodeRunsOnlyPi({ queue: "linux-pi", name: "linux" }),
+      workerNodeDoesNotAnswer("…"), workerNodeDoesNotAnswer("linux"), unknownWorkerNodeReason("…", "…"), nodeRunsOnlyThose({ queue: "linux-agents", name: "linux" }),
     ];
     const quoted = [...PAGES.values()].flatMap((text) => [...prose(text).matchAll(/`((?:waiting (?:for|to) |worker node |queue "[^"]*" names )[^`]*)`/gu)].map((match) => match[1] ?? ""));
     expect([...new Set(quoted)].sort()).toEqual([...said].sort());

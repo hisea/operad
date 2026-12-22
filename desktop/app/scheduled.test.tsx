@@ -132,8 +132,8 @@ test("the page of one task: its rule and next time, Pause, and the runs by month
   // A run whose checks failed says so; one that stopped on another failure and one closed by hand say their state.
   expect(app.texts().filter((line) => line === "Checks failed")).toHaveLength(1);
   expect(app.texts().filter((line) => line === "Closed")).toHaveLength(2);
-  // The model is at the right of the rule's line, short, and the page is not paused.
-  expect(app.texts()).toContain("sonnet");
+  // The model is at the right of the rule's line, by the name its agent gives it, and the page is not paused.
+  expect(app.texts()).toContain("Sonnet 5.6");
   expect(app.shows("id:paused")).toBe(false);
 });
 

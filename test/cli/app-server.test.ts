@@ -242,7 +242,7 @@ describe("preparing the server", () => {
   test("a service launchd refuses to load again is an error", async () => {
     const at = await serving("1.0.1", "1.0.0");
     const host = launchd({ loaded: true, refuses: true });
-    expect(prepareServer(options(at, host))).rejects.toThrow("launchctl bootstrap failed: Input/output error");
+    await expect(prepareServer(options(at, host))).rejects.toThrow("launchctl bootstrap failed: Input/output error");
   });
 
   test("an older app runs the newer server and touches nothing", async () => {

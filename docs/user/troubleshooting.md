@@ -31,7 +31,7 @@ The reason is beside the task's state.
 - `waiting for you to accept the task`: the person reads it and presses **Done**. See [Acceptance](acceptance.md).
 - `waiting for you to approve the … link`: the person approves that step with **Done**. See [Kinds and chains](chains.md).
 - `waiting to merge`: another task is being merged.
-- `worker node "…" does not answer`, or `… runs only the agent pi`: see [Worker nodes](worker-nodes.md).
+- `worker node "…" does not answer`, or `… runs only the agents claude and pi`: see [Worker nodes](worker-nodes.md).
 - Checks fail again and again, though the tests pass for the person: a check runs in a fresh copy of the repository. What is not committed, or missing from `prepare`, is not there.
 
 ## An agent does not work
