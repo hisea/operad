@@ -3,7 +3,6 @@
 import { join } from "node:path";
 import { manualClock, type ManualClock } from "../../support.ts";
 import type {
-  CommandClose,
   CommandResult,
   CommandRunner,
   SourceEnv,
@@ -85,48 +84,5 @@ export function testEnv(overrides: Partial<SourceEnv> = {}): SourceEnv {
     clock: manualClock(),
     timeoutMs: 10_000,
     ...overrides,
-  };
-}
-
-/** A started command whose test controls its close and records each request line. */
-export function scriptedStart(
-  onLine: (line: string) => void,
-  options: {
-    readonly onRequest?: (message: Record<string, unknown>, close: (result: CommandClose) => void) => void;
-  } = {},
-): {
-  readonly started: (startOptions: StartCommandOptions) => { readonly writeLine: (line: string) => void };
-  readonly lines: string[];
-  readonly stopped: () => number;
-  readonly close: (result: CommandClose) => void;
-  readonly emit: (line: string) => void;
-} {
-  const lines: string[] = [];
-  let stopCount = 0;
-  let closeOnce = (result: CommandClose): void => {
-    void result;
-  };
-  return {
-    lines,
-    stopped: () => stopCount,
-    close: (result) => closeOnce(result),
-    emit: (line) => onLine(line),
-    started: (startOptions) => {
-      const closed = new Promise<void>((resolve) => {
-        closeOnce = (result) => {
-          resolve();
-          startOptions.onClose(result);
-        };
-      });
-      void closed;
-      void options.onRequest;
-      return {
-        writeLine: (line) => {
-          lines.push(line);
-          const message = JSON.parse(line) as Record<string, unknown>;
-          options.onRequest?.(message, closeOnce);
-        },
-      };
-    },
   };
 }

@@ -129,7 +129,6 @@ const argv = process.argv.slice(2);
 const mode = process.env.FAKE_RADIAN_MODE ?? "done";
 const recordPath = process.env.FAKE_RADIAN_RECORD;
 const marker = process.env.FAKE_RADIAN_MARKER;
-const calls = process.env.FAKE_RADIAN_CALLS;
 const release = process.env.FAKE_RADIAN_RELEASE;
 
 function after(name) {
@@ -142,7 +141,6 @@ if (argv.includes("--version")) {
   process.exit(0);
 }
 
-if (calls) appendFileSync(calls, String(process.pid) + "\n");
 
 const record = {
   argv,
