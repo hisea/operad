@@ -68,6 +68,8 @@ export interface Clock {
   setTimeout(handler: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
   sleep(ms: number): Promise<void>;
+  /** The clock's current time in milliseconds, when the clock can tell it. */
+  now?(): number;
 }
 
 /** The clock a real run uses. */
@@ -76,6 +78,7 @@ export const systemClock: Clock = {
   clearTimeout: (handle) =>
     globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
   sleep: (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms)),
+  now: () => Date.now(),
 };
 
 /** How much output the tail keeps; enough for the last lines of a long run. */
@@ -98,6 +101,12 @@ export interface LineRunOptions {
   /** Writes each complete line to the log at once, for output a reader follows. */
   readonly live?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
+  /**
+   * Says whether a line of output holds the timeout: while the last line the
+   * line wrote matches, the time spent there does not count against the
+   * timeout. The next line that does not match resumes the count.
+   */
+  readonly timeoutHold?: ((line: string) => boolean) | undefined;
   /** How long the line may write no output before its group is stopped. */
   readonly stallMs?: number | undefined;
   readonly signal: AbortSignal;
@@ -160,19 +169,33 @@ class Output {
   private readonly logger: StepLogger | undefined;
   private readonly clock: Clock;
   private readonly onOutput: (() => void) | undefined;
+  private readonly onLine: ((line: string) => void) | undefined;
+  private lineCarry = "";
   private readonly live: boolean;
 
-  constructor(logger: StepLogger | undefined, clock: Clock, onOutput?: () => void, live = false) {
+  constructor(
+    logger: StepLogger | undefined,
+    clock: Clock,
+    onOutput?: () => void,
+    live = false,
+    onLine?: (line: string) => void,
+  ) {
     this.logger = logger;
     this.clock = clock;
     this.onOutput = onOutput;
     this.live = live;
+    this.onLine = onLine;
   }
 
   push(text: string): void {
     if (text.length === 0) return;
     this.tail = (this.tail + text).slice(-TAIL_LIMIT);
     this.onOutput?.();
+    if (this.onLine !== undefined) {
+      const lines = (this.lineCarry + text).split("\n");
+      this.lineCarry = lines.pop() ?? "";
+      for (const line of lines) this.onLine(line);
+    }
     if (this.logger === undefined) return;
 
     this.buffer += text;
@@ -194,6 +217,11 @@ class Output {
 
   async end(): Promise<void> {
     this.cancelFlush();
+    if (this.lineCarry.length > 0) {
+      const last = this.lineCarry;
+      this.lineCarry = "";
+      this.onLine?.(last);
+    }
     if (this.logger !== undefined) {
       if (this.buffer.length > 0) {
         const complete = this.buffer;
@@ -558,7 +586,14 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
           killWindowsTree(options.jobKernel ?? realJobKernel(), pid, signal)
       : undefined;
   let resetStallForOutput = (): void => {};
-  const output = new Output(options.logger, clock, () => resetStallForOutput(), options.live === true);
+  let holdTimeoutForLine = (_line: string): void => {};
+  const output = new Output(
+    options.logger,
+    clock,
+    () => resetStallForOutput(),
+    options.live === true,
+    (line) => holdTimeoutForLine(line),
+  );
   let child: ChildProcess;
   try {
     if (windowsKill === undefined) {
@@ -658,13 +693,43 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   let stalled = false;
   let cancelled = false;
   let timer: unknown;
-  if (options.timeoutMs !== undefined) {
+  let timeoutRemaining = options.timeoutMs;
+  let timeoutStartedAt = 0;
+  let timeoutPaused = false;
+  const clockNow = (): number => clock.now?.() ?? Date.now();
+  const clearTimeoutTimer = (): void => {
+    if (timer === undefined) return;
+    clock.clearTimeout(timer);
+    timer = undefined;
+  };
+  const armTimeout = (): void => {
+    if (timeoutRemaining === undefined || timeoutPaused || finished) return;
+    timeoutStartedAt = clockNow();
     timer = clock.setTimeout(() => {
       if (finished) return;
+      timer = undefined;
       timedOut = true;
       void stop();
-    }, options.timeoutMs);
-  }
+    }, timeoutRemaining);
+  };
+  const holdTimeout = (held: boolean): void => {
+    if (timeoutRemaining === undefined || finished) return;
+    if (held && !timeoutPaused) {
+      if (timer !== undefined) {
+        clearTimeoutTimer();
+        timeoutRemaining = Math.max(0, timeoutRemaining - (clockNow() - timeoutStartedAt));
+      }
+      timeoutPaused = true;
+    } else if (!held && timeoutPaused) {
+      timeoutPaused = false;
+      armTimeout();
+    }
+  };
+  holdTimeoutForLine = (line: string): void => {
+    if (options.timeoutHold === undefined) return;
+    holdTimeout(options.timeoutHold(line));
+  };
+  armTimeout();
   let stallTimer: unknown;
   const clearStall = (): void => {
     if (stallTimer === undefined) return;
@@ -724,7 +789,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
 
   if (startup.kind !== "ready") {
     finished = true;
-    if (timer !== undefined) clock.clearTimeout(timer);
+    clearTimeoutTimer();
     clearStall();
     options.signal.removeEventListener("abort", onAbort);
     await stop();
@@ -774,7 +839,7 @@ export async function runLine(options: LineRunOptions): Promise<LineOutcome> {
   ]);
 
   finished = true;
-  if (timer !== undefined) clock.clearTimeout(timer);
+  clearTimeoutTimer();
   clearStall();
   options.signal.removeEventListener("abort", onAbort);
 

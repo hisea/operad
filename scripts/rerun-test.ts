@@ -21,8 +21,10 @@ import {
   RunProcessGuard,
   TEST_TIMEOUT_MS,
   leftoverEntries,
+  patternMatchesHeavyTest,
   removeScratch,
   reportLeftovers,
+  withHeavyLock,
 } from "./check.ts";
 
 /** The status `run-tests.sh` and the check use when a test left temporary entries. */
@@ -62,6 +64,10 @@ export interface RerunOptions {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly writeError?: ((text: string) => void) | undefined;
+  readonly log?: ((line: string) => void) | undefined;
+  readonly lockPath?: string | undefined;
+  readonly lockClock?: (() => number) | undefined;
+  readonly lockWait?: ((ms: number) => Promise<void>) | undefined;
 }
 
 /** Runs the tests `pattern` matches and returns the exit status for the rerun. */
@@ -83,58 +89,67 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
   // A run id of its own, as the check has: a process the test leaves alive carries it.
   const runId = randomUUID();
   env[CHECK_RUN_ENV] = runId;
-  try {
-    const output = join(reports, "rerun.out");
-    const fd = openSync(output, "w");
-    let exitCode = 1;
+  const run = async (): Promise<number> => {
     try {
-      const child = Bun.spawn(
-        [
-          "bun",
-          "test",
-          "--timeout",
-          String(TEST_TIMEOUT_MS),
-          "--preload",
-          preload,
-          "-t",
-          pattern,
-          "--reporter=junit",
-          `--reporter-outfile=${report}`,
-        ],
-        { cwd: options.cwd, env, stdin: "ignore", stdout: fd, stderr: fd },
-      );
-      exitCode = await child.exited;
+      const output = join(reports, "rerun.out");
+      const fd = openSync(output, "w");
+      let exitCode = 1;
+      try {
+        const child = Bun.spawn(
+          [
+            "bun",
+            "test",
+            "--timeout",
+            String(TEST_TIMEOUT_MS),
+            "--preload",
+            preload,
+            "-t",
+            pattern,
+            "--reporter=junit",
+            `--reporter-outfile=${report}`,
+          ],
+          { cwd: options.cwd, env, stdin: "ignore", stdout: fd, stderr: fd },
+        );
+        exitCode = await child.exited;
+      } finally {
+        closeSync(fd);
+      }
+      // The text is passed on for the log; the verdict never reads it.
+      const text = readFileSync(output, "utf8");
+      process.stdout.write(text.endsWith("\n") || text.length === 0 ? text : `${text}\n`);
+      let xml = "";
+      try {
+        xml = readFileSync(report, "utf8");
+      } catch {
+        writeError("rerun-test: bun wrote no report\n");
+      }
+      const counts = countJunit(xml);
+      const leftovers = leftoverEntries(scratch, testsRoot);
+      if (leftovers.total > 0) {
+        for (const line of leftovers.lines) writeError(`${line}\n`);
+        return LEFTOVER_EXIT;
+      }
+      if (reportLeftovers(await new RunProcessGuard(runId).findLeftovers(), (line) => writeError(`${line}\n`))) {
+        return LEFTOVER_PROCESS_EXIT;
+      }
+      const problem = rerunProblem(counts, exitCode);
+      if (problem !== undefined) {
+        writeError(`rerun-test: ${pattern} did not pass: ${problem}\n`);
+        return 1;
+      }
+      return 0;
     } finally {
-      closeSync(fd);
+      removeScratch(reports);
+      removeScratch(scratch);
     }
-    // The text is passed on for the log; the verdict never reads it.
-    const text = readFileSync(output, "utf8");
-    process.stdout.write(text.endsWith("\n") || text.length === 0 ? text : `${text}\n`);
-    let xml = "";
-    try {
-      xml = readFileSync(report, "utf8");
-    } catch {
-      writeError("rerun-test: bun wrote no report\n");
-    }
-    const counts = countJunit(xml);
-    const leftovers = leftoverEntries(scratch, testsRoot);
-    if (leftovers.total > 0) {
-      for (const line of leftovers.lines) writeError(`${line}\n`);
-      return LEFTOVER_EXIT;
-    }
-    if (reportLeftovers(await new RunProcessGuard(runId).findLeftovers(), (line) => writeError(`${line}\n`))) {
-      return LEFTOVER_PROCESS_EXIT;
-    }
-    const problem = rerunProblem(counts, exitCode);
-    if (problem !== undefined) {
-      writeError(`rerun-test: ${pattern} did not pass: ${problem}\n`);
-      return 1;
-    }
-    return 0;
-  } finally {
-    removeScratch(reports);
-    removeScratch(scratch);
-  }
+  };
+  if (!patternMatchesHeavyTest(options.cwd, pattern)) return await run();
+  return await withHeavyLock(run, {
+    ...(options.lockPath === undefined ? {} : { lockPath: options.lockPath }),
+    ...(options.lockClock === undefined ? {} : { clock: options.lockClock }),
+    ...(options.lockWait === undefined ? {} : { wait: options.lockWait }),
+    ...(options.log === undefined ? {} : { log: options.log }),
+  });
 }
 
 if (import.meta.main) {

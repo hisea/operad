@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { LEFTOVER_PROCESS_EXIT } from "../../scripts/check-env.ts";
-import { countJunit, rerunProblem } from "../../scripts/rerun-test.ts";
+import { HEAVY_LOCK_WAIT_LINE } from "../../scripts/check.ts";
+import { countJunit, rerunProblem, rerunTest } from "../../scripts/rerun-test.ts";
+import { withLockFile } from "../../src/platform/index.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -107,6 +109,89 @@ describe("scripts/rerun-test.ts", () => {
       const pid = Number(readFileSync(pidFile, "utf8"));
       process.kill(pid, "SIGKILL");
       await waitForGone(pid);
+    }
+  });
+
+  test("a rerun of an ordinary test does not wait for the heavy machine lock", async () => {
+    const root = await tempRoot();
+    const lockPath = join(root, "check.lock");
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = withLockFile(lockPath, async () => {
+      entered.resolve();
+      await release.promise;
+    }, { timeoutMs: Number.POSITIVE_INFINITY });
+    try {
+      await entered.promise;
+      mkdirSync(join(root, "test"), { recursive: true });
+      writeFileSync(join(root, "test", "fake.test.ts"), FAKE);
+      let touched = false;
+      const code = await rerunTest("^steady case$", {
+        cwd: root,
+        env: { ...process.env },
+        lockPath,
+        log: () => undefined,
+        lockWait: async () => {
+          touched = true;
+          throw new Error("the lock was touched");
+        },
+      });
+      expect(code).toBe(0);
+      expect(touched).toBe(false);
+    } finally {
+      release.resolve();
+      await holder;
+    }
+  });
+
+  test("a rerun of a heavy Mac test waits for the heavy machine lock", async () => {
+    const root = await tempRoot();
+    const lockPath = join(root, "check.lock");
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = withLockFile(lockPath, async () => {
+      entered.resolve();
+      await release.promise;
+    }, { timeoutMs: Number.POSITIVE_INFINITY });
+    const waitCalled = Promise.withResolvers<void>();
+    const releaseWait = Promise.withResolvers<void>();
+    try {
+      await entered.promise;
+      const file = join(root, "test", "heavy", "desktop-package.test.ts");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        'import { expect, test } from "bun:test";\ntest("packages the real desktop app", () => { expect(1).toBe(1); });\n',
+      );
+      const lines: string[] = [];
+      const running = rerunTest("^packages the real desktop app$", {
+        cwd: root,
+        env: { ...process.env },
+        lockPath,
+        writeError: () => undefined,
+        log: (line) => {
+          lines.push(line);
+          if (line === HEAVY_LOCK_WAIT_LINE) waitCalled.resolve();
+        },
+        lockWait: async () => {
+          await releaseWait.promise;
+        },
+      });
+      await Promise.race([
+        waitCalled.promise.then(() => "waiting" as const),
+        running.then(() => "finished" as const),
+      ]).then((next) => {
+        expect(next).toBe("waiting");
+      });
+      expect(lines).toContain(HEAVY_LOCK_WAIT_LINE);
+      release.resolve();
+      await holder;
+      releaseWait.resolve();
+      expect(await running).toBe(0);
+    } finally {
+      release.resolve();
+      releaseWait.resolve();
+      await holder.catch(() => undefined);
     }
   });
 

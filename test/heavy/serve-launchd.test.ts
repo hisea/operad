@@ -1,9 +1,10 @@
 /** macOS only: `operad serve install` loads a real LaunchAgent under a unique label; the server answers; it is unloaded. */
 
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { runLaunchctl, unloadOrphanAgents, unloadTestAgent } from "../../scripts/launch-agents.ts";
+import { withServeLaunchdLock } from "../../scripts/check.ts";
 import { cleanupTempRoots, tempRoot, waitForFile } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -51,52 +52,51 @@ describe.skipIf(process.platform !== "darwin")("operad serve as a LaunchAgent", 
   const uid = process.getuid?.() ?? 0;
   const labels: string[] = [];
 
-  beforeAll(() => {
-    unloadOrphanAgents(runLaunchctl, uid);
-  });
-
   // A test that times out never reaches its `finally`; this hook still runs.
   afterEach(() => {
     for (const label of labels.splice(0)) unloadTestAgent(label, runLaunchctl, uid);
   });
 
   test("install loads it, the server answers, doctor sees it, stop and uninstall unload it", async () => {
-    const root = await tempRoot();
-    const home = join(root, "home");
-    const label = `io.operad.test.${crypto.randomUUID()}`;
-    labels.push(label);
-    const env = {
-      OPERAD_HOME: home,
-      OPERAD_PORT: "0",
-      OPERAD_SERVICE_LABEL: label,
-      OPERAD_SERVICE_DIR: join(root, "agents"),
-    };
-    const plist = join(root, "agents", `${label}.plist`);
-    try {
-      const installed = await operad(["serve", "install"], env);
-      expect(installed.err).toBe("");
-      expect(installed.code).toBe(0);
-      expect(existsSync(plist)).toBe(true);
-      const url = await waitForServeUrl(home);
-      expect(await answers(url)).toBe(true);
+    await withServeLaunchdLock(async () => {
+      unloadOrphanAgents(runLaunchctl, uid);
+      const root = await tempRoot();
+      const home = join(root, "home");
+      const label = `io.operad.test.${crypto.randomUUID()}`;
+      labels.push(label);
+      const env = {
+        OPERAD_HOME: home,
+        OPERAD_PORT: "0",
+        OPERAD_SERVICE_LABEL: label,
+        OPERAD_SERVICE_DIR: join(root, "agents"),
+      };
+      const plist = join(root, "agents", `${label}.plist`);
+      try {
+        const installed = await operad(["serve", "install"], env);
+        expect(installed.err).toBe("");
+        expect(installed.code).toBe(0);
+        expect(existsSync(plist)).toBe(true);
+        const url = await waitForServeUrl(home);
+        expect(await answers(url)).toBe(true);
 
-      const doctor = await operad(["doctor"], env);
-      expect(doctor.out).toContain("ok   service: installed, running");
-      expect(doctor.out).toContain("is held by this serve");
+        const doctor = await operad(["doctor"], env);
+        expect(doctor.out).toContain("ok   service: installed, running");
+        expect(doctor.out).toContain("is held by this serve");
 
-      const stopped = await operad(["serve", "stop"], env);
-      expect(stopped.code).toBe(0);
-      expect(await answers(url)).toBe(false);
-      // Stopped is not removed: the agent starts again with a restart.
-      const restarted = await operad(["serve", "restart"], env);
-      expect(restarted.code).toBe(0);
-      const restartedUrl = await waitForServeUrl(home);
-      expect(await answers(restartedUrl)).toBe(true);
-      expect(await answers(url)).toBe(false);
-    } finally {
-      const removed = await operad(["serve", "uninstall"], env);
-      expect(removed.code).toBe(0);
-    }
-    expect(existsSync(plist)).toBe(false);
+        const stopped = await operad(["serve", "stop"], env);
+        expect(stopped.code).toBe(0);
+        expect(await answers(url)).toBe(false);
+        // Stopped is not removed: the agent starts again with a restart.
+        const restarted = await operad(["serve", "restart"], env);
+        expect(restarted.code).toBe(0);
+        const restartedUrl = await waitForServeUrl(home);
+        expect(await answers(restartedUrl)).toBe(true);
+        expect(await answers(url)).toBe(false);
+      } finally {
+        const removed = await operad(["serve", "uninstall"], env);
+        expect(removed.code).toBe(0);
+      }
+      expect(existsSync(plist)).toBe(false);
+    });
   });
 });

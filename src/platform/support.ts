@@ -6,6 +6,9 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
+/** A line a check prints while it waits for the machine lock; the command's time limit does not count while it waits. */
+export const CHECK_MACHINE_WAIT_PREFIX = "check: waiting for the machine lock";
+
 /** The `code` a filesystem error carries, or undefined. */
 export function errorCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
