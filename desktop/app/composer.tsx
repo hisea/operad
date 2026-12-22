@@ -215,7 +215,7 @@ export function BotField(props: {
           testID="message-field"
           onPress={() => inputRef?.focus()}
           style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
+          class="relative rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
         >
           <View ref={(el: ViewRef) => fieldAnchor.set(el)} class="absolute top-0 left-[22px] h-0 w-px" />
           {() => {

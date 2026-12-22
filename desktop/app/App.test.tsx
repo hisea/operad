@@ -11145,6 +11145,18 @@ test("the skills button stands between the plus and the model's name, and its me
   expect(app.shows("id:manage-skills >> text:Manage skills")).toBe(true);
 });
 
+test("with messages waiting over the field, the skills menu still opens 8 above the field and 22 in", async () => {
+  const w = skillWorld();
+  const waiting = ["First", "Second"].map((text, index) => ({ id: `w${index}`, from: "person", text, attachments: [], time: 2_000 + index }));
+  w.chats.set("chat-b1", { ...skillChat(), agent: "claude", waiting });
+  const app = await openSkills(w);
+  const popup = box(app, "id:skills-popup");
+  const field = box(app, "id:message-field");
+  expect(box(app, "id:waiting").height).toBeGreaterThan(0);
+  expect(popup.x).toBe(field.x + 22 + 6);
+  expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+});
+
 for (const [language, on, off, waiting, manage] of [
   ["en-US", "On", "Off", "Waiting for you", "Manage skills"],
   ["zh-CN", "开", "关", "等你确认", "管理技能"],
