@@ -7,9 +7,17 @@
 /** The reason of a task that waits for the person to accept it. */
 export const WAITING_FOR_ACCEPTANCE = "waiting for you to accept the task";
 
+/** The four built-in kinds, by the names a person sees. */
+const BUILTIN_KIND_NAMES: Readonly<Record<string, string>> = {
+  code: "Code",
+  check: "Checks",
+  review: "Review",
+  merge: "Merge",
+};
+
 /** The reason of a task that waits at a person link of this kind. */
 export function waitingForApproval(kind: string): string {
-  return `waiting for you to approve the ${kind} link`;
+  return `waiting for you to approve the ${BUILTIN_KIND_NAMES[kind] ?? kind} link`;
 }
 
 const WAITING_FOR_APPROVAL_PREFIX = "waiting for you to approve the ";
