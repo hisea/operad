@@ -22,6 +22,8 @@ The button at the top of the sidebar narrows it to a column of icons.
 
 In the chat of a bot, a project or a task, the field is at the bottom and Return sends. A question the agent asks is answered in place, by a choice or in words. A ring shows how much of the agent's room for text is used.
 
+Further than a screen above the end, a round button with a down arrow appears: **Jump to the latest**. ⌘↓ does the same while no text field has the keyboard. A dot on it says something new came below; what you read stays where it is.
+
 Only a bot's chat and its topics have these:
 
 - A message sent while the bot is replying waits. Until then **Edit** changes it, **Withdraw** takes it back and **Send** sends it at once.

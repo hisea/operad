@@ -169,6 +169,67 @@ export function popupPresence(shown: () => boolean): { readonly present: () => b
   };
 }
 
+/**
+ * The presence of the button: it is made while `shown` and while it goes. It comes in by a fade and a rise and goes out
+ * by a fade, taking no press as it goes, when the person's own scroll or press brings that about (`byPerson`); else,
+ * and with reduced motion, it comes and goes at once.
+ */
+export function jumpPresence(
+  shown: () => boolean,
+  byPerson: () => boolean,
+): {
+  readonly present: () => boolean;
+  readonly style: () => { readonly opacity: AnimatedValue; readonly transform: [{ readonly translateY: AnimatedValue }]; readonly pointerEvents?: "none" };
+} {
+  const opacity = createAnimatedValue(0);
+  const rise = createAnimatedValue(0);
+  const present = signal(false);
+  const going = signal(false);
+  effect(() => {
+    const on = shown();
+    untracked(() => {
+      const rule = rules().jump;
+      if (on) {
+        const coming = !present() || going();
+        going.set(false);
+        if (!coming) return;
+        if (rule === undefined || !byPerson()) {
+          opacity.set(1);
+          rise.set(0);
+          present.set(true);
+          return;
+        }
+        if (!present()) {
+          opacity.set(0);
+          rise.set(rule.rise);
+          started.push("jump-in");
+        }
+        present.set(true);
+        void opacity.timing(1, { duration: rule.inMs, easing: rules().fadeEasing });
+        void rise.timing(0, { duration: rule.inMs, easing: rules().fadeEasing });
+      } else if (present()) {
+        if (rule === undefined || !byPerson()) {
+          present.set(false);
+          going.set(false);
+          return;
+        }
+        going.set(true);
+        started.push("jump-out");
+        void opacity.timing(0, { duration: rule.outMs, easing: rules().fadeEasing }).then((end) => {
+          if (end.finished && !untracked(shown)) {
+            present.set(false);
+            going.set(false);
+          }
+        });
+      }
+    });
+  });
+  return {
+    present: () => present(),
+    style: () => ({ opacity, transform: [{ translateY: rise }], ...(going() ? { pointerEvents: "none" as const } : {}) }),
+  };
+}
+
 /** The fade of a view that is made now: one animated value for its opacity (not a motion with nine); `undefined` when it shows at once (0 ms). */
 export function fadeIn(name: string, ms: number): { readonly style: { readonly opacity: AnimatedValue } } | undefined {
   if (ms <= 0) return undefined;
