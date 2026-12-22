@@ -305,7 +305,7 @@ test("a question with several choices is answered with the ones picked and the t
   expect(JSON.parse(yn.posts[0]?.body ?? "{}")).toEqual({ allow: true });
 });
 
-const pendingDetail = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+const pendingDetail = (extra: Partial<TaskDetail> = {}): Partial<TaskDetail> => ({
   check: { passed: true, current: true },
   review: { id: "r1", state: "done", commit: "abc", findings: [] },
   links: [{ number: 1, kind: "check", state: "passed", startedAt: 1_000, endedAt: 229_000 }],
@@ -313,7 +313,7 @@ const pendingDetail = (extra: Record<string, unknown> = {}): Record<string, unkn
 });
 
 /** A pending task t1 with its check, its review and a queued task that waits for it. */
-function pending(w: StandIn, detail: Record<string, unknown> = {}): void {
+function pending(w: StandIn, detail: Partial<TaskDetail> = {}): void {
   withTask(w, "t1", { state: "pending", messages: [person("m1", "Do the work"), agent("m2", "Done, the checks pass.", { tookMs: 228_000, tokens: 86_000 })] });
   w.details["t1"] = detailOf("t1", { title: "Task t1", state: "pending", ...pendingDetail(detail) });
   w.queued = [task("t5", { title: "Desktop on nsh: shell, pairing, pages, inbox", state: "queued", reason: "waiting for t1" })];
@@ -1046,7 +1046,7 @@ function above(app: App, first: string, second: string): boolean {
 }
 
 // A task t1 whose detail has `extra`, with the person's message before the reports and the agent's after them.
-function reporting(w: StandIn, extra: Record<string, unknown>, options: ChatOptions = {}): void {
+function reporting(w: StandIn, extra: Partial<TaskDetail>, options: ChatOptions = {}): void {
   withTask(w, "t1", { state: "done", messages: [person("m1", "Do the work"), agent("m2", "Built it.")], ...options });
   w.details["t1"] = detailOf("t1", { title: "Task t1", state: options.state ?? "done", ...extra });
 }
