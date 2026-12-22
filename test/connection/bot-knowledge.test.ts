@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { match } from "../../src/agents/index.ts";
 import {
   botAccessProfile,
-  createBot,
+  saveBot,
   createSessionToken,
   openBotSearch,
   OwnSearch,
@@ -76,7 +76,7 @@ async function world(inbox?: string): Promise<World> {
   git(wiki, "add", "-A");
   git(wiki, "commit", "--quiet", "-m", "notes");
   file(join(home, "bots.json"), JSON.stringify({ knowledgeBase: { directory: wiki, ...(inbox === undefined ? {} : { inbox }) } }));
-  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   const token = createSessionToken(f.store, { session: "bot:ada", projects: [], bot: "ada" }).token;
   return { f, home, wiki, ada, token };
 }

@@ -16,6 +16,7 @@ import {
   readKnowledgeBase,
   syncBotChat,
   type Bot,
+  getBot,
 } from "../../src/index.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../support.ts";
@@ -84,7 +85,7 @@ async function serving(w: World) {
   });
   closers.push(() => runner.stop());
   const logLine = (text: string) => new Promise<string>((resolve) => waiting.push({ text, resolve }));
-  return { runner, adapter, clock, ada: bots.get("ada"), logLine };
+  return { runner, adapter, clock, ada: getBot(store, "ada"), logLine };
 }
 
 /** What a session of the bot is started with: its access, read as the agents read it, and its first text. */

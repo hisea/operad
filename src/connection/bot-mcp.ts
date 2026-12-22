@@ -36,7 +36,7 @@ import { tellBot } from "./bot-feed.ts";
 import { chatOfStoredTask } from "./bot-session.ts";
 import type { McpProbe } from "./mcp-probe.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
-import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
+import { APPLY_CHOICE, applyQuestion } from "./settings-tools.ts";
 
 const QUESTION_TYPE = "bot-mcp-question";
 
@@ -191,13 +191,7 @@ function questionsOf(store: Store, state: State): Question[] {
 async function ask(store: Store, chats: Chats, question: Question, prompt: string, mask: SecretMask): Promise<void> {
   saveQuestion(store, question, "ask", mask);
   try {
-    await chats.ask(question.chat, {
-      id: question.id,
-      prompt: mask.text(prompt),
-      choices: [{ label: APPLY_CHOICE }, { label: DECLINE_CHOICE }],
-      multiple: false,
-      freeText: false,
-    });
+    await chats.ask(question.chat, applyQuestion(question.id, mask.text(prompt)));
   } catch (error) {
     saveQuestion(store, { ...question, state: "failed" }, "failed", mask);
     throw error;

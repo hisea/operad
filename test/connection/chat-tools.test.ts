@@ -29,7 +29,7 @@ async function refused(call: Promise<unknown>): Promise<number> {
 
 /** A bot of the given agent, with its chat's id and the folder of its own skills. */
 async function botOf(f: HttpFixture, agent: string, extra: Record<string, unknown> = {}) {
-  f.bots.create({ name: "maker", agent, ...extra });
+  f.bots.apply({ name: "maker", agent, ...extra });
   const listed = (await f.api.listBots()).bots.find((item) => item.name === "maker");
   const bot = listed === undefined ? undefined : findBot(f.store, listed.id);
   if (listed === undefined || bot === undefined) throw new Error("no bot");

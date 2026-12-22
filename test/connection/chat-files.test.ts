@@ -1,30 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { MAX_UPLOAD_BYTES, UPLOAD_TTL_MS, openChats } from "../../src/chats/index.ts";
 import { UPLOAD_STALL_MS } from "../../src/connection/resources.ts";
 import { messageFactPayload } from "../../src/chats/persistence.ts";
 import { MESSAGE_FACT, CHAT_OBJECT_TYPE } from "../../src/chats/types.ts";
 import { revokeClientToken, createClientToken } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { chatEvent, httpFixture, outputReaches, raw, type HttpFixture } from "./http-support.ts";
+import { chatEvent, httpFixture, outputReaches, raw, type HttpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
 const bytesOf = (text: string): Blob => new Blob([text]);
 const zeros = (size: number): Blob => new Blob([new Uint8Array(size)]);
-
-/** What a refused client call says. */
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
-}
 
 /** Sends a file as a raw request, for what the client does not shape: a token, a claimed type, a stream. */
 function rawUpload(f: HttpFixture, chat: string, name: string, body: RequestInit["body"], headers: Record<string, string> = {}, token = f.token): Promise<Response> {

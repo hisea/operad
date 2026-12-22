@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SqliteSearchBackend } from "../../src/bots/search/backend.ts";
-import { parseNoteLinks, resolveNoteLink } from "../../src/bots/links.ts";
+import { placedNoteLinks, resolveNoteLink } from "../../src/bots/links.ts";
 import { MemorySearch, searchDatabasePath } from "../../src/bots/search/service.ts";
 import type { NoteLink } from "../../src/bots/search/types.ts";
 
@@ -13,6 +13,20 @@ const roots: string[] = [];
 afterAll(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+/** A note's links without the place each is written at. */
+function parseNoteLinks(text: string) {
+  return placedNoteLinks(text).map(({ at: _at, line: _line, excerpt: _excerpt, ...link }) => link);
+}
+
+/** The targets the index found no note for, one for each link that names one. */
+function unresolved(search: MemorySearch): readonly string[] {
+  return search.backend
+    .allLinks()
+    .filter((link) => link.targetId === undefined)
+    .map((link) => link.target)
+    .sort();
+}
 
 function wikilink(target: string): NoteLink {
   return { target, kind: "wikilink" };
@@ -287,7 +301,7 @@ describe("the link table", () => {
     r.search.close();
   });
 
-  test("links from a note, backlinks and unresolved targets come from the same index", async () => {
+  test("links from a note, backlinks and targets with no note come from the same index", async () => {
     const r = rig();
     file(
       join(r.wiki, "notes", "tea.md"),
@@ -315,20 +329,16 @@ describe("the link table", () => {
       kind: "markdown",
     });
 
-    const back = r.search.backlinks("wiki:notes/tea.md");
+    const back = r.search.readBacklinks("wiki:notes/tea.md");
     expect(back).toHaveLength(1);
     expect(back[0]).toMatchObject({
-      from: "wiki:index.md",
-      fromPath: "index.md",
-      to: "wiki:notes/tea.md",
+      id: "wiki:index.md",
+      path: "index.md",
       target: "notes/tea",
       kind: "wikilink",
     });
 
-    expect(r.search.unresolvedTargets({ scope: "wiki" })).toEqual([
-      { target: "notes/rooibos", count: 2 },
-      { target: "notes/rooibos.md", count: 1 },
-    ]);
+    expect(unresolved(r.search)).toEqual(["notes/rooibos", "notes/rooibos", "notes/rooibos.md"]);
     r.search.close();
   });
 
@@ -341,27 +351,7 @@ describe("the link table", () => {
 
     expect(r.search.linksFrom("wiki:index.md")[0]?.to).toBeUndefined();
     expect(r.search.linksFrom(`memory:${owner}:topics/taste.md`)[0]?.to).toBeUndefined();
-    expect(r.search.unresolvedTargets()).toEqual([
-      { target: "index", count: 1 },
-      { target: "taste", count: 1 },
-    ]);
-    expect(r.search.orphanNotes().map((note) => note.path)).toEqual([
-      "index.md",
-      "topics/taste.md",
-    ]);
-    r.search.close();
-  });
-
-  test("a note no other note links to is an orphan", async () => {
-    const r = rig();
-    file(join(r.wiki, "a.md"), "# A\n\n[[b]]\n");
-    file(join(r.wiki, "b.md"), "# B\n");
-    file(join(r.wiki, "c.md"), "# C\n\n[[c]]\n");
-    await r.search.refresh();
-
-    const orphans = r.search.orphanNotes({ scope: "wiki" });
-    expect(orphans.map((note) => note.path)).toEqual(["a.md", "c.md"]);
-    expect(orphans.map((note) => note.id)).toEqual(["wiki:a.md", "wiki:c.md"]);
+    expect(unresolved(r.search)).toEqual(["index", "taste"]);
     r.search.close();
   });
 
@@ -377,7 +367,7 @@ describe("the link table", () => {
     file(note, "# N\n\nnow [[b]] and [[a]]\n");
     await r.search.refresh();
     expect(r.search.linksFrom("wiki:n.md").map((link) => link.target)).toEqual(["b", "a"]);
-    expect(r.search.backlinks("wiki:a.md").map((link) => link.from)).toEqual(["wiki:n.md"]);
+    expect(r.search.readBacklinks("wiki:a.md").map((link) => link.id)).toEqual(["wiki:n.md"]);
 
     r.search.close();
   });
@@ -395,10 +385,10 @@ describe("the link table", () => {
 
     const link = r.search.linksFrom("wiki:notes/index.md")[0];
     expect(link).toMatchObject({ to: "wiki:archive/tea.md", toPath: "archive/tea.md" });
-    expect(r.search.backlinks("wiki:archive/tea.md").map((back) => back.from)).toEqual([
+    expect(r.search.readBacklinks("wiki:archive/tea.md").map((back) => back.id)).toEqual([
       "wiki:notes/index.md",
     ]);
-    expect(r.search.backlinks("wiki:notes/tea.md")).toEqual([]);
+    expect(r.search.readBacklinks("wiki:notes/tea.md")).toEqual([]);
     r.search.close();
   });
 
@@ -415,9 +405,8 @@ describe("the link table", () => {
     await r.search.refresh();
 
     expect(r.search.linksFrom("wiki:notes/green.md")).toEqual([]);
-    expect(r.search.backlinks("wiki:notes/green.md")).toEqual([]);
-    const unresolved = r.search.unresolvedTargets({ scope: "wiki" });
-    expect(unresolved).toEqual([{ target: "notes/green", count: 1 }]);
+    expect(r.search.readBacklinks("wiki:notes/green.md")).toEqual([]);
+    expect(unresolved(r.search)).toEqual(["notes/green"]);
     expect(r.search.linksFrom("wiki:index.md")[0]?.to).toBeUndefined();
     r.search.close();
   });
@@ -426,14 +415,14 @@ describe("the link table", () => {
     const r = rig();
     file(join(r.wiki, "index.md"), "# Index\n\n[[notes/rooibos]]\n");
     await r.search.refresh();
-    expect(r.search.unresolvedTargets()).toEqual([{ target: "notes/rooibos", count: 1 }]);
-    expect(r.search.backlinks("wiki:notes/rooibos.md")).toEqual([]);
+    expect(unresolved(r.search)).toEqual(["notes/rooibos"]);
+    expect(r.search.readBacklinks("wiki:notes/rooibos.md")).toEqual([]);
 
     file(join(r.wiki, "notes", "rooibos.md"), "# Rooibos\n");
     await r.search.refresh();
 
-    expect(r.search.unresolvedTargets()).toEqual([]);
-    expect(r.search.backlinks("wiki:notes/rooibos.md").map((back) => back.from)).toEqual([
+    expect(unresolved(r.search)).toEqual([]);
+    expect(r.search.readBacklinks("wiki:notes/rooibos.md").map((back) => back.id)).toEqual([
       "wiki:index.md",
     ]);
     r.search.close();
@@ -444,7 +433,7 @@ describe("the link table", () => {
     file(join(r.wiki, "a.md"), "# A\n\n[[b]]\n");
     file(join(r.wiki, "b.md"), "# B\n");
     await r.search.refresh();
-    expect(r.search.backlinks("wiki:b.md")).toHaveLength(1);
+    expect(r.search.readBacklinks("wiki:b.md")).toHaveLength(1);
     r.search.close();
 
     forgetLinks(searchDatabasePath(r.home), "missing");
@@ -453,8 +442,7 @@ describe("the link table", () => {
     try {
       await upgraded.refresh();
       expect(upgraded.linksFrom("wiki:a.md")[0]?.to).toBe("wiki:b.md");
-      expect(upgraded.backlinks("wiki:b.md").map((back) => back.from)).toEqual(["wiki:a.md"]);
-      expect(upgraded.orphanNotes({ scope: "wiki" }).map((note) => note.path)).toEqual(["a.md"]);
+      expect(upgraded.readBacklinks("wiki:b.md").map((back) => back.id)).toEqual(["wiki:a.md"]);
     } finally {
       upgraded.close();
     }
@@ -472,7 +460,7 @@ describe("the link table", () => {
     const upgraded = new MemorySearch(r.home);
     try {
       await upgraded.refresh();
-      expect(upgraded.backlinks("wiki:b.md")).toHaveLength(1);
+      expect(upgraded.readBacklinks("wiki:b.md")).toHaveLength(1);
     } finally {
       upgraded.close();
     }
@@ -486,7 +474,7 @@ describe("the link table", () => {
     await r.search.refresh();
     const before = structuredClone(r.search.backend.allLinks());
     const beforeFrom = r.search.linksFrom("wiki:a.md");
-    const beforeMissing = r.search.unresolvedTargets();
+    const beforeMissing = unresolved(r.search);
     expect(before.length).toBe(3);
 
     r.search.close();
@@ -496,7 +484,7 @@ describe("the link table", () => {
       await again.refresh();
       expect(again.backend.allLinks()).toEqual(before);
       expect(again.linksFrom("wiki:a.md")).toEqual(beforeFrom);
-      expect(again.unresolvedTargets()).toEqual(beforeMissing);
+      expect(unresolved(again)).toEqual(beforeMissing);
     } finally {
       again.close();
     }
