@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
   ADD_CHOICE,
-  createBot,
+  saveBot,
   homeProjectsPath,
   openProjectQuestions,
   openRunner,
@@ -82,7 +82,7 @@ describe("a project added or removed through a bot's chat", () => {
       log: collector.log,
     });
     try {
-      const bot = createBot({ store, home }, { name: "ada", agent: "fake" });
+      const bot = saveBot({ store, home }, { name: "ada", agent: "fake" });
       runner.chats.open({ id: "bot-ada", agent: "fake", folder: bot.folder });
       openProjectQuestions({ store, chats: runner.chats, served: () => runner.served, home, agentNames: ["fake"], log: () => undefined });
       const grant = { session: "bot:ada", projects: [], createdAt: 0, bot: "ada" };

@@ -3,22 +3,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { backUpMemoryFile, listMemoryBackups, memoryVersion } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { httpFixture } from "./http-support.ts";
+import { httpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
-}
 
 async function world() {
   const home = await tempRoot();

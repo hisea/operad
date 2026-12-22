@@ -267,13 +267,13 @@ describe("run now", () => {
   const repeat = { kind: "repeat", everyMs: 3_600_000 } as const;
   const run = (state: ScheduledRun["state"]): ScheduledRun => ({ id: "r", state, startedAt: 1 });
 
-  test("the last run works until it is done or closed; the runs are newest first", () => {
+  test("a run works until it is done or closed, the last one or an older one", () => {
     expect(lastRunWorking({ runs: [] })).toBe(false);
     expect(lastRunWorking({ runs: [run("working")] })).toBe(true);
     expect(lastRunWorking({ runs: [run("pending")] })).toBe(true);
     expect(lastRunWorking({ runs: [run("queued")] })).toBe(true);
-    expect(lastRunWorking({ runs: [run("done"), run("working")] })).toBe(false);
-    expect(lastRunWorking({ runs: [run("closed"), run("working")] })).toBe(false);
+    expect(lastRunWorking({ runs: [run("done"), run("working")] })).toBe(true);
+    expect(lastRunWorking({ runs: [run("closed"), run("done")] })).toBe(false);
   });
 
   test("a repeating task a person confirmed has it; one that starts once or waits for a yes has none", () => {

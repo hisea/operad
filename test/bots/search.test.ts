@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openStore, type Store } from "../../src/store/index.ts";
 import { MemorySearch, searchDatabasePath } from "../../src/bots/search/service.ts";
 import { SearchError, type SearchResult } from "../../src/bots/search/types.ts";
-import { createBot } from "../../src/bots/bots.ts";
+import { saveBot } from "../../src/bots/bots.ts";
 
 const roots: string[] = [];
 const stores: Store[] = [];
@@ -197,7 +197,7 @@ describe("the full-text index", () => {
 
   test("a bot created in the store has its folder and memory indexed", async () => {
     const r = rig();
-    const bot = createBot(
+    const bot = saveBot(
       { store: r.store, home: r.home },
       { name: "reader", agent: "pi", folder: join(r.root, "outside", "reader") },
     );
@@ -217,7 +217,7 @@ describe("the full-text index", () => {
 
   test("a review's chat is no hit, even for a bot whose folder is its own folder", async () => {
     const r = rig();
-    const bot = createBot({ store: r.store, home: r.home }, { name: "keeper", agent: "pi", folder: join(r.home, "bots", "keeper") });
+    const bot = saveBot({ store: r.store, home: r.home }, { name: "keeper", agent: "pi", folder: join(r.home, "bots", "keeper") });
     expect(bot.folder).toBe(bot.ownFolder);
     r.store.put("chat", `bot-${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");
     r.store.put("chat", `review:${bot.id}`, { folder: bot.folder, title: "keeper" }, "test");

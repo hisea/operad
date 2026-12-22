@@ -33,9 +33,8 @@ import {
 import type { NewFact, Store } from "../store/index.ts";
 import { PROJECT_SETTINGS_FILE } from "../tasks/index.ts";
 import { tellBot } from "./bot-feed.ts";
-import { chatOfBotSession } from "./bot-session.ts";
-import { BOT_CHAT_PREFIX } from "./resources.ts";
-import { optionalText, schema, string, text, ToolRefused, type ServedProject, type ToolContext, type ToolDefinition } from "./tools.ts";
+import { askingChat, sessionBot } from "./bot-own-tools.ts";
+import { optionalText, refusing, schema, string, text, ToolRefused, type ServedProject, type ToolContext, type ToolDefinition } from "./tools.ts";
 
 /** The words of the two questions a person answers. */
 export const ADD_QUESTION = "Add this project?";
@@ -80,12 +79,6 @@ function worldOf(context: ToolContext): ProjectRequestWorld {
   return requestWorld(context.home, () => context.served, context.agentNames ?? []);
 }
 
-function botOf(context: ToolContext): string {
-  const id = context.grant.bot;
-  if (id === undefined) throw new ToolRefused("these tools are for a bot's own session");
-  return id;
-}
-
 /** `~` is the person's own home folder; any other folder is named whole. */
 function folderOf(value: string): string {
   const text_ = value.trim();
@@ -119,25 +112,6 @@ export function questionText(title: string, details: readonly QuestionDetail[]):
   return [title, ...details.map((detail) => (detail.value.includes("\n") ? `${detail.label}:\n${detail.value}` : `${detail.label}: ${detail.value}`))].join("\n\n");
 }
 
-/** The chat the call comes from: a bot's session belongs to the chat that started it. */
-async function chatOf(context: ToolContext, bot: string): Promise<string> {
-  const chat = chatOfBotSession(context.grant.session) ?? `${BOT_CHAT_PREFIX}${bot}`;
-  if ((await context.chats.get(chat)) === undefined) {
-    throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
-  }
-  return chat;
-}
-
-/** Refuses with the line the bot reads. */
-function refusing<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof ProjectRequestRefused) throw new ToolRefused(error.message);
-    throw error;
-  }
-}
-
 async function ask(
   context: ToolContext,
   record: ProjectRequest,
@@ -162,19 +136,21 @@ async function ask(
 }
 
 async function addProject(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
-  const bot = botOf(context);
-  const chat = await chatOf(context, bot);
-  const plan = refusing(() =>
-    planAdd(
-      folderOf(text(args.folder)),
-      optionalText(args.name),
-      {
-        testCommand: optionalText(args.test_command),
-        agent: optionalText(args.agent),
-        model: optionalText(args.model),
-      },
-      worldOf(context),
-    ),
+  const bot = sessionBot(context);
+  const chat = await askingChat(context, bot);
+  const plan = refusing(
+    () =>
+      planAdd(
+        folderOf(text(args.folder)),
+        optionalText(args.name),
+        {
+          testCommand: optionalText(args.test_command),
+          agent: optionalText(args.agent),
+          model: optionalText(args.model),
+        },
+        worldOf(context),
+      ),
+    ProjectRequestRefused,
   );
   const record = recordProjectRequest(
     context.store,
@@ -207,9 +183,9 @@ async function addProject(args: Record<string, unknown>, context: ToolContext): 
 }
 
 async function removeProject(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
-  const bot = botOf(context);
-  const chat = await chatOf(context, bot);
-  const plan = refusing(() => planRemove(text(args.project), worldOf(context)));
+  const bot = sessionBot(context);
+  const chat = await askingChat(context, bot);
+  const plan = refusing(() => planRemove(text(args.project), worldOf(context)), ProjectRequestRefused);
   const record = recordProjectRequest(
     context.store,
     { id: randomUUID(), kind: "remove", chat, bot, project: plan.id, path: plan.path, settings: null, settingsHash: "", identity: "" },

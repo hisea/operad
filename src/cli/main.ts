@@ -48,7 +48,7 @@ import { encodeQr, QrTooLongError, renderQr } from "./qr.ts";
 import { formatDoctorLine, runDoctor } from "./doctor.ts";
 import { readHomeProjects } from "./home-projects.ts";
 import { earlierHomeRefusal, homeOf, portOf, runFilePath, storePath, type Env } from "./home.ts";
-import { runMcp } from "./mcp.ts";
+import { runMcp, option } from "./mcp.ts";
 import { renameProject, renameReport } from "./rename-project.ts";
 import { clearServeStopping, readRunFile, startServe, writeServeStopping } from "./serve.ts";
 import {
@@ -104,11 +104,6 @@ class UsageError extends Error {
     super(message);
     this.name = "UsageError";
   }
-}
-
-function option(args: readonly string[], name: string): string | undefined {
-  const at = args.indexOf(name);
-  return at < 0 ? undefined : args[at + 1];
 }
 
 export interface Settings {

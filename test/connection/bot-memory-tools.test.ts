@@ -4,7 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  createBot,
+  saveBot,
   createSessionToken,
   FakeAdapter,
   memoryVersion,
@@ -47,8 +47,8 @@ async function world(): Promise<World> {
     },
   });
   open = f;
-  const ada = createBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
-  createBot({ store: f.store, home: join(f.root, "home") }, { name: "bob", agent: "fake" });
+  const ada = saveBot({ store: f.store, home: join(f.root, "home") }, { name: "ada", agent: "fake" });
+  saveBot({ store: f.store, home: join(f.root, "home") }, { name: "bob", agent: "fake" });
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
   const token = createSessionToken(f.store, { session: "bot:ada", projects: [], bot: "ada" }).token;
   return Object.assign(f, { ada, token, written, listeners });

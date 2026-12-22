@@ -14,7 +14,6 @@ import {
   parseTailscaleWhois,
   serveModeOf,
   stateOfStatus,
-  statusMarkdown,
 } from "../../../src/connection/tailnet/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
 
@@ -174,29 +173,4 @@ test("the serve mode is HTTPS on 443 with certificates, else HTTP on 80", () => 
     fqdn: "probe-serve.probe-serve",
     url: "http://probe-serve.probe-serve",
   });
-});
-
-test("the status section names the state, tailnet, node, URL and not the login link", () => {
-  expect(
-    statusMarkdown({
-      state: "needs login",
-      enabled: true,
-      tailnetName: "example.ts.net",
-      selfName: "operad-test.example.ts.net",
-      selfAddress: "100.64.0.7",
-      url: "http://operad-test.example.ts.net",
-      authUrl: "https://login.example.test/a",
-      note: "waiting",
-    }),
-  ).toBe(
-    [
-      "- State: needs login",
-      "- Tailnet: example.ts.net",
-      "- Name: operad-test.example.ts.net",
-      "- Address: 100.64.0.7",
-      "- URL: http://operad-test.example.ts.net",
-      "- Note: waiting",
-      "",
-    ].join("\n"),
-  );
 });

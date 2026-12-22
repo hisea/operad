@@ -10,12 +10,10 @@ import {
   type BotApi,
   type TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { FakeApi, createTelegramWorld, openTelegramChats, update } from "./support.ts";
+import { FakeApi, createTelegramWorld, openTelegramChats, update, telegramSource, instant } from "./support.ts";
 import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 test("stop waits for the read in flight, so no old loop writes its offset after a new source", async () => {
   const w = await createTelegramWorld({ users: [42], bot: "default" });
@@ -31,16 +29,7 @@ test("stop waits for the read in flight, so no old loop writes its offset after 
         opened?.();
       }),
   } as unknown as BotApi;
-  const source = new TelegramSource({
-    api,
-    store: w.store,
-    chats: w.chats,
-    home: w.home,
-    allowed: [42],
-    defaultBot: "default",
-    clock: () => 1_700_000_000_000,
-    wait: instant,
-  }).start();
+  const source = telegramSource(w, api).start();
   await called;
   let stopped = false;
   const stopping = source.stop().then(() => {
@@ -59,16 +48,7 @@ describe("reading updates", () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
     api.updates = [update(100, 42, 42, "hello")];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     await w.adapter.session();
     await source.poll();
@@ -83,16 +63,7 @@ describe("reading updates", () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
     api.updates = [update(100, 42, 42, "remember: tea")];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     await w.adapter.session();
     const message = (await w.chats.get("bot-default"))?.messages[0];
@@ -102,7 +73,7 @@ describe("reading updates", () => {
 
   test("an update that keeps failing is retried with growing capped waits and skipped with one line", async () => {
     const w = await createTelegramWorld({ users: [42, 43], bot: "default", withBot: null });
-    w.bots.create({ name: "default", agent: "fake" });
+    w.bots.apply({ name: "default", agent: "fake" });
     writeBindings(w.home, { "42": "missing", "43": "default" });
     const api = new FakeApi();
     const logged: string[] = [];
@@ -133,7 +104,7 @@ describe("reading updates", () => {
     expect((await w.chats.get("bot-default"))?.messages.map((message) => message.text)).toEqual(["second"]);
 
     // The skipped update is not tried again after a restart or a repeated read.
-    w.bots.create({ name: "missing", agent: "fake" });
+    w.bots.apply({ name: "missing", agent: "fake" });
     await source.poll();
     expect(waits).toEqual([100, 150]);
     expect(logged).toHaveLength(1);
@@ -161,7 +132,7 @@ describe("reading updates", () => {
       updateRetry: { attempts: 3, baseMs: 100, maxMs: 150 },
       wait: async (ms) => {
         waits.push(ms);
-        if (ms === 100) w.bots.create({ name: "missing", agent: "fake" });
+        if (ms === 100) w.bots.apply({ name: "missing", agent: "fake" });
       },
       log: (line) => logged.push(line),
     });
@@ -178,16 +149,7 @@ describe("reading updates", () => {
     const w = await createTelegramWorld({ users: [555], bot: "default" });
     const api = new FakeApi();
     api.updates = [update(100, 42, 555, "hello")];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [555],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api, { allowed: [555] });
     await source.poll();
     await w.adapter.session();
     expect((await w.chats.get("bot-default"))?.messages[0]?.text).toBe("hello");
@@ -199,16 +161,7 @@ describe("a bot's chat whose chosen agent is gone", () => {
   test("answers the person with the refusal, stores nothing, and does not read the update again", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     (await w.adapter.session()).end("done");
@@ -236,16 +189,7 @@ describe("a message sent while a reply runs", () => {
   async function replying() {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     const session = await w.adapter.session();
