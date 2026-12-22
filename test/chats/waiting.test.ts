@@ -230,6 +230,25 @@ describe("messages that wait for a reply to end", () => {
     }
   });
 
+  test.each([
+    ["the person's", { type: "person" } as const, [], true],
+    ["another session's", { type: "session", id: "s9" } as const, ["w1"], undefined],
+  ])("after a stop, %s message takes the waiting ones and the request for a new session only if it is the person's", async (_, sender, left, fresh) => {
+    const f = await setup();
+    try {
+      await running(f.chats, f.adapter);
+      await f.chats.enqueue("c1", { text: "w1" });
+      await f.chats.stop("c1");
+      f.chats.startNewSession("c1");
+      const posted = await f.chats.post("c1", { text: "next" }, { sender });
+      expect(posted.newSession).toBe(fresh);
+      expect((await f.chats.waiting("c1")).map((message) => message.text)).toEqual(left);
+      expect((await f.chats.get("c1"))?.fresh).toBe(true);
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("one sent by now after a stop goes alone as a turn of its own", async () => {
     const f = await setup();
     try {
@@ -371,13 +390,17 @@ describe("a message the agent is asked to take during a reply", () => {
     return { asked: asked.promise, texts };
   }
 
-  test("is answered once when taken, and not asked again in the next round", async () => {
+  test.each<[string, (chats: Chats, text: string) => Promise<unknown>]>([
+    ["sent", (chats, text) => chats.sendMessage("c1", { text })],
+    ["given by `deliver`", (chats, text) => chats.deliver("c1", text)],
+    ["sent now from waiting", async (chats, text) => chats.sendWaitingNow("c1", (await chats.enqueue("c1", { text }))?.id ?? "")],
+  ])("is answered once when taken, and not asked again in the next round: %s", async (_, give) => {
     const f = await setup();
     try {
       const first = f.chats.sendMessage("c1", { text: "first" });
       const session = await f.adapter.session();
       const agent = held(session);
-      const second = f.chats.sendMessage("c1", { text: "do not commit yet" });
+      const second = give(f.chats, "do not commit yet");
       const answer = await agent.asked;
       session.text("done, nothing committed");
       // The run has ended and the reply is not stored yet: it waits for the answer.
@@ -385,11 +408,30 @@ describe("a message the agent is asked to take during a reply", () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect((await f.chats.messages("c1")).map((message) => message.role)).not.toContain("agent");
       answer(true);
-      const [one, two] = await Promise.all([first, second]);
+      await Promise.all([first, second]);
       const messages = await f.chats.messages("c1");
-      expect(messages.at(-1)?.replyTo).toEqual([one.id, two.id]);
+      const asked = messages.filter((message) => message.role === "person").map((message) => message.id);
+      expect(asked).toHaveLength(2);
+      expect(messages.at(-1)?.replyTo).toEqual(asked);
       expect(agent.texts).toEqual(["do not commit yet"]);
       expect(f.adapter.resumes).toHaveLength(0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test.each([
+    ["is given to the running reply", false, ["now"]],
+    ["that asks for a new session is not given to it", true, []],
+  ])("a posted message %s", async (_, newSession, given) => {
+    const f = await setup();
+    try {
+      const session = await running(f.chats, f.adapter);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await f.chats.post("c1", { text: "now", newSession }, { toRunning: true });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(session.messages).toEqual(given);
+      await f.chats.stop("c1");
     } finally {
       f.store.close();
     }

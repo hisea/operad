@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   ADD_CHOICE,
   ADD_QUESTION,
-  createBot,
+  saveBot,
   createSessionToken,
   DONT_ADD_CHOICE,
   FakeAdapter,
@@ -29,7 +29,7 @@ import {
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 import { httpFixture } from "./http-support.ts";
-import { call, fixture, ok, post, refused, type Fixture } from "./support.ts";
+import { call, fixture, ok, post, refused, type Fixture, chatTexts } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -53,7 +53,7 @@ async function world(mask?: SecretMask): Promise<World> {
   open = f;
   const home = join(f.root, "home");
   mkdirSync(home, { recursive: true });
-  const ada = createBot({ store: f.store, home }, { name: "ada", agent: "fake" });
+  const ada = saveBot({ store: f.store, home }, { name: "ada", agent: "fake" });
   const questions = openProjectQuestions({
     store: f.store,
     chats: f.chats,
@@ -104,26 +104,6 @@ async function asked(f: Fixture, chat = "bot-ada") {
   return question;
 }
 
-/** Waits, on the store's own facts, until a chat has this many messages, and gives their texts. */
-async function sent(f: Fixture, chat: string, count: number): Promise<string[]> {
-  let stop: (() => void) | undefined;
-  const reached = new Promise<void>((resolve) => {
-    const check = (): void => {
-      void f.chats.get(chat).then((found) => {
-        if ((found?.messages.length ?? 0) >= count) resolve();
-      });
-    };
-    stop = f.store.watch(check);
-    check();
-  });
-  try {
-    await reached;
-  } finally {
-    stop?.();
-  }
-  return ((await f.chats.get(chat))?.messages ?? []).map((message) => message.text);
-}
-
 function listed(f: World): Record<string, { path: string }> {
   const file = join(f.homeFolder, "projects.json");
   if (!existsSync(file)) return {};
@@ -165,7 +145,7 @@ describe("proposing a project", () => {
     expect((await asked(f, topic)).id).toBe(receipt.question as string);
     expect((await f.chats.get("bot-ada"))?.pending).toHaveLength(0);
     await f.chats.answerQuestion(topic, receipt.question as string, { choices: [DONT_ADD_CHOICE] });
-    expect((await sent(f, topic, 1))[0]).toBe("Not added: " + folder + ".");
+    expect((await chatTexts(f, topic, 1))[0]).toBe("Not added: " + folder + ".");
     expect((await f.chats.get("bot-ada"))?.messages).toHaveLength(0);
   });
 
@@ -177,7 +157,7 @@ describe("proposing a project", () => {
     const question = await asked(f);
     const shown = question.details?.[3]?.value ?? "";
     expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] })).toBe(true);
-    const messages = await sent(f, "bot-ada", 1);
+    const messages = await chatTexts(f, "bot-ada", 1);
     expect(messages[0]).toContain("Added: project tkrs");
     expect(messages[0]).toContain("is a new file in that repository and nothing is committed there");
     expect(listed(f)).toEqual({ tkrs: { path: folder } });
@@ -202,7 +182,7 @@ describe("proposing a project", () => {
     expect(question.details?.[1]).toEqual({ label: "Test command", value: "bun test --key ***" });
     expect(question.prompt).not.toContain(secret);
     expect(await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] })).toBe(true);
-    const messages = await sent(f, "bot-ada", 1);
+    const messages = await chatTexts(f, "bot-ada", 1);
     expect(messages[0]).toContain("Added: project tkrs");
     expect(JSON.stringify(f.store.readSync({}))).not.toContain(secret);
     expect(JSON.stringify(await f.chats.get("bot-ada"))).not.toContain(secret);
@@ -229,7 +209,7 @@ describe("proposing a project", () => {
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [DONT_ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toBe(`Not added: ${folder}.`);
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe(`Not added: ${folder}.`);
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
     expect(existsSync(join(folder, ".operad"))).toBe(false);
     expect(getProjectRequest(f.store, question.id)?.state).toBe("declined");
@@ -257,7 +237,7 @@ describe("proposing a project", () => {
       { label: ".operad/project.json", value: own.trimEnd() },
     ]);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("Its own .operad/project.json was kept as it was.");
     expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(own);
     expect(listed(f)).toEqual({ kept: { path: folder } });
   });
@@ -432,7 +412,7 @@ describe("what the person writes in the answer field", () => {
       const question = await asked(f);
       expect(await f.chats.answerQuestion("bot-ada", question.id, { text: written })).toBe(true);
       count += 1;
-      const told = (await sent(f, "bot-ada", count))[count - 1] ?? "";
+      const told = (await chatTexts(f, "bot-ada", count))[count - 1] ?? "";
       expect(told).toBe(`Not added: ${folder}. The person wrote: ${JSON.stringify(written.trim())}`);
       expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
       expect(existsSync(join(folder, ".operad"))).toBe(false);
@@ -444,7 +424,7 @@ describe("what the person writes in the answer field", () => {
     const again = await asked(f);
     expect(again.details?.[1]).toEqual({ label: "Test command", value: "make test" });
     await f.chats.answerQuestion("bot-ada", again.id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", count + 1))[count]).toContain("Added: project tkrs");
+    expect((await chatTexts(f, "bot-ada", count + 1))[count]).toContain("Added: project tkrs");
     expect(JSON.parse(readFileSync(join(folder, ".operad", "project.json"), "utf8"))).toMatchObject({ checks: ["make test"] });
   });
 
@@ -455,7 +435,7 @@ describe("what the person writes in the answer field", () => {
     const question = await asked(f);
     expect(question.freeText).toBe(true);
     await f.chats.answerQuestion("bot-ada", question.id, { text: "Remove" });
-    expect((await sent(f, "bot-ada", 1))[0]).toBe('Not removed: alpha. The person wrote: "Remove"');
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe('Not removed: alpha. The person wrote: "Remove"');
     expect(listed(f)).toHaveProperty("alpha");
   });
 
@@ -464,7 +444,7 @@ describe("what the person writes in the answer field", () => {
     const folder = repository(f, "tkrs");
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE], text: "good" });
-    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    const told = (await chatTexts(f, "bot-ada", 1))[0] ?? "";
     expect(told).toContain("Added: project tkrs");
     expect(told).toContain('The person wrote: "good"');
   });
@@ -479,7 +459,7 @@ describe("what was shown is what is written", () => {
     writeFileSync(join(folder, ".operad", "project.json"), "{}\n");
     const question = await asked(f);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
-    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    const told = (await chatTexts(f, "bot-ada", 1))[0] ?? "";
     expect(told).toContain("Not added:");
     expect(told).toContain("changed after it was shown");
     expect(told).toContain("Ask again");
@@ -495,7 +475,7 @@ describe("what was shown is what is written", () => {
     const question = await asked(f);
     writeFileSync(join(f.homeFolder, "projects.json"), "{ broken");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
-    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    const told = (await chatTexts(f, "bot-ada", 1))[0] ?? "";
     expect(told).toContain("Not added:");
     expect(told).toContain("projects.json is not valid JSON");
     expect(readFileSync(join(f.homeFolder, "projects.json"), "utf8")).toBe("{ broken");
@@ -510,7 +490,7 @@ describe("what was shown is what is written", () => {
     await ok(f, "add_project", { folder }, f.token);
     writeFileSync(join(folder, ".operad", "project.json"), `${own}\n`);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("changed after it was shown");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("changed after it was shown");
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
   });
 
@@ -522,7 +502,7 @@ describe("what was shown is what is written", () => {
     const byHand = JSON.stringify({ projects: { tkrs: { path: folder } } });
     writeFileSync(join(f.homeFolder, "projects.json"), byHand);
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [ADD_CHOICE] });
-    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    const told = (await chatTexts(f, "bot-ada", 1))[0] ?? "";
     expect(told).toContain('a project named "tkrs" already');
     expect(told).toContain("Ask again");
     expect(readFileSync(join(f.homeFolder, "projects.json"), "utf8")).toBe(byHand);
@@ -536,7 +516,7 @@ describe("what was shown is what is written", () => {
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     writeFileSync(join(f.homeFolder, "projects.json"), JSON.stringify({ projects: { other: { path: folder } } }));
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("is a project already");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("is a project already");
     expect(existsSync(join(folder, ".operad", "project.json"))).toBe(false);
   });
 
@@ -549,7 +529,7 @@ describe("what was shown is what is written", () => {
     repository(f, "tkrs");
     expect(existsSync(join(folder, ".operad"))).toBe(false);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
-    const told = (await sent(f, "bot-ada", 1))[0] ?? "";
+    const told = (await chatTexts(f, "bot-ada", 1))[0] ?? "";
     expect(told).toContain("is not the folder that was shown");
     expect(told).toContain("Ask again");
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
@@ -563,7 +543,7 @@ describe("what was shown is what is written", () => {
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     await Bun.$`rm -rf ${folder}`.quiet();
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("is gone");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("is gone");
     expect(existsSync(join(f.homeFolder, "projects.json"))).toBe(false);
   });
 
@@ -573,7 +553,7 @@ describe("what was shown is what is written", () => {
     const folder = repository(f, "tkrs");
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [ADD_CHOICE] });
-    await sent(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     expect(listed(f)).toEqual({ old: { path: join(f.root, "alpha") }, tkrs: { path: folder } });
   });
 });
@@ -779,7 +759,7 @@ describe("after a restart", () => {
     const folder = repository(f, "tkrs");
     await ok(f, "add_project", { folder, ...OWN }, f.token);
     await f.questions.recover();
-    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not done: the server started again before an answer.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe("Not done: the server started again before an answer.");
   });
 });
 
@@ -802,7 +782,7 @@ describe("taking a project out of the list", () => {
     expect(question.choices?.map((choice) => choice.label)).toEqual([REMOVE_CHOICE, KEEP_CHOICE]);
     expect(listed(f)).toHaveProperty("alpha");
     await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("Removed: project alpha.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("Removed: project alpha.");
     expect(listed(f)).toEqual({});
     expect(existsSync(join(f.root, "alpha", ".operad", "project.json"))).toBe(true);
   });
@@ -817,7 +797,7 @@ describe("taking a project out of the list", () => {
       const rows = question.details?.filter((detail) => detail.label === ".operad/project.json") ?? [];
       expect(rows).toEqual([{ label: ".operad/project.json", value: text }]);
       await f.chats.answerQuestion("bot-ada", question.id, { choices: [REMOVE_CHOICE] });
-      expect((await sent(f, "bot-ada", 1))[0]).toContain(`Removed: project ${name}.`);
+      expect((await chatTexts(f, "bot-ada", 1))[0]).toContain(`Removed: project ${name}.`);
       expect(readFileSync(join(folder, ".operad", "project.json"), "utf8")).toBe(text);
       await f.stop();
       open = undefined;
@@ -829,7 +809,7 @@ describe("taking a project out of the list", () => {
     await listedAlpha(f);
     await ok(f, "remove_project", { project: "alpha" }, f.token);
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [KEEP_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toBe("Not removed: alpha.");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toBe("Not removed: alpha.");
     expect(listed(f)).toHaveProperty("alpha");
   });
 
@@ -848,7 +828,7 @@ describe("taking a project out of the list", () => {
     await ok(f, "remove_project", { project: "alpha" }, f.token);
     await ok(f, "open_task", { project: "alpha", title: "t", text: "work" });
     await f.chats.answerQuestion("bot-ada", (await asked(f)).id, { choices: [REMOVE_CHOICE] });
-    expect((await sent(f, "bot-ada", 1))[0]).toContain("has a task that has not ended");
+    expect((await chatTexts(f, "bot-ada", 1))[0]).toContain("has a task that has not ended");
     expect(listed(f)).toHaveProperty("alpha");
   });
 

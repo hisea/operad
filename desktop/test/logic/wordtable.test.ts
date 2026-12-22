@@ -38,7 +38,6 @@ describe("the table of words", () => {
     expect(rows.find((row) => row.key === "notCurrentRead")?.zh).toBe("数据不是最新，5 分钟前读取");
     expect(rows.find((row) => row.key === "checksFailed")?.zh).toBe("测试失败");
     expect(rows.filter((row) => row.key === "endedLine").map((row) => row.zh)).toEqual(["已结束", "已结束（退出码 1）"]);
-    expect(rows.find((row) => row.key === "inboxCount")?.zh).toBe("收件箱（3）");
     expect(rows.find((row) => row.key === "joined")?.zh).toBe("工作中，审查中");
     expect(rows.find((row) => row.key === "backTo")?.zh).toBe("返回：收件箱");
     expect(rows.find((row) => row.key === "closeTerminalNamed")?.zh).toBe("关闭终端 main");

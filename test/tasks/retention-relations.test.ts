@@ -16,7 +16,9 @@ function slow(all: readonly Task[]): readonly (readonly Task[])[] {
   for (const task of all) {
     if (task.seriesId === undefined) continue;
     const other = latest.get(task.seriesId);
-    if (other === undefined || task.createdAt > other.createdAt || (task.createdAt === other.createdAt && task.id > other.id)) {
+    const later = (than: Task): number =>
+      (task.createdOrder ?? 0) - (than.createdOrder ?? 0) || task.createdAt - than.createdAt || (task.id > than.id ? 1 : -1);
+    if (other === undefined || later(other) > 0) {
       latest.set(task.seriesId, task);
     }
   }
@@ -65,6 +67,7 @@ function madeUp(random: (below: number) => number, id: string, ids: number): Tas
     id,
     state: random(8) === 0 ? "queued" : random(2) === 0 ? "done" : "closed",
     createdAt: random(4),
+    createdOrder: random(3) === 0 ? undefined : 1 + random(20),
     updatedAt: random(8) === 0 ? NOW : 0,
     seriesId: random(3) === 0 ? undefined : `s${random(3)}`,
     rules: { after: random(6) === 0 ? [other(), other()] : [] },
@@ -114,8 +117,11 @@ test("relations told of each change say what a scan of all tasks finds", () => {
       const id = `t${random(35)}`;
       const next = random(3) === 0 ? undefined : madeUp(random, id, 35);
       const before = all.find((task) => task.id === id);
-      // A run keeps its repeating task and the time it was made.
-      const kept = next && before ? { ...next, seriesId: before.seriesId, createdAt: before.createdAt } : next;
+      // A run keeps its repeating task and the time and order it was made in.
+      const kept =
+        next && before
+          ? { ...next, seriesId: before.seriesId, createdAt: before.createdAt, createdOrder: before.createdOrder }
+          : next;
       relations.set(id, kept);
       if (kept === undefined) all = all.filter((task) => task.id !== id);
       // A task added during a pass stands where its id puts it, which may be before others.

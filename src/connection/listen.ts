@@ -5,11 +5,10 @@
  * a private address of this machine; `0.0.0.0` and `::` are refused.
  */
 
-import { readFile } from "node:fs/promises";
 import { isIP, isIPv4 } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
+import { readSettingsObject } from "./settings-file.ts";
 
 export const LISTEN_SETTINGS_FILE = "listen.json";
 
@@ -46,23 +45,9 @@ function invalid(path: string, detail: string): ListenSettingsRead {
 /** Reads `listen.json`; a missing file is the default, 127.0.0.1 only. */
 export async function readListenSettings(home: string): Promise<ListenSettingsRead> {
   const path = listenSettingsPath(home);
-  let rawText: string;
-  try {
-    rawText = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, addresses: [LOOPBACK_ADDRESS] };
-    return invalid(path, `cannot be read: ${messageOf(error)}`);
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch (error) {
-    return invalid(path, `is not valid JSON: ${messageOf(error)}`);
-  }
-  if (!isRecord(raw)) return invalid(path, "must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "addresses") return invalid(path, `has unknown field "${key}"`);
-  }
+  const raw = await readSettingsObject(path, ["addresses"]);
+  if (raw === undefined) return { ok: true, addresses: [LOOPBACK_ADDRESS] };
+  if (typeof raw === "string") return invalid(path, raw);
   const addresses = raw["addresses"];
   if (addresses === undefined) return { ok: true, addresses: [LOOPBACK_ADDRESS] };
   if (!Array.isArray(addresses)) return invalid(path, "addresses must be a list");

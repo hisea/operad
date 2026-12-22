@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createSessionToken, openBotFeeds } from "../../src/index.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { fixture, ok, refused, type Fixture } from "./support.ts";
+import { fixture, ok, refused, type Fixture, chatTexts } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -18,25 +18,6 @@ function botToken(f: Fixture, bot: string): string {
 async function timed(): Promise<{ f: Fixture; now: { value: number } }> {
   const now = { value: START };
   return { f: await fixture({ clock: () => now.value }), now };
-}
-
-/** Waits, on the store's own facts, until a chat has this many messages. */
-async function messagesReach(f: Fixture, chat: string, count: number): Promise<void> {
-  let stop: (() => void) | undefined;
-  const reached = new Promise<void>((resolve) => {
-    const check = (): void => {
-      void f.chats.get(chat).then((found) => {
-        if ((found?.messages.length ?? 0) >= count) resolve();
-      });
-    };
-    stop = f.store.watch(check);
-    check();
-  });
-  try {
-    await reached;
-  } finally {
-    stop?.();
-  }
 }
 
 describe("a bot's own tasks", () => {
@@ -98,7 +79,7 @@ describe("a bot's own tasks", () => {
     f.home.checkPassed(run.id);
     f.home.accept(run.id, "person");
     expect(f.home.get(run.id)?.state).toBe("done");
-    await messagesReach(f, "bot-ada", 1);
+    await chatTexts(f, "bot-ada", 1);
     const told = async (): Promise<string[]> =>
       ((await f.chats.get("bot-ada"))?.messages ?? [])
         .map((message) => message.text)
@@ -111,7 +92,7 @@ describe("a bot's own tasks", () => {
     // Another own task's news comes after anything the restart might repeat.
     const other = String((await ok(f, "open_task", { title: "x", text: "x" }, botToken(f, "ada"))).task);
     f.home.close(other);
-    await messagesReach(f, "bot-ada", 2);
+    await chatTexts(f, "bot-ada", 2);
     expect((await told()).filter((text) => text.includes("is done"))).toHaveLength(1);
     expect(((await f.chats.get("bot-bob"))?.messages ?? []).length).toBe(0);
     again.close();

@@ -34,7 +34,6 @@ import {
   type Bot,
   type BotProposal,
   type FinishedProposal,
-  type McpServerGiven,
   type SearchScope,
 } from "../bots/index.ts";
 import { SecretMask, type Chats, type ServerQuestions } from "../chats/index.ts";
@@ -44,12 +43,14 @@ import { tellBot } from "./bot-feed.ts";
 import { askToAddServer } from "./bot-mcp.ts";
 import { chatOfBotSession } from "./bot-session.ts";
 import { BOT_CHAT_PREFIX } from "./resources.ts";
-import { APPLY_CHOICE, DECLINE_CHOICE } from "./settings-tools.ts";
+import { APPLY_CHOICE, applyQuestion } from "./settings-tools.ts";
 import {
   optionalText,
   schema,
   string,
   strings,
+  refusedAs,
+  refusing,
   ToolRefused,
   type ToolContext,
   type ToolDefinition,
@@ -59,25 +60,16 @@ import type { PropertySchema } from "./arguments.ts";
 /** Most files one proposal changes. */
 const MOST_FILES = 10;
 
-export function ownBot(context: ToolContext): Bot {
+/** The bot the session's token names: these tools are for no other session. */
+export function sessionBot(context: ToolContext): string {
   const id = context.grant.bot;
   if (id === undefined) throw new ToolRefused("these tools are for a bot's own session");
-  try {
-    return getBot(context.store, id);
-  } catch (error) {
-    if (error instanceof BotError) throw new ToolRefused(`there is no bot "${id}"`);
-    throw error;
-  }
+  return id;
 }
 
-/** A refusal the bot reads, for what a bot's own mistake in a path or a name raises. */
-function refusing<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof BotError || error instanceof SearchError) throw new ToolRefused(error.message);
-    throw error;
-  }
+export function ownBot(context: ToolContext): Bot {
+  const id = sessionBot(context);
+  return refusedAs(() => getBot(context.store, id), [BotError], () => new ToolRefused(`there is no bot "${id}"`));
 }
 
 function numberOf(value: unknown): number | undefined {
@@ -120,12 +112,15 @@ async function readOwn(args: Record<string, unknown>, context: ToolContext): Pro
   const to = numberOf(args.to);
   // A note added or changed since the last search is read as it is now, with its links as they are now.
   await search.refreshed();
-  return refusing(() =>
-    search.read(bot, {
-      id: optionalText(args.id) ?? "",
-      ...(from === undefined ? {} : { from }),
-      ...(to === undefined ? {} : { to }),
-    }),
+  return refusing(
+    () =>
+      search.read(bot, {
+        id: optionalText(args.id) ?? "",
+        ...(from === undefined ? {} : { from }),
+        ...(to === undefined ? {} : { to }),
+      }),
+    BotError,
+    SearchError,
   );
 }
 
@@ -166,13 +161,7 @@ function filesOf(args: Record<string, unknown>): FileArguments["files"] {
 /** Asks the person in the bot's chat; a question that cannot be asked leaves no proposal waiting. */
 async function askPerson(context: ToolContext, proposal: BotProposal, chat: string, reason: string | undefined, name: string): Promise<unknown> {
   try {
-    await context.chats.ask(chat, {
-      id: proposal.id,
-      prompt: proposalQuestionText(proposal, reason, name),
-      choices: [{ label: APPLY_CHOICE }, { label: DECLINE_CHOICE }],
-      multiple: false,
-      freeText: false,
-    });
+    await context.chats.ask(chat, applyQuestion(proposal.id, proposalQuestionText(proposal, reason, name)));
   } catch (error) {
     rejectProposal(context.store, proposal.id, context.clock === undefined ? {} : { clock: context.clock });
     throw error;
@@ -186,8 +175,8 @@ async function askPerson(context: ToolContext, proposal: BotProposal, chat: stri
 }
 
 /** The chat the call comes from: a bot's session belongs to the chat that started it. */
-async function chatOf(context: ToolContext, bot: Bot): Promise<string> {
-  const chat = chatOfBotSession(context.grant.session) ?? `${BOT_CHAT_PREFIX}${bot.id}`;
+export async function askingChat(context: ToolContext, bot: string): Promise<string> {
+  const chat = chatOfBotSession(context.grant.session) ?? `${BOT_CHAT_PREFIX}${bot}`;
   if ((await context.chats.get(chat)) === undefined) {
     throw new ToolRefused(`there is no chat "${chat}" to ask the person in`);
   }
@@ -196,7 +185,7 @@ async function chatOf(context: ToolContext, bot: Bot): Promise<string> {
 
 async function proposeMemory(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const bot = ownBot(context);
-  const chat = await chatOf(context, bot);
+  const chat = await askingChat(context, bot.id);
   const files = filesOf(args);
   const dreaming = botOfDreamingChat(context.grant.session) === bot.id;
   const given = optionalText(args.reason);
@@ -216,7 +205,7 @@ async function proposeMemory(args: Record<string, unknown>, context: ToolContext
 
 async function proposeSkill(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const bot = ownBot(context);
-  const chat = await chatOf(context, bot);
+  const chat = await askingChat(context, bot.id);
   const files: Record<string, string | null> = {};
   for (const file of filesOf(args)) files[file.path] = file.content;
   const proposal = refusing(() =>
@@ -230,20 +219,13 @@ async function proposeSkill(args: Record<string, unknown>, context: ToolContext)
 
 async function proposeServer(args: Record<string, unknown>, context: ToolContext): Promise<unknown> {
   const bot = ownBot(context);
-  await chatOf(context, bot);
-  let servers: McpServerGiven[];
-  try {
-    servers = checkMcpServers([{ name: args.name, command: args.command, args: args.args }]);
-  } catch (error) {
-    if (error instanceof McpSettingsError) throw new ToolRefused(error.message);
-    throw error;
-  }
-  const server = servers[0];
+  const chat = await askingChat(context, bot.id);
+  const [server] = refusing(() => checkMcpServers([{ name: args.name, command: args.command, args: args.args }]), McpSettingsError);
   if (server === undefined) throw new ToolRefused("name a server");
   if ((bot.mcpServers ?? []).some((one) => one.name === server.name)) {
     throw new ToolRefused(`you already have a server named "${server.name}"`);
   }
-  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask(), await chatOf(context, bot));
+  const id = await askToAddServer(context.store, context.chats, bot, server, optionalText(args.reason), context.mask ?? new SecretMask(), chat);
   return { proposal: id, asked: true, waits_for: "person" };
 }
 

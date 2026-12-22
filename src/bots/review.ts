@@ -279,11 +279,6 @@ export function rejectedRecently(store: Store, bot: string, changes: readonly Pr
   return readRejected(store, bot).find((entry) => entry.fingerprint === fingerprint && now - entry.at < REJECTED_KEPT_MS)?.at;
 }
 
-/** How many changes of a bot are kept as rejected, for a test. */
-export function rejectedCount(store: Store, bot: string): number {
-  return readRejected(store, bot).length;
-}
-
 // --- what the review is told -------------------------------------------------
 
 /** The longest text of one message a review is given. */

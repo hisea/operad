@@ -4,6 +4,7 @@
  * and passes the time it means.
  */
 
+import { compareOpened } from "./links.ts";
 import type { Task } from "./types.ts";
 
 /** The days the ended runs of a repeating task may be kept, and how many when nothing is said. */
@@ -83,7 +84,7 @@ export class RunRelations {
   private offerLatest(task: Task): void {
     if (task.seriesId === undefined) return;
     const other = this.latest.get(task.seriesId);
-    if (other === undefined || task.createdAt > other.createdAt || (task.createdAt === other.createdAt && task.id >= other.id)) {
+    if (other === undefined || compareOpened(task, other) >= 0) {
       this.latest.set(task.seriesId, task);
     }
   }

@@ -33,7 +33,7 @@ import type {
   TelegramFile,
   TelegramUpdate,
 } from "../../../src/connection/telegram/index.ts";
-import { writeTelegramToken } from "../../../src/connection/telegram/index.ts";
+import { secretsDirectory, InboxSender, TelegramSource, telegramSecretPath } from "../../../src/connection/telegram/index.ts";
 import { AwaitedAdapter } from "../../fixtures/runner-world.ts";
 import { tempRoot } from "../../support.ts";
 
@@ -282,6 +282,12 @@ export function openTelegramChats(store: Store, home: string): { readonly adapte
   return { adapter, chats };
 }
 
+/** The token file as the manual has the person write it: theirs alone to read. */
+export function putTelegramToken(home: string, token: string): void {
+  mkdirSync(secretsDirectory(home), { recursive: true, mode: 0o700 });
+  writeFileSync(telegramSecretPath(home), JSON.stringify({ token }), { mode: 0o600 });
+}
+
 export async function createTelegramWorld(options: {
   readonly users?: readonly number[];
   readonly bot?: string;
@@ -295,7 +301,7 @@ export async function createTelegramWorld(options: {
   const botName = options.bot ?? "default";
   const bots = openBots({ store, home, clock: () => 1_700_000_000_000 });
   const createdName = options.withBot === null ? undefined : (options.withBot ?? botName);
-  if (createdName !== undefined) bots.create({ name: createdName, agent: "fake" });
+  if (createdName !== undefined) bots.apply({ name: createdName, agent: "fake" });
   const { adapter, chats } = openTelegramChats(store, home);
   const tasks = openTasks({
     store,
@@ -306,7 +312,7 @@ export async function createTelegramWorld(options: {
     join(home, "telegram.json"),
     JSON.stringify({ users: [...(options.users ?? [42])], bot: botName }),
   );
-  if (options.token !== null) await writeTelegramToken(home, options.token ?? "test-token");
+  if (options.token !== null) putTelegramToken(home, options.token ?? "test-token");
   return {
     root,
     home,
@@ -317,4 +323,47 @@ export async function createTelegramWorld(options: {
     adapter,
     close: () => store.close(),
   };
+}
+
+/** A wait between tries that passes at once. */
+export const instant = async (): Promise<void> => undefined;
+
+/** A source over a world: one allowed person, the default bot and a fixed clock; a test gives what differs. */
+export function telegramSource(
+  w: Pick<TelegramTestWorld, "store" | "chats" | "home">,
+  api: BotApi,
+  given: Partial<ConstructorParameters<typeof TelegramSource>[0]> = {},
+): TelegramSource {
+  return new TelegramSource({
+    api,
+    store: w.store,
+    chats: w.chats,
+    home: w.home,
+    allowed: [42],
+    defaultBot: "default",
+    clock: () => 1_700_000_000_000,
+    wait: instant,
+    ...given,
+  });
+}
+
+/** The inbox sent to the one allowed person, started and ready. */
+export async function startInbox(
+  w: TelegramTestWorld,
+  api: BotApi,
+  given: Partial<ConstructorParameters<typeof InboxSender>[0]> = {},
+): Promise<{ readonly inbox: InboxSender; readonly stop: () => Promise<void> }> {
+  const inbox = new InboxSender({
+    api,
+    store: w.store,
+    chats: w.chats,
+    tasks: w.tasks,
+    home: w.home,
+    targets: [42],
+    clock: () => 1_700_000_000_000,
+    ...given,
+  });
+  const handle = inbox.start();
+  await handle.ready;
+  return { inbox, stop: () => handle.stop() };
 }

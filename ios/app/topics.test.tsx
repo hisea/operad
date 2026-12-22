@@ -2,10 +2,10 @@
 // topics still opens into, a topic's page with its "⋯" sheet, Rename, Close topic, the closed ones with "Open again",
 // a new topic and the Telegram mark, in English and in Chinese. The server is a stand-in (./stand-in.ts) and the
 // keychain a map; every word here is the desktop's.
-import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { event, makeStandIn, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 const MINUTE = 60_000;
 const MAIN = "chat-b1";
@@ -15,20 +15,9 @@ const OLD = "bot-b1.topic-2";
 const MADE = "bot-b1.topic-3";
 
 function openApp(w: StandIn, languages?: string[]): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(languages === undefined ? {} : { localeSettings: { languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": () => undefined,
-        "Keychain.delete": () => undefined,
-      },
-    },
+    languages,
   });
 }
 

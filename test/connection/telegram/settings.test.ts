@@ -9,17 +9,15 @@ import {
   readBotName,
   readTelegramSettings,
   readTelegramToken,
-  removeTelegramToken,
   startTelegram,
   telegramSecretPath,
   telegramSettings,
   telegramSettingsPath,
   telegramStatus,
   writeBotName,
-  writeTelegramToken,
 } from "../../../src/connection/telegram/index.ts";
 import { cleanupTempRoots, tempRoot } from "../../support.ts";
-import { FakeApi, createTelegramWorld } from "./support.ts";
+import { FakeApi, createTelegramWorld, putTelegramToken } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -95,18 +93,6 @@ describe("the Telegram settings", () => {
 });
 
 describe("the Telegram token", () => {
-  test("lives in the home secret with mode 0600, and never in telegram.json", async () => {
-    const root = await tempRoot();
-    await writeTelegramToken(root, "test-token");
-    expect((await readTelegramToken(root))?.reveal()).toBe("test-token");
-    expect(statSync(telegramSecretPath(root)).mode & 0o777).toBe(0o600);
-    expect(existsSync(telegramSettingsPath(root))).toBe(false);
-    writeFileSync(telegramSettingsPath(root), JSON.stringify({ users: [42] }));
-    expect(readFileSync(telegramSettingsPath(root), "utf8")).not.toContain("test-token");
-    await removeTelegramToken(root);
-    expect(await readTelegramToken(root)).toBeUndefined();
-  });
-
   test("a 0644 secret file is refused, keeps Telegram off, and is named in the log and doctor without the token", async () => {
     const w = await createTelegramWorld({ users: [42], token: "test-token-not-real" });
     chmodSync(telegramSecretPath(w.home), 0o644);
@@ -141,7 +127,7 @@ describe("the Telegram token", () => {
 
   test("a secrets folder wider than 0700 is refused too", async () => {
     const root = await tempRoot();
-    await writeTelegramToken(root, "test-token-not-real");
+    putTelegramToken(root, "test-token-not-real");
     chmodSync(join(root, "secrets"), 0o755);
     const error = await readTelegramToken(root).catch((caught: unknown) => caught);
     expect(String(error)).toContain("0755");
@@ -150,7 +136,7 @@ describe("the Telegram token", () => {
 
   test("an unreadable secret file is reported without showing its contents", async () => {
     const root = await tempRoot();
-    await writeTelegramToken(root, "test-token-secret");
+    putTelegramToken(root, "test-token-secret");
     writeFileSync(telegramSecretPath(root), "{ not json test-token-secret");
     const error = await readTelegramToken(root).catch((caught: unknown) => caught);
     expect(String(error)).toContain("not valid JSON");
@@ -162,7 +148,7 @@ describe("Telegram status and doctor", () => {
   test("off with no token, connected with a bot name, and not connected without one", async () => {
     const root = await tempRoot();
     expect(await telegramStatus(root)).toMatchObject({ ok: true, on: false, connected: false });
-    await writeTelegramToken(root, "test-token-not-real");
+    putTelegramToken(root, "test-token-not-real");
     expect(await telegramStatus(root)).toMatchObject({ ok: false, on: true, connected: false });
     writeBotName(root, "my_bot");
     expect(readBotName(root)).toBe("my_bot");
@@ -177,7 +163,7 @@ describe("Telegram status and doctor", () => {
     writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { pi: {} } }));
     expect((await doctorLines(root)).get("telegram")).toMatchObject({ ok: true });
     expect((await doctorLines(root)).get("telegram")?.detail).toContain("off");
-    await writeTelegramToken(root, "test-token-not-real");
+    putTelegramToken(root, "test-token-not-real");
     const notConnected = await doctorLines(root);
     expect(notConnected.get("telegram")).toMatchObject({ ok: false });
     expect(notConnected.get("telegram")?.detail).toContain("not connected");

@@ -447,32 +447,6 @@ function writeResolvedFiles(bot: Bot, proposal: BotProposal, backUp: (path: stri
   }
 }
 
-/**
- * Accepts a proposal as the person: applies its file changes and marks it
- * applied. Only a pending proposal can be accepted.
- */
-export function approveProposal(
-  store: Store,
-  id: string,
-  options: ProposeOptions & { readonly actor?: "person" | undefined } = {},
-): BotProposal {
-  if (options.actor !== undefined && options.actor !== "person") {
-    throw new ProposalError("only a person can accept a proposal");
-  }
-  const proposal = getProposal(store, id);
-  if (proposal.state !== "pending") {
-    throw new ProposalError(`proposal "${id}" was already ${proposal.state}`);
-  }
-  writeProposalFiles(store, proposal, options);
-  const applied: BotProposal = {
-    ...proposal,
-    state: "applied",
-    decidedAt: (options.clock ?? Date.now)(),
-  };
-  store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(applied), `bot.proposal.approve:${id}`);
-  return applied;
-}
-
 /** The proposal a question of a chat asks about, while it waits for the person. */
 export function pendingProposalOf(store: Store, chat: string, id: string): BotProposal | undefined {
   const stored = store.get(PROPOSAL_OBJECT_TYPE, id);
@@ -586,43 +560,6 @@ export function rejectProposal(
   };
   store.put(PROPOSAL_OBJECT_TYPE, id, encodeProposal(rejected), `bot.proposal.reject:${id}`);
   return rejected;
-}
-
-function prefixedLines(text: string, prefix: string): string[] {
-  return text.length === 0 ? [`${prefix}(empty)`] : text.split(/\r?\n/u).map((line) => `${prefix}${line}`);
-}
-
-/** A full review of each change, with the content a person is accepting. */
-export function reviewProposal(proposal: BotProposal): string {
-  const lines: string[] = [`# ${proposal.title}`, "", `Bot: ${proposal.bot}`, `Kind: ${proposal.kind}`];
-  if (proposal.skill !== undefined) lines.push(`Skill: ${proposal.skill}`);
-  for (const change of proposal.changes) {
-    lines.push("", `## ${change.path}`);
-    if (change.before === null) {
-      lines.push("(new file)");
-      if (change.after !== null) lines.push(...prefixedLines(change.after, "+"));
-    } else if (change.after === null) {
-      lines.push("(removed)");
-      lines.push(...prefixedLines(change.before, "-"));
-    } else {
-      lines.push("--- before");
-      lines.push(...prefixedLines(change.before, "-"));
-      lines.push("+++ after");
-      lines.push(...prefixedLines(change.after, "+"));
-    }
-  }
-  return lines.join("\n");
-}
-
-/** Proposes a whole memory file as text, a convenience over `proposeMemoryChange`. */
-export function proposeMemoryFile(
-  store: Store,
-  botId: string,
-  path: string,
-  content: string,
-  options: ProposeOptions = {},
-): BotProposal {
-  return proposeMemoryChange(store, botId, [{ path, content }], options);
 }
 
 /** What a bot proposes to do as a task. */

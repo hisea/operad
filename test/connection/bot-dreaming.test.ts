@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   answerProposalWith,
-  createBot,
+  saveBot,
   createSessionToken,
   DREAMING_WAITS_LINE,
   DreamingRefused,
@@ -59,7 +59,7 @@ async function world(options: { readonly on?: boolean; readonly canPropose?: boo
   open = f;
   openProposalQuestions({ store: f.store, chats: f.chats, log: (line) => f.logged.push(line), clock: () => time.now });
   const home = join(f.root, "home");
-  const made = createBot({ store: f.store, home }, { name: "ada", agent: "fake", model: "small" });
+  const made = saveBot({ store: f.store, home }, { name: "ada", agent: "fake", model: "small" });
   const ada: Bot = options.on === false ? made : { ...made, dreaming: true };
   const bots = [ada];
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });

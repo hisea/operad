@@ -1,32 +1,17 @@
 // Headless tests of a task's id in a chat on the phone (`nsh test taskchip.test.tsx`): the desktop's chip (steps and
 // id) in a bot's chat, a project's chat and a task's transcript; a tap opens the task, a long press copies the id.
 // The server is a stand-in (./stand-in.ts) and the keychain a map.
-import { expect, open, test, type App } from "nsh/test";
-import { event, makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { expect, test, type App } from "nsh/test";
+import { openPhone } from "./test-app";
+import { event, makeStandIn, task, type StandIn } from "./stand-in";
 
-const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const ID = "261220-3zrd";
 
 function openApp(w: StandIn, languages?: string[]): Promise<App> {
-  const keychain = new Map<string, string>([[SERVER, TOKEN]]);
-  return open("./tab-check.tsx", {
-    platform: "ios",
+  return openPhone("./tab-check.tsx", w, {
     clock: { time: NOW },
-    storage: { settings: JSON.stringify({ address: SERVER }) },
-    network: routes(w),
-    ...(languages === undefined ? {} : { localeSettings: { languages } }),
-    modules: {
-      "nsh-keychain": {
-        "Keychain.get": (service: string, account: string) => (service === SERVICE ? (keychain.get(account) ?? null) : null),
-        "Keychain.set": (service: string, account: string, value: string) => {
-          if (service === SERVICE) keychain.set(account, value);
-        },
-        "Keychain.delete": (service: string, account: string) => {
-          if (service === SERVICE) keychain.delete(account);
-        },
-      },
-    },
+    languages,
   });
 }
 
