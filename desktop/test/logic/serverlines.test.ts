@@ -284,6 +284,20 @@ const LINE_CASES: readonly LineCase[] = [
   },
   { name: "no-commit-to-merge", line: line("no-commit-to-merge", "The task has no commit to merge."), reading: ZH, expected: "任务没有可合并的提交。" },
   { name: "cancelled", line: line("cancelled", "cancelled"), reading: ZH, expected: "已取消" },
+  {
+    name: "repeat-could-not-open",
+    line: line("repeat-could-not-open", "could not open repeat: start.everyMs must be a positive whole number", {
+      detail: "start.everyMs must be a positive whole number",
+    }),
+    reading: ZH,
+    expected: "无法打开重复任务：start.everyMs 必须是正整数",
+  },
+  {
+    name: "repeat-could-not-open another problem",
+    line: line("repeat-could-not-open", "could not open repeat: boom", { detail: "boom" }),
+    reading: ZH,
+    expected: "无法打开重复任务：boom",
+  },
   { name: "continue-task", line: line("continue-task", "Continue the task."), reading: ZH, expected: "继续任务。" },
   {
     name: "network-continue",

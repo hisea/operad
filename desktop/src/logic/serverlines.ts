@@ -130,7 +130,12 @@ const zh = {
   taskStatus: (name: string, state: string, reason: string | undefined, body: string | undefined): string =>
     `${name} ${taskStateZh(state)}${reason === undefined ? "" : `：${reason}`}${body === undefined ? "" : `\n\n${body}`}`,
   taskReports: (name: string, body: string | undefined): string => `${name} 报告：${body === undefined ? "" : `\n\n${body}`}`,
+  repeatCouldNotOpen: (detail: string): string => `无法打开重复任务：${repeatProblemZh(detail)}`,
 };
+
+function repeatProblemZh(problem: string): string {
+  return problem === "start.everyMs must be a positive whole number" ? "start.everyMs 必须是正整数" : problem;
+}
 
 function approvalKindZh(kind: string): string {
   switch (kind) {
@@ -478,6 +483,8 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return withPersonWrote(zh.toolServerNotAddedReason(line.toolServer ?? "", line.reason ?? ""), line);
     case "tool-server-not-added-restarted":
       return withPersonWrote(zh.toolServerNotAddedRestarted, line);
+    case "repeat-could-not-open":
+      return zh.repeatCouldNotOpen(line.detail ?? "");
     case "task-status": {
       const reason = line.reasonLines?.[0];
       return zh.taskStatus(

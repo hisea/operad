@@ -1237,6 +1237,11 @@ describe("the codes and data of task waiting reasons", () => {
     expect(taskReasonLine("step failed: boom")).toEqual({ code: "step-failed", text: "step failed: boom", detail: "boom" });
     expect(taskReasonLine("waiting for review: boom")).toEqual({ code: "review-waits", text: "waiting for review: boom", detail: "boom" });
     expect(taskReasonLine("cancelled")).toEqual({ code: "cancelled", text: "cancelled" });
+    expect(taskReasonLine("could not open repeat: start.everyMs must be a positive whole number")).toEqual({
+      code: "repeat-could-not-open",
+      text: "could not open repeat: start.everyMs must be a positive whole number",
+      detail: "start.everyMs must be a positive whole number",
+    });
     expect(
       taskReasonLine("The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue."),
     ).toEqual({

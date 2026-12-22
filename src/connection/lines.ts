@@ -330,6 +330,8 @@ export function taskReasonLine(reason: string): ServerLine {
   if (found !== undefined) return line("worker-node-does-not-answer", reason, { node: found[1] ?? "" });
   found = matched(/^worker node "(.*)" could not take the content$/);
   if (found !== undefined) return line("worker-node-could-not-take", reason, { node: found[1] ?? "" });
+  found = matched(/^could not open repeat: ([\s\S]*)$/);
+  if (found !== undefined) return line("repeat-could-not-open", reason, { detail: found[1] ?? "" });
   found = matched(/^the agent stopped \(([^)]*)\)([\s\S]*)$/);
   if (found !== undefined) return line("agent-stopped", reason, { detail: `${found[1] ?? ""}${found[2] ?? ""}` });
   found = matched(/^(.*) could not be opened$/);
