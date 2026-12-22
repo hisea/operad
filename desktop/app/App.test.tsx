@@ -2223,12 +2223,12 @@ test("an inbox question keeps its typed answer and pick after another item is op
 
 const ADD_QUESTION = {
   id: "q1",
-  text: "Add this project?\n\nFolder: code/tkrs\n\nTest command: bun test",
+  text: "Add this project?\n\nFolder: code/harbor\n\nTest command: bun test",
   askedAt: 1,
   freeText: true,
   choices: [{ label: "Add" }, { label: "Don't add" }],
   details: [
-    { label: "Folder", value: "code/tkrs" },
+    { label: "Folder", value: "code/harbor" },
     { label: "Test command", value: "bun test" },
     { label: "Agent", value: "claude · opus" },
     { label: ".operad/project.json", value: '{\n  "checks": ["bun test"]\n}' },
@@ -2241,9 +2241,9 @@ test("a question with rows shows its title, then the folder, the test command, t
   const app = await openApp(w);
   await app.waitFor("id:question-card:q1");
   expect(app.shows("id:question-card:q1 >> text:Add this project?")).toBe(true);
-  expect(app.shows("id:question-card:q1 >> text:Folder: code/tkrs")).toBe(false);
+  expect(app.shows("id:question-card:q1 >> text:Folder: code/harbor")).toBe(false);
   for (const [at, label, value] of [
-    [0, "Folder", "code/tkrs"],
+    [0, "Folder", "code/harbor"],
     [1, "Test command", "bun test"],
     [2, "Agent", "claude · opus"],
     [3, ".operad/project.json", undefined],
@@ -7992,7 +7992,7 @@ const listOf = (kind: "bots" | "projects", names: readonly string[]): ((origin: 
 
 
 const NAMES = ["Assistant", "Research", "Scout"];
-const PROJECT_NAMES = ["operad", "comonad", "tkrs"];
+const PROJECT_NAMES = ["operad", "atlas", "harbor"];
 
 // A server with `count` bots and `count` projects (none, one or many).
 function withLists(w: World, count: number): World {

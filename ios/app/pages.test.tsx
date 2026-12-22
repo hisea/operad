@@ -200,7 +200,7 @@ test("Projects lists each project with what waits on it; a project opens on its 
   withChats(w);
   w.projects = [
     { id: "p1", name: "operad", chat: "chat-p1" },
-    { id: "p2", name: "comonad", chat: "chat-p2" },
+    { id: "p2", name: "atlas", chat: "chat-p2" },
   ];
   w.inbox = () => ({ body: { items: [{ kind: "task", task: row("t1", "pending", "Desktop on nsh: the native module") }, { kind: "task", task: row("t9", "pending", "Another waits", { owner: { type: "project", id: "p1" } }) }] } });
   const app = await openApp(w);
@@ -209,7 +209,7 @@ test("Projects lists each project with what waits on it; a project opens on its 
   await app.waitFor("id:owner:project:p1");
   expect(app.texts()).toContain("Projects");
   expect(app.texts()).toContain("operad");
-  expect(app.texts()).toContain("comonad");
+  expect(app.texts()).toContain("atlas");
   expect(app.texts()).toContain("2");
   expect(app.count("id:count:p1")).toBe(1);
   expect(app.count("id:count:p2")).toBe(0);
