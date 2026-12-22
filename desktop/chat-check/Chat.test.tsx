@@ -131,7 +131,6 @@ async function openChat(
           return w.answers[call.name]?.(call.args) ?? { value: {} };
         },
         go: (route: unknown) => void w.routes.push(route),
-        left: () => markLeft(),
         refusal: (message: unknown) => void w.refusals.push(String(message)),
         builds: (counts: unknown) => void w.builds.push({ ...(counts as Record<string, number>) }),
         motion: (names: unknown) => void w.motion.push(Array.isArray(names) ? names.map(String) : []),
@@ -140,15 +139,11 @@ async function openChat(
     },
   });
   const named = (name: string): Call[] => w.calls.filter((call) => call.name === name);
-  let markLeft: () => void = () => undefined;
-  const left = new Promise<void>((resolve) => {
-    markLeft = resolve;
-  });
   /** Sends one event on the n-th stream (from 1). */
   const push = (connect: number, data: unknown, id?: string): Promise<void> =>
     app.host.send("event", { connect, text: `${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n` });
   const end = (connect: number): Promise<void> => app.host.send("event", { connect, end: true });
-  return { app, named, push, end, left };
+  return { app, named, push, end };
 }
 
 test("reads the chat, follows from its last event id and applies the events in order", async () => {
@@ -530,10 +525,9 @@ test("a page left while a reply is sent does nothing with the answer: no new cha
 
 test("a page left before the server refuses the reply shows no refusal", async () => {
   const w = world();
-  const { app, named, left } = await openChat(w);
+  const { app, named } = await openChat(w);
   w.answers["sendMessage"] = async () => {
     await app.host.send("leave");
-    await left;
     return { refusal: { status: 409, message: "the chat is stopped" } };
   };
   await app.waitFor("id:draft");
@@ -2315,15 +2309,15 @@ test("when a chip is removed the focus goes to the next chip's Remove, else the 
 
 test("the text and the files stay when the page is left and come back; one whose reply is sent while it is away is gone", async () => {
   const w = botWorld();
-  const { app, left, named } = await openChat(w);
+  const { app, named } = await openChat(w);
   app.onPick(() => [{ name: "steps.log", data: bytes(1200) }]);
   await app.waitFor("id:add-file");
   await app.type("id:draft", "half a thought");
   await app.press("id:add-file");
   await app.waitUntil(() => app.texts().includes("1 KB"));
+  await app.waitUntil(() => named("uploadFile").length === 1);
   await app.host.send("leave", null);
-  await left;
-  expect(app.shows("id:draft")).toBe(false);
+  await app.waitFor("id:draft", { state: "gone" });
   await app.host.send("return", null);
   await app.waitFor("id:draft");
   expect(app.value("id:draft")).toBe("half a thought");
@@ -2335,11 +2329,10 @@ test("the text and the files stay when the page is left and come back; one whose
 
 test("a send that ends after the page was left empties the field", async () => {
   const w = botWorld();
-  const { app, left } = await openChat(w);
+  const { app } = await openChat(w);
   // The page is left before the server answers.
   w.answers["sendMessage"] = async () => {
     await app.host.send("leave", null);
-    await left;
     return { value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "on my way", { from: "person" }) } };
   };
   await app.waitFor("id:draft");
@@ -2524,10 +2517,10 @@ test("a picture of a message is read once: the page opened again, or the row dra
   const attachments = [{ name: "narrow-window.png", type: "image/png", size: 70, picture: true }];
   const w = botWorld({ messages: [message("m2", "Here.", { from: "person", attachments }), message("m3", "Thanks.")] });
   w.answers["readMessageFile"] = () => ({ value: { bytes: DOT } });
-  const { app, named, left } = await openChat(w);
+  const { app, named } = await openChat(w);
   await app.waitFor("id:picture:m2:0");
   await app.host.send("leave", null);
-  await left;
+  await app.waitFor("id:picture:m2:0", { state: "gone" });
   await app.host.send("return", null);
   await app.waitFor("id:picture:m2:0");
   expect(named("readMessageFile")).toHaveLength(1);
