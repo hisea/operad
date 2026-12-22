@@ -330,6 +330,12 @@ export function acpStageFailure(
   harness: string,
 ): { readonly reason: string; readonly message: string } {
   const message = end.error.message;
+  if (end.otherSession !== undefined) {
+    return {
+      reason: "session_missing",
+      message: `${harness} did not continue the session ${resumeSession}; it answered with ${end.otherSession}`,
+    };
+  }
   if (resumeSession !== undefined && end.stage === "session") {
     return {
       reason: "session_missing",
