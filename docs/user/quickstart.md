@@ -1,12 +1,14 @@
-# Quickstart
+# Install operad
 
-## What you need
+Answers: what operad needs, how it is installed, and how the person gets to a first task.
+
+## What it needs
 
 - [Bun](https://bun.com) and git.
-- At least one coding agent, installed and signed in: Claude Code, Codex, pi, Grok or Antigravity (agy). operad uses your own agents and logins. pi runs inside the server and needs no program of its own.
+- At least one coding agent, installed and signed in on the same computer: Claude Code, Codex, pi, Grok or Antigravity (agy). operad uses these logins and has none of its own. pi runs inside the server and needs no program of its own.
 - For the desktop app: macOS, [Native Shell](https://nsh.dev) (`nsh`) and Rust, to package it. There is no download yet.
 
-## Install
+## Install the server
 
 From a clone of the repository:
 
@@ -16,24 +18,22 @@ bun link
 operad serve install
 ```
 
-`bun link` puts `operad` on your PATH. `operad serve install` runs [the server](server.md) as your user's service, so it goes on after you close the terminal and starts again when you log in.
+`bun link` puts `operad` on the PATH. `operad serve install` runs [the server](server.md) as the user's service, which starts again at login.
 
-Package the desktop app and move `operad.app` from `dist/desktop/` to your Applications folder:
+## Install the desktop app
 
 ```sh
 bun scripts/desktop-package.ts --sign "Developer ID Application: <name> (<team>)"
 ```
 
-`--sign -` signs it for this computer only. To let the app update itself, make the updater key first: see [Updates](updates.md).
+Then move `operad.app` from `dist/desktop/` to the Applications folder. `--sign -` signs it for this computer only. For an app that updates itself, make the updater key first: see [Updates](updates.md).
 
-## First steps
+## To a first task
 
-1. **Open the desktop app.** When no server runs on this computer, it asks once whether to keep operad running here.
-2. **Make a bot.** Press the plus beside **Bots** in the sidebar, give the bot a name, choose its agent and press **Create**. See [Bots](bots.md).
-3. **Add a project.** Ask the bot to add your repository. It proposes the folder, the test command and the agent. Nothing changes until you choose **Add**. See [Projects](projects.md).
-4. **Say what you want done.** Tell the bot which project and what should change. It opens the tasks. See [Tasks](tasks.md).
-5. **Accept the result.** A task that waits for you is in the **Inbox**. Read it, reply with changes, or press **Done**. See [Acceptance](acceptance.md).
+1. Open the desktop app. When no server runs on this computer, it asks once whether to keep operad running here.
+2. Press the plus beside **Bots** in the sidebar, give a name, choose an agent and press **Create**.
+3. Ask the bot to add a repository. It proposes the folder, the test command and the agent. Nothing changes until the person chooses **Add**.
+4. Tell the bot which project and what should change. It opens the tasks.
+5. A task that waits for the person is in the **Inbox**. **Done** accepts it; a message sends it back to work.
 
-If the server does not start or answer, run `operad doctor`: it says why. See [When something does not work](troubleshooting.md).
-
-To use operad from your phone, see [The iPhone app](iphone.md) and [Pair a phone or another computer](pairing.md).
+When the server does not start or answer, `operad doctor` says why: see [When something does not work](troubleshooting.md). A phone needs [an address and pairing](pairing.md).

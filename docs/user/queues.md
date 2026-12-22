@@ -1,16 +1,12 @@
 # Agents and queues
 
+Answers: which agents operad uses, how many run at once, which agent a task gets, how work is limited or put in order, and why a task waits.
+
 ## Agents
 
-operad runs the coding agents installed on the server's computer, with your own logins:
+The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). pi can also run on [a worker node](worker-nodes.md).
 
-- `claude`: Claude Code
-- `codex`: Codex
-- `pi`: pi, which runs inside the server
-- `grok`: Grok
-- `agy`: Antigravity
-
-Which ones it uses, and how many sessions of each may run at once, is in `agents.json` in [the home](server.md). These limits count for all projects together, because they are the limits of your computer and your subscriptions:
+`agents.json` in the home (`~/.operad`) names the ones to use and how many sessions of each may run at once, over all projects:
 
 ```json agents.json
 {
@@ -21,11 +17,11 @@ Which ones it uses, and how many sessions of each may run at once, is in `agents
 }
 ```
 
-Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every name the file takes is in [Agents settings](settings-agents.md).
+Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every field and name is in [Agents settings](settings-agents.md).
 
 ## Queues
 
-Every task of a project is in one queue. A queue names the agents that work on it, in the order they are tried, and its **places**: how many of its tasks run at once.
+Every task of a project is in one queue, set in `.operad/project.json`. `agents` are tried in their order; `places` is how many of its tasks run at once, default 1.
 
 ```json .operad/project.json
 {
@@ -39,14 +35,20 @@ Every task of a project is in one queue. A queue names the agents that work on i
 }
 ```
 
-- `hard` allows two models. A task that names none runs the first; a task may ask for the other when it is opened.
-- `checks` has no agents. It is for commands: `checksQueue` puts the project's [checks](checks.md) there, so only one runs at a time.
+- `hard` allows two models. A task that names none runs the first; it may ask for the other when it is opened.
+- `checks` has no agents: it is for commands. `checksQueue` puts the project's [checks](checks.md) there, so only one runs at a time.
 - A task that names no queue goes to `defaultQueue`.
+- `workerNode` in a queue runs its checks, command steps and agents on that [worker node](worker-nodes.md). Its agents may only be `pi`. Only the person sets it.
 
-A task starts when the tasks it comes after are done, its time has come, and its queue has a free place with a free agent. Until then it is queued and says why, for example `queue "default" is full`.
+A change to either file counts at once. Every field is in [Project settings](settings-project.md).
 
-A task holds its place while it is working or being checked. A task that waits for you, for a review or for its merge holds none.
+## Why a task waits
 
-There are no priorities. To let a task go first, use **Move to front**. To keep two kinds of work from running together, put them in one queue with one place.
+A task starts when the tasks it comes after are done, its time has come, and its queue has a free place with a free agent. Until then it is queued and says why:
 
-Changes to either file take effect without a restart. All the fields are in [Project settings](settings-project.md).
+- `queue "default" is full`: raise `places` of the queue, or `sessions` of the agent.
+- `queue "checks" has no agents`: the queue is for commands. Name another for the task.
+
+A task holds its place while it is working or being checked, not while it waits for the person, for a review or for its merge.
+
+There are no priorities. **Move to front** lets one task go first. Two kinds of work never run together when they are in one queue with one place.

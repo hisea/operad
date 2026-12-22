@@ -1,6 +1,12 @@
 # Review
 
-In a project with a review setting, an agent reads each task's change after its checks passed. Any agent can review, also another one than wrote the code.
+Answers: how automatic reviews of a project's tasks are turned on, what each result leads to, and when a review counts no more.
+
+This is the review of a task's change by an agent. What a bot does with its own chats is [reflecting](memory.md).
+
+## Turn it on
+
+`review` in `.operad/project.json`. It counts at once. Only the person adds it where tasks wait for them, removes it or raises `rounds`.
 
 ```json .operad/project.json
 {
@@ -13,28 +19,23 @@ In a project with a review setting, an agent reads each task's change after its 
 }
 ```
 
-## What happens
+- `queue`: the queue whose agent reviews. It can be on [a worker node](worker-nodes.md), with pi.
+- `rounds`: how many times a review sends the task back before it waits for the person, default `2`.
 
-While the review runs, the task is working, in review. It is not in the inbox. The review is a task of its own, and you can open it and read it.
+What the reviewer looks at is in the project's `.operad/brief/review.md`. Without the setting no review starts by itself; `open_review` starts one from [an agent session](lead.md).
 
-The review ends with a list of findings, each critical, major, minor or a nit:
+## What the result leads to
 
-- **No critical or major finding**: the server accepts the task and merges it. The small findings stay with the review. An [agent session that leads the tasks](lead.md) is shown them until it puts them aside or opens a task for them.
-- **A critical or major finding**: the task goes back to work with the findings, and is reviewed again after that. After `rounds` times it waits for you in the inbox.
-- **No findings that can be read, or the review failed**: the task waits for you.
+The review starts after the checks passed. It is a task of its own that can be opened and read, and ends with findings, each critical, major, minor or a nit.
 
-So in a project with a review setting, a clean review merges without asking you. To keep the last word on some files, name them in `acceptByPerson`: see [Acceptance](acceptance.md).
+- No critical or major finding: the server accepts the task and merges it, without asking the person. Files named in `acceptByPerson` still wait for them: see [Acceptance](acceptance.md). The small findings stay with the review and are shown to the session that leads the tasks.
+- A critical or major finding: the task goes back to work with the findings and is reviewed again. After `rounds` times it waits for the person.
+- No findings that can be read, or the review failed: the task waits for the person.
 
 ## While it runs
 
-You can reply to the task, accept it or close it at any time. A reply sends it back to work and starts the count of rounds again.
+The task is working, in review, and not in the inbox. A reply sends it back to work and starts the count of rounds again. Accepting and closing work at any time.
 
 A review counts for the change it read. When the task's own change is different afterwards, it needs a new one; joining in what is new on main does not matter.
 
-You may accept a task past a major finding: you are asked to confirm. An agent may not.
-
-## Without the setting
-
-No review starts by itself. You, or the agent that leads the work, can ask for one.
-
-What the reviewer looks at is in the project's `.operad/brief/review.md`. The settings are `review.queue` and `review.rounds` in [Project settings](settings-project.md).
+The person may accept past a major finding and is asked to confirm. An agent may not.

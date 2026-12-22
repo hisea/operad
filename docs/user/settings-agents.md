@@ -1,10 +1,12 @@
 # Agents settings
 
-How to read these lists is in [Settings: where each one is](settings.md). What agents are is in [Agents and queues](queues.md).
+Answers: every setting of `agents.json`: which agents run, how many sessions of each at once, their models and time limits; and the list of agy's tools.
+
+In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
 ## agents.json
 
-In the home. No page of the apps changes it; edit the file, and the server takes the change at once.
+In the home (`~/.operad`). It is edited by hand, and a change counts at once for new sessions. A file with a mistake is not used, and `operad doctor` names the mistake.
 
 The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agents named in the file are used. With no file, or none named, they are claude, pi and codex with the defaults below. What each agent may be allowed to do is in [What an agent may do](access.md); `radian` takes all three levels of access.
 
@@ -30,7 +32,7 @@ The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agen
 
 ## The tools of agy
 
-operad comes with a list of the tools that agy has and of how each one is held back when agy may only read. It is part of the program, in `src/agents/agy/agy-tools.json` of the repository, and changes only when agy does. You do not need to touch it; to give a read-only run fewer tools, use `readOnlyTools` above.
+operad comes with a list of the tools that agy has and of how each one is held back when agy may only read. It is part of the program, in `src/agents/agy/agy-tools.json` of the repository, and changes only when agy does. Do not edit it; `readOnlyTools` above gives a read-only run fewer tools.
 
 <!-- settings: src/agents/agy/agy-tools.schema.json -->
 

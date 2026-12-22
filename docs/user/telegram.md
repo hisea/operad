@@ -1,39 +1,41 @@
 # Telegram
 
-With Telegram connected, you talk to a bot in a private chat there, and what waits in the inbox comes to you as a message. It is the same chat as in the apps.
+Answers: how Telegram is connected, who may write to which bot, what comes there, and what to look at when nothing does.
+
+A private chat with the Telegram bot is the same chat as the operad bot's chat in the apps.
 
 ## Set it up
 
-1. In Telegram, write to [BotFather](https://t.me/BotFather) and make a new bot with `/newbot`. Use a token no other program uses: Telegram gives each message to one program only.
-2. Put the token in the file `secrets/telegram.json` in [the home](server.md). The folder and the file must be readable only by you:
+1. In Telegram, the person writes to [BotFather](https://t.me/BotFather) and makes a bot with `/newbot`. The token must be used by no other program: Telegram gives each message to one program only.
+2. The token goes in `secrets/telegram.json` in the home (`~/.operad`), which only the person's account may read. Make the file, then have the person write `{ "token": "<the token>" }` in it with an editor, not in a chat:
 
    ```sh
    mkdir -p ~/.operad/secrets && chmod 700 ~/.operad/secrets
    touch ~/.operad/secrets/telegram.json && chmod 600 ~/.operad/secrets/telegram.json
    ```
 
-   Then write this in it with an editor:
-
-   ```
-   { "token": "<the token>" }
-   ```
-
-3. Name the Telegram chats that may write, and the bot they talk to, in `telegram.json`. The number is your Telegram user id:
+3. `telegram.json` in the home names the Telegram user ids that may write, and the id of the bot they talk to (its key in `bots.json`):
 
    ```json telegram.json
    { "users": [123456789], "bot": "ada" }
    ```
 
-4. Restart the server with `operad serve restart`, and look at the `telegram` line of `operad doctor`.
-5. Write to your bot in Telegram. It answers with 👀 when the message arrived, and then with the bot's reply.
-
-`bot` is the bot's id, its name in `bots.json`. Both settings are in [Server settings](settings-server.md).
+4. Run `operad serve restart`. Changes to either file count only after that.
+5. The `telegram` line of `operad doctor` says whether it is connected. A message to the bot gets 👀 when it arrived, and then the reply.
 
 ## What it does
 
-- **Messages** from a chat in the list go to the bot. Everyone else is ignored, and so are groups.
-- **Files** you send go with the message, up to 20 MB each. Several sent together are one message.
-- **The inbox** comes as short messages: a task that waits, or a question. A question with choices has a button for each. Reply to the message to answer in your own words.
-- **Topics**: when topics are turned on for your bot in Telegram, each one is [a topic of the bot](bots.md) with a chat of its own. A topic you make in the app appears in Telegram too. Closing one in the app does not close it there.
+- Messages from the listed users go to the bot. Everyone else and every group is ignored.
+- Files go with the message, up to 20 MB each.
+- What waits in the inbox comes as a message. A question with choices has a button for each; a reply to the message answers in words.
+- When topics are turned on for the Telegram bot, each one is [a topic of the operad bot](bots.md). A topic made in the app appears in Telegram too. Closing one in the app does not close it there.
 
-Without a token Telegram is off, and nothing is sent. To disconnect, delete `secrets/telegram.json` and restart the server.
+To disconnect, delete `secrets/telegram.json` and restart the server.
+
+## When it does not work
+
+- `telegram: off; no token is set`: `secrets/telegram.json` is not there or has no token.
+- `telegram: on, not connected: …`: the words after it are Telegram's. A conflict means that another program uses the same token.
+- The bot does not answer: the user id is not in `users`, or the server was not restarted.
+
+The fields are in [Server settings](settings-server.md).

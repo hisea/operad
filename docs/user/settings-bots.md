@@ -1,10 +1,12 @@
 # Bots settings
 
-How to read these lists is in [Settings: where each one is](settings.md). What the settings are for is in [Bots](bots.md), [Memory and its review](memory.md), [The wiki](wiki.md) and [Tool servers](tool-servers.md).
+Answers: every setting of `bots.json`: the bots, the sizes of their memory and the wiki's folders; and of `mcp-secrets.json`.
+
+In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
 ## bots.json
 
-In the home. The desktop app writes it; you can edit it too, and the server takes the change at once.
+In the home (`~/.operad`). The desktop app writes it, the person may edit it, and no agent may write it. A change counts at once; a reply being written goes on as it began. A file with a mistake is not used, and `operad doctor` names the mistake.
 
 ```json bots.json
 {
@@ -21,7 +23,9 @@ In the home. The desktop app writes it; you can edit it too, and the server take
 }
 ```
 
-In the desktop app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Folder**, **Skills**, **Tool servers** and **Review automatically** change the settings of one bot. `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only here.
+In the desktop app, **Settings** on a bot's page changes `name` (**Name**), `agent` (**Agent**), `model` (**Model**), `effort` (**Effort**), `access` (**Access**), `folder` (**Folder**), `skillPaths` (**Skills**), `mcpServers` (**Tool servers**) and `autoReview` (**Reflect automatically**). `keepRunsDays`, `memoryCaps` and `knowledgeBase` are changed only in the file.
+
+More: [Bots](bots.md), [What an agent may do](access.md), [Memory and reflecting](memory.md), [The wiki](wiki.md), [Tool servers](tool-servers.md).
 
 <!-- settings: src/bots/bots.schema.json -->
 
@@ -49,7 +53,7 @@ In the desktop app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Fo
 - `bots.<bot>.skillPaths` (list of text; no default): Extra skill directories given to the bot, besides its own skills folder. $OPERAD_HOME/ at the start of one means under the home.
 - `bots.<bot>.skills` (list of text; no default): Extra skill directories, the older name of skillPaths.
 - `bots.<bot>.keepRunsDays` (whole number; default `14`; 7 to 14): How many days the ended runs of the bot's repeating tasks are kept; then each is removed with its chat and logs. The last run is always kept.
-- `bots.<bot>.autoReview` (true or false; default `false`): True when the bot reviews its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply.
+- `bots.<bot>.autoReview` (true or false; default `false`): True when the bot reflects on its recent chats by itself and proposes what to remember: at most every 6 hours and 4 times a day, once 10 new messages came (4 of them the person's) or a message of the person has waited 3 days, never while its chat writes a reply.
 - `bots.<bot>.mcpServers` (group; no default): Servers of other makers given to the bot, by name. Each is a program that runs on this computer; a package runner needs the exact version of the package. The values of the secrets are not here: they are kept in mcp-secrets.json.
 - `bots.<bot>.mcpServers.<server>.command` (text; required; not empty): The program, such as npx. $OPERAD_HOME/ at the start of it, or of an argument, means under the home.
 - `bots.<bot>.mcpServers.<server>.args` (list of text; no default): Its arguments, such as ["-y", "some-server@1.2.3"].
@@ -60,7 +64,7 @@ In the desktop app, **Name**, **Agent**, **Model**, **Effort**, **Access**, **Fo
 
 ## mcp-secrets.json
 
-In the home, readable only by your account. The app writes it when you give a tool server its secrets; no app and no bot is shown a value. Edit it only to change a value by hand.
+In the home, readable only by the person's account. The desktop app writes it when a tool server is given its secrets; no app and no agent is shown a value.
 
 <!-- settings: src/bots/mcp-secrets.schema.json -->
 

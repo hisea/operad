@@ -1,6 +1,8 @@
 # Checks
 
-A project's checks are commands, such as its tests. A task passes when each of them exits 0, and nothing is merged with failing checks unless you say so yourself.
+Answers: how a project's tests are set as checks, what happens when one fails, how long one may run, and where they run.
+
+A check is a command; it passes when it exits 0. A task with failing checks is merged only when the person says so. The settings are in `.operad/project.json`; a change counts at once.
 
 ```json .operad/project.json
 {
@@ -18,30 +20,32 @@ A project's checks are commands, such as its tests. A task passes when each of t
 ```
 
 - `prepare` runs first in each new copy of the repository.
-- `checks` run on the task's change. A task can name other checks when it is opened.
+- `checks` run on the task's change, default none. A task can name others when it is opened. A task without checks merges once it is accepted.
 - `mergedCheck` runs once more on the main branch with the change in it, before main is written. With `batch` it covers several tasks at once.
 
-A project may have no checks. Its tasks then merge once you accept them.
+An agent may add a check by a proposal, but not remove or change one.
 
 ## When a check fails
 
-1. When the check says how to find a failed test (`failed.match`) and run it alone (`failed.rerun`), the failed tests run alone first. If all pass, the check passes.
-2. A failed test that has nothing to do with the change is not blamed on the task. The check runs once more when the computer is less busy; if it fails again, the task waits for you and names the test.
+1. With `failed.match` (finds a failed test) and `failed.rerun` (runs it alone), the failed tests run alone first. If all pass, the check passes.
+2. A failed test that has nothing to do with the change is not blamed on the task. The check runs once more when the computer is less busy; if it fails again, the task waits for the person and names the test.
 3. A command that ran out of time while the computer was busy waits for a quieter moment and runs once more.
-4. Otherwise the task goes back to work with what failed. After failing again and again it waits for you.
+4. Otherwise the task goes back to work with what failed. After failing again and again it waits for the person.
 
-**Run checks again** runs them on the same change. **Done** on a task with failed checks asks you to confirm, and the chat records that it was merged without passing.
+**Run checks again** runs them on the same change. **Done** on a task with failed checks asks to confirm.
+
+When checks fail in a task but pass for the person: a check runs in a fresh copy of the repository, so a file that is not committed, or a step missing from `prepare`, is not there.
 
 ## Limits
 
-- `commandTimeoutSecs` is the longest one command may run: 30 minutes unless you change it.
-- `stallSecs` stops a command that has printed nothing for that long. It is off unless you set it.
-- `check.loadLimit` and `check.flakyLoadLimit` say what counts as a busy computer.
-- `check.rerun` runs a failed command again a number of times. It is off unless you set it.
-- `check.flakyTask` says after how many failures that passed alone a test counts as flaky.
+- `commandTimeoutSecs`: the longest one command may run, default `1800`.
+- `stallSecs`: stops a command that printed nothing for that long. Off unless set.
+- `check.rerun`: how often a failed command runs again, default `0`.
+- `check.flakyTask`: how many passes on a rerun make a test count as flaky, default `2`.
+- `check.loadLimit` and `check.flakyLoadLimit`: what counts as a busy computer.
 
 ## Where they run
 
-Checks run on the server's computer, as many at once as there are tasks. `checksQueue` puts them in a [queue](queues.md), so that only so many run at a time. One check can name its own `queue`, and that queue can be on [a worker node](worker-nodes.md).
+On the server's computer, as many at once as there are tasks. `checksQueue` puts them in a [queue](queues.md) with a number of places. One check can name its own `queue`, and that queue can be on [a worker node](worker-nodes.md).
 
-The output is in the task's chat, and in full in the home's `logs/<project>/` folder. Every field is in [Project settings](settings-project.md).
+The output is in the task's chat, and in full in `logs/<project>/` in the home (`~/.operad`). Every field is in [Project settings](settings-project.md).

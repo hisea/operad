@@ -1,7 +1,6 @@
 /** What the manual says of theme files (settings-theme.md), against the app's own reader of them. */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { manualPage } from "../../src/logic/manual";
 import { builtInFiles, loadThemes, OPTIONAL_TOKENS, type ThemeSet } from "../../src/logic/theme";
 
 type Groups = Record<string, Record<string, unknown>>;
@@ -9,7 +8,7 @@ type Groups = Record<string, Record<string, unknown>>;
 const builtIn = (id: string): Groups =>
   JSON.parse(readFileSync(new URL(`../../themes/${id}.tokens.json`, import.meta.url).pathname, "utf8")) as Groups;
 const BUILT_INS = builtInFiles({ light: builtIn("light"), dark: builtIn("dark"), paper: builtIn("paper"), "paper-dark": builtIn("paper-dark") });
-const PAGE = manualPage("settings-theme.md")?.text ?? "";
+const PAGE = readFileSync(new URL("../../../docs/user/settings-theme.md", import.meta.url).pathname, "utf8");
 
 const load = (id: string, theme: unknown): ThemeSet => loadThemes(BUILT_INS, new Map([[`${id}.tokens`, JSON.stringify(theme)]]));
 
@@ -27,7 +26,7 @@ function standalone(without: readonly string[]): Groups {
 describe("the tokens a theme must give", () => {
   test("with extends, or named after a built-in theme, only what it changes: the page's example is taken", () => {
     expect(PAGE).toContain("- **With `extends`**, only the ones it changes.");
-    const example: unknown = JSON.parse(/```json\n([\s\S]*?)```/u.exec(PAGE)?.[1] ?? "");
+    const example: unknown = JSON.parse(/```json mine\.tokens\n([\s\S]*?)```/u.exec(PAGE)?.[1] ?? "");
     expect(load("mine", example).refused).toEqual([]);
     const change = { color: { now: { $value: "#0a6b5e" } } };
     expect(load("light", change).refused).toEqual([]);

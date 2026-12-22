@@ -83,7 +83,7 @@ export const DESKTOP_PACKAGE_TEST_FILE = "test/heavy/desktop-package.test.ts";
  */
 export const CHECK_TABLE: CheckTable = {
   paths: [
-    // The user manual ships with the server and the app, and tests hold it to the schemas.
+    // The user manual ships with the server, and the server's tests hold it to the schemas and the apps.
     { part: "server", pattern: "docs/user/**" },
     { part: "documents", pattern: "docs/**" },
     // The app's theme and icon tests read desktop/design/system/, so changes

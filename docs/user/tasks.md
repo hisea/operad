@@ -1,47 +1,48 @@
 # Tasks
 
-A task is a chat with an end. Its first message says what to do. An agent works on it in a copy of the repository of its own (a git worktree), so tasks do not disturb each other or your own work.
+Answers: how a task is opened, what its states and steps mean, which buttons it has, what a message to it does, and where its files are.
+
+A task is a chat with an end. Its agent works in a copy of the repository of its own (a git worktree).
 
 ## Open one
 
-Ask a bot, and name the project. It opens the task, or several, and says which one must wait for which; what happens to them is told in its chat. An agent session of your own can do it too: see [Lead tasks from your own agent session](lead.md).
+Ask a bot and name the project, or use `open_task` from [an agent session](lead.md). The apps have no form for it.
 
 ## Its state
 
-- **Queued**: not started. The reason is beside it: it waits for another task, for a time, or for a place in its [queue](queues.md).
+- **Queued**: not started. The reason is beside it: another task, a time, or a place in its [queue](queues.md).
 - **Working**: the step it is at is beside it.
-- **Pending**: it waits for you, and is in the inbox with the reason.
+- **Pending**: it waits for the person, and is in the inbox with the reason.
 - **Done**: finished. A task that changed code is merged.
-- **Closed**: stopped before it was done. A closed task cannot be opened again; its branch is kept.
+- **Closed**: stopped before it was done. It cannot be opened again; its branch is kept.
+
+What each reason means is in [When something does not work](troubleshooting.md).
 
 ## Its steps
 
-A task that changes code goes through these:
-
-1. **Preparing**: the project's prepare commands run, such as installing packages.
+1. **Preparing**: the project's `prepare` commands run.
 2. **Code**: the agent works and commits.
 3. **Checks**: the project's [checks](checks.md) run. When they fail, the task goes back to work with what failed.
-4. **Review**: when the project asks for one, [another agent reads the change](review.md).
-5. **Merge**: once the task is [accepted](acceptance.md), its change is merged into the main branch. When main changed so that both cannot be joined, the task goes back to work to settle it.
+4. **Review**: only when the project has a [review](review.md) setting.
+5. **Merge**: once the task is [accepted](acceptance.md). When it cannot be joined with main, it goes back to work.
 
-A project can name other steps: see [Kinds and chains](chains.md).
+A project can name other steps: see [Kinds and chains](chains.md). A task that changed nothing is done with its last message as the result.
 
-A task that changed nothing, such as a question or a report, is done with its last message as the result.
+## Its buttons
 
-## What you can do
+A button is shown only when the task can take it.
 
-- **Send a message**, at any point before it is done. It changes what the task does. A task that is being checked, reviewed or merged goes back to work.
-- **Done**: accept it. If something stands against it, such as failed checks, you are asked to confirm with **Done anyway**.
-- **Close**: stop it for good.
-- **Move to front**: let it go next in its queue.
-- **Run checks again**: on the same change.
+- **Done** accepts it. When something stands against it, such as failed checks, **Done anyway** confirms.
+- **Close**, in the `⋯` menu, stops it for good.
+- **Move to front**, in the `⋯` menu, lets it go next in its queue.
+- **Run checks again** runs them on the same change.
 
-An action is shown only when the task can take it. **Move to front** and **Close** are in the `⋯` menu.
+## A message to it
 
-A message to a task that is done opens a new task that follows it.
-
-When a task that others wait for is closed, those become pending. A message to one of them means: go on without it.
+- Before it is done, a message changes what the task does. One that is being checked, reviewed or merged goes back to work.
+- To a done task, it opens a new task that follows it.
+- When a task that others wait for is closed, those become pending. A message to one of them means: go on without it.
 
 ## Its files
 
-When a task ends, its worktree is removed. One with changes that were not committed is kept. The output of prepare, checks and merges is in the home's `logs/<project>/` folder.
+When it ends, its worktree is removed, but for one with changes that were not committed. The output of prepare, checks and merges is in `logs/<project>/` in the home (`~/.operad`).

@@ -1,27 +1,18 @@
 # Projects
 
-A project is a git repository on your computer that operad may work in.
+Answers: how a git repository is added to operad, removed, renamed or moved, where its settings and its brief are, and what its chat can do.
 
-## Add one
+## Add or remove one
 
-Ask a bot: "add my repository in `~/Code/greeter`". The bot looks at the folder and proposes the folder, the test command and the agent that writes the code. You see exactly what will be written, and nothing happens until you choose **Add**.
+Ask a bot: "add my repository in `~/Code/greeter`". It proposes the folder, the test command and the agent that writes the code. Nothing happens until the person chooses **Add**. The folder must be the top of a git repository with at least one commit. A settings file that is already there is kept.
 
-The folder must be the top of a git repository with at least one commit. When it already has a settings file, that file is kept.
+Adding writes the name and folder in `projects.json` in the home (`~/.operad`) and the settings in `.operad/project.json` in the repository. operad does not commit that file.
 
-A project you add this way has two things:
-
-- its name and folder in `projects.json` in [the home](server.md);
-- its own settings in `.operad/project.json` inside the repository. operad does not commit that file; do it yourself if you want it in the history.
-
-To take a project out of the list, ask a bot too. The folder and its files stay. A project with a task that has not ended is not removed.
-
-## Its chat
-
-Each project has a chat with an agent that works in the repository's folder, the first agent of the project's default [queue](queues.md). Use it to ask about the code or to plan. It has no tools for tasks, so it opens none. To get work done as [tasks](tasks.md), ask a [bot](bots.md), or [an agent session of your own](lead.md).
+To remove one, ask a bot too. The folder and its files stay. A project with a task that has not ended is not removed.
 
 ## Its settings
 
-A project's settings have no page in the apps. They are in `.operad/project.json` in the repository. Edit the file, and the server takes the change without a restart. A small one:
+`.operad/project.json` in the repository; no page of the apps shows it. The server takes a change at once, without a restart:
 
 ```json .operad/project.json
 {
@@ -33,20 +24,24 @@ A project's settings have no page in the apps. They are in `.operad/project.json
 }
 ```
 
-An agent session you connect for it can also explain the settings and propose a change, which you then apply or not: see [Lead tasks from your own agent session](lead.md).
+With no file, a project has one queue, `default`, that runs one task at a time, with the agents named in `agents.json`, or claude, pi and codex when it names none. It has no checks, and each task waits for the person to accept it.
 
-Every setting is in [Project settings](settings-project.md). With no file at all, a project has one queue that tries claude, pi and codex and runs one task at a time, no checks, and waits for you to accept each task.
+Every field is in [Project settings](settings-project.md), with what only the person may change. A session with the settings tools can propose the rest: see [Lead tasks from an agent session](lead.md).
+
+## Its chat
+
+A chat with an agent that works in the repository's folder: the first agent of the default [queue](queues.md). It has no tools for tasks and opens none. Tasks are opened by a [bot](bots.md) or by [an agent session](lead.md).
 
 ## The brief
 
-Each task's first message begins with the project's brief: what every agent here should know. It is in the project's `.operad/brief/` folder, `work.md` for work and `review.md` for reviews. operad writes a first version when there is none. Edit it as you like; it counts for the tasks opened after that.
+What every agent of the project is told first: `work.md` for work and `review.md` for reviews, in the project's `.operad/brief/` folder. operad writes a first version when there is none. A change counts for tasks opened after it.
 
 ## Rename or move one
 
-Do not change the name or folder in `projects.json` by hand: tasks and chats would stay behind. Stop the server, and before you move the folder run:
+Not by hand in `projects.json`: tasks and chats would stay behind. Run `operad serve stop`, and before the folder is moved:
 
 ```sh
 operad serve rename-project <old name> <new name> --path <new folder>
 ```
 
-It makes a copy of the data first, and at the end prints the steps left for you, such as moving the folder itself.
+It copies the data first, and prints the steps that are left, such as moving the folder itself.

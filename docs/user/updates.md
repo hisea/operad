@@ -1,20 +1,22 @@
 # Updates
 
+Answers: how the desktop app, the server, worker nodes and the iPhone app get a new version.
+
 ## The desktop app
 
-The desktop app takes its updates from your own server, not from a website. It looks at its start, when it connects and every hour. When it has a new version, the menu bar's menu (a secondary click on the icon) offers **Restart to update**. It restarts only when you choose it.
+It takes updates from the person's own server. It looks when it starts, when it connects and every hour. With a new version, the menu bar's menu (a secondary click on the icon) has **Restart to update**; it restarts only then.
 
-The server builds these updates from the operad repository on your computer, each time a task that changed the app is merged there. For this you need:
+The server builds an update from the operad repository on its computer each time a task that changed the app is merged there. That needs:
 
 - the operad repository as a [project](projects.md);
-- an updater key, which signs the updates. An app takes only updates signed with the key it was built with;
-- a file `desktop-updates.json` in [the home](server.md), with the project's name and the identity that signs the app:
+- an updater key. An app takes only updates signed with the key it was built with;
+- `desktop-updates.json` in the home (`~/.operad`), with the project's name and the signing identity. Without it nothing is published. A change counts at the next merge or start of the server:
 
 ```json desktop-updates.json
 { "project": "operad", "sign": "Developer ID Application: <name> (<team>)" }
 ```
 
-Make the key once, before you package the app for the first time:
+Make the key once, before the app is packaged for the first time:
 
 ```sh
 mkdir -p ~/.operad/secrets && chmod 700 ~/.operad/secrets
@@ -23,21 +25,21 @@ chmod 600 ~/.operad/secrets/desktop-updater.secret
 bun scripts/desktop-package.ts set-key ~/.operad/secrets/desktop-updater.pub
 ```
 
-The last command writes the public key into the app's project; commit that change. Keep a copy of the secret key somewhere safe: without it, an installed app cannot be updated and must be replaced by hand.
+The last command writes the public key into the app's project; that change must be committed. The person should keep a copy of the secret key: without it, an installed app must be replaced by hand.
 
-Without `desktop-updates.json` the server publishes no update. The output of the last build is in `logs/<project>/desktop-updates.log` in the home.
+When no update comes, look at `logs/<project>/desktop-updates.log` in the home.
 
 ## The server
 
-The server runs from your copy of the repository. To take a new version, pull it, then:
+It runs from a clone of the repository. Pull the new version there, then:
 
 ```sh
 bun install
 operad serve restart
 ```
 
+This manual is part of that clone, so it is always about the version that runs.
+
 ## The others
 
 Worker nodes take the server's version by themselves. The iPhone app is built and installed again by hand.
-
-This manual comes with the app and with the server, so each shows the pages of its own version.

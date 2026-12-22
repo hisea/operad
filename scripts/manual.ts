@@ -2,20 +2,18 @@
  * The user manual (`docs/user/`). Its lists of settings are made from the JSON
  * Schemas of the settings files, so what the manual says of a setting is what
  * its schema says: a page holds `<!-- settings: <schema> -->` and
- * `<!-- /settings -->`, and the lines between them are written here. The
- * desktop app carries a copy of the pages (`desktop/src/logic/manual.gen.json`),
- * because nsh packs only what lies in the app's own folder.
+ * `<!-- /settings -->`, and the lines between them are written here.
+ * The manual is for agents, which read it with search_manual and read_manual.
  *
  *   bun scripts/manual.ts          says what is out of date and exits 1
- *   bun scripts/manual.ts --write  writes the lists and the copy
+ *   bun scripts/manual.ts --write  writes the lists
  */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const ROOT = resolve(import.meta.dir, "..");
 export const MANUAL_FOLDER = "docs/user";
-export const DESKTOP_COPY = "desktop/src/logic/manual.gen.json";
 
 type Schema = Readonly<Record<string, unknown>>;
 
@@ -302,45 +300,13 @@ export function manualFiles(root = ROOT): ReadonlyMap<string, string> {
   return new Map(names.map((name) => [name, readFileSync(join(folder, name), "utf8")]));
 }
 
-/** The names of the pages in the order the index links them; a page the index misses comes last. */
-export function pageOrder(files: ReadonlyMap<string, string>): readonly string[] {
-  const index = files.get("index.md") ?? "";
-  const linked = [...index.matchAll(/\]\(([a-z0-9-]+\.md)\)/gu)].map((match) => match[1] ?? "");
-  return [...new Set(["index.md", ...linked, ...files.keys()])].filter((name) => files.has(name));
-}
-
-/**
- * A page as a reader is shown it: without the comments, and without the file's
- * name after an example's language, which the app would take for the language.
- */
-function shownText(page: string): string {
-  return page
-    .replaceAll(/^<!-- .* -->\n\n?/gmu, "")
-    .replaceAll(/^( *```\w+) .*$/gmu, "$1")
-    .trimEnd();
-}
-
-/** What the desktop app carries: each page's name and its lines. */
-export function desktopCopy(files: ReadonlyMap<string, string>): string {
-  const pages = pageOrder(files).map((path) => ({
-    path,
-    lines: shownText(files.get(path) ?? "").split("\n"),
-  }));
-  return `${JSON.stringify({ pages }, null, 1)}\n`;
-}
-
 /** The files this script writes whose text is not the one it would write. */
 export function outOfDate(root = ROOT): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
-  const pages = new Map<string, string>();
   for (const [name, text] of manualFiles(root)) {
     const wanted = withSettings(text, root);
-    pages.set(name, wanted);
     if (wanted !== text) found.set(`${MANUAL_FOLDER}/${name}`, wanted);
   }
-  const copy = desktopCopy(pages);
-  const path = join(root, DESKTOP_COPY);
-  if (!existsSync(path) || readFileSync(path, "utf8") !== copy) found.set(DESKTOP_COPY, copy);
   return found;
 }
 

@@ -1,40 +1,40 @@
-# Memory and its review
+# Memory and reflecting
 
-## What a bot remembers
+Answers: what a bot remembers and in which files, how that changes, how reflecting is started or made automatic, and how an older version comes back.
 
-A bot's memory is a few Markdown files you can read:
+## The files
 
-- **Your profile**, `profile.md` in [the home](server.md): who you are and what you prefer. Every bot reads it and none changes it. You write it.
-- **The bot's own text**, `memory/instructions.md` in the bot's folder: what the bot is for and how it works.
-- **Its main memory**, `memory/index.md`: what it should always know.
-- **Its memory topics**, files in `memory/topics/`: one subject each, read only when a message names the subject or the bot looks for it.
+- The person's profile, `profile.md` in the home (`~/.operad`): every bot reads it, none changes it. The person writes it.
+- The bot's own text, `memory/instructions.md` in the bot's folder: what the bot is for.
+- Its main memory, `memory/index.md`: what it should always know.
+- Its memory topics, files in `memory/topics/`: read only when a message names the subject or the bot looks for it. They are not the [topics](bots.md) of its chat.
 
-A bot starts each session with your profile, its own text, its main memory and a list of its 32 newest memory topics. Each part has a size limit, `memoryCaps` in [Bots settings](settings-bots.md); what is over the limit is left out, and the text says so.
-
-Memory topics are files. They are not the [topics](bots.md) of a bot's chat.
-
-A bot also searches its past chats when it needs them. It does not read them by itself.
+A session starts with the profile, the bot's own text, its main memory and a list of its 32 newest memory topics. Each part has a size limit, `memoryCaps` in [Bots settings](settings-bots.md); what is over it is left out, and the text says so. Past chats are searched only when the bot does so.
 
 ## How memory changes
 
-- **You say so.** Tell the bot in its chat to remember, change or forget something, and it writes that at once. Each line written so ends with a note of when and from where it came.
-- **The bot proposes.** Anything else is a question in its chat and the inbox that shows the changed lines, with **Apply** and **Do not apply**. A change you turned down is not proposed again for 30 days.
+- The person clearly says to remember, change or forget something in the bot's chat: the bot writes it at once, with a note of when and from where it came.
+- Anything else is a proposal: a question in the chat and the inbox that shows the changed lines, with **Apply** and **Do not apply**. A change turned down is refused if proposed again within 30 days.
+- The bot's own text and its skills change only by proposals. No bot changes another bot's memory.
+- A line that ends in `· until 2026-03-01` is removed the first time the bot reflects after that day.
 
-Changes to the bot's own text and to its skills are always proposals. A bot never changes another bot's memory.
+## Reflecting
 
-Before a file changes, a copy is kept in the home's `memory-backups/` folder: at most 10 for a file and 100 in all. There is also one copy of each bot's memory for each of the last 14 days. To get an older version back, ask the bot in its chat to show the backups of a file and restore one.
+The bot reads its recent chats and proposes what to remember, beside the chat. It can change nothing by itself. This is not the [review](review.md) of a task.
 
-A line of memory that ends in `· until 2026-03-01` is removed by the first review after that day.
+- Start it with `/reflect` in the bot's chat, in the desktop app or on the iPhone. **Reflect now** in the bot's settings in the desktop app does the same.
+- Let it start by itself with **Reflect automatically** there, `bots.<bot>.autoReview` in `bots.json`, default `false`. It then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them the person's, or when a message of the person has waited 3 days. It never starts while the bot is replying.
 
-## When the chat grows long
+The bot's chat says `Reflect started: …`, then `Reflect ended: …` with the number of proposals, or `Reflect failed: …` with the reason. With no new message since the last time, nothing is read.
 
-An agent has room for only so much text. When a bot's chat has used most of it, the agent shortens the older part. The desktop app tells you before that happens, at 75% and at 90%, with **Save memory**: the bot then proposes what to keep. A bot on pi also gets one turn to save by itself just before. After the chat was shortened, the bot is given its memory again.
+## When a chat grows long
 
-## Review
+When a bot's chat has used most of the agent's room for text, the agent shortens the older part, and the bot is given its memory again. The desktop app says so before, at 75% and at 90%, with **Save memory**: the bot then proposes what to keep. A bot on pi also gets one turn to save just before.
 
-A review reads the bot's recent chats and proposes what to remember. It runs beside the chat and can change nothing by itself.
+## Get an older version back
 
-- **Review now** in the bot's settings in the desktop app, or `/review` in its chat there, starts one. The iPhone app cannot start one yet.
-- **Review automatically**, there too, lets the server start them. It is off until you turn it on. A review then starts at most every 6 hours and 4 times a day, once 10 new messages came, at least 4 of them yours, or when a message of yours has waited 3 days. It never starts while the bot is replying.
+Ask the bot in its chat to show the backups of a file and restore one. Copies are in `memory-backups/` in the home: one before each change, at most 10 for a file and 100 in all, and one of each bot's memory for each of the last 14 days.
 
-The bot's chat says when a review starts and when it ends.
+## When a bot does not remember
+
+Its proposal may still wait in the inbox, or have been turned down. The file may be over its size limit. The thing may be in a memory topic whose subject the message did not name.

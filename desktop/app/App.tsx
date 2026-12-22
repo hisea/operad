@@ -41,7 +41,6 @@ import { newTopic, topicItems, TopicPage, TopicsPage } from "./topics";
 import { sidebarTopics, topicTitle } from "../src/logic/topics";
 import { TerminalPage } from "./terminal";
 import { WikiPage } from "./wiki";
-import { HelpPage } from "./help";
 import { loadFonts } from "./fontchoice";
 import { loadLanguage } from "./language";
 import { applyTheme, loadTheme, themeProblem } from "./theme";
@@ -609,7 +608,6 @@ function Sidebar() {
                 </View>
               );
             }}
-            <SidebarItem label={WORDS.help} testID="nav:help" icon="help" rail={rail} on={at("help")} onPress={() => openPage({ page: "help" })} />
             <SidebarItem label={WORDS.settings} testID="nav:settings" icon="gear" rail={rail} on={at("settings")} onPress={() => openPage({ page: "settings" })} />
             <BaseButton
               testID="nav:server"
@@ -794,7 +792,6 @@ function Page(props: { readonly client: OperadClient }) {
           );
         }
         if (now.page === "wiki") return <WikiPage client={props.client} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
-        if (now.page === "help") return <HelpPage openLink={(url) => void openUrl(url)} reset={pageReset} sidebarClosed={isSidebarClosed} saveListWidth={common.saveListWidth} />;
         if (now.page === "settings") return <SettingsPage client={props.client} computer={() => computerOf(server())} reset={pageReset} />;
         const page = terminals();
         if (now.page === "terminal" && page !== undefined) {

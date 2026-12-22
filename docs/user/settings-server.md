@@ -1,10 +1,12 @@
 # Server settings
 
-How to read these lists is in [Settings: where each one is](settings.md). All of these files are in the home, but for the last one.
+Answers: every setting of `projects.json`, `listen.json`, `tailnet.json`, `telegram.json`, `desktop-updates.json`, `access-grants.json` and `node.json`, and the environment variables.
+
+All of these files are in the home (`~/.operad`), but for `node.json`. In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
 ## projects.json
 
-Your [projects](projects.md). A bot adds and removes them when you agree. To rename or move a project, use `operad serve rename-project` and not this file.
+The [projects](projects.md). A bot adds and removes them when the person agrees. A change counts at once. To rename or move a project, use `operad serve rename-project` and not this file.
 
 <!-- settings: src/cli/home-projects.schema.json -->
 
@@ -15,7 +17,7 @@ Your [projects](projects.md). A bot adds and removes them when you agree. To ren
 
 ## listen.json
 
-The addresses the server answers on: see [Pair a phone or another computer](pairing.md). Restart the server after a change.
+The addresses the server answers on: see [Pair a phone or another computer](pairing.md). A change counts after `operad serve restart`.
 
 <!-- settings: src/connection/listen.schema.json -->
 
@@ -25,7 +27,7 @@ The addresses the server answers on: see [Pair a phone or another computer](pair
 
 ## tailnet.json
 
-The server's Tailnet node: see [Pair a phone or another computer](pairing.md). **Tailnet node** in the desktop app's settings changes `enabled`; the others are changed only here.
+The server's Tailnet node: see [Pair a phone or another computer](pairing.md). **Tailnet node** in the desktop app's settings changes `enabled`; the others are changed only here. A change counts at once.
 
 <!-- settings: src/connection/tailnet/tailnet.schema.json -->
 
@@ -38,7 +40,7 @@ The server's Tailnet node: see [Pair a phone or another computer](pairing.md). *
 
 ## telegram.json
 
-Who may write from [Telegram](telegram.md), and to which bot. The token is in another file, `secrets/telegram.json`. Restart the server after a change.
+Who may write from [Telegram](telegram.md), and to which bot. The token is in another file, `secrets/telegram.json`. A change counts after `operad serve restart`.
 
 <!-- settings: src/connection/telegram/telegram.schema.json -->
 
@@ -49,7 +51,7 @@ Who may write from [Telegram](telegram.md), and to which bot. The token is in an
 
 ## desktop-updates.json
 
-Where the desktop app's [updates](updates.md) come from.
+Where the desktop app's [updates](updates.md) come from. A change counts at the next merge or start of the server.
 
 <!-- settings: src/connection/desktop-updates.schema.json -->
 
@@ -61,7 +63,7 @@ Where the desktop app's [updates](updates.md) come from.
 
 ## access-grants.json
 
-Targets outside your computer that repeated work may write to without asking. No page, command or task of this version writes or reads this file: leave it out.
+Targets outside the computer that repeated work may write to without asking. No page, command or task of this version writes or reads this file: leave it out.
 
 <!-- settings: src/agents/access/access-grants.schema.json -->
 

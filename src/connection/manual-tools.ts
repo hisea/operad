@@ -1,5 +1,5 @@
 /**
- * The two tools by which a bot searches and reads the user manual
+ * The two tools by which a bot, and a session that leads tasks, searches and reads the user manual
  * (`docs/user/`). They are tools and not a folder the bot is let into: a tool
  * works for every agent and at every access level with no question, and what it
  * reads is the manual of the server that runs. They only read.

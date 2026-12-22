@@ -1,28 +1,26 @@
 # Notifications
 
-On a Mac, the desktop app can show a notification when something new waits for you. Turn it on in **Settings** under **Notifications**; it is off at first. macOS asks once whether to allow it.
+Answers: how the Mac's notifications are turned on, what they tell, and why one may not come.
 
-## What you are told
+Turn them on in the desktop app: **Settings**, **Notifications**. They are off at first, and macOS asks once whether to allow them. The setting is `notifications` in `desktop.json`: see [Desktop app settings](settings-desktop.md).
 
-- a task that waits for you, with its title and the reason;
+## What is told
+
+- a task that waits for the person, with its title and the reason;
 - a question an agent asks, under the name of its task or bot;
 - a Tailscale login that is needed.
 
 A press opens the task or the chat. The number on the Dock icon is how many things wait.
 
-You are not told when a task starts, finishes or is merged by itself: nothing is needed from you then.
+## Why one did not come
 
-- What already waited when the app started is not told one by one.
-- Nothing is shown while the app is in front with the inbox or that chat open.
-- When many come at once, you see three, and one line for the rest.
-- Something you answered elsewhere, on the phone or in Telegram, takes its notification away.
+- The task started, finished or was merged by itself: that needs nothing from the person and is not told.
+- The thing waited already when the app started.
+- The app was in front with the inbox or that chat open.
+- More than three came at once: three are shown, and one line for the rest.
+- It was answered elsewhere, on the phone or in Telegram: its notification is taken away.
+- The app was not running. Its window may be closed, but **Quit operad** ends notifications.
+- macOS does not allow them: a line under the switch says so. Allow operad in System Settings.
+- The app runs from source: they work only in the packaged app.
 
-The app must be running; its window may be closed. After **Quit operad** there are no notifications.
-
-When a line under the switch says that notifications are off in System Settings, allow them there for operad. They work only in the packaged app.
-
-The setting is `notifications` in [Desktop app settings](settings-desktop.md).
-
-## Elsewhere
-
-The iPhone app has no notifications of its own yet. [Telegram](telegram.md) sends what waits in the inbox to your phone.
+The iPhone app has no notifications yet. [Telegram](telegram.md) sends what waits in the inbox to the phone.

@@ -1,8 +1,8 @@
 /** Searching and reading the pages of a manual, over a small one made here. */
 
 import { afterAll, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { readManual, searchManual } from "../../src/bots/index.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
@@ -43,4 +43,26 @@ test("the marks of the settings lists are not shown and not counted", () => {
   const folder = manual({ "a.md": "# A\n\n<!-- settings: a.json -->\n\n- `one`: tea\n\n<!-- /settings -->\n" });
   expect(readManual("a.md", 1, folder).text).toBe("# A\n\n- `one`: tea");
   expect(searchManual("tea", folder)[0]?.line).toBe(3);
+});
+
+test("the package of the server holds the manual, and the code in it reads that copy", () => {
+  const root = resolve(import.meta.dir, "../..");
+  const folder = tempRootSync("operad-package-");
+  const run = (cmd: readonly string[], cwd: string): string => {
+    const done = Bun.spawnSync({ cmd: [...cmd], cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+    return done.stdout.toString();
+  };
+  run([process.execPath, "pm", "pack", "--ignore-scripts", "--gzip-level", "1", "--filename", join(folder, "server.tgz")], root);
+  mkdirSync(join(folder, "out"));
+  run(["tar", "-xzf", join(folder, "server.tgz"), "-C", join(folder, "out"), "package/docs/user", "package/src"], folder);
+  const packed = join(folder, "out", "package");
+  const pages = readdirSync(join(root, "docs/user")).sort();
+  expect(readdirSync(join(packed, "docs/user")).sort()).toEqual(pages);
+  for (const page of pages) expect([page, readFileSync(join(packed, "docs/user", page), "utf8") === readFileSync(join(root, "docs/user", page), "utf8")]).toEqual([page, true]);
+  // A line only this copy has shows which one is read.
+  writeFileSync(join(packed, "docs/user", "index.md"), "# Of the package\n");
+  const title = run([process.execPath, "-e", `import { readManual } from ${JSON.stringify(join(packed, "src/bots/manual.ts"))}; console.log(readManual("index.md").title);`], folder);
+  expect(title.trim()).toBe("Of the package");
+  expect(readManual("index.md").title).not.toBe("Of the package");
 });

@@ -1,8 +1,9 @@
-/** The user manual as a bot's session searches and reads it, through the server, with the bot's own credential. */
+/** The user manual as a bot's session and a session that leads tasks search and read it, through the server, each with its own credential. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { reviewChatId } from "../../src/bots/index.ts";
 import { createSessionToken, issueBotTools, REVIEW_TOOL_NAMES } from "../../src/index.ts";
 import { readSchema, settingLine, settingRows } from "../../scripts/manual.ts";
 import { cleanupTempRoots } from "../support.ts";
@@ -96,13 +97,17 @@ describe("the manual in a bot's session", () => {
     expect(await refused(f, "read_manual", { page: "index.md", from: 100_000 }, token)).toContain("index.md has lines 1 to");
   });
 
-  test("only bots have the two tools: not a session that leads tasks, and not a review", async () => {
-    const { f } = await botSession();
-    const leading = createSessionToken(f.store, { session: "lead", projects: ["alpha"] }).token;
+  test("a session that leads tasks has the two tools and reads the same pages; a bot's review has neither", async () => {
+    const { f, token } = await botSession();
+    const leading = createSessionToken(f.store, { session: "alpha-lead", projects: ["alpha"] }).token;
     const response = await post(f.server.url, leading, { jsonrpc: "2.0", id: 1, method: "tools/list" });
     const names = ((await response.json()) as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name);
-    expect(names).toContain("open_task");
-    expect(names.filter((name) => name.includes("manual"))).toEqual([]);
+    expect(names.filter((name) => name.includes("manual")).sort()).toEqual(["read_manual", "search_manual"]);
+    expect(await read(f, leading, "queues.md")).toEqual(await read(f, token, "queues.md"));
+    expect(await ok(f, "search_manual", { query: "acceptByPerson" }, leading)).toEqual(await ok(f, "search_manual", { query: "acceptByPerson" }, token));
     expect(REVIEW_TOOL_NAMES.filter((name) => name.includes("manual"))).toEqual([]);
+    const review = createSessionToken(f.store, { session: reviewChatId("ada"), projects: [], bot: "ada" }).token;
+    const asked = await post(f.server.url, review, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_manual", arguments: { page: "index.md" } } });
+    expect(await asked.json()).toMatchObject({ error: { message: 'unknown tool "read_manual"' } });
   });
 });

@@ -1,6 +1,6 @@
 # Theme files
 
-How to read these lists is in [Settings: where each one is](settings.md).
+Answers: how a theme of the desktop app is written and added, why one is refused, and every token with the values it takes.
 
 The desktop app has four themes: Light, Dark, Paper and Paper dark. **Settings**, **Theme** chooses one for when the system is light and one for when it is dark. **Import a theme…** adds a `.tokens` file or a VS Code theme.
 

@@ -1,6 +1,6 @@
 /**
  * Which tools a session is offered, fixed here by who asks. Every token gets the
- * task tools; only a bot's chat and a project's own chat also get the two that
+ * task tools and the two that read the user manual, but a bot's review; only a bot's chat and a project's own chat also get the two that
  * read and change a project's settings. A task's work agent and a review never
  * do. A bot's own session gets a short list of its own: it reads and opens tasks
  * and talks to them, searches its own chats and notes, reads the user manual, proposes changes to its
@@ -56,5 +56,6 @@ export function toolsOffered(grant: SessionGrant): readonly ToolDefinition[] {
   if (grant.bot !== undefined) {
     return [...allTools(), ...BOT_OWN_TOOLS, ...BOT_MEMORY_TOOLS, ...PROJECT_TOOLS, ...MANUAL_TOOLS].filter((tool) => BOT_TOOL_NAMES.includes(tool.name));
   }
-  return offersSettingsTools(grant) ? [...allTools(), ...SETTINGS_TOOLS] : allTools();
+  // An agent of a task has no token of the server, so what is left leads tasks: it reads the manual too.
+  return [...allTools(), ...MANUAL_TOOLS, ...(offersSettingsTools(grant) ? SETTINGS_TOOLS : [])];
 }

@@ -8,11 +8,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  desktopCopy,
-  DESKTOP_COPY,
   manualFiles,
   outOfDate,
-  pageOrder,
   readSchema,
   ROOT,
   schemasOf,
@@ -24,7 +21,10 @@ import { agentSettingsFor } from "../../src/agents/settings.ts";
 import { validateBotsSettings } from "../../src/bots/index.ts";
 import { DEFAULT_MEMORY_CAPS } from "../../src/bots/memory.ts";
 import { projectSettingsFromText } from "../../src/tasks/index.ts";
+import { nodeRunsOnlyPi } from "../../src/projects/node-agent.ts";
+import { unknownWorkerNodeReason, workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
 import { defaultProjectSettings } from "../../src/tasks/project-settings.ts";
+import { WAITING_FOR_ACCEPTANCE, waitingForApproval } from "../../src/tasks/waiting.ts";
 import { cleanupTempRoots, tempRootSync } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -114,9 +114,8 @@ describe("the settings in the manual", () => {
     }
   });
 
-  test("the lists and the desktop app's copy are what the schemas and the pages say now", () => {
+  test("the lists are what the schemas say now", () => {
     expect([...outOfDate().keys()]).toEqual([]);
-    expect(readFileSync(join(ROOT, DESKTOP_COPY), "utf8")).toBe(desktopCopy(PAGES));
   });
 
   test("two lists on a page, still empty, are each filled, and what is between them stays", () => {
@@ -135,32 +134,31 @@ describe("the settings in the manual", () => {
   test("a property no page has yet makes the manual out of date", () => {
     const root = tempRootSync("operad-manual-");
     mkdirSync(join(root, "docs/user"), { recursive: true });
-    mkdirSync(join(root, "desktop/src/logic"), { recursive: true });
     const property = { type: "boolean", description: "What it does." };
     writeFileSync(join(root, "a.json"), JSON.stringify({ properties: { one: property } }));
     const page = withSettings("# A page\n\n<!-- settings: a.json -->\n<!-- /settings -->\n", root);
     writeFileSync(join(root, "docs/user/index.md"), page);
-    writeFileSync(join(root, DESKTOP_COPY), desktopCopy(new Map([["index.md", page]])));
     expect([...outOfDate(root).keys()]).toEqual([]);
     writeFileSync(join(root, "a.json"), JSON.stringify({ properties: { one: property, two: property } }));
-    expect([...outOfDate(root).keys()]).toEqual(["docs/user/index.md", DESKTOP_COPY]);
+    expect([...outOfDate(root).keys()]).toEqual(["docs/user/index.md"]);
   });
 });
 
 /** Words in code marks that look like a setting and are something else. A new one is added here on purpose. */
 const NOT_SETTINGS = new Set([
   // The agents, and the levels of access and other values.
-  "claude", "codex", "pi", "grok", "agy", "radian", "plan", "edits", "full", "hard", "null", "paused",
+  "claude", "codex", "pi", "grok", "agy", "radian", "plan", "edits", "full", "hard", "null", "paused", "false", "accept",
   // Commands, branches, folders and what a command prints.
   "sudo", "su", "pkill", "killall", "open", "nsh", "main", "origin", "ios", "wiki", "Inbox", "telegram", "themes", "operad-desktop", "FAIL",
   // The environment, and an example's name.
-  "OPERAD_HOME", "OPERAD_PORT", "OPERAD_MCP_URL", "OPERAD_TOKEN", "OPERAD_TOKEN_FILE", "OPERAD_NODE_DIR", "$OPERAD_HOME", "greeter-lead",
+  "OPERAD_HOME", "OPERAD_PORT", "OPERAD_MCP_URL", "OPERAD_TOKEN", "OPERAD_TOKEN_FILE", "OPERAD_NODE_DIR", "$OPERAD_HOME", "greeter-lead", "linux", "linux-pi",
   // What the pasted JSON of a tool server calls its environment.
   "env",
   // Files.
-  "agents.json", "bots.json", "desktop.json", "desktop-updates.json", "listen.json", "mcp-secrets.json", "projects.json", "tailnet.json",
+  "access-grants.json", "agents.json", "bots.json", "desktop.json", "desktop-updates.json", "listen.json", "mcp-secrets.json", "node.json", "projects.json", "tailnet.json",
   "telegram.json", "profile.md", "review.md", "work.md", "serve.log", "store.sqlite", "operad.app", "light.tokens",
-  // The tools of a session that leads tasks.
+  // The tools of a session that leads tasks and of a bot, and the name of a queue.
+  "add_knowledge_note", "default", "read_manual", "search_manual",
   "accept_task", "answer_question", "change_schedule", "close_task", "dismiss_findings", "list_inbox", "list_projects", "list_scheduled",
   "list_tasks", "move_task_to_front", "open_review", "open_task", "pause_scheduled", "propose_settings_change", "read_project_settings",
   "read_task", "rename_task", "reply_to_task", "report_on_task", "resume_scheduled", "run_checks_again", "run_scheduled_now",
@@ -187,7 +185,7 @@ describe("what the manual says", () => {
     const row = settingRows(readSchema("src/bots/bots.schema.json")).find((one) => one.path === "bots.<bot>.access");
     const levels = [...(PAGES.get("access.md") ?? "").matchAll(/^- \*\*[^*]+\*\* \(`(\w+)`\): (.*)$/gmu)];
     expect(levels.map((level) => `\`${level[1] ?? ""}\``).join(", ")).toBe(row?.allowed ?? "");
-    const unset = levels.filter((level) => level[2]?.includes("unless you choose another")).map((level) => level[1]);
+    const unset = levels.filter((level) => level[2]?.includes("unless another is chosen")).map((level) => level[1]);
     expect(unset).toEqual([/Without it: (\w+)\./u.exec(row?.text ?? "")?.[1]]);
     // What the page says of a level is what the schema says of it; full, which asks for nothing, is said in other words.
     const said = new Map((row?.text ?? "").replace(/^[^:]*: /u, "").split("; ").map((part) => [part.split(" ")[0], part]));
@@ -212,6 +210,15 @@ describe("what the manual says", () => {
     for (const [key, value] of Object.entries(agentSettingsFor({ agents: {} }, "claude"))) expect([key, agents.get(`agents.<agent>.${key}`)]).toEqual([key, shown(value)]);
     const bots = defaults("src/bots/bots.schema.json");
     for (const [key, value] of Object.entries(DEFAULT_MEMORY_CAPS)) expect([key, bots.get(`memoryCaps.${key}`)]).toEqual([key, shown(value)]);
+  });
+
+  test("quotes the reasons a task waits as the server says them", () => {
+    const said = [
+      WAITING_FOR_ACCEPTANCE, waitingForApproval("…"), waitingForApproval("approve"), "waiting for tasks: …", "waiting to merge",
+      workerNodeDoesNotAnswer("…"), workerNodeDoesNotAnswer("linux"), unknownWorkerNodeReason("…", "…"), nodeRunsOnlyPi({ queue: "linux-pi", name: "linux" }),
+    ];
+    const quoted = [...PAGES.values()].flatMap((text) => [...prose(text).matchAll(/`((?:waiting (?:for|to) |worker node |queue "[^"]*" names )[^`]*)`/gu)].map((match) => match[1] ?? ""));
+    expect([...new Set(quoted)].sort()).toEqual([...said].sort());
   });
 
   test("gives examples that the readers of the files take", () => {
@@ -259,6 +266,17 @@ describe("what the manual says", () => {
     expect([...PAGES].filter(([, text]) => /^ *```json$/mu.test(text)).map(([page]) => page)).toEqual([]);
   });
 
+  test("says first in each page what the page answers, and the index has one line for each", () => {
+    const first = (text: string): string => text.split("\n").slice(1).find((line) => line !== "") ?? "";
+    expect([...PAGES].filter(([, text]) => !/^Answers: .+\.$/u.test(first(text))).map(([page]) => page)).toEqual([]);
+    const index = (PAGES.get("index.md") ?? "").split("\n");
+    const lines = [...PAGES.keys()].filter((page) => page !== "index.md").map((page) => {
+      const title = /^# (.+)$/mu.exec(PAGES.get(page) ?? "")?.[1] ?? "";
+      return [page, index.filter((line) => line.startsWith(`- [${title}](${page}): `)).length];
+    });
+    expect(lines.filter(([, count]) => count !== 1)).toEqual([]);
+  });
+
   test("links only to pages it has, and the index links to every one", () => {
     const targets = (text: string): readonly string[] =>
       [...prose(text).matchAll(/\]\(([^)]+)\)/gu)].map((match) => match[1] ?? "").filter((target) => !target.startsWith("https://"));
@@ -266,7 +284,6 @@ describe("what the manual says", () => {
     expect(dead).toEqual([]);
     const linked = new Set(targets(PAGES.get("index.md") ?? ""));
     expect([...PAGES.keys()].filter((page) => page !== "index.md" && !linked.has(page))).toEqual([]);
-    expect(pageOrder(PAGES)[0]).toBe("index.md");
   });
 
   test("has one title a page, is in English, and holds no internal name and no person's folder", () => {
@@ -283,15 +300,4 @@ describe("what the manual says", () => {
       expect([readme, readFileSync(join(ROOT, readme), "utf8").includes("](docs/user/index.md)")]).toEqual([readme, true]);
     }
   });
-});
-
-test("the desktop app's copy leaves out the marks of the lists and the file's name of an example", () => {
-  const copy = JSON.parse(desktopCopy(new Map([
-    ["index.md", "# Home\n\n- [Two](two.md)\n"],
-    ["two.md", "# Two\n\n   ```json bots.json\n   {}\n   ```\n\n<!-- settings: a.json -->\n\n- `one`\n\n<!-- /settings -->\n"],
-  ]))) as { pages: { path: string; lines: string[] }[] };
-  expect(copy.pages).toEqual([
-    { path: "index.md", lines: ["# Home", "", "- [Two](two.md)"] },
-    { path: "two.md", lines: ["# Two", "", "   ```json", "   {}", "   ```", "", "- `one`"] },
-  ]);
 });

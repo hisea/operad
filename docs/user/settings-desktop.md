@@ -1,16 +1,16 @@
 # Desktop app settings
 
-How to read these lists is in [Settings: where each one is](settings.md).
+Answers: every setting of `desktop.json`, where the file is, and what in the desktop app changes each.
 
 ## desktop.json
 
-The app writes this file when you change something in **Settings** or move a part of the window. It is in the folder `operad-desktop`:
+The app writes this file when something changes in **Settings** or a part of the window is moved. After an edit by hand it counts at the next start of the app; a value that is not allowed counts as the default. It is in the folder `operad-desktop`:
 
 - macOS: `~/Library/Application Support/operad-desktop/`
 - Windows: `%APPDATA%\operad-desktop\`
 - Linux: `~/.config/operad-desktop/`
 
-What changes each setting in the app:
+What changes each setting:
 
 - **Language**: `language`
 - **Theme**: `theme` and `transparency`. **Import a theme…** adds a [theme file](settings-theme.md).

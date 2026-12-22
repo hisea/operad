@@ -5,13 +5,20 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { MANUAL_PAGES, manualPage } from "../../src/logic/manual";
 import { PHONE_TABS } from "../../src/logic/phonetabs";
 import { listedSections, SECTION_WORDS } from "../../src/logic/settingspage";
 import { TASKS_FILTERS } from "../../src/logic/steps";
 import { STATE_WORDS, STEP_WORDS, WORD_TABLES, WORDS } from "../../src/logic/words";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
+
+const MANUAL_PAGES = readdirSync(`${ROOT}docs/user`)
+  .filter((name) => name.endsWith(".md"))
+  .map((path) => ({ path, text: readFileSync(`${ROOT}docs/user/${path}`, "utf8") }));
+
+function manualPage(path: string): { readonly text: string } | undefined {
+  return MANUAL_PAGES.find((page) => page.path === path);
+}
 
 /** The code of a folder's views: no tests, and nothing that only holds the words. */
 function code(folder: string, leave: RegExp = /^$/u): string {
@@ -37,15 +44,8 @@ function draws(app: keyof typeof VIEWS, text: string): boolean {
   return keysOf(text).some((key) => new RegExp(`\\bWORDS\\.${key}\\b`, "u").test(VIEWS[app]) || new RegExp(`\\bWORDS\\.${key}\\b`, "u").test(LOGIC));
 }
 
-/** Bold text that names nothing in an app: the start of a list's entry, or a word that is being explained. */
-const NOT_IN_THE_APPS = new Set([
-  "A critical or major finding", "A limit is used up", "A settings file is named", "Accept the result.", "Add a project.", "An address is refused",
-  "An agent", "Checks fail again and again, though the tests pass for you", "Files", "It asks too often", "It does not remember something",
-  "It never starts", "Its main memory", "Its memory topics", "Make a bot.", "Memory and skills", "Messages", "No critical or major finding",
-  "No findings that can be read, or the review failed", "Open the desktop app.", "Say what you want done.", "Send a message", "The agent asks to log in",
-  "The bot does not answer you", "The bot proposes.", "The bot's own text", "The inbox", "The secrets", "With `extends`", "Without it", "You say so.",
-  "Your profile", "kinds", "places",
-]);
+/** Bold text that names nothing in an app: the two cases of a theme file. */
+const NOT_IN_THE_APPS = new Set(["With `extends`", "Without it"]);
 
 /** The two answers of a proposal: the server gives them with its question. */
 const ANSWERS = ["Apply", "Do not apply"];
@@ -95,7 +95,7 @@ describe("what the manual names in the apps", () => {
       const word = match[1] === undefined ? undefined : WORD_TABLES.en[match[1] as "inbox"];
       return word ?? (match[0].includes("GROUP_ORDER") ? WORDS.bots : WORDS.thisComputer);
     });
-    expect(items).toContain(WORDS.help);
+    expect(items).toContain(WORDS.settings);
     expect(entries("desktop.md", "Its pages")).toEqual(items);
   });
 

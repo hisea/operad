@@ -1,22 +1,26 @@
 # Project settings
 
-How to read these lists is in [Settings: where each one is](settings.md). What the settings are for is in [Projects](projects.md), [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), [Acceptance](acceptance.md), [Kinds and chains](chains.md) and [What an agent may do](access.md).
+Answers: every setting of `.operad/project.json`: checks, queues, reviews, who accepts, access rules and steps; and what an agent may not propose.
+
+In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
 ## .operad/project.json
 
-In the project's repository. Edit it, and the server takes the change at once. An agent session can also propose a change: see [Lead tasks from your own agent session](lead.md). `queues` is the only setting a file must have.
+In the project's repository. No page of the apps shows it. The person edits it, or applies a proposal from `propose_settings_change`: see [Lead tasks from an agent session](lead.md). A change counts at once; work that is running goes on as it began, and `kinds` count for tasks opened after it. `queues` is the only setting a file must have. A file with a mistake is not used: the settings before stay, and `operad doctor` names the mistake.
 
-An agent's proposal cannot loosen a limit. Only you, in the file, can:
+An agent's proposal that loosens a limit is refused. Only the person, in the file, can:
 
 - take a pattern out of `acceptByPerson`, or turn `openerMayAccept` on;
 - take a refusal out of `access`, or allow more there;
 - remove or change a check, raise `check.rerun`, or change which queue a check names;
 - set `doneBy` to `checks`;
-- remove `review`, raise its `rounds`, or add it where tasks wait for you;
-- take a step of yours or a review out of a chain;
+- remove `review`, raise its `rounds`, or add it where tasks wait for the person;
+- take a step of the person or a review out of a chain;
 - change a queue's `workerNode`.
 
 `<check command>` stands for an entry of `checks`, of `mergedCheck.commands` or of a kind's `run`. It is a command line, or a group with the fields under that name.
+
+More: [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), [Acceptance](acceptance.md), [Kinds and chains](chains.md), [What an agent may do](access.md), [Worker nodes](worker-nodes.md).
 
 <!-- settings: src/tasks/project.schema.json -->
 
@@ -45,7 +49,7 @@ An agent's proposal cannot loosen a limit. Only you, in the file, can:
 - `queues.<queue>.agents[].agent` (text; required; not empty): The agent's name.
 - `queues.<queue>.agents[].models` (list of text; required; at least 1; each once): The models the agent may run in this queue. The first is used when a task names none.
 - `queues.<queue>.places` (whole number; default `1`; 1 or more): How many tasks of this queue run at once.
-- `queues.<queue>.workerNode` (text; no default; not empty): The worker node this queue's checks run on, named in the home's worker nodes. Absent means the server's machine.
+- `queues.<queue>.workerNode` (text; no default; not empty): The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine.
 - `defaultQueue` (text; default `default`; not empty): The queue a task belongs to when it names none.
 - `checksQueue` (text; no default; not empty): The queue the project's check commands that name no queue of their own take a place in while they run. Absent means those check runs take no place and are not bounded.
 - `openerMayAccept` (true or false; default `false`): Whether the chat or session that opened a task may accept it as done once its checks passed.

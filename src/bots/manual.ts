@@ -1,6 +1,7 @@
 /**
- * The user manual as a bot reads it: the pages of `docs/user/` beside this
- * server's own code, so a bot answers for the version that runs. Reading only.
+ * The user manual as an agent reads it: the pages of `docs/user/` beside this
+ * server's own code, in the repository as in the package made of it, so an
+ * agent answers for the version that runs. No app shows them. Reading only.
  * The settings lists in the pages are made from the schemas by
  * `scripts/manual.ts`.
  */

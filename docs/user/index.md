@@ -1,51 +1,51 @@
 # operad user manual
 
-operad runs on your own computer. It keeps bots that remember, and it gets tasks in your projects coded, checked, reviewed and merged by the coding agents you already use. You work with it from the desktop app, the iPhone app and Telegram.
+Answers: which page holds what. Bots, and sessions that lead tasks, find pages with `search_manual` and read them with `read_manual`; no app shows them.
 
-The same pages are in the desktop app under **Help**, and your bots can search and read them, so you can also ask a bot how something works.
+"The person" is the one operad works for. Names in bold are written in the apps exactly so. Names in code marks are files, settings, commands or texts.
 
-## Start
+## The apps
 
-- [Quickstart](quickstart.md): from a clone of the repository to the first task.
-- [The desktop app](desktop.md): its pages, the menu bar and the terminal.
-- [The iPhone app](iphone.md): what it shows and how it connects.
+- [Install operad](quickstart.md): what is needed, the install commands, and the way to a first task.
+- [The desktop app](desktop.md): what each page, menu and button of it does.
+- [The iPhone app](iphone.md): what it can do, what only the desktop app can, and its settings.
+- [Notifications](notifications.md): when the Mac shows one, and why one may not come.
+- [Telegram](telegram.md): connect it, who may write, and what comes there.
+- [Updates](updates.md): how the desktop app, the server and the others get a new version.
 
 ## Bots
 
-- [Bots](bots.md): make one, its settings, its topics and its files.
-- [What an agent may do](access.md): the three access levels and what is always refused.
-- [Memory and its review](memory.md): what a bot remembers and how it changes.
-- [The wiki](wiki.md): the notes all your bots share.
-- [Scheduled tasks](scheduled.md): work that starts at a time or repeats.
-- [Tool servers](tool-servers.md): give a bot tools of other makers.
+- [Bots](bots.md): make one, what it can do, its topics and its folders.
+- [What an agent may do](access.md): the three access levels, what is always refused and what always asks.
+- [Memory and reflecting](memory.md): what a bot remembers, how that changes, and `/reflect`.
+- [The wiki](wiki.md): the notes all bots share, and who may write where.
+- [Scheduled tasks](scheduled.md): make, change, pause and end work that repeats or starts at a time.
+- [Tool servers](tool-servers.md): give a bot tools of other makers, and their secrets.
 
 ## Projects and tasks
 
-- [Projects](projects.md): add a repository, its chat and its settings.
-- [Tasks](tasks.md): the states, the steps and the actions.
-- [Agents and queues](queues.md): who does the work and how much runs at once.
-- [Checks](checks.md): the commands a task must pass.
-- [Review](review.md): an agent reads the change before it is merged.
-- [Acceptance](acceptance.md): who says a task is done.
-- [Kinds and chains](chains.md): a task that goes through steps you name.
-- [Worker nodes](worker-nodes.md): run checks on another machine.
-- [Lead tasks from your own agent session](lead.md): operad's tools in Claude Code.
+- [Projects](projects.md): add, remove, rename or move a repository, and its brief.
+- [Tasks](tasks.md): the states, the steps, the buttons and what a message does.
+- [Agents and queues](queues.md): which agents work, how many at once, and why a task waits.
+- [Checks](checks.md): the commands a task must pass, and what happens when one fails.
+- [Review](review.md): turn on automatic reviews, and what each result leads to.
+- [Acceptance](acceptance.md): who may say that a task is done, and how it is merged.
+- [Kinds and chains](chains.md): tasks that go through steps the project names.
+- [Worker nodes](worker-nodes.md): run checks and the agent pi on another machine.
+- [Lead tasks from an agent session](lead.md): connect one, and its tools.
 
-## Reach and run the server
+## The server
 
-- [Pair a phone or another computer](pairing.md): the home network and Tailscale.
-- [Telegram](telegram.md): talk to a bot and answer the inbox.
-- [Notifications](notifications.md): what your Mac tells you.
-- [Updates](updates.md): how the desktop app gets a new version.
-- [The server](server.md): start, stop, install, and `operad doctor`.
+- [The server](server.md): start, stop, its commands, its folder and its files.
+- [Pair a phone or another computer](pairing.md): addresses, tokens and Tailscale.
 - [When something does not work](troubleshooting.md): what a message means and what to do.
 
 ## Every setting
 
-- [Settings: where each one is](settings.md): the files, and what in the apps changes them.
-- [Bots settings](settings-bots.md)
-- [Agents settings](settings-agents.md)
-- [Project settings](settings-project.md)
-- [Server settings](settings-server.md)
-- [Desktop app settings](settings-desktop.md)
-- [Theme files](settings-theme.md)
+- [Settings: where each one is](settings.md): the files, who changes them and when a change counts.
+- [Bots settings](settings-bots.md): `bots.json` and `mcp-secrets.json`.
+- [Agents settings](settings-agents.md): `agents.json`, and the tools of agy.
+- [Project settings](settings-project.md): `.operad/project.json`, and what an agent may not propose.
+- [Server settings](settings-server.md): `projects.json`, `listen.json`, `tailnet.json`, `telegram.json`, `desktop-updates.json`, `access-grants.json`, `node.json` and the environment.
+- [Desktop app settings](settings-desktop.md): `desktop.json` and what in the app changes it.
+- [Theme files](settings-theme.md): write a theme, and every token with the values it takes.
