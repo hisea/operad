@@ -538,8 +538,8 @@ test("commands that only read are on the read-only allowlist", () => {
 test("the two commands from C-0022 only read", () => {
   readOnlyCommands(
     true,
-    "cd /Users/hai/Code/tkrs && ls && git log --oneline -5",
-    'cd /Users/hai/Code/tkrs && grep -rni "codex" --include=* -l . 2>/dev/null | head -50',
+    "cd /home/ada/code/atlas && ls && git log --oneline -5",
+    'cd /home/ada/code/atlas && grep -rni "codex" --include=* -l . 2>/dev/null | head -50',
   );
 });
 

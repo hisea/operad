@@ -14,6 +14,7 @@ import {
   openChainWorld,
   says,
 } from "../fixtures/chain-world.ts";
+import { holdMessages } from "../fixtures/held-session.ts";
 import { commitFile, git } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots, tempRoot, waitForFile, waitForGone, waitForPid } from "../support.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
@@ -305,13 +306,40 @@ describe("a reply", () => {
       const task = w.open("one");
       commits(await w.adapter.session(), "image.txt", "Drawn.");
       const code = await w.adapter.session();
+      const agent = holdMessages(code);
       await w.runner.reply(task.id, "use blue");
-      expect(code.messages).toEqual(["use blue"]);
+      await agent.offered(1);
+      agent.answer(0, true);
+      expect(agent.texts).toEqual(["use blue"]);
       expect(code.stopCalls).toBe(0);
       expect(w.links(task.id)).toEqual(["1 image passed", "2 code open"]);
       commits(code, "code.txt", "Blue.");
       await w.done(task.id);
       expect(w.adapter.sessions).toHaveLength(2);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test("taken by a separate link's agent is not given again when the chain returns to its own link", async () => {
+    const w = await chainWorld({ chain: ["code", "read", "check"], settings: { doneBy: "accept" } });
+    try {
+      const task = w.open("one");
+      const code = await w.adapter.session();
+      commits(code, "bad.txt", "Written.");
+      const read = await w.adapter.session();
+      const agent = holdMessages(read);
+      await w.runner.reply(task.id, "look at the tests too");
+      // The link's task offers it; the chain's own copy is not one its own agent still has to get.
+      expect(w.task(task.id).messages.at(-1)).toMatchObject({ text: "look at the tests too", delivered: true });
+      await agent.offered(1);
+      expect(agent.texts).toEqual(["look at the tests too"]);
+      agent.answer(0, true);
+      says(read, "Read it.");
+      const again = await w.adapter.session();
+      expect(again.id).toBe(code.id);
+      // Only the failure: the reply is not in it.
+      expect(again.request.prompt).toBe("The checks failed: the command exited 1. Fix it and commit.");
     } finally {
       await w.close();
     }

@@ -2,8 +2,9 @@
  * Measures the server at work: its CPU time, its resident memory and the bytes
  * its store grows by, once with no ended task and once with 1,000, on homes
  * made in a temporary folder with filler text only. The store has the shape of
- * the owner's on 2026-12-22: 14 stored copies of a 15 KB row for each task, a
- * chat of about 60 KB, and what a lead was told of each task.
+ * the owner's on 2026-12-22: 14 stored copies of an 8 KB row and a result of
+ * 7 KB for each task, a chat of about 60 KB, and what a lead was told of each
+ * task.
  *
  * An app follows the change stream and one chat and reads its lists again as
  * the desktop app does; a lead follows its MCP stream, asks for the task list
@@ -16,7 +17,9 @@
  *  - working: five stand-in agents (`stand-in-codex.ts`), each with a reply of
  *    30 KB so far, write forty pieces a second each and three checks write
  *    about twenty lines a second each;
- *  - when a phone that was away for a fifth of the store comes back.
+ *  - when a phone that was away for a fifth of the store comes back;
+ *  - what three tasks store from opening to merge, each asked for in 5,400
+ *    characters and answered in 1,800, the owner's averages on 2026-12-22.
  *
  * Run: bun scripts/measure/running.ts [--tasks 1000] [--seconds 10] [--profile <folder>]
  * It takes about a minute. With `--profile` only the server with ended tasks
@@ -29,9 +32,16 @@ import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClientToken, createSessionToken } from "../../src/connection/tokens.ts";
 import { openProjects } from "../../src/index.ts";
-import { openStore, type JsonObject, type ObjectWrite } from "../../src/store/index.ts";
+import {
+  TASK_TEXT_OBJECT_TYPE,
+  TOLD_OBJECT_TYPE,
+  openStore,
+  taskTextId,
+  toldId,
+  type JsonObject,
+  type ObjectWrite,
+} from "../../src/store/index.ts";
 import { TASK_OBJECT_TYPE } from "../../src/tasks/persistence.ts";
-import { TOLD_OBJECT_TYPE } from "../../src/tasks/told.ts";
 import {
   BUN,
   callTool,
@@ -54,7 +64,8 @@ const STREAMING = 5;
 const CHECKING = 3;
 const ROW_CHARS = 15_000;
 const ROW_COPIES = 13;
-const TOLD_COPIES_PER_TASK = 3;
+const MERGED = 3;
+const ASKED_CHARS = 5_400;
 /** What the server logs once it has looked at the folder of every ended task, the last work of a start. */
 const SWEPT = /^removed \d+, kept with changes \d+$/m;
 /** How far back a phone that was away comes back: this share of the stored facts. */
@@ -110,7 +121,6 @@ function seed(home: string, count: number): Home {
     const lead = createSessionToken(store, { session: "lead", projects: ["p"] }).token;
     const client = createClientToken(store, { client: "app" }).token;
     const project = openProjects({ store, projectPath: repo, projectId: "p", home });
-    const told: Record<string, JsonObject> = {};
     let writes: ObjectWrite[] = [];
     const flush = (): void => {
       store.putMany(writes, "measure:seed");
@@ -128,9 +138,9 @@ function seed(home: string, count: number): Home {
       if (row === undefined) throw new Error("the seeded task is gone");
       const data: JsonObject = {
         ...row.data,
-        result: filler(ROW_CHARS / 2, index + 1),
         reports: [{ text: filler(ROW_CHARS / 2, index), time: 1, silent: true }],
       };
+      writes.push({ type: TASK_TEXT_OBJECT_TYPE, id: taskTextId(id, "result"), data: { value: filler(ROW_CHARS / 2, index + 1) } });
       for (let copy = 0; copy < ROW_COPIES; copy += 1) writes.push({ type: TASK_OBJECT_TYPE, id, data });
       store.append(
         [0, 1, 2].map((at) => ({
@@ -145,14 +155,8 @@ function seed(home: string, count: number): Home {
           },
         })),
       );
-      told[id] = {
-        key: `closed|${closed.reason ?? ""}|${closed.head}|${closed.messages.length}`,
-        reports: 1,
-        questions: [],
-      };
-      for (let copy = 0; copy < TOLD_COPIES_PER_TASK; copy += 1) {
-        writes.push({ type: TOLD_OBJECT_TYPE, id: "lead", data: { tasks: { ...told } } });
-      }
+      const key = `closed|${closed.reason ?? ""}|${closed.head}|${closed.messages.length}`;
+      writes.push({ type: TOLD_OBJECT_TYPE, id: toldId("lead", id), data: { key, reports: 1, questions: [] } });
       // What an earlier start stored when it looked at the folder of this ended task.
       writes.push({ type: "task-tree-cleanup", id, data: { result: "absent" } });
       if (index % 20 === 19) flush();
@@ -254,6 +258,18 @@ async function atSteps(port: number, token: string): Promise<{ readonly work: nu
   };
 }
 
+/** Waits until each of these tasks is in a state. */
+async function untilState(port: number, token: string, tasks: readonly string[], state: string): Promise<void> {
+  const deadline = performance.now() + 30_000;
+  for (;;) {
+    const answer = await read(port, token, `/v1/tasks?project=p&state=${state}`);
+    const found = isRecord(answer) && Array.isArray(answer["tasks"]) ? answer["tasks"].filter(isRecord) : [];
+    if (tasks.every((id) => found.some((task) => task["id"] === id))) return;
+    if (performance.now() > deadline) throw new Error(`the tasks are not all ${state}`);
+    await sleep(100);
+  }
+}
+
 function lastSeq(home: string): number {
   const database = new Database(join(home, "store.sqlite"), { readonly: true });
   try {
@@ -284,6 +300,31 @@ function added(home: string, seq: number): readonly Added[] {
           "FROM facts WHERE seq > ? GROUP BY what ORDER BY bytes DESC",
       )
       .all(seq);
+  } finally {
+    database.close();
+  }
+}
+
+/** What each of these tasks stored of itself, on average: its row and the rows beside it. */
+function storedPerTask(home: string, tasks: readonly string[]): readonly Omit<Added, "same">[] {
+  const database = new Database(join(home, "store.sqlite"), { readonly: true });
+  try {
+    const rows = tasks.flatMap((id) =>
+      database
+        .query<Omit<Added, "same">, [string, string]>(
+          "SELECT object_type AS what, COUNT(*) AS facts, SUM(LENGTH(CAST(payload AS BLOB))) AS bytes FROM facts " +
+            "WHERE object_type IN ('task', 'task-message', 'task-text') AND (object_id = ? OR object_id LIKE ?) GROUP BY what",
+        )
+        .all(id, `${id}/%`),
+    );
+    return [...new Set(rows.map((row) => row.what))].map((what) => {
+      const same = rows.filter((row) => row.what === what);
+      return {
+        what,
+        facts: round(same.reduce((sum, row) => sum + row.facts, 0) / tasks.length, 1),
+        bytes: round(same.reduce((sum, row) => sum + row.bytes, 0) / tasks.length, 0),
+      };
+    });
   } finally {
     database.close();
   }
@@ -446,7 +487,35 @@ async function measure(running: Running, ms: number): Promise<Record<string, unk
       rssBeforeMiB: round(beforeReturn.rssBytes / MIB, 0),
       rssAfterMiB: round(afterReturn.rssBytes / MIB, 0),
     };
-    return { endedTasks: count, storeMiB, start, connectCpuSeconds, quiet, twoLeads: { openings, ...twoLeads }, working, phoneReturns };
+
+    const merged: string[] = [];
+    for (let at = 0; at < MERGED; at += 1) {
+      const { task } = await tool("open_task", { project: "p", title: "merged change", text: `merged change\n\n${filler(ASKED_CHARS, at)}` });
+      if (typeof task !== "string") throw new Error("open_task gave no task id");
+      merged.push(task);
+    }
+    await untilState(port, made.client, merged, "pending");
+    for (const task of merged) {
+      const done = await fetch(`http://127.0.0.1:${port}/v1/tasks/${task}/done`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${made.client}`, "content-type": "application/json" },
+        body: "{}",
+      });
+      if (!done.ok) throw new Error(`done: ${done.status} ${await done.text()}`);
+    }
+    await untilState(port, made.client, merged, "done");
+    const openingToMerge = storedPerTask(made.home, merged);
+    return {
+      endedTasks: count,
+      storeMiB,
+      start,
+      connectCpuSeconds,
+      quiet,
+      twoLeads: { openings, ...twoLeads },
+      working,
+      phoneReturns,
+      openingToMerge,
+    };
   } finally {
     stop.abort();
     // A profile is written while the process ends.

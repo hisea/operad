@@ -21,7 +21,7 @@ import { jumping } from "../../desktop/app/jumping";
 import { AT_END, newestOfChat } from "../../desktop/src/logic/jump";
 import { JumpButton } from "./jump";
 import { asksSomething, currentLink, kindName, linkRunTimeChangeIn } from "../../desktop/src/logic/chain";
-import { chatRows, instructionMessages, reuseRows, type ChatRow } from "../../desktop/src/logic/chatpage";
+import { chatRows, instructionMessages, reuseRows, withOffered, type ChatRow } from "../../desktop/src/logic/chatpage";
 import type { ChatView } from "../../desktop/src/logic/chatstate";
 import type { Schedule } from "../../desktop/src/logic/frames";
 import { chooseRun, chooseStep, fieldShown, nameCut, shownStep, stepContent, stepTabs, type Chosen, type StepTab } from "../../desktop/src/logic/phonesteps";
@@ -55,7 +55,7 @@ export interface ProjectTabs {
 
 /** The chat's own messages once it has any; before it begins, the task's instructions as the chat will show them once it starts. */
 function visibleMessages(view: ChatView, loaded: DetailLoad): readonly Message[] {
-  if (view.messages.length > 0 || loaded.state !== "loaded") return view.messages;
+  if (view.messages.length > 0 || loaded.state !== "loaded") return withOffered(view);
   return instructionMessages(loaded.value);
 }
 
