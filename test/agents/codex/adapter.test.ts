@@ -17,12 +17,13 @@ import {
   waitForFile,
   waitForGone,
   waitForPid,
+  restoreEnv,
+  setEnv,
 } from "../support.ts";
 
 afterAll(cleanupTempRoots);
 
 const FAKE = fileURLToPath(new URL("./fake-codex-app-server.ts", import.meta.url));
-const restores: Array<() => void> = [];
 const roots: string[] = [];
 
 async function cleanRoots(): Promise<void> {
@@ -31,17 +32,8 @@ async function cleanRoots(): Promise<void> {
 
 afterEach(async () => {
   await cleanRoots();
-  while (restores.length > 0) restores.pop()?.();
+  restoreEnv();
 });
-
-function setEnv(name: string, value: string): void {
-  const previous = process.env[name];
-  process.env[name] = value;
-  restores.push(() => {
-    if (previous === undefined) delete process.env[name];
-    else process.env[name] = previous;
-  });
-}
 
 interface TestEnv {
   readonly root: string;

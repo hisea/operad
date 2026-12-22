@@ -15,7 +15,6 @@ import {
   createClaudeAsk,
   createClaudeSource,
   parseClaudeUsage,
-  usageBlock,
   type ClaudeSession,
   type Snapshot,
 } from "../../../src/agents/index.ts";
@@ -98,12 +97,9 @@ describe("the answer becomes the plan and its windows", () => {
         },
       ],
     });
-    expect(usageBlock("Claude", parseClaudeUsage(ANSWER), 0)).toBe(
-      ["**Claude**", "5h 95% · 7d 43%", "Sonnet · 7d 80%", "Fable · 7d 51%"].join("\n"),
-    );
   });
 
-  test("an Opus weekly window gets its own group line in the reply", () => {
+  test("an Opus weekly window is its own group", () => {
     const snapshot = parseClaudeUsage({
       subscription_type: "max",
       rate_limits_available: true,
@@ -113,7 +109,11 @@ describe("the answer becomes the plan and its windows", () => {
         seven_day_opus: { utilization: 100 },
       },
     });
-    expect(usageBlock("Claude max", snapshot, 0)).toBe("**Claude max**\n5h 95% · 7d 43%\nOpus · 7d 0%");
+    expect(snapshot.windows).toEqual([
+      { label: "5h", usedPercent: 5 },
+      { label: "7d", usedPercent: 57 },
+      { label: "7d", group: "Opus", usedPercent: 100 },
+    ]);
   });
 
   test("a model's window is not repeated when its named key gave it too", () => {
@@ -159,7 +159,7 @@ describe("the answer becomes the plan and its windows", () => {
     });
   });
 
-  test("unused windows are no window; a used-up one is limited", () => {
+  test("unused windows are no window; a used-up one has nothing left", () => {
     expect(
       parseClaudeUsage({ subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: null } }),
     ).toEqual({ plan: "max", windows: [], error: "claude gave no rate limit windows" });
@@ -167,7 +167,7 @@ describe("the answer becomes the plan and its windows", () => {
       rate_limits_available: true,
       rate_limits: { five_hour: { utilization: 100 } },
     });
-    expect(usageBlock("Claude", usedUp, 0)).toBe("**Claude**\n5h 0%");
+    expect(usedUp.windows).toEqual([{ label: "5h", usedPercent: 100 }]);
   });
 });
 
@@ -214,9 +214,10 @@ describe("a shape the usage module does not know is one row with a reason", () =
   test("a reading whose answer changed under it is unknown, not a failed tick", async () => {
     const fakeClaude = await fakeClaudeFile();
     const source = createClaudeSource(() => Promise.resolve({ something_else: true }));
-    expect(usageBlock("Claude", await source.read(testEnv({ claudeCommand: fakeClaude })), 0)).toBe(
-      "**Claude**\nclaude gave usage in a shape this plugin does not know",
-    );
+    expect(await source.read(testEnv({ claudeCommand: fakeClaude }))).toEqual({
+      windows: [],
+      error: "claude gave usage in a shape this plugin does not know",
+    });
   });
 
   test("a command that is not on the machine is missing and not a subscription", async () => {

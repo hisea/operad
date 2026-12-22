@@ -3,7 +3,6 @@ import {
   answerFor,
   answerText,
   askQuestions,
-  formRequest,
   isSkipped,
 } from "../../../src/agents/runtime/question-form.ts";
 
@@ -69,21 +68,6 @@ test("a harness's long text is cut to the kernel's bounds, not refused", () => {
   expect(question?.header?.length).toBe(40);
   expect(question?.choices?.[0]?.label.length).toBe(80);
   expect(question?.choices?.[0]?.description?.length).toBe(280);
-});
-
-test("the request carries the form's text and no choices of its own", () => {
-  const form = askQuestions([
-    { id: "a", text: "One?" },
-    { id: "b", text: "Two?" },
-  ]);
-  const request = formRequest(form, { session: "s1" }, { graceSecs: 30 });
-  expect(request).toEqual({
-    prompt: "One?\n\nTwo?",
-    questions: form,
-    graceSecs: 30,
-    resume: { session: "s1" },
-  });
-  expect(request.choices).toBeUndefined();
 });
 
 test("the answer to one question is its labels and free text", () => {

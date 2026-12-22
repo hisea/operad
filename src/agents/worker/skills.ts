@@ -182,9 +182,6 @@ export function readGivenSkills(paths: readonly string[]): GivenSkills {
   return { skills, skipped };
 }
 
-/** The most skills the prompt lists; any beyond it are counted, not listed. */
-export const MAX_PROMPT_SKILLS = 20;
-
 /** The most characters of a description the prompt carries, then `...`. */
 export const MAX_PROMPT_DESCRIPTION_CHARS = 160;
 
@@ -194,45 +191,3 @@ export function promptDescription(description: string): string {
   if (oneLine.length <= MAX_PROMPT_DESCRIPTION_CHARS) return oneLine;
   return `${oneLine.slice(0, MAX_PROMPT_DESCRIPTION_CHARS).trimEnd()}...`;
 }
-
-/**
- * The short skill list a harness that does not load skills itself gets in its
- * prompt: each readable skill's name, its description and the path of its
- * `SKILL.md`, and one sentence to read that file first. Empty when no skill can
- * be read; a skill whose `SKILL.md` cannot be read is left out.
- */
-export function skillListText(paths: readonly string[]): string {
-  const given = readGivenSkills(paths);
-  const listed = given.skills.slice(0, MAX_PROMPT_SKILLS);
-  if (listed.length === 0) return "";
-  const lines = ["Read a skill's SKILL.md before doing what it describes."];
-  for (const skill of listed) {
-    const file = join(skill.path, "SKILL.md");
-    let description: string | undefined;
-    try {
-      description = skillDescription(readFileSync(file, "utf8"));
-    } catch {
-      description = undefined;
-    }
-    const head = description === undefined ? skill.name : `${skill.name}: ${promptDescription(description)}`;
-    lines.push(`- ${head} (SKILL.md at ${file})`);
-  }
-  const omitted = given.skills.length - listed.length;
-  if (omitted > 0) {
-    lines.push(`Only the first ${MAX_PROMPT_SKILLS} skills are listed; ${omitted} more are not.`);
-  }
-  return lines.join("\n");
-}
-
-/** The prompt a harness that cannot load skills itself gets, with the short list appended. */
-export function promptWithSkills(
-  prompt: string,
-  paths: readonly string[],
-  capabilities?: { readonly loadsSkills?: boolean },
-): string {
-  if (capabilities?.loadsSkills === true || paths.length === 0) return prompt;
-  const list = skillListText(paths);
-  return list.length === 0 ? prompt : `${prompt}\n\n${list}`;
-}
-
-

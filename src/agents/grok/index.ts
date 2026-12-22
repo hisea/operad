@@ -5,10 +5,7 @@
  */
 
 import type {
-  AgentAdapter,
   AgentMcpServer,
-  AgentResumeRequest,
-  AgentSession,
   AgentStartRequest,
   AgentUsage,
 } from "../adapter.ts";
@@ -17,7 +14,7 @@ import { isRecord, messageOf } from "../../platform/support.ts";
 import type { watchDirectory } from "../../platform/watch.ts";
 import { watchLevel } from "../runtime/level-watch.ts";
 import { acpMcpServersOf, mcpServersOf } from "../runtime/mcp.ts";
-import { GrantTracker, SessionRuntime } from "../runtime/session.ts";
+import { SessionRuntime } from "../runtime/session.ts";
 import type { AcpEnd } from "../acp/acp.ts";
 import {
   acpEndOf,
@@ -36,7 +33,7 @@ import {
   acpProfileOf,
   acpRunOf,
   acpServersOf,
-  startAcp,
+  AcpAdapter,
   type AcpAdapterOptions,
 } from "../acp/start.ts";
 import { grokDenyRules, grokGlobalArgs, grokRunEnv } from "./settings.ts";
@@ -139,35 +136,14 @@ function checkAccess(profile: AccessProfile): void {
 }
 
 /** The grok adapter. */
-export class GrokAdapter implements AgentAdapter {
+export class GrokAdapter extends AcpAdapter<GrokAdapterOptions> {
   readonly name = "grok";
-  private options: GrokAdapterOptions;
-  private readonly grants: GrantTracker;
 
   constructor(options: GrokAdapterOptions = {}) {
-    this.options = options;
-    this.grants = new GrantTracker(options.useGrant);
+    super(options);
   }
 
-  setModel(model: string | undefined): void {
-    this.options = { ...this.options, model };
-  }
-
-  start(request: AgentStartRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request));
-  }
-
-  resume(request: AgentResumeRequest): Promise<AgentSession> {
-    return Promise.resolve(this.open(request, request.sessionId));
-  }
-
-  private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
-    const runtime = new SessionRuntime({ supportsMessages: false });
-    void startAcp(runtime, resumeSession, () => this.prepare(runtime, request, resumeSession));
-    return runtime;
-  }
-
-  private async prepare(
+  protected async prepare(
     runtime: SessionRuntime,
     request: AgentStartRequest,
     resumeSession: string | undefined,
@@ -232,10 +208,3 @@ export class GrokAdapter implements AgentAdapter {
     }
   }
 }
-
-/** Creates a grok adapter with the given configuration. */
-export function createGrokAdapter(options: GrokAdapterOptions = {}): GrokAdapter {
-  return new GrokAdapter(options);
-}
-
-export default createGrokAdapter();

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import {
   detachedStartOptions,
   hiddenWindowOptions,
-  keptWorkerStartOptions,
   startDetachedProcess,
 } from "../../src/platform/index.ts";
 
@@ -75,11 +74,6 @@ describe("a process that outlives its starter", () => {
       const error = await new Promise<Error>((resolve) => child.once("error", resolve));
       expect(error).toBeInstanceOf(Error);
     expect(reported).toEqual([error]);
-  });
-
-  test("a kept worker is detached everywhere and hidden on Windows", () => {
-    expect(keptWorkerStartOptions("win32")).toEqual({ detached: true, windowsHide: true });
-    expect(keptWorkerStartOptions("darwin")).toEqual({ detached: true });
   });
 
   test("startDetachedProcess starts the program and leaves it running on its own", async () => {

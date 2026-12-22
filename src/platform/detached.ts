@@ -1,8 +1,8 @@
 /**
  * Processes that must outlive the one that starts them (ADR 0041 D10). Windows
  * ties an ordinary child's life to its parent's, so a run's process, a
- * replacement `serve`, a serve a client starts and a kept worker are started
- * detached and with no console window there. On macOS and Linux a detached
+ * replacement `serve` and a serve a client starts are started detached and
+ * with no console window there. On macOS and Linux a detached
  * child would leave the caller's process group, which nothing asked to change,
  * so the same call keeps the old options there.
  */
@@ -33,15 +33,6 @@ export function hiddenWindowOptions(
   platform: NodeJS.Platform = process.platform,
 ): { readonly windowsHide: boolean } {
   return { windowsHide: platform === "win32" };
-}
-
-/** A kept worker is detached on every system; Windows also hides its window. */
-export function keptWorkerStartOptions(
-  platform: NodeJS.Platform = process.platform,
-): { readonly detached: true; readonly windowsHide?: true | undefined } {
-  return platform === "win32"
-    ? { detached: true, windowsHide: true }
-    : { detached: true };
 }
 
 export interface DetachedProcessOptions {

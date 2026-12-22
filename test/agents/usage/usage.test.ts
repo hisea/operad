@@ -4,10 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   SOURCES,
-  USAGE_PROVIDERS,
-  createUsageReader,
   defaultAgentNames,
-  envOf,
   forgetUsageReadings,
   parseAgyUsage,
   parseCodexRateLimits,
@@ -16,22 +13,25 @@ import {
   providerOfAgent,
   readAgentUsage,
   sourceForProvider,
-  untilText,
-  usageBlock,
   usageEnv,
-  usageMarkdown,
   type AgentsSettings,
   type Snapshot,
   type Source,
   type SourceEnv,
   type UsageProject,
   type UsageQueue,
+  type UsageReadRequest,
 } from "../../../src/agents/index.ts";
 import { cleanupTempRoots, manualClock, tempRoot } from "../../support.ts";
 import { fakeRunner, testEnv } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 beforeEach(forgetUsageReadings);
+
+/** Reads with these parts each time; the last known readings are the module's. */
+function readerOf(parts: UsageReadRequest) {
+  return { read: (request: UsageReadRequest) => readAgentUsage({ ...parts, ...request }) };
+}
 
 function sourceOf(id: string): Source {
   const found = SOURCES.find((source) => source.id === id);
@@ -106,7 +106,6 @@ describe("the providers the home's agents use have sources", () => {
       "agy",
       "opencode-go",
     ]);
-    expect(USAGE_PROVIDERS.every((provider) => sourceForProvider(provider) !== undefined)).toBe(true);
   });
 
   test("the default home agents and a settings home map to sources", () => {
@@ -166,7 +165,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
         }),
       (snapshot) => (snapshot.plan === undefined ? "Claude" : `Claude ${snapshot.plan}`),
     );
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [source],
       env: testEnv(),
       now: () => 1_000,
@@ -204,7 +203,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
         ],
       }),
     );
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => 5 });
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => 5 });
     const [row] = await reader.read({ agents: ["claude"] });
     expect(row?.windows).toEqual([
       { label: "5h", leftPercent: 90 },
@@ -223,7 +222,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
       () => Promise.resolve(answer),
       (snapshot) => (snapshot.plan === undefined ? "Codex" : `Codex ${snapshot.plan}`),
     );
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => now });
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => now });
     const first = await reader.read({ agents: ["codex"] });
     expect(first[0]).toEqual({
       id: "codex",
@@ -268,7 +267,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     const source = fakeSource("grok", "Grok", () =>
       Promise.resolve({ windows: [], error: "grok usage printed no limits; is grok signed in?" }),
     );
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => 7 });
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => 7 });
     const rows = await reader.read({ agents: ["grok"] });
     expect(rows).toEqual([
       {
@@ -291,7 +290,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     const good = fakeSource("grok", "Grok", () =>
       Promise.resolve({ windows: [{ label: "7d", usedPercent: 6 }] }),
     );
-    const reader = createUsageReader({ sources: [signedOut, down, good], env: testEnv(), now: () => 0 });
+    const reader = readerOf({ sources: [signedOut, down, good], env: testEnv(), now: () => 0 });
     const rows = await reader.read({ agents: ["claude", "codex", "grok"] });
     expect(rows.map((row) => [row.id, row.stale, row.error])).toEqual([
       ["claude", true, "not signed in"],
@@ -302,7 +301,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
   });
 
   test("an agent with no source keeps its row with a reason", async () => {
-    const reader = createUsageReader({ sources: SOURCES, env: testEnv(), now: () => 0 });
+    const reader = readerOf({ sources: SOURCES, env: testEnv(), now: () => 0 });
     const rows = await reader.read({ agents: ["mystery"] });
     expect(rows).toEqual([
       {
@@ -324,7 +323,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
         release = resolve;
       });
     });
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => 0 });
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => 0 });
     const first = reader.read({ agents: ["claude"] });
     const second = reader.read({ agents: ["claude"] });
     await new Promise((resolve) => setImmediate(resolve));
@@ -333,24 +332,6 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     expect((await first)[0]?.windows).toEqual([{ label: "5h", leftPercent: 90 }]);
     expect((await second)[0]?.windows).toEqual([{ label: "5h", leftPercent: 90 }]);
     expect(reads).toBe(1);
-  });
-
-  test("forgetting a reader drops its last known numbers", async () => {
-    let answer: Snapshot = { windows: [{ label: "5h", usedPercent: 10 }] };
-    const source = fakeSource("claude", "Claude", () => Promise.resolve(answer));
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => 1_000 });
-    await reader.read({ agents: ["claude"] });
-    answer = { windows: [], error: "request failed" };
-    expect((await reader.read({ agents: ["claude"] }))[0]?.stale).toBe(true);
-    reader.forget();
-    const row = (await reader.read({ agents: ["claude"] }))[0];
-    expect(row).toEqual({
-      id: "claude",
-      title: "Claude",
-      windows: [],
-      stale: true,
-      error: "request failed",
-    });
   });
 
   test("the module's one function keeps the last known numbers until a test forgets them", async () => {
@@ -383,7 +364,7 @@ describe("a reading gives share left, reset, last read, stale and tightest", () 
     const source = fakeSource("opencode-go", "OpenCode Go", () =>
       Promise.resolve({ windows: [{ label: "5h", usedPercent: 2 }] }),
     );
-    const reader = createUsageReader({ sources: [source], env: testEnv(), now: () => 0 });
+    const reader = readerOf({ sources: [source], env: testEnv(), now: () => 0 });
     const rows = await reader.read({
       agents: ["pi", "radian"],
       settings: ANSWER_SETTINGS,
@@ -405,7 +386,7 @@ describe("project queues add the models their agents may run", () => {
   };
 
   test("a home whose pi has the OpenCode Go model and a project whose queue allows an xai/ model gives both rows, once each", async () => {
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
       env: testEnv(),
       now: () => 0,
@@ -434,7 +415,7 @@ describe("project queues add the models their agents may run", () => {
   });
 
   test("a queue model of an agent the home does not have adds none", async () => {
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [
         providerSource("opencode-go", "OpenCode Go"),
         providerSource("grok", "Grok"),
@@ -472,7 +453,7 @@ describe("project queues add the models their agents may run", () => {
         codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "openai-codex/gpt-5" },
       },
     };
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [
         providerSource("opencode-go", "OpenCode Go"),
         providerSource("codex", "Codex"),
@@ -496,7 +477,7 @@ describe("project queues add the models their agents may run", () => {
       work: { agents: [{ agent: "pi", models: ["xai/grok-4.7"] }] },
     };
     const project: UsageProject = { settings: () => ({ queues }) };
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
       env: testEnv(),
       now: () => 0,
@@ -509,7 +490,7 @@ describe("project queues add the models their agents may run", () => {
 
   test("a project added or removed changes the rows at the next reading", async () => {
     const projects: UsageProject[] = [];
-    const reader = createUsageReader({
+    const reader = readerOf({
       sources: [providerSource("opencode-go", "OpenCode Go"), providerSource("grok", "Grok")],
       env: testEnv(),
       now: () => 0,
@@ -525,7 +506,7 @@ describe("project queues add the models their agents may run", () => {
   });
 });
 
-describe("the defaults and older settings name the programs, file and address", () => {
+describe("the defaults name the programs, file and address", () => {
   test("usageEnv fills each default and takes each override", () => {
     const defaults = usageEnv({});
     expect({
@@ -562,26 +543,6 @@ describe("the defaults and older settings name the programs, file and address", 
     ]);
   });
 
-  test("envOf reads the older settings names", () => {
-    const env = envOf(
-      {
-        agyCommand: "/opt/agy",
-        codexCommand: "/opt/codex",
-        grokCommand: "/opt/grok",
-        claudeCommand: "/opt/claude",
-        piAuthFile: "~/other.json",
-      },
-      "/home/person",
-    );
-    expect(env).toMatchObject({
-      agyCommand: "/opt/agy",
-      codexCommand: "/opt/codex",
-      grokCommand: "/opt/grok",
-      claudeCommand: "/opt/claude",
-      claudeSdkHome: "/home/person",
-      piAuthFile: join(homedir(), "other.json"),
-    });
-  });
 });
 
 describe("agy usage", () => {
@@ -993,51 +954,5 @@ describe("Grok", () => {
       expect(text).not.toMatch(/\.claude[/\\]/);
       expect(text).not.toContain("Keychain");
     }
-  });
-});
-
-describe("the old reply formatting helpers", () => {
-  test("the table names the plan, the reset and how long until it", () => {
-    const snapshot: Snapshot = {
-      plan: "plus",
-      windows: [{ label: "7d", group: "Gemini Models", usedPercent: 1, resetsAt: Date.parse("2026-12-20T00:52:00Z") }],
-    };
-    expect(usageMarkdown("Antigravity", snapshot, Date.parse("2026-12-16T20:52:00Z"))).toBe(
-      [
-        "Plan: plus",
-        "",
-        "| Window | Used | Left | Resets |",
-        "|---|---|---|---|",
-        "| Gemini Models 7d | 1% | 99% | 2026-12-20 00:52 UTC (in 3d 4h) |",
-      ].join("\n"),
-    );
-    expect(usageMarkdown("Antigravity", undefined, 0)).toBe("No reading of Antigravity yet.");
-    expect(untilText(9 * 60_000, 0)).toBe("9m");
-    expect(untilText(0, 5)).toBe("");
-  });
-
-  test("one block puts a group's windows on one line, shortest first, and a low window says when it resets", () => {
-    const now = Date.parse("2026-12-16T20:52:00Z");
-    const reset = now + (2 * 60 + 10) * 60_000;
-    const snapshot: Snapshot = {
-      windows: [
-        { label: "7d", group: "Gemini Models", usedPercent: 14 },
-        { label: "30d", group: "Gemini Models", usedPercent: 20 },
-        { label: "5h", group: "Gemini Models", usedPercent: 4 },
-        { label: "7d", group: "Claude and GPT", usedPercent: 90, resetsAt: reset },
-        { label: "5h", group: "Claude and GPT", usedPercent: 100, limited: true, resetsAt: reset },
-        { label: "30d", usedPercent: 5 },
-      ],
-    };
-    expect(usageBlock("Antigravity", snapshot, now)).toBe(
-      [
-        "**Antigravity**",
-        "Gemini Models · 5h 96% · 7d 86% · 30d 80%",
-        "Claude and GPT · 5h 0% (resets in 2h 10m) · 7d 10% (resets in 2h 10m)",
-        "30d 95%",
-      ].join("\n"),
-    );
-    expect(usageBlock("Claude", undefined, 0)).toBe("**Claude**\nNo reading yet.");
-    expect(usageBlock("Claude", { windows: [], error: "not signed in" }, 0)).toBe("**Claude**\nnot signed in");
   });
 });
