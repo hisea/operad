@@ -46,12 +46,14 @@ Closing the window on a Mac hides it, and the app goes on. **Quit operad** ends 
 
 The **Settings** page has these sections:
 
-- **Language**, **Theme** and **Fonts**.
+- **Language** and **Theme**.
+- **App icon**, only on a Mac.
+- **Fonts**.
 - **Notifications**, on a Mac: see [Notifications](notifications.md).
 - **Tailnet**, when the server can have a Tailnet node: see [Pair a phone or another computer](pairing.md).
 - **Worker nodes**, once one has joined: see [Worker nodes](worker-nodes.md).
 
-What the first four change is in `desktop.json`: see [Desktop app settings](settings-desktop.md).
+What the first five change is in `desktop.json`: see [Desktop app settings](settings-desktop.md).
 
 A bot's settings are on the bot's own page: see [Bots](bots.md). A project's settings have no page: see [Project settings](settings-project.md).
 

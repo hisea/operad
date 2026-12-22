@@ -49,6 +49,11 @@ A task starts when the tasks it comes after are done, its time has come, and its
 - `queue "default" is full`: raise `places` of the queue, or `sessions` of the agent.
 - `queue "checks" has no agents`: the queue is for commands. Name another for the task.
 
-A task holds its place while it is working or being checked, not while it waits for the person, for a review or for its merge.
+A task holds its place while its agent works, not while it waits for the person, for a review or for its merge. At its checks it depends on where they run:
+
+- Every check command runs in a queue of its own, through `checksQueue` or the check's own `queue`: the task holds no place from the end of the agent's round, also while its checks wait for theirs, and the next task may start.
+- Any check command has no such queue: the task keeps its place until its checks end.
+
+A task that goes back to its agent, because a check failed or a message came, takes a place again. When none is free it waits, before the tasks that have not started.
 
 There are no priorities. **Move to front** lets one task go first. Two kinds of work never run together when they are in one queue with one place.

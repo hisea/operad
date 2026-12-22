@@ -20,7 +20,7 @@ A bot's chat takes files. The ring beside **Add a file** opens the model, the ef
 
 ## Only in the desktop app
 
-Make or remove a bot, change a bot's settings (automatic reflecting is one), close a scheduled task, use a terminal, get notifications.
+Make or remove a bot, change a bot's settings (automatic reflecting is one), close a scheduled task, use a terminal, get notifications, choose the look of the app's icon.
 
 ## Settings on the phone
 

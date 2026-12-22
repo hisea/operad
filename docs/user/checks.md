@@ -46,6 +46,6 @@ When checks fail in a task but pass for the person: a check runs in a fresh copy
 
 ## Where they run
 
-On the server's computer, as many at once as there are tasks. `checksQueue` puts them in a [queue](queues.md) with a number of places. One check can name its own `queue`, and that queue can be on [a worker node](worker-nodes.md).
+On the server's computer, as many at once as there are tasks. `checksQueue` puts them in a [queue](queues.md) with a number of places. One check can name its own `queue`, and that queue can be on [a worker node](worker-nodes.md). When every check has such a queue, a task being checked holds no place in its agent's queue, so the next task may start: see [Agents and queues](queues.md).
 
 The output is in the task's chat, and in full in `logs/<project>/` in the home (`~/.operad`). Every field is in [Project settings](settings-project.md).

@@ -14,6 +14,7 @@ What changes each setting:
 
 - **Language**: `language`
 - **Theme**: `theme` and `transparency`. **Import a theme…** adds a [theme file](settings-theme.md).
+- **App icon**, only on a Mac: `appIcon`. Light, Dark, Paper or Paper dark; Dark unless another is chosen. The icon in the Dock changes at once. While the app is closed, the Dock shows the dark one it was packaged with. The iPhone app has no such choice.
 - **Fonts**: `fonts` and, under **Interface scale**, `scale`
 - **Notifications**: `notifications`. See [Notifications](notifications.md).
 - Dragging the edge of a list: `listWidth`
@@ -50,6 +51,7 @@ The token is not in this file. It is in the system's keychain.
 - `fonts.code.weight` (number; no default; `300`, `400`, `500`, `600`): Light, Regular, Medium or Semibold; only a weight the family has is used.
 - `notifications` (true or false; default `false`): Whether the app shows a macOS notification when something waits in the inbox, and the count on its Dock icon. A missing or unknown value is false.
 - `transparency` (whole number; default `50`; 0 to 100): How much of what is behind the window shows through the sidebar, from 0 (the ground opaque) to 100 (glass). 50 is the look before the setting. A missing or unknown value is 50.
+- `appIcon` (text; default `dark`; `light`, `dark`, `paper`, `paper-dark`): The look of the app's icon in the Dock and the app switcher while the app runs, on macOS. The app's own icon, shown while it does not run, is dark. A missing or unknown value is dark.
 - `scale` (number; default `100`; `90`, `100`, `110`, `125`): The interface scale in percent: text, and the sizes of controls, steps, rows, radii and spaces. The title bar, the sidebar, the toolbar and the columns keep their size. A missing or unknown value is 100.
 - `theme` (group; no default): The theme for each appearance of the system: a built-in theme (light, dark, paper, paper-dark) or the id of a `<id>.tokens` file in the themes folder beside this file. A missing or refused theme falls back to the built-in light or dark.
 - `theme.light` (text; default `light`; small letters, digits and `-`): The theme while the system is light.
