@@ -227,20 +227,36 @@ function Field(props: {
       testID={`field:${props.testID}`}
       class={`${props.width} ${props.round === true ? "h-(--size-control) rounded-full" : "h-[calc(var(--u)*32)] rounded-(--radius-10)"} shrink-0 justify-center border px-[calc(var(--u)*12)] focus-within:ring-2 focus-within:ring-now ${props.bad() ? "border-err bg-errbg" : "border-transparent bg-well"}`}
     >
-      <Input
-        testID={props.testID}
-        accessibilityLabel={props.label}
-        accessibilityDescribedBy={props.describedBy?.()}
-        placeholder={props.placeholder ?? ""}
-        value={props.value()}
-        {...(props.autoFocus === true ? { autoFocus: true } : {})}
-        selectedRange={range()}
-        onChange={({ value }) => props.onType(value)}
-        onSubmit={() => props.onSubmit?.()}
-        onBlur={() => props.onLeave?.()}
-        style={props.mono === true ? codeStyle() : undefined}
-        class={`${props.mono === true ? "font-mono text-(length:--fs-code-13)" : "text-(length:--fs-ui-14)"} text-ink placeholder:text-weak`}
-      />
+      {props.mono === true ? (
+        <Input
+          testID={props.testID}
+          accessibilityLabel={props.label}
+          accessibilityDescribedBy={props.describedBy?.()}
+          placeholder={props.placeholder ?? ""}
+          value={props.value()}
+          {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          selectedRange={range()}
+          onChange={({ value }) => props.onType(value)}
+          onSubmit={() => props.onSubmit?.()}
+          onBlur={() => props.onLeave?.()}
+          style={codeStyle()}
+          class="font-mono text-(length:--fs-code-13) text-ink placeholder:text-weak"
+        />
+      ) : (
+        <Input
+          testID={props.testID}
+          accessibilityLabel={props.label}
+          accessibilityDescribedBy={props.describedBy?.()}
+          placeholder={props.placeholder ?? ""}
+          value={props.value()}
+          {...(props.autoFocus === true ? { autoFocus: true } : {})}
+          selectedRange={range()}
+          onChange={({ value }) => props.onType(value)}
+          onSubmit={() => props.onSubmit?.()}
+          onBlur={() => props.onLeave?.()}
+          class="text-(length:--fs-ui-14) text-ink placeholder:text-weak"
+        />
+      )}
     </View>
   );
 }
