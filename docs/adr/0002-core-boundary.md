@@ -52,7 +52,7 @@ The session that runs is the one asked for. When an agent asked to go on in an e
 - "settings ignored in <file>: <setting>", the server's log line for a setting that it no longer reads; owner, 2026-12-19.
 - **Worker node**: a machine other than the server's that runs a project's check commands and its agents (D8). It joins the server under a name, and a queue names it; owner, 2026-12-18 and 2026-12-20.
 - The lines of a task whose agent runs on a worker node (D8), where "linux" is the node's name. Not yet approved by the owner:
-  - `queue "review" names worker node "linux", which runs only the agents claude and pi` (队列 "review" 用的 worker 节点 "linux" 只能跑 claude 和 pi); with task 261222-ea3r, it replaces the line that named only pi
+  - `queue "node" names worker node "linux", which runs only the agents claude and pi` (队列 "node" 用的 worker 节点 "linux" 只能跑 claude 和 pi); with task 261222-ea3r, it replaces the line that named only pi
   - `the task's files changed on the server's machine while the agent worked on worker node "linux"; what it did there is kept in git as refs/operad/worker-node/<task>` (agent 在 worker 节点 "linux" 上干活时，服务器这台机器上的任务文件变了；它做的都留在 git 的 refs/operad/worker-node/<task>)
   - `worker node "linux" could not give the work back: <reason>` (worker 节点 "linux" 没能把活交回来：<reason>), with the reason `the agent left its work on "mine", not "work/a"` (agent 把活留在了 "mine"，不在 "work/a") when it changed the branch, "no branch" (没有分支) in place of the name when it is on none, or `the task's tree is not on this node` (这台节点上没有这个任务的工作树), and `could not take the work of worker node "linux": <reason>` (没能收下 worker 节点 "linux" 的活：<reason>)
   - `an agent on worker node "linux" takes no skills and no tool servers` (worker 节点 "linux" 上的 agent 不能用技能和工具服务)
