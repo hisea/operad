@@ -33,6 +33,14 @@ test("when a turn began is kept by chat for a page opened again, until the turn 
   expect(turnStartIn("kept", view("m1", "m2"), undefined, undefined, 1_100)).toBe(1_100);
 });
 
+test("no turn runs while its round waits for a place; its time begins when it has one, though the last message is the server's", () => {
+  const last: Message = { ...message("m1", "person"), sender: { type: "server" } };
+  const view = { messages: [last], output: "", steps: [] };
+  expect(turnStartIn("placed", { ...view, waitsForPlace: true }, undefined, undefined, 100)).toBeNull();
+  expect(turnStartIn("placed", { ...view, messages: [message("m1", "person")], waitsForPlace: true }, undefined, 100, 200)).toBeNull();
+  expect(turnStartIn("placed", { ...view, gotPlace: true }, undefined, null, 700)).toBe(700);
+});
+
 const chip = (key: string, state: Chip["state"], extra: Partial<Chip> = {}): Chip => ({ key, name: `${key}.png`, size: 482 * 1024, picture: true, state, ...extra });
 const message = (id: string, from: Message["from"]): Message => ({ id, from, text: "x", attachments: [], time: 1 });
 

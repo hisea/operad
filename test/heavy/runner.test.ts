@@ -389,6 +389,87 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
+  test("a person's message in a project's chat is answered while a task holds the only place, and the place goes to the task that waits", async () => {
+    const w = await world(
+      { checks: ["true"], queues: { default: { places: 2, agents: ["fake"] } } },
+      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+    );
+    const one = w.open("one");
+    const first = await w.adapter.session();
+    const two = w.open("two");
+    w.runner.chats.open({ id: "project-p", agent: "fake", folder: w.folder });
+    const answered = w.runner.chats.sendMessage("project-p", { text: "how is it going?" });
+    const chat = await w.adapter.session();
+    expect(chat.request.prompt).toContain("how is it going?");
+    // The task waits for the task alone, during the chat's reply and after it.
+    const reason = `waiting for an agent in queue "default": waiting for fake: 1 of 1 session in use (running: ${one.id})`;
+    expect(w.runner.tasks.get(two.id)).toMatchObject({ state: "queued", reason });
+    chat.end("done");
+    await answered;
+    w.runner.tasks.startQueued(undefined, { owner: { type: "project", id: "p" } });
+    expect(w.runner.tasks.get(two.id)).toMatchObject({ state: "queued", reason });
+    // A person's message to a task goes on under the task's place.
+    await w.runner.reply(one.id, "and hurry");
+    await w.reach(one.id, (now) => now.messages.at(-1)?.delivered === true);
+    expect(first.messages).toEqual(["and hurry"]);
+    expect(w.adapter.sessions).toHaveLength(2);
+    first.end("done");
+    expect((await w.adapter.session()).request.prompt).toContain("do two");
+    await w.runner.stop();
+  });
+
+  test("a person's message in a task's chat does not give its round a place of its own", async () => {
+    const w = await world(
+      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
+      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+    );
+    const one = w.open("one");
+    const first = await w.adapter.session();
+    commitFile(first.request.cwd, "other.txt");
+    // The running agent does not take the message: its round ends, and the next one answers it.
+    first.sendMessage = () => Promise.resolve(false);
+    await w.runner.reply(one.id, "try again");
+    const next = await w.adapter.session();
+    expect(next.request.prompt).toContain("try again");
+    const two = w.open("two");
+    w.runner.tasks.startQueued(undefined, { owner: { type: "project", id: "p" } });
+    expect(w.runner.tasks.get(two.id)?.reason ?? "it started").toContain(`1 of 1 session in use (running: ${one.id})`);
+    await w.runner.stop();
+  });
+
+  test("a round that waited for a place: the time of its step begins when its agent starts", async () => {
+    let now = 1_000_000;
+    const w = await world(
+      { checks: ["test -f never.txt"], queues: { default: { places: 2, agents: ["fake"] } } },
+      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } }, clock: () => now },
+    );
+    const begun = (id: string): number | undefined => {
+      const link = w.runner.tasks.get(id)?.links?.findLast((item) => item.state === "open");
+      return link?.reenteredAt?.at(-1) ?? link?.startedAt;
+    };
+    const one = w.open("one");
+    const first = await w.adapter.session();
+    const two = w.open("two");
+    commitFile(first.request.cwd, "other.txt");
+    const waits = Promise.withResolvers<void>();
+    const unwatch = w.runner.chats.watchPlace(one.id, (place) => {
+      if (place.waits) waits.resolve();
+    });
+    // The check of the first task frees the place for the second, and its failure sends the first back to work.
+    first.end("done");
+    const other = await w.adapter.session();
+    expect(other.request.prompt).toContain("do two");
+    await waits.promise;
+    expect(begun(one.id)).toBe(1_000_000);
+    now += 300_000;
+    w.runner.tasks.close(two.id);
+    await w.adapter.session();
+    expect(w.runner.chats.waitsForPlace(one.id)).toBe(false);
+    expect(begun(one.id)).toBe(1_300_000);
+    unwatch();
+    await w.runner.stop();
+  });
+
   test("closing it stops the running session", async () => {
     const w = await world({ checks: ["true"] });
     const task = w.open("one");

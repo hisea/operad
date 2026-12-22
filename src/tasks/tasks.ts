@@ -25,6 +25,7 @@ import {
   beginCheckLink,
   attachAgentLink,
   startOwnLink,
+  withoutWait,
   beginNextWorkLink,
   beginReviewLink,
   endOpenLink,
@@ -1008,6 +1009,13 @@ class TaskService implements Tasks {
     const task = this.requireWorkingStep(id, "work");
     const next = startOwnLink(task, commit, fresh);
     return next === task ? task : saveTask(this.store, next, "tasks:own-link-started");
+  }
+
+  roundWaited(id: string, waited: number): void {
+    const task = this.get(id);
+    if (task?.state !== "working" || task.step !== "work") return;
+    const next = withoutWait(task, waited, this.clock());
+    if (next !== task) saveTask(this.store, next, "tasks:round-waited");
   }
 
   agentLinkStarted(id: string, taskId: string, commit: string): Task {
