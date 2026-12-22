@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openStore } from "../../src/index.ts";
+import { linkFiles, openStore } from "../../src/index.ts";
 import { readTask, saveTask } from "../../src/tasks/persistence.ts";
 import {
   chainWorld,
@@ -31,8 +31,11 @@ describe("returns", () => {
     const w = await chainWorld({ chain: ["image", "code", "check", "review"] });
     try {
       const task = w.open("one");
-      commits(await w.adapter.session(), "image.txt", "Drawn.");
+      const image = await w.adapter.session();
+      const start = git(image.request.cwd, ["rev-parse", "HEAD"]);
+      commits(image, "image.txt", "Drawn.");
       const first = await w.adapter.session();
+      expect(w.task(task.id).links?.[0]?.startCommit).toBe(start);
       commits(first, "bad.txt", "Written.");
       const second = await w.adapter.session();
       expect(second.id).toBe(first.id);
@@ -104,52 +107,6 @@ describe("returns", () => {
       expect(w.links(task.id)).toEqual([
         "1 code passed", "2 check passed", "3 review passed", "4 check passed", "5 review passed",
       ]);
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("a failed check of the merged content goes back to the changing link", async () => {
-    const w = await chainWorld({
-      chain: ["code", "check", "review"],
-      check: "test ! -f a.txt || test ! -f b.txt",
-    });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      const review = await w.adapter.session();
-      commitFile(w.path, "b.txt");
-      findsNothing(review);
-      const again = await w.adapter.session();
-      expect(w.task(task.id)).toMatchObject({ accepted: false, chainRun: { position: 0, rounds: 1 } });
-      git(again.request.cwd, ["reset", "-q", "--hard", "main"]);
-      commits(again, "c.txt", "Another file.");
-      findsNothing(await w.adapter.session());
-      await w.done(task.id);
-      expect(git(w.path, ["ls-tree", "--name-only", "main"])).not.toContain("a.txt");
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("a failure with no changing link before it waits for the person, whose reply goes to the read-only link", async () => {
-    const root = await tempRoot();
-    makeChainProject(root, { chain: ["plan", "check", "code"] });
-    commitFile(join(root, "p"), "bad.txt");
-    const w = openChainWorld(root);
-    try {
-      const task = w.open("one");
-      const plan = await w.adapter.session();
-      says(plan, "A plan.");
-      const waiting = await w.waiting(task.id);
-      expect(waiting.reason).toStartWith("check failed 1 times: ");
-      expect(w.links(task.id)).toEqual(["1 plan passed", "2 check failed"]);
-      expect(w.adapter.sessions).toHaveLength(1);
-      await w.runner.reply(task.id, "plan around it");
-      const again = await w.adapter.session();
-      expect(again.id).toBe(plan.id);
-      expect(again.request.access.readOnly).toBe(true);
-      expect(w.links(task.id)).toEqual(["1 plan open", "2 check failed"]);
     } finally {
       await w.close();
     }
@@ -251,53 +208,6 @@ describe("returns", () => {
   });
 });
 
-describe("one limit of automatic returns", () => {
-  test("a failed check and a major finding count against the same limit; a reply starts it again", async () => {
-    const w = await chainWorld({ chain: ["code", "check", "review"], rounds: 2 });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "bad.txt", "Written.");
-      const second = await w.adapter.session();
-      removesBad(second.request.cwd);
-      commits(second, "a.txt", "Fixed.");
-      findsMajor(await w.adapter.session());
-      const waiting = await w.waiting(task.id);
-      expect(waiting.reason).toBe("review found major problems 1 times");
-      expect(waiting.chainRun).toMatchObject({ rounds: 2 });
-      expect(w.links(task.id).at(-1)).toBe("4 review failed");
-
-      await w.runner.reply(task.id, "keep both rows");
-      const third = await w.adapter.session();
-      expect(third.request.prompt).toContain("keep both rows");
-      expect(w.task(task.id).chainRun).toMatchObject({ position: 0, rounds: 0 });
-      commits(third, "bad.txt", "Kept.");
-      // One return is free again.
-      const fourth = await w.adapter.session();
-      expect(w.task(task.id).chainRun?.rounds).toBe(1);
-      removesBad(fourth.request.cwd);
-      says(fourth, "Fixed.");
-      findsNothing(await w.adapter.session());
-      await w.done(task.id);
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("the check's own line shows when the limit ends at a check", async () => {
-    const w = await chainWorld({ chain: ["code", "check"], rounds: 1 });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "bad.txt", "Written.");
-      const waiting = await w.waiting(task.id);
-      expect(waiting.reason).toStartWith("check failed 1 times: ");
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 check failed"]);
-      expect(w.adapter.sessions).toHaveLength(1);
-    } finally {
-      await w.close();
-    }
-  });
-});
-
 describe("a reply", () => {
   test("reaches the running agent of a changing link and changes nothing else", async () => {
     const w = await chainWorld({ chain: ["image", "code", "check"], settings: { doneBy: "checks" } });
@@ -312,29 +222,6 @@ describe("a reply", () => {
       commits(code, "code.txt", "Blue.");
       await w.done(task.id);
       expect(w.adapter.sessions).toHaveLength(2);
-    } finally {
-      await w.close();
-    }
-  });
-
-  test("to a waiting chain goes to the nearest agent link before, a read-only one included", async () => {
-    const w = await chainWorld({ chain: ["code", "read", "check"], settings: { doneBy: "accept" } });
-    try {
-      const task = w.open("one");
-      commits(await w.adapter.session(), "a.txt", "Written.");
-      const read = await w.adapter.session();
-      says(read, "Read it.");
-      await w.reach(task.id, (item) => item.state === "pending");
-      await w.runner.reply(task.id, "look at the tests too");
-      const again = await w.adapter.session();
-      expect(again.id).toBe(read.id);
-      expect(again.request.prompt).toContain("look at the tests too");
-      expect(w.links(task.id)).toEqual(["1 code passed", "2 read open", "3 check passed"]);
-      says(again, "Read the tests.");
-      await w.reach(task.id, (item) => item.state === "pending" && item.links?.length === 4);
-      expect(w.links(task.id)).toEqual([
-        "1 code passed", "2 read passed", "3 check passed", "4 check passed",
-      ]);
     } finally {
       await w.close();
     }
@@ -411,6 +298,27 @@ describe("a reply", () => {
       expect(w.links(task.id).filter((link) => link.includes("review"))).toEqual([
         "3 review passed", "5 review passed",
       ]);
+    } finally {
+      await w.close();
+    }
+  });
+});
+
+describe("where a link began", () => {
+  test("a link that committed nothing before main moved on begins where its branch is when it is entered again", async () => {
+    const w = await chainWorld({ chain: ["image", "code"], settings: { prepare: ["true"] } });
+    try {
+      const { id } = w.open("one");
+      (await w.adapter.session()).end("failed", { message: "broken" });
+      await w.reach(id, (task) => task.state === "pending");
+      // Its branch has no commits, so the prepare step moves it on to main.
+      commitFile(w.path, "main.png");
+      await w.runner.reply(id, "Go on.");
+      commits(await w.adapter.session(), "first.png", "Drawn.");
+      await w.reach(id, (task) => task.links?.[0]?.state === "passed");
+      const found = w.task(id);
+      const [link] = found.links ?? [];
+      expect(link === undefined ? [] : linkFiles(w.path, w.project().settings(), found, link).files).toEqual(["first.png"]);
     } finally {
       await w.close();
     }

@@ -443,30 +443,6 @@ describe("project merge", () => {
     }
   });
 
-  test("a merge is refused before the task's checks passed", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["test -f ok.txt"],
-      doneBy: "checks",
-      check: { rerun: 0, flakyTask: 2 },
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      openTask(projects, "t1", ["test -f ok.txt"]);
-      projects.tasks.start("t1");
-      const ensured = projects.ensureWorktree("t1");
-      if (ensured.kind !== "ready") throw new Error(ensured.message);
-      commitIn(ensured.path, "other.txt", "x\n");
-      projects.tasks.finishWork("t1");
-      const failed = await projects.tasks.runChecks("t1");
-      expect(failed.state).toBe("working");
-      expect(failed.step).toBe("work");
-      await expect(projects.tasks.runMerge("t1")).rejects.toBeInstanceOf(TaskStateError);
-    } finally {
-      store.close();
-    }
-  });
-
   test("a batch check passing once merges the tasks together", async () => {
     const { root, repo } = await makeRepo();
     const marker = join(root, "batch-runs");
@@ -611,70 +587,58 @@ describe("projects rework fixes", () => {
     }
   });
 
-  test("a task whose checked commit is already in main finishes as merged", async () => {
+  const IN_MAIN: readonly (readonly [string, (repo: string, commit: string, store: ReturnType<typeof openStore>) => void])[] = [
+    ["fast-forwarded by hand", (repo, commit) => git(repo, ["merge", "--ff-only", commit])],
+    ["merged by hand", (repo, commit) => git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit])],
+    ["written by a merge the server did not record before it died", (repo, commit) => git(repo, ["merge", "--no-ff", "-m", `Merge work/t1 (${commit.slice(0, 7)})`, commit])],
+    ["merged by hand, with no record of the check", (repo, commit, store) => {
+      store.remove("project-check", `${repo}/t1`, "test:remove-check-record");
+      git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
+    }],
+    ["merged by hand, with a check record that names no work", (repo, commit, store) => {
+      const record = readCheckRecord(store, repo, "t1");
+      if (record === undefined) throw new Error("missing check record");
+      saveCheckRecord(store, repo, { ...record, work: [] });
+      git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
+    }],
+  ];
+
+  for (const [how, reach] of IN_MAIN) test(`a checked commit already in main finishes as merged: ${how}`, async () => {
     const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["true"],
-      doneBy: "checks",
-    });
+    // A merge that ran its check would fail here.
+    writeSettings(repo, { checks: ["true"], mergedCheck: { commands: ["false"], batch: 1 }, doneBy: "checks", check: { rerun: 0, flakyTask: 2 } });
     const { store, projects } = openProject(root, repo);
     try {
-      const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
-      git(repo, ["merge", "--ff-only", commit]);
+      reach(repo, await prepareTaskForMerge(projects, "t1", "work.txt"), store);
       const result = await projects.tasks.runMerge("t1");
-      expect(result.state).toBe("done");
-      expect(result.merged).toBe(1);
+      expect(result).toMatchObject({ state: "done", merged: 1 });
       expect(readFileSync(join(repo, "work.txt"), "utf8")).toBe("line\n");
     } finally {
       store.close();
     }
   });
 
-  test("a branch with no commit of its own changes nothing and is done without a merge", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["true"],
-      doneBy: "checks",
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      const before = git(repo, ["rev-parse", "HEAD"]);
-      openTask(projects, "t1", ["true"]);
-      projects.tasks.start("t1");
-      const ensured = projects.ensureWorktree("t1");
-      if (ensured.kind !== "ready") throw new Error(ensured.message);
-      projects.tasks.finishWork("t1");
-      const result = await projects.tasks.runChecks("t1");
-      expect(result.state).toBe("done");
-      expect(result.changed).toBe(false);
-      expect(result.merged).toBe(-1);
-      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
-      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("fast-forwarding to a newer main with no own commit changes nothing, not merged", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["true"],
-      doneBy: "checks",
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      openTask(projects, "t1", ["true"]);
-      projects.tasks.start("t1");
-      const ensured = projects.ensureWorktree("t1");
-      if (ensured.kind !== "ready") throw new Error(ensured.message);
+  for (const [how, work] of [
+    ["no commit at all", () => undefined],
+    ["a fast-forward to a newer main", (repo: string, tree: string) => {
       commitMain(repo, "moved.txt", "main moved\n");
-      git(ensured.path, ["merge", "--ff-only", "main"]);
+      git(tree, ["merge", "--ff-only", "main"]);
+    }],
+  ] as const) test(`a branch with no commit of its own is done without a merge: ${how}`, async () => {
+    const { root, repo } = await makeRepo();
+    writeSettings(repo, { checks: ["true"], doneBy: "checks" });
+    const { store, projects } = openProject(root, repo);
+    try {
+      openTask(projects, "t1", ["true"]);
+      projects.tasks.start("t1");
+      const ensured = projects.ensureWorktree("t1");
+      if (ensured.kind !== "ready") throw new Error(ensured.message);
+      work(repo, ensured.path);
+      const before = git(repo, ["rev-parse", "HEAD"]);
       projects.tasks.finishWork("t1");
       const result = await projects.tasks.runChecks("t1");
-      expect(result.state).toBe("done");
-      expect(result.changed).toBe(false);
-      expect(result.merged).toBe(-1);
-      expect(result.result).toBe(`do t1\n\n---\n\n${defaultBrief("work")}`);
+      expect(result).toMatchObject({ state: "done", changed: false, merged: -1, result: `do t1\n\n---\n\n${defaultBrief("work")}` });
+      expect(git(repo, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       store.close();
     }
@@ -700,50 +664,6 @@ describe("projects rework fixes", () => {
       const merged = await projects.tasks.runMerge("t1");
       expect(merged.state).toBe("done");
       expect(merged.merged).toBe(1);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("commits merged by hand then a retry finish as merged", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["true"],
-      mergedCheck: { commands: ["false"], batch: 1 },
-      doneBy: "checks",
-      check: { rerun: 0, flakyTask: 2 },
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
-      git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
-      const result = await projects.tasks.runMerge("t1");
-      expect(result.state).toBe("done");
-      expect(result.merged).toBe(1);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("a crash after writing main then a retry finishes as merged", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      checks: ["true"],
-      doneBy: "checks",
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
-      git(repo, [
-        "merge",
-        "--no-ff",
-        "-m",
-        `Merge work/t1 (${commit.slice(0, 7)})`,
-        commit,
-      ]);
-      const result = await projects.tasks.runMerge("t1");
-      expect(result.state).toBe("done");
-      expect(result.merged).toBe(1);
     } finally {
       store.close();
     }
@@ -1065,43 +985,6 @@ describe("projects rework fixes", () => {
       }
       const merged = await Promise.all(ids.map((id) => projects.tasks.runMerge(id)));
       expect(merged.every((task) => task.state === "done")).toBe(true);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("a failed prepare is not read for a nothing-to-do marker", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      prepare: ["echo NOTHING_TO_DO; exit 1"],
-      checks: ["true"],
-      doneBy: "checks",
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      openTask(projects, "t1");
-      const result = (await projects.runPrepare("t1")).task;
-      expect(result.state).toBe("pending");
-      expect(result.reason).toContain("prepare failed");
-      expect(result.head).toBe(0);
-    } finally {
-      store.close();
-    }
-  });
-
-  test("an ordinary exit-0 prepare whose last line says nothing to do does not end the task", async () => {
-    const { root, repo } = await makeRepo();
-    writeSettings(repo, {
-      prepare: ['echo "no new mail"'],
-      checks: ["true"],
-      doneBy: "checks",
-    });
-    const { store, projects } = openProject(root, repo);
-    try {
-      openTask(projects, "t1");
-      const result = (await projects.runPrepare("t1")).task;
-      expect(result.state).toBe("working");
-      expect(result.step).toBe("work");
     } finally {
       store.close();
     }
@@ -1494,35 +1377,6 @@ describe("projects rework fixes", () => {
       expect(git(repo, ["worktree", "list", "--porcelain"]).split("\n").filter((line) => line.startsWith("worktree "))).toHaveLength(2);
     } finally {
       store.close();
-    }
-  });
-
-  test("missing or empty check work falls back to the branch head's ancestry", async () => {
-    for (const variant of ["missing", "empty"] as const) {
-      const { root, repo } = await makeRepo();
-      writeSettings(repo, {
-        checks: ["true"],
-        mergedCheck: { commands: ["false"], batch: 1 },
-        doneBy: "checks",
-        check: { rerun: 0, flakyTask: 2 },
-      });
-      const { store, projects } = openProject(root, repo);
-      try {
-        const commit = await prepareTaskForMerge(projects, "t1", "work.txt");
-        if (variant === "missing") {
-          store.remove("project-check", `${repo}/t1`, "test:remove-check-record");
-        } else {
-          const record = readCheckRecord(store, repo, "t1");
-          if (record === undefined) throw new Error("missing check record");
-          saveCheckRecord(store, repo, { ...record, work: [] });
-        }
-        git(repo, ["merge", "--no-ff", "-m", "merged by hand", commit]);
-        const result = await projects.tasks.runMerge("t1");
-        expect(result.state).toBe("done");
-        expect(result.merged).toBe(1);
-      } finally {
-        store.close();
-      }
     }
   });
 

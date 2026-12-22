@@ -12,5 +12,8 @@ describe("a prepare command's answer", () => {
       answer: "no new mail",
     });
     expect(prepareNothingAnswer("done\n", 0)).toEqual({ nothing: false });
+    // An ordinary last line says nothing, and a failed command is not read for a marker.
+    expect(prepareNothingAnswer("no new mail\n", 0)).toEqual({ nothing: false });
+    expect(prepareNothingAnswer("NOTHING_TO_DO\n", 1)).toEqual({ nothing: false });
   });
 });

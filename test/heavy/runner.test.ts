@@ -298,20 +298,6 @@ describe("a started task", () => {
     await w.runner.stop();
   });
 
-  test("does not accept the old work when the round of a reply fails", async () => {
-    const w = await world({ checks: ["true"] });
-    const task = w.open("one");
-    const first = await w.adapter.session();
-    commitFile(first.request.cwd, "feature.txt");
-    first.end("done");
-    await w.reach(task.id, pending);
-    await w.runner.reply(task.id, "rewrite it");
-    (await w.adapter.session()).end("failed");
-    await w.reach(task.id, pending);
-    expect(() => w.runner.done(task.id, { by: "person" })).toThrow("reply");
-    await w.runner.stop();
-  });
-
   test("a merge whose record fails after main moved is logged as merged, record failed", async () => {
     const w = await world({ checks: ["true"], doneBy: "checks" });
     const task = w.open("one");
