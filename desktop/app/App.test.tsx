@@ -4624,7 +4624,7 @@ test("fonts: a family the system no longer has falls back to the theme's font, i
   const w = fontsFile({ fonts: { reading: { family: "Gone Sans" } } });
   const app = await openFonts(w);
   // The family is asked for first; for what it lacks, the theme's font follows it.
-  expect(app.spanStyle(SAMPLE).fontFamily).toBe("'Gone Sans', Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
+  expect(app.spanStyle(SAMPLE).fontFamily).toBe("'Gone Sans', Geist, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif");
   // The window's own reading text is asked in it too: nsh reports the first family it is asked for.
   expect(app.spanStyle("id:nav:inbox >> text:Inbox").fontFamily).toBe("Geist");
   // It is listed as the choice, so that it can be chosen again or replaced.
@@ -10280,6 +10280,77 @@ for (const agent of MARKED) {
     expect(app.shows(`id:mark:m2 >> text:${agent.slice(0, 1).toUpperCase()}`)).toBe(false);
   });
 }
+
+// --- The server's lines in the app's language (261221-qhd6) ---------------------------------
+
+test("language: a task's waiting reason comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = speaking("zh-Hans");
+  const failed = task("t1", "pending", {
+    title: "Failed",
+    reason: "check failed 3 times: boom",
+    reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+  });
+  const future = task("t2", "queued", {
+    title: "Future",
+    reason: "a future reason",
+    reasonLine: { code: "future-reason", text: "a future reason" },
+  });
+  w.inbox = [
+    { kind: "task", task: failed },
+    { kind: "task", task: future },
+  ];
+  w.tasks = [failed, future];
+  const app = await openApp(w);
+  await app.waitFor("id:row:task:t1");
+  expect(app.shows("text:失败 3 次：boom")).toBe(true);
+  expect(app.shows("text:a future reason")).toBe(true);
+  expect(app.shows("text:check failed 3 times: boom")).toBe(false);
+});
+
+test("language: a note in a chat comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = speaking("zh-Hans");
+  w.chats.set("chat-p1", {
+    id: "chat-p1",
+    kind: "project",
+    owner: "p1",
+    agent: "claude",
+    messages: [
+      {
+        id: "m1",
+        from: "note",
+        text: "Accepted after review r1.",
+        line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
+        attachments: [],
+        time: 1_000,
+      },
+      { id: "m2", from: "note", text: "A future line.", line: { code: "future-note", text: "A future line." }, attachments: [], time: 2_000 },
+    ],
+    questions: [],
+    answered: [],
+    lastEventId: "2",
+  });
+  const app = await openApp(w);
+  await app.waitFor("id:nav:project:p1");
+  await app.press("id:nav:project:p1");
+  await app.waitFor("text:已按审查 r1 验收。");
+  expect(app.shows("text:A future line.")).toBe(true);
+  expect(app.shows("text:Accepted after review r1.")).toBe(false);
+});
+
+test("language: Chinese titles fall back to the system font in the paper theme too", async () => {
+  const w = themed({ light: "paper", dark: "paper-dark" });
+  openedTask(w);
+  const app = await openApp(w, { colorScheme: "light" });
+  await app.waitFor("id:nav:tasks");
+  await app.press("id:nav:tasks");
+  await app.press("id:open:t-one");
+  await app.waitFor("id:title");
+  const title = app.spanStyle("id:title >> text:Plan the release");
+  expect(title.fontFamily?.startsWith("Newsreader")).toBe(true);
+  expect(title.fontFamily).toContain("PingFang SC");
+  expect(title.fontFamily).toContain("Microsoft YaHei");
+  expect(title.fontFamily).not.toContain("Songti");
+});
 
 for (const language of ["en-US", "zh-CN"] as const) {
   test(`${language}: an agent with no mark keeps the circle with its first letter, under its name for a screen reader`, async () => {

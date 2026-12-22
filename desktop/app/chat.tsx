@@ -53,6 +53,7 @@ import { stateIcon } from "../src/logic/stateicon";
 import { workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking, waitingForTask } from "../src/logic/tasks";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../src/logic/transcript";
+import { messageLineText, serverLineText } from "../src/logic/serverlines";
 import { STATE_WORDS, WORDS } from "../src/logic/words";
 import {
   BackButton,
@@ -644,9 +645,9 @@ function MessageRow(props: {
 }) {
   const { message } = props;
   const kind = speakerKindOf(message);
-  if (kind === "note") return <Weak text={message.text} />;
+  if (kind === "note") return <Weak text={messageLineText(message)} />;
 
-  const split = splitMessageBrief(message, {
+  const split = splitMessageBrief(kind === "server" && message.line !== undefined ? { ...message, text: serverLineText(message.line) } : message, {
     isFirst: props.first,
     isTask: props.view.isTask,
     ...(props.detail === undefined ? {} : { detail: props.detail }),

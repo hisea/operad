@@ -79,8 +79,9 @@ asked).
 - **Fonts and icons.** Geist (OFL) for the interface, Newsreader (OFL) for
   titles, questions and chat text in the paper themes, JetBrains Mono (OFL)
   for ids, commands and code ship in `app/fonts/` with their licenses,
-  imported for their side effect. PingFang SC and Songti SC come with macOS;
-  Noto Sans SC and Noto Serif SC follow them in the lists. The icons are the
+  imported for their side effect. Chinese uses the system font: PingFang SC
+  on macOS and Microsoft YaHei on Windows; Noto Sans SC follows them where
+  neither is present, also in the paper themes' titles and chat text. The icons are the
   design's set (`design/system/assets/icons`, copied into
   `src/logic/icons.ts` and kept equal by a test, with the raised look's
   thinner strokes: 1.9 on the 24 grid and 2.9 for the dots). nsh draws an icon from its

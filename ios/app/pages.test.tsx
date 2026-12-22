@@ -660,6 +660,25 @@ test("an inbox row has a bar for each step the server says its task has", async 
   expect(bars("t2")).toEqual([0, 1, 1]);
 });
 
+// 261221-qhd6: the server's waiting reasons in the language of the phone.
+test("a task's waiting reason comes from its server code, and an unknown code shows the server's English", async () => {
+  const w = makeStandIn();
+  w.tasks = [
+    row("t1", "pending", "Failed", {
+      reason: "check failed 3 times: boom",
+      reasonLine: { code: "check-failed", text: "check failed 3 times: boom", times: 3, detail: "boom" },
+    }),
+    row("t2", "queued", "Future", { reason: "a future reason", reasonLine: { code: "future-reason", text: "a future reason" } }),
+  ];
+  const app = await openApp(w, { languages: ["zh-CN"] });
+  await app.waitFor("id:inbox");
+  await goTo(app, "tasks");
+  await app.waitFor("id:row:t1");
+  expect(app.texts().some((text) => text.includes("失败 3 次：boom"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("a future reason"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("check failed 3 times: boom"))).toBe(false);
+});
+
 // 261221-y2et: the gaps around the filters' track, under the Tasks title and under a project's text tabs.
 test("the Tasks filter stands 10 under the title and 12 under a project's tabs, with 12 to the first heading or the empty line", async () => {
   const w = makeStandIn();

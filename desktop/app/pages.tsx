@@ -38,7 +38,8 @@ import { codeStyle } from "./typeface";
 import { questionHeading, questionRows, serverWord } from "../src/logic/serverquestion";
 import { ScheduledTasks, useScheduledList } from "./scheduled";
 import { TopicMenu } from "./topics";
-import { withoutTemplates, withTimesRead } from "../src/logic/scheduled";
+import { withoutTemplates } from "../src/logic/scheduled";
+import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
 import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
 
@@ -1044,7 +1045,7 @@ function itemLine(item: InboxItem, now: number): string | undefined {
 function rowLine(item: InboxItem, now: number): string | undefined {
   const line = itemLine(item, now);
   if (line !== undefined) return line;
-  return item.kind === "task" && item.task.state === "queued" && item.task.reason !== undefined ? withTimesRead(item.task.reason) : undefined;
+  return item.kind === "task" && item.task.state === "queued" ? taskReasonText(item.task) : undefined;
 }
 
 /** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */
