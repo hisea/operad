@@ -87,6 +87,22 @@ describe("doctor", () => {
     expect((await lines(root, { path: bin })).get("agent claude")?.detail).toBe(join(bin, "claude"));
   });
 
+  test("doctor shows the one line of a failed claude download", async () => {
+    const root = await tempRoot();
+    writeFileSync(join(root, "agents.json"), JSON.stringify({ agents: { claude: {} } }));
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    const message = "claude could not be started: its files could not be downloaded: offline";
+    mkdirSync(join(root, "plugins"), { recursive: true });
+    writeFileSync(join(root, "plugins", "claude-sdk-error.json"), JSON.stringify({ message }));
+    expect((await lines(root, { path: bin })).get("agent claude")).toEqual({
+      ok: false,
+      check: "agent claude",
+      detail: message,
+    });
+  });
+
   test("a broken agents file and an unknown agent name are reported", async () => {
     const root = await tempRoot();
     writeFileSync(join(root, "agents.json"), "{");
