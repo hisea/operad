@@ -256,10 +256,12 @@ function passedOnThis(
   return tree !== undefined && tree === treeOf(gate, "HEAD");
 }
 
+type CheckContext = Pick<MergeContext, "projectPath" | "store">;
+
 /** The project's checks that a chain never ran, because they were added after its first check. */
 function addedChecks(
   task: Task,
-  context: MergeContext,
+  context: CheckContext,
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
   if (task.chainRun === undefined || context.store === undefined) return [];
@@ -267,18 +269,31 @@ function addedChecks(
   return checksAddedSince(record?.plan, task, settings);
 }
 
+/**
+ * The commands a merge runs for these tasks: each task's checks, the checks a
+ * chain gained since it was first checked, and the merged branch's check, each
+ * entry once by its command and queue. The queues answer uses the same list.
+ */
+export function mergeCheckCommands(
+  tasks: readonly Task[],
+  settings: ResolvedProjectSettings,
+  context: CheckContext,
+): readonly CheckCommand[] {
+  const lists: (readonly CheckCommand[])[] = [];
+  for (const task of tasks) {
+    lists.push(taskCheckDefinitions(task, settings));
+    lists.push(addedChecks(task, context, settings));
+  }
+  lists.push(settings.mergedCheck.commands);
+  return distinctChecks(lists);
+}
+
 function mergeCommands(
   entries: readonly MergeEntry[],
   context: MergeContext,
   settings: ResolvedProjectSettings,
 ): readonly CheckCommand[] {
-  const lists: (readonly CheckCommand[])[] = [];
-  for (const entry of entries) {
-    lists.push(taskCheckDefinitions(entry.task, settings));
-    lists.push(addedChecks(entry.task, context, settings));
-  }
-  lists.push(settings.mergedCheck.commands);
-  return distinctChecks(lists);
+  return mergeCheckCommands(entries.map((entry) => entry.task), settings, context);
 }
 
 export function conflictText(files: readonly string[], heading: string): string {

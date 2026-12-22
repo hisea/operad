@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
+import { OperadApiError, readEvents, type ChangeEvent } from "../../desktop/src/api/operad-api.ts";
 import {
   fingerprintOf,
   makeKeyPair,
@@ -266,6 +266,42 @@ describe("the worker node endpoint", () => {
     expect(String(refused)).toContain("the node is not known or its signature does not hold");
     expect(await refusedStatus(w.f.api.removeWorkerNode("linux"))).toBe(404);
     await w.f.stop();
+  });
+
+  test("the change stream is told to read the queues when a node connects, is seen, goes away or is removed", async () => {
+    const w = await world();
+    const node = await joined(w);
+    const abort = new AbortController();
+    const response = await w.f.api.changeEvents(undefined, abort.signal);
+    const events = readEvents<ChangeEvent>(response);
+    const nextQueues = async (): Promise<void> => {
+      for (;;) {
+        const result = await events.next();
+        if (result.done === true) throw new Error("the change stream ended");
+        if (result.value.data.type === "queues") {
+          expect(result.value.data).toEqual({ type: "queues" });
+          return;
+        }
+      }
+    };
+    try {
+      const connection = await openConnection(node.config, node.privatePem, w.commit);
+      await nextQueues();
+      // Within the store's write interval only the node link's own watcher sees this sight.
+      w.setNow(w.now() + 5_000);
+      expect((await heartbeat(w, connection)).status).toBe(204);
+      await nextQueues();
+      connection.close();
+      await nextQueues();
+      const again = await openConnection(node.config, node.privatePem, w.commit);
+      await nextQueues();
+      expect(await w.f.api.removeWorkerNode("linux")).toMatchObject({ name: "linux", online: false });
+      await nextQueues();
+      again.close();
+    } finally {
+      abort.abort();
+      await w.f.stop();
+    }
   });
 
   test("a node reaches neither MCP nor the apps' resources", async () => {

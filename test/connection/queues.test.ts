@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   FakeAdapter,
   acquireCheckPlace,
+  checkQueueEntries,
   createClientToken,
   createSessionToken,
   openChats,
@@ -98,6 +99,35 @@ function summary(status: Record<string, unknown>) {
   };
 }
 
+function expectPlacesAgree(
+  w: Awaited<ReturnType<typeof direct>>,
+  answer: ReturnType<typeof summary>,
+): void {
+  for (const queue of answer.projects[0]?.queues ?? []) {
+    const active = checkQueueEntries(w.path).filter((entry) => entry.queue === queue.name);
+    let holders = 0;
+    for (const entry of queue.tasks) {
+      const task = w.tasks.get(String(entry.id));
+      if (task === undefined) continue;
+      const own = task.rules.queue === queue.name && w.tasks.taskHoldsPlace(task.id);
+      const check = active.some((item) => item.taskId === task.id);
+      if (own || check) holders += 1;
+    }
+    expect(holders, `${queue.name}: places used and tasks listed`).toBe(queue.used);
+  }
+}
+
+function readStatus(
+  w: Awaited<ReturnType<typeof direct>>,
+  nodes: () => readonly { readonly node: string; readonly fingerprint: string; readonly joinedAt: number; readonly online: boolean; readonly ready: boolean; readonly version?: string; readonly lastSeenAt?: number }[] = () => [],
+): ReturnType<typeof summary> {
+  const answer = summary(
+    queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: nodes }),
+  );
+  expectPlacesAgree(w, answer);
+  return answer;
+}
+
 async function withWorld(
   init: Parameters<typeof direct>[0],
   body: (world: Awaited<ReturnType<typeof direct>>) => Promise<void>,
@@ -121,9 +151,7 @@ describe("the queues answer on made states", () => {
         },
       },
       async (w) => {
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         expect(answer).toEqual({
           projects: [{ project: "p1", queues: [{ name: "default", places: 1, used: 0, tasks: [] }] }],
           agents: [{ name: "fake", used: 0 }],
@@ -147,9 +175,7 @@ describe("the queues answer on made states", () => {
         openTask(w.tasks, "b");
         w.tasks.start("a");
         w.tasks.tick();
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         const queue = answer.projects[0]?.queues[0];
         expect(queue?.used).toBe(1);
         expect(queue?.tasks.map((task) => task.id)).toEqual(["a", "b"]);
@@ -175,9 +201,7 @@ describe("the queues answer on made states", () => {
         openTask(w.tasks, "dep");
         w.tasks.start("dep");
         openTask(w.tasks, "after", { after: ["dep"] });
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         const after = answer.projects[0]?.queues[0]?.tasks.find((task) => task.id === "after");
         expect(after).toMatchObject({ state: "queued", reason: "waiting for tasks: dep", waitsFor: ["dep"] });
         expect(after?.reasonLine).toMatchObject({ code: "waiting-for-tasks", tasks: ["dep"] });
@@ -200,9 +224,7 @@ describe("the queues answer on made states", () => {
         w.tasks.start("a");
         openTask(w.tasks, "b");
         w.tasks.tick();
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         const b = answer.projects[0]?.queues[0]?.tasks.find((task) => task.id === "b");
         expect(b?.reason).toContain('waiting for an agent in queue "default"');
         expect(b?.reasonLine).toMatchObject({ code: "waiting-for-agent", queue: "default", agent: "fake" });
@@ -262,9 +284,7 @@ describe("the queues answer on made states", () => {
           }),
         ).toBe(true);
         try {
-          const answer = summary(
-            queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-          );
+          const answer = readStatus(w);
           const queues = answer.projects[0]?.queues ?? [];
           const own = queues.find((queue) => queue.name === "default");
           const checks = queues.find((queue) => queue.name === "checks");
@@ -277,6 +297,114 @@ describe("the queues answer on made states", () => {
         } finally {
           releaseCheckPlace(w.path, "linux", linuxToken);
           releaseCheckPlace(w.path, "checks", checksToken);
+        }
+      },
+    );
+  });
+
+  test("a merge check in another queue, without mergedCheck.commands", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            linux: { places: 2, workerNode: "linux" },
+          },
+          checks: [{ run: "task-check", queue: "linux" }],
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a", { checks: ["task-check"], doneBy: "accept" });
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        w.tasks.checkPassed("a");
+        const merging = w.tasks.accept("a", "person");
+        expect(merging).toMatchObject({ state: "working", step: "merge" });
+        let token: number | undefined;
+        await acquireCheckPlace({
+          projectPath: w.path,
+          queue: "linux",
+          places: 2,
+          line: "linux",
+          kind: "merge",
+          taskId: "a",
+          commands: ["task-check"],
+          onAcquired: (granted) => {
+            token = granted;
+          },
+        });
+        try {
+          const nodes = [
+            { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+          ] as const;
+          const answer = readStatus(w, () => nodes);
+          const queues = answer.projects[0]?.queues ?? [];
+          expect(queues.find((queue) => queue.name === "default")).toMatchObject({ used: 0, tasks: [] });
+          expect(queues.find((queue) => queue.name === "linux")).toMatchObject({
+            used: 1,
+            workerNode: "linux",
+            tasks: [expect.objectContaining({ id: "a", queue: "default", step: "merge", checks: ["task-check"] })],
+          });
+        } finally {
+          releaseCheckPlace(w.path, "linux", token);
+        }
+      },
+    );
+  });
+
+  test("a merge check in another queue, with mergedCheck.commands", async () => {
+    await withWorld(
+      {
+        settings: {
+          defaultQueue: "default",
+          queues: {
+            default: { agents: ["fake"], places: 1 },
+            linux: { places: 2, workerNode: "linux" },
+          },
+          checks: [{ run: "task-check", queue: "linux" }],
+          mergedCheck: { commands: [{ run: "merged-check", queue: "linux" }], batch: 1 },
+        },
+      },
+      async (w) => {
+        openTask(w.tasks, "a", { checks: ["task-check"], doneBy: "accept" });
+        w.tasks.start("a");
+        w.tasks.finishWork("a");
+        w.tasks.checkPassed("a");
+        const merging = w.tasks.accept("a", "person");
+        expect(merging).toMatchObject({ state: "working", step: "merge" });
+        let token: number | undefined;
+        await acquireCheckPlace({
+          projectPath: w.path,
+          queue: "linux",
+          places: 2,
+          line: "linux",
+          kind: "merge",
+          taskId: "a",
+          commands: ["task-check", "merged-check"],
+          onAcquired: (granted) => {
+            token = granted;
+          },
+        });
+        try {
+          const nodes = [
+            { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: true, ready: true, lastSeenAt: 900 },
+          ] as const;
+          const answer = readStatus(w, () => nodes);
+          const queues = answer.projects[0]?.queues ?? [];
+          expect(queues.find((queue) => queue.name === "default")).toMatchObject({ used: 0, tasks: [] });
+          expect(queues.find((queue) => queue.name === "linux")).toMatchObject({
+            used: 1,
+            workerNode: "linux",
+            tasks: [expect.objectContaining({
+              id: "a",
+              queue: "default",
+              step: "merge",
+              checks: ["task-check", "merged-check"],
+            })],
+          });
+        } finally {
+          releaseCheckPlace(w.path, "linux", token);
         }
       },
     );
@@ -309,9 +437,7 @@ describe("the queues answer on made states", () => {
         });
         w.tasks.start("r");
         w.tasks.reviewStarted("a", "r");
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         const queues = answer.projects[0]?.queues ?? [];
         expect(queues.find((queue) => queue.name === "review")).toMatchObject({
           name: "review",
@@ -390,6 +516,50 @@ describe("the queues answer on made states", () => {
     }
   });
 
+  test("an older stored task without stepAt gets it once from the record before a rename", async () => {
+    const root = await tempRoot();
+    const path = join(root, "store.sqlite");
+    const settings = settingsOf({
+      remote: null,
+      defaultQueue: "default",
+      queues: { default: { agents: ["fake"], places: 1 } },
+      checks: ["true"],
+    });
+    const clock = { value: 5_000 };
+    const store = openStore({ path, clock: () => clock.value });
+    const tasks = openTasks({
+      store,
+      clock: () => clock.value,
+      projectSettings: { p1: settings },
+      agents: AGENTS,
+    });
+    try {
+      const project = {
+        id: "p1",
+        projects: { projectPath: root, tasks, settings: () => settings } as unknown as ServedProject["projects"],
+      } satisfies ServedProject;
+      openTask(tasks, "a");
+      tasks.start("a");
+      const stored = store.get("task", "a");
+      if (stored === undefined) throw new Error("task not stored");
+      const { stepAt: _stepAt, ...withoutStepAt } = stored.data;
+      store.put("task", "a", withoutStepAt, "test");
+      expect(tasks.get("a")?.stepAt).toBeUndefined();
+      clock.value = 6_000;
+      tasks.rename("a", "renamed");
+      expect(tasks.get("a")?.stepAt).toBe(5_000);
+      clock.value = 7_000;
+      tasks.rename("a", "renamed again");
+      expect(tasks.get("a")?.stepAt).toBe(5_000);
+      const answer = summary(
+        queueStatus({ served: [project], store, agentNames: ["fake"], workerNodes: () => [] }),
+      );
+      expect(answer.projects[0]?.queues[0]?.tasks[0]?.since).toBe(5_000);
+    } finally {
+      store.close();
+    }
+  });
+
   test("two projects", async () => {
     const w = await direct({
       settings: {
@@ -429,6 +599,12 @@ describe("the queues answer on made states", () => {
       );
       expect(answer.projects.map((project) => project.project)).toEqual(["p1", "p2"]);
       expect(answer.projects[1]?.queues).toEqual([{ name: "beta", places: 2, used: 0, tasks: [] }]);
+      for (const project of answer.projects) {
+        for (const queue of project.queues) {
+          expect(queue.used, `${project.project}/${queue.name}`).toBe(0);
+          expect(queue.tasks, `${project.project}/${queue.name}`).toEqual([]);
+        }
+      }
       betaTasks.stopActive();
     } finally {
       w.store.close();
@@ -447,9 +623,7 @@ describe("the queues answer on made states", () => {
         },
       },
       async (w) => {
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         expect(answer.projects[0]?.queues).toEqual([
           { name: "default", places: 1, used: 0, tasks: [] },
           { name: "commands", places: 2, used: 0, tasks: [] },
@@ -500,14 +674,7 @@ describe("the queues answer on made states", () => {
               lastSeenAt: 900,
             },
           ] as const;
-          const answer = summary(
-            queueStatus({
-              served: [w.project],
-              store: w.store,
-              agentNames: ["fake"],
-              workerNodes: () => nodes,
-            }),
-          );
+          const answer = readStatus(w, () => nodes);
           const linux = answer.projects[0]?.queues.find((queue) => queue.name === "linux");
           expect(linux).toMatchObject({ places: 2, used: 1, workerNode: "linux" });
           expect(linux?.tasks).toMatchObject([{ id: "a", queue: "default" }]);
@@ -555,9 +722,7 @@ describe("the queues answer on made states", () => {
         const nodes = [
           { node: "linux", fingerprint: "SHA256:fp", joinedAt: 100, online: false, ready: false, lastSeenAt: 900 },
         ] as const;
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => nodes }),
-        );
+        const answer = readStatus(w, () => nodes);
         const linux = answer.projects[0]?.queues.find((queue) => queue.name === "linux");
         expect(linux).toMatchObject({ places: 2, used: 0, workerNode: "linux" });
         expect(linux?.tasks).toMatchObject([{ id: "a", queue: "default" }]);
@@ -595,9 +760,7 @@ describe("the queues answer on made states", () => {
         expect(w.tasks.finishWork("a").checkUnplaced).toBe(true);
         const run = w.tasks.runChecks("a");
         await waitUntil(() => w.tasks.get("a")?.reason === unknownWorkerNodeReason("ghostq", "ghost"));
-        const answer = summary(
-          queueStatus({ served: [w.project], store: w.store, agentNames: ["fake"], workerNodes: () => [] }),
-        );
+        const answer = readStatus(w);
         const queue = answer.projects[0]?.queues.find((item) => item.name === "ghostq");
         expect(queue).toMatchObject({ places: 1, used: 0, workerNode: "ghost" });
         expect(queue?.tasks[0]?.reason).toBe(unknownWorkerNodeReason("ghostq", "ghost"));

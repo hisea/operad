@@ -7,6 +7,7 @@
 
 import { checkQueueEntries, checkQueueUsed } from "../projects/check-queue.ts";
 import { groupChecks } from "../projects/check-groups.ts";
+import { mergeCheckCommands } from "../projects/merge.ts";
 import type { Store } from "../store/index.ts";
 import { workTreeLink } from "../tasks/exec-link.ts";
 import {
@@ -41,11 +42,18 @@ function commandText(command: { readonly run: string } | string): string {
   return typeof command === "string" ? command : command.run;
 }
 
-function checkPlacements(task: Task, settings: ResolvedProjectSettings): readonly Placement[] {
+function checkPlacements(
+  task: Task,
+  settings: ResolvedProjectSettings,
+  projectPath: string,
+  store: Store,
+): readonly Placement[] {
   const placements: Placement[] = [];
   if (task.state !== "working" || task.step !== "check") {
-    if (task.state === "working" && task.step === "merge" && settings.mergedCheck.commands.length > 0) {
-      for (const group of groupChecks(settings.mergedCheck.commands, settings)) {
+    if (task.state === "working" && task.step === "merge") {
+      const commands = mergeCheckCommands([task], settings, { projectPath, store });
+      if (commands.length === 0 && settings.prepare.length === 0) return placements;
+      for (const group of groupChecks(commands, settings)) {
         if (group.queue === undefined || settings.queues[group.queue] === undefined) continue;
         placements.push({
           queue: group.queue,
@@ -114,6 +122,7 @@ function projectQueues(
   project: ServedProject,
   tasks: Tasks,
   map: ReadonlyMap<string, Task>,
+  store: Store,
 ): Json {
   const settings = project.projects.settings();
   const path = project.projects.projectPath;
@@ -143,7 +152,7 @@ function projectQueues(
     if (task.state === "done" || task.state === "closed") continue;
     const own = task.rules.queue;
     const ownHolds = tasks.taskHoldsPlace(task.id);
-    const checks = checkPlacements(task, settings);
+    const checks = checkPlacements(task, settings, path, store);
     let added = false;
     for (const placement of checks) {
       const held =
@@ -185,7 +194,7 @@ export function queueStatus(options: QueueStatusOptions): Json {
   const projects = options.served.map((project) =>
     projectQueues(project, project.projects.tasks, new Map(project.projects.tasks.list({
       owner: { type: "project", id: project.id },
-    }).map((task) => [task.id, task]))),
+    }).map((task) => [task.id, task])), options.store),
   );
   const counts: Record<string, number> = {};
   const allTasks = new Set<Tasks>([...projectTasks.values(), ...(options.tasks === undefined ? [] : [options.tasks])]);
