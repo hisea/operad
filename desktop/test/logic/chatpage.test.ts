@@ -34,7 +34,7 @@ describe("the row where a run of a step begins", () => {
   const rows = (...messages: readonly Message[]) => [...chatRows(chatView(chat({ messages: [...messages] })))].reverse();
   const asked = message({ id: "m1", from: "person", time: 100 });
   const built = message({ id: "m2", time: 200 });
-  const failed = message({ id: "m3", from: "server", time: 300 });
+  const failed = message({ id: "m3", from: "person", time: 300 });
   const more = message({ id: "m4", from: "person", time: 310 });
   const fixed = message({ id: "m5", time: 900 });
   const cases: readonly (readonly [name: string, rows: ReturnType<typeof rows>, start: number, at: number])[] = [
