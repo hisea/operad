@@ -4534,3 +4534,5 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-847m-M9 | desktop/app/App.tsx | the saved look is not read at the start | desktop/app/App.test.tsx: the saved look is the running app's icon from every start, and an unknown one is dark |
 | 261221-847m-M10 | desktop/app/settings.tsx | the section offers only the first three looks | desktop/app/App.test.tsx: Settings > App icon offers Light, Dark, Paper and Paper dark, each with its picture, and Dark is chosen at first |
 | 261221-847m-M11 | desktop/native/nsh-appicon/src/icon.rs | the image is read but not given to the application | desktop/native/nsh-appicon/tests/icon.rs: the icon did not change |
+| 261221-tcea-M22 | ios/app/files.ts | what the server kept of an upload taken back is not deleted | ios/app/botchat.test.tsx: the server's answer to an upload that was taken back deletes what it kept |
+| 261221-tcea-M23 | desktop/src/logic/chain.ts | a project's own step spelled like merge takes the built-in name | desktop/app/App.test.tsx: in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling |

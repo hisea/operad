@@ -9203,6 +9203,13 @@ test("the names of the steps in Chinese", async () => {
   expect([1, 2, 3].map((number) => app.accessibility(`id:link-strip >> id:link:${number}`)?.label)).toEqual(["代码", "测试", "审查"]);
 });
 
+test("in Chinese merge is 合并, and a project's own step spelled like a built-in one keeps its own spelling", async () => {
+  const made = stripWorld(["code", "Review", "merge", "Merge", "look"], 40);
+  made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], language: "zh-Hans" }));
+  const app = await openStripWorld(made);
+  expect([1, 2, 3, 4, 5].map((number) => app.accessibility(`id:link-strip >> id:link:${number}`)?.label)).toEqual(["代码", "Review", "合并", "Merge", "look"]);
+});
+
 test("the opened row of a chain on the Tasks page has the names of the built-in steps, merge too, and a project's own as it named it", async () => {
   const progress = [
     link("code", "agent", "passed", { startedAt: 0, endedAt: 1_000 }),

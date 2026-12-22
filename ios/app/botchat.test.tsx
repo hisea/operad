@@ -3,6 +3,8 @@
 // stay in the background, and the messages that wait (edit, withdraw, send now). The server is a stand-in
 // (./stand-in.ts) and the keychain a map; no word here is new: the words are the desktop's.
 import { expect, open, test, type App, type PickFile } from "nsh/test";
+import { operadClient } from "../../desktop/src/api/operad-api";
+import { addFiles, heldOf, removeFile } from "./files";
 import { event, makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
 
 const SERVICE = "io.operad.ios.next";
@@ -187,6 +189,38 @@ test("Remove while a file is still uploading takes the chip away, and the upload
   await app.press("id:send");
   await app.waitUntil(() => w.posts.some((post) => post.path === `/v1/chats/${CHAT}/messages`));
   expect(JSON.parse(w.posts.find((post) => post.path === `/v1/chats/${CHAT}/messages`)?.body ?? "{}")).toEqual({ text: "without" });
+});
+
+// The stand-in of the page's tests drops the answer of a request that was stopped. Here the answer arrives all the same, as
+// when the server had kept the file before the stop reached it.
+test("the server's answer to an upload that was taken back deletes what it kept", async () => {
+  let answer: () => void = () => undefined;
+  let deleted: (path: string) => void = () => undefined;
+  const removal = new Promise<string>((resolve) => {
+    deleted = resolve;
+  });
+  const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const client = operadClient({
+    baseUrl: SERVER,
+    token: TOKEN,
+    fetch: (url, init) => {
+      if (init.method === "DELETE") {
+        deleted(new URL(url).pathname);
+        return Promise.resolve(json(kept("u1", "notes.txt", 4)));
+      }
+      return new Promise<Response>((resolve) => {
+        answer = () => resolve(json(kept("u1", "notes.txt", 4)));
+      });
+    },
+  });
+  const chat = "chat-late";
+  addFiles(client, chat, [{ name: "notes.txt", size: 4, type: "text/plain", blob: new Blob([new Uint8Array(4)]) }]);
+  const [chip] = heldOf(chat).chips();
+  if (chip === undefined) throw new Error("no chip");
+  removeFile(client, chat, chip.key);
+  answer();
+  expect(await removal).toBe(`/v1/chats/${chat}/uploads/u1`);
+  expect(heldOf(chat).chips()).toEqual([]);
 });
 
 test("a file over 25 MB is not uploaded and says why; a refusal of the server is said in its words; the message goes without them", async () => {
