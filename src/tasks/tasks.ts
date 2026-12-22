@@ -21,7 +21,6 @@ import {
   attachAgentLink,
   startOwnLink,
   beginNextWorkLink,
-  beginRestoredReviewLink,
   beginReviewLink,
   endOpenLink,
   finishAgentLink,
@@ -30,9 +29,6 @@ import {
   linkFailedCheck,
   newerTask,
   replyLinks,
-  restartedTaskLinks,
-  reviewLinkToOpen,
-  reviewRestoredWait,
   reviewWaitEnd,
   startsWithoutPlace,
   waitingForReview,
@@ -112,6 +108,7 @@ import { RunningChecks } from "./running-checks.ts";
 import { QueueStart } from "./queue-start.ts";
 import { TaskOpening } from "./task-opening.ts";
 import { RepeatSchedule } from "./repeat-schedule.ts";
+import { restoreTasks } from "./task-restart.ts";
 
 /**
  * What stands for a task's result when its agent said nothing. A review has
@@ -133,16 +130,6 @@ function doneUnchanged(task: Task): boolean {
     task.treeOf === undefined &&
     task.rules.doneBy === "accept" &&
     task.changed === false
-  );
-}
-
-function isOpenReview(task: Task | undefined): boolean {
-  return (
-    task !== undefined &&
-    task.review !== undefined &&
-    (task.state === "queued" || task.state === "working") &&
-    task.reviewCancelled !== true &&
-    task.reviewHandled !== true
   );
 }
 
@@ -192,56 +179,7 @@ class TaskService implements Tasks {
     this.schedules = new RepeatSchedule(this.store, this.clock, this.places, this.opening);
     this.running = new RunningChecks(this.store, this.clock, this.places);
     this.starting = new QueueStart(this.store, this.clock, this.places, this.running);
-    for (const task of restartedTaskLinks(taskMap(this.store), this.clock)) {
-      saveTask(this.store, task, "tasks:link-restart");
-    }
-    this.restoreReviewStates();
-    this.reconcileWorkingAgents();
-  }
-
-  private restoreReviewStates(): void {
-    const map = taskMap(this.store);
-    const now = this.clock();
-    const changed = new Map<string, Task>();
-    for (const task of map.values()) {
-      if (task.review !== undefined) continue;
-      const latest = latestAutomaticReviewOf(map.values(), task.id);
-      if (
-        task.state === "pending" &&
-        isWaitingReason(task.reason) &&
-        isOpenReview(latest)
-      ) {
-        changed.set(task.id, beginRestoredReviewLink(task, now, latest));
-        continue;
-      }
-      if (task.state !== "working" || task.step !== "review" || reviewLinkToOpen(task) !== undefined) continue;
-      if (latest === undefined) {
-        changed.set(task.id, reviewRestoredWait(task, now, "review could not be opened", latest));
-        continue;
-      }
-      if (latest.state === "closed") {
-        changed.set(task.id, reviewRestoredWait(task, now, "the review was closed", latest));
-        continue;
-      }
-      if (latest.state === "pending") {
-        const why = latest.reason === undefined ? "the review stopped" : oneLine(latest.reason);
-        changed.set(task.id, reviewRestoredWait(task, now, `review failed: ${why}`, latest));
-        continue;
-      }
-      if (latest.state === "done" && latest.reviewCancelled === true) {
-        changed.set(task.id, reviewRestoredWait(task, now, WAITING_FOR_ACCEPTANCE, latest));
-      }
-    }
-    for (const task of changed.values()) {
-      saveTask(this.store, task, "tasks:review-restore");
-    }
-  }
-
-  private reconcileWorkingAgents(): void {
-    for (const task of this.list({ state: "working" })) {
-      if (task.agent === undefined || task.step === "merge" || task.step === "review") continue;
-      this.places.restore(task.id, task.agent);
-    }
+    restoreTasks(this.store, this.clock, this.places);
   }
 
   agentOf(task: Task): string | undefined {
