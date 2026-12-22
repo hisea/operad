@@ -385,6 +385,10 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | review gave no findings | 审查没有给出问题 |
 | review could not be opened | 审查无法打开 |
 | the review was closed | 审查已关闭 |
+| the review stopped | 审查已停止 |
+| checks run again | 重新测试 |
+| checks changed, run again | 测试已更改，重新测试 |
+| checks failed / the checks failed | 测试失败 |
 | waiting for tasks: t1, t2 | 等待任务：t1, t2 |
 | project "tkrs" is not served | 项目 “tkrs” 未由这台服务器提供 |
 | starts at 12月22日 09:05 (a time) | 在 12月22日 09:05 开始 |
@@ -429,6 +433,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | Merged into main without passing its checks. | 未通过测试就合并到了 main。 |
 | Tool servers of other makers are off: they could not be looked at. (a reason) | 其他来源的工具服务已关闭：无法查看它们。 |
 | Tool server "files" is off: it could not be started. (a server and a reason) | 工具服务 “files” 已关闭：它无法启动。 |
+| Not added: tool server "files": boom (a server and a reason) | 未添加:工具服务 “files”: boom |
 | Changed without a proposal: a.md. (a path) | 未经提议而变化:a.md。 |
 | Changed without a proposal: a.md (task t7). (a path and a task) | 未经提议而变化:a.md(任务 t7)。 |
 | Changed .operad/project.json. (the settings file) | 已更改 .operad/project.json。 |
