@@ -21,6 +21,8 @@ export interface StandIn {
   topics: Record<string, Record<string, unknown>[]>;
   /** An answer of its own for a read of a bot's topics. */
   topicsHook?: () => Answer | undefined;
+  /** An answer of its own for a read of a bot's page; undefined leaves the read to what is held. */
+  pageHook?: () => Answer | undefined;
   /** The tasks of the Tasks page: a read answers those in the states it names (and of the project or bot it names). */
   tasks: Record<string, unknown>[];
   /** The query of each read of the tasks, as the URL has it. */
@@ -90,6 +92,25 @@ export interface StandIn {
 
 export function task(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return { id, owner: { type: "project", id: "p1" }, state: "pending", queue: "default", chat: `chat-${id}`, createdAt: 1, updatedAt: 1, ...extra };
+}
+
+/** A bot's page: its chat's last words, its open topics, and the open and repeating tasks it owns. */
+function botPageOf(w: StandIn, id: string): unknown {
+  type Held = { readonly owner?: { readonly type?: string; readonly id?: string }; readonly state?: string; readonly seriesId?: string };
+  const mine = (held: unknown): boolean => (held as Held).owner?.type === "bot" && (held as Held).owner?.id === id;
+  const bot = w.bots.find((one) => one.id === id);
+  const chat = w.chats[bot?.chat ?? ""] as { readonly messages?: readonly { readonly from: string; readonly text: string; readonly time: number }[] } | undefined;
+  const last = chat?.messages?.findLast((message) => message.from !== "note");
+  const line = last?.text.trim().split(/\r?\n/, 1)[0]?.trim();
+  const topics = w.topics[id] ?? [];
+  const open = topics.filter((one) => one["closed"] !== true).sort((left, right) => Number(right["lastAt"]) - Number(left["lastAt"]));
+  return {
+    main: { ...(line === undefined || line === "" ? {} : { lastLine: line }), ...(last === undefined ? {} : { lastAt: last.time }), working: false, waiting: false },
+    topics: open.map((topic) => ({ topic, working: false, waiting: false })),
+    closedTopics: topics.length - open.length,
+    tasks: w.tasks.filter((task) => mine(task) && !["done", "closed"].includes(String(task["state"])) && task["seriesId"] === undefined).map((task) => ({ task, asking: false })),
+    scheduled: (w.scheduled ?? []).filter(mine).map((scheduled) => ({ scheduled })),
+  };
 }
 
 export function makeStandIn(): StandIn {
@@ -164,6 +185,11 @@ export function routes(w: StandIn, server: string = SERVER): Record<string, (req
       body: { projects: w.projects.map((project) => ({ ...project, queues: ["default"], defaultQueue: "default", doneBy: "person" })) },
     })),
     [`GET ${server}/v1/bots`]: guard(() => ({ body: { bots: w.bots } })),
+    // A bot's page, made from what the stand-in holds, as the server makes it.
+    [`GET ${server}/v1/bots/*/page`]: guard((request) => {
+      const id = request.url.split("/").at(-2) ?? "";
+      return w.pageHook?.() ?? { body: botPageOf(w, id) };
+    }),
     [`GET ${server}/v1/bots/*/topics`]: guard((request) => w.topicsHook?.() ?? { body: { topics: w.topics[request.url.split("/").at(-2) ?? ""] ?? [] } }),
     [`GET ${server}/v1/bots/options`]: guard(() => ({ body: { agents: [{ name: "claude", models: [], typed: false, efforts: [], access: ["edits"], skills: true }], skills: [], folder: "" } })),
     [`GET ${server}/v1/bots/*`]: guard((request) => {

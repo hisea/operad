@@ -64,6 +64,7 @@ for (const theme of ["light", "paper-dark"] as const) {
       // The harness has a button for each tab: a test cannot press the system's tab bar.
       await app.press("id:go:bots");
       await app.press("id:owner:bot:b1");
+      await app.press("id:topic-row:main");
       await app.waitFor(`id:chip:${ID}`, { timeout: 20000 });
       if (!(await picture(app, `chat-${theme}`))) return;
       await app.longPress(`id:chip:${ID}`);

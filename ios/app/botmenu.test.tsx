@@ -62,6 +62,7 @@ async function openBot(w: StandIn, languages?: string[]): Promise<App> {
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:draft");
   return app;
 }
@@ -353,6 +354,7 @@ test("a proposal for the bot's memory is a question in the chat, with the lines 
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:question-card:q1");
   expect(app.texts()).toContain(text);
   await app.press("id:choice:q1:0");

@@ -40,6 +40,7 @@ async function openBot(w: StandIn, languages?: string[]): Promise<App> {
   await app.waitFor("id:inbox");
   await app.press("id:go:bots");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:draft");
   await app.waitFor(`id:chip:${ID}`);
   return app;
@@ -69,7 +70,7 @@ test("a tap on the chip opens the task, with the way back to the chat", async ()
   const app = await openBot(world());
   await app.press(`id:chip:${ID}`);
   await app.waitFor("id:message:n1");
-  expect(app.accessibility("id:back")?.label).toContain("Telegram");
+  expect(app.accessibility("id:back")?.label).toContain("Main");
   await app.press("id:back");
   await app.waitFor("id:draft");
 });

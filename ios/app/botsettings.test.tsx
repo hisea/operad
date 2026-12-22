@@ -29,6 +29,7 @@ async function openSettings(w: StandIn, languages?: string[]): Promise<App> {
   await app.press("id:go:bots");
   await app.waitFor("id:owner:bot:b1");
   await app.press("id:owner:bot:b1");
+  await app.press("id:topic-row:main");
   await app.waitFor("id:message:m1");
   await app.press("id:more");
   await app.press("id:choice:settings");
