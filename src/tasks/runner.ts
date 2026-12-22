@@ -43,13 +43,15 @@ import {
 } from "./project-settings.ts";
 import { openTasks } from "./tasks.ts";
 import { nextLinkToRun, reviewLinkToOpen, taskLinks } from "./links.ts";
-import type { Task, TaskMessage, Tasks } from "./types.ts";
+import type { Task, Tasks } from "./types.ts";
 import {
   clearStopMarker,
   clearTerminalStopMarkers,
+  clearTries,
   fromPersonOrOpener,
   readRecord,
   RUN_STOP_OBJECT_TYPE,
+  type RunRecord,
   unsent,
   writeRecord,
 } from "./run-record.ts";
@@ -62,30 +64,22 @@ import { NodeFolders } from "./node-folders.ts";
 import { ReviewRounds } from "./review-rounds.ts";
 import { EndedTrees } from "./ended-trees.ts";
 import { OldRuns } from "./old-runs.ts";
+import {
+  addedWords,
+  answeredAsTheyAre,
+  closingLine,
+  earlierLink,
+  lastRound,
+  nextRound,
+  roundPosts,
+  roundShape,
+  sessionOf,
+  type LastRound,
+  type RoundPost,
+} from "./work-round.ts";
 
 export { MAX_FINDING_FIELD_CHARS, MAX_FINDINGS_PER_REPLY } from "./review-rounds.ts";
 export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
-
-/** How many cancelled rounds in a row are continued before a person is asked. */
-const MAX_CONTINUES = 3;
-
-/** How many passing failures in a row are tried again before a person is asked. */
-const MAX_NETWORK_RETRIES = 3;
-
-/** How long each try after a passing failure waits, growing with each try. */
-const NETWORK_RETRY_WAIT_MS = [10_000, 60_000, 300_000] as const;
-
-const CONTINUE_PROMPT = "Continue the task.";
-const NETWORK_CONTINUE_PROMPT =
-  "The last round stopped on a network error. Go on from what is in the worktree.";
-const COMMIT_LINE = "Work in this folder, and commit your changes before you finish.";
-/** What an agent is told when the server commits what it leaves. */
-const SERVER_COMMITS_LINE = "Work in this folder.";
-
-function sessionOf(messages: readonly ChatMessage[]): string | undefined {
-  return messages.findLast((item) => item.role === "agent" && item.sessionId !== undefined)
-    ?.sessionId;
-}
 
 /** The access profile of a task's agent: the default denies and the project's rules. */
 export function taskAccess(settings: ResolvedProjectSettings, readOnly: boolean): AccessProfile {
@@ -683,24 +677,7 @@ class TaskRunner implements Runner {
 
   private async work(task: Task, site: Site): Promise<void> {
     const id = task.id;
-    let commit: string | undefined;
-    if (site.kind === "project") {
-      const worktree = site.projects.ensureWorktree(task.review?.of ?? task.treeOf ?? id, {
-        // A first round with no prepare step makes the worktree from the latest main.
-        fetch: task.review === undefined && task.treeOf === undefined && task.head === 0,
-        mergeMain: false,
-      });
-      if (worktree.kind !== "ready") throw new Error(worktree.message);
-      if (task.review === undefined && task.treeOf === undefined) this.recordLinkStart(id, worktree.path, site.projects);
-      if (task.review !== undefined) {
-        commit =
-          headOf(worktree.path) ??
-          commitOf(site.projects.projectPath, task.review.commit);
-      } else if (task.treeOf !== undefined || taskLinks(task).some((link) => link.taskId !== undefined && link.state === "passed")) {
-        commit = headOf(worktree.path);
-      }
-    }
-
+    const commit = site.kind === "project" ? this.workTree(task, site.projects) : undefined;
     const agent = this.agentOf(task, site);
     const record = readRecord(this.store, id);
     const stoppedByServer = this.store.get(RUN_STOP_OBJECT_TYPE, id) !== undefined;
@@ -709,150 +686,25 @@ class TaskRunner implements Runner {
     const at = site.kind === "project" ? this.nodeFolders.agentNodeOf(task, site.projects) : undefined;
     const lastSession = sessionOf(messages);
     // A session goes on only on the machine it is on.
-    let session = lastSession !== undefined && sessionIsOn(lastSession, at?.name) ? lastSession : undefined;
-    const unanswered = unansweredMessages(messages);
-    const fresh = unsent(task, record);
-    const failures = task.failures ?? 0;
-    const failed = task.lastFailure !== undefined && failures > (record?.failures ?? 0);
-    const news = fresh.length > 0 || failed;
-    // Kept until a round of this task ends well, so a failed resume is seen.
-    const restarted = this.restarted.has(id);
-    let again = false;
-    let continues = 0;
-    let retries = record?.retries ?? 0;
-    let retryReply = record?.retryReply;
-    let retryAt = record?.retryAt;
-    let networkContinue = false;
-    const reply =
-      record === undefined
-        ? undefined
-        : messages.findLast(
-            (item) => item.role === "agent" && item.replyTo?.includes(record.posted) === true,
-          );
-    if (reply !== undefined && reply.failed !== true) {
-      retries = 0;
-      retryReply = undefined;
-      retryAt = undefined;
+    const kept = lastSession !== undefined && sessionIsOn(lastSession, at?.name) ? lastSession : undefined;
+    const last = lastRound(task, record, messages);
+    // `restarted` is kept until a round of this task ends well, so a failed resume is seen.
+    const next = nextRound(
+      task,
+      last,
+      { stoppedByServer, restarted: this.restarted.has(id), resumable: kept !== undefined },
+      () => this.nowMs(),
+    );
+    if (next.kind === "finished") return this.finishRound(task, site, next.reply);
+    if (next.kind === "wait") return this.waitRound(id, next.record, next.until, next.begins);
+    if (next.kind === "stopped") {
+      clearTries(this.store, id);
+      this.tasks.stepFailed(id, next.reason);
+      return;
     }
-    if (record?.retryReply !== undefined && record.retryAt === undefined) {
-      if (
-        reply?.id === record.retryReply &&
-        reply.failed === true &&
-        reply.retryable === true
-      ) {
-        networkContinue = true;
-      }
-    }
+    if (next.again) this.restarted.delete(id);
 
-    if (!news && unanswered.length === 0 && record !== undefined && record.head === task.head) {
-      if (reply !== undefined && reply.failed !== true) {
-        if (
-          record.continues !== 0 ||
-          record.retries !== 0 ||
-          record.retryAt !== undefined ||
-          record.retryReply !== undefined
-        ) {
-          writeRecord(this.store, id, {
-            ...record,
-            continues: 0,
-            retries: 0,
-            retryAt: undefined,
-            retryReply: undefined,
-          });
-        }
-        this.restarted.delete(id);
-        if (site.kind === "project") this.links.commitForAgent(task, site.projects);
-        const doneCommit =
-          site.kind === "project" ? taskCommit(site.projects.projectPath, id) : undefined;
-        this.tasks.finishWork(id, {
-          result: reply.text.length > 0 ? reply.text : undefined,
-          ...(doneCommit === undefined ? {} : { commit: doneCommit }),
-          ...(task.review === undefined && task.treeOf === undefined ? {} : { changed: false }),
-          ...(site.kind !== "project" || (task.chainRun === undefined && (task.review !== undefined || task.treeOf !== undefined))
-            ? {}
-            : { changed: this.links.changedTree(id, site.projects) }),
-        });
-        return;
-      }
-      if (reply !== undefined) {
-        if (
-          reply.failureReason === "cancelled" &&
-          (stoppedByServer || record.continues < MAX_CONTINUES)
-        ) {
-          continues = stoppedByServer ? record.continues : record.continues + 1;
-        } else if (
-          reply.failureReason === "failed" &&
-          reply.retryable === true &&
-          (record.retryReply === reply.id || retries < MAX_NETWORK_RETRIES)
-        ) {
-          if (record.retryReply === reply.id) {
-            retries = record.retries;
-            retryReply = record.retryReply;
-            if (record.retryAt !== undefined) {
-              retryAt = record.retryAt;
-              const why = await this.waitForRetry(id, retryAt);
-              const current = this.tasks.get(id);
-              if (why === "stopped" || this.closed || current?.state !== "working") return;
-              retryAt = undefined;
-              writeRecord(this.store, id, {
-                ...record,
-                continues,
-                retries,
-                retryReply,
-                retryAt: undefined,
-              });
-              return;
-            }
-            retryAt = undefined;
-            networkContinue = true;
-          } else {
-            retries = (record.retries ?? 0) + 1;
-            retryReply = reply.id;
-            const waitMs =
-              NETWORK_RETRY_WAIT_MS[retries - 1] ??
-              NETWORK_RETRY_WAIT_MS[NETWORK_RETRY_WAIT_MS.length - 1] ??
-              0;
-            retryAt = this.nowMs() + waitMs;
-            writeRecord(this.store, id, { ...record, continues, retries, retryReply, retryAt });
-            const why = await this.waitForRetry(id, retryAt);
-            const current = this.tasks.get(id);
-            if (why === "stopped" || this.closed || current?.state !== "working") return;
-            retryAt = undefined;
-            writeRecord(this.store, id, {
-              ...record,
-              continues,
-              retries,
-              retryReply,
-              retryAt: undefined,
-            });
-            return;
-          }
-        } else if (restarted && reply.text.length === 0 && session !== undefined) {
-          // The agent could not resume its session: start again from the record.
-          again = true;
-          this.restarted.delete(id);
-        } else {
-          if (
-            record.continues !== 0 ||
-            record.retries !== 0 ||
-            record.retryAt !== undefined ||
-            record.retryReply !== undefined
-          ) {
-            writeRecord(this.store, id, {
-              ...record,
-              continues: 0,
-              retries: 0,
-              retryAt: undefined,
-              retryReply: undefined,
-            });
-          }
-          const detail = reply.failureMessage === undefined ? "" : `: ${reply.failureMessage}`;
-          this.tasks.stepFailed(id, `the agent stopped (${reply.failureReason ?? "failed"})${detail}`);
-          return;
-        }
-      }
-    }
-
+    let session = kept;
     let node: AgentNode | undefined;
     if (at !== undefined && site.kind === "project") {
       if (agent !== NODE_AGENT) throw new Error(nodeRunsOnlyPi(at));
@@ -862,130 +714,118 @@ class TaskRunner implements Runner {
       if (opened.sessionLost) session = undefined;
     }
 
-    // Messages still unanswered are answered first, in the session they can
-    // resume; without one, only a first round holds everything recorded.
     const answeredBefore = messages.some((item) => item.role === "agent");
-    let posted = record?.posted ?? "";
-    let sent = record?.sent ?? 0;
-    const changedAgent = record !== undefined && record.agent !== agent;
-    const full = again || changedAgent || session === undefined;
-    const run = unanswered.length > 0 && !news && !changedAgent && (session !== undefined || !answeredBefore);
-    if (!run) {
-      const start = record?.sent ?? 0;
-      const sources = full
-        ? task.messages
-            .map((item, index) => ({ item, index }))
-            .filter(({ item }) => item.note !== true)
-        : task.messages
-            .map((item, index) => ({ item, index }))
-            .slice(start)
-            .filter(({ item }) => item.note !== true && item.delivered !== true);
-      // Keep one joined message when the sender is the same; only different
-      // senders need separate messages so read_task reports each one.
-      const senderKey = (sender: TaskMessage["sender"]): string =>
-        sender === undefined || sender.type === "person"
-          ? "person"
-          : sender.type === "session"
-            ? `session:${sender.id}`
-            : "server";
-      const posts: {
-        text: string;
-        sender?: TaskMessage["sender"];
-        appended?: string;
-        indices: number[];
-      }[] = [];
-      for (const { item, index } of sources) {
-        const last = posts[posts.length - 1];
-        // A person's line that may name a skill stays the start of its own message, where it is read.
-        const typedLine = task.owner.type === "bot" && senderKey(item.sender) === "person" && item.text.startsWith("/");
-        if (last !== undefined && !typedLine && senderKey(last.sender) === senderKey(item.sender)) {
-          last.text = `${last.text}\n\n---\n\n${item.text}`;
-          last.indices.push(index);
-        } else {
-          posts.push({
-            text: item.text,
-            indices: [index],
-            ...(item.sender === undefined ? {} : { sender: item.sender }),
-          });
-        }
-      }
-      const trailing: string[] = [];
-      // A new session is told of the last failure again.
-      if (failed || (full && task.lastFailure !== undefined)) {
-        trailing.push(this.links.failureText(task, site));
-      }
-      if (networkContinue) trailing.push(NETWORK_CONTINUE_PROMPT);
-      if (full && record === undefined && task.treeOf === undefined) {
-        const previous = taskLinks(task).findLast((item) => item.state === "passed" && item.taskId !== undefined);
-        const result = previous?.taskId === undefined ? undefined : this.tasks.get(previous.taskId)?.result;
-        if (previous !== undefined && result !== undefined) trailing.push(`${previous.kind}:\n${result}`);
-        if (previous !== undefined && commit !== undefined) trailing.push(`Commit: ${commit}`);
-      }
-      if (posts.length === 0) {
-        posts.push({
-          text: trailing.shift() ?? CONTINUE_PROMPT,
-          sender: { type: "server" },
-          indices: [],
-        });
-      }
-      // Only a new session reads from the start: what is committed afterwards,
-      // or before it goes on, may never be read, so the record keeps this one.
-      if (full && commit !== undefined && task.review !== undefined) this.tasks.reviewRead(id, commit);
-      if (full && site.kind === "project") {
-        trailing.push(
-          mayWrite(this.tasks, task)
-            ? serverCommits(this.tasks, task) ? SERVER_COMMITS_LINE : COMMIT_LINE
-            : `Read only: change no file. The commit to review is ${commit ?? task.review?.commit ?? ""}.`,
-        );
-      }
-      if (trailing.length > 0) {
-        const last = posts[posts.length - 1];
-        if (last !== undefined) last.appended = trailing.join("\n\n---\n\n");
-      }
-      for (const [index, post] of posts.entries()) {
-        const message = await this.chats.post(
-          id,
-          {
-            text: post.text,
-            ...(index === posts.length - 1 && full && lastSession !== undefined
-              ? { newSession: true }
-              : {}),
-          },
-          {
-            ...(post.sender === undefined ? {} : { sender: post.sender }),
-            ...(post.appended === undefined ? {} : { appended: post.appended }),
-          },
-        );
-        posted = message.id;
-      }
-      for (const post of posts) {
-        const target = post.indices.at(-1) ?? task.messages.length - 1;
-        const added =
-          post.indices.length === 0
-            ? [post.text, post.appended].filter((part) => part !== undefined).join("\n\n---\n\n")
-            : post.appended;
-        if (target >= 0 && added !== undefined && added.length > 0) {
-          this.tasks.recordAdded(id, target, added);
-        }
-      }
-      sent = task.messages.length;
-    } else if (posted === "") {
-      posted = unanswered.at(-1)?.id ?? "";
-      sent = task.messages.length;
-    }
+    const shape = roundShape(last, { agent, again: next.again, session, answeredBefore });
+    const given = shape.answers
+      ? answeredAsTheyAre(task, last)
+      : {
+          posted: await this.postRound(
+            task,
+            this.roundPosts(task, site, last, shape.full, next.networkContinue, commit),
+            shape.full && lastSession !== undefined,
+          ),
+          sent: task.messages.length,
+        };
+    const { continues, retries, retryReply, retryAt } = next.tries;
     writeRecord(this.store, id, {
-      sent,
-      failures,
+      ...given,
+      failures: task.failures ?? 0,
       head: task.head,
       agent,
-      posted,
       continues,
       retries,
       ...(retryReply === undefined ? {} : { retryReply }),
       ...(retryAt === undefined ? {} : { retryAt }),
     });
+    await this.runRound(id, given.sent, node);
+  }
 
-    // The task may have changed while the message was stored.
+  /** Makes the worktree a round works in ready and answers the commit it begins on, where that is told. */
+  private workTree(task: Task, projects: Projects): string | undefined {
+    const worktree = projects.ensureWorktree(task.review?.of ?? task.treeOf ?? task.id, {
+      // A first round with no prepare step makes the worktree from the latest main.
+      fetch: task.review === undefined && task.treeOf === undefined && task.head === 0,
+      mergeMain: false,
+    });
+    if (worktree.kind !== "ready") throw new Error(worktree.message);
+    if (task.review !== undefined) return headOf(worktree.path) ?? commitOf(projects.projectPath, task.review.commit);
+    if (task.treeOf !== undefined) return headOf(worktree.path);
+    this.recordLinkStart(task.id, worktree.path, projects);
+    const afterLink = taskLinks(task).some((link) => link.taskId !== undefined && link.state === "passed");
+    return afterLink ? headOf(worktree.path) : undefined;
+  }
+
+  /** The last reply was the work: its step ends, with what is in the worktree. */
+  private finishRound(task: Task, site: Site, reply: ChatMessage): void {
+    clearTries(this.store, task.id);
+    this.restarted.delete(task.id);
+    const result = reply.text.length > 0 ? reply.text : undefined;
+    const reads = task.review !== undefined || task.treeOf !== undefined;
+    if (site.kind !== "project") {
+      this.tasks.finishWork(task.id, { result, ...(reads ? { changed: false } : {}) });
+      return;
+    }
+    this.links.commitForAgent(task, site.projects);
+    const commit = taskCommit(site.projects.projectPath, task.id);
+    this.tasks.finishWork(task.id, {
+      result,
+      ...(commit === undefined ? {} : { commit }),
+      changed: task.chainRun === undefined && reads ? false : this.links.changedTree(task.id, site.projects),
+    });
+  }
+
+  /** Waits before a passing failure is tried again; the driver's next pass begins the round. */
+  private async waitRound(id: string, record: RunRecord, until: number, begins: boolean): Promise<void> {
+    if (begins) writeRecord(this.store, id, record);
+    const why = await this.waitForRetry(id, until);
+    if (why === "stopped" || this.closed || this.tasks.get(id)?.state !== "working") return;
+    writeRecord(this.store, id, { ...record, retryAt: undefined });
+  }
+
+  /** The messages of this round, with what the server adds to them. */
+  private roundPosts(
+    task: Task,
+    site: Site,
+    last: LastRound,
+    full: boolean,
+    networkContinue: boolean,
+    commit: string | undefined,
+  ): readonly RoundPost[] {
+    const first = full && last.record === undefined && task.treeOf === undefined;
+    const access = { mayWrite: mayWrite(this.tasks, task), serverCommits: serverCommits(this.tasks, task) };
+    const posts = roundPosts(task, last.record?.sent ?? 0, full, {
+      // A new session is told of the last failure again.
+      failure: last.failed || (full && task.lastFailure !== undefined) ? this.links.failureText(task, site) : undefined,
+      networkContinue,
+      earlier: first ? earlierLink(task, (link) => this.tasks.get(link)?.result, commit) : [],
+      closing: full && site.kind === "project" ? closingLine(access, commit ?? task.review?.commit) : undefined,
+    });
+    // Only a new session reads from the start: what is committed afterwards,
+    // or before it goes on, may never be read, so the record keeps this one.
+    if (full && commit !== undefined && task.review !== undefined) this.tasks.reviewRead(task.id, commit);
+    return posts;
+  }
+
+  /** Posts a round's messages in the task's chat and answers the id of the last one. */
+  private async postRound(task: Task, posts: readonly RoundPost[], newSession: boolean): Promise<string> {
+    let posted = "";
+    for (const [index, post] of posts.entries()) {
+      const message = await this.chats.post(
+        task.id,
+        { text: post.text, ...(index === posts.length - 1 && newSession ? { newSession: true } : {}) },
+        {
+          ...(post.sender === undefined ? {} : { sender: post.sender }),
+          ...(post.appended === undefined ? {} : { appended: post.appended }),
+        },
+      );
+      posted = message.id;
+    }
+    for (const { index, text } of addedWords(task, posts)) this.tasks.recordAdded(task.id, index, text);
+    return posted;
+  }
+
+  /** Runs the agent on what its chat holds, unless the task changed while that was stored. */
+  private async runRound(id: string, sent: number, node: AgentNode | undefined): Promise<void> {
     const current = this.tasks.get(id);
     if (
       this.closed ||

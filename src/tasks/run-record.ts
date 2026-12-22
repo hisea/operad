@@ -78,6 +78,15 @@ export function writeRecord(store: Store, id: string, record: RunRecord): void {
   store.put(RUN_OBJECT_TYPE, id, data, "tasks:run");
 }
 
+/** Forgets the tries after stopped replies, once a round ended well or a person has to look. */
+export function clearTries(store: Store, id: string): void {
+  const record = readRecord(store, id);
+  if (record === undefined) return;
+  const { continues, retries, retryAt, retryReply } = record;
+  if (continues === 0 && retries === 0 && retryAt === undefined && retryReply === undefined) return;
+  writeRecord(store, id, { ...record, continues: 0, retries: 0, retryAt: undefined, retryReply: undefined });
+}
+
 /** The task's messages the agent does not have yet. */
 export function unsent(task: Task, record: RunRecord | undefined): readonly TaskMessage[] {
   return task.messages
