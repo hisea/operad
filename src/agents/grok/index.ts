@@ -430,20 +430,6 @@ export class GrokAdapter implements AgentAdapter {
                 : "grok ended the turn because a call was refused",
           };
         }
-        if (
-          resumeSession !== undefined &&
-          end.stopReason !== "cancelled" &&
-          end.sessionId !== resumeSession
-        ) {
-          return {
-            reason: "failed",
-            sessionId,
-            ...(usage === undefined ? {} : { usage }),
-            message: `grok did not continue the session ${resumeSession}; it answered with ${
-              end.sessionId.length > 0 ? end.sessionId : "no session"
-            }`,
-          };
-        }
         if (end.stopReason === "end_turn") {
           return {
             reason: "done",

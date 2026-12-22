@@ -3,6 +3,7 @@
  * settings folder: which server the app uses. The token is not here (it is in
  * the keychain). Other keys in the file are kept as they are.
  */
+import { APP_ICON_DEFAULT, isAppIcon, type AppIconLook } from "./appicon";
 import { isTransparency, TRANSPARENCY_DEFAULT } from "./sidebarglass";
 import { FONT_PARTS, fontChoiceFrom, isScale, type FontChoice, type Scale } from "./fonts";
 import type { Choice } from "./host";
@@ -137,6 +138,17 @@ export function transparencyOf(text: string | undefined): number {
 /** The file's text with the sidebar's transparency in it, every other key kept. */
 export function withTransparency(text: string | undefined, transparency: number): string {
   return `${JSON.stringify({ ...parsed(text), transparency }, null, 2)}\n`;
+}
+
+/** The app icon's look in the file; a missing or unknown value is the default, dark. */
+export function appIconOf(text: string | undefined): AppIconLook {
+  const value = parsed(text).appIcon;
+  return isAppIcon(value) ? value : APP_ICON_DEFAULT;
+}
+
+/** The file's text with the app icon's look in it, every other key kept. */
+export function withAppIcon(text: string | undefined, look: AppIconLook): string {
+  return `${JSON.stringify({ ...parsed(text), appIcon: look }, null, 2)}\n`;
 }
 
 /** Whether the person turned notifications on; off when the file does not say so. */

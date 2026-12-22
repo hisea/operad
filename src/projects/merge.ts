@@ -21,7 +21,7 @@ import type {
   Task,
   TaskMerger,
 } from "../tasks/types.ts";
-import { taskCheckDefinitions } from "./commands.ts";
+import { taskCheckDefinitions } from "../tasks/project-settings.ts";
 import { distinctChecks, runPlacedChecks } from "./check-groups.ts";
 import { checksAddedSince, ranWhatIsAsked } from "./check-plan.ts";
 import { filesExecMade, uncommittedStatus } from "./exec-record.ts";
