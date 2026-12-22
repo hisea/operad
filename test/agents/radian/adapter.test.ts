@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { RadianAdapter, RADIAN_FLOOR, RADIAN_MAX_MODEL_CALLS, radianModel } from "../../../src/agents/radian/index.ts";
+import { RadianAdapter, RADIAN_FLOOR, RADIAN_MAX_MODEL_CALLS } from "../../../src/agents/radian/index.ts";
 import type { AgentEvent, AgentQuestion, AccessProfile } from "../../../src/agents/index.ts";
 import {
   fakeRadian,
@@ -276,12 +276,6 @@ describe("the radian adapter", () => {
     const incomplete = await setup("incomplete");
     const incompleteEnd = await runSession(await incomplete.adapter.start(request(incomplete, {})));
     expect(incompleteEnd.end.usage?.costMicros).toBe(900);
-  });
-
-  test("radianModel prefixes a model with its provider once", () => {
-    expect(radianModel(["--provider", "p", "--model", "p/m"])).toBe("p/m");
-    expect(radianModel(["--provider", "p", "--model", "m"])).toBe("p/m");
-    expect(radianModel(["--provider", "p"])).toBeUndefined();
   });
 
   test("the CLI model-call fuse can be chosen by an argument", async () => {

@@ -49,15 +49,6 @@ export const RADIAN_MAX_MODEL_CALLS = 1000;
 /** The oldest radian this adapter is known to drive over ACP. */
 export const RADIAN_FLOOR = "0.5.1";
 
-/** The model a set of radian arguments names as `<provider>/<model>`. */
-export function radianModel(args: unknown): string | undefined {
-  if (!Array.isArray(args)) return undefined;
-  const value = flagValue(args, "--model");
-  if (value === undefined) return undefined;
-  const provider = flagValue(args, "--provider");
-  return provider === undefined || value.includes("/") ? value : `${provider}/${value}`;
-}
-
 function flagValue(args: readonly unknown[], flag: string): string | undefined {
   for (let index = 0; index < args.length; index += 1) {
     const entry = args[index];

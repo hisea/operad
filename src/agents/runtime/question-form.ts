@@ -11,7 +11,7 @@
  */
 
 import { cut } from "../access/base.ts";
-import type { AskQuestion, AskQuestionAnswer, AskQuestionChoice, AskRequest } from "../access/base.ts";
+import type { AskQuestion, AskQuestionAnswer, AskQuestionChoice } from "../access/base.ts";
 
 /** The kernel's longest question text, mirrored here so a long one is cut. */
 const MAX_QUESTION_TEXT = 500;
@@ -94,24 +94,6 @@ export function askQuestions(questions: readonly HarnessQuestion[]): AskQuestion
     });
   }
   return form;
-}
-
-/** The request `ctx.ask` gets for a form: its text, and the answer's way back. */
-export function formRequest(
-  form: readonly AskQuestion[],
-  resume: unknown,
-  options: {
-    readonly graceSecs?: number | undefined;
-    readonly onTimeout?: "waiting" | "reject_once" | undefined;
-  } = {},
-): AskRequest {
-  return {
-    prompt: form.map((question) => question.text).join("\n\n"),
-    questions: form,
-    ...(options.graceSecs === undefined ? {} : { graceSecs: options.graceSecs }),
-    ...(options.onTimeout === undefined ? {} : { onTimeout: options.onTimeout }),
-    resume: resume as AskRequest["resume"],
-  };
 }
 
 /** The person's answer to one question, or undefined when they gave none. */
