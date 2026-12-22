@@ -42,10 +42,10 @@ const T0 = 1_000 * HOUR;
 
 const SERVER_QUESTION: Question = {
   id: "q-add",
-  text: "Add this project?\n\nFolder: /work/tkrs\n\nTest command: bun test",
+  text: "Add this project?\n\nFolder: /work/harbor\n\nTest command: bun test",
   askedAt: T0 - 3 * MINUTE,
   details: [
-    { label: "Folder", value: "/work/tkrs" },
+    { label: "Folder", value: "/work/harbor" },
     { label: "Test command", value: "bun test" },
   ],
 };

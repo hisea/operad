@@ -241,11 +241,11 @@ const SAMPLES: Readonly<Record<string, string>> = {
   "outcome.failed": "boom",
   "outcome.proposed": "2",
   "outcome.expired": "1",
-  "path": "/tmp/tkrs",
+  "path": "/tmp/harbor",
   "task": "t7",
   "also": "",
-  "record.path": "/tmp/tkrs",
-  "record.project": "tkrs",
+  "record.path": "/tmp/harbor",
+  "record.project": "harbor",
   "result.why": "changed",
   "what.toLowerCase()": "added",
   "context.grant.session": "lead",
@@ -1424,44 +1424,44 @@ describe("the codes and data of the server's lines in chats", () => {
       text: "Not applied: memory file topics/tea.md changed after it was proposed.",
       detail: "memory file topics/tea.md",
     });
-    expect(noteLine("Added: project tkrs (/tmp/tkrs). .operad/project.json is a new file in that repository and nothing is committed there.")).toEqual({
+    expect(noteLine("Added: project harbor (/tmp/harbor). .operad/project.json is a new file in that repository and nothing is committed there.")).toEqual({
       code: "project-added-new",
-      text: "Added: project tkrs (/tmp/tkrs). .operad/project.json is a new file in that repository and nothing is committed there.",
-      id: "tkrs",
-      path: "/tmp/tkrs",
+      text: "Added: project harbor (/tmp/harbor). .operad/project.json is a new file in that repository and nothing is committed there.",
+      id: "harbor",
+      path: "/tmp/harbor",
     });
-    expect(noteLine("Added: project tkrs (/tmp/tkrs). Its own .operad/project.json was kept as it was.")).toEqual({
+    expect(noteLine("Added: project harbor (/tmp/harbor). Its own .operad/project.json was kept as it was.")).toEqual({
       code: "project-added-kept",
-      text: "Added: project tkrs (/tmp/tkrs). Its own .operad/project.json was kept as it was.",
-      id: "tkrs",
-      path: "/tmp/tkrs",
+      text: "Added: project harbor (/tmp/harbor). Its own .operad/project.json was kept as it was.",
+      id: "harbor",
+      path: "/tmp/harbor",
     });
-    expect(noteLine("Removed: project tkrs. The folder /tmp/tkrs stays.")).toEqual({
+    expect(noteLine("Removed: project harbor. The folder /tmp/harbor stays.")).toEqual({
       code: "project-removed",
-      text: "Removed: project tkrs. The folder /tmp/tkrs stays.",
-      id: "tkrs",
-      path: "/tmp/tkrs",
+      text: "Removed: project harbor. The folder /tmp/harbor stays.",
+      id: "harbor",
+      path: "/tmp/harbor",
     });
-    expect(noteLine("Not added: /tmp/tkrs.")).toEqual({ code: "project-not-added", text: "Not added: /tmp/tkrs.", path: "/tmp/tkrs" });
-    expect(noteLine("Not removed: tkrs.")).toEqual({ code: "project-not-removed", text: "Not removed: tkrs.", id: "tkrs" });
+    expect(noteLine("Not added: /tmp/harbor.")).toEqual({ code: "project-not-added", text: "Not added: /tmp/harbor.", path: "/tmp/harbor" });
+    expect(noteLine("Not removed: harbor.")).toEqual({ code: "project-not-removed", text: "Not removed: harbor.", id: "harbor" });
     expect(noteLine("Not done: the server started again before an answer.")).toEqual({
       code: "project-not-done",
       text: "Not done: the server started again before an answer.",
     });
-    expect(noteLine("Not added: /tmp/tkrs changed. Ask again if the person still wants it.")).toEqual({
+    expect(noteLine("Not added: /tmp/harbor changed. Ask again if the person still wants it.")).toEqual({
       code: "project-not-added-changed",
-      text: "Not added: /tmp/tkrs changed. Ask again if the person still wants it.",
-      detail: "/tmp/tkrs changed",
+      text: "Not added: /tmp/harbor changed. Ask again if the person still wants it.",
+      detail: "/tmp/harbor changed",
     });
-    expect(noteLine("Not removed: tkrs changed. Ask again if the person still wants it.")).toEqual({
+    expect(noteLine("Not removed: harbor changed. Ask again if the person still wants it.")).toEqual({
       code: "project-not-removed-changed",
-      text: "Not removed: tkrs changed. Ask again if the person still wants it.",
-      detail: "tkrs changed",
+      text: "Not removed: harbor changed. Ask again if the person still wants it.",
+      detail: "harbor changed",
     });
-    expect(noteLine("Not added: /tmp/tkrs. The person wrote: \"later\"")).toEqual({
+    expect(noteLine("Not added: /tmp/harbor. The person wrote: \"later\"")).toEqual({
       code: "project-not-added",
-      text: "Not added: /tmp/tkrs. The person wrote: \"later\"",
-      path: "/tmp/tkrs",
+      text: "Not added: /tmp/harbor. The person wrote: \"later\"",
+      path: "/tmp/harbor",
       personWrote: "\"later\"",
     });
     expect(noteLine("Added: tool server \"files\".")).toEqual({ code: "tool-server-added", text: "Added: tool server \"files\".", toolServer: "files" });
