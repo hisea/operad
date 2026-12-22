@@ -1,7 +1,7 @@
 // A task whose check commands have places of their own holds none of its agent's
 // queue at its check (ADR 0002 D8): run with real commands and stand-in agents.
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeAdapter, LOAD_POLL_MS, notCodeTestHooks } from "../../src/index.ts";
 import { commitFile, makeProject, openWorld } from "../fixtures/runner-world.ts";
@@ -29,7 +29,7 @@ function heldCheck(root: string): string {
     "n=$((n+1))",
     `echo $n > '${root}'/count-$name`,
     `touch '${root}'/started-$name-$n`,
-    `while [ ! -f '${root}'/release-$name-$n ] && [ -d '${root}' ] && kill -0 ${process.pid} 2>/dev/null; do sleep 0.01; done`,
+    `case $name-$n in ${["a-1", "a-2", "b-1"].map((run) => `${run}) ${waitLine(join(root, `release-${run}`))};;`).join(" ")} esac`,
     `grep -q fail '${root}'/release-$name-$n && exit 1`,
     "exit 0",
   ].join("; ");
@@ -53,7 +53,13 @@ async function world(rerun: number) {
     writeFileSync(join(root, `release-${name}-${run}`), `${how}\n`);
   };
   const started = (name: string, run = 1): Promise<void> => waitForFile(join(root, `started-${name}-${run}`));
-  return { root, release, started };
+  const settingsFile = join(root, "p", ".operad", "project.json");
+  // Rewrites the project's settings with or without its checks queue, as a person does by hand.
+  const setChecksQueue = (queue: "checks" | undefined): void => {
+    const settings: Record<string, unknown> = JSON.parse(readFileSync(settingsFile, "utf8"));
+    writeFileSync(settingsFile, JSON.stringify({ ...settings, checksQueue: queue }));
+  };
+  return { root, release, started, setChecksQueue };
 }
 
 describe("a check in a place of its own", () => {
@@ -173,6 +179,75 @@ describe("a check in a place of its own", () => {
       await second.reach(b, (task) => task.state === "pending");
       expect(second.runner.tasks.queuePlacesUsed("default")).toBe(1);
     } finally {
+      await second.runner.stop();
+      second.store.close();
+    }
+  });
+
+  test("follows a settings change while it waits, and keeps what it started with while it runs", async () => {
+    const { root, release, started, setChecksQueue } = await world(0);
+    const w = openWorld({ root, agents: ONE_SESSION, clock: ticking() });
+    const used = (): number => w.runner.tasks.queuePlacesUsed("default");
+    try {
+      const a = w.open("a", { doneBy: "accept" });
+      const sessionA = await w.adapter.session();
+      const b = w.open("b", { doneBy: "accept" });
+      w.open("c", { doneBy: "accept" });
+      commitFile(sessionA.request.cwd, "a");
+      sessionA.end("done");
+      const sessionB = await w.adapter.session();
+      await started("a");
+      commitFile(sessionB.request.cwd, "b");
+      sessionB.end("done");
+      await w.adapter.session();
+      await w.reach(b.id, (task) => task.reason === FULL_CHECKS);
+
+      setChecksQueue(undefined);
+      await w.reach(b.id, (task) => task.state === "queued" && task.reason === FULL_DEFAULT);
+      expect(w.runner.tasks.get(a.id)).toMatchObject({ state: "working", step: "check", checkUnplaced: true });
+      expect(used()).toBe(1);
+      expect(existsSync(join(root, "started-b-1"))).toBe(false);
+
+      setChecksQueue("checks");
+      await w.reach(b.id, (task) => task.state === "working" && task.checkUnplaced === true);
+      expect(used()).toBe(1);
+      release("a");
+      await w.reach(a.id, (task) => task.state === "pending");
+      await started("b");
+      expect(used()).toBe(1);
+    } finally {
+      release("a");
+      release("b");
+      await w.runner.stop();
+      w.store.close();
+    }
+  });
+
+  test("decides again after a restart when the settings changed meanwhile", async () => {
+    const { root, release, started, setChecksQueue } = await world(0);
+    const first = openWorld({ root, agents: ONE_SESSION, clock: ticking() });
+    let id = "";
+    try {
+      const a = first.open("a", { doneBy: "accept" });
+      id = a.id;
+      const sessionA = await first.adapter.session();
+      first.open("c", { doneBy: "accept" });
+      commitFile(sessionA.request.cwd, "a");
+      sessionA.end("done");
+      await first.adapter.session();
+      await started("a");
+    } finally {
+      await first.runner.stop();
+      first.store.close();
+    }
+
+    setChecksQueue(undefined);
+    const second = openWorld({ root, agents: ONE_SESSION, clock: ticking() });
+    try {
+      await second.reach(id, (task) => task.state === "queued" && task.reason === FULL_DEFAULT);
+      expect(second.runner.tasks.queuePlacesUsed("default")).toBe(1);
+    } finally {
+      release("a");
       await second.runner.stop();
       second.store.close();
     }

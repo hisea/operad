@@ -425,6 +425,8 @@ class TaskService implements Tasks {
   private readonly placedAgain = new Set<string>();
   /** Looks for a free queue place, for each check that waits to take one again. */
   private readonly placeWaits = new Set<() => void>();
+  /** The check runs that have taken a place for a command of theirs. */
+  private readonly begunChecks = new WeakSet<AbortController>();
   private frontCounter = 0;
 
   constructor(options: TasksOptions) {
@@ -1128,10 +1130,65 @@ class TaskService implements Tasks {
   setProjectSettings(projectId: string | undefined, settings: ProjectSettings): void {
     if (projectId === undefined) {
       this.globalProjectSettings = settings;
-      return;
+    } else {
+      this.unservedProjects.delete(projectId);
+      this.projectSettingsByOwner.set(projectId, settings);
     }
-    this.unservedProjects.delete(projectId);
-    this.projectSettingsByOwner.set(projectId, settings);
+    this.decideWaitingChecks();
+  }
+
+  /**
+   * A check still waiting for places its commands no longer have leaves the line,
+   * and its task takes its queue place again. A check that runs keeps what it
+   * started with.
+   */
+  private decideWaitingChecks(): void {
+    const waiting: Task[] = [];
+    for (const [id, controller] of this.active) {
+      const task = readTask(this.store, id);
+      if (task?.state !== "working" || task.step !== "check" || task.checkUnplaced !== true) continue;
+      if (!this.begunChecks.has(controller)) waiting.push(task);
+    }
+    for (const task of waiting.sort(compareQueueTasks)) {
+      if (this.settingsFor(task) === undefined || this.checksTakePlaces(task)) continue;
+      this.abortActive(task.id);
+      this.decideCheckPlace(task);
+    }
+  }
+
+  /** Decides again, for a check about to start, whether its task holds a place of its queue. */
+  private decideCheckPlace(task: Task): Task {
+    if (startsWithoutPlace(task) || this.settingsFor(task) === undefined) return task;
+    const unplaced = this.checksTakePlaces(task);
+    if (unplaced === (task.checkUnplaced === true)) return task;
+    if (unplaced) {
+      const saved = saveTask(this.store, this.enterCheck(task), "tasks:check-unplaced");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const now = this.clock();
+    const queued = changeTask(task, now, {
+      state: "queued",
+      reason: undefined,
+      agent: undefined,
+      agentModel: undefined,
+      checkUnplaced: undefined,
+    });
+    const decision = this.placementDecision(queued, taskMap(this.store));
+    if (!decision.ok) {
+      const waiting = changeTask(endOpenLink(queued, now, "stoppedByPerson"), now, { reason: decision.reason });
+      const saved = saveTask(this.store, waiting, "tasks:check-placed");
+      this.leaveWorking(task.id);
+      return saved;
+    }
+    const acquired = this.acquireAgent(task);
+    const placed = changeTask(task, now, {
+      checkUnplaced: undefined,
+      reason: undefined,
+      agent: acquired?.agent,
+      ...(acquired?.model === undefined ? {} : { agentModel: acquired.model }),
+    });
+    return saveTask(this.store, placed, "tasks:check-placed");
   }
 
   unserveProject(projectId: string): void {
@@ -2022,18 +2079,20 @@ class TaskService implements Tasks {
     if (runner === undefined) {
       throw new TaskStateError("no check runner is configured for the tasks module");
     }
-    // A task stored holding a place at its check, before checks in places of their own gave it up.
-    if (holdsPlace(task) && this.checksTakePlaces(task)) {
-      task = saveTask(this.store, this.enterCheck(task), "tasks:check-unplaced");
-      this.leaveWorking(id);
-    }
+    // The settings may have changed since the task came to its check.
+    task = this.decideCheckPlace(task);
+    if (task.state !== "working") return task;
     const revision = task.head;
     const controller = new AbortController();
     this.abortActive(id);
     this.active.set(id, controller);
     const wait: CheckWaitHooks = {
       onWait: (reason) => this.setWaitReason(id, controller, "check", reason),
-      onStart: () => this.clearWaitReason(id, controller, "check"),
+      onStart: () => {
+        this.begunChecks.add(controller);
+        this.clearWaitReason(id, controller, "check");
+      },
+      onBegun: () => this.begunChecks.add(controller),
       // Only a check that holds its task's place gives it up for a quiet machine.
       ...(holdsPlace(task)
         ? {

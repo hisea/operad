@@ -1,7 +1,7 @@
 // Which tasks hold a place of their queue at their check (ADR 0002 D8).
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { openStore, openTasks, type ProjectSettings, type Task, type Tasks } from "../../src/index.ts";
+import { openStore, openTasks, type CheckWaitHooks, type ProjectSettings, type Task, type Tasks } from "../../src/index.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -24,19 +24,22 @@ const UNBOUNDED: ProjectSettings = { ...PLACED, checksQueue: undefined };
 async function setup(settings: ProjectSettings) {
   const store = openStore({ path: join(await tempRoot(), "store.sqlite") });
   const now = { value: 1_000 };
+  const runs: CheckWaitHooks[] = [];
   const make = (projectSettings: ProjectSettings): Tasks =>
     openTasks({
       store,
       clock: () => now.value,
       projectSettings,
       agents: { agents: { fake: { sessions: 1, wallTimeSecs: 100, stallSecs: 10 } } },
-      // A check that runs until it is stopped.
+      // A check that runs until it is stopped; the test says through its hooks whether it waits or runs.
       checks: {
-        run: (_task, signal) =>
-          new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ passed: false }), { once: true })),
+        run: (_task, signal, wait) => {
+          runs.push(wait ?? {});
+          return new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ passed: false }), { once: true }));
+        },
       },
     });
-  return { store, now, tasks: make(settings), reopen: make };
+  return { store, now, runs, tasks: make(settings), reopen: make };
 }
 
 function open(tasks: Tasks, id: string, rules: Partial<Parameters<Tasks["open"]>[0]["rules"]> = {}): Task {
@@ -152,6 +155,104 @@ describe("the place of a task at its check", () => {
       tasks.close("b");
       expect(tasks.startNext("default")).toMatchObject({ id: "a", step: "check" });
       expect(tasks.queuePlacesUsed("default")).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a checks queue removed while a check waits for it makes the task wait for its own, and added again frees it", async () => {
+    const { tasks, store, runs } = await setup(PLACED);
+    try {
+      open(tasks, "a");
+      open(tasks, "b");
+      toCheck(tasks, "a");
+      tasks.start("b");
+      const running = tasks.runChecks("a");
+      runs[0]?.onWait?.('queue "checks" is full');
+      tasks.setProjectSettings(undefined, UNBOUNDED);
+      await running;
+      expect(tasks.get("a")).toMatchObject({ state: "queued", step: "check", reason: 'queue "default" is full' });
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
+      tasks.setProjectSettings(undefined, PLACED);
+      expect(tasks.startNext("default")).toMatchObject({ id: "a", step: "check", checkUnplaced: true });
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a task whose waiting check loses its queue takes its own place at once when one is free", async () => {
+    const { tasks, store, runs } = await setup(PLACED);
+    try {
+      open(tasks, "a");
+      toCheck(tasks, "a");
+      const running = tasks.runChecks("a");
+      runs[0]?.onWait?.('queue "checks" is full');
+      tasks.setProjectSettings(undefined, UNBOUNDED);
+      await running;
+      expect(tasks.get("a")).toMatchObject({ state: "working", step: "check", agent: "fake" });
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a running check keeps what it started with when the checks queue is removed", async () => {
+    const { tasks, store, runs } = await setup(PLACED);
+    try {
+      open(tasks, "a");
+      open(tasks, "b");
+      toCheck(tasks, "a");
+      tasks.start("b");
+      const running = tasks.runChecks("a");
+      // One queue's entries run while another's still wait: the check runs.
+      runs[0]?.onWait?.('queue "linux" is full');
+      runs[0]?.onBegun?.();
+      tasks.setProjectSettings(undefined, UNBOUNDED);
+      expect(tasks.get("a")).toMatchObject({ state: "working", step: "check", checkUnplaced: true });
+      // It ends: the task needs a place to work again, and the queue has none.
+      tasks.checkFailed("a", "red");
+      expect(tasks.get("a")?.state).toBe("queued");
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
+      tasks.stopActive();
+      await running;
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a running check keeps what it started with when a checks queue is added", async () => {
+    const { tasks, store, runs } = await setup(UNBOUNDED);
+    try {
+      open(tasks, "a");
+      toCheck(tasks, "a");
+      const running = tasks.runChecks("a");
+      runs[0]?.onStart?.();
+      tasks.setProjectSettings(undefined, PLACED);
+      expect(tasks.queuePlacesUsed("default")).toBe(1);
+      tasks.checkPassed("a");
+      expect(tasks.queuePlacesUsed("default")).toBe(0);
+      tasks.stopActive();
+      await running;
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a stored check resumed without places for its commands waits for its task's place", async () => {
+    const { tasks, store, reopen } = await setup(PLACED);
+    try {
+      open(tasks, "a");
+      open(tasks, "b");
+      toCheck(tasks, "a");
+      tasks.start("b");
+      const restarted = reopen(UNBOUNDED);
+      expect(await restarted.runChecks("a")).toMatchObject({
+        state: "queued",
+        step: "check",
+        reason: 'queue "default" is full',
+      });
+      expect(restarted.queuePlacesUsed("default")).toBe(1);
     } finally {
       store.close();
     }

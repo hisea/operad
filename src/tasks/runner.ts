@@ -964,8 +964,9 @@ class TaskRunner implements Runner {
     if (refusal !== undefined) this.reportInvalid(path, refusal);
     else this.noteGoodRead(path);
     if (JSON.stringify(served.projects.settings()) === JSON.stringify(read.settings)) return;
-    served.projects.applySettings(read.settings);
+    // The tasks first: a check they take out of its line must not be let start.
     this.tasks.setProjectSettings(served.id, read.settings);
+    served.projects.applySettings(read.settings);
     this.log(`settings changed: ${path}`);
     this.schedule();
   }

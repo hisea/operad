@@ -120,6 +120,7 @@ export function groupWaitHooks(
       hooks.onWait?.(reason);
     },
     onStart: () => {
+      hooks.onBegun?.();
       reasons.delete(index);
       const left = [...reasons.values()].pop();
       if (left === undefined) hooks.onStart?.();
