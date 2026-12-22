@@ -44,7 +44,7 @@ async function answered(
       defaultQueue: "default",
       queues: { default: { agents: ["fake"], places: 5 }, review: { agents: ["fake"], places: 5 } },
     },
-    agents: { agents: { fake: { sessions: 10, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
   });
   const task = tasks.open({ id: "t", owner: PROJECT, opener: OPENER, message: "do t", rules: { queue: "default", checks: ["true"], doneBy: "accept" } });
   tasks.start(task.id);
