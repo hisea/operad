@@ -769,6 +769,16 @@ interface Writer {
   readonly property?: string | undefined;
 }
 
+function writerOwnerName(writer: Writer): string | undefined {
+  const parent = writer.declaration.parent;
+  if (ts.isClassDeclaration(parent) && parent.name !== undefined) return parent.name.text;
+  if (ts.isObjectLiteralExpression(parent)) {
+    const holder = parent.parent;
+    if (ts.isVariableDeclaration(holder) && ts.isIdentifier(holder.name)) return holder.name.text;
+  }
+  return undefined;
+}
+
 function callMatchesWriter(source: Source, call: ts.CallExpression, writer: Writer): boolean {
   const callee = call.expression;
   if (ts.isIdentifier(callee)) {
@@ -779,8 +789,13 @@ function callMatchesWriter(source: Source, call: ts.CallExpression, writer: Writ
   if (!ts.isPropertyAccessExpression(callee) || !ts.isIdentifier(callee.name) || callee.name.text !== writer.name) {
     return false;
   }
-  if (source.path === writer.sourcePath) return true;
   if (!ts.isMethodDeclaration(writer.declaration)) return false;
+  if (source.path === writer.sourcePath) {
+    const receiver = unwrap(callee.expression);
+    if (receiver.kind === ts.SyntaxKind.ThisKeyword) return true;
+    const owner = writerOwnerName(writer);
+    return ts.isIdentifier(receiver) && owner !== undefined && receiver.text === owner;
+  }
   const declarations = namedFunctions().filter((entry) => entry.name === writer.name);
   return declarations.length === 1 && declarations[0]?.fn === writer.declaration;
 }
@@ -1034,7 +1049,7 @@ function sourceLineTemplates(): {
     ],
     [
       "src/connection/bot-feed.ts:tellBot:notification.content",
-      "the feed event already read the server line where it was made",
+      "the feed event's task head is read by noteLine as task-status or task-reports, and a question is the agent's own words",
     ],
     [
       "src/tasks/tasks.ts:chainFailed:posted.text",
@@ -1577,6 +1592,65 @@ describe("the codes and data of the server's lines in chats", () => {
     expect(noteLine("a line of the server")).toEqual({ code: "text", text: "a line of the server" });
   });
 
+  test("a bot's task feed lines keep their English text and carry the head's code and data", () => {
+    expect(noteLine('t1 "one" is pending: waiting for you to accept the task\n\nI changed the parser.')).toEqual({
+      code: "task-status",
+      text: 't1 "one" is pending: waiting for you to accept the task\n\nI changed the parser.',
+      id: "t1",
+      title: "one",
+      state: "pending",
+      reasonLines: [{ code: "waiting-for-you-to-accept", text: "waiting for you to accept the task" }],
+      detail: "I changed the parser.",
+    });
+    expect(noteLine('t1 "one" is pending: waiting for you to accept the task')).toEqual({
+      code: "task-status",
+      text: 't1 "one" is pending: waiting for you to accept the task',
+      id: "t1",
+      title: "one",
+      state: "pending",
+      reasonLines: [{ code: "waiting-for-you-to-accept", text: "waiting for you to accept the task" }],
+    });
+    expect(noteLine('t1 "one" is pending')).toEqual({
+      code: "task-status",
+      text: 't1 "one" is pending',
+      id: "t1",
+      title: "one",
+      state: "pending",
+    });
+    expect(noteLine('t1 "one" is done\n\nFirst block.\n\nSecond block.')).toEqual({
+      code: "task-status",
+      text: 't1 "one" is done\n\nFirst block.\n\nSecond block.',
+      id: "t1",
+      title: "one",
+      state: "done",
+      detail: "First block.\n\nSecond block.",
+    });
+    expect(noteLine("t1 is closed")).toEqual({ code: "task-status", text: "t1 is closed", id: "t1", state: "closed" });
+    expect(noteLine('t1 "one" reports:\n\nstill waiting')).toEqual({
+      code: "task-reports",
+      text: 't1 "one" reports:\n\nstill waiting',
+      id: "t1",
+      title: "one",
+      detail: "still waiting",
+    });
+    const conflicts =
+      "The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue.";
+    expect(noteLine(`t1 "one" is pending: ${conflicts}\n\nBody`)).toEqual({
+      code: "task-status",
+      text: `t1 "one" is pending: ${conflicts}\n\nBody`,
+      id: "t1",
+      title: "one",
+      state: "pending",
+      reasonLines: [{ code: "task-conflicts", text: conflicts, branch: "main" }],
+      detail: "Body",
+    });
+    expect(noteLine('t1 "one" is pending: something new\n\nBody')).toEqual({
+      code: "text",
+      text: 't1 "one" is pending: something new\n\nBody',
+    });
+    expect(noteLine("Which branch?")).toEqual({ code: "text", text: "Which branch?" });
+  });
+
   test("Review, Reflect and Reflection beginnings keep the same codes", () => {
     for (const verb of ["Review", "Reflect", "Reflection"]) {
       expect(noteLine(`${verb} started: reading the recent chats.`)).toEqual({
@@ -1631,6 +1705,24 @@ describe("the HTTP interface carries the lines beside the English", () => {
     const note = chat.messages.find((message) => message.from === "note");
     expect(note?.text).toBe("Accepted after review r1.");
     expect(note?.line).toEqual({ code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" });
+
+    f.chats.note(
+      "project-alpha",
+      't1 "one" is pending: waiting for you to accept the task\n\nI changed the parser.',
+    );
+    const feed = (await f.api.readChat("project-alpha")).messages.find((message) =>
+      message.text.startsWith("t1 \"one\" is pending:"),
+    );
+    expect(feed?.text).toBe('t1 "one" is pending: waiting for you to accept the task\n\nI changed the parser.');
+    expect(feed?.line).toEqual({
+      code: "task-status",
+      text: 't1 "one" is pending: waiting for you to accept the task\n\nI changed the parser.',
+      id: "t1",
+      title: "one",
+      state: "pending",
+      reasonLines: [{ code: "waiting-for-you-to-accept", text: "waiting for you to accept the task" }],
+      detail: "I changed the parser.",
+    });
     await f.stop();
   });
 });

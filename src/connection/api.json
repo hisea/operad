@@ -1128,7 +1128,10 @@
           "session": { "type": "string" },
           "restarted": { "type": "boolean" },
           "path": { "type": "string" },
-          "personWrote": { "type": "string" }
+          "personWrote": { "type": "string" },
+          "title": { "type": "string" },
+          "state": { "type": "string" },
+          "reasonLines": { "type": "array", "items": { "$ref": "#/components/schemas/ServerLine" } }
         },
         "required": ["code", "text"],
         "additionalProperties": false

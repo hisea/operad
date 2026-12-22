@@ -10,7 +10,7 @@ import { wordsLanguage } from "./words";
 const zh = {
   waitingForAcceptance: "等你处理",
   waitingForYouToAccept: "等你验收任务",
-  waitingForApproval: (kind: string): string => `等你批准 ${kind} 环节`,
+  waitingForApproval: (kind: string): string => `等你批准 ${approvalKindZh(kind)} 环节`,
   waitingForConfirmation: "等待确认",
   waitingToMerge: "等待合并",
   reviewClean: "审查没有问题",
@@ -127,7 +127,47 @@ const zh = {
     `未添加:工具服务 "${server}": ${toolServerNotAddedReasonText(reason)}`,
   toolServerNotAddedRestarted: "未添加:服务重新启动前没有得到回答。",
   personWrote: (line: string, wrote: string): string => `${line}对方写道:${wrote}`,
+  taskStatus: (name: string, state: string, reason: string | undefined, body: string | undefined): string =>
+    `${name} ${taskStateZh(state)}${reason === undefined ? "" : `：${reason}`}${body === undefined ? "" : `\n\n${body}`}`,
+  taskReports: (name: string, body: string | undefined): string => `${name} 报告：${body === undefined ? "" : `\n\n${body}`}`,
 };
+
+function approvalKindZh(kind: string): string {
+  switch (kind) {
+    case "code":
+    case "Code":
+      return "代码";
+    case "check":
+    case "Checks":
+      return "测试";
+    case "review":
+    case "Review":
+      return "审查";
+    case "merge":
+    case "Merge":
+      return "合并";
+    default:
+      return kind;
+  }
+}
+
+function taskStateZh(state: string): string {
+  switch (state) {
+    case "pending":
+      return "待处理";
+    case "done":
+      return "完成";
+    case "closed":
+      return "已关闭";
+    default:
+      return state;
+  }
+}
+
+function taskNameZh(line: ServerLine): string {
+  const id = line.id ?? "";
+  return line.title === undefined ? id : `${id} “${line.title}”`;
+}
 
 /** A proposal's subject in Chinese: "memory file topics/tea.md", "3 memory files" or "skill pdf". */
 function proposalSubjectZh(subject: string): string {
@@ -438,6 +478,17 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return withPersonWrote(zh.toolServerNotAddedReason(line.toolServer ?? "", line.reason ?? ""), line);
     case "tool-server-not-added-restarted":
       return withPersonWrote(zh.toolServerNotAddedRestarted, line);
+    case "task-status": {
+      const reason = line.reasonLines?.[0];
+      return zh.taskStatus(
+        taskNameZh(line),
+        line.state ?? "",
+        reason === undefined ? undefined : serverLineText(reason, reading),
+        line.detail,
+      );
+    }
+    case "task-reports":
+      return zh.taskReports(taskNameZh(line), line.detail);
     default:
       return withTimesRead(line.text, reading);
   }

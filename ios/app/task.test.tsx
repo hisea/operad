@@ -1034,12 +1034,22 @@ test("a person's message sent by the server uses its line code in Chinese, falls
           attachments: [],
           time: NOW - 3 * MINUTE,
         },
+        {
+          id: "m4",
+          from: "person",
+          sender: { type: "server" },
+          text: 't1 "one" is closed',
+          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
+          attachments: [],
+          time: NOW - 2 * MINUTE,
+        },
       ],
     });
     const app = await openTask(w, "t1", { languages: [locale] });
     await app.waitFor("id:task-page");
     expect(app.texts()).toContain(known);
     expect(app.texts()).toContain("A future line.");
+    expect(app.texts()).toContain(locale === "zh-CN" ? "t1 “one” 已关闭" : 't1 "one" is closed');
     if (locale === "zh-CN") expect(app.texts()).not.toContain("Accepted after review r1.");
     else expect(app.texts()).not.toContain("已按审查 r1 验收。");
   }

@@ -10483,6 +10483,15 @@ test("language: a person's message sent by the server uses its line code in Chin
           attachments: [],
           time: 2_000,
         },
+        {
+          id: "m3",
+          from: "person",
+          sender: { type: "server" },
+          text: 't1 "one" is closed',
+          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
+          attachments: [],
+          time: 3_000,
+        },
       ],
       questions: [],
       answered: [],
@@ -10493,6 +10502,8 @@ test("language: a person's message sent by the server uses its line code in Chin
     await app.press("id:nav:project:p1");
     await app.waitFor(`text:${known}`);
     expect(app.shows("text:A future line.")).toBe(true);
+    expect(app.shows("text:t1 “one” 已关闭")).toBe(language === "zh-Hans");
+    expect(app.shows("text:t1 \"one\" is closed")).toBe(language === "en");
     if (language === "zh-Hans") expect(app.shows("text:Accepted after review r1.")).toBe(false);
     else expect(app.shows("text:已按审查 r1 验收。")).toBe(false);
   }

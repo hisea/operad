@@ -462,8 +462,11 @@ public struct ServerLine: Codable, Sendable, Equatable {
     public var restarted: Bool?
     public var path: String?
     public var personWrote: String?
+    public var title: String?
+    public var state: String?
+    public var reasonLines: [ServerLine]?
 
-    public init(code: String, text: String, queue: String? = nil, agent: String? = nil, model: String? = nil, models: [String]? = nil, tasks: [String]? = nil, files: [String]? = nil, holders: [String]? = nil, times: Int? = nil, at: Int? = nil, used: Int? = nil, limit: Int? = nil, detail: String? = nil, id: String? = nil, kind: String? = nil, branch: String? = nil, node: String? = nil, paths: [String]? = nil, proposals: Int? = nil, expired: Int? = nil, toolServer: String? = nil, reason: String? = nil, session: String? = nil, restarted: Bool? = nil, path: String? = nil, personWrote: String? = nil) {
+    public init(code: String, text: String, queue: String? = nil, agent: String? = nil, model: String? = nil, models: [String]? = nil, tasks: [String]? = nil, files: [String]? = nil, holders: [String]? = nil, times: Int? = nil, at: Int? = nil, used: Int? = nil, limit: Int? = nil, detail: String? = nil, id: String? = nil, kind: String? = nil, branch: String? = nil, node: String? = nil, paths: [String]? = nil, proposals: Int? = nil, expired: Int? = nil, toolServer: String? = nil, reason: String? = nil, session: String? = nil, restarted: Bool? = nil, path: String? = nil, personWrote: String? = nil, title: String? = nil, state: String? = nil, reasonLines: [ServerLine]? = nil) {
         self.code = code
         self.text = text
         self.queue = queue
@@ -491,6 +494,9 @@ public struct ServerLine: Codable, Sendable, Equatable {
         self.restarted = restarted
         self.path = path
         self.personWrote = personWrote
+        self.title = title
+        self.state = state
+        self.reasonLines = reasonLines
     }
 }
 

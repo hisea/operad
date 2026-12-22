@@ -33,6 +33,9 @@ export interface ServerLine {
   readonly restarted?: boolean;
   readonly path?: string;
   readonly personWrote?: string;
+  readonly title?: string;
+  readonly state?: string;
+  readonly reasonLines?: readonly ServerLine[];
 }
 
 function line(code: string, text: string, extra: Omit<ServerLine, "code" | "text"> = {}): ServerLine {
@@ -160,6 +163,67 @@ function fixedChatLine(text: string): ServerLine | undefined {
   return taskFailurePromptLine(text);
 }
 
+function namedTask(value: string): { readonly id: string; readonly title?: string } | undefined {
+  const quoted = /^([^\s]+) "([^\n]*)"$/.exec(value);
+  if (quoted !== null) return { id: quoted[1] ?? "", title: quoted[2] ?? "" };
+  if (/^[^\s"]+$/.test(value)) return { id: value };
+  return undefined;
+}
+
+function knownReasonAndRest(payload: string): { readonly reason: ServerLine; readonly rest: string } | undefined {
+  const cuts: number[] = [];
+  for (let at = payload.indexOf("\n\n"); at >= 0; at = payload.indexOf("\n\n", at + 1)) cuts.push(at);
+  cuts.push(payload.length);
+  for (const cut of cuts) {
+    const candidate = payload.slice(0, cut);
+    if (candidate.length === 0) continue;
+    const reason = taskReasonLine(candidate);
+    if (reason.code === "text") continue;
+    return { reason, rest: cut === payload.length ? "" : payload.slice(cut + 2) };
+  }
+  return undefined;
+}
+
+/** The server-written head of a line a bot is told about a task, with the task's own words after it. */
+function feedTaskLine(text: string): ServerLine | undefined {
+  const report = /^([^\n]+?) reports:(?:$|\n\n([\s\S]*))$/.exec(text);
+  if (report !== null) {
+    const name = namedTask(report[1] ?? "");
+    if (name === undefined) return undefined;
+    const body = report[2];
+    return line("task-reports", text, {
+      id: name.id,
+      ...(name.title === undefined ? {} : { title: name.title }),
+      ...(body === undefined ? {} : { detail: body }),
+    });
+  }
+  const status = /^([^\n]+?) is (pending|done|closed)([\s\S]*)$/.exec(text);
+  if (status === null) return undefined;
+  const name = namedTask(status[1] ?? "");
+  if (name === undefined) return undefined;
+  const base = {
+    id: name.id,
+    ...(name.title === undefined ? {} : { title: name.title }),
+    state: status[2] ?? "",
+  };
+  const tail = status[3] ?? "";
+  if (base.state === "pending") {
+    if (tail === "") return line("task-status", text, base);
+    if (tail.startsWith("\n\n")) return line("task-status", text, { ...base, detail: tail.slice(2) });
+    if (!tail.startsWith(": ")) return undefined;
+    const split = knownReasonAndRest(tail.slice(2));
+    if (split === undefined) return undefined;
+    return line("task-status", text, {
+      ...base,
+      reasonLines: [split.reason],
+      ...(split.rest === "" ? {} : { detail: split.rest }),
+    });
+  }
+  if (tail === "") return line("task-status", text, base);
+  if (!tail.startsWith("\n\n")) return undefined;
+  return line("task-status", text, { ...base, detail: tail.slice(2) });
+}
+
 /** The waiting reason of a task as a line a person reads. */
 export function taskReasonLine(reason: string): ServerLine {
   const fixed = fixedTaskLine(reason);
@@ -285,7 +349,7 @@ export function taskReasonLine(reason: string): ServerLine {
 
 /** A chat note or server line as a line a person reads. /*/
 export function noteLine(text: string): ServerLine {
-  const fixed = fixedTaskLine(text) ?? fixedChatLine(text);
+  const fixed = fixedTaskLine(text) ?? fixedChatLine(text) ?? feedTaskLine(text);
   if (fixed !== undefined) return fixed;
   if (/^(?:Review|Reflect|Reflection) started: reading the recent chats\.$/.test(text)) {
     return line("bot-review-started", text);
