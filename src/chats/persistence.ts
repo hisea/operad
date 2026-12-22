@@ -62,6 +62,8 @@ export interface ChatMeta {
 export interface SessionStart {
   readonly agent: string;
   readonly skills: readonly string[];
+  /** It was started where its agent cannot go on in a session, so it is never resumed. */
+  readonly once?: boolean | undefined;
 }
 
 function text(value: unknown, label: string): string {
@@ -114,7 +116,10 @@ export function encodeChatMeta(meta: ChatMeta): JsonObject {
   if (meta.title !== undefined && meta.title.length > 0) data.title = meta.title;
   if (meta.origin !== undefined && meta.origin.length > 0) data.origin = meta.origin;
   if (meta.closedAt !== undefined) data.closedAt = meta.closedAt;
-  if (meta.session !== undefined) data.session = { agent: meta.session.agent, skills: [...meta.session.skills] };
+  if (meta.session !== undefined) {
+    const { agent, skills, once } = meta.session;
+    data.session = { agent, skills: [...skills], ...(once === true ? { once: true } : {}) };
+  }
   return data;
 }
 
@@ -122,7 +127,11 @@ function decodeSessionStart(value: unknown): SessionStart | undefined {
   if (!isRecord(value)) return undefined;
   const skills = value["skills"];
   if (typeof value["agent"] !== "string" || !Array.isArray(skills)) return undefined;
-  return { agent: value["agent"], skills: skills.filter((item): item is string => typeof item === "string") };
+  return {
+    agent: value["agent"],
+    skills: skills.filter((item): item is string => typeof item === "string"),
+    ...(value["once"] === true ? { once: true } : {}),
+  };
 }
 
 function decodeChosen(value: unknown): ChatChoice | undefined {

@@ -5,7 +5,7 @@
 
 export * from "./access/index.ts";
 export * from "./adapter.ts";
-export { agentCapabilities, type AgentCapabilities } from "./capabilities.ts";
+export { agentCapabilities, agentGoesOn, type AgentCapabilities } from "./capabilities.ts";
 export * from "./fake.ts";
 export * from "./failures.ts";
 export * from "./limits.ts";
