@@ -14,9 +14,11 @@ const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({
 });
 
 describe("the commands", () => {
-  test("a slash at the start of the line lists /model, /effort, /new and /review, and not /retry or /status", () => {
-    expect(commandsFor("/", settings()).map((command) => command.name)).toEqual(["/model", "/effort", "/new", "/review"]);
-    expect(commandsFor("/re", settings())).toEqual([{ name: "/review", line: "Read the recent chats and propose what to remember." }]);
+  test("a slash at the start of the line lists /model, /effort, /new and /reflect, and not /review, /retry or /status", () => {
+    expect(commandsFor("/", settings()).map((command) => command.name)).toEqual(["/model", "/effort", "/new", "/reflect"]);
+    expect(commandsFor("/re", settings())).toEqual([{ name: "/reflect", line: "Read the recent chats and propose what to remember." }]);
+    expect(commandsFor("/rev", settings())).toEqual([]);
+    expect(commandsFor("/review", settings())).toEqual([]);
   });
 
   test("the text after the slash narrows the list; a name no command starts, a space or a line before it lists nothing", () => {
@@ -32,7 +34,7 @@ describe("the commands", () => {
   test("a server without the menu offers none; an agent with no models or efforts is not offered them", () => {
     expect(commandsFor("/", undefined)).toEqual([]);
     const bare = settings({ options: { models: [], typed: false, efforts: [], access: ["full"] } });
-    expect(commandsFor("/", bare).map((command) => command.name)).toEqual(["/new", "/review"]);
+    expect(commandsFor("/", bare).map((command) => command.name)).toEqual(["/new", "/reflect"]);
   });
 
   test("the mark wraps at both ends", () => {

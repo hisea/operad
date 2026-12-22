@@ -83,7 +83,7 @@ export interface BotReviews {
 // --- the lines the bot's chat shows --------------------------------------------
 
 /** The line a review starts with, in the bot's chat (ADR 0002 D2). */
-export const REVIEW_STARTED_LINE = "Review started: reading the recent chats.";
+export const REVIEW_STARTED_LINE = "Reflect started: reading the recent chats.";
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -91,10 +91,10 @@ function plural(count: number, one: string, many: string): string {
 
 /** The line a review ends with, in the bot's chat (ADR 0002 D2). */
 export function reviewEndedLine(outcome: ReviewOutcome): string {
-  if (outcome.failed !== undefined) return `Review failed: ${outcome.failed}.`;
+  if (outcome.failed !== undefined) return `Reflect failed: ${outcome.failed}.`;
   const proposed = outcome.proposed === 0 ? "nothing to propose" : plural(outcome.proposed, "proposal", "proposals");
   const expired = outcome.expired === 0 ? "" : `; ${plural(outcome.expired, "expired line", "expired lines")} removed`;
-  return `Review ended: ${proposed}${expired}.`;
+  return `Reflect ended: ${proposed}${expired}.`;
 }
 
 // --- the messages since the last review ---------------------------------------

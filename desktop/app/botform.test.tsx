@@ -1035,14 +1035,17 @@ test("a rename Back: Settings opened from the page that was opened with the old 
   expect(app.accessibility("id:back")?.name).toBe("Back: ResearchX");
 });
 
-test("Memory: Review automatically with its line, a switch that sends the change at once, and Review now", async () => {
+test("Memory: Reflect automatically with its line, a switch that sends the change at once, and Reflect now", async () => {
   const w = world();
   const app = await settingsPage(w);
   await app.waitFor("id:section:memory");
   expect(app.texts()).toContain("Memory");
-  expect(app.texts()).toContain("Review automatically");
-  expect(app.texts()).toContain("A review reads the recent chats and proposes what to remember. At most 4 times a day.");
-  expect(app.accessibility("id:review-switch")).toMatchObject({ role: "switch", label: "Review automatically", checked: "false" });
+  expect(app.texts()).toContain("Reflect automatically");
+  expect(app.texts()).toContain("Reflecting reads the recent chats and proposes what to remember. At most 4 times a day.");
+  expect(app.texts()).toContain("Reflect now");
+  expect(app.texts()).not.toContain("Review automatically");
+  expect(app.texts()).not.toContain("Review now");
+  expect(app.accessibility("id:review-switch")).toMatchObject({ role: "switch", label: "Reflect automatically", checked: "false" });
   await app.press("id:review-switch");
   await app.waitUntil(() => w.changed.length === 1);
   expect(w.changed).toEqual([{ id: "research", body: { autoReview: true } }]);
@@ -1050,11 +1053,11 @@ test("Memory: Review automatically with its line, a switch that sends the change
   await app.press("id:review-now");
   await app.waitUntil(() => w.reviewed.length === 1);
   expect(w.reviewed).toEqual(["research"]);
-  w.review = () => refused("this server does not review bots");
+  w.review = () => refused("this server does not reflect bots");
   await app.press("id:review-now");
   await app.waitFor("id:problem:memory");
-  expect(app.texts()).toContain("this server does not review bots");
-  expect(app.accessibility("id:review-switch")?.description).toBe("this server does not review bots");
+  expect(app.texts()).toContain("this server does not reflect bots");
+  expect(app.accessibility("id:review-switch")?.description).toBe("this server does not reflect bots");
 });
 
 test("Memory in Chinese: 记忆, 自动回顾 with its line, and 立即回顾", async () => {
@@ -1456,7 +1459,7 @@ test("keyboard: Settings is reached by Tab in the reading order of its rows, Mem
     "skill:better-colors",
     "skill:better-layout",
     "skill:writing",
-    // Add a folder…, then after the switch Review now and Add a tool server…: a button's focus ring is not told apart here.
+    // Add a folder…, then after the switch Reflect now and Add a tool server…: a button's focus ring is not told apart here.
     "?",
     "review-switch",
     "?",
