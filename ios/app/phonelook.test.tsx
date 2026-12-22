@@ -4,7 +4,8 @@
 // (./stand-in.ts) and the keychain a map; positions are measured, not only looked for.
 import { expect, open, test, type App } from "nsh/test";
 import { swatchNameClass } from "./settings";
-import { makeStandIn, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { makeStandIn, routes, SERVER, TOKEN, type StandIn } from "./stand-in";
+import { chat, message, task } from "../../desktop/test/fixtures";
 
 const SERVICE = "io.operad.ios.next";
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
@@ -90,17 +91,13 @@ const detailOf = (id: string, extra: Record<string, unknown> = {}): Record<strin
 /** A pending task t1 with its chat, in the Inbox: More has Close in it. */
 function pendingTask(w: StandIn): void {
   const summary = task("t1", { title: "Task t1", state: "pending", step: "work", model: "anthropic/sonnet", updatedAt: NOW - MINUTE });
-  w.chats["chat-t1"] = {
+  w.chats["chat-t1"] = chat({
     id: "chat-t1",
     kind: "task",
     owner: "t1",
-    agent: "claude",
     task: summary,
-    messages: [{ id: "m1", from: "person", text: "Do the work", attachments: [], time: NOW - 10 * MINUTE }],
-    questions: [],
-    answered: [],
-    lastEventId: "5",
-  };
+    messages: [message("m1", "Do the work", { from: "person", time: NOW - 10 * MINUTE })],
+  });
   w.details["t1"] = detailOf("t1", { ...summary, check: { passed: true, current: true }, links: [] });
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
 }
@@ -470,7 +467,7 @@ test("an Inbox row of a task has its id whole, 4 below the last line of text and
 test("a press on the pill in a row opens the task and copies nothing", async () => {
   const w = makeStandIn();
   inboxWithIds(w);
-  w.chats["chat-" + ID] = { id: `chat-${ID}`, kind: "task", owner: ID, agent: "claude", task: task(ID, { title: "Server: MCP servers" }), messages: [], questions: [], answered: [], lastEventId: "1" };
+  w.chats["chat-" + ID] = chat({ id: `chat-${ID}`, kind: "task", owner: ID, task: task(ID, { title: "Server: MCP servers" }), messages: [], lastEventId: "1" });
   w.details[ID] = detailOf(ID, { title: "Server: MCP servers", state: "pending" });
   const app = await openApp(w, { entry: "./App.tsx" });
   await app.waitFor(`id:idpill:${ID}`);

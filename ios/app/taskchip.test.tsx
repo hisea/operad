@@ -3,7 +3,9 @@
 // The server is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, task, type StandIn } from "./stand-in";
+import { event, makeStandIn, type StandIn } from "./stand-in";
+import { chat, message, task } from "../../desktop/test/fixtures";
+import type { Chat, ChatKind, Message, TaskState } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const ID = "261220-3zrd";
@@ -15,12 +17,12 @@ function openApp(w: StandIn, languages?: string[]): Promise<App> {
   });
 }
 
-const person = (id: string, text: string) => ({ id, from: "person", text, attachments: [], time: NOW - 600_000 });
-const agent = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 300_000 });
-const chatOf = (id: string, kind: string, owner: string, messages: readonly unknown[], extra: Record<string, unknown> = {}) => ({ id, kind, owner, agent: "claude", messages, questions: [], answered: [], lastEventId: "5", ...extra });
+const person = (id: string, text: string) => message(id, text, { from: "person", time: NOW - 600_000 });
+const agent = (id: string, text: string) => message(id, text, { time: NOW - 300_000 });
+const chatOf = (id: string, kind: ChatKind, owner: string, messages: readonly Message[], extra: Partial<Chat> = {}) => chat({ id, kind, owner, messages, ...extra });
 
 /** A done task with the id, and a bot's, a project's and a task's chat that name it. */
-function world(state = "done"): StandIn {
+function world(state: TaskState = "done"): StandIn {
   const w = makeStandIn();
   const named = task(ID, { state, title: "Fix the pairing", chat: "chat-named" });
   w.tasks = [named];

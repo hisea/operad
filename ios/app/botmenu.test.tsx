@@ -5,7 +5,9 @@
 import { expect, test, type App, type LayoutTreeNode } from "nsh/test";
 import { openPhone } from "./test-app";
 import { WORD_TABLES } from "../../desktop/src/logic/words";
-import { event, makeStandIn, type StandIn } from "./stand-in";
+import { chatIn, event, makeStandIn, type StandIn } from "./stand-in";
+import { chat, message } from "../../desktop/test/fixtures";
+import type { Chat, ChatSettings } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 const CHAT = "chat-b1";
@@ -17,12 +19,12 @@ function openApp(w: StandIn, languages?: string[]): Promise<App> {
   });
 }
 
-const person = (id: string, text: string) => ({ id, from: "person", text, attachments: [], time: NOW - 600_000 });
-const agent = (id: string, text: string) => ({ id, from: "agent", text, attachments: [], time: NOW - 300_000 });
+const person = (id: string, text: string) => message(id, text, { from: "person", time: NOW - 600_000 });
+const agent = (id: string, text: string) => message(id, text, { time: NOW - 300_000 });
 
 const own = (value?: string) => ({ ...(value === undefined ? {} : { value }), isDefault: value === undefined });
 
-const SETTINGS = {
+const SETTINGS: ChatSettings = {
   model: own(),
   effort: own(),
   access: own(),
@@ -33,12 +35,13 @@ const SETTINGS = {
       { value: "anthropic/claude-sonnet-5", displayName: "Sonnet 5.6" },
       { value: "openai/gpt-6" },
     ],
+    typed: false,
     efforts: ["low", "high"],
     access: ["plan", "edits", "full"],
   },
 };
 
-function world(extra: Record<string, unknown> = {}): StandIn {
+function world(extra: Partial<Chat> = {}): StandIn {
   const w = makeStandIn();
   w.chats[CHAT] = {
     id: CHAT,
@@ -94,9 +97,9 @@ test("the model sheet and its list show the agent's names, search both name and 
 
 test("two models with the same name both show their value too", async () => {
   const w = world();
-  const chat = w.chats[CHAT] as Record<string, unknown>;
+  const read = chatIn(w, CHAT);
   w.chats[CHAT] = {
-    ...chat,
+    ...read,
     settings: {
       ...SETTINGS,
       options: {
@@ -302,7 +305,7 @@ test('"/new" makes a topic of the bot and opens it', async () => {
   const w = world();
   const topic = { chat: "bot-b1.x1", bot: "b1", title: undefined, lastAt: NOW, fromTelegram: false, closed: false };
   w.answers["/v1/bots/b1/topics"] = () => ({ body: topic });
-  w.chats["bot-b1.x1"] = { id: "bot-b1.x1", kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" };
+  w.chats["bot-b1.x1"] = chat({ id: "bot-b1.x1", messages: [], lastEventId: "1" });
   const app = await openBot(w);
   await app.type("id:draft", "/new");
   await app.press("id:command:/new");
@@ -311,13 +314,13 @@ test('"/new" makes a topic of the bot and opens it', async () => {
 });
 
 test('a bot\'s own chat opened from a question of the Inbox has the topic sheet, and "/new" makes a topic of that bot', async () => {
-  const question = { id: "q1", text: "Which one?", choices: [{ label: "The first" }], freeText: false, multiple: false, time: NOW };
+  const question = { id: "q1", text: "Which one?", choices: [{ label: "The first" }], freeText: false, multiple: false, askedAt: NOW };
   const w = world({ questions: [question] });
   w.inbox = () => ({ body: { items: [{ kind: "question", chat: CHAT, question }] } });
   w.answers[`/v1/chats/${CHAT}/questions/q1/answer`] = () => ({ body: {} });
   const topic = { chat: "bot-b1.x1", bot: "b1", title: undefined, lastAt: NOW, fromTelegram: false, closed: false };
   w.answers["/v1/bots/b1/topics"] = () => ({ body: topic });
-  w.chats["bot-b1.x1"] = { id: "bot-b1.x1", kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" };
+  w.chats["bot-b1.x1"] = chat({ id: "bot-b1.x1", messages: [], lastEventId: "1" });
   const app = await openApp(w);
   await app.waitFor("id:row:question:chat-b1:q1");
   await app.press("id:row:question:chat-b1:q1");
@@ -346,7 +349,7 @@ test("a line says New chat where a new session of the chat begins", async () => 
 
 test("a proposal for the bot's memory is a question in the chat, with the lines that change, answered there", async () => {
   const text = "Change memory file topics/tea.md of Telegram?\n\nYou told me.\n\ntopics/tea.md\n- 90 degrees\n+ 85 degrees";
-  const w = world({ questions: [{ id: "q1", text, choices: [{ label: "Apply" }, { label: "Decline" }], freeText: false, multiple: false, time: NOW }] });
+  const w = world({ questions: [{ id: "q1", text, choices: [{ label: "Apply" }, { label: "Decline" }], freeText: false, multiple: false, askedAt: NOW }] });
   w.answers[`/v1/chats/${CHAT}/answers`] = () => ({ body: {} });
   w.answers[`/v1/chats/${CHAT}/questions/q1/answer`] = () => ({ body: {} });
   const app = await openApp(w);
@@ -413,7 +416,7 @@ test('"/" lists the skills after the commands, choosing one only puts its name i
   expect(w.posts).toHaveLength(0);
 });
 
-const AGENT_SETTINGS = {
+const AGENT_SETTINGS: ChatSettings = {
   ...SETTINGS,
   agent: { value: "claude", isDefault: true },
   options: {

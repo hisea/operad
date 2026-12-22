@@ -3,6 +3,8 @@
 // stream's events. The app's clock is manual: only `app.wait` moves it.
 import { expect, open, test } from "nsh/test";
 import { MOTION_MS } from "../src/logic/motion";
+import { chat as fixtureChat, message, task as fixtureTask } from "../test/fixtures";
+import type { Chat, LinkProgress, Message, MessageToolItem, TaskState, TaskSummary } from "../src/api/operad-api";
 
 interface Call {
   readonly name: string;
@@ -11,19 +13,8 @@ interface Call {
 
 type Answer = { readonly value: unknown } | { readonly refusal: { readonly status: number; readonly message: string } };
 
-const message = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, from: "agent", text, attachments: [], time: 1, ...extra });
-
-const task = (state: string, extra: Record<string, unknown> = {}) => ({
-  id: "t9",
-  title: "Fix the login page",
-  owner: { type: "project", id: "p1" },
-  state,
-  queue: "default",
-  chat: "chat-task-aaaa",
-  createdAt: 1,
-  updatedAt: 1,
-  ...extra,
-});
+const task = (state: TaskState, extra: Partial<TaskSummary> = {}): TaskSummary =>
+  fixtureTask("t9", { title: "Fix the login page", state, chat: "chat-task-aaaa", ...extra });
 
 /** The box of a view the page drew; a test that asks for one that is not there fails. */
 const boxOf = (app: { layout: (id: string) => { x: number; y: number; width: number; height: number } | null }, id: string) => {
@@ -35,17 +26,8 @@ const boxOf = (app: { layout: (id: string) => { x: number; y: number; width: num
 // A person's message and the reply to it: nothing runs, so the field's button is Send.
 const answered = [message("m1", "Fix the login page", { from: "person" }), message("m0", "Done.")];
 
-const chat = (extra: Record<string, unknown> = {}) => ({
-  id: "chat-task-aaaa",
-  kind: "bot",
-  owner: "scout",
-  agent: "claude",
-  messages: [message("m1", "Fix the login page", { from: "person" })],
-  questions: [],
-  answered: [],
-  lastEventId: "5",
-  ...extra,
-});
+const chat = (extra: Partial<Chat> = {}): Chat =>
+  fixtureChat({ id: "chat-task-aaaa", owner: "scout", messages: [message("m1", "Fix the login page", { from: "person" })], ...extra });
 
 interface World {
   read: unknown;
@@ -1140,7 +1122,7 @@ test("Done on a task with a waiting task shows 'Merging. When it is merged, <nex
   expect(app.shows("id:status:t9 >> text:Merging. When it is merged, Next step starts.")).toBe(true);
 });
 
-const step = (name: string, summary: string, extra: Record<string, unknown> = {}) => ({ kind: "tool", name, summary, result: "ok", ...extra });
+const step = (name: string, summary: string, extra: Partial<MessageToolItem> = {}): MessageToolItem => ({ kind: "tool", name, summary, result: "ok", ...extra });
 
 test("a run of 140 steps is one folded line whose opened list has no inner scroll and is reachable by scrolling the page; folding keeps its line in view", async () => {
   const items = Array.from({ length: 140 }, (_, index) => step(index % 2 === 0 ? "read_file" : "run_command", `call ${index + 1}`));
@@ -1763,7 +1745,7 @@ test("a task whose round waits for a place says so with no time beside a still d
 });
 
 test("while a round waits for a place no clock of the task runs: not the working line's, the step's or its run's; then each counts from the agent's start", async () => {
-  const progress = [{ kind: "code", doer: "agent", state: "running", runs: 2, failures: 0, sentBack: 1, startedAt: 700_000 }];
+  const progress: LinkProgress[] = [{ kind: "code", doer: "agent", state: "running", runs: 2, failures: 0, sentBack: 1, startedAt: 700_000 }];
   const running = task("working", { step: "work", progress });
   const detail = (start: number) => ({
     ...running,
@@ -1924,7 +1906,7 @@ test("the working line is inside the scrolling list after the last message, foll
 });
 
 // A task's id in a chat's text is a chip (boards Chat and ChipCopy; 261219-7tv3).
-const held = (id: string, state: string, extra: Record<string, unknown> = {}) => task(state, { id, chat: `chat-${id}`, ...extra });
+const held = (id: string, state: TaskState, extra: Partial<TaskSummary> = {}) => task(state, { id, chat: `chat-${id}`, ...extra });
 const A = "261219-aaaa";
 const B = "261219-bbbb";
 const chipOf = (id: string) => `id:chip:${id}`;
@@ -1932,13 +1914,13 @@ const idOf = (id: string) => `id:chip-id:${id}`;
 const stepsOf = (id: string) => `id:chip-steps:${id}`;
 
 /** A chat whose first message is `text`, shown with the tasks the app holds. */
-async function openChips(text: string, tasks: readonly Record<string, unknown>[], messages: readonly unknown[] = [], clipboardFails = false) {
+async function openChips(text: string, tasks: readonly TaskSummary[], messages: readonly Message[] = [], clipboardFails = false) {
   const w = world(chat({ messages: [message("m1", text), ...messages] }));
   const opened = await openChat(w, undefined, { width: 900, height: 600, time: 1_000_000, ...(clipboardFails ? { clipboardFails } : {}) });
   await opened.app.waitFor("id:message:m1");
   if (tasks.length > 0) {
     await opened.app.host.send("known", tasks);
-    await opened.app.waitFor(chipOf(String((tasks[0] as { id: unknown }).id)));
+    await opened.app.waitFor(chipOf(tasks[0]?.id ?? ""));
   }
   return { ...opened, w };
 }
@@ -2180,8 +2162,8 @@ test("a reply being written: a chip appears once the id is whole, and no event m
 test("the person's messages, the agent's replies and operad's messages show chips; an id the app does not know stays text, and goes back to text when the app forgets it", async () => {
   const { app } = await openChips(`Agent: ${A}.`, [], [
     message("m2", `Person: ${A}.`, { from: "person" }),
-    message("m3", `Session: ${A}, and 261219-cccc.`, { from: "session" }),
-    message("m4", `Server: \`${A}\`.`, { from: "server" }),
+    message("m3", `Session: ${A}, and 261219-cccc.`, { from: "person", sender: { type: "session", id: "s1" } }),
+    message("m4", `Server: \`${A}\`.`, { from: "person", sender: { type: "server" } }),
   ]);
   await app.waitFor("id:message:m4");
   expect(app.count(chipOf(A))).toBe(0);
@@ -3184,7 +3166,7 @@ test("the strip, the model's name and the list of commands are the board's sizes
 
 test("a chain's strip is made once while it stands: scroll steps and the events of the task make no new one, and the chat's list is not made again", async () => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
   ];
@@ -3234,7 +3216,7 @@ test("a chain's strip is made once while it stands: scroll steps and the events 
 
 test("a bot's chat and a project's own chat have no strip of steps, at the end of a long chat or anywhere in it", async () => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  for (const kind of ["bot", "project"]) {
+  for (const kind of ["bot", "project"] as const) {
     const { app } = await openChat(world(chat({ kind, owner: kind === "bot" ? "scout" : "p1", messages })), undefined, { width: 1000, height: 600 });
     await app.waitFor("id:message:m30");
     expect(app.shows("id:link-strip")).toBe(false);
@@ -3296,7 +3278,7 @@ async function moves(app: Awaited<ReturnType<typeof openChat>>["app"], w: World)
 
 const strippedWorld = (): World => {
   const messages = Array.from({ length: 30 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
-  const progress = [
+  const progress: LinkProgress[] = [
     { kind: "code", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
     { kind: "check", doer: "exec", state: "passed", runs: 1, failures: 0, sentBack: 0 },
   ];

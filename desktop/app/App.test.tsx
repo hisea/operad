@@ -10,6 +10,8 @@ import darkIcon from "./icons/dark.png";
 import lightIcon from "./icons/light.png";
 import paperDarkIcon from "./icons/paper-dark.png";
 import paperIcon from "./icons/paper.png";
+import { UNTOLD, bot, chat, message, task as fixtureTask, taskDetail } from "../test/fixtures";
+import type { Chat, LinkProgress, LinkProgressState, Message, Question, TaskBarStep, TaskState, TaskSummary } from "../src/api/operad-api";
 import { builds } from "./pages";
 import { framed, indicatorOf } from "./indicator";
 
@@ -19,20 +21,7 @@ const SERVE = `${HOME}/.operad/serve.json`;
 const LOCAL = "http://127.0.0.1:8766";
 const REMOTE = "http://10.0.0.5:8766";
 
-const task = (id: string, state: string, extra: Record<string, unknown> = {}) => ({
-  id,
-  title: `task ${id}`,
-  owner: { type: "project", id: "p1" },
-  state,
-  queue: "default",
-  chat: `chat-${id}`,
-  createdAt: 1,
-  updatedAt: 1,
-  ...extra,
-});
-
-/** What a task's detail says when a test says nothing else of it. */
-const UNTOLD = { after: [], doneBy: "accept", openerMayAccept: false, instructions: [], reports: [] };
+const task = (id: string, state: TaskState, extra: Partial<TaskSummary> = {}): TaskSummary => fixtureTask(id, { title: `task ${id}`, state, ...extra });
 
 interface World {
   readonly files: Map<string, string>;
@@ -68,7 +57,7 @@ interface World {
   /** Optional custom StubResponse handler for `GET /v1/tasks*`. */
   tasksResponse?: (request: StubRequest) => StubResponse;
   /** The tasks the server lists, when a test needs its own; otherwise the four sample tasks. */
-  tasks: unknown[] | undefined;
+  tasks: TaskSummary[] | undefined;
   /** Optional task details by id (for `check`, `brief`, etc.). */
   readonly taskDetails: Map<string, unknown>;
   /** Optional custom StubResponse handler for `GET /v1/tasks/<id>` (e.g. delayed or failing reads). */
@@ -77,7 +66,7 @@ interface World {
   readonly chainReads: Map<string, () => StubResponse>;
   readonly chainAsked: string[];
   /** Optional chats by id. */
-  readonly chats: Map<string, unknown>;
+  readonly chats: Map<string, Chat>;
   toolServers?: { name: string; state: string }[];
   /** The tool servers bot b1 has in its settings; unset, none. */
   botServers?: { name: string; command: string; args: string[]; envNames: string[] }[];
@@ -206,6 +195,17 @@ function world(): World {
   };
 }
 
+const chatIn = (w: World, id: string): Chat => {
+  const found = w.chats.get(id);
+  if (found === undefined) throw new Error(`no chat: ${id}`);
+  return found;
+};
+
+const appendMessages = (w: World, id: string, ...added: Message[]): void => {
+  const read = chatIn(w, id);
+  w.chats.set(id, { ...read, messages: [...read.messages, ...added] });
+};
+
 /** A tray menu item as the stub of `Tray.set` gets it. */
 interface TrayItem {
   readonly type?: string;
@@ -250,11 +250,11 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     authorised(w, origin, request) ? answer(request) : { status: 401, body: { message: "the token is not known" } };
   return {
     [`GET ${origin}/v1/projects`]: guard(() => (w.projectsResponse !== undefined ? w.projectsResponse(origin) : { body: { projects: [{ id: "p1", name: "Alpha", chat: "chat-p1", queues: ["default"], defaultQueue: "default", doneBy: "accept" }] } })),
-    [`GET ${origin}/v1/bots`]: guard(() => (w.botsResponse !== undefined ? w.botsResponse(origin) : { body: { bots: [{ id: "b1", name: "Scout", agent: "claude", chat: "chat-b1" }] } })),
+    [`GET ${origin}/v1/bots`]: guard(() => (w.botsResponse !== undefined ? w.botsResponse(origin) : { body: { bots: [bot()] } })),
     // Before the bot itself: its topics.
     [`GET ${origin}/v1/bots/*/topics`]: guard(() => ({ body: { topics: w.topics } })),
     [`GET ${origin}/v1/bots/*`]: guard((request) => {
-      if (request.url.split("/").at(-1) !== "options") return { body: { id: "b1", name: "Scout", agent: "claude", chat: "chat-b1", folder: `${HOME}/.operad/bots/scout`, access: "full", skillPaths: [], ...(w.botServers === undefined ? {} : { mcpServers: w.botServers }) } };
+      if (request.url.split("/").at(-1) !== "options") return { body: { ...bot(), folder: `${HOME}/.operad/bots/scout`, access: "full", skillPaths: [], ...(w.botServers === undefined ? {} : { mcpServers: w.botServers }) } };
       return w.botOptions === undefined ? { status: 404, body: { message: "there are no options" } } : { body: w.botOptions };
     }),
     [`GET ${origin}/v1/inbox`]: guard(() => (w.inboxResponse !== undefined ? w.inboxResponse() : { body: { items: w.inbox } })),
@@ -275,15 +275,15 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       const detail = w.taskDetails.get(id);
       if (detail !== undefined) return { body: detail };
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
-      const found = all.find((entry) => (entry as { id?: string }).id === id) ?? task(id, "pending");
-      return { body: { ...(found as Record<string, unknown>), ...UNTOLD, checks: [] } };
+      const found = all.find((entry) => entry.id === id) ?? task(id, "pending");
+      return { body: taskDetail(found) };
     }),
     [`GET ${origin}/v1/tasks*`]: guard((request) => {
       if (w.tasksResponse !== undefined) return w.tasksResponse(request);
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const url = new URL(request.url);
       const states = url.searchParams.getAll("state");
-      const filtered = states.length === 0 ? all : all.filter((entry) => states.includes((entry as { state?: string }).state ?? ""));
+      const filtered = states.length === 0 ? all : all.filter((entry) => states.includes(entry.state));
       return { body: { tasks: filtered } };
     }),
     [`POST ${origin}/v1/tasks/*/close`]: guard((request) => {
@@ -307,8 +307,8 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
           const streamed = w.chatStreams.get(id);
           if (streamed !== undefined) return streamed;
           if (id === "chat-p1") {
-            const message = { id: "m2", from: "agent", text: "The **release** plan.", attachments: [], time: 2 };
-            return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message })}\n\n`, open: true };
+            const reply = message("m2", "The **release** plan.", { time: 2 });
+            return { body: `id: 6\ndata: ${JSON.stringify({ type: "message", message: reply })}\n\n`, open: true };
           }
           return { body: "", open: true };
         }),
@@ -326,33 +326,26 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
       if (custom !== undefined) return { body: custom };
       if (id === "chat-p1") {
         return {
-          body: {
+          body: chat({
             id: "chat-p1",
             kind: "project",
             owner: "p1",
-            agent: "claude",
-            messages: [{ id: "m1", from: "person", text: "Plan the release", attachments: [], time: 1 }],
-            questions: [],
-            answered: [],
-            lastEventId: "5",
-          },
+            messages: [message("m1", "Plan the release", { from: "person" })],
+          }),
         };
       }
       const taskId = id.replace(/^chat-/, "");
       const all = w.tasks ?? [task("t1", "pending"), task("t2", "queued"), task("t3", "working", { step: "check" }), task("t4", "done")];
       const found = all.find((entry) => (entry as { id?: string }).id === taskId) ?? task(taskId, "pending");
       return {
-        body: {
+        body: chat({
           id,
           kind: "task",
           owner: taskId,
-          agent: "claude",
           task: found,
-          messages: [{ id: "m1", from: "person", text: "Do the work", attachments: [], time: 100_000 }],
-          questions: [],
-          answered: [],
+          messages: [message("m1", "Do the work", { from: "person", time: 100_000 })],
           lastEventId: "1",
-        },
+        }),
       };
     }),
     [`GET ${origin}/v1/settings/agents/usage`]: guard(() => {
@@ -437,7 +430,7 @@ function routes(w: World, origin: string): Record<string, (request: StubRequest)
     [`POST ${origin}/v1/chats/*/messages`]: guard((request) => {
       const id = request.url.split("/").at(-2) ?? "";
       if (w.sendMessage !== undefined) return w.sendMessage(id, request.body ?? "");
-      return { body: { chat: id, delivered: true, message: { id: "m-sent", from: "person", text: "", attachments: [], time: 2 } } };
+      return { body: { chat: id, delivered: true, message: message("m-sent", "", { from: "person", time: 2 }) } };
     }),
     [`POST ${origin}/v1/tasks/t1/done`]: guard((request) => {
       w.sentDone.push(request.body ?? "");
@@ -1311,31 +1304,22 @@ for (const theme of FOUR) {
     const stepsTask = task("t-steps", "done", { title: "Show steps" });
     w.tasks = [stepsTask];
     const thought = ["Line one.", "Line two.", "Line three.", "Line four.", "Line five."].join("\n");
-    w.chats.set("chat-t-steps", {
+    w.chats.set("chat-t-steps", chat({
       id: "chat-t-steps",
       kind: "task",
       owner: "t-steps",
       agent: "pi",
       task: stepsTask,
       messages: [
-        { id: "m1", from: "person", text: "Do the work", attachments: [], time: 1_000_000 },
-        {
-          id: "m2",
-          from: "agent",
-          text: "Done.",
-          items: [
+        message("m1", "Do the work", { from: "person", time: 1_000_000 }),
+        message("m2", "Done.", { items: [
             { kind: "thinking", text: thought },
             { kind: "tool", name: "run_command", summary: "bun test", result: "failed", error: "boom" },
             { kind: "tool", name: "run_command", summary: "security find-generic-password", result: "refused", reason: "not allowed" },
-          ],
-          attachments: [],
-          time: 1_060_000,
-        },
+          ], time: 1_060_000 }),
       ],
-      questions: [],
-      answered: [],
       lastEventId: "2",
-    });
+    }));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
@@ -1363,25 +1347,16 @@ for (const theme of FOUR) {
     const longTitle = "Stop tests wait for the process to be gone and get their bound back; the real serve stop is tested again and again and once more";
     expect(longTitle.length).toBeGreaterThanOrEqual(120);
     const opened = task("t-scroll", "pending", { title: longTitle, reason: "waiting for acceptance" });
-    const messages = Array.from({ length: 20 }, (_, index) => ({
-      id: `m${index + 1}`,
-      from: index % 2 === 0 ? "person" : "agent",
-      text: `Message ${index + 1}: a long task chat.`,
-      attachments: [],
-      time: 1_000_000 + index * 60_000,
-    }));
+    const messages = Array.from({ length: 20 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long task chat.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 }));
     w.tasks = [opened];
-    w.chats.set("chat-t-scroll", {
+    w.chats.set("chat-t-scroll", chat({
       id: "chat-t-scroll",
       kind: "task",
       owner: "t-scroll",
-      agent: "claude",
       task: opened,
       messages,
-      questions: [],
-      answered: [],
       lastEventId: "1",
-    });
+    }));
     w.taskDetails.set("t-scroll", {
       ...opened,
       ...UNTOLD,
@@ -1690,28 +1665,18 @@ for (const theme of [FOUR[1], FOUR[2]] as const) {
     const findingsJson = JSON.stringify([
       { severity: "major", file: "desktop/app/pages.tsx", line: 212, summary: "Long lists cut off", fix: "Wrap in Scroll." },
     ]);
-    w.chats.set("chat-t-rev", {
+    w.chats.set("chat-t-rev", chat({
       id: "chat-t-rev",
       kind: "task",
       owner: "t-rev",
       agent: "pi",
       task: reviewTask,
       messages: [
-        {
-          id: "m1",
-          from: "person",
-          text: "Review the change.\n\n---\n\n## Review rules\n\nCheck every board.",
-          added: "Read only: change no file. The commit to review is abc123.",
-          sender: { type: "session", id: "s1" },
-          attachments: [],
-          time: 1_000_000,
-        },
-        { id: "m2", from: "agent", text: `One thing must change.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, attachments: [], time: 1_060_000 },
+        message("m1", "Review the change.\n\n---\n\n## Review rules\n\nCheck every board.", { from: "person", added: "Read only: change no file. The commit to review is abc123.", sender: { type: "session", id: "s1" }, time: 1_000_000 }),
+        message("m2", `One thing must change.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, { time: 1_060_000 }),
       ],
-      questions: [],
-      answered: [],
       lastEventId: "2",
-    });
+    }));
     const app = await openOn("tasks", w, { colorScheme: theme.scheme });
     await app.waitFor("id:filter:done");
     await app.press("id:filter:done");
@@ -1864,7 +1829,7 @@ for (const { owner, page, others, event } of [
   test(`a review is not a row or a count on a ${owner}'s page until it needs the person`, async () => {
     const w = running();
     const parent = task("t1", "pending", { title: "Parent task" });
-    const review = (state: string, extra: Record<string, unknown> = {}) =>
+    const review = (state: TaskState, extra: Partial<TaskSummary> = {}) =>
       task("r1", state, { title: "Review of Parent task", reviewOf: "t1", ...extra });
     const rest = Array.from({ length: others }, (_, index) => task(`x${index + 1}`, "pending", { title: `other ${index + 1}` }));
     w.tasks = [parent, review("working", { step: "work" }), ...rest];
@@ -2063,26 +2028,16 @@ test("before readTask answers, a task's embedded brief stays folded and gains it
   const w = running();
   const workingTask = task("t-wait", "working", { title: "Fix the bug", step: "work" });
   w.tasks = [workingTask];
-  w.chats.set("chat-t-wait", {
+  w.chats.set("chat-t-wait", chat({
     id: "chat-t-wait",
     kind: "task",
     owner: "t-wait",
-    agent: "claude",
     task: workingTask,
     messages: [
-      {
-        id: "m1",
-        from: "person",
-        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
-        added: "Commit your changes before finishing.",
-        attachments: [],
-        time: 1_000_000,
-      },
+      message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", { from: "person", added: "Commit your changes before finishing.", time: 1_000_000 }),
     ],
-    questions: [],
-    answered: [],
     lastEventId: "1",
-  });
+  }));
   const delayedDetail = {
     ...workingTask,
     after: [],
@@ -2121,26 +2076,16 @@ test("an opened Brief stays open across live events and stays closed after it is
   const w = running();
   const workingTask = task("t-live", "working", { title: "Fix the bug", step: "work" });
   w.tasks = [workingTask];
-  w.chats.set("chat-t-live", {
+  w.chats.set("chat-t-live", chat({
     id: "chat-t-live",
     kind: "task",
     owner: "t-live",
-    agent: "claude",
     task: workingTask,
     messages: [
-      {
-        id: "m1",
-        from: "person",
-        text: "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.",
-        added: "Commit your changes before finishing.",
-        attachments: [],
-        time: 1_000_000,
-      },
+      message("m1", "Fix the bug\n\n---\n\n## Rules\n\nNever skip tests.", { from: "person", added: "Commit your changes before finishing.", time: 1_000_000 }),
     ],
-    questions: [],
-    answered: [],
     lastEventId: "1",
-  });
+  }));
   w.taskDetails.set("t-live", {
     ...workingTask,
     after: [],
@@ -2151,7 +2096,7 @@ test("an opened Brief stays open across live events and stays closed after it is
     brief: ".operad/brief/work.md",
     reports: [],
   });
-  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  const liveMessage = message("m2", "Looking at the tests.", { time: 2_000_000 });
   const liveCall = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
   const laterCall = { type: "item", index: 1, at: 0, item: { kind: "tool", name: "run_command", summary: "bun test", result: "ok" } };
   w.chatStreams.set("chat-t-live", {
@@ -2195,18 +2140,16 @@ test("a docked question keeps its typed answer and pick across live events, then
     choices: [{ label: "Keep them" }, { label: "Clear them" }],
   };
   w.tasks = [workingTask];
-  w.chats.set("chat-t-ask", {
+  w.chats.set("chat-t-ask", chat({
     id: "chat-t-ask",
     kind: "task",
     owner: "t-ask",
-    agent: "claude",
     task: workingTask,
-    messages: [{ id: "m1", from: "person", text: "Fix the bug", attachments: [], time: 1_000_000 }],
+    messages: [message("m1", "Fix the bug", { from: "person", time: 1_000_000 })],
     questions: [question],
-    answered: [],
     lastEventId: "1",
-  });
-  const liveMessage = { id: "m2", from: "agent", text: "Looking at the tests.", attachments: [], time: 2_000_000 };
+  }));
+  const liveMessage = message("m2", "Looking at the tests.", { time: 2_000_000 });
   const liveCall = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "ok" } };
   w.chatStreams.set("chat-t-ask", {
     body: "",
@@ -2421,17 +2364,14 @@ test("answering a question from the Inbox names the chat's agent (not the model)
       task: askedTask,
     },
   ];
-  w.chats.set("chat-t1", {
+  w.chats.set("chat-t1", chat({
     id: "chat-t1",
     kind: "task",
     owner: "t1",
-    agent: "claude",
     task: askedTask,
     messages: [],
-    questions: [],
-    answered: [],
     lastEventId: "1",
-  });
+  }));
   const app = await openApp(w);
   await app.waitFor("text:Keep them");
   await app.press("text:Keep them");
@@ -2931,7 +2871,7 @@ test("the collapsed rail (a narrow window): a round toggle, 40 by 34 items of ra
 
 // --- The raised look: the Tasks page (owner, 2026-12-19) ---------------------
 
-const TASK_ICONS: readonly { readonly id: string; readonly state: string; readonly extra: Record<string, unknown>; readonly icon: string }[] = [
+const TASK_ICONS: readonly { readonly id: string; readonly state: TaskState; readonly extra: Partial<TaskSummary>; readonly icon: string }[] = [
   { id: "a1", state: "pending", extra: { reason: "Waiting for acceptance" }, icon: "state-pending" },
   { id: "a2", state: "pending", extra: { reason: "waiting" }, icon: "state-failed" },
   { id: "a3", state: "working", extra: { step: "work" }, icon: "state-working" },
@@ -3491,20 +3431,18 @@ test("language: a review's findings show their severity in Chinese", async () =>
   const findingsJson = JSON.stringify(
     ["critical", "major", "minor", "nit"].map((severity) => ({ severity, file: "a.ts", line: 1, summary: `s ${severity}`, fix: "" })),
   );
-  w.chats.set("chat-t-rev", {
+  w.chats.set("chat-t-rev", chat({
     id: "chat-t-rev",
     kind: "task",
     owner: "t-rev",
     agent: "pi",
     task: reviewTask,
     messages: [
-      { id: "m1", from: "person", text: "Review the change.\n\n---\n\n## Review rules\n\nCheck.", added: "Read only.", sender: { type: "session", id: "s1" }, attachments: [], time: 1_000_000 },
-      { id: "m2", from: "agent", text: `One thing.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, attachments: [], time: 1_060_000 },
+      message("m1", "Review the change.\n\n---\n\n## Review rules\n\nCheck.", { from: "person", added: "Read only.", sender: { type: "session", id: "s1" }, time: 1_000_000 }),
+      message("m2", `One thing.\n\n\`\`\`findings\n${findingsJson}\n\`\`\``, { time: 1_060_000 }),
     ],
-    questions: [],
-    answered: [],
     lastEventId: "2",
-  });
+  }));
   const app = await openOn("tasks", w);
   await app.waitFor("id:filter:done");
   await app.press("id:filter:done");
@@ -3516,7 +3454,7 @@ test("language: a review's findings show their severity in Chinese", async () =>
 });
 
 // 261219-drtm part 1: how long the check took, at the right of the Checks row.
-const detailOf = (summary: ReturnType<typeof task>, extra: Record<string, unknown> = {}) => ({
+const detailOf = (summary: TaskSummary, extra: Record<string, unknown> = {}) => ({
   ...summary,
   ...UNTOLD,
   checks: ["bun test"],
@@ -3832,18 +3770,15 @@ function openedBy(by: "lead" | "person" | "older", started: boolean): World {
   const state = started ? "working" : "queued";
   const shown = task("t-q", state, { title: "Queued task", ...(started ? { step: "work" } : { reason: 'queue "default" is full' }) });
   w.tasks = [shown];
-  const sender = by === "lead" ? { sender: { type: "session", id: "lead" } } : {};
-  w.chats.set("chat-t-q", {
+  const sender: Partial<Message> = by === "lead" ? { sender: { type: "session", id: "lead" } } : {};
+  w.chats.set("chat-t-q", chat({
     id: "chat-t-q",
     kind: "task",
     owner: "t-q",
-    agent: "claude",
     task: shown,
-    messages: started ? [{ id: "m1", from: "person", text: WITH_BRIEF, added: "Commit your changes.", ...sender, attachments: [], time: 1_000_000 }] : [],
-    questions: [],
-    answered: [],
+    messages: started ? [message("m1", WITH_BRIEF, { from: "person", added: "Commit your changes.", ...sender, time: 1_000_000 })] : [],
     lastEventId: "1",
-  });
+  }));
   w.taskDetails.set("t-q", {
     ...detailOf(shown),
     instructions: [LONG],
@@ -4188,7 +4123,7 @@ function rowsWorld(): World {
   const plain = task("t1", "pending", { title: "No text", reason: undefined });
   const asked = task("t2", "pending", { title: "A long question", reason: "Waiting for acceptance" });
   const queued = task("t3", "queued", { title: "Waits for another", reason: "waiting for tasks: t1" });
-  const working = task("t4", "working", { title: "Working one", reason: LONG_LINE, step: "run" });
+  const working = task("t4", "working", { title: "Working one", reason: LONG_LINE });
   w.inbox = [
     { kind: "task", task: plain },
     { kind: "question", chat: "chat-t2", question: { id: "q1", text: LONG_LINE, askedAt: 1 }, task: asked },
@@ -4756,18 +4691,15 @@ test("fonts: every control is reached and used from the keyboard, with its acces
 function openedTask(w: World): void {
   const opened = task("t-one", "pending", { title: "Plan the release", reason: "waiting for acceptance" });
   w.tasks = [opened];
-  w.chats.set("chat-t-one", {
+  w.chats.set("chat-t-one", chat({
     id: "chat-t-one",
     kind: "task",
     owner: "t-one",
-    agent: "claude",
     task: opened,
-    messages: [{ id: "m1", from: "agent", text: "The release is ready.", attachments: [], time: 1_000_000 }],
-    questions: [],
-    answered: [],
+    messages: [message("m1", "The release is ready.", { time: 1_000_000 })],
     lastEventId: "1",
-  });
-  w.taskDetails.set("t-one", { ...opened, ...UNTOLD, checks: [] });
+  }));
+  w.taskDetails.set("t-one", { ...opened, ...UNTOLD });
 }
 
 test("fonts: the person's Reading and Code reach the open page's title, chat text and ids, and the Interface its labels", async () => {
@@ -5012,7 +4944,7 @@ for (const page of ASKING_PAGES) {
     const question = { id: "q1", text: "Keep going?", askedAt: 1 };
     w.tasks = [asked];
     w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
-    w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+    w.chats.set("chat-t2", chat({ id: "chat-t2", kind: "task", owner: "t2", task: asked, messages: [message("m1", "Go", { from: "person" })], questions: [question], lastEventId: "1" }));
     let reads = 0;
     w.inboxResponse = () => {
       reads += 1;
@@ -5042,7 +4974,7 @@ function askedWorld() {
   const question = { id: "q1", text: "Keep going?", askedAt: 1 };
   w.tasks = [asked];
   w.inbox = [{ kind: "question", chat: "chat-t2", question, task: asked }];
-  w.chats.set("chat-t2", { id: "chat-t2", kind: "task", owner: "t2", agent: "claude", task: asked, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }], questions: [question], answered: [], lastEventId: "1" });
+  w.chats.set("chat-t2", chat({ id: "chat-t2", kind: "task", owner: "t2", task: asked, messages: [message("m1", "Go", { from: "person" })], questions: [question], lastEventId: "1" }));
   return w;
 }
 
@@ -5152,23 +5084,14 @@ function scrolledWorld(): World {
   const w = pillWorld();
   const opened = task("261217-xpwm", "pending", { title: LONG_TITLE });
   w.tasks = [opened];
-  w.chats.set("chat-261217-xpwm", {
+  w.chats.set("chat-261217-xpwm", chat({
     id: "chat-261217-xpwm",
     kind: "task",
     owner: "261217-xpwm",
-    agent: "claude",
     task: opened,
-    messages: Array.from({ length: 20 }, (_, index) => ({
-      id: `m${index + 1}`,
-      from: index % 2 === 0 ? "person" : "agent",
-      text: `Message ${index + 1}: a long task chat.`,
-      attachments: [],
-      time: 1_000_000 + index * 60_000,
-    })),
-    questions: [],
-    answered: [],
+    messages: Array.from({ length: 20 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long task chat.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 })),
     lastEventId: "1",
-  });
+  }));
   return w;
 }
 
@@ -5254,8 +5177,7 @@ test("the scrolled top bar: the id is a Tab stop and Return copies it", async ()
 
 // --- A chain: one row, its links, and what each shows (boards Chain, ChainTask) ---
 
-type Progress = Record<string, unknown>;
-const link = (kind: string, doer: string, state: string, extra: Record<string, unknown> = {}): Progress => ({ kind, doer, state, runs: state === "later" ? 0 : 1, failures: 0, sentBack: 0, ...extra });
+const link = (kind: string, doer: string, state: LinkProgressState, extra: Partial<LinkProgress> = {}): LinkProgress => ({ kind, doer, state, runs: state === "later" ? 0 : 1, failures: 0, sentBack: 0, ...extra });
 const MINUTE = 60_000;
 /** One pixel, as a PNG. */
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -5268,18 +5190,23 @@ const CHAIN = [
 ];
 
 /** The task t1 as a chain, with its chat; `links` are its records and `progress` what the list says of it. */
-function chainWorld(state: string, progress: readonly Progress[], links: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
+function chainWorld(state: TaskState, progress: readonly LinkProgress[], links: readonly Record<string, unknown>[], extra: Partial<TaskSummary> = {}, more: Record<string, unknown> = {}) {
   const w = running();
   const t1 = task("t1", state, { title: "Four icons", progress, ...extra });
   w.tasks = [t1];
   w.taskDetails.set("t1", { ...detailOf(t1, { check: undefined }), chain: CHAIN, links, ...more });
-  const chat = (id: string, owner: string, text: string, of: unknown, questions: unknown[] = []) =>
-    w.chats.set(id, {
-      id, kind: "task", owner, agent: "claude", task: of, questions, answered: [], lastEventId: "1",
-      messages: [{ id: `m-${owner}`, from: "person", text, attachments: [], time: 1 }],
-    });
-  chat("chat-t1", "t1", "Draw four icons", t1);
-  return { w, t1, chat };
+  const chatOf = (id: string, owner: string, text: string, of: TaskSummary, questions: Question[] = []) =>
+    w.chats.set(id, chat({
+      id,
+      kind: "task",
+      owner,
+      task: of,
+      questions,
+      lastEventId: "1",
+      messages: [message(`m-${owner}`, text, { from: "person" })],
+    }));
+  chatOf("chat-t1", "t1", "Draw four icons", t1);
+  return { w, t1, chatOf };
 }
 
 /** Whether the text of a view has these words. */
@@ -5393,7 +5320,7 @@ test("an opened chain lists its links and shows the output of the commands that 
   w.chainReads.set("t1/links/3/output", () => ({ body: { number: 3, kind: "Test", state, output: written } }));
   w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "returned", output: "1 test failed" } }));
   w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
-  const ended = { ...t1, step: "review", progress: [progress[0], link("Test", "exec", "passed"), link("Review", "agent", "running")] };
+  const ended = { ...t1, step: "review" as const, progress: [progress[0], link("Test", "exec", "passed"), link("Review", "agent", "running")] };
   w.chatStreams.set("chat-t1", { body: "", open: true, parts: [{ delay: 20_000, body: `id: 2\ndata: ${JSON.stringify({ type: "task", task: ended })}\n\n` }] });
   const app = await openApp(w, { time: 230_000 });
   await app.press("id:nav:tasks");
@@ -5442,9 +5369,9 @@ test("an agent's link shows its chat: the task's own, and for another link the o
     { number: 2, kind: "Look", state: "passed", startedAt: 60_000, endedAt: 70_000, commit: "c1" },
     { number: 3, kind: "Page", state: "open", startedAt: 70_000, taskId: "t1-3" },
   ];
-  const { w, chat } = chainWorld("working", progress, links, { step: "work" });
+  const { w, chatOf } = chainWorld("working", progress, links, { step: "work" });
   const page = task("t1-3", "working", { title: "Page of Four icons", step: "work", chat: "t1-3" });
-  chat("t1-3", "t1-3", "Write the page", page, [{ id: "q1", text: "Which layout?", askedAt: 1 }]);
+  chatOf("t1-3", "t1-3", "Write the page", page, [{ id: "q1", text: "Which layout?", askedAt: 1 }]);
   w.chainReads.set("t1/links/1/files", () => ({ body: { commit: "c1", files: ["art/icon.png", "notes.txt"] } }));
   w.chainReads.set("t1/file?commit=c1&path=art/icon.png", () => ({ body: { path: "art/icon.png", commit: "c1", data: PNG } }));
   const app = await openApp(w, { time: 100_000 });
@@ -5561,10 +5488,10 @@ test("a review's link shows its findings in place of the Review row, and a chain
 test("a question of a link's agent is in the Inbox under its chain, and opens the chain", async () => {
   const progress = [link("Image", "agent", "passed"), link("Page", "agent", "running", { startedAt: 0 })];
   const links = [{ number: 1, kind: "Image", state: "passed", startedAt: 0, endedAt: 1 }, { number: 2, kind: "Page", state: "open", startedAt: 2, taskId: "t1-2" }];
-  const { w, t1, chat } = chainWorld("working", progress, links, { step: "work" });
+  const { w, t1, chatOf } = chainWorld("working", progress, links, { step: "work" });
   const page = task("t1-2", "working", { title: "Page of Four icons", step: "work", chat: "t1-2" });
   const question = { id: "q1", text: "Which layout?", askedAt: 1 };
-  chat("t1-2", "t1-2", "Write the page", page, [question]);
+  chatOf("t1-2", "t1-2", "Write the page", page, [question]);
   w.tasks = [t1, page];
   w.inbox = [{ kind: "question", chat: "t1-2", question, task: page }];
   const app = await openApp(w, { time: 100_000 });
@@ -5613,10 +5540,10 @@ function askingReview() {
     { number: 2, kind: "Test", state: "passed", startedAt: 1, endedAt: 2 },
     { number: 3, kind: "Review", state: "open", startedAt: 2, reviewTaskId: "t1-3", commit: "c1" },
   ];
-  const { w, t1, chat } = chainWorld("working", progress, links, { step: "review" }, { chain: CHAIN.slice(2) });
+  const { w, t1, chatOf } = chainWorld("working", progress, links, { step: "review" }, { chain: CHAIN.slice(2) });
   const review = task("t1-3", "working", { title: "Review of Four icons", step: "work", chat: "t1-3" });
   const question = { id: "q1", text: "Which lists count?", askedAt: 1 };
-  chat("t1-3", "t1-3", "Review the change", review, [question]);
+  chatOf("t1-3", "t1-3", "Review the change", review, [question]);
   w.chainReads.set("t1/links/2/output", () => ({ body: { number: 2, kind: "Test", state: "passed", output: "ok" } }));
   w.tasks = [t1, review];
   w.inbox = [{ kind: "question", chat: "t1-3", question, task: review }];
@@ -5802,10 +5729,11 @@ async function spacing(scale: number) {
   const w = running();
   openedTask(w);
   w.files.set(SETTINGS, file);
-  const chat = w.chats.get("chat-t-one") as { messages: unknown[] };
-  chat.messages.push(
-    { id: "m2", from: "person", text: "Ship it", attachments: [], time: 1_100_000 },
-    { id: "m3", from: "person", text: "Now", attachments: [{ name: "plan.md", type: "text/markdown", size: 12 }], time: 1_200_000 },
+  appendMessages(
+    w,
+    "chat-t-one",
+    message("m2", "Ship it", { from: "person", time: 1_100_000 }),
+    message("m3", "Now", { from: "person", attachments: [{ name: "plan.md", type: "text/markdown", size: 12 }], time: 1_200_000 }),
   );
   const opened = await openApp(w);
   await opened.press("id:nav:tasks");
@@ -5854,7 +5782,7 @@ test("scale: a text of two lines or more is as tall as its lines at 125 percent,
     const w = running();
     openedTask(w);
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], scale }));
-    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "person", text: long, attachments: [], time: 1_100_000 });
+    appendMessages(w, "chat-t-one", message("m2", long, { from: "person", time: 1_100_000 }));
     const app = await openApp(w, { width: 1000 });
     await app.press("id:nav:tasks");
     await app.press("id:open:t-one");
@@ -5916,8 +5844,8 @@ test("fonts: inline code in an opened brief takes the Code weight, and the rest 
   const brief = async (file: Record<string, unknown>) => {
     const w = openedBy("lead", true);
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, unknown: [1], ...file }));
-    const message = (w.chats.get("chat-t-q") as { messages: { added?: string }[] }).messages[0];
-    if (message !== undefined) message.added = "Then run `bun test` before you stop.";
+    const read = chatIn(w, "chat-t-q");
+    w.chats.set("chat-t-q", { ...read, messages: read.messages.map((said, at) => (at === 0 ? { ...said, added: "Then run `bun test` before you stop." } : said)) });
     const app = await openOn("tasks", w);
     await app.press("id:open:t-q");
     await app.waitFor("id:brief:m1");
@@ -6096,7 +6024,7 @@ test("fonts: a heading in a chat message follows the Reading weight and is never
   const headingWeight = async (file: Record<string, unknown>) => {
     const w = fontsFile(file);
     openedTask(w);
-    (w.chats.get("chat-t-one") as { messages: unknown[] }).messages.push({ id: "m2", from: "agent", text: "# A heading\n\nSome words below it.", attachments: [], time: 1_100_000 });
+    appendMessages(w, "chat-t-one", message("m2", "# A heading\n\nSome words below it.", { time: 1_100_000 }));
     const app = await openApp(w);
     await app.press("id:nav:tasks");
     await app.press("id:open:t-one");
@@ -6728,8 +6656,8 @@ test("a change of the chosen question's task leaves its answer field with what w
   expect(app.shows("text:half")).toBe(false);
 });
 
-const botList = (name: string) => ({ body: { bots: [{ id: "b1", name, agent: "claude", chat: "chat-b1" }] } });
-const slowBotList = (name: string, delay: number): StubResponse => ({ body: "", parts: [{ delay, body: JSON.stringify({ bots: [{ id: "b1", name, agent: "claude", chat: "chat-b1" }] }) }] });
+const botList = (name: string) => ({ body: { bots: [bot({ name })] } });
+const slowBotList = (name: string, delay: number): StubResponse => ({ body: "", parts: [{ delay, body: JSON.stringify({ bots: [bot({ name })] }) }] });
 
 test("the first read of the bots that ends after a later one is not shown", async () => {
   const w = running();
@@ -7134,7 +7062,7 @@ test("After it: the check mark of an id in the line belongs to the task whose vi
   ];
   w.tasks = [t1, t2, dep];
   for (const t of [t1, t2]) {
-    w.taskDetails.set(t.id, { ...t, ...UNTOLD, checks: [] });
+    w.taskDetails.set(t.id, { ...t, ...UNTOLD });
   }
   const app = await openApp(w);
   await app.waitFor("id:row:task:t1");
@@ -7318,21 +7246,19 @@ for (const scale of [100, 125]) {
   const A = "261219-aaaa";
   const B = "261219-bbbb";
   const D = "261219-dddd";
-  const opened = (id: string, text: string, state = "working") => {
+  const opened = (id: string, text: string, state: TaskState = "working") => {
     const own = task(id, state, { title: `Task ${id}`, step: "work", updatedAt: 2 });
     return {
       own,
-      chat: {
+      chat: chat({
         id: `chat-${id}`,
         kind: "task",
         owner: id,
         agent: "pi",
         task: own,
-        messages: [{ id: "m1", from: "agent", text, attachments: [], time: 1_000_000 }],
-        questions: [],
-        answered: [],
+        messages: [message("m1", text, { time: 1_000_000 })],
         lastEventId: "2",
-      },
+      }),
     };
   };
 
@@ -7368,8 +7294,8 @@ for (const scale of [100, 125]) {
   test("a chip keeps the server's steps when the task is read again, and follows a change of the steps alone", async () => {
     const w = running();
     const first = opened(A, `After ${B}.`);
-    const bot = (state: string, steps: string[], updatedAt: number) => task(B, state, { title: `Task ${B}`, steps, updatedAt });
-    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, ...UNTOLD, checks: [] });
+    const bot = (state: TaskState, steps: TaskBarStep[], updatedAt: number) => task(B, state, { title: `Task ${B}`, steps, updatedAt });
+    const detail = (summary: ReturnType<typeof bot>) => ({ ...summary, ...UNTOLD });
     w.tasks = [first.own, bot("queued", ["work"], 2)];
     w.chats.set(`chat-${A}`, first.chat);
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) }, { after: 10_000, event: taskChange(B) })];
@@ -7402,7 +7328,7 @@ for (const scale of [100, 125]) {
     await app.waitFor(`id:chip:${B}`);
     const bars = (bar: string): number => app.count(`id:chip:${B} >> id:bar:${bar}`);
     expect(bars("done")).toBe(1);
-    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], ...UNTOLD, checks: [], check: { passed: false, current: true } });
+    w.taskDetails.set(B, { ...waiting, steps: ["work", "check"], ...UNTOLD, check: { passed: false, current: true } });
     await app.clock?.runFor(10_000);
     await app.waitUntil(() => bars("bad") === 1);
     expect(bars("done")).toBe(1);
@@ -7414,7 +7340,7 @@ for (const scale of [100, 125]) {
     const waiting = task(B, "pending", { title: `Task ${B}`, updatedAt: 2 });
     w.tasks = [first.own, waiting];
     w.chats.set(`chat-${A}`, first.chat);
-    w.taskDetails.set(B, { ...waiting, ...UNTOLD, checks: [], check: { passed: false, current: true } });
+    w.taskDetails.set(B, { ...waiting, ...UNTOLD, check: { passed: false, current: true } });
     const app = await openOn("tasks", w);
     await app.waitFor(`id:open:${A}`);
     await app.press(`id:open:${A}`);
@@ -7426,7 +7352,7 @@ for (const scale of [100, 125]) {
   test("a chip in a project's chat opens the task and goes back to the project's page, which holds its ended tasks too", async () => {
     const w = running();
     w.tasks = [task(D, "done", { updatedAt: 2 })];
-    w.chats.set("chat-p1", { id: "chat-p1", kind: "project", owner: "p1", agent: "claude", messages: [{ id: "m1", from: "agent", text: `Finished ${D}.`, attachments: [], time: 1 }], questions: [], answered: [], lastEventId: "5" });
+    w.chats.set("chat-p1", chat({ id: "chat-p1", kind: "project", owner: "p1", messages: [message("m1", `Finished ${D}.`)] }));
     const app = await openOn("project:p1", w);
     await app.waitFor(`id:chip:${D}`);
     await app.press(`id:chip-id:${D}`);
@@ -7442,7 +7368,7 @@ for (const scale of [100, 125]) {
     w.tasks = [first.own, task(B, "working", { title: `Task ${B}`, step: "work", updatedAt: 2 })];
     w.chats.set(`chat-${A}`, first.chat);
     // The reply that writes the id comes after the change.
-    const reply = { id: "m2", from: "agent", text: `Waiting for ${B}.`, attachments: [], time: 2_000_000 };
+    const reply = message("m2", `Waiting for ${B}.`, { time: 2_000_000 });
     w.chatStreams.set(`chat-${A}`, { body: "", open: true, parts: [{ delay: 20_000, body: `id: 3\ndata: ${JSON.stringify({ type: "message", message: reply })}\n\n` }] });
     w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
     const app = await openOn("tasks", w);
@@ -7535,7 +7461,7 @@ for (const scale of [100, 125]) {
       checks: [],
       review: { id: "t-rev", state: "done", commit: "abc123", findings: [{ severity: "major", file: "a.ts", line: 4, summary: `Breaks ${B}`, fix: "Wait." }] },
     });
-    w.chats.set("chat-t1", { id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1 }] });
+    w.chats.set("chat-t1", chat({ id: "chat-t1", kind: "task", owner: "t1", task: own, lastEventId: "1", messages: [message("m1", "Go", { from: "person" })] }));
     const app = await openOn("tasks", w);
     await app.press("id:open:t1");
     await app.waitFor("id:finding:0");
@@ -7927,7 +7853,7 @@ test("a chain's link pills stay on one line inside the well with room, at 90, 10
     w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale, language: "zh-Hans" }));
     const after = {
       ...t1,
-      step: "check",
+      step: "check" as const,
       progress: [
         link("code", "agent", "passed", { startedAt: 0, endedAt: 60_000 }),
         link("check", "exec", "running", { startedAt: 60_000 }),
@@ -8296,10 +8222,14 @@ function stripWorld(kinds: readonly string[] = ["code", "check", "review"], mess
   const links = kinds.slice(0, ran).map((kind, index) => ({ number: index + 1, kind, state: "passed", startedAt: 0, endedAt: 1_000, commit: "c" }));
   const made = chainWorld("pending", progress, links, { reason: "waiting for acceptance" }, { chain });
   const t1 = made.t1;
-  made.w.chats.set("chat-t1", {
-    id: "chat-t1", kind: "task", owner: "t1", agent: "claude", task: t1, questions: [], answered: [], lastEventId: "1",
-    messages: Array.from({ length: messageCount }, (_, index) => ({ id: `m${index + 1}`, from: index % 2 === 0 ? "person" : "agent", text: `Message ${index + 1}: a long chat page.`, attachments: [], time: 1_000_000 + index * 60_000 })),
-  });
+  made.w.chats.set("chat-t1", chat({
+    id: "chat-t1",
+    kind: "task",
+    owner: "t1",
+    task: t1,
+    lastEventId: "1",
+    messages: Array.from({ length: messageCount }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { from: index % 2 === 0 ? "person" : "agent", time: 1_000_000 + index * 60_000 })),
+  }));
   made.w.chainReads.set("t1/links/1/files", () => ({ body: { files: [] } }));
   for (let number = 2; number <= kinds.length; number += 1) made.w.chainReads.set(`t1/links/${number}/output`, () => ({ body: { number, kind: "check", state: "passed", output: "all passed" } }));
   return { ...made, kinds };
@@ -8440,10 +8370,14 @@ test("a chain of eight links in a narrow window and at the largest scale: the st
     const detail = made.w.taskDetails.get("t1") as { chain: Record<string, unknown>[]; links: Record<string, unknown>[] };
     detail.chain[7] = { kind: "ship", doer: "agent", changes: true, reviews: false };
     detail.links[7] = { ...detail.links[7], taskId: "t1-8" };
-    made.w.chats.set("t1-8", {
-      id: "t1-8", kind: "task", owner: "t1-8", agent: "claude", task: task("t1-8", "working", { title: "Ship", step: "work", chat: "t1-8" }), questions: [], answered: [], lastEventId: "1",
-      messages: Array.from({ length: 40 }, (_, index) => ({ id: `m${index + 1}`, from: "agent", text: `Message ${index + 1}: a long chat page.`, attachments: [], time: 1_000_000 + index * 60_000 })),
-    });
+    made.w.chats.set("t1-8", chat({
+      id: "t1-8",
+      kind: "task",
+      owner: "t1-8",
+      task: task("t1-8", "working", { title: "Ship", step: "work", chat: "t1-8" }),
+      lastEventId: "1",
+      messages: Array.from({ length: 40 }, (_, index) => message(`m${index + 1}`, `Message ${index + 1}: a long chat page.`, { time: 1_000_000 + index * 60_000 })),
+    }));
     made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, scale }));
     const app = await openStripWorld(made, { time: 100_000, width: 640 });
     const strip = app.layout("id:link-strip");
@@ -8954,17 +8888,11 @@ test("a task in prepare: its first step already runs in the progress but has no 
 
 // --- A bot's chat is the bot's: its field and its replies carry the bot's name, not the agent's ------------------
 
-const namedBot = (name: string) => ({ body: { bots: [{ id: "b1", name, agent: "pi", chat: "chat-b1" }] } });
-const agentReply = { id: "m2", from: "agent", text: "On it.", attachments: [], time: 2_000 };
-const botChat = () => ({
-  id: "chat-b1",
-  kind: "bot",
-  owner: "b1",
+const namedBot = (name: string) => ({ body: { bots: [bot({ name, agent: "pi" })] } });
+const agentReply = message("m2", "On it.", { time: 2_000 });
+const botChat = () => chat({
   agent: "pi",
-  messages: [{ id: "m1", from: "person", text: "Status?", attachments: [], time: 1_000 }, agentReply],
-  questions: [],
-  answered: [],
-  lastEventId: "5",
+  messages: [message("m1", "Status?", { from: "person", time: 1_000 }), agentReply],
   waiting: [],
 });
 
@@ -9102,7 +9030,7 @@ for (const language of ["en", "zh-Hans"] as const) {
 test("a bot's chat opened by itself is titled with the bot's name, and a session's message there is signed with it, never the id", async () => {
   const w = running();
   w.botsResponse = () => namedBot("写作助手");
-  const report = { id: "m3", from: "person", text: "Done.", attachments: [], time: 3_000, sender: { type: "session", id: "s1" } };
+  const report = message("m3", "Done.", { from: "person", time: 3_000, sender: { type: "session", id: "s1" } });
   w.chats.set("chat-b1", { ...botChat(), messages: [...botChat().messages, report] });
   const app = await openOn("bot:b1", w, { width: 700 });
   // In a narrow window Back from the bot's settings opens its chat by itself, under a title.
@@ -9135,7 +9063,7 @@ test("a long bot name signs a reply on one line, cut, with the time still beside
 
 // --- A turn that runs in a chat with no task shows the working line, as a task's chat does ---------------------
 
-const turnChat = () => ({ ...botChat(), messages: [{ id: "m1", from: "person", text: "Status?", attachments: [], time: 1_000 }] });
+const turnChat = () => ({ ...botChat(), messages: [message("m1", "Status?", { from: "person", time: 1_000 })] });
 const turnFrame = (id: number, data: unknown) => `id: ${id}\ndata: ${JSON.stringify(data)}\n\n`;
 const readStep = { type: "item", index: 0, at: 0, item: { kind: "tool", name: "read_file", summary: "a.ts", result: "running" } };
 
@@ -9196,7 +9124,7 @@ for (const [language, waits, thinking, three] of [
 test("the working line of a turn goes when reply text arrives, and stays gone once the text is the message", async () => {
   const w = running();
   w.chats.set("chat-b1", turnChat());
-  const reply = { id: "m2", from: "agent", text: "Done.", attachments: [], time: 2_000 };
+  const reply = message("m2", "Done.", { time: 2_000 });
   w.chatStreams.set("chat-b1", {
     body: "",
     open: true,
@@ -9218,7 +9146,7 @@ test("the working line of a turn goes when reply text arrives, and stays gone on
 test("the working line of a turn goes when the turn ends with a failure line", async () => {
   const w = running();
   w.chats.set("chat-b1", turnChat());
-  const failure = { id: "m2", from: "agent", text: "It failed.", attachments: [], time: 2_000, failed: true };
+  const failure = message("m2", "It failed.", { time: 2_000, failed: true });
   w.chatStreams.set("chat-b1", { body: "", open: true, parts: [{ delay: 2_000, body: turnFrame(6, { type: "message", message: failure }) }] });
   const app = await openRunningBot(w);
   await app.waitFor("id:working-line");
@@ -9250,7 +9178,7 @@ test("the working line of a turn goes when the agent asks a question, and a task
   const own = task("t9", "working", { title: "Agent task", step: "work" });
   const t = running();
   t.tasks = [own];
-  t.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own, messages: [{ id: "m1", from: "person", text: "Go", attachments: [], time: 1_000 }] });
+  t.chats.set("chat-t9", { ...botChat(), id: "chat-t9", kind: "task", owner: "t9", task: own, messages: [message("m1", "Go", { from: "person", time: 1_000 })] });
   const tasks = await openApp(t, { time: 0 });
   await tasks.press("id:nav:tasks");
   await tasks.press("id:open:t9");
@@ -9523,22 +9451,19 @@ const toolbarLeft = (): number => 32;
 type TestApp = Awaited<ReturnType<typeof openApp>>;
 
 /** A task with a short chat, open from the Tasks page. */
-function chatOfTask(state: string, extra: Record<string, unknown> = {}): World {
+function chatOfTask(state: TaskState, extra: Partial<TaskSummary> = {}): World {
   const w = running();
   const opened = task("t1", state, { title: "Short title", reason: "waiting for acceptance", ...extra });
   w.tasks = [opened];
-  w.chats.set("chat-t1", {
+  w.chats.set("chat-t1", chat({
     id: "chat-t1",
     kind: "task",
     owner: "t1",
-    agent: "claude",
     task: opened,
-    messages: [{ id: "m1", from: "person", text: "Start.", attachments: [], time: 1_000_000 }],
-    questions: [],
-    answered: [],
+    messages: [message("m1", "Start.", { from: "person", time: 1_000_000 })],
     lastEventId: "1",
-  });
-  w.taskDetails.set("t1", { ...opened, ...UNTOLD, checks: [] });
+  }));
+  w.taskDetails.set("t1", { ...opened, ...UNTOLD });
   return w;
 }
 
@@ -9551,7 +9476,7 @@ function inPane(app: TestApp, pane: string, id: string): { readonly x: number; r
   return { x: box.x - area.x - border, right: box.x + box.width - (area.x + area.width - border) };
 }
 
-async function openTaskPage(state: string, width: number, extra: Record<string, unknown> = {}): Promise<TestApp> {
+async function openTaskPage(state: TaskState, width: number, extra: Partial<TaskSummary> = {}): Promise<TestApp> {
   const app = await openApp(chatOfTask(state, extra), { width });
   await app.waitFor("id:nav:tasks");
   await app.press("id:nav:tasks");
@@ -9781,8 +9706,8 @@ function topicWorld(): World {
     topic(5, "Old laptop", 60, { closed: true }),
     topic(3, "Reading list", 30),
   ];
-  for (const chat of ["bot-b1.topic-1", "bot-b1.telegram-555-7", "bot-b1.topic-3", "bot-b1.topic-4", "bot-b1.topic-5", "bot-b1.topic-6"]) {
-    w.chats.set(chat, { id: chat, kind: "bot", owner: "b1", agent: "claude", messages: [], questions: [], answered: [], lastEventId: "1" });
+  for (const id of ["bot-b1.topic-1", "bot-b1.telegram-555-7", "bot-b1.topic-3", "bot-b1.topic-4", "bot-b1.topic-5", "bot-b1.topic-6"]) {
+    w.chats.set(id, chat({ id, lastEventId: "1" }));
   }
   return w;
 }
@@ -10362,38 +10287,21 @@ test("language: a task's waiting reason comes from its server code, and an unkno
 
 test("language: a note in a chat comes from its server code, and an unknown code shows the server's English", async () => {
   const w = speaking("zh-Hans");
-  w.chats.set("chat-p1", {
+  w.chats.set("chat-p1", chat({
     id: "chat-p1",
     kind: "project",
     owner: "p1",
-    agent: "claude",
     messages: [
-      {
-        id: "m1",
-        from: "note",
-        text: "Accepted after review r1.",
-        line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
-        attachments: [],
-        time: 1_000,
-      },
-      { id: "m2", from: "note", text: "A future line.", line: { code: "future-note", text: "A future line." }, attachments: [], time: 2_000 },
-      {
-        id: "m3",
-        from: "note",
-        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
-        line: {
+      message("m1", "Accepted after review r1.", { from: "note", line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: 1_000 }),
+      message("m2", "A future line.", { from: "note", line: { code: "future-note", text: "A future line." }, time: 2_000 }),
+      message("m3", "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.", { from: "note", line: {
           code: "task-conflicts",
           text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
           branch: "main",
-        },
-        attachments: [],
-        time: 3_000,
-      },
+        }, time: 3_000 }),
     ],
-    questions: [],
-    answered: [],
     lastEventId: "2",
-  });
+  }));
   const app = await openOn("project:p1", w);
   await app.waitFor("text:已按审查 r1 验收。");
   expect(app.shows("text:A future line.")).toBe(true);
@@ -10407,44 +10315,17 @@ test("language: a person's message sent by the server uses its line code in Chin
     ["en", "Accepted after review r1."],
   ] as const) {
     const w = speaking(language);
-    w.chats.set("chat-p1", {
+    w.chats.set("chat-p1", chat({
       id: "chat-p1",
       kind: "project",
       owner: "p1",
-      agent: "claude",
       messages: [
-        {
-          id: "m1",
-          from: "person",
-          sender: { type: "server" },
-          text: "Accepted after review r1.",
-          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
-          attachments: [],
-          time: 1_000,
-        },
-        {
-          id: "m2",
-          from: "person",
-          sender: { type: "server" },
-          text: "A future line.",
-          line: { code: "future-note", text: "A future line." },
-          attachments: [],
-          time: 2_000,
-        },
-        {
-          id: "m3",
-          from: "person",
-          sender: { type: "server" },
-          text: 't1 "one" is closed',
-          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
-          attachments: [],
-          time: 3_000,
-        },
+        message("m1", "Accepted after review r1.", { from: "person", sender: { type: "server" }, line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: 1_000 }),
+        message("m2", "A future line.", { from: "person", sender: { type: "server" }, line: { code: "future-note", text: "A future line." }, time: 2_000 }),
+        message("m3", 't1 "one" is closed', { from: "person", sender: { type: "server" }, line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" }, time: 3_000 }),
       ],
-      questions: [],
-      answered: [],
       lastEventId: "2",
-    });
+    }));
     const app = await openOn("project:p1", w);
     await app.waitFor(`text:${known}`);
     expect(app.shows("text:A future line.")).toBe(true);
@@ -10683,7 +10564,7 @@ test("the Notifications section in Chinese", async () => {
 
 const skillChat = () => ({
   ...botChat(),
-  settings: { model: { isDefault: true }, effort: { isDefault: true }, access: { isDefault: true }, options: { models: ["a/one"], typed: false, efforts: ["low"], access: ["plan"] } },
+  settings: { model: { isDefault: true }, effort: { isDefault: true }, access: { isDefault: true }, options: { models: ["a/one"], typed: false, efforts: ["low"], access: ["plan" as const] } },
 });
 
 test('"/" lists the bot\'s skills after the commands, and choosing one puts its name in the field and sends nothing', async () => {
@@ -10791,13 +10672,13 @@ test("a task event read with its detail keeps a held review task's chip at one b
   const B = "261219-bbbb";
   const review =task(B, "working", { title: "Review of Own task", step: "work", reviewOf: "t9", updatedAt: 2 });
   w.tasks = [own, review];
-  w.chats.set("chat-t9", { id: "chat-t9", kind: "task", owner: "t9", agent: "claude", task: own, questions: [], answered: [], lastEventId: "1", messages: [{ id: "m1", from: "person", text: `See ${B}.`, attachments: [], time: 1 }] });
+  w.chats.set("chat-t9", chat({ id: "chat-t9", kind: "task", owner: "t9", task: own, lastEventId: "1", messages: [message("m1", `See ${B}.`, { from: "person" })] }));
   w.changeStreams = [changesAt({ after: 10_000, event: taskChange(B) })];
   const app = await openOn("tasks", w, { time: 0 });
   await app.press("id:open:t9");
   await app.waitFor(`id:chip:${B} >> id:bar:now`);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
-  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, ...UNTOLD, checks: [] });
+  w.taskDetails.set(B, { ...review, state: "pending", updatedAt: 3, ...UNTOLD });
   await app.clock?.runFor(10_000);
   await app.waitUntil(() => app.accessibility(`id:chip-id:${B}`)?.label?.includes("Pending") === true);
   expect(app.count(`id:chip:${B} >> id:bar:todo`)).toBe(0);
@@ -10860,7 +10741,7 @@ test("the skills button stands between the plus and the model's name, and its me
 
 test("with messages waiting over the field, the skills menu still opens 8 above the field and 22 in", async () => {
   const w = skillWorld();
-  const waiting = ["First", "Second"].map((text, index) => ({ id: `w${index}`, from: "person", text, attachments: [], time: 2_000 + index }));
+  const waiting = ["First", "Second"].map((text, index) => message(`w${index}`, text, { from: "person", time: 2_000 + index }));
   w.chats.set("chat-b1", { ...skillChat(), agent: "claude", waiting });
   const app = await openSkills(w);
   const popup = box(app, "id:skills-popup");
@@ -11046,7 +10927,7 @@ function jumpWorld(after: readonly (readonly [number, unknown])[] = []) {
   made.w.chatStreams.set("chat-t1", { body: "", open: true, parts: after.map(([delay, event], index) => ({ delay, body: turnFrame(index + 2, event) })) });
   return made;
 }
-const laterMessage = (id: string, text = `A later message ${id}.`) => ({ type: "message", message: { id, from: "agent", text, attachments: [], time: 9_000_000 } });
+const laterMessage = (id: string, text = `A later message ${id}.`) => ({ type: "message", message: message(id, text, { time: 9_000_000 }) });
 const listHeight = (app: Awaited<ReturnType<typeof openApp>>): number => app.layout("id:messages")?.height ?? Number.NaN;
 /** Whether the message's row ends inside the list's view. */
 const inView = (app: Awaited<ReturnType<typeof openApp>>, id: string): boolean => {
@@ -11206,8 +11087,7 @@ test("jump: a chat left at its end comes back to its end with what arrived, and 
 
 test("jump: with a question docked the button stands above the dock, and in Chinese its name is Chinese", async () => {
   const made = jumpWorld([[5_000, laterMessage("m41")]]);
-  const chat = made.w.chats.get("chat-t1") as Record<string, unknown>;
-  made.w.chats.set("chat-t1", { ...chat, questions: [{ id: "q1", text: "Keep old chats?", askedAt: 1, freeText: true }] });
+  made.w.chats.set("chat-t1", { ...chatIn(made.w, "chat-t1"), questions: [{ id: "q1", text: "Keep old chats?", askedAt: 1, freeText: true }] });
   const app = await openApp(made.w, { time: 100_000, languages: ["zh-CN"] });
   await app.press("id:nav:tasks");
   await app.press("id:open:t1");

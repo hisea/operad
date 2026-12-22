@@ -4,7 +4,9 @@
 // is a stand-in (./stand-in.ts) and the keychain a map.
 import { expect, open, test, type App } from "nsh/test";
 import { openPhone } from "./test-app";
-import { event, makeStandIn, OTHER_SERVER, routes, SERVER, task, TOKEN, type StandIn } from "./stand-in";
+import { OTHER_SERVER, SERVER, TOKEN, chatIn, event, makeStandIn, routes, type StandIn } from "./stand-in";
+import { chat, message, task } from "../../desktop/test/fixtures";
+import type { AnsweredQuestion, LinkProgress, Message, Question, TaskDetail, TaskState, TaskSummary } from "../../desktop/src/api/operad-api";
 
 const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 const MINUTE = 60_000;
@@ -25,7 +27,7 @@ function openApp(w: StandIn, options: Options = {}): Promise<App> {
   });
 }
 
-const detailOf = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+const detailOf = (id: string, extra: Partial<TaskDetail> = {}): Record<string, unknown> => ({
   ...task(id, { title: `Task ${id}` }),
   after: [],
   checks: [],
@@ -36,22 +38,22 @@ const detailOf = (id: string, extra: Record<string, unknown> = {}): Record<strin
   ...extra,
 });
 
-const person = (id: string, text: string, time = NOW - 10 * MINUTE) => ({ id, from: "person", text, attachments: [], time });
-const agent = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, from: "agent", text, attachments: [], time: NOW - 5 * MINUTE, ...extra });
+const person = (id: string, text: string, time = NOW - 10 * MINUTE) => message(id, text, { from: "person", time });
+const agent = (id: string, text: string, extra: Partial<Message> = {}) => message(id, text, { time: NOW - 5 * MINUTE, ...extra });
 
 interface ChatOptions {
-  readonly messages?: readonly unknown[];
-  readonly questions?: readonly unknown[];
-  readonly answered?: readonly unknown[];
-  readonly state?: string;
+  readonly messages?: readonly Message[];
+  readonly questions?: readonly Question[];
+  readonly answered?: readonly AnsweredQuestion[];
+  readonly state?: TaskState;
   readonly agent?: string;
-  readonly summary?: Record<string, unknown>;
+  readonly summary?: Partial<TaskSummary>;
 }
 
 /** Puts a task, its detail and its chat in the stand-in, and the task in the Inbox. */
 function withTask(w: StandIn, id: string, options: ChatOptions = {}): void {
   const summary = task(id, { title: `Task ${id}`, state: options.state ?? "working", step: "work", model: "anthropic/sonnet", updatedAt: NOW - MINUTE, ...options.summary });
-  w.chats[`chat-${id}`] = {
+  w.chats[`chat-${id}`] = chat({
     id: `chat-${id}`,
     kind: "task",
     owner: id,
@@ -60,8 +62,7 @@ function withTask(w: StandIn, id: string, options: ChatOptions = {}): void {
     messages: options.messages ?? [person("m1", "Do the work")],
     questions: options.questions ?? [],
     answered: options.answered ?? [],
-    lastEventId: "5",
-  };
+  });
   w.details[id] ??= detailOf(id, summary);
   w.inbox = () => ({ body: { items: [{ kind: "task", task: summary }] } });
 }
@@ -440,7 +441,7 @@ test("Done on failed checks asks first, without a call, and says why; Done anywa
 
 test("Done on a failed chain shows its reason from the server's Chinese line", async () => {
   const w = makeStandIn();
-  const progress = [{ kind: "Test", doer: "exec", state: "failed", runs: 1, failures: 1, sentBack: 0 }];
+  const progress: LinkProgress[] = [{ kind: "Test", doer: "exec", state: "failed", runs: 1, failures: 1, sentBack: 0 }];
   withTask(w, "t1", {
     state: "pending",
     summary: {
@@ -484,7 +485,7 @@ test("the message field has the text and the send button, sends the person's wor
   const w = makeStandIn();
   withTask(w, "t1", { messages: [person("m1", "Do the work")] });
   w.answers["/v1/chats/chat-t1/messages"] = (body) => ({
-    body: { chat: "chat-t1", delivered: true, message: { id: "m-sent", from: "person", text: JSON.parse(body).text, attachments: [], time: NOW } },
+    body: { chat: "chat-t1", delivered: true, message: message("m-sent", JSON.parse(body).text, { from: "person", time: NOW }) },
   });
   const app = await openTask(w, "t1");
   await app.waitFor("id:draft");
@@ -541,7 +542,7 @@ test("what is written while a message is sent stays in the field, and a refused 
 });
 
 /** A chat of `count` messages, the person's and an agent's by turns. */
-function longChat(count: number): unknown[] {
+function longChat(count: number): Message[] {
   return Array.from({ length: count }, (_, index) =>
     index % 2 === 0 ? person(`m${index}`, `Message number ${index}`, NOW - (count - index) * MINUTE) : agent(`m${index}`, `Message number ${index}`, { time: NOW - (count - index) * MINUTE }),
   );
@@ -679,10 +680,10 @@ test("a stream that ends shows Reconnecting… under the title and reads on from
 
 test("a task that runs a chain shows its state, its steps as tabs, and the chat of the code step", async () => {
   const w = makeStandIn();
-  const progress = [
-    { kind: "work", doer: "agent", state: "passed" },
-    { kind: "check", doer: "exec", state: "running" },
-    { kind: "review", doer: "agent", state: "later" },
+  const progress: LinkProgress[] = [
+    { kind: "work", doer: "agent", state: "passed", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "check", doer: "exec", state: "running", runs: 1, failures: 0, sentBack: 0 },
+    { kind: "review", doer: "agent", state: "later", runs: 0, failures: 0, sentBack: 0 },
   ];
   withTask(w, "t1", { state: "working", summary: { progress }, messages: [person("m1", "Do the work"), agent("m2", "Built it.")] });
   w.details["t1"] = detailOf("t1", { title: "Task t1", state: "working", progress, check: { passed: true, current: true }, review: { id: "r1", state: "done", commit: "abc", findings: [] }, links: [{ number: 1, kind: "work", state: "passed", startedAt: 1_000, endedAt: 60_000, taskId: "t1-work" }, { number: 2, kind: "check", state: "running", startedAt: 61_000 }, { number: 3, kind: "review", state: "later", startedAt: 0, reviewTaskId: "r1" }] });
@@ -896,7 +897,7 @@ test("a reply to a pending task says the task is working again, and the send but
   const w = makeStandIn();
   pending(w);
   w.answers["/v1/chats/chat-t1/messages"] = (body) => ({
-    body: { chat: "chat-t1", delivered: true, message: { id: "m-sent", from: "person", text: JSON.parse(body).text, attachments: [], time: NOW } },
+    body: { chat: "chat-t1", delivered: true, message: message("m-sent", JSON.parse(body).text, { from: "person", time: NOW }) },
   });
   const app = await openTask(w, "t1");
   await app.waitFor("id:draft");
@@ -988,34 +989,13 @@ test("a note in a chat comes from its server code, and an unknown code shows the
   withTask(w, "t1", {
     messages: [
       person("m1", "Do the work"),
-      {
-        id: "m2",
-        from: "note",
-        text: "Accepted after review r1.",
-        line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
-        attachments: [],
-        time: NOW - 4 * MINUTE,
-      },
-      {
-        id: "m3",
-        from: "note",
-        text: "A future line.",
-        line: { code: "future-note", text: "A future line." },
-        attachments: [],
-        time: NOW - 3 * MINUTE,
-      },
-      {
-        id: "m4",
-        from: "note",
-        text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
-        line: {
+      message("m2", "Accepted after review r1.", { from: "note", line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: NOW - 4 * MINUTE }),
+      message("m3", "A future line.", { from: "note", line: { code: "future-note", text: "A future line." }, time: NOW - 3 * MINUTE }),
+      message("m4", "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.", { from: "note", line: {
           code: "task-conflicts",
           text: "The task conflicts with the latest main. Merge the latest main into the task branch, resolve the conflict, and continue.",
           branch: "main",
-        },
-        attachments: [],
-        time: NOW - 2 * MINUTE,
-      },
+        }, time: NOW - 2 * MINUTE }),
     ],
   });
   const app = await openTask(w, "t1", { languages: ["zh-CN"] });
@@ -1035,33 +1015,9 @@ test("a person's message sent by the server uses its line code in Chinese, falls
     withTask(w, "t1", {
       messages: [
         person("m1", "Do the work"),
-        {
-          id: "m2",
-          from: "person",
-          sender: { type: "server" },
-          text: "Accepted after review r1.",
-          line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" },
-          attachments: [],
-          time: NOW - 4 * MINUTE,
-        },
-        {
-          id: "m3",
-          from: "person",
-          sender: { type: "server" },
-          text: "A future line.",
-          line: { code: "future-note", text: "A future line." },
-          attachments: [],
-          time: NOW - 3 * MINUTE,
-        },
-        {
-          id: "m4",
-          from: "person",
-          sender: { type: "server" },
-          text: 't1 "one" is closed',
-          line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" },
-          attachments: [],
-          time: NOW - 2 * MINUTE,
-        },
+        message("m2", "Accepted after review r1.", { from: "person", sender: { type: "server" }, line: { code: "accepted-after-review", text: "Accepted after review r1.", id: "r1" }, time: NOW - 4 * MINUTE }),
+        message("m3", "A future line.", { from: "person", sender: { type: "server" }, line: { code: "future-note", text: "A future line." }, time: NOW - 3 * MINUTE }),
+        message("m4", 't1 "one" is closed', { from: "person", sender: { type: "server" }, line: { code: "task-status", text: 't1 "one" is closed', id: "t1", title: "one", state: "closed" }, time: NOW - 2 * MINUTE }),
       ],
     });
     const app = await openTask(w, "t1", { languages: [locale] });
@@ -1122,7 +1078,7 @@ test("in a report and in the result a task's id is a chip that opens the task, a
   const named = "261220-3zrd";
   const other = task(named, { title: "Fix the pairing", state: "done", chat: "chat-named" });
   w.tasks = [other];
-  w.chats["chat-named"] = { id: "chat-named", kind: "task", owner: "p1", agent: "claude", task: other, messages: [agent("n1", "Paired.")], questions: [], answered: [], lastEventId: "5" };
+  w.chats["chat-named"] = chat({ id: "chat-named", kind: "task", owner: "p1", task: other, messages: [agent("n1", "Paired.")] });
   w.details[named] = detailOf(named, other);
   reporting(w, {
     reports: [report(`Waits for ${named}.\n\nSee [the notes](https://example.test/notes).`)],
@@ -1270,7 +1226,7 @@ test("the reports stay when a reply is sent", async () => {
 test("a task whose round waits for a place says so with no time, until its agent starts", async () => {
   const w = makeStandIn();
   withTask(w, "t1", { messages: [person("m1", "Look")] });
-  w.chats["chat-t1"] = { ...(w.chats["chat-t1"] as Record<string, unknown>), waiting: [], waitsForPlace: true };
+  w.chats["chat-t1"] = { ...chatIn(w, "chat-t1"), waiting: [], waitsForPlace: true };
   w.chatStreams["chat-t1"] = { body: "", parts: [{ body: `data: ${JSON.stringify({ type: "place", waits: false, runs: true })}\n\n`, delay: 5_000 }] };
   const app = await openTask(w, "t1");
   await app.waitFor("id:working-line >> text:waiting for a place");
