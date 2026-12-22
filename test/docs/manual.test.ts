@@ -88,6 +88,29 @@ describe("the settings in the manual", () => {
     expect(missing).toEqual([]);
   });
 
+  test("a setting of a shared shape names the shape, and the shape's line says every form its schema takes", () => {
+    const page = PAGES.get("settings-theme.md") ?? "";
+    const rows = new Map(settingRows(readSchema("desktop/theme.schema.json")).map((row) => [row.path, row]));
+    const forms: Readonly<Record<string, { readonly used: string; readonly says: readonly string[] }>> = {
+      "<color>": { used: "color.now", says: ["`#rgb`", "`#rgba`", "`#rrggbb`", "`#rrggbbaa`", "`oklch(", "`{color.now}`"] },
+      "<font family>": { used: "font.read", says: ['`"Inter"`', '`["Inter", "sans-serif"]`', "`{font.sans}`"] },
+      "<size>": { used: "radius.8", says: ["0 or more", '`{ "value": 12, "unit": "px" }`', "`12px`", "`{size.control}`"] },
+      "<number>": { used: "opacity.disabled", says: ["from 0 to 1", "another token"] },
+      "<shadow>": { used: "shadow.pop", says: ["`inset`", "`#rrggbb`", "`rgb()`", "`rgba()`", "`0 1px 2px rgba(0,0,0,.2)`", "`{shadow.lift}`"] },
+    };
+    for (const [shape, { used, says }] of Object.entries(forms)) {
+      expect([used, rows.get(used)?.type]).toEqual([used, `\`${shape}\``]);
+      const line = page.split("\n").find((one) => one.startsWith(`- \`${shape}\` (`)) ?? "";
+      expect([shape, says.filter((form) => !line.includes(form))]).toEqual([shape, []]);
+    }
+    // No setting of any file is of a shape that has no line.
+    for (const path of SCHEMAS) {
+      const listed = settingRows(readSchema(path));
+      const named = listed.flatMap((row) => /^`(<[a-z ]+>)`$/u.exec(row.type)?.[1] ?? []);
+      expect([path, named.filter((shape) => !listed.some((row) => row.path === shape && row.text !== ""))]).toEqual([path, []]);
+    }
+  });
+
   test("the lists and the desktop app's copy are what the schemas and the pages say now", () => {
     expect([...outOfDate().keys()]).toEqual([]);
     expect(readFileSync(join(ROOT, DESKTOP_COPY), "utf8")).toBe(desktopCopy(PAGES));
@@ -133,7 +156,7 @@ const NOT_SETTINGS = new Set([
   "env",
   // Files.
   "agents.json", "bots.json", "desktop.json", "desktop-updates.json", "listen.json", "mcp-secrets.json", "projects.json", "tailnet.json",
-  "telegram.json", "profile.md", "review.md", "work.md", "serve.log", "store.sqlite", "operad.app",
+  "telegram.json", "profile.md", "review.md", "work.md", "serve.log", "store.sqlite", "operad.app", "light.tokens",
   // The tools of a session that leads tasks.
   "accept_task", "answer_question", "change_schedule", "close_task", "dismiss_findings", "list_inbox", "list_projects", "list_scheduled",
   "list_tasks", "move_task_to_front", "open_review", "open_task", "pause_scheduled", "propose_settings_change", "read_project_settings",

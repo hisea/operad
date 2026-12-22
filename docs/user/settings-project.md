@@ -70,6 +70,7 @@ An agent's proposal cannot loosen a limit. Only you, in the file, can:
 - `check.flakyTask` (whole number; default `2`; 0 or more): How many passes on rerun make a test flaky; 0 turns tracking off.
 - `check.loadLimit` (number; no default; more than 0): The machine's load average below which a failed check is trusted. A check that ran out of time waits until the load is below it and runs once more. Unset uses the number of processor cores.
 - `check.flakyLoadLimit` (number; no default; more than 0): The machine's load average from which a failure that later passed does not count a test as flaky. Unset uses twice the number of processor cores.
+- `<check command>` (text or group): A check command: a shell line, or an object with how a failed test is found and run again alone.
 - `<check command>.run` (text; required; not empty): The shell line, run in the task's folder. It passes when it exits 0.
 - `<check command>.queue` (text; no default; not empty): The queue this check runs in, one of the project's queues without agents. It decides the machine the check runs on (the queue's workerNode). Absent means the checks queue.
 - `<check command>.failed` (group; no default): How the failed tests are found in this check's log and run again alone. Without it a failed check names no tests.

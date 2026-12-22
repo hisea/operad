@@ -57,27 +57,32 @@ const ROOT_PLACEHOLDERS: Readonly<Record<string, readonly string[]>> = {
   "https://operad.io/schemas/mcp-secrets.schema.json": ["<bot>", "<server>", "<NAME>"],
 };
 
-/** A shape used in several places is listed once, under this name. */
+/** A shape used in several places is listed once, under this name, with what it takes. */
 const SHARED_SHAPES: Readonly<Record<string, string>> = {
   checkCommand: "<check command>",
+  color: "<color>",
+  fontFamily: "<font family>",
   dimension: "<size>",
+  number: "<number>",
+  shadow: "<shadow>",
 };
 
-/** What a value of a named shape is called. */
+/** The type of a setting of a named shape; the shape's own line says what it takes. */
 const SHAPE_WORDS: Readonly<Record<string, string>> = {
   checkCommand: "check command",
-  dimension: "size",
-  color: "color",
-  fontFamily: "font family",
-  number: "number from 0 to 1",
-  shadow: "shadow",
+  dimension: "`<size>`",
+  color: "`<color>`",
+  fontFamily: "`<font family>`",
+  number: "`<number>`",
+  shadow: "`<shadow>`",
 };
 
 /** The keys that belong to the file format, the same wherever they are. */
 const FORMAT_KEYS: Readonly<Record<string, string>> = {
   $schema: "The address of this file's JSON Schema, for an editor. It changes nothing in operad.",
   $value: "The value of the token.",
-  $type: "The kind of the token, as the Design Tokens format names it.",
+  $type:
+    "The kind of the token, as the Design Tokens format names it. It may be left out. If given, it is `color` in color and surface, `fontFamily` in font, `dimension` in size, radius and space, `number` in opacity and `shadow` in shadow.",
   $description: "A note for the reader of the file.",
   $extensions: "Data of other programs, kept as it is.",
 };
@@ -123,6 +128,10 @@ function typeWords(schema: Schema, root: Schema): string {
     const values: readonly unknown[] = Array.isArray(schema["enum"]) ? schema["enum"] : [schema["const"]];
     if (values.every((value) => typeof value === "number")) return "number";
     return values.every((value) => typeof value === "boolean") ? "true or false" : "text";
+  }
+  const choices = [...records(schema["oneOf"]), ...records(schema["anyOf"])];
+  if (schema["type"] === undefined && choices.length > 0) {
+    return [...new Set(choices.map((choice) => typeWords(choice, root)))].join(" or ");
   }
   const kinds: readonly unknown[] = Array.isArray(schema["type"]) ? schema["type"] : [schema["type"]];
   return kinds
@@ -242,7 +251,11 @@ export function settingRows(root: Schema): readonly SettingRow[] {
 
   inside("", root, "");
   for (const [name, title] of Object.entries(SHARED_SHAPES)) {
-    if (isRecord(root["$defs"]) && root["$defs"][name] !== undefined) inside(title, defOf(root, name), name);
+    if (!isRecord(root["$defs"]) || root["$defs"][name] === undefined) continue;
+    const shape = defOf(root, name);
+    const text = shape["description"];
+    rows.push({ path: title, type: typeWords(shape, root), fallback: "", allowed: "", text: typeof text === "string" ? text : "" });
+    inside(title, shape, name);
   }
   return rows;
 }
