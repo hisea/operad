@@ -124,6 +124,85 @@ test("a watch filters replay and new facts by kind", async () => {
   }
 });
 
+test("a watch of some objects gets their facts alone, without the data of a stored object when it asks for none", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    const write = (): void => {
+      store.put("note", "a", { text: "one" }, "seed");
+      store.put("note", "b", { text: "two" }, "seed");
+      store.put("book", "a", { text: "three" }, "seed");
+      store.put("book", "b", { text: "four" }, "seed");
+      store.append([
+        { kind: "said", payload: { text: "five" }, cause: "seed", object: { type: "note", id: "a" } },
+        { kind: "said", payload: { text: "six" }, cause: "seed" },
+      ]);
+    };
+    write();
+    const seen: Fact[] = [];
+    const whole: unknown[] = [];
+    const objects = [{ type: "note", id: "a" }, { type: "book" }];
+    store.watch((fact) => seen.push(fact), { after: 0, objects, objectData: false });
+    store.watch((fact) => whole.push(fact.payload), { after: 0, objects });
+    const replayed = seen.splice(0);
+    expect(replayed.map((fact) => fact.seq)).toEqual([1, 3, 4, 5]);
+    expect(replayed.map((fact) => fact.payload)).toEqual([null, null, null, { text: "five" }]);
+    expect(whole.splice(0)[0]).toEqual({ data: { text: "one" } });
+    // A new fact comes as a replayed one does.
+    write();
+    expect(seen.map((fact) => fact.seq)).toEqual([7, 9, 10, 11]);
+    expect(seen.map((fact) => fact.payload)).toEqual([null, null, null, { text: "five" }]);
+    expect(whole[0]).toEqual({ data: { text: "one" } });
+  } finally {
+    store.close();
+  }
+});
+
+test("a long replay is read in pages, and what a listener writes meanwhile comes after it", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const queries: string[] = [];
+  const store = openStore({ path, follow: false, onQuery: (sql) => queries.push(sql) });
+  try {
+    store.append(Array.from({ length: 450 }, (_, n) => ({ kind: "old", payload: { n }, cause: "seed" })));
+    queries.length = 0;
+    const seen: number[] = [];
+    const readsAt: number[] = [];
+    store.watch(
+      (fact) => {
+        seen.push(fact.seq);
+        readsAt.push(queries.filter((sql) => sql.includes("LIMIT 200")).length);
+        if (fact.seq === 10) store.append([{ kind: "new", payload: {}, cause: "replay" }]);
+      },
+      { after: 0 },
+    );
+    expect(seen).toEqual(Array.from({ length: 451 }, (_, n) => n + 1));
+    // A page is read only once the one before it was handed on.
+    expect([readsAt[0], readsAt[199], readsAt[200], readsAt[400]]).toEqual([1, 1, 2, 3]);
+  } finally {
+    store.close();
+  }
+});
+
+test("a watch that begins inside a delivery gets its replay before the facts written after it", async () => {
+  const path = join(await tempRoot(), "store.sqlite");
+  const store = openStore({ path, follow: false });
+  try {
+    store.append(Array.from({ length: 250 }, (_, n) => ({ kind: "old", payload: { n }, cause: "seed" })));
+    const inner: number[] = [];
+    let begun = false;
+    store.watch(() => {
+      if (begun) return;
+      begun = true;
+      store.append([{ kind: "new", payload: {}, cause: "outer" }]);
+      store.watch((fact) => inner.push(fact.seq), { after: 0 });
+    });
+    store.append([{ kind: "new", payload: {}, cause: "seed" }]);
+    expect(inner).toEqual(Array.from({ length: 252 }, (_, n) => n + 1));
+  } finally {
+    store.close();
+  }
+});
+
 test("a watch learns of another connection's append through the injected poll", async () => {
   const path = join(await tempRoot(), "store.sqlite");
   const timer = fireableRepeat();
