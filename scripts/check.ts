@@ -40,6 +40,7 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -825,9 +826,13 @@ export interface TestStep {
 export interface TestStepContext {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Takes the step's output as it comes; a step that runs alone is given it. */
+  readonly onOutput?: ((text: string) => void) | undefined;
 }
 
 export interface TestStepOutcome {
+  /** The output already went to `onOutput`, so it is not written again. */
+  readonly passedOn?: boolean | undefined;
   readonly exitCode: number;
   readonly output: string;
   readonly junitXml?: string | undefined;
@@ -922,6 +927,7 @@ async function spawnTestStep(
   const outputPath = step.reportPath.replace(/\.xml$/, ".out");
   const fd = openSync(outputPath, "w");
   let exitCode = 1;
+  const follow = context.onOutput === undefined ? undefined : followFile(outputPath, context.onOutput);
   try {
     const child = Bun.spawn(["bun", ...step.args], {
       cwd: context.cwd,
@@ -933,6 +939,7 @@ async function spawnTestStep(
     exitCode = await child.exited;
   } finally {
     closeSync(fd);
+    follow?.end();
   }
   let output = "";
   try {
@@ -949,7 +956,36 @@ async function spawnTestStep(
   return {
     exitCode,
     output,
+    passedOn: follow !== undefined,
     ...(junitXml === undefined ? {} : { junitXml }),
+  };
+}
+
+/** How often the output of a step that runs alone is looked at. */
+const FOLLOW_MS = 500;
+
+/**
+ * Passes on what is added to `path` while a step writes it. The step keeps a
+ * file and not a pipe, so a process it leaves behind cannot hold the run open.
+ */
+function followFile(path: string, onOutput: (text: string) => void): { end(): void } {
+  const fd = openSync(path, "r");
+  const decoder = new TextDecoder();
+  const buffer = Buffer.alloc(64 * 1024);
+  let at = 0;
+  const pass = (): void => {
+    for (let read = readSync(fd, buffer, 0, buffer.length, at); read > 0; read = readSync(fd, buffer, 0, buffer.length, at)) {
+      at += read;
+      onOutput(decoder.decode(buffer.subarray(0, read), { stream: true }));
+    }
+  };
+  const timer = setInterval(pass, FOLLOW_MS);
+  return {
+    end() {
+      clearInterval(timer);
+      pass();
+      closeSync(fd);
+    },
   };
 }
 
@@ -1065,8 +1101,10 @@ export interface RunTestsOutcome {
 
 /**
  * Runs the light tests and the heavy tests beside each other in worker
- * processes, then any serial tests alone. Each step's whole output is written
- * in one piece so two steps never interleave line by line. Any failed step
+ * processes, then any serial tests alone. The whole output of the light and of
+ * the heavy step is written in one piece so the two never interleave line by
+ * line; a serial step runs alone, and its output is written as it comes, so
+ * the check's watch for silence sees a long one at work. Any failed step
  * fails the run; leftover temporary entries use the old leftover status.
  */
 export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcome> {
@@ -1143,7 +1181,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
       }
       if (outcome.junitXml !== undefined) tests.push(...parseJunit(outcome.junitXml));
       if (outcome.output.length > 0) {
-        write(outcome.output);
+        if (outcome.passedOn !== true) write(outcome.output);
         if (!outcome.output.endsWith("\n")) write("\n");
       }
     };
@@ -1158,7 +1196,7 @@ export async function runTests(options: RunTestsOptions): Promise<RunTestsOutcom
         join(reports, "serial.xml"),
         preload,
       );
-      const serialOutcome = await run(serialStep, context);
+      const serialOutcome = await run(serialStep, { ...context, onOutput: write });
       show(serialOutcome);
     }
     const findAgents =
