@@ -127,21 +127,63 @@ export function isMachO(file: string): boolean {
 }
 
 /**
- * Installs the runtime packages of the staged server: its `dependencies` but the
- * one that may not be shipped, at the locked versions. No links, source maps
- * or programs of another platform stay.
+ * The package folders under `server/node_modules` that `roots` reach through
+ * their dependencies, looked up from each package's folder as Bun does.
+ */
+export function reachablePackages(server: string, roots: readonly string[]): Set<string> {
+  const reached = new Set<string>();
+  const find = (from: string, name: string): string | undefined => {
+    for (let folder = from; ; folder = dirname(folder)) {
+      const candidate = join(folder, "node_modules", name);
+      if (existsSync(join(candidate, "package.json"))) return candidate;
+      if (folder === server) return undefined;
+    }
+  };
+  const walk = (from: string, names: readonly string[]): void => {
+    for (const name of names) {
+      const folder = find(from, name);
+      if (folder === undefined || reached.has(folder)) continue;
+      reached.add(folder);
+      const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Record<string, unknown>;
+      walk(folder, ["dependencies", "optionalDependencies", "peerDependencies"].flatMap((key) => Object.keys((manifest[key] ?? {}) as object)));
+    }
+  };
+  walk(server, roots);
+  return reached;
+}
+
+/** Every package folder of a `node_modules`, the nested ones included. */
+export function packageFolders(modules: string): string[] {
+  if (!existsSync(modules)) return [];
+  const found: string[] = [];
+  for (const entry of readdirSync(modules, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+    const folders = entry.name.startsWith("@")
+      ? readdirSync(join(modules, entry.name)).map((name) => join(modules, entry.name, name))
+      : [join(modules, entry.name)];
+    for (const folder of folders) {
+      if (!existsSync(join(folder, "package.json"))) continue;
+      found.push(folder, ...packageFolders(join(folder, "node_modules")));
+    }
+  }
+  return found;
+}
+
+/**
+ * Installs the runtime packages of the staged server, at the locked versions:
+ * what its `dependencies` reach, but the one that may not be shipped. No links,
+ * source maps or programs of another platform stay.
  */
 export function installPackages(server: string): void {
-  const file = join(server, "package.json");
-  const original = readFileSync(file, "utf8");
-  const manifest = JSON.parse(original) as { dependencies?: Record<string, string> };
-  delete manifest.dependencies?.[UNSHIPPED_PACKAGE];
-  writeFileSync(file, JSON.stringify(manifest));
-  mustRun([process.execPath, "install", "--production", "--ignore-scripts"], { cwd: server });
-  // The server reads the versions it wants from its own package.json: it ships as committed.
-  writeFileSync(file, original);
+  mustRun([process.execPath, "install", "--production", "--frozen-lockfile", "--ignore-scripts"], { cwd: server });
   rmSync(join(server, "bun.lock"), { force: true });
+  const manifest = JSON.parse(readFileSync(join(server, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+  const roots = Object.keys(manifest.dependencies ?? {}).filter((name) => name !== UNSHIPPED_PACKAGE);
+  const reached = reachablePackages(server, roots);
   const modules = join(server, "node_modules");
+  for (const folder of packageFolders(modules)) {
+    if (!reached.has(folder)) rmSync(folder, { recursive: true, force: true });
+  }
   rmSync(join(modules, ".bin"), { recursive: true, force: true });
   rmSync(join(modules, ".cache"), { recursive: true, force: true });
   for (const prebuilds of ["darwin/prebuilds/darwin-x64", "win32"]) {
@@ -162,35 +204,23 @@ interface Package {
 
 const NOTICE_FILE = /^(licen[sc]e|copying|notice)([.-].*)?$/i;
 
-/** Every package in a `node_modules`, the nested ones included. */
+/** What each package of a `node_modules` says of itself and of its licence. */
 function packagesIn(modules: string): Package[] {
-  const found: Package[] = [];
-  if (!existsSync(modules)) return found;
-  for (const entry of readdirSync(modules, { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-    const folders = entry.name.startsWith("@")
-      ? readdirSync(join(modules, entry.name)).map((name) => join(modules, entry.name, name))
-      : [join(modules, entry.name)];
-    for (const folder of folders) {
-      const file = join(folder, "package.json");
-      if (!existsSync(file)) continue;
-      const manifest = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-      const author = manifest["author"];
-      const by = typeof author === "string" ? author : typeof author === "object" && author !== null ? String(Reflect.get(author, "name") ?? "") : "";
-      found.push({
-        name: String(manifest["name"]),
-        version: String(manifest["version"]),
-        license: typeof manifest["license"] === "string" ? manifest["license"] : "not stated",
-        by,
-        texts: readdirSync(folder)
-          .filter((name) => NOTICE_FILE.test(name) && statSync(join(folder, name)).isFile())
-          .sort()
-          .map((name) => readFileSync(join(folder, name), "utf8").trim()),
-      });
-      found.push(...packagesIn(join(folder, "node_modules")));
-    }
-  }
-  return found;
+  return packageFolders(modules).map((folder) => {
+    const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Record<string, unknown>;
+    const author = manifest["author"];
+    const by = typeof author === "string" ? author : typeof author === "object" && author !== null ? String(Reflect.get(author, "name") ?? "") : "";
+    return {
+      name: String(manifest["name"]),
+      version: String(manifest["version"]),
+      license: typeof manifest["license"] === "string" ? manifest["license"] : "not stated",
+      by,
+      texts: readdirSync(folder)
+        .filter((name) => NOTICE_FILE.test(name) && statSync(join(folder, name)).isFile())
+        .sort()
+        .map((name) => readFileSync(join(folder, name), "utf8").trim()),
+    };
+  });
 }
 
 const MIT = `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
