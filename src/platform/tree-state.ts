@@ -11,7 +11,7 @@
  * same commit, and whether one changed is a comparison of two ids.
  */
 
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findGit } from "./git-program.ts";
@@ -129,8 +129,14 @@ async function saveInto(tree: string, folder: string, index: string): Promise<Sa
   return { state: state.trim(), head };
 }
 
-async function withFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
-  const folder = mkdtempSync(join(tmpdir(), "operad-tree-"));
+/**
+ * Runs `work` in a temporary folder of its own, made in `parent` when one is
+ * given: a process that is killed leaves it, so one that must clean up names a
+ * folder it empties itself.
+ */
+async function withFolder<T>(parent: string | undefined, work: (folder: string) => Promise<T>): Promise<T> {
+  if (parent !== undefined) mkdirSync(parent, { recursive: true });
+  const folder = mkdtempSync(join(parent ?? tmpdir(), "operad-tree-"));
   try {
     return await work(folder);
   } finally {
@@ -139,8 +145,8 @@ async function withFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
 }
 
 /** Saves the state of a work tree as a commit of its repository and gives its id. The tree stays as it is. */
-export async function saveTreeState(tree: string): Promise<string> {
-  return await withFolder(async (folder) => (await saveInto(tree, folder, join(folder, "index"))).state);
+export async function saveTreeState(tree: string, scratch?: string): Promise<string> {
+  return await withFolder(scratch, async (folder) => (await saveInto(tree, folder, join(folder, "index"))).state);
 }
 
 export interface MoveTreeOptions {
@@ -148,6 +154,8 @@ export interface MoveTreeOptions {
   readonly from?: string | undefined;
   /** Puts the tree on this branch. */
   readonly branch?: string | undefined;
+  /** The folder to make the temporary folder in, in place of the system's. */
+  readonly scratch?: string | undefined;
 }
 
 /**
@@ -156,7 +164,7 @@ export interface MoveTreeOptions {
  * the state `from` names.
  */
 export async function moveTree(tree: string, to: string, options: MoveTreeOptions = {}): Promise<"moved" | "same" | "other"> {
-  return await withFolder(async (folder) => {
+  return await withFolder(options.scratch, async (folder) => {
     const index = join(folder, "index");
     const now = await saveInto(tree, folder, index);
     if (now.state === to) return "same";

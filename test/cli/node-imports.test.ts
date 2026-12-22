@@ -34,8 +34,9 @@ describe("the worker node's command", () => {
       "src/cli/service.ts",
       "src/connection/node-crypto.ts",
       "src/connection/node-version.ts",
-      // Process groups and the sweep of what a run left: the same the server's own checks use.
+      // Process groups, the sweep of what a run left and the lock that keeps a second daemon out: the server uses the same.
       "src/platform/command-program.ts",
+      "src/platform/file-lock.ts",
       "src/platform/git-program.ts",
       "src/platform/job-object.ts",
       "src/platform/process-group.ts",
