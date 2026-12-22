@@ -25,6 +25,7 @@ import {
   REVIEW_TOOL_NAMES,
   toolsOffered,
   type Bot,
+  type BotDreaming,
   type BotReviews,
   type ChatMessage,
 } from "../../src/index.ts";
@@ -45,13 +46,14 @@ afterEach(async () => {
 interface World extends Fixture {
   readonly ada: Bot;
   readonly reviews: BotReviews;
+  readonly dreaming?: BotDreaming;
   readonly homeDir: string;
   readonly written: [string, readonly string[]][];
   readonly time: { now: number };
   readonly bots: Bot[];
 }
 
-async function world(options: { readonly autoReview?: boolean; readonly canPropose?: boolean } = {}): Promise<World> {
+async function world(options: { readonly autoReview?: boolean; readonly canPropose?: boolean; readonly dreaming?: boolean } = {}): Promise<World> {
   const time = { now: NOON };
   const f = await fixture({ clock: () => time.now, storeClock: () => time.now });
   open = f;
@@ -62,6 +64,7 @@ async function world(options: { readonly autoReview?: boolean; readonly canPropo
   const bots = [ada];
   f.chats.open({ id: "bot-ada", agent: "fake", folder: ada.folder });
   const written: [string, readonly string[]][] = [];
+  let dreaming: BotDreaming | undefined;
   const reviews = openBotReviews({
     store: f.store,
     chats: f.chats,
@@ -71,8 +74,21 @@ async function world(options: { readonly autoReview?: boolean; readonly canPropo
     clock: () => time.now,
     memoryWritten: (bot, paths) => written.push([bot, paths]),
     canPropose: () => options.canPropose ?? true,
+    ...(options.dreaming === true ? { dreaming: (bot: string) => dreaming?.running(bot) } : {}),
   });
-  return Object.assign(f, { ada, reviews, homeDir: home, written, time, bots });
+  if (options.dreaming === true) {
+    dreaming = openBotDreaming({
+      store: f.store,
+      chats: f.chats,
+      home,
+      bots: () => bots,
+      log: (line) => f.logged.push(line),
+      clock: () => time.now,
+      reviewing: (bot) => reviews.running(bot),
+      canPropose: () => options.canPropose ?? true,
+    });
+  }
+  return Object.assign(f, { ada, reviews, homeDir: home, written, time, bots, ...(dreaming === undefined ? {} : { dreaming }) });
 }
 
 async function say(f: World, text: string, chat = "bot-ada"): Promise<void> {
@@ -377,6 +393,63 @@ describe("what nobody asked for runs one at a time", () => {
     await unaskedLine(f.chats)(() => Promise.resolve());
     const told = (await f.chats.messages("bot-bea")).filter((message) => message.text === "Reflection started: reading the recent chats.");
     expect([told.length, reviewStarts(f)]).toEqual([1, 2]);
+  });
+
+  test("an automatic reflection waits for Dreaming of its bot to end, and other bots' reflections go on", async () => {
+    const f = await world({ autoReview: true, dreaming: true });
+    const bea: Bot = { ...saveBot({ store: f.store, home: f.homeDir }, { name: "bea", agent: "fake" }), autoReview: true };
+    const cy: Bot = { ...saveBot({ store: f.store, home: f.homeDir }, { name: "cy", agent: "fake" }), autoReview: true };
+    f.bots.push(bea, cy);
+    f.chats.open({ id: "bot-bea", agent: "fake", folder: bea.folder });
+    f.chats.open({ id: "bot-cy", agent: "fake", folder: cy.folder });
+    for (const bot of ["ada", "bea", "cy"]) {
+      for (let at = 0; at < 5; at += 1) {
+        const sessions = f.adapter.sessions.length;
+        await f.chats.post(`bot-${bot}`, { text: `person ${at}` });
+        const running = f.chats.run(`bot-${bot}`);
+        await waitUntil(() => f.adapter.sessions.length > sessions);
+        f.adapter.lastSession?.text(`bot ${at}`);
+        f.adapter.lastSession?.end("done");
+        await running;
+      }
+    }
+    const before = f.adapter.sessions.length;
+    await f.reviews.check();
+    await waitUntil(() => reviewStarts(f) === 1);
+    await waitUntil(() => f.adapter.sessions.length === before + 1);
+    const adaReview = f.adapter.sessions[before];
+    expect(adaReview?.request.prompt).toContain("You are reviewing");
+    const dreaming = f.dreaming;
+    if (dreaming === undefined) throw new Error("no Dreaming");
+    expect(dreaming.request("bea")).toBe(true);
+    await waitUntil(() => f.adapter.sessions.length === before + 2);
+    const beaDreaming = f.adapter.sessions[before + 1];
+    expect(beaDreaming?.request.prompt).toContain("This is Dreaming");
+
+    // The first reflection ends: bea's automatic one waits for bea's Dreaming, so cy's reflection goes on.
+    adaReview?.end("done");
+    await waitUntil(() => reviewStarts(f) === 2);
+    await waitUntil(() => f.adapter.sessions.length === before + 3);
+    const cyReview = f.adapter.sessions[before + 2];
+    expect(cyReview?.request.prompt).toContain("You are reviewing");
+    expect([await started(f, "bea"), await started(f, "cy")]).toEqual([false, true]);
+    expect(f.reviews.running("bea")).toBe(false);
+    cyReview?.end("done");
+    await waitUntil(() => !f.reviews.running("cy"));
+    await unaskedLine(f.chats)(() => Promise.resolve());
+    expect(await started(f, "bea")).toBe(false);
+    expect(f.reviews.running("bea")).toBe(false);
+
+    // When bea's Dreaming ends, its waiting reflection takes its turn.
+    beaDreaming?.end("done");
+    await dreaming.running("bea");
+    await waitUntil(() => reviewStarts(f) === 3);
+    await waitUntil(() => f.adapter.sessions.length === before + 4);
+    const beaReview = f.adapter.sessions[before + 3];
+    expect(beaReview?.request.prompt).toContain("You are reviewing");
+    expect(await started(f, "bea")).toBe(true);
+    beaReview?.end("done");
+    await waitUntil(() => !f.reviews.running("bea"));
   });
 
   test("a server that stops ends the running one and starts no other", async () => {

@@ -293,6 +293,39 @@ test("a server that begins to refuse after the notes were read says so above wha
   expect(app.shows("id:folder:学习")).toBe(true);
 });
 
+test("a note opened before the client is there shows the loading line, fails at its limit, and reads once the client is there", async () => {
+  const w = world();
+  w.projectsFirstDelay = 2_000;
+  const noteReads = (): number => w.wiki.reads.filter((read) => read.startsWith("/v1/wiki/note?")).length;
+  w.wiki.hook = (url) =>
+    url.pathname === "/v1/wiki/note"
+      ? { delay: 3_600_000, body: w.wiki.details[url.searchParams.get("path") ?? ""] ?? { message: "no such note" } }
+      : undefined;
+  const app = await openPhone("./wiki-note-check.tsx", w, {
+    width: 390,
+    height: 844,
+    clock: {},
+    storage: { settings: JSON.stringify({ address: SERVER }) },
+  });
+  await app.waitFor("id:wiki-note >> id:reconnecting");
+  expect(app.texts()).toContain("Reconnecting…");
+  // The client is not there yet: the note was not read.
+  expect(w.wiki.reads).toEqual([]);
+  await app.clock?.runFor(2_000);
+  await app.waitUntil(() => noteReads() === 1);
+  await app.waitFor("id:wiki-note >> id:reconnecting");
+  expect(app.shows("id:wiki-failed")).toBe(false);
+  await app.clock?.runFor(READ_MS - 1);
+  expect(app.shows("id:wiki-failed")).toBe(false);
+  await app.clock?.runFor(1);
+  await app.waitFor("id:wiki-failed");
+  expect(app.texts()).toContain("Try again");
+  delete w.wiki.hook;
+  await app.press("id:retry-wiki");
+  await app.waitFor("id:note-text");
+  expect(app.shows("id:wiki-failed")).toBe(false);
+});
+
 test("a note the server refuses to read again says so above what is shown", async () => {
   const w = world();
   const app = await openWiki(w);
