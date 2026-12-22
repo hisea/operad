@@ -52,7 +52,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The desktop Settings section of worker nodes (D8): "Worker nodes" (Worker 节点), a node's state "Online" (在线) or "Offline" (离线), and "Last seen 5m ago" (5 分钟前在线); its button is the existing "Remove", named with the node's name. Not yet approved: the owner approves them with task 261220-h85e.
 - The desktop settings page's words: "Settings", "Language", "Follow the system", "English", "简体中文", "Theme", "Fonts", "When the system is light", "When the system is dark", "Theme files", "Import a theme…", "Remove", "Not used:", "A .tokens file or a VS Code theme. It is checked before it is used.", "VS Code theme", "Interface", "Reading", "Code", "Lists, buttons and menus", "Titles, questions and chat text", "Code, commands and the terminal", "Size", "Smaller", "Larger", "Weight", "Light", "Regular", "Medium", "Semibold", "Use the theme's fonts", "Interface scale", "Text and spacing together" and "Sample"; owner, 2026-12-19.
 - The Transparency setting of Settings > Theme (owner, 2026-12-20): the slider's name "Transparency" (透明度) and the line under it, "How much of what is behind the window shows through the sidebar." (侧栏透出多少窗口后面的内容。). The slider's value is not shown as text; a screen reader says it as a percentage.
-- The words of a bot's proposal to change its memory or a skill (owner, 2026-12-20, approved in advance): the question is "Change memory file topics/tea.md of ada?", "Change 3 memory files of ada?" or "Change skill pdf of ada?" (改 ada 的记忆文件 topics/tea.md?, 改 ada 的 3 个记忆文件?, 改 ada 的技能 pdf?), where the bot is named as a person sees it, then the changed lines as a settings change shows them, with Apply and Do not apply and "(N more lines)". The bot is told in one line each: "Applied: memory file topics/tea.md." (已应用:记忆文件 topics/tea.md), "Not applied: memory file topics/tea.md." (未应用:记忆文件 topics/tea.md), "Not applied: memory file topics/tea.md changed after it was proposed." (未应用:记忆文件 topics/tea.md 在提议之后已变化), "Not applied: the server started again before an answer." (未应用:服务器在回答前重新启动了). A round of a bot that left a file of any bot's memory or skills, its own or another bot's (D12), different from what was accepted adds the line "Changed without a proposal: ada/memory/topics/tea.md." (未经提议而变化:ada/memory/topics/tea.md) to the chat of that round; each file is named by its path from the folder the bot works in, so `<bot>/memory/…` for a bot in the shared folder, `memory/…` for a bot that names its own folder, and the whole path for a file outside that folder. When the round was a task of the bot, the line ends with the task, "Changed without a proposal: ada/memory/topics/tea.md (task 7x2k)." (未经提议而变化:ada/memory/topics/tea.md(任务 7x2k)). These are server texts: like the question of a settings change they are shown in English whatever the language, as the apps' words table has no entry for them.
+- The words of a bot's proposal to change its memory or a skill (owner, 2026-12-20, approved in advance): the question is "Change memory file topics/tea.md of ada?", "Change 3 memory files of ada?" or "Change skill pdf of ada?" (改 ada 的记忆文件 topics/tea.md?, 改 ada 的 3 个记忆文件?, 改 ada 的技能 pdf?), where the bot is named as a person sees it, then the changed lines as a settings change shows them, with Apply and Do not apply and "(N more lines)". The bot is told in one line each: "Applied: memory file topics/tea.md." (已应用:记忆文件 topics/tea.md), "Not applied: memory file topics/tea.md." (未应用:记忆文件 topics/tea.md), "Not applied: memory file topics/tea.md changed after it was proposed." (未应用:记忆文件 topics/tea.md 在提议之后已变化), "Not applied: the server started again before an answer." (未应用:服务器在回答前重新启动了). A round of a bot that left a file of any bot's memory or skills, its own or another bot's (D12), different from what was accepted adds the line "Changed without a proposal: ada/memory/topics/tea.md." (未经提议而变化:ada/memory/topics/tea.md) to the chat of that round; each file is named by its path from the folder the bot works in, so `<bot>/memory/…` for a bot in the shared folder, `memory/…` for a bot that names its own folder, and the whole path for a file outside that folder. When the round was a task of the bot, the line ends with the task, "Changed without a proposal: ada/memory/topics/tea.md (task 7x2k)." (未经提议而变化:ada/memory/topics/tea.md(任务 7x2k)). The question and the lines telling the bot are server texts and stay English for now; the line "Changed without a proposal" is a server line the apps show in the language in use from its code (below).
 - The words of a bot's tool servers of other makers (owner, 2026-12-20, approved in advance). Every text below is exact; the same words are said for a task a bot owns, in the bot's chat. In Chinese, a name, a command and a reason that the server or the settings give stay as they are.
   - The question that adds one: "Add the tool server "files" to ada?" and "It runs on this computer: [command and arguments]", and the bot's reason in quotes (把工具服务 "files" 加给 ada?, 它在这台电脑上运行:[命令和参数]).
   - The question that asks again: "The tools of the server "files" of ada changed. It stays off until you agree." and under it one line for each change, at most twelve and then "(3 more)" (ada 的工具服务 "files" 的工具变了。你同意之前它保持关闭。; 另外 3 项). The lines are: "new tool "x", description "y"" (新工具 "x",说明 "y"), "tool "x": description was "y", is now "z"" (工具 "x":说明原为 "y",现为 "z"), "tool "x": its input changed" (工具 "x":输入变了) and "tool "x" is gone" (工具 "x" 已没有). A name and a description are the server's own words, shown in quotes, on one line and cut short.
@@ -367,6 +367,66 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | The wiki is empty | 知识库是空的 |
 | Notes are written by your bots. Ask one to write the first note. | 笔记由你的 bot 来写。让其中一个写第一篇。 |
 
+- The server's lines in Simplified Chinese (界面语言, zh-Hans; 261221-qhd6): the server sends each waiting reason and each line it writes in a chat as a code with its data and the English text (the `ServerLine` of the HTTP interface); an app shows the sentence below for a code it knows in the language in use, and the server's English for a code it does not know. The codes and data are in `src/connection/lines.ts` and their Chinese in `desktop/src/logic/serverlines.ts`. The server's tasks' step names are the codes already in `TaskStep` (prepare, work, check, merge, review), which the apps word in the language in use. These are new sentences, for the owner to accept:
+
+| English | 中文 |
+|---|---|
+| waiting for acceptance | 等你处理 |
+| waiting for confirmation | 等待确认 |
+| paused | 已暂停 |
+| waiting to merge | 等待合并 |
+| review is clean | 审查没有问题 |
+| review gave no findings | 审查没有给出问题 |
+| review could not be opened | 审查无法打开 |
+| the review was closed | 审查已关闭 |
+| waiting for tasks: t1, t2 | 等待任务：t1, t2 |
+| starts at 12月22日 09:05 (a time) | 在 12月22日 09:05 开始 |
+| next at 12月22日 09:05 (a time) | 下一次：12月22日 09:05 |
+| skipped 2 times, next at 12月22日 09:05 (2 times, a time) | 跳过 2 次，下一次：12月22日 09:05 |
+| waiting for a place in queue "q" | 在队列 “q” 里等待空位 |
+| queue "q" is full | 队列 “q” 已满 |
+| queue "q" has no agents | 队列 “q” 没有 Agent |
+| queue "q" has no settings | 队列 “q” 没有设置 |
+| queue "q" is not in the project settings | 队列 “q” 不在项目设置里 |
+| queue "q" names worker node "linux", which the home does not know | 队列 “q” 指定了 Worker 节点 “linux”，但这台服务器不知道它 |
+| waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a) | 在队列 “q” 里等待 Agent：等待 claude：1/1 个会话正在使用（正在运行：a） |
+| no agent in queue "q" allows model "m"; allowed models: a, b | 队列 “q” 里没有 Agent 支持模型 “m”；可用模型：a, b |
+| no agent in queue "q" allows model "m"; allowed models: none | 队列 “q” 里没有 Agent 支持模型 “m”；可用模型：无 |
+| after task a, b was closed | 任务 a, b 已关闭 |
+| prepare failed: boom | 准备失败：boom |
+| check failed 3 times: boom (3 times) | 失败 3 次：boom |
+| review found major problems 2 times (2 times) | 审查发现重要问题 2 次 |
+| changes files only the person accepts: one.txt | 改动文件只能由你验收：one.txt |
+| could not accept after review: detail | 审查后无法验收：detail |
+| review failed: boom | 审查失败：boom |
+| merge failed: boom | 合并失败：boom |
+| worker node "linux" does not answer | Worker 节点 “linux” 没有应答 |
+| worker node "linux" could not take the content | Worker 节点 “linux” 无法接收要检查的内容 |
+| the agent stopped (failed): detail | Agent 已停止：failed: detail |
+| code was closed (a kind) | code 已关闭 |
+| code failed: detail (a kind) | code 失败：detail |
+| code changed files (a kind) | code 改了文件 |
+| code could not be opened (a kind) | code 无法打开 |
+| Review started: reading the recent chats. | 回顾开始：正在读最近的对话。 |
+| nothing to do | 没有要做的事。 |
+| The work tree was kept because it has uncommitted changes. | 工作树因为有未提交的改动而保留。 |
+| Review failed: boom. | 回顾失败：boom。 |
+| Review ended: 2 proposals. | 回顾结束：2 个提议。 |
+| Review ended: nothing to propose. | 回顾结束：没有要提议的。 |
+| Review ended: 1 proposal; 1 expired line removed. | 回顾结束：1 个提议；删除了 1 行过期的记忆。 |
+| Accepted after review r1. | 已按审查 r1 验收。 |
+| Accepted by the person, relayed by lead. | 你已验收，由 lead 转达。 |
+| Merged into main. | 已合并到 main。 |
+| Merged into main without passing its checks. | 未通过测试就合并到了 main。 |
+| Tool servers of other makers are off: they could not be looked at. (a reason) | 其他来源的工具服务已关闭：无法查看它们。 |
+| Tool server "files" is off: it could not be started. (a server and a reason) | 工具服务 “files” 已关闭：它无法启动。 |
+| Changed without a proposal: a.md. (a path) | 未经提议而变化:a.md。 |
+| Changed without a proposal: a.md (task t7). (a path and a task) | 未经提议而变化:a.md(任务 t7)。 |
+| Changed .operad/project.json. (the settings file) | 已更改 .operad/project.json。 |
+| Did not change .operad/project.json. (the settings file) | 未更改 .operad/project.json。 |
+| Did not change .operad/project.json: the file changed after the proposal. (the settings file) | 未更改 .operad/project.json：展示之后文件已变化。 |
+| The server had started again. (after any of the three lines above) | 服务器重新启动了。 |
+
 - "Context used" (已用上下文, the Chinese as the owner settled it), the tooltip and accessible name of the ring in a task's message field, followed by the percentage ("Context used: 38%"); owner, 2026-12-19.
 - The working line's words: "Thinking" (思考中), "Reading" (读取), "Searching" (搜索), "Editing" (编辑), "Running" (运行), and "Working" (工作中) when the agent does not say; owner, 2026-12-19.
 - The tailnet node's state and buttons in Chinese: "Log in" (登录), "Log out" (退出登录), "Needs login" (需要登录), "Running" (运行中) and "Stopped" (已停止); owner, 2026-12-20, with capital letters like every other state (the Chinese stays). They are not the working line's "Running" (运行).
@@ -376,7 +436,7 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 - The words of the messages that wait, the menu on the model's name and "/" in a bot's chat (owner, 2026-12-20, approved in advance): "Edit", "Withdraw" and "Save" on a waiting message (its send-now button is the existing "Send"; "Cancel" leaves the edit), "2 queued" and "Sent when this reply ends" over them, "Commands" (the name of the list "/" opens), its lines "Choose the model", "Choose the effort" and "Start a new chat" (since 2026-12-20 the line of `/new` is "New topic", and "Start a new chat" is gone) and its keys "Select" and "Confirm" (with the existing "Close"), and "New chat" on the line where a new session of a bot's chat begins. The menu uses the existing "Model", "Effort", "Access", "Default", the three levels, "<agent> works only with full access." and "Context used"; the board's `/retry` and `/status` are not built and their lines are not words of the app.
 - A bot's topics (D13; owner, 2026-12-20): **Topics** (话题), **New topic** (新话题), **All topics** (全部话题), **Rename** (重命名), **Close topic** (关闭话题), **Open again** (重新打开), **From Telegram** (来自 Telegram), **Open** (进行中, the group of the open topics on the All topics page, beside the existing "Closed"), **Main** (主对话, a bot's own chat beside its topics) and the line of a new topic, "A topic is a chat of its own. <Bot> keeps the same memory and tools in every topic." (每个话题是一段独立的对话。<Bot> 在所有话题里使用同样的记忆和工具。) with the bot's name. Renaming uses the existing "Cancel" and "Save". "New topic" replaces "Start a new chat" in the menus of a bot's chat, and a topic made without a title is named "New topic" in Telegram too.
 - The card under a reply of a bot's chat whose context reached 75% or 90% (D12; owner, 2026-12-21, phone boards BotContext75 and BotContext90): "Context used: 75%" (the existing words), the line "Save what matters before the chat is compacted." (在对话被压缩之前，先把重要的存下来。) at 75% or "The chat will be compacted soon." (对话很快会被压缩。) at 90%, and the button **Save memory** (保存记忆). Save memory sends the person's message "Save memory" in the chat, which the bot answers; in a chat that is not a bot's it is refused with "Only a bot's chat has a memory to save." (只有 Bot 的聊天才有记忆可以保存。). The other memory words the owner approved the same day (About you, Main memory, Dormant, Backups, Restore and the rest on the boards BotMemory, BotMemoryFile, BotMemoryBackups and BotMemoryRestore) are not used by the apps yet, but for those of a review below.
-- A bot's review (D12; owner, 2026-12-21, phone boards BotReview and BotMemory): `/review` in the list "/" opens in a bot's chat, with the line "Read the recent chats and propose what to remember." (读最近的对话，提议该记住什么。), and in a bot's settings the section **Memory** (记忆) with the switch **Review automatically** (自动回顾) and its line "A review reads the recent chats and proposes what to remember. At most 4 times a day." (回顾会读最近的对话，提议该记住什么。每天最多 4 次。). The desktop has no board for them; its settings page shows them simply, and the phone's pages follow later. The button **Review now** (立即回顾) under the switch, which starts a review from the settings, and the lines the bot's chat shows when a review starts and ends are the lead's words, for the owner to confirm: "Review started: reading the recent chats." (回顾开始：正在读最近的对话。), "Review ended: 2 proposals." or "Review ended: 1 proposal." (回顾结束：2 个提议。), "Review ended: nothing to propose." (回顾结束：没有要提议的。), each with "; 1 expired line removed" or "; 2 expired lines removed" (；删除了 1 行过期的记忆) before the full stop when lines whose day had passed were removed, and "Review failed: <reason>." (回顾失败：<原因>。). The proposals of a review are asked with the words of a bot's proposal above. The lines of the chat are server texts: like the lines of a bot's proposals they are shown in English whatever the language, as the apps' words table has no entry for them.
+- A bot's review (D12; owner, 2026-12-21, phone boards BotReview and BotMemory): `/review` in the list "/" opens in a bot's chat, with the line "Read the recent chats and propose what to remember." (读最近的对话，提议该记住什么。), and in a bot's settings the section **Memory** (记忆) with the switch **Review automatically** (自动回顾) and its line "A review reads the recent chats and proposes what to remember. At most 4 times a day." (回顾会读最近的对话，提议该记住什么。每天最多 4 次。). The desktop has no board for them; its settings page shows them simply, and the phone's pages follow later. The button **Review now** (立即回顾) under the switch, which starts a review from the settings, and the lines the bot's chat shows when a review starts and ends are the lead's words, for the owner to confirm: "Review started: reading the recent chats." (回顾开始：正在读最近的对话。), "Review ended: 2 proposals." or "Review ended: 1 proposal." (回顾结束：2 个提议。), "Review ended: nothing to propose." (回顾结束：没有要提议的。), each with "; 1 expired line removed" or "; 2 expired lines removed" (；删除了 1 行过期的记忆) before the full stop when lines whose day had passed were removed, and "Review failed: <reason>." (回顾失败：<原因>。). The proposals of a review are asked with the words of a bot's proposal above. The lines of the chat are server lines the apps show in the language in use from their codes (below).
 - "Search models" (搜索模型), the placeholder and the screen-reader name of the search field at the top of the model list in the menu on the model's name of a bot's chat; owner, 2026-12-20.
 - "Tailnet changes can only be made on the local network." (只能在本地网络中更改 tailnet 设置。), the refusal when a tailnet setting change comes through the tailnet; owner, 2026-12-19.
 - The words of a chain: "waiting for you", "second time", "failed 3 times", "sent back 3 times", "approved by you" and "waiting for a place"; owner, 2026-12-19. A kind's name is the project's own and shown as written.
