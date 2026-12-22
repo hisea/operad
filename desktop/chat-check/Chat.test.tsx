@@ -3527,7 +3527,7 @@ test("the corner tells a screen reader what it does and whether the field is exp
   expect(app.accessibility(EXPAND)).toMatchObject({ label: "Collapse the message box", expanded: true });
 });
 
-test("sending takes a bot's field back; Return on an empty field and a command do not", async () => {
+test("sending takes a bot's field back, and the text stays when refused; Return on an empty field and a command do not", async () => {
   const w = menuWorld();
   w.answers["sendMessage"] = () => ({ value: { chat: "chat-task-aaaa", delivered: true, message: message("m-sent", "go", { from: "person" }) } });
   const { app } = await openChat(w, undefined, { width: 900, height: 700 });
@@ -3540,6 +3540,17 @@ test("sending takes a bot's field back; Return on an empty field and a command d
   expect(fieldHeight(app)).toBe(350);
   await app.keyboard.press("Escape");
   await app.keyboard.press("Escape");
+  const accept = w.answers["sendMessage"];
+  w.answers["sendMessage"] = () => ({ refusal: { status: 409, message: "not now" } });
+  await app.type("id:draft", "first line\nsecond line");
+  await app.submit("id:draft");
+  await app.waitFor("text:not now");
+  // Not expanded: the text box is as high as its two lines.
+  expect(boxOf(app, "id:draft").height).toBe(20 + 2 * 22);
+  expect(app.value("id:draft")).toBe("first line\nsecond line");
+  w.answers["sendMessage"] = accept;
+  await app.press(EXPAND);
+  expect(fieldHeight(app)).toBe(350);
   await app.type("id:draft", "go");
   await app.submit("id:draft");
   await app.waitFor("id:message:m-sent");
