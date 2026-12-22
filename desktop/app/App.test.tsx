@@ -4219,10 +4219,8 @@ test("a queued task's row in the Inbox says the time it waits for as a time, not
 test("a queued task's server reasonLine with a time shows the readable time, not milliseconds", async () => {
   const w = running();
   const at = new Date(2026, 11, 22, 9, 5).getTime();
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const date = new Date(at);
-  const two = (value: number): string => String(value).padStart(2, "0");
-  const written = `starts at ${date.getDate()} ${months[date.getMonth()]}, ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const now = new Date(2026, 11, 20, 12, 0).getTime();
+  const written = "starts Tuesday at 09:05";
   const queued = task("t3", "queued", {
     title: "Waits for its time",
     reason: `starts at ${at}`,
@@ -4230,7 +4228,7 @@ test("a queued task's server reasonLine with a time shows the readable time, not
   });
   w.inbox = [{ kind: "task", task: queued }];
   w.tasks = [queued];
-  const app = await openApp(w);
+  const app = await openApp(w, { time: now });
   await app.waitFor("id:row:task:t3");
   expect(app.texts()).toContain(written);
   expect(app.texts().some((line) => line.includes(String(at)))).toBe(false);
