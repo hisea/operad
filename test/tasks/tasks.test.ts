@@ -273,6 +273,10 @@ describe("events that read and write other stored tasks", () => {
       tasks.checkPassed("accepting");
       tasks.updateRules("accepting", { after: ["a"] });
       driveToMerge(tasks, "c");
+      openBasic(tasks, "worked", { doneBy: "accept" });
+      tasks.start("worked");
+      tasks.finishWork("worked");
+      tasks.checkPassed("worked");
 
       tasks.close("a");
       for (const id of ["b", "accepting"]) {
@@ -281,6 +285,9 @@ describe("events that read and write other stored tasks", () => {
       expect(() => tasks.accept("accepting", "person")).toThrow("after task a was closed");
       // The reason goes with the rule, also once there is work.
       expect(tasks.updateRules("accepting", { after: [] })).toMatchObject({ state: "queued", head: 1 });
+
+      // A task with work that now comes after a closed one says so.
+      expect(tasks.updateRules("worked", { after: ["a"] })).toMatchObject({ state: "pending", head: 1, reason: "after task a was closed" });
 
       // A merge that is closed ends for good.
       expect(tasks.close("c")).toMatchObject({ state: "closed", merged: -1 });
@@ -369,6 +376,13 @@ describe("events that read and write other stored tasks", () => {
       expect(changed).toMatchObject({ state: "queued", head: 1 });
       expect(changed.step).toBeUndefined();
       expect(tasks.start("replied")).toMatchObject({ step: "work", head: 1 });
+
+      // Accepted and waiting behind another merge: the new checks run before it merges.
+      openBasic(tasks, "merging");
+      driveToMerge(tasks, "merging");
+      openBasic(tasks, "behind");
+      expect(driveToMerge(tasks, "behind")).toMatchObject({ state: "queued", reason: "waiting to merge" });
+      expect(tasks.updateRules("behind", { checks: ["new"] })).toMatchObject({ state: "queued", step: "check", accepted: false });
     } finally {
       store.close();
     }
