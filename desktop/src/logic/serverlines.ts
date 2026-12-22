@@ -40,6 +40,7 @@ const zh = {
     return `队列 “${line.queue ?? ""}” 里没有 Agent 支持模型 “${line.model ?? ""}”；可用模型：${models.length === 0 ? "无" : models.join(", ")}`;
   },
   afterClosed: (tasks: readonly string[]): string => `任务 ${tasks.join(", ")} 已关闭`,
+  reviewWaits: (detail: string): string => `等待审查：${detail}`,
   prepareFailed: (detail: string): string => `准备失败：${detail}`,
   checkFailed: (times: number, detail: string): string => `失败 ${times} 次：${detail}`,
   reviewProblems: (times: number): string => `审查发现重要问题 ${times} 次`,
@@ -47,6 +48,7 @@ const zh = {
   couldNotAccept: (detail: string): string => `审查后无法验收：${detail}`,
   reviewFailed: (detail: string): string => `审查失败：${detail}`,
   mergeFailed: (detail: string): string => `合并失败：${detail}`,
+  stepFailed: (detail: string): string => `步骤失败：${detail}`,
   nodeNoAnswer: (node: string): string => `Worker 节点 “${node}” 没有应答`,
   nodeCouldNotTake: (node: string): string => `Worker 节点 “${node}” 无法接收要检查的内容`,
   agentStopped: (detail: string): string => `Agent 已停止：${detail}`,
@@ -88,11 +90,12 @@ const zh = {
   projectNotAdded: (path: string): string => `未添加:${path}。`,
   projectNotRemoved: (id: string): string => `未移除:${id}。`,
   projectNotDone: "未完成:服务器在回答前重新启动了。",
-  projectNotAddedChanged: (detail: string): string => `未添加:${detail}。如果对方仍想添加,请再问一次。`,
-  projectNotRemovedChanged: (detail: string): string => `未移除:${detail}。如果对方仍想移除,请再问一次。`,
+  projectNotAddedChanged: (detail: string): string => `未添加:${projectReasonText(detail)}。如果对方仍想添加,请再问一次。`,
+  projectNotRemovedChanged: (detail: string): string => `未移除:${projectReasonText(detail)}。如果对方仍想移除,请再问一次。`,
   toolServerAdded: (server: string): string => `已添加:工具服务 "${server}"。`,
   toolServerNotAdded: (server: string): string => `未添加:工具服务 "${server}"。`,
-  toolServerNotAddedReason: (server: string, reason: string): string => `未添加:工具服务 "${server}": ${reason}`,
+  toolServerNotAddedReason: (server: string, reason: string): string =>
+    `未添加:工具服务 "${server}": ${toolServerNotAddedReasonText(reason)}`,
   toolServerNotAddedRestarted: "未添加:服务重新启动前没有得到回答。",
   personWrote: (line: string, wrote: string): string => `${line}对方写道:${wrote}`,
 };
@@ -104,6 +107,75 @@ function proposalSubjectZh(subject: string): string {
   if (files !== null) return `${files[1] ?? ""} 个记忆文件`;
   if (subject.startsWith("skill ")) return `技能 ${subject.slice("skill ".length)}`;
   return subject;
+}
+
+/** A project request's reason in Chinese when it is one the app knows (ADR 0002 D2). */
+function projectReasonText(reason: string): string {
+  let found = /^\.operad\/project\.json in the folder is not valid JSON: ([\s\S]*)$/.exec(reason);
+  if (found !== null) return `文件夹里的 .operad/project.json 不是有效的 JSON:${found[1] ?? ""}`;
+  found = /^\.operad\/project\.json in the folder breaks project\.schema\.json: ([\s\S]*)$/.exec(reason);
+  if (found !== null) return `文件夹里的 .operad/project.json 违反 project.schema.json:${found[1] ?? ""}`;
+  found = /^\.operad\/project\.json in the folder is refused: ([\s\S]*)$/.exec(reason);
+  if (found !== null) return `文件夹里的 .operad/project.json 被拒绝:${found[1] ?? ""}`;
+  if (reason === ".operad/project.json in the folder changed after it was shown") {
+    return "文件夹里的 .operad/project.json 在展示之后已变化";
+  }
+  found = /^projects\.json is not valid JSON: ([\s\S]*)$/.exec(reason);
+  if (found !== null) return `projects.json 不是有效的 JSON:${found[1] ?? ""}`;
+  if (reason === "projects.json must be a JSON object") return "projects.json 必须是 JSON 对象";
+  if (reason === "projects.json: projects must be an object") return "projects.json:projects 必须是对象";
+  if (reason === "name the folder whole, from the root or from ~") return "请写出完整的文件夹路径,从根目录或 ~ 开始";
+  if (reason === "the request was answered already") return "这个请求已经回答过了";
+  if (reason === "projects cannot be added on this server") return "这台服务器不能添加项目";
+  if (reason === "these tools are for a bot's own session") return "这些工具只用于机器人自己的会话";
+  found = /^the agent is one of: (.*)$/.exec(reason);
+  if (found !== null) return `代理是其中之一:${found[1] ?? ""}`;
+  found = /^there is no chat "(.*)" to ask the person in$/.exec(reason);
+  if (found !== null) return `没有可以向对方提问的聊天 "${found[1] ?? ""}"`;
+  found = /^there is no project "(.*)" in projects\.json$/.exec(reason);
+  if (found !== null) return `projects.json 里没有项目 "${found[1] ?? ""}"`;
+  found = /^project "(.*)" is not in projects\.json any more$/.exec(reason);
+  if (found !== null) return `项目 "${found[1] ?? ""}" 已不在 projects.json 里`;
+  found = /^project "(.*)" has a task that has not ended; wait until every task of it is done or closed$/.exec(reason);
+  if (found !== null) return `项目 "${found[1] ?? ""}" 有任务尚未结束;请等它的每个任务都完成或关闭`;
+  found = /^project "(.*)" has a task that has not ended$/.exec(reason);
+  if (found !== null) return `项目 "${found[1] ?? ""}" 有任务尚未结束`;
+  found = /^there is a project named "(.*)" already$/.exec(reason);
+  if (found !== null) return `已有名为 "${found[1] ?? ""}" 的项目`;
+  found = /^"(.*)" is not a project name: letters, digits, \. _ - only, starting with a letter or digit$/.exec(reason);
+  if (found !== null) return `"${found[1] ?? ""}" 不是项目名:只能用字母、数字和 . _ -,且以字母或数字开头`;
+  found = /^(.*) is gone$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 已不存在`;
+  found = /^(.*) is not the same folder any more$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 已不是同一个文件夹`;
+  found = /^(.*) is not the folder that was shown: another repository is there now$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 不是展示过的文件夹:现在那里是另一个仓库`;
+  found = /^(.*) is a linked worktree or a submodule, not a repository of its own$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 是链接的工作树或子模块,不是独立的仓库`;
+  found = /^(.*) is not the top folder of a git repository$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 不是 git 仓库的顶层文件夹`;
+  found = /^(.*) has no commit yet$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 还没有提交`;
+  found = /^(.*) is inside operad's own folder$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 在 operad 自己的文件夹里`;
+  found = /^(.*) is inside the worktrees of project "(.*)"$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 在项目 "${found[2] ?? ""}" 的工作树里`;
+  found = /^(.*) is a project already, named "(.*)"$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 已经是项目,名为 "${found[2] ?? ""}"`;
+  found = /^(.*) has no \.operad\/project\.json: name the agent and the model to write one$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 没有 .operad/project.json:请给出代理和模型,以便写一个`;
+  found = /^(.*) is not a folder$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 不是文件夹`;
+  found = /^(.*) is not a git repository$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 不是 git 仓库`;
+  found = /^(.*) does not exist$/.exec(reason);
+  if (found !== null) return `${found[1] ?? ""} 不存在`;
+  return reason;
+}
+
+/** The reason of a tool server that was not added, in Chinese when it is one the app knows. */
+function toolServerNotAddedReasonText(reason: string): string {
+  return reason === "the server is gone" ? "服务已经没有了" : reason;
 }
 
 /** What a tool server's off reason says, in Chinese when it is one the app knows. */
@@ -199,6 +271,8 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.noModel(line);
     case "after-task-closed":
       return zh.afterClosed(line.tasks ?? []);
+    case "review-waits":
+      return zh.reviewWaits(line.detail ?? "");
     case "prepare-failed":
       return zh.prepareFailed(line.detail ?? "");
     case "check-failed":
@@ -213,6 +287,8 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return zh.reviewFailed(line.detail ?? "");
     case "merge-failed":
       return zh.mergeFailed(line.detail ?? "");
+    case "step-failed":
+      return zh.stepFailed(line.detail ?? "");
     case "worker-node-does-not-answer":
       return zh.nodeNoAnswer(line.node ?? "");
     case "worker-node-could-not-take":

@@ -111,6 +111,7 @@ const LINE_CASES: readonly LineCase[] = [
     reading: ZH,
     expected: "任务 a, b 已关闭",
   },
+  { name: "review-waits", line: line("review-waits", "waiting for review: boom", { detail: "boom" }), reading: ZH, expected: "等待审查：boom" },
   { name: "prepare-failed", line: line("prepare-failed", "prepare failed: boom", { detail: "boom" }), reading: ZH, expected: "准备失败：boom" },
   {
     name: "check-failed",
@@ -138,6 +139,7 @@ const LINE_CASES: readonly LineCase[] = [
   },
   { name: "review-failed", line: line("review-failed", "review failed: boom", { detail: "boom" }), reading: ZH, expected: "审查失败：boom" },
   { name: "merge-failed", line: line("merge-failed", "merge failed: boom", { detail: "boom" }), reading: ZH, expected: "合并失败：boom" },
+  { name: "step-failed", line: line("step-failed", "step failed: boom", { detail: "boom" }), reading: ZH, expected: "步骤失败：boom" },
   {
     name: "worker-node-does-not-answer",
     line: line("worker-node-does-not-answer", "node", { node: "linux" }),
@@ -325,6 +327,12 @@ const LINE_CASES: readonly LineCase[] = [
     expected: '未添加:工具服务 "files": boom',
   },
   {
+    name: "tool-server-not-added-reason the server is gone",
+    line: line("tool-server-not-added-reason", 'Not added: tool server "files": the server is gone', { toolServer: "files", reason: "the server is gone" }),
+    reading: ZH,
+    expected: '未添加:工具服务 "files": 服务已经没有了',
+  },
+  {
     name: "tool-server-not-added-restarted",
     line: line("tool-server-not-added-restarted", "Not added: the server started again before an answer."),
     reading: ZH,
@@ -457,6 +465,106 @@ describe("the tool server reasons", () => {
       expect(serverLineText(line("tool-server-off", "Tool server", { toolServer: "files", reason }), ZH), reason).toBe(
         `工具服务 “files” 已关闭：${chinese}。`,
       );
+    }
+  });
+
+  test("a tool server not added because it is gone says so in Chinese", () => {
+    const reasons: readonly (readonly [string, string])[] = [
+      ["the server is gone", "服务已经没有了"],
+      ["a setting refusal", "a setting refusal"],
+    ];
+    for (const [reason, chinese] of reasons) {
+      expect(
+        serverLineText(
+          line("tool-server-not-added-reason", `Not added: tool server "files": ${reason}`, { toolServer: "files", reason }),
+          ZH,
+        ),
+        reason,
+      ).toBe(`未添加:工具服务 "files": ${chinese}`);
+    }
+  });
+});
+
+// Every reason project-requests.ts can put after "Not added:" or "Not removed:".
+const PROJECT_REASONS: readonly (readonly [string, string])[] = [
+  ["/tmp/tkrs does not exist", "/tmp/tkrs 不存在"],
+  ["/tmp/tkrs is not a folder", "/tmp/tkrs 不是文件夹"],
+  ["name the folder whole, from the root or from ~", "请写出完整的文件夹路径,从根目录或 ~ 开始"],
+  ["/tmp/tkrs is not a git repository", "/tmp/tkrs 不是 git 仓库"],
+  [
+    "/tmp/tkrs is a linked worktree or a submodule, not a repository of its own",
+    "/tmp/tkrs 是链接的工作树或子模块,不是独立的仓库",
+  ],
+  ["/tmp/tkrs is not the top folder of a git repository", "/tmp/tkrs 不是 git 仓库的顶层文件夹"],
+  ["/tmp/tkrs has no commit yet", "/tmp/tkrs 还没有提交"],
+  ["/tmp/tkrs is inside operad's own folder", "/tmp/tkrs 在 operad 自己的文件夹里"],
+  ['/tmp/tkrs is inside the worktrees of project "alpha"', '/tmp/tkrs 在项目 "alpha" 的工作树里'],
+  ['/tmp/tkrs is a project already, named "alpha"', '/tmp/tkrs 已经是项目,名为 "alpha"'],
+  ['there is a project named "tkrs" already', '已有名为 "tkrs" 的项目'],
+  [
+    '"tkrs" is not a project name: letters, digits, . _ - only, starting with a letter or digit',
+    '"tkrs" 不是项目名:只能用字母、数字和 . _ -,且以字母或数字开头',
+  ],
+  [
+    "/tmp/tkrs has no .operad/project.json: name the agent and the model to write one",
+    "/tmp/tkrs 没有 .operad/project.json:请给出代理和模型,以便写一个",
+  ],
+  ["the agent is one of: fake, claude", "代理是其中之一:fake, claude"],
+  [
+    ".operad/project.json in the folder is not valid JSON: boom",
+    "文件夹里的 .operad/project.json 不是有效的 JSON:boom",
+  ],
+  [
+    ".operad/project.json in the folder breaks project.schema.json: bad",
+    "文件夹里的 .operad/project.json 违反 project.schema.json:bad",
+  ],
+  [
+    ".operad/project.json in the folder is refused: bad",
+    "文件夹里的 .operad/project.json 被拒绝:bad",
+  ],
+  [
+    ".operad/project.json in the folder changed after it was shown",
+    "文件夹里的 .operad/project.json 在展示之后已变化",
+  ],
+  ["/tmp/tkrs is gone", "/tmp/tkrs 已不存在"],
+  ["/tmp/tkrs is not the same folder any more", "/tmp/tkrs 已不是同一个文件夹"],
+  [
+    "/tmp/tkrs is not the folder that was shown: another repository is there now",
+    "/tmp/tkrs 不是展示过的文件夹:现在那里是另一个仓库",
+  ],
+  ['there is no project "tkrs" in projects.json', 'projects.json 里没有项目 "tkrs"'],
+  ['project "tkrs" is not in projects.json any more', '项目 "tkrs" 已不在 projects.json 里'],
+  ['project "tkrs" has a task that has not ended', '项目 "tkrs" 有任务尚未结束'],
+  [
+    'project "tkrs" has a task that has not ended; wait until every task of it is done or closed',
+    '项目 "tkrs" 有任务尚未结束;请等它的每个任务都完成或关闭',
+  ],
+  ["projects.json is not valid JSON: boom", "projects.json 不是有效的 JSON:boom"],
+  ["projects.json must be a JSON object", "projects.json 必须是 JSON 对象"],
+  ["projects.json: projects must be an object", "projects.json:projects 必须是对象"],
+  ["the request was answered already", "这个请求已经回答过了"],
+  ["projects cannot be added on this server", "这台服务器不能添加项目"],
+  ["these tools are for a bot's own session", "这些工具只用于机器人自己的会话"],
+  ['there is no chat "bot-ada" to ask the person in', '没有可以向对方提问的聊天 "bot-ada"'],
+];
+
+describe("the project request reasons", () => {
+  test("every reason project-requests.ts produces is table-driven in both notices", () => {
+    for (const [reason, chinese] of PROJECT_REASONS) {
+      expect(
+        serverLineText(
+          line("project-not-added-changed", `Not added: ${reason}. Ask again if the person still wants it.`, { detail: reason }),
+          ZH,
+        ),
+        reason,
+      ).toBe(`未添加:${chinese}。如果对方仍想添加,请再问一次。`);
+      expect(
+        serverLineText(
+          line("project-not-removed-changed", `Not removed: ${reason}. Ask again if the person still wants it.`, { detail: reason }),
+          ZH,
+        ),
+        reason,
+      ).toBe(`未移除:${chinese}。如果对方仍想移除,请再问一次。`);
     }
   });
 });

@@ -118,6 +118,8 @@ export function taskReasonLine(reason: string): ServerLine {
   }
   found = matched(/^after task ([\s\S]*) was closed$/);
   if (found !== undefined) return line("after-task-closed", reason, { tasks: list(found[1] ?? "") });
+  found = matched(/^waiting for review: ([\s\S]*)$/);
+  if (found !== undefined) return line("review-waits", reason, { detail: found[1] ?? "" });
   found = matched(/^prepare failed: ([\s\S]*)$/);
   if (found !== undefined) return line("prepare-failed", reason, { detail: found[1] ?? "" });
   found = matched(/^check failed (\d+) times: ([\s\S]*)$/);
@@ -134,6 +136,8 @@ export function taskReasonLine(reason: string): ServerLine {
   if (found !== undefined) return line("review-failed", reason, { detail: found[1] ?? "" });
   found = matched(/^merge failed: ([\s\S]*)$/);
   if (found !== undefined) return line("merge-failed", reason, { detail: found[1] ?? "" });
+  found = matched(/^step failed: ([\s\S]*)$/);
+  if (found !== undefined) return line("step-failed", reason, { detail: found[1] ?? "" });
   found = matched(/^worker node "(.*)" does not answer$/);
   if (found !== undefined) return line("worker-node-does-not-answer", reason, { node: found[1] ?? "" });
   found = matched(/^worker node "(.*)" could not take the content$/);
