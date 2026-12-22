@@ -5,7 +5,7 @@
  * open so the worker can resolve it, and the caller gets the files.
  */
 
-import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import {
   assertInsideProject,

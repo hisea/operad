@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readProjectSettings, readProjectSettingsSync } from "../../src/index.ts";
 import { endsByItself } from "../../src/tasks/chain-run.ts";
+import { SettingsNotes } from "../../src/tasks/home-settings.ts";
 import type { Task } from "../../src/tasks/types.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
@@ -26,6 +27,16 @@ for (const value of [true, false]) test(`review.acceptWhenClean: ${value} is rea
   if (!found.ok) throw new Error(found.message);
   expect(found.settings.review).toEqual({ queue: "default", rounds: 2 });
   expect(found.ignored).toEqual(["review.acceptWhenClean"]);
+});
+
+test("an ignored setting is logged once, with its file and its name", async () => {
+  const lines: string[] = [];
+  const notes = new SettingsNotes(undefined, (line) => lines.push(line));
+  const found = await read({ queue: "default", acceptWhenClean: false });
+  if (!found.ok) throw new Error(found.message);
+  notes.reportIgnored("/p/.operad/project.json", found.ignored);
+  notes.reportIgnored("/p/.operad/project.json", found.ignored);
+  expect(lines).toEqual(["settings ignored in /p/.operad/project.json: review.acceptWhenClean"]);
 });
 
 test("a file without it names nothing, and another unknown review setting is still refused", async () => {
