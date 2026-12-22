@@ -186,29 +186,18 @@ describe("spawnPty", () => {
     }
   });
 
-  test("an older macOS Bun starts a command behind the gate too", async () => {
-    const argv = await spawnArgs(["printf", "after the gate"], {
-      platform: "darwin",
-      bunVersion: "1.3.11",
-    });
-    expect(argv.slice(0, 2)).toEqual(["sh", "-c"]);
-    expect(argv.slice(-2)).toEqual(["printf", "after the gate"]);
-  });
-
-  test("a macOS Bun with the fix starts the command directly", async () => {
-    const argv = await spawnArgs(SILENT, {
-      platform: "darwin",
-      bunVersion: "1.4.4",
-    });
-    expect(argv).toEqual([...SILENT]);
-  });
-
-  test("another platform starts the command directly", async () => {
-    const argv = await spawnArgs(SILENT, {
-      platform: "linux",
-      bunVersion: "1.4.3",
-    });
-    expect(argv).toEqual([...SILENT]);
+  test.each([
+    { runtime: "macOS", platform: "darwin" as const, bunVersion: "1.3.11", argv: ["printf", "after the gate"] as const, gated: true },
+    { runtime: "macOS with the fix", platform: "darwin" as const, bunVersion: "1.4.4", argv: SILENT, gated: false },
+    { runtime: "Linux", platform: "linux" as const, bunVersion: "1.4.3", argv: SILENT, gated: false },
+  ])("on $runtime with Bun $bunVersion the gate is used: $gated", async ({ platform, bunVersion, argv, gated }) => {
+    const spawned = await spawnArgs(argv, { platform, bunVersion });
+    if (gated) {
+      expect(spawned.slice(0, 2)).toEqual(["sh", "-c"]);
+      expect(spawned.slice(-argv.length)).toEqual([...argv]);
+    } else {
+      expect(spawned).toEqual([...argv]);
+    }
   });
 
   test("input written is echoed by cat", async () => {
@@ -255,12 +244,11 @@ describe("spawnPty", () => {
     }
   });
 
-  test("the exit code is reported", async () => {
-    expect(await start(sh("exit 7")).pty.exited).toEqual({ code: 7, signal: null });
-  });
-
-  test("a child that a signal ended is reported with the signal", async () => {
-    expect(await start(sh("kill -TERM $$")).pty.exited).toEqual({ code: 143, signal: "SIGTERM" });
+  test.each([
+    { end: "an exit code", line: "exit 7", exit: { code: 7, signal: null } },
+    { end: "a signal", line: "kill -TERM $$", exit: { code: 143, signal: "SIGTERM" } },
+  ])("a child that ends with $end is reported with it", async ({ line, exit }) => {
+    expect(await start(sh(line)).pty.exited).toEqual(exit);
   });
 
   test("the child leads a process group of its own", async () => {

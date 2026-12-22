@@ -40,7 +40,6 @@ export type FakeStep =
   | { readonly exit: number };
 
 export interface FakeScript {
-  readonly account?: Record<string, unknown>;
   readonly steps: readonly FakeStep[];
   /**
    * What claude does with a message sent while the turn runs: starts on it in
@@ -48,8 +47,6 @@ export interface FakeScript {
    * it, ends the turn without a word about it, or exits.
    */
   readonly message?: "read" | "late" | "cancel" | "unread" | "exit";
-  /** One script per user message, for a session kept across replies. */
-  readonly turns?: readonly (readonly FakeStep[])[];
 }
 
 type Json = Record<string, unknown>;
@@ -69,7 +66,6 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
   readonly #pending = new Map<string, (response: Json) => void>();
   #buffer = "";
   #started = false;
-  #turnIndex = 0;
   #nextRequest = 1;
 
   constructor(
@@ -151,7 +147,7 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
               output_style: "default",
               available_output_styles: [],
               models: [],
-              account: this.script.account ?? {},
+              account: {},
               claude_code_version: "2.1.319",
               hooks_applied: true,
               hook_on_failure_supported: true,
@@ -175,14 +171,12 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
     if (type === "user" && !this.#started) {
       this.#started = true;
       record(this.recordFile, { user: message["message"], clientComposed: message["client_composed"] === true });
-      void this.#play(this.script.turns?.[this.#turnIndex++] ?? this.script.steps);
+      void this.#play(this.script.steps);
     } else if (type === "user") {
-      // A message the host sent while the turn runs, or the next kept reply.
+      // A message the host sent while the turn runs.
       record(this.recordFile, { userLater: message["message"], clientComposed: message["client_composed"] === true });
       this.log("fake-claude-user-later\n");
       if (typeof message["uuid"] === "string") this.#take(message["uuid"]);
-      const next = this.script.turns?.[this.#turnIndex++];
-      if (next !== undefined) void this.#play(next);
     }
   }
 
@@ -324,8 +318,6 @@ export function fakeSpawn(
 // Message builders: the shapes the stream carries.
 
 export const SESSION = "11111111-2222-4333-8444-555555555555";
-
-export const MISSING_SESSION = "No conversation found with session ID: 00000000-0000-4000-8000-000000000000";
 
 export function systemInit(
   session = SESSION,
