@@ -6,6 +6,7 @@ import { cleanupTempRoots, tempRoot } from "../../support.ts";
 import type { WorkerInput } from "../../../src/agents/pi/protocol.ts";
 import { runWorker } from "../../../src/agents/pi/worker.ts";
 import { FakeProvider, type FakeResponse } from "./fake-provider.ts";
+import { registerSettled } from "./support.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -65,17 +66,7 @@ async function run(
     },
     new AbortController().signal,
     {
-      async registerProviders(runtime) {
-        const refreshes: Promise<unknown>[] = [];
-        const refresh = Reflect.get(runtime, "refresh") as (options: unknown) => Promise<unknown>;
-        Reflect.set(runtime, "refresh", (options: unknown) => {
-          const started = refresh.call(runtime, options);
-          refreshes.push(started.catch(() => undefined));
-          return started;
-        });
-        provider.register(runtime);
-        await Promise.all(refreshes);
-      },
+      registerProviders: (runtime) => registerSettled(runtime, () => provider.register(runtime)),
     },
   );
   seen.push(...provider.contexts);
