@@ -16,7 +16,7 @@ import { loadThemes, nshTokens, themeChoiceOf, themeFor, type ResolvedTheme, typ
 import { cleanLine, cleanName, THEME_FILE_MAX_BYTES } from "../src/logic/untrusted";
 import { WORDS } from "../src/logic/words";
 import { fontChoice, interfaceScale } from "./fontchoice";
-import { writeThemeChoice } from "./ports";
+import { readText, writeThemeChoice } from "./ports";
 import { showTheme } from "./raised";
 import { showFonts } from "./typeface";
 import "./fonts/Geist-Regular.ttf";
@@ -43,14 +43,6 @@ export const themeProblem = (): string | undefined => {
   // A refusal line may repeat what a file holds: it is cleaned and capped before it is shown.
   return line === undefined ? undefined : cleanLine(line);
 };
-
-async function readText(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
 
 // nsh's file functions, as the theme folder's port.
 const nshFs: Fs = { readFile, writeFile, readdir, lstat, stat, unlink, mkdir };

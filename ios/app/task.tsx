@@ -43,6 +43,7 @@ import { botOfTopic, Problem, TelegramMark, topicMaker, topicsFeed, TopicSheet, 
 import { placeRecords, reportRows, resultRow, type TaskRow } from "./records";
 import { EndedRow, MessageRow, OutputRow, ReportRow, ResultRow, rowContextOf, sameContext, WorkingLineView, type Folds, type RowContext, type WorkingSource } from "./transcript";
 import { ActionButton, NavBar, ReconnectingLine, RoundButton, TextTabs } from "./ui";
+import { toggled, cellKey } from "../../desktop/src/logic/transcript";
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -254,12 +255,7 @@ function TaskBody(props: {
     open: (key) => openBlocks().has(key),
     toggle: (key) => {
       if (!untracked(openBlocks).has(key)) jump.opened();
-      openBlocks.update((now) => {
-        const next = new Set(now);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        return next;
-      });
+      openBlocks.update((now) => toggled(now, key));
     },
   };
   let listRef: ListRef | undefined;
@@ -670,10 +666,7 @@ function TaskBody(props: {
             >
               {(item, index) => {
                 // A cell is reused for another row (or the reply's row after its place moved): then it is made again.
-                const cell = computed(() => {
-                  const current = item();
-                  return current.kind === "output" ? `output:${current.index}` : current.key;
-                });
+                const cell = computed(() => cellKey(item()));
                 return (
                   <View class="w-full">
                     {() => {

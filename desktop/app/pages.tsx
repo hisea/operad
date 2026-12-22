@@ -43,7 +43,8 @@ import { TopicMenu } from "./topics";
 import { withoutTemplates } from "../src/logic/scheduled";
 import { taskReasonText } from "../src/logic/serverlines";
 import { MENU_ITEM_CLASS } from "./choiceitem";
-import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge } from "./ui";
+import { Button as UiButton, Column, edgeOn, isNarrow, NARROW_WIDTH, FRAME, Group, Icon, LoadFailed, Notice, Problem, QuestionText, Row, Sheet, StateMark, Steps, Tabs, Title, Toolbar, Weak, type ToolbarEdge, closeOnReset } from "./ui";
+import { itemTime } from "../src/logic/phoneinbox";
 
 export type ChatOrigin =
   | { readonly page: "inbox" }
@@ -198,17 +199,11 @@ type InboxEntry = { readonly key: string; readonly heading?: string };
 /** The groups of the Inbox list: their heading and the keys of their rows in order. */
 type InboxLayout = readonly { readonly heading: string | undefined; readonly keys: readonly string[] }[];
 
-function sameInboxLayout(before: Loaded<InboxLayout>, next: Loaded<InboxLayout>): boolean {
-  if (before.state === "loaded" && next.state === "loaded") return JSON.stringify(before.value) === JSON.stringify(next.value);
-  if (before.state === "failed" && next.state === "failed") return before.message === next.message;
-  return before.state === next.state;
-}
-
 /** The groups of the Tasks list: their state and the ids of their rows in order. */
 type TasksLayout = readonly { readonly state: TaskState; readonly ids: readonly string[] }[];
 
 /** Two views of a load that show the same: the same state, or the same groups in the same order. */
-function sameLayout(before: Loaded<TasksLayout>, next: Loaded<TasksLayout>): boolean {
+function sameLayout<Layout>(before: Loaded<Layout>, next: Loaded<Layout>): boolean {
   if (before.state === "loaded" && next.state === "loaded") return JSON.stringify(before.value) === JSON.stringify(next.value);
   if (before.state === "failed" && next.state === "failed") return before.message === next.message;
   return before.state === next.state;
@@ -1068,13 +1063,6 @@ function rowLine(item: InboxItem, now: number): string | undefined {
   return item.kind === "task" && item.task.state === "queued" ? taskReasonText(item.task) : undefined;
 }
 
-/** The timestamp shown on an Inbox row: the question's own `askedAt`, or the task's `updatedAt`. */
-export function inboxItemTime(item: InboxItem): number | undefined {
-  if (item.kind === "login") return undefined;
-  if (item.kind === "question") return item.question.askedAt;
-  return item.task.updatedAt;
-}
-
 /** Groups inbox items by project/bot owner name, preserving order of first appearance. */
 function groupInboxItems(items: readonly InboxItem[], nameOf: (owner: Owner) => string): readonly { readonly heading?: string; readonly items: readonly InboxItem[] }[] {
   const groups: { readonly heading?: string; readonly items: InboxItem[] }[] = [];
@@ -1532,7 +1520,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
       if (now.state !== "loaded") return now;
       return { state: "loaded", value: groupInboxItems(now.value.items, nameOf).map((group) => ({ heading: group.heading, keys: group.items.map(itemKey) })) };
     },
-    { equals: sameInboxLayout },
+    { equals: sameLayout },
   );
   const empty = computed(() => {
     const now = loaded();
@@ -1597,7 +1585,7 @@ export function InboxPage(props: PageProps & { readonly onRead: (inbox: Inbox) =
               const key = current.key;
               const item = itemSignals.get(key)?.();
               if (item === undefined) return null;
-              const time = inboxItemTime(item);
+              const time = itemTime(item);
               const task = item.kind === "task" ? item.task : item.kind === "question" ? item.task : undefined;
               return (
               <Row
@@ -2069,14 +2057,7 @@ export function OwnerPage(props: PageProps & { readonly kind: "project" | "bot";
   const opened = signal(false);
   const checks = useCheckCache(props.client);
 
-  let lastReset = props.reset?.() ?? 0;
-  effect(() => {
-    const tick = props.reset?.() ?? 0;
-    if (tick !== lastReset) {
-      lastReset = tick;
-      opened.set(false);
-    }
-  });
+  closeOnReset(props.reset, () => opened.set(false));
 
   // Each row reads its own task and its own waiting line: a row whose task did not change is not made again.
   const rowTasks = new Map<string, Signal<TaskSummary>>();

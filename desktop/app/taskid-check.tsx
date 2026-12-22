@@ -1,12 +1,11 @@
 // The smallest view of the task id pill, for `nsh test` (taskid.test.tsx): the
 // pill in a toolbar, in the second line of a row that is a button, in a row's
 // column, with the neighbours that must not move, and in a narrow list.
-import { colorScheme, effect, mount, setFontScale, setTheme, signal, Storage, Text, View } from "nsh";
+import { mount, signal, Storage, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { builtInThemes } from "../src/logic/builtin-themes";
-import { applyFonts, fontTokens, scaleTokens, textScale, type Scale } from "../src/logic/fonts";
-import { loadThemes, nshTokens, themeFor } from "../src/logic/theme";
+import { type Scale } from "../src/logic/fonts";
+import { followScale } from "./check-harness";
 import "./language";
 import { IdLine, TaskId } from "./taskid";
 
@@ -20,13 +19,7 @@ void Storage.getItem("scale").then((stored) => {
 });
 
 function App() {
-  effect(() => {
-    const now = scale();
-    if (now === 100) return;
-    const theme = themeFor(colorScheme(), { light: "light", dark: "dark" }, loadThemes(builtInThemes(), new Map())).theme;
-    setTheme({ cssVars: { theme: scaleTokens({ ...nshTokens(theme), ...fontTokens(applyFonts(theme, {})) }, now) } });
-    setFontScale(textScale(now));
-  });
+  followScale(scale);
   return (
     <View class="gap-3 p-6 bg-sheet">
       <View testID="bar" class="h-14 flex-row items-center gap-2.5">

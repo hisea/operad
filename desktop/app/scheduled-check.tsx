@@ -2,13 +2,12 @@
 // generated client. Two scheduled tasks: one that runs on weekdays and has 100 runs (a day apart, read 40 at a time), and
 // a paused one with none. The test's presses make the server older than the list (`ctl:old`), change the tasks (`ctl:emit`),
 // put the language in Chinese (`ctl:zh`), and show what was asked (`calls`) and where the page went (`went`).
-import { colorScheme, effect, mount, setFontScale, setTheme, signal, Storage, Text, View } from "nsh";
+import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { ChangeEvent, OperadClient, Scheduled, ScheduledRun, TaskSummary } from "../src/api/operad-api";
+import type { ChangeEvent, Scheduled, ScheduledRun, TaskSummary } from "../src/api/operad-api";
+import { fakeClient, followScale } from "./check-harness";
 import { OperadApiError } from "../src/api/operad-api";
-import { builtInThemes } from "../src/logic/builtin-themes";
-import { applyFonts, fontTokens, scaleTokens, textScale, type Scale } from "../src/logic/fonts";
-import { loadThemes, nshTokens, themeFor } from "../src/logic/theme";
+import { type Scale } from "../src/logic/fonts";
 import { setWordsLanguage } from "../src/logic/words";
 import { changes } from "./changes";
 import { ScheduledTaskPage } from "./scheduled";
@@ -140,18 +139,7 @@ const overrides: Record<string, unknown> = {
   },
 };
 
-const client = new Proxy(
-  {},
-  {
-    get: (_target, name) => {
-      const answer = overrides[String(name)];
-      if (typeof answer === "function") return answer;
-      return async () => {
-        throw new Error(`no ${String(name)} here`);
-      };
-    },
-  },
-) as OperadClient;
+const client = fakeClient(overrides);
 
 const control = (testID: string, label: string, onPress: () => void) => (
   <View testID={testID} onPress={onPress} focusable={false} class="h-6 px-2">
@@ -169,13 +157,7 @@ const goes = (route: Route): void => {
 mount(() => (
   <Window id="main" title="scheduled">
     {() => {
-      effect(() => {
-        const now = scale();
-        if (now === 100) return;
-        const theme = themeFor(colorScheme(), { light: "light", dark: "dark" }, loadThemes(builtInThemes(), new Map())).theme;
-        setTheme({ cssVars: { theme: scaleTokens({ ...nshTokens(theme), ...fontTokens(applyFonts(theme, {})) }, now) } });
-        setFontScale(textScale(now));
-      });
+      followScale(scale);
       return (
       <View class="flex-1 flex-col bg-ground">
         <View class="shrink-0 flex-row flex-wrap gap-2">

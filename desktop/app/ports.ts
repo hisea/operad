@@ -44,7 +44,8 @@ import {
 import { WORDS } from "../src/logic/words";
 import { runOperad } from "./operad";
 
-async function readText(path: string): Promise<string | undefined> {
+/** A file's text, or undefined when it cannot be read. */
+export async function readText(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");
   } catch {

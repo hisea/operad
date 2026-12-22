@@ -257,3 +257,15 @@ export function runWords(run: Run): { readonly count: string; readonly problems:
   };
 }
 
+/** The open blocks of a transcript with one opened or closed. */
+export function toggled(open: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(open);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+/** What a list cell is made for: the reply being written is made again when its place moves, any other row when it is another one. */
+export function cellKey(row: { readonly kind: string; readonly key: string; readonly index?: number }): string {
+  return row.kind === "output" ? `output:${row.index}` : row.key;
+}

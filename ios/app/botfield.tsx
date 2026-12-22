@@ -11,13 +11,13 @@ import { skillsFor } from "../../desktop/app/skills";
 import type { Message } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
 import { shadow } from "../../desktop/app/raised";
-import { MAX_FILE_BYTES, chipLine, fieldEmpty, uploading, type Chip } from "../../desktop/src/logic/botfield";
+import { MAX_FILE_BYTES, chipLine, fieldEmpty, uploading, type Chip, incomingOfPicked, oneAtATime } from "../../desktop/src/logic/botfield";
 import { commandsFor, skillCommandText, waitingLine, type Command } from "../../desktop/src/logic/botmenu";
 import { codeStyle } from "../../desktop/app/typeface";
 import { WORDS } from "../../desktop/src/logic/words";
 import type { ChatSession } from "./chat";
 import { ChatMenuButton, ChatMenuSheet, type ChatMenu } from "./chatmenu";
-import { addFiles, heldOf, incomingOfPicked, incomingOfPictures, removeFile } from "./files";
+import { addFiles, heldOf, incomingOfPictures, removeFile } from "./files";
 import { RoundButton } from "./ui";
 
 /** One file of the message: its picture or the file mark, its name, how it uploads, its size or why it cannot be sent, and the button that takes it back (44 across). */
@@ -263,15 +263,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
   const text = computed(() => waitingLine(props.message()));
   const mayBeEmpty = (): boolean => props.message().attachments.length > 0;
   const mine = computed(() => editing.id() === props.id);
-  const act = async (run: () => Promise<boolean>): Promise<boolean> => {
-    if (editing.busy()) return false;
-    editing.busy.set(true);
-    try {
-      return await run();
-    } finally {
-      editing.busy.set(false);
-    }
-  };
+  const act = (run: () => Promise<boolean>): Promise<boolean> => oneAtATime(editing.busy, run);
   const empty = (): boolean => editing.draft().trim() === "" && !mayBeEmpty();
   const save = async (): Promise<void> => {
     if (!mine() || empty() || editing.composing()) return;

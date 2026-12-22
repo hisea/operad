@@ -3,7 +3,8 @@
 // started (`ctl:moves`, app/motion.ts), and change the chain's title as an event of the change stream does (`ctl:rename`).
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { ChangeEvent, Inbox, OperadClient, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
+import type { ChangeEvent, Inbox, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
+import { fakeClient } from "./check-harness";
 import { changes } from "./changes";
 import { started } from "./motion";
 import { builds, TasksPage, type Route } from "./pages";
@@ -43,17 +44,7 @@ const listTasks = async (query?: { readonly state?: readonly TaskState[] }): Pro
   tasks: tasks.filter((task) => query?.state === undefined || [query.state].flat().includes(task.state)).map((task) => ({ ...task })),
 });
 
-const client = new Proxy(
-  {},
-  {
-    get: (_target, name) => {
-      if (name === "listTasks") return listTasks;
-      return async () => {
-        throw new Error(`no ${String(name)} here`);
-      };
-    },
-  },
-) as OperadClient;
+const client = fakeClient({ listTasks });
 
 const control = (testID: string, label: string, onPress: () => void) => (
   <View testID={testID} onPress={onPress} focusable={false} class="h-6 px-2">

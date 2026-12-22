@@ -2,7 +2,7 @@
 // only the theme's tokens (../src/logic/theme.ts), never a color of its own.
 // Button, Steps, Row, SidebarItem, Tabs, Notice and FormField follow their
 // component READMEs; Sheet and Toolbar are the one open thing and its header.
-import { Image, signal, Text, token, untracked, View, windowSize } from "nsh";
+import { Image, signal, Text, token, untracked, View, windowSize, effect } from "nsh";
 import { FILL } from "./motion";
 import { Button as BaseButton, Input, Tab, Tabs as BaseTabs } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
@@ -501,4 +501,15 @@ export function Column(props: { readonly children?: JSX.Element }) {
       <View class="w-full max-w-(--size-chat-column) self-center">{props.children}</View>
     </View>
   );
+}
+
+/** Calls `close` when the reset count changes, not when the page is first made. */
+export function closeOnReset(reset: (() => number) | undefined, close: () => void): void {
+  let last = reset?.() ?? 0;
+  effect(() => {
+    const tick = reset?.() ?? 0;
+    if (tick === last) return;
+    last = tick;
+    close();
+  });
 }

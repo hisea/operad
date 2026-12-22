@@ -12,11 +12,12 @@ import { groupsOpenFrom, withGroupValue, type GroupKey, type GroupsOpen } from "
 
 type SettingsFile = Record<string, unknown>;
 
-function parsed(text: string | undefined): SettingsFile {
+/** The keys of the settings file; none for a file that is missing or is not a JSON object. */
+export function parsedSettings(text: string | undefined): Record<string, unknown> {
   if (text === undefined) return {};
   try {
     const value: unknown = JSON.parse(text);
-    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as SettingsFile;
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch {
     // Not JSON: the defaults.
   }
@@ -25,14 +26,14 @@ function parsed(text: string | undefined): SettingsFile {
 
 /** The choice the file holds; a missing or unreadable file means this computer's server. */
 export function choiceOf(text: string | undefined): Choice {
-  const address = parsed(text).address;
+  const address = parsedSettings(text).address;
   if (typeof address === "string" && address !== "") return { kind: "remote", address };
   return { kind: "local" };
 }
 
 /** The file's text with `choice` in it, every other key kept. */
 export function withChoice(text: string | undefined, choice: Choice): string {
-  const next = { ...parsed(text) };
+  const next = { ...parsedSettings(text) };
   if (choice.kind === "remote") next.address = choice.address;
   else delete next.address;
   return `${JSON.stringify(next, null, 2)}\n`;
@@ -40,56 +41,56 @@ export function withChoice(text: string | undefined, choice: Choice): string {
 
 /** Whether the app asked the person about this computer's server before. */
 export function askedOf(text: string | undefined): boolean {
-  return parsed(text).askedService === true;
+  return parsedSettings(text).askedService === true;
 }
 
 /** The file's text noting that the person was asked, every other key kept. */
 export function withAsked(text: string | undefined): string {
-  return `${JSON.stringify({ ...parsed(text), askedService: true }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), askedService: true }, null, 2)}\n`;
 }
 
 /** Whether the sidebar is saved as closed to the 72px rail; defaults to open (false). */
 export function sidebarClosedOf(text: string | undefined): boolean {
-  return parsed(text).sidebarClosed === true;
+  return parsedSettings(text).sidebarClosed === true;
 }
 
 /** The file's text with the sidebar choice in it, every other key kept. */
 export function withSidebarClosed(text: string | undefined, closed: boolean): string {
-  return `${JSON.stringify({ ...parsed(text), sidebarClosed: closed }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), sidebarClosed: closed }, null, 2)}\n`;
 }
 
 /** Whether the sidebar's Bots and Projects groups are open; a group with a missing or unknown value is open. */
 export function groupsOpenOf(text: string | undefined): GroupsOpen {
-  return groupsOpenFrom(parsed(text).sidebarGroups);
+  return groupsOpenFrom(parsedSettings(text).sidebarGroups);
 }
 
 /** The file's text with one group's choice in it, the other group's choice and every other key kept. */
 export function withGroupOpen(text: string | undefined, group: GroupKey, open: boolean): string {
-  const file = parsed(text);
+  const file = parsedSettings(text);
   return `${JSON.stringify({ ...file, sidebarGroups: withGroupValue(file.sidebarGroups, group, open) }, null, 2)}\n`;
 }
 
 /** The file's text with the theme chosen for `scheme`, the other scheme's choice and every other key kept. */
 export function withThemeChoice(text: string | undefined, scheme: "light" | "dark", id: string): string {
-  const file = parsed(text);
+  const file = parsedSettings(text);
   const theme = typeof file.theme === "object" && file.theme !== null && !Array.isArray(file.theme) ? (file.theme as SettingsFile) : {};
   return `${JSON.stringify({ ...file, theme: { ...theme, [scheme]: id } }, null, 2)}\n`;
 }
 
 /** The language chosen in the file; a missing, broken or unknown value is `system`. */
 export function languageChoiceOf(text: string | undefined): LanguageChoice {
-  const value = parsed(text).language;
+  const value = parsedSettings(text).language;
   return isLanguageChoice(value) ? value : "system";
 }
 
 /** The file's text with the language choice in it, every other key kept. */
 export function withLanguageChoice(text: string | undefined, choice: LanguageChoice): string {
-  return `${JSON.stringify({ ...parsed(text), language: choice }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), language: choice }, null, 2)}\n`;
 }
 
 /** The fonts the person chose, as `desktop.json`'s `fonts` holds them; a missing, broken or unknown field is left out. */
 export function fontChoiceOf(text: string | undefined): FontChoice {
-  return fontChoiceFrom(parsed(text).fonts);
+  return fontChoiceFrom(parsedSettings(text).fonts);
 }
 
 const KNOWN_FIELDS = ["family", "size", "weight"];
@@ -103,7 +104,7 @@ function recordOf(value: unknown): SettingsFile {
  * so is any key of `fonts` that is not a part's family, size or weight.
  */
 export function withFontChoice(text: string | undefined, choice: FontChoice): string {
-  const file = parsed(text);
+  const file = parsedSettings(text);
   const fonts: SettingsFile = { ...recordOf(file.fonts) };
   for (const part of FONT_PARTS) {
     const kept: SettingsFile = {};
@@ -120,45 +121,45 @@ export function withFontChoice(text: string | undefined, choice: FontChoice): st
 
 /** The interface scale in the file, in percent; a missing, broken or unknown value is 100. */
 export function scaleOf(text: string | undefined): Scale {
-  const value = parsed(text).scale;
+  const value = parsedSettings(text).scale;
   return isScale(value) ? value : 100;
 }
 
 /** The file's text with the interface scale in it, every other key kept. */
 export function withScale(text: string | undefined, scale: Scale): string {
-  return `${JSON.stringify({ ...parsed(text), scale }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), scale }, null, 2)}\n`;
 }
 
 /** The sidebar's transparency in the file, 0 to 100; a missing, broken or out-of-range value is the default. */
 export function transparencyOf(text: string | undefined): number {
-  const value = parsed(text).transparency;
+  const value = parsedSettings(text).transparency;
   return isTransparency(value) ? value : TRANSPARENCY_DEFAULT;
 }
 
 /** The file's text with the sidebar's transparency in it, every other key kept. */
 export function withTransparency(text: string | undefined, transparency: number): string {
-  return `${JSON.stringify({ ...parsed(text), transparency }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), transparency }, null, 2)}\n`;
 }
 
 /** The app icon's look in the file; a missing or unknown value is the default, dark. */
 export function appIconOf(text: string | undefined): AppIconLook {
-  const value = parsed(text).appIcon;
+  const value = parsedSettings(text).appIcon;
   return isAppIcon(value) ? value : APP_ICON_DEFAULT;
 }
 
 /** The file's text with the app icon's look in it, every other key kept. */
 export function withAppIcon(text: string | undefined, look: AppIconLook): string {
-  return `${JSON.stringify({ ...parsed(text), appIcon: look }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), appIcon: look }, null, 2)}\n`;
 }
 
 /** Whether the person turned notifications on; off when the file does not say so. */
 export function notificationsOf(text: string | undefined): boolean {
-  return parsed(text).notifications === true;
+  return parsedSettings(text).notifications === true;
 }
 
 /** The file's text with the notifications switch in it, every other key kept. */
 export function withNotifications(text: string | undefined, on: boolean): string {
-  return `${JSON.stringify({ ...parsed(text), notifications: on }, null, 2)}\n`;
+  return `${JSON.stringify({ ...parsedSettings(text), notifications: on }, null, 2)}\n`;
 }
 
 /**

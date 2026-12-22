@@ -7,6 +7,7 @@ import { Button as BaseButton, Input } from "nsh/base";
 import type { Message } from "../src/api/operad-api";
 import { waitingLine } from "../src/logic/botmenu";
 import { WORDS } from "../src/logic/words";
+import { oneAtATime } from "../src/logic/botfield";
 
 /** What the lines ask of the page; each answers whether it was done (a refusal is shown by the page and leaves the line as it was). */
 export interface WaitingActions {
@@ -44,15 +45,7 @@ function Line(props: { readonly message: () => Message; readonly id: string; rea
   const text = computed(() => waitingLine(props.message()));
   const mayBeEmpty = (): boolean => props.message().attachments.length > 0;
   const mine = computed(() => editing.id() === props.id);
-  const act = async (run: () => Promise<boolean>): Promise<boolean> => {
-    if (editing.busy()) return false;
-    editing.busy.set(true);
-    try {
-      return await run();
-    } finally {
-      editing.busy.set(false);
-    }
-  };
+  const act = (run: () => Promise<boolean>): Promise<boolean> => oneAtATime(editing.busy, run);
   const empty = (): boolean => editing.draft().trim() === "" && !mayBeEmpty();
   const save = async (): Promise<void> => {
     if (!mine() || empty() || editing.composing()) return;
