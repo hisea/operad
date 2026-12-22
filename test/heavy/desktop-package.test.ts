@@ -254,20 +254,6 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-/**
- * A release server imports the Claude SDK, which is not shipped, as long as the
- * worker names it in an `import` of its own (261222-ewxs has it fetched when it
- * is first needed). Until then this test's own build gets a module of that name
- * that only refuses to run; afterwards this does nothing.
- */
-function standInForTheSdk(server: string): void {
-  if (!/\bquery,[^;]*?from "@anthropic-ai\/claude-agent-sdk";/.test(readFileSync(join(server, "src/agents/claude/worker.ts"), "utf8"))) return;
-  const folder = join(server, "node_modules/@anthropic-ai/claude-agent-sdk");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, "package.json"), JSON.stringify({ type: "module", exports: "./index.js" }));
-  writeFileSync(join(folder, "index.js"), 'export function query() { throw new Error("no SDK here"); }\n');
-}
-
 test.skipIf(!releasable)("a release build carries a server that runs with nothing of this machine", async () => {
   const clone = keyedClone("release");
   const out = join(root, "release-dist");
@@ -279,7 +265,6 @@ test.skipIf(!releasable)("a release build carries a server that runs with nothin
   const server = join(app, "Contents/Resources/server");
   expect(existsSync(join(server, "node_modules/@anthropic-ai/claude-agent-sdk"))).toBe(false);
   expect(existsSync(join(server, "node_modules/@earendil-works/pi-coding-agent/package.json"))).toBe(true);
-  standInForTheSdk(server);
 
   // An empty home, only the system's PATH, and no way to read this machine's checkouts or homes.
   const work = join(root, "elsewhere");

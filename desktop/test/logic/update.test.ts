@@ -31,6 +31,8 @@ interface Fake extends UpdaterPort {
   app: { version: string; canInstall: boolean } | null;
   failCheck: boolean;
   failDownload: boolean;
+  failInstallOnQuit: boolean;
+  refuseRestart: string | undefined;
 }
 
 function fakeUpdater(): Fake {
@@ -41,6 +43,8 @@ function fakeUpdater(): Fake {
     app: null,
     failCheck: false,
     failDownload: false,
+    failInstallOnQuit: false,
+    refuseRestart: undefined,
     async checkForPackage(url) {
       calls.push(`package? ${url}`);
       if (fake.failCheck) throw new Error("the manifest's signature is not valid");
@@ -52,6 +56,7 @@ function fakeUpdater(): Fake {
     },
     async restartToPackage() {
       calls.push("restart to package");
+      if (fake.refuseRestart !== undefined) throw new Error(fake.refuseRestart);
     },
     async checkForUpdate(url) {
       calls.push(`app? ${url}`);
@@ -60,8 +65,16 @@ function fakeUpdater(): Fake {
     async downloadUpdate() {
       calls.push("download app");
     },
+    async installOnQuit() {
+      calls.push("install on quit");
+      if (fake.failInstallOnQuit) throw new Error("its code signature is not valid");
+    },
     async installAndRestart() {
       calls.push("install and restart");
+      if (fake.refuseRestart !== undefined) throw new Error(fake.refuseRestart);
+    },
+    restartApp() {
+      calls.push("restart the app");
     },
   };
   return fake;
@@ -100,7 +113,8 @@ test("a new whole app is taken when there is no package for this app, and the re
   updater.app = { version: "0.7.20", canInstall: true };
   const t = checker(updater);
   await t.it.check();
-  expect(updater.calls.slice(1)).toEqual(["app? http://127.0.0.1:8766/updates/desktop/latest.json", "download app"]);
+  // Put in place for the next quit at once; nothing restarts until the person asks.
+  expect(updater.calls.slice(1)).toEqual(["app? http://127.0.0.1:8766/updates/desktop/latest.json", "download app", "install on quit"]);
   expect(t.it.ready()).toEqual({ kind: "app", version: "0.7.20" });
   await t.it.restart();
   expect(updater.calls.at(-1)).toBe("install and restart");
@@ -139,7 +153,20 @@ test("a check that fails or a download that is refused offers nothing, says why,
   expect(t.offered).toHaveLength(1);
 });
 
-test("checks at the start and every hour, one check at a time, and stops once an update waits", async () => {
+test("a whole app that cannot be put in place for the quit is not offered, and the next check tries again", async () => {
+  const updater = fakeUpdater();
+  updater.app = { version: "0.7.20", canInstall: true };
+  updater.failInstallOnQuit = true;
+  const t = checker(updater);
+  await t.it.check();
+  expect(t.offered).toEqual([]);
+  expect(t.logged).toEqual(["update: its code signature is not valid"]);
+  updater.failInstallOnQuit = false;
+  await t.it.check();
+  expect(t.offered).toEqual([{ kind: "app", version: "0.7.20" }]);
+});
+
+test("checks at the start and every hour, one check at a time, also while an update waits", async () => {
   const updater = fakeUpdater();
   const t = checker(updater);
   const checks = (): number => updater.calls.filter((call) => call.startsWith("package?")).length;
@@ -153,20 +180,90 @@ test("checks at the start and every hour, one check at a time, and stops once an
   t.clock.advance(1);
   expect(checks()).toBe(2);
   await t.it.settled();
-  t.clock.advance(UPDATE_CHECK_MS);
-  expect(checks()).toBe(3);
-  await t.it.settled();
   updater.code = { version: "0.7.13", build: 13 };
+  t.clock.advance(UPDATE_CHECK_MS);
+  await t.it.settled();
+  expect(t.offered).toHaveLength(1);
   t.clock.advance(UPDATE_CHECK_MS);
   expect(checks()).toBe(4);
   await t.it.settled();
-  expect(t.offered).toHaveLength(1);
-  const asked = updater.calls.length;
-  t.clock.advance(UPDATE_CHECK_MS);
-  await t.it.settled();
-  expect(updater.calls).toHaveLength(asked);
   t.it.dispose();
   expect(t.clock.pending()).toBe(0);
+});
+
+test("a newer package takes the waiting one's place, and one already taken is not downloaded again", async () => {
+  const updater = fakeUpdater();
+  updater.code = { version: "0.7.12", build: 12 };
+  const t = checker(updater);
+  const downloads = (): number => updater.calls.filter((call) => call === "download package").length;
+  await t.it.check();
+  await t.it.check();
+  expect(downloads()).toBe(1);
+  expect(t.offered).toHaveLength(1);
+  updater.code = { version: "0.7.15", build: 15 };
+  await t.it.check();
+  expect(downloads()).toBe(2);
+  expect(t.it.ready()).toEqual({ kind: "package", version: "0.7.15", build: 15 });
+  // Another server with an older feed does not take its place.
+  updater.code = { version: "0.7.14", build: 14 };
+  await t.it.check();
+  expect(downloads()).toBe(2);
+  expect(t.it.ready()).toEqual({ kind: "package", version: "0.7.15", build: 15 });
+});
+
+test("a newer whole app replaces what waits for the quit, and one already taken is not downloaded again", async () => {
+  const updater = fakeUpdater();
+  updater.app = { version: "0.7.99", canInstall: true };
+  const t = checker(updater);
+  const staged = (): number => updater.calls.filter((call) => call === "install on quit").length;
+  await t.it.check();
+  await t.it.check();
+  expect(staged()).toBe(1);
+  updater.app = { version: "0.7.100", canInstall: true };
+  await t.it.check();
+  expect(staged()).toBe(2);
+  expect(t.it.ready()).toEqual({ kind: "app", version: "0.7.100" });
+  updater.app = { version: "0.7.99", canInstall: true };
+  await t.it.check();
+  expect(staged()).toBe(2);
+});
+
+test("a newer one that fails to download leaves the waiting one offered", async () => {
+  const updater = fakeUpdater();
+  updater.code = { version: "0.7.12", build: 12 };
+  const t = checker(updater);
+  await t.it.check();
+  updater.code = { version: "0.7.15", build: 15 };
+  updater.failDownload = true;
+  await t.it.check();
+  expect(t.it.ready()).toEqual({ kind: "package", version: "0.7.12", build: 12 });
+  expect(t.offered).toHaveLength(1);
+});
+
+test("when nsh refuses to restart into what waits, the app restarts plainly, which gets it", async () => {
+  for (const kind of ["package", "app"]) {
+    const updater = fakeUpdater();
+    if (kind === "package") updater.code = { version: "0.7.12", build: 12 };
+    else updater.app = { version: "0.7.20", canInstall: true };
+    updater.refuseRestart = "an update operation is already in progress";
+    const t = checker(updater);
+    await t.it.check();
+    expect(updater.calls).not.toContain("restart the app");
+    await t.it.restart();
+    expect(updater.calls.at(-1)).toBe("restart the app");
+    expect(t.logged.at(-1)).toBe("update: an update operation is already in progress");
+  }
+});
+
+test("each update that is offered leaves a line in the log", async () => {
+  const updater = fakeUpdater();
+  updater.code = { version: "0.7.12", build: 12 };
+  const t = checker(updater);
+  await t.it.check();
+  updater.code = null;
+  updater.app = { version: "0.7.20", canInstall: true };
+  await t.it.check();
+  expect(t.logged).toEqual(["update: offering package 0.7.12 (build 12)", "update: offering app 0.7.20"]);
 });
 
 test("a check while one runs joins it", async () => {

@@ -335,9 +335,19 @@ describe("links record what each step ran", () => {
       returnedTo: 1,
       endedAt: 1_300,
     });
+    // A round that waited for a place: the time of the present run is moved on, never past now, and no other.
+    setNow(1_350);
+    tasks.roundWaited(opened.id, 20);
+    expect(links(tasks.get(opened.id) ?? task)[0]).toMatchObject({ startedAt: 1_100, reenteredAt: [1_320] });
+    tasks.roundWaited(opened.id, 500);
+    expect(links(tasks.get(opened.id) ?? task)[0]).toMatchObject({ startedAt: 1_100, reenteredAt: [1_350] });
+    expect(links(tasks.get(opened.id) ?? task)[1]).toMatchObject({ startedAt: 1_200, endedAt: 1_300 });
     setNow(1_400);
     task = tasks.finishWork(opened.id, { commit: "c2" });
     expect(links(task)[0]).toMatchObject({ state: "passed", commit: "c2", endedAt: 1_400 });
+    // Its work ended: nothing is left to move.
+    tasks.roundWaited(opened.id, 10);
+    expect(tasks.get(opened.id)).toEqual(task);
     expect(links(task)[2]).toMatchObject({
       id: `${opened.id}-3`,
       number: 3,

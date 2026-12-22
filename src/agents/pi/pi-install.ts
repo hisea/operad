@@ -23,7 +23,7 @@ import {
   type PathProgram,
 } from "../../platform/index.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, posix, resolve, sep, win32 } from "node:path";
+import { basename, dirname, join, posix, resolve, sep, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** A full `x.y.z` version, with an optional leading `v`, a prerelease and a build suffix. */
@@ -89,6 +89,49 @@ function shellWord(value: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
 }
 
+/** The version a launcher's `current-version` file names, when it is one allowed line. */
+function readLauncherVersion(path: string): string | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  const line = text.endsWith("\r\n") ? text.slice(0, -2) : text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (line.length === 0 || line.includes("\n") || line.includes("\r")) return undefined;
+  if (!/^[A-Za-z0-9._+-]+$/.test(line) || line === "." || line === "..") return undefined;
+  return line;
+}
+
+/** The agent folder of a pi launcher whose version file is there; undefined for any other path. */
+function launcherAgentFolder(real: string): string | undefined {
+  if (basename(real) !== "pi" || basename(dirname(real)) !== "bin") return undefined;
+  const folder = dirname(dirname(real));
+  return existsSync(join(folder, "install", "current-version")) ? folder : undefined;
+}
+
+/** The node the pi installer keeps for pi's own program, when it is there. */
+function installerNode(starts: readonly string[]): string | undefined {
+  for (const start of starts) {
+    let dir = resolve(start);
+    for (;;) {
+      const node = join(dir, ".local", "share", "pi-node", "current", "bin", "node");
+      if (existsSync(node)) return node;
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return undefined;
+}
+
+/** The words that start a pi program: the installer's node if it has one, else Bun. */
+function programWords(program: string, node: string | undefined): Pick<PiInstall, "command" | "args"> {
+  return node === undefined
+    ? { command: process.execPath, args: [...BUN_FLAGS, program] }
+    : { command: node, args: [program] };
+}
+
 /** The package the worker uses. */
 export const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
@@ -124,7 +167,7 @@ export interface PiInstall {
    * desktop app's comes before; for the home's pi, the Bun operad runs on.
    */
   readonly command: string;
-  /** What goes before pi's own arguments: none, or Bun's flags and the home pi's program. */
+  /** What goes before pi's own arguments: none, Bun's flags and the program, or the installer's node and the program. */
   readonly args: readonly string[];
   /** The real path the command resolved to. */
   readonly realPath: string;
@@ -298,13 +341,13 @@ function startsWrapper(command: string, options: FindPiOptions): boolean {
 }
 
 /**
- * What names a home pi that cannot be used: its program on Bun, or, when the
- * package names none, a `pi` in the package directory, which starts nothing.
+ * What names a home pi that cannot be used: its program, or, when the package
+ * names none, a `pi` in the package directory, which starts nothing.
  */
 function unusableHomePi(home: string): Pick<PiInstall, "command" | "args"> {
   const dir = homePiPackageDir(home);
   try {
-    return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)] };
+    return programWords(programOf(dir), installerNode([home, dir]));
   } catch {
     return { command: join(dir, DEFAULT_PI_COMMAND), args: [] };
   }
@@ -316,6 +359,12 @@ function unusableHomePi(home: string): Pick<PiInstall, "command" | "args"> {
  * wrapper there, the home's pi; otherwise the command as given.
  */
 export function unfoundCommand(command: string, options: FindPiOptions = {}): Pick<PiInstall, "command" | "args"> {
+  try {
+    const found = findPi(command, options);
+    return { command: found.command, args: found.args };
+  } catch {
+    // Not a pi that findPi describes: the words that start what is found anyway.
+  }
   const located = locate(command, options);
   if (located !== undefined) return wordsOfLocated(command, located, options);
   if (command === DEFAULT_PI_COMMAND && options.home !== undefined && startsWrapper(command, options)) {
@@ -376,6 +425,32 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
     throw new PiInstallError(`${realPath}: ${messageOf(error)}`);
   }
 
+  const launcher = launcherAgentFolder(real);
+  if (launcher !== undefined) {
+    const versionFile = join(launcher, "install", "current-version");
+    const version = readLauncherVersion(versionFile);
+    if (version === undefined) {
+      throw new PiInstallError(`${versionFile}: version is missing or not a version`);
+    }
+    const releases = join(launcher, "install", "releases");
+    const release = resolve(releases, version);
+    if (!release.startsWith(releases + sep) || basename(release) !== version) {
+      throw new PiInstallError(`${versionFile}: version is missing or not a version`);
+    }
+    const packageDir = join(release, "node_modules", PI_PACKAGE);
+    const install = installAt(packageDir, floor);
+    const node = installerNode([launcher, packageDir]);
+    let words: Pick<PiInstall, "command" | "args"> = wordsOfLocated(command, located, options);
+    if (node !== undefined) {
+      try {
+        words = { command: node, args: [programOf(packageDir)] };
+      } catch {
+        // A package without a pi program is still run by its launcher.
+      }
+    }
+    return { ...words, realPath: real, ...install };
+  }
+
   let dir = dirname(real);
   let packageDir: string | undefined;
   for (;;) {
@@ -394,16 +469,37 @@ export function findPi(command: string = DEFAULT_PI_COMMAND, options: FindPiOpti
         `(a shell wrapper cannot be followed); set the pi "command" setting to the package's bin`,
     );
   }
-  return { ...wordsOfLocated(command, located, options), realPath: real, ...installAt(packageDir, floor) };
+  const install = installAt(packageDir, floor);
+  let words = wordsOfLocated(command, located, options);
+  const node = installerNode([packageDir]);
+  if (node !== undefined) {
+    try {
+      const program = programOf(packageDir);
+      let realProgram: string | undefined;
+      try {
+        realProgram = (options.realpath ?? realpathSync)(program);
+      } catch {
+        realProgram = program;
+      }
+      if (real === realProgram || resolve(real) === resolve(program)) {
+        words = { command: node, args: [program] };
+      }
+    } catch {
+      // A package without a pi program keeps its located words.
+    }
+  }
+  return { ...words, realPath: real, ...install };
 }
 
 /**
  * The pi operad installed in the home, or undefined when the home has none. It
- * runs on the Bun operad runs on, not through its `node` shebang: the person it
- * is installed for may have no Node.
+ * runs on the installer's node when there is one, else on the Bun operad runs
+ * on, not through its `node` shebang: the person it is installed for may have
+ * no Node.
  */
 export function findHomePi(home: string, floor: string = PI_FLOOR): PiInstall | undefined {
-  return piAt(homePiPackageDir(home), floor);
+  const dir = homePiPackageDir(home);
+  return piAt(dir, floor, [home, dir]);
 }
 
 /** The home's pi, else the one a packaged server carries. */
@@ -411,15 +507,16 @@ function findOwnPi(options: FindPiOptions, floor: string): PiInstall | undefined
   const own = options.home === undefined ? undefined : findHomePi(options.home, floor);
   if (own !== undefined) return own;
   const shipped = shippedPiDir(options.root ?? OWN_ROOT);
-  return shipped === undefined ? undefined : piAt(shipped, floor);
+  // The pi a release carries runs on the Bun the release carries, whatever else is installed.
+  return shipped === undefined ? undefined : piAt(shipped, floor, []);
 }
 
-/** The pi in a package directory, run on operad's Bun. */
-function piAt(dir: string, floor: string): PiInstall | undefined {
+/** The pi in a package directory, on the installer's node when one is found from `starts`, else on operad's Bun. */
+function piAt(dir: string, floor: string, starts: readonly string[]): PiInstall | undefined {
   const manifest = readJson(join(dir, "package.json"));
   if (manifest === undefined || manifest.name !== PI_PACKAGE) return undefined;
   const install = installAt(dir, floor);
-  return { command: process.execPath, args: [...BUN_FLAGS, programOf(dir)], realPath: dir, ...install };
+  return { ...programWords(programOf(dir), installerNode(starts)), realPath: dir, ...install };
 }
 
 /** One word as a person's shell reads it: POSIX quoting, or Windows' own. */
@@ -470,14 +567,27 @@ function typedLocated(
 }
 
 /**
- * The pi a person types: `pi` when it is on PATH (or the `command` setting
- * names a command), its full path when a wrapper comes before it, else the full command that runs the pi operad installed in
- * the home on operad's Bun.
+ * The pi a person types: the command as given when its words already start
+ * what findPi found, else the words of findPi (the installer's node and the
+ * program), and at last the command that runs the pi operad installed in the
+ * home.
  */
 function typedCommand(command: string, options: FindPiOptions): string {
   const platform = options.platform ?? process.platform;
   const located = locate(command, options);
-  if (located !== undefined) return typedLocated(command, located, platform, options);
+  if (located !== undefined) {
+    try {
+      const found = findPi(command, options);
+      const words = wordsOfLocated(command, located, options);
+      if (found.command === words.command && found.args.length === words.args.length && found.args.every((word, at) => word === words.args[at])) {
+        return typedLocated(command, located, platform, options);
+      }
+      return typedLine(found, platform);
+    } catch {
+      // Not a pi that findPi describes: the words that start what is found anyway.
+    }
+    return typedLocated(command, located, platform, options);
+  }
   if (command === DEFAULT_PI_COMMAND) {
     try {
       const own = findOwnPi(options, PI_FLOOR);

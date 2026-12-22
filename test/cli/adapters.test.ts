@@ -9,12 +9,12 @@ interface Configured {
 }
 
 describe("making an agent adapter", () => {
-  test("passes the configured model to each adapter and the home to pi", () => {
+  test("passes the configured model to each adapter and the home to pi and claude", () => {
     for (const name of ["claude", "codex", "grok", "agy", "radian", "pi"]) {
       const adapter = makeAdapter(name, { home: "/tmp/a-home", model: "a/model" });
       const options = (adapter as unknown as Configured).options;
       expect(options.model, name).toBe("a/model");
-      if (name === "pi") expect(options.home).toBe("/tmp/a-home");
+      if (name === "pi" || name === "claude") expect(options.home, name).toBe("/tmp/a-home");
     }
   });
 
@@ -53,7 +53,7 @@ describe("making an agent adapter", () => {
       home: "/tmp/home",
       model: "opencode-go/deepseek-v4.1-flash",
     });
-    expect((claude as unknown as Configured).options.model).toBe("sonnet");
+    expect((claude as unknown as Configured).options).toMatchObject({ home: "/tmp/home", model: "sonnet" });
   });
 
   test("makes agy's adapter with the person's read-only tool list from the home's settings", () => {

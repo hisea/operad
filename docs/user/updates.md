@@ -4,7 +4,13 @@ Answers: how the desktop app, the server, worker nodes and the iPhone app get a 
 
 ## The desktop app
 
-An app packaged from source takes updates from the person's own server. A release of the app whose server publishes none is offered nothing: it is updated by putting a newer app in its place. It looks when it starts, when it connects and every hour. With a new version, the menu bar's menu (a secondary click on the icon) has **Restart to update**; it restarts only then.
+An app packaged from source takes updates from the person's own server. A release of the app whose server publishes none is offered nothing: it is updated by putting a newer app in its place. It looks when it starts, when it connects and every hour, and downloads what is new by itself.
+
+With an update downloaded, a row **Restart to update** stands at the bottom of the sidebar, above **Settings**; in the narrow sidebar it is an arrow pointing down. The menu bar's menu (a secondary click on the icon) has it too. A press restarts the app at once into the update.
+
+The app never restarts or quits by itself. Without a press, the update is there the next time the app is quit and opened again. A newer one that comes meanwhile takes its place.
+
+An app that is far behind can need two restarts: **Restart to update** appears once more after the first.
 
 The server builds an update from the operad repository on its computer each time a task that changed the app is merged there. That needs:
 
