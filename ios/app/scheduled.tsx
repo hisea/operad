@@ -2,7 +2,7 @@
 // rows: the title, the rule in words, when it runs next and how the last run ended), and the page of one task with its
 // Pause or Resume and its runs by month, read a page at a time as the list is scrolled. Every request is the generated
 // client's; no time is shown as a number: the lines come from the desktop's `logic/scheduled`.
-import { batch, cleanup, computed, effect, safeAreaInsets, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
+import { batch, cleanup, computed, effect, Scroll, signal, Text, token, untracked, View, type Signal } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { OperadClient, Scheduled, ScheduledRun } from "../../desktop/src/api/operad-api";
 import { Icon } from "../../desktop/app/ui";
@@ -15,7 +15,7 @@ import { WORDS } from "../../desktop/src/logic/words";
 import { clock, type Connection } from "./connection";
 import { Feed } from "./feed";
 import type { Opened } from "./inbox";
-import { ActionButton, BackButton, GroupHeading, IdPill, rowName } from "./ui";
+import { ActionButton, GroupHeading, IdPill, NavBar, rowName } from "./ui";
 
 /** How many runs a read asks for, and how near the end of the list (in points) the next read starts. */
 const PAGE = "50";
@@ -87,7 +87,6 @@ function RunRow(props: { readonly run: ScheduledRun; readonly last: boolean; rea
 function ScheduledBody(props: { readonly connection: Connection; readonly opened: Opened; readonly client: OperadClient; readonly onBack: () => void; readonly onOpen: (opened: Opened) => void }) {
   const { client, opened } = props;
   const id = opened.task ?? opened.chat;
-  const insets = safeAreaInsets();
   const server = (): unknown => props.connection.client();
   // The answer holds the task or, when the list no longer has it, none: a read that has not answered is no value at all.
   const info = new Feed<{ readonly task: Scheduled | undefined }>(
@@ -181,13 +180,15 @@ function ScheduledBody(props: { readonly connection: Connection; readonly opened
 
   return (
     <View testID="scheduled-page" class="flex-1 bg-sheet">
-      <View class="shrink-0 flex-row items-center px-[6px] pb-1" style={{ paddingTop: insets().top }}>
-        <BackButton label={from} accessibilityLabel={WORDS.backTo(from)} onPress={props.onBack} />
-        <View class="flex-1" />
-        <Text testID="task-id" class="font-mono text-xs text-weak">
-          {id}
-        </Text>
-      </View>
+      <NavBar
+        back={from}
+        onBack={props.onBack}
+        right={
+          <Text testID="task-id" class="font-mono text-xs text-weak">
+            {id}
+          </Text>
+        }
+      />
       <Scroll
         testID="scheduled-scroll"
         class="min-h-0 flex-1"
