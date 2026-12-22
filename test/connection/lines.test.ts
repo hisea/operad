@@ -1166,6 +1166,14 @@ describe("the codes and data of task waiting reasons", () => {
       times: 2,
       at: 4500,
     });
+    for (const [reason, expected] of [
+      ["starts at 9000", { code: "starts-at", at: 9000 }],
+      ["next at 1500", { code: "next-at", at: 1500 }],
+      ["skipped 2 times, next at 4500", { code: "skipped-times-next-at", times: 2, at: 4500 }],
+    ] as const) {
+      expect(taskReasonLine(reason, "Europe/Paris")).toEqual({ ...expected, text: reason, zone: "Europe/Paris" });
+      expect(noteLine(reason, "Europe/Paris")).toEqual({ ...expected, text: reason, zone: "Europe/Paris" });
+    }
     expect(taskReasonLine("waiting to merge")).toEqual({ code: "waiting-to-merge", text: "waiting to merge" });
     expect(taskReasonLine('waiting for a place in queue "q"')).toEqual({
       code: "waiting-for-place",
@@ -1243,6 +1251,19 @@ describe("the codes and data of task waiting reasons", () => {
       code: "repeat-could-not-open",
       text: "could not open repeat: start.everyMs must be a positive whole number",
       detail: "start.everyMs must be a positive whole number",
+    });
+    expect(taskReasonLine("could not open repeat at 1000: disk full")).toEqual({
+      code: "repeat-could-not-open",
+      text: "could not open repeat at 1000: disk full",
+      at: 1000,
+      detail: "disk full",
+    });
+    expect(noteLine("could not open repeat at 1000: disk full", "Europe/Paris")).toEqual({
+      code: "repeat-could-not-open",
+      text: "could not open repeat at 1000: disk full",
+      at: 1000,
+      zone: "Europe/Paris",
+      detail: "disk full",
     });
     expect(
       taskReasonLine("The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue."),

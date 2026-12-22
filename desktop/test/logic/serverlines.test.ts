@@ -5,13 +5,21 @@ import { setWordsLanguage } from "../../src/logic/words";
 afterEach(() => setWordsLanguage("en"));
 
 const line = (code: string, text: string, extra: Record<string, unknown> = {}) => ({ code, text, ...extra });
+const NOW = Date.UTC(2026, 11, 20, 12);
 const at = Date.UTC(2026, 11, 22, 9, 5);
+const today = Date.UTC(2026, 11, 20, 18);
+const tomorrow = Date.UTC(2026, 11, 21, 9);
+const thisWeek = Date.UTC(2026, 11, 26, 18, 30);
+const later = Date.UTC(2026, 11, 28, 18, 30);
 const ZH = { language: "zh-Hans", zone: "UTC" } as const;
 const EN = { language: "en", zone: "UTC" } as const;
+const ZH_NOW = { language: "zh-Hans", zone: "UTC", now: NOW } as const;
+const EN_NOW = { language: "en", zone: "UTC", now: NOW } as const;
 
 interface ReadingCase {
   readonly language: "en" | "zh-Hans";
   readonly zone: string;
+  readonly now?: number;
 }
 
 interface LineCase {
@@ -143,11 +151,65 @@ const LINE_CASES: readonly LineCase[] = [
   {
     name: "skipped-times-next-at",
     line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at }),
-    reading: ZH,
-    expected: "跳过 2 次，下一次：12月22日 09:05",
+    reading: ZH_NOW,
+    expected: "跳过 2 次，下一次：周二 09:05",
   },
-  { name: "next-at", line: line("next-at", `next at ${at}`, { at }), reading: ZH, expected: "下一次：12月22日 09:05" },
-  { name: "starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: ZH, expected: "在 12月22日 09:05 开始" },
+  { name: "next-at", line: line("next-at", `next at ${at}`, { at }), reading: ZH_NOW, expected: "下一次：周二 09:05" },
+  { name: "starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: ZH_NOW, expected: "在 12月22日 09:05 开始" },
+  {
+    name: "next-at today",
+    line: line("next-at", `next at ${today}`, { at: today }),
+    reading: ZH_NOW,
+    expected: "下一次：今天 18:00",
+  },
+  {
+    name: "next-at tomorrow",
+    line: line("next-at", `next at ${tomorrow}`, { at: tomorrow }),
+    reading: ZH_NOW,
+    expected: "下一次：明天 09:00",
+  },
+  {
+    name: "skipped-times-next-at tomorrow",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${tomorrow}`, { times: 2, at: tomorrow }),
+    reading: ZH_NOW,
+    expected: "跳过 2 次，下一次：明天 09:00",
+  },
+  {
+    name: "next-at this week",
+    line: line("next-at", `next at ${thisWeek}`, { at: thisWeek }),
+    reading: ZH_NOW,
+    expected: "下一次：周六 18:30",
+  },
+  {
+    name: "next-at later",
+    line: line("next-at", `next at ${later}`, { at: later }),
+    reading: ZH_NOW,
+    expected: "下一次：12月28日 18:30",
+  },
+  {
+    name: "next-at in another zone",
+    line: line("next-at", `next at ${at}`, { at, zone: "Europe/Paris" }),
+    reading: ZH_NOW,
+    expected: "下一次：周二 09:05 (Europe/Paris)",
+  },
+  {
+    name: "starts-at in another zone",
+    line: line("starts-at", `starts at ${at}`, { at, zone: "Europe/Paris" }),
+    reading: ZH_NOW,
+    expected: "在 12月22日 09:05 (Europe/Paris) 开始",
+  },
+  {
+    name: "next-at from an older server",
+    line: line("next-at", `next at ${at}`),
+    reading: ZH_NOW,
+    expected: "next at 12月22日 09:05",
+  },
+  {
+    name: "repeat-could-not-open at a time",
+    line: line("repeat-could-not-open", `could not open repeat at ${at}: disk full`, { at, detail: "disk full" }),
+    reading: ZH_NOW,
+    expected: "无法打开重复任务：在 12月22日 09:05：disk full",
+  },
   {
     name: "waiting-for-place",
     line: line("waiting-for-place", 'waiting for a place in queue "q"', { queue: "q" }),
@@ -611,19 +673,79 @@ const LINE_CASES: readonly LineCase[] = [
   },
   { name: "unknown code", line: line("future-code", "a future sentence"), reading: ZH, expected: "a future sentence" },
   { name: "unknown code with a time", line: line("future-code", `next at ${at}`), reading: ZH, expected: "next at 12月22日 09:05" },
-  { name: "English starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: EN, expected: "starts at 22 Dec, 09:05" },
-  { name: "English next-at", line: line("next-at", `next at ${at}`, { at }), reading: EN, expected: "next at 22 Dec, 09:05" },
+  { name: "English starts-at", line: line("starts-at", `starts at ${at}`, { at }), reading: EN_NOW, expected: "starts at 22 Dec, 09:05" },
+  { name: "English next-at", line: line("next-at", `next at ${at}`, { at }), reading: EN_NOW, expected: "Next: Tuesday at 09:05" },
   {
     name: "English skipped-times-next-at",
     line: line("skipped-times-next-at", `skipped 2 times, next at ${at}`, { times: 2, at }),
-    reading: EN,
-    expected: "skipped 2 times, next at 22 Dec, 09:05",
+    reading: EN_NOW,
+    expected: "skipped 2 times, Next: Tuesday at 09:05",
+  },
+  {
+    name: "English next-at today",
+    line: line("next-at", `next at ${today}`, { at: today }),
+    reading: EN_NOW,
+    expected: "Next: today at 18:00",
+  },
+  {
+    name: "English next-at tomorrow",
+    line: line("next-at", `next at ${tomorrow}`, { at: tomorrow }),
+    reading: EN_NOW,
+    expected: "Next: tomorrow at 09:00",
+  },
+  {
+    name: "English skipped-times-next-at tomorrow",
+    line: line("skipped-times-next-at", `skipped 2 times, next at ${tomorrow}`, { times: 2, at: tomorrow }),
+    reading: EN_NOW,
+    expected: "skipped 2 times, Next: tomorrow at 09:00",
+  },
+  {
+    name: "English next-at this week",
+    line: line("next-at", `next at ${thisWeek}`, { at: thisWeek }),
+    reading: EN_NOW,
+    expected: "Next: Saturday at 18:30",
+  },
+  {
+    name: "English next-at later",
+    line: line("next-at", `next at ${later}`, { at: later }),
+    reading: EN_NOW,
+    expected: "Next: 28 Dec, 18:30",
+  },
+  {
+    name: "English next-at in another zone",
+    line: line("next-at", `next at ${at}`, { at, zone: "Europe/Paris" }),
+    reading: EN_NOW,
+    expected: "Next: Tuesday at 09:05 (Europe/Paris)",
+  },
+  {
+    name: "English next-at in the line's zone",
+    line: line("next-at", `next at ${at}`, { at, zone: "Europe/Paris" }),
+    reading: { language: "en", zone: "Europe/Paris", now: NOW },
+    expected: "Next: Tuesday at 10:05",
   },
   {
     name: "English starts-at in another zone",
     line: line("starts-at", `starts at ${at}`, { at }),
-    reading: { language: "en", zone: "Asia/Shanghai" },
+    reading: { language: "en", zone: "Asia/Shanghai", now: NOW },
     expected: "starts at 22 Dec, 17:05",
+  },
+  {
+    name: "English starts-at in the schedule's another zone",
+    line: line("starts-at", `starts at ${at}`, { at, zone: "Europe/Paris" }),
+    reading: EN_NOW,
+    expected: "starts at 22 Dec, 09:05 (Europe/Paris)",
+  },
+  {
+    name: "English next-at from an older server",
+    line: line("next-at", `next at ${at}`),
+    reading: EN_NOW,
+    expected: "next at 22 Dec, 09:05",
+  },
+  {
+    name: "English repeat-could-not-open at a time",
+    line: line("repeat-could-not-open", `could not open repeat at ${at}: disk full`, { at, detail: "disk full" }),
+    reading: EN_NOW,
+    expected: "could not open repeat at 22 Dec, 09:05: disk full",
   },
   { name: "English other line", line: line("check-failed", "check failed 2 times: boom", { times: 2, detail: "boom" }), reading: EN, expected: "check failed 2 times: boom" },
 ];

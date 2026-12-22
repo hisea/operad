@@ -4,7 +4,7 @@
  * the server's English text, as an older server that sends no code does.
  */
 import type { Message, ServerLine } from "../api/operad-api";
-import { dateTimeText, withTimesRead, type Reading } from "./scheduled";
+import { dateTimeText, nextLine, shownZone, whenText, withTimesRead, type Reading } from "./scheduled";
 import { wordsLanguage } from "./words";
 
 const zh = {
@@ -134,6 +134,7 @@ const zh = {
     `${name} ${taskStateZh(state)}${reason === undefined ? "" : `：${reason}`}${body === undefined ? "" : `\n\n${body}`}`,
   taskReports: (name: string, body: string | undefined): string => `${name} 报告：${body === undefined ? "" : `\n\n${body}`}`,
   repeatCouldNotOpen: (detail: string): string => `无法打开重复任务：${repeatProblemZh(detail)}`,
+  repeatCouldNotOpenAt: (at: string, detail: string): string => `无法打开重复任务：在 ${at}：${repeatProblemZh(detail)}`,
 };
 
 function repeatProblemZh(problem: string): string {
@@ -293,8 +294,35 @@ function toolReasonText(reason: string): string {
 
 /** One server line in the language in use; an unknown code is the server's English. */
 export function serverLineText(line: ServerLine, reading: Reading = {}): string {
-  if ((reading.language ?? wordsLanguage()) === "en") return withTimesRead(line.text, reading);
-  const at = (): string => dateTimeText(line.at ?? 0, reading);
+  const language = reading.language ?? wordsLanguage();
+  const now = reading.now ?? Date.now();
+  const at = line.at;
+  if (at !== undefined) {
+    const zone = shownZone(line.zone, reading);
+    const said = zone === undefined ? "" : ` (${zone})`;
+    if (line.code === "next-at") {
+      const when = whenText(at, now, reading);
+      const body = language === "en" ? `${nextLine(at, now, reading) ?? when}` : zh.nextAt(when);
+      return `${body}${said}`;
+    }
+    if (line.code === "skipped-times-next-at") {
+      const when = whenText(at, now, reading);
+      const times = line.times ?? 0;
+      const body = language === "en" ? `skipped ${times} times, ${nextLine(at, now, reading) ?? when}` : zh.skipped(times, when);
+      return `${body}${said}`;
+    }
+    if (line.code === "starts-at") {
+      const when = `${dateTimeText(at, reading)}${said}`;
+      return language === "en" ? `starts at ${when}` : zh.startsAt(when);
+    }
+    if (line.code === "repeat-could-not-open") {
+      const when = `${dateTimeText(at, reading)}${said}`;
+      return language === "en"
+        ? `could not open repeat at ${when}: ${line.detail ?? ""}`
+        : zh.repeatCouldNotOpenAt(when, line.detail ?? "");
+    }
+  }
+  if (language === "en") return withTimesRead(line.text, reading);
   switch (line.code) {
     case "waiting-for-acceptance":
       return zh.waitingForAcceptance;
@@ -329,11 +357,11 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
     case "project-not-served":
       return zh.projectNotServed(line.id ?? "");
     case "skipped-times-next-at":
-      return zh.skipped(line.times ?? 0, at());
     case "next-at":
-      return zh.nextAt(at());
     case "starts-at":
-      return zh.startsAt(at());
+    case "repeat-could-not-open":
+      if (line.code === "repeat-could-not-open") return zh.repeatCouldNotOpen(line.detail ?? "");
+      return withTimesRead(line.text, reading);
     case "waiting-for-place":
       return zh.place(line.queue ?? "");
     case "queue-full":
@@ -492,8 +520,6 @@ export function serverLineText(line: ServerLine, reading: Reading = {}): string 
       return withPersonWrote(zh.toolServerNotAddedReason(line.toolServer ?? "", line.reason ?? ""), line);
     case "tool-server-not-added-restarted":
       return withPersonWrote(zh.toolServerNotAddedRestarted, line);
-    case "repeat-could-not-open":
-      return zh.repeatCouldNotOpen(line.detail ?? "");
     case "task-status": {
       const reason = line.reasonLines?.[0];
       return zh.taskStatus(

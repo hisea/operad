@@ -70,7 +70,7 @@ import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { offeredMessages, replyToTask } from "../tasks/reply.ts";
 import { noteLine, taskReasonLine } from "./lines.ts";
-import { readStart } from "../tasks/schedule.ts";
+import { localZone, readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
 import { taskChainView, taskLinksView } from "../tasks/view.ts";
 import type { Task, TaskStart, Tasks } from "../tasks/types.ts";
@@ -367,6 +367,13 @@ function ownChatIds(options: ResourcesOptions): string[] {
 
 // --- shapes --------------------------------------------------------------
 
+/** The zone of a task's calendar rule when it is not this computer's. */
+export function scheduleZone(task: Pick<Task, "rules">): string | undefined {
+  const start = task.rules.start;
+  if (start?.kind !== "calendar" || start.zone === undefined || start.zone === localZone()) return undefined;
+  return start.zone;
+}
+
 /** What a task's bars are drawn from: its chain's links, or the steps of a task with no chain. */
 function stepsJson(tasks: Tasks, task: Task): Json {
   const progress = chainProgress(task);
@@ -380,7 +387,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...optional("title", task.title),
     owner: { type: task.owner.type, id: task.owner.id },
     state: task.state,
-    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLine(task.reason) } : {}),
+    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLine(task.reason, scheduleZone(task)) } : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
     ...optional("agent", tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined)),
@@ -388,7 +395,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     chat: task.id,
     ...optional("reviewOf", task.review?.of),
     ...stepsJson(tasks, task),
-    ...(offered.length === 0 ? {} : { offered: offered.map(messageJson) }),
+    ...(offered.length === 0 ? {} : { offered: offered.map((message) => messageJson(message, scheduleZone(task))) }),
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
@@ -549,13 +556,13 @@ function messageItemJson(item: ChatMessageItem): Json {
 }
 
 /** A message as a client reads it, with the text the server added and its sender when stored. */
-export function messageJson(message: Omit<ChatMessage, "seq">): Json {
+export function messageJson(message: Omit<ChatMessage, "seq">, zone?: string): Json {
   const sender = message.sender;
   return {
     id: message.id,
     from: message.role,
     text: message.text,
-    ...(message.role === "note" || message.sender?.type === "server" ? { line: noteLine(message.text) } : {}),
+    ...(message.role === "note" || message.sender?.type === "server" ? { line: noteLine(message.text, zone) } : {}),
     ...optional("added", message.appended),
     ...(sender === undefined
       ? {}
@@ -615,6 +622,7 @@ function unopenedModel(options: ResourcesOptions, target: ChatTarget): string | 
 function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, chat: Chat | undefined, lastEventId: number): Json {
   const owner =
     target.kind === "task" ? target.found.task.id : target.kind === "project" ? target.project.id : target.bot.id;
+  const zone = target.kind === "task" ? scheduleZone(target.found.task) : undefined;
   return {
     id,
     kind: target.kind,
@@ -622,8 +630,8 @@ function chatJson(options: ResourcesOptions, id: string, target: ChatTarget, cha
     ...optional("agent", chat?.chosen?.agent ?? chat?.agent ?? (target.kind === "bot" ? target.bot.agent : undefined)),
     // A chat on an agent of its own does not run the model its owner names.
     ...optional("model", chat?.chosen?.agent === undefined || chat.chosen.agent === chat.agent ? (chat?.model ?? unopenedModel(options, target)) : undefined),
-    messages: (chat?.messages ?? []).map(messageJson),
-    waiting: (chat?.waiting ?? []).map(messageJson),
+    messages: (chat?.messages ?? []).map((message) => messageJson(message, zone)),
+    waiting: (chat?.waiting ?? []).map((message) => messageJson(message, zone)),
     ...optional("context", chatContext(chat?.messages ?? [])),
     ...(target.kind === "bot" ? { settings: chatSettingsJson(options, target.bot, chat?.chosen ?? {}) } : {}),
     ...(chat?.fresh === true ? { newSession: true } : {}),
