@@ -219,7 +219,7 @@ export function ChatMenuSheet(props: {
                 {group.rows.map((row, at) => (
                   <View>
                     {at === 0 ? null : <Hairline />}
-                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} {...(row.id === undefined ? {} : { line: row.id })} chosen={row.chosen} onPress={() => choose("model", row.value)} />
+                    <ChoiceRow testID={`choice:model:${row.value ?? "default"}`} label={row.label} runs={markedRuns(row.label, row.marked)} {...(row.detail === undefined ? {} : { line: row.detail })} chosen={row.chosen} onPress={() => choose("model", row.value)} />
                   </View>
                 ))}
               </View>

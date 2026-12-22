@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OperadApiError, type ChatSettings } from "../../src/api/operad-api";
-import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
+import { chatRefusalLine, choicesOf, commandsFor, hasList, skillCommandText, markedRuns, modelGroups, modelRowDetail, modelRowsOf, moved, providerOf, reasonFor, valueText, waitingLine } from "../../src/logic/botmenu";
 import { applyEvent, chatView, followChat, withFresh, withMessage, withSettings, withWaiting } from "../../src/logic/chatstate";
 import { chatRows } from "../../src/logic/chatpage";
 import { chat, fakeClient, fakeStream, message } from "../fake";
@@ -227,6 +227,25 @@ describe("the model list", () => {
     expect(providerOf("anthropic/opus")).toBe("anthropic");
     expect(providerOf("bare")).toBeUndefined();
     expect(providerOf("/odd")).toBeUndefined();
+  });
+
+  test("a model row's second line is its full value only when it differs from the label", () => {
+    expect(modelRowDetail("grok-4.7", "grok-4.7")).toBeUndefined();
+    expect(modelRowDetail("grok-4.7", "xai/grok-4.7")).toBe("xai/grok-4.7");
+    expect(modelRowDetail("Opus 5.6", "anthropic/claude-opus-5")).toBe("anthropic/claude-opus-5");
+    expect(modelRowDetail("Default", undefined)).toBeUndefined();
+    const list = settings({
+      options: {
+        models: ["grok-4.7", "anthropic/claude-opus-5"],
+        modelOptions: [{ value: "grok-4.7" }, { value: "anthropic/claude-opus-5", displayName: "Opus 5.6" }],
+        typed: false,
+        efforts: [],
+        access: ["full"],
+      },
+    });
+    const rows = modelRowsOf(modelGroups(list, ""));
+    expect(rows.find((row) => row.id === "grok-4.7")?.detail).toBeUndefined();
+    expect(rows.find((row) => row.id === "anthropic/claude-opus-5")?.detail).toBe("anthropic/claude-opus-5");
   });
 
   test("Default first, then the models grouped by provider in the order each first appears", () => {

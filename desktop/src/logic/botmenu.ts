@@ -131,11 +131,6 @@ export function valueText(settings: ChatSettings, list: MenuList, model: string 
   return list === "access" && level !== undefined ? accessWord(level) : value;
 }
 
-/** The full model value in force, for a tooltip beside a model's name; empty when none is named. */
-export function valueFullText(settings: ChatSettings, model: string | undefined): string {
-  return settings.model?.value ?? model ?? "";
-}
-
 /** The body of the request that makes a choice. */
 export function changeOf(list: MenuList, value: string | null): ChatSettingsChange {
   return { [list]: value };
@@ -167,7 +162,7 @@ export interface ModelRow {
   readonly value: string | null;
   /** The name the row shows: the model's display name, or its short value without a name, or Default. */
   readonly label: string;
-  /** The full value to show beside the name when two models share the name; undefined otherwise and on Default. */
+  /** The full value to show beside the label when it differs from the label; undefined otherwise and on Default. */
   readonly detail?: string;
   /** The model's full value, which the search reads too and a tooltip shows; undefined on Default. */
   readonly id: string | undefined;
@@ -211,10 +206,11 @@ export function modelGroups(settings: ChatSettings, query: string): readonly Mod
     const provider = providerOf(model.id);
     const group = groups.get(provider ?? "") ?? { provider, rows: [] };
     groups.set(provider ?? "", group);
+    const detail = modelRowDetail(model.label.label, model.id);
     const row: ModelRow = {
       value: model.id,
       label: model.label.label,
-      ...(model.label.detail === undefined ? {} : { detail: model.label.detail }),
+      ...(detail === undefined ? {} : { detail }),
       id: model.id,
       chosen: !now.isDefault && now.value === model.id,
       marked: searching ? matchPositions(query, model.entry) : [],
@@ -227,6 +223,11 @@ export function modelGroups(settings: ChatSettings, query: string): readonly Mod
   if (searching) return listed;
   const own: ModelGroup = { provider: undefined, rows: [{ value: null, label: WORDS.defaultChoice, id: undefined, chosen: now.isDefault, marked: [] }] };
   return [own, ...listed];
+}
+
+/** The second line of a model row: its full value, only when it differs from the label. */
+export function modelRowDetail(label: string, id: string | undefined): string | undefined {
+  return id === undefined || id === label ? undefined : id;
 }
 
 /** The rows of the groups in the order the arrows go through them. */
