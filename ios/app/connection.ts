@@ -216,12 +216,12 @@ export class Connection {
     this.address.set(url);
     this.loaded.set(false);
     this.live.set(true);
-    this.waiting.set(false);
     this.client.set(client);
     if (state.state === "running" && client !== undefined) {
       this.attempts = 0;
-      this.endOpening();
       this.state.set(state);
+      this.waiting.set(false);
+      this.endOpening();
       this.stopFollowing = this.changes.follow(client);
       this.projects.reload();
       this.bots.reload();
@@ -233,6 +233,7 @@ export class Connection {
       this.ports.node?.stopForUnpair?.();
       await this.ports.forget(state.address);
       if (generation !== this.generation) return;
+      this.waiting.set(false);
     } else if (saved && state.state === "failed" && (await this.ports.readChoice()).kind === "remote") {
       // Paired, but the server does not answer yet: show what the app has and ask again.
       const choice = await this.ports.readChoice();
@@ -244,6 +245,7 @@ export class Connection {
       this.scheduleRetry();
       return;
     }
+    this.waiting.set(false);
     this.endOpening();
     this.state.set(state);
   }

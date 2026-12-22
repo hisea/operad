@@ -305,6 +305,24 @@ test("a note the server refuses to read again says so above what is shown", asyn
   expect(app.shows("id:linked-from")).toBe(true);
 });
 
+test("a wiki opened while the client is not there yet shows the loading line and reads once the client is there", async () => {
+  const w = world();
+  w.projectsFirstDelay = 2_000;
+  const app = await openBots(w);
+  await app.press("id:open-wiki");
+  await app.waitFor("id:wiki-search");
+  await app.waitFor("id:wiki >> id:reconnecting");
+  expect(app.texts()).toContain("Wiki");
+  expect(app.texts()).toContain("Reconnecting…");
+  expect(app.shows("id:folder:学习")).toBe(false);
+  // The client is not there yet: the first read was asked for and went nowhere.
+  expect(w.wiki.reads).toEqual([]);
+  await app.clock?.runFor(2_000);
+  await app.waitFor("id:folder:学习");
+  expect(app.shows("id:wiki")).toBe(true);
+  expect(w.wiki.reads).toContain("/v1/wiki");
+});
+
 test("a wiki read that hangs shows the loading line, then fails at its limit with Try again, which reads it", async () => {
   const w = world();
   w.wiki.hook = (url) => (url.pathname === "/v1/wiki" ? { delay: 3_600_000, body: { notes: w.wiki.notes } } : undefined);
