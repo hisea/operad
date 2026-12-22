@@ -306,6 +306,7 @@ describe("the question about a proposal", () => {
   test("shows what changes, the reason and the changed lines, and counts what it cuts", () => {
     const { store, ada } = rig();
     note(ada, "tea.md", "# Tea\nkeep\nold line\nkeep too\n");
+    note(ada, "gone.md", "removed body line\n");
     const long = Array.from({ length: 50 }, (_, index) => `line ${index}`).join("\n");
     const proposal = proposeMemoryChange(
       store,
@@ -313,15 +314,17 @@ describe("the question about a proposal", () => {
       [
         { path: "topics/tea.md", content: "# Tea\nkeep\nnew line\nkeep too\n" },
         { path: "topics/long.md", content: long },
+        { path: "topics/gone.md", content: null },
       ],
       { chat: "bot-ada" },
     );
     const text = proposalQuestionText(proposal, "to remember", "Ada Lovelace");
-    expect(text).toContain("Change 2 memory files of Ada Lovelace?");
+    expect(text).toContain("Change 3 memory files of Ada Lovelace?");
     expect(text).toContain("to remember");
     expect(text).toContain("topics/tea.md\n- old line\n+ new line");
     expect(text).toContain("topics/long.md");
     expect(text).toContain("+ (10 more lines)");
+    expect(text).toContain("topics/gone.md\n- removed body line");
     expect(text).not.toContain("keep too");
   });
 });
