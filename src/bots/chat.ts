@@ -4,11 +4,11 @@
  * effort and skill folders each of its sessions starts with.
  */
 
-import { withAccessLevel, defaultAccess, type AccessProfile } from "../agents/index.ts";
+import { withAccessLevel, defaultAccess, match, type AccessProfile } from "../agents/index.ts";
 import type { ChatAgentSettings, Chats, OpenChatInput } from "../chats/index.ts";
 import { botAccess, type Bot } from "./bots.ts";
 import { protectedHomeFiles } from "./home-files.ts";
-import { knowledgeBaseFolders } from "./knowledge.ts";
+import { knowledgeBaseFolders, writableKnowledgeFolders } from "./knowledge.ts";
 import { listSkills } from "./manage.ts";
 import { memoryDirectory, sharedProfilePath, skillsDirectory } from "./memory.ts";
 import { readKnowledgeBase } from "./settings.ts";
@@ -86,15 +86,22 @@ export function botAccessProfile(
   const apart = home === undefined ? [] : protectedHomeFiles(home).deny;
   // The person's profile is shared by every bot and read-only to them (ADR 0002 D12).
   const profile = home === undefined ? [] : [sharedProfilePath(home)];
-  // Every bot reads the knowledge base; a new note goes through `add_knowledge_note`, and no other write is the bot's.
-  const knowledge = home === undefined ? [] : knowledgeBaseFolders(readKnowledgeBase(home));
+  // Every bot reads the knowledge base; a new note goes through `add_knowledge_note`, and it writes only in the folders the person lists.
+  const wiki = home === undefined ? undefined : readKnowledgeBase(home);
+  const knowledge = wiki === undefined ? [] : knowledgeBaseFolders(wiki);
   const denied = [...folders, ...profile, ...knowledge, ...apart];
   const readable = [...folders, ...profile, ...knowledge];
   // A list of allowed tools that is empty puts every tool of another maker under the level: below full it asks first.
   const servers = (bot.mcpServers ?? []).length > 0 ? { allowMcp: [] as string[] } : {};
+  // Only the deny of the knowledge base is lifted: a listed folder that another rule denies stays denied.
+  const others: AccessProfile = { denyPaths: [...(defaultAccess().denyPaths ?? []), ...folders, ...profile, ...apart] };
+  const writable = (wiki === undefined ? [] : writableKnowledgeFolders(wiki)).filter(
+    (path) => match(others, { tool: "write", input: { path }, cwd: bot.folder }).allow,
+  );
+  const writes = writable.length === 0 ? {} : { writePaths: writable };
   const base: AccessProfile = background
-    ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: readable, ...servers }
-    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: readable, ...servers };
+    ? { defaultAsks: false, background: true, denyPaths: denied, readPaths: readable, ...writes, ...servers }
+    : { ...defaultAccess(), denyPaths: [...(defaultAccess().denyPaths ?? []), ...denied], readPaths: readable, ...writes, ...servers };
   return withAccessLevel(base, botAccess(bot));
 }
 

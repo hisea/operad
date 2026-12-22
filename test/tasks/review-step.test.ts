@@ -90,7 +90,7 @@ describe("the review step", () => {
     const f = await setup();
     try {
       const task = pendingTask(f.tasks, "a");
-      expect(task).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(task).toMatchObject({ state: "pending", reason: "waiting for you to accept the task" });
       const review = automaticReview(f.tasks, task.id, "r");
       expect(review.state).toBe("queued");
       const reviewing = f.tasks.reviewStarted(task.id);
@@ -185,7 +185,7 @@ describe("the review step", () => {
       automaticReview(f.tasks, task.id, "r");
       expect(f.tasks.get(task.id)).toMatchObject({
         state: "pending",
-        reason: "waiting for acceptance",
+        reason: "waiting for you to accept the task",
       });
       const restarted = f.reopen();
       expect(restarted.get(task.id)).toMatchObject({
@@ -280,7 +280,7 @@ describe("the review step", () => {
       const restarted = f.reopen();
       expect(restarted.get(task.id)).toMatchObject({
         state: "pending",
-        reason: "waiting for acceptance",
+        reason: "waiting for you to accept the task",
       });
       expect(restarted.get(task.id)?.step).toBeUndefined();
     } finally {

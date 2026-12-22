@@ -154,7 +154,7 @@ describe("tools", () => {
         project: "alpha",
         title: "one",
         state: "pending",
-        reason: "waiting for acceptance",
+        reason: "waiting for you to accept the task",
         waits_for: "person",
       },
     ]);
@@ -249,7 +249,7 @@ describe("tools", () => {
           project: "alpha",
           title: "waiting",
           state: "pending",
-          reason: "waiting for acceptance",
+          reason: "waiting for you to accept the task",
           waits_for: "person",
         },
       ]),
@@ -277,7 +277,7 @@ describe("events", () => {
     f.alpha.tasks.finishWork(task);
     f.alpha.tasks.checkPassed(task);
     expect(await stream.next()).toEqual({
-      content: `${task} "one" is pending: waiting for acceptance\n\nI changed the parser.`,
+      content: `${task} "one" is pending: waiting for you to accept the task\n\nI changed the parser.`,
       meta: { id: task, project: "alpha", state: "pending", reason: "waiting" },
     });
     f.alpha.tasks.accept(task, "person");
