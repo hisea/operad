@@ -1,21 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { toolsOffered } from "../../src/connection/offered.ts";
 import { AwaitedAdapter } from "../fixtures/runner-world.ts";
 import { cleanupTempRoots } from "../support.ts";
-import { chatEvent, httpFixture, raw, type HttpFixture } from "./http-support.ts";
+import { chatEvent, httpFixture, raw, type HttpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
-}
 
 /** One whole turn of the bot's chat; `turns` is how many turns the chat has had with this one. */
 async function turn(f: HttpFixture, text: string, turns: number) {
@@ -66,7 +55,7 @@ describe("the model, effort and access of one bot's chat", () => {
   test("a model the agent has can be chosen, kept over a message, and put back to the default with null", async () => {
     const f = await httpFixture();
     // The model of the bot and that of the agent's settings are the models of the agent.
-    f.bots.create({ name: "other", agent: "fake", model: "large" });
+    f.bots.apply({ name: "other", agent: "fake", model: "large" });
     const bot = (await f.api.listBots()).bots.find((item) => item.name === "other");
     if (bot === undefined) throw new Error("no bot");
     const chat = bot.chat;
@@ -86,7 +75,7 @@ describe("the model, effort and access of one bot's chat", () => {
 
   test("a value the agent cannot carry is refused with the reason, and nothing changes, not even a valid value beside it", async () => {
     const f = await httpFixture();
-    f.bots.create({ name: "codex-bot", agent: "codex" });
+    f.bots.apply({ name: "codex-bot", agent: "codex" });
     const bot = (await f.api.listBots()).bots.find((item) => item.agent === "codex");
     if (bot === undefined) throw new Error("no bot");
     expect((await refusal(f.api.changeChatSettings(bot.chat, { access: "plan" }))).message).toBe(
@@ -167,7 +156,7 @@ describe("the effort of one bot's chat", () => {
     const f = await httpFixture();
     const claude = new AwaitedAdapter("claude");
     f.chats.setAdapters([f.adapter, claude]);
-    f.bots.create({ name: "thinker", agent: "claude", effort: "low" });
+    f.bots.apply({ name: "thinker", agent: "claude", effort: "low" });
     const bot = (await f.api.listBots()).bots.find((item) => item.name === "thinker");
     if (bot === undefined) throw new Error("no bot");
     expect((await f.api.readChat(bot.chat)).settings?.effort).toEqual({ value: "low", isDefault: true });

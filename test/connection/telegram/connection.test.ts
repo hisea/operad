@@ -5,22 +5,17 @@ import { cleanupTempRoots } from "../../support.ts";
 import {
   BotApiError,
   createBotApi,
-  InboxSender,
   ReplySender,
   Secret,
-  TelegramSource,
   readBotName,
   readPending,
   readTelegramToken,
   startTelegram,
   telegramStatus,
-  writeTelegramToken,
 } from "../../../src/index.ts";
-import { FakeApi, createTelegramWorld, replyUpdate, tap, update } from "./support.ts";
+import { FakeApi, createTelegramWorld, replyUpdate, tap, update, telegramSource, instant, startInbox } from "./support.ts";
 
 afterAll(cleanupTempRoots);
-
-const instant = async (): Promise<void> => undefined;
 
 describe("a Telegram chat message and its reply", () => {
   test("an allowed chat message reaches the bound bot and its reply is sent back", async () => {
@@ -40,17 +35,7 @@ describe("a Telegram chat message and its reply", () => {
     await replyHandle.ready;
     try {
       api.updates = [update(100, 42, 555, "hello from telegram")];
-      const source = new TelegramSource({
-        api,
-        store: w.store,
-        chats: w.chats,
-        home: w.home,
-        allowed: [555],
-        defaultBot: "helper",
-        clock: () => 1_700_000_000_000,
-        wait: instant,
-        log: (line) => log.push(line),
-      });
+      const source = telegramSource(w, api, { allowed: [555], defaultBot: "helper", log: (line) => log.push(line) });
       await source.poll();
       await w.adapter.session();
       const chat = await w.chats.get("bot-helper");
@@ -85,17 +70,7 @@ describe("a Telegram chat message and its reply", () => {
       update(100, 77, 999, "stranger"),
       update(101, 42, 999, "stranger again", "group"),
     ];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [555],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      log: () => undefined,
-    });
+    const source = telegramSource(w, api, { allowed: [555], log: () => undefined });
     await source.poll();
     expect(await w.chats.list()).toEqual([]);
     expect(w.adapter.sessions).toHaveLength(0);
@@ -114,16 +89,7 @@ describe("a Telegram chat message and its reply", () => {
       { ...origin, message: { ...origin.message, forward_origin: { type: "user" } } },
       { ...dated, message: { ...dated.message, forward_date: 1_600_000_000 } },
     ];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     expect(await w.chats.list()).toEqual([]);
     expect(w.adapter.sessions).toHaveLength(0);
@@ -134,16 +100,7 @@ describe("a Telegram chat message and its reply", () => {
   test("a forwarded reply to an inbox question does not answer the waiting session", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     await w.adapter.session();
@@ -155,38 +112,18 @@ describe("a Telegram chat message and its reply", () => {
       if (event.type === "question") break;
     }
     asked.close();
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: () => 1_700_000_000_000,
-    });
-    const inboxHandle = inbox.start();
-    await inboxHandle.ready;
+    const { inbox, stop: inboxHandleStop } = await startInbox(w, api);
     await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
     const reply = replyUpdate(101, 42, 42, "third party", messageId);
     if (reply.message === undefined) throw new Error("no message");
-    const answering = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      pending: inbox,
-    });
+    const answering = telegramSource(w, api, { pending: inbox });
     api.updates = [{ ...reply, message: { ...reply.message, forward_origin: { type: "user" } } }];
     await answering.poll();
     expect(session.answers).toEqual([]);
     expect(api.sent).toHaveLength(1);
     expect(api.edits).toHaveLength(0);
-    await inboxHandle.stop();
+    await inboxHandleStop();
     session.end("done");
     w.close();
   });
@@ -195,16 +132,7 @@ describe("a Telegram chat message and its reply", () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
     api.updates = [update(100, 42, 900, "group writes", "group")];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     expect(await w.chats.list()).toEqual([]);
     expect(api.sent).toHaveLength(0);
@@ -217,17 +145,7 @@ describe("the inbox in Telegram", () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
     const log: string[] = [];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      log: (line) => log.push(line),
-    });
+    const source = telegramSource(w, api, { log: (line) => log.push(line) });
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     await w.adapter.session();
@@ -244,36 +162,14 @@ describe("the inbox in Telegram", () => {
       if (event.type === "question") break;
     }
     asked.close();
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: () => 1_700_000_000_000,
-      log: (line) => log.push(line),
-    });
-    const inboxHandle = inbox.start();
-    await inboxHandle.ready;
+    const { inbox, stop: inboxHandleStop } = await startInbox(w, api, { log: (line) => log.push(line) });
     await api.until(() => api.sent.length === 1);
     const card = api.sent[0];
     expect(card?.chatId).toBe(42);
     expect(card?.text).toContain("Which branch?");
     expect(card?.keyboard?.flat().map((button) => button.text)).toEqual(["main", "feature"]);
     const messageId = 9_000 + api.sent.length;
-    const answering = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      pending: inbox,
-      log: (line) => log.push(line),
-    });
+    const answering = telegramSource(w, api, { pending: inbox, log: (line) => log.push(line) });
     api.updates = [tap(101, 42, 42, messageId, "o:1")];
     await answering.poll();
     expect(session.answers).toEqual([
@@ -289,7 +185,7 @@ describe("the inbox in Telegram", () => {
     }
     expect(ends).toMatchObject([{ id: "q1", reason: "answered", answer: { choices: ["feature"] } }]);
     expect(JSON.stringify(ends)).not.toContain("relayedBy");
-    await inboxHandle.stop();
+    await inboxHandleStop();
     session.end("done");
     w.close();
   });
@@ -297,53 +193,24 @@ describe("the inbox in Telegram", () => {
   test("a text reply to a question message answers the waiting session and is not sent to the bot", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.ask({ id: "q2", prompt: "What name?", freeText: true });
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: () => 1_700_000_000_000,
-    });
-    const inboxHandle = inbox.start();
-    await inboxHandle.ready;
+    const { inbox, stop: inboxHandleStop } = await startInbox(w, api);
     await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
-    const answering = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      pending: inbox,
-    });
+    const answering = telegramSource(w, api, { pending: inbox });
     api.updates = [replyUpdate(101, 42, 42, "Cindy", messageId)];
     await answering.poll();
     expect(session.answers).toEqual([{ questionId: "q2", answer: { text: "Cindy" } }]);
     expect(api.edits[0]?.text).toContain("answered: Cindy");
     const chat = await w.chats.get("bot-default");
     expect(chat?.messages.map((message) => message.text)).toEqual(["start"]);
-    await inboxHandle.stop();
+    await inboxHandleStop();
     session.end("done");
     w.close();
   });
@@ -358,75 +225,36 @@ describe("the inbox in Telegram", () => {
       message: "read the mail",
       rules: {},
     });
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: () => 1_700_000_000_000,
-    });
-    const handle = inbox.start();
-    await handle.ready;
+    const { stop: handleStop } = await startInbox(w, api);
     await api.until(() => api.sent.length === 1);
     expect(api.sent[0]).toMatchObject({ chatId: 42 });
     expect(api.sent[0]?.text).toContain("read mail");
     expect(api.sent[0]?.text).toContain("pending");
     expect(api.sent[0]?.keyboard).toBeUndefined();
     expect(Object.keys(readPending(w.home))).toHaveLength(1);
-    await handle.stop();
+    await handleStop();
     w.close();
   });
 
   test("a button tap from a Telegram user who is not allowed changes nothing", async () => {
     const w = await createTelegramWorld({ users: [42], bot: "default" });
     const api = new FakeApi();
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     api.updates = [update(100, 42, 42, "start")];
     await source.poll();
     await w.adapter.session();
     const session = w.adapter.lastSession;
     if (session === undefined) throw new Error("no session");
     session.ask({ id: "q1", prompt: "Run?", choices: [{ label: "yes" }, { label: "no" }], freeText: false });
-    const inbox = new InboxSender({
-      api,
-      store: w.store,
-      chats: w.chats,
-      tasks: w.tasks,
-      home: w.home,
-      targets: [42],
-      clock: () => 1_700_000_000_000,
-    });
-    const handle = inbox.start();
-    await handle.ready;
+    const { inbox, stop: handleStop } = await startInbox(w, api);
     await api.until(() => api.sent.length === 1);
     const messageId = 9_000 + api.sent.length;
     api.updates = [tap(101, 77, 42, messageId, "o:0")];
-    const answering = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-      pending: inbox,
-    });
+    const answering = telegramSource(w, api, { pending: inbox });
     await answering.poll();
     expect(session.answers).toEqual([]);
     expect(api.edits).toHaveLength(0);
-    await handle.stop();
+    await handleStop();
     session.end("done");
     w.close();
   });
@@ -440,16 +268,7 @@ describe("the Telegram token and the service", () => {
     expect(readFileSync(join(w.home, "telegram.json"), "utf8")).not.toContain("test-token-not-real");
     const api = new FakeApi();
     api.updates = [update(100, 42, 42, "hello")];
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     expect(JSON.stringify(w.store.list("chat").objects)).not.toContain("test-token-not-real");
     expect(readFileSync(join(w.home, "telegram", "state.json"), "utf8")).not.toContain("test-token-not-real");
@@ -581,16 +400,7 @@ describe("attachments from Telegram", () => {
       },
     ];
     api.files.set("large", { path: "photos/large.jpg", bytes: new TextEncoder().encode("the larger photo") });
-    const source = new TelegramSource({
-      api,
-      store: w.store,
-      chats: w.chats,
-      home: w.home,
-      allowed: [42],
-      defaultBot: "default",
-      clock: () => 1_700_000_000_000,
-      wait: instant,
-    });
+    const source = telegramSource(w, api);
     await source.poll();
     const chat = await w.chats.get("bot-default");
     const message = chat?.messages[0];

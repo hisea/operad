@@ -4,25 +4,14 @@ import { join } from "node:path";
 import type { BotEffects } from "../../src/index.ts";
 import type { ModelAnswer, ModelCatalog } from "../../src/agents/index.ts";
 import { agentChoices } from "../../src/bots/index.ts";
-import { OperadApiError } from "../../desktop/src/api/operad-api.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
-import { chatEvent, httpFixture } from "./http-support.ts";
+import { chatEvent, httpFixture, refusal } from "./http-support.ts";
 
 afterAll(cleanupTempRoots);
 
 /** What the agents say of their models, as a test sets it. */
 function said(answers: Record<string, ModelAnswer>): ModelCatalog & { answers: Record<string, ModelAnswer> } {
   return { answers, read: (agent) => answers[agent] ?? { kind: "waiting" } };
-}
-
-async function refusal(call: Promise<unknown>): Promise<OperadApiError> {
-  try {
-    await call;
-  } catch (error) {
-    if (error instanceof OperadApiError) return error;
-    throw error;
-  }
-  throw new Error("the request was not refused");
 }
 
 /** A server that keeps bots in a home, with what the agents say of their models. */

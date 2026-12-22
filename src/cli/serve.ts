@@ -324,22 +324,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
         home,
         ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
       });
-      for (const bot of homeBots.bots) {
-        opened.apply({
-          id: bot.id,
-          name: bot.name,
-          folder: bot.folder,
-          agent: bot.agent,
-          ...(bot.model === undefined ? {} : { model: bot.model }),
-          ...(bot.effort === undefined ? {} : { effort: bot.effort }),
-          ...(bot.access === undefined ? {} : { access: bot.access }),
-          skillPaths: bot.skillPaths,
-          ...(bot.keepRunsDays === undefined ? {} : { keepRunsDays: bot.keepRunsDays }),
-          ...(bot.autoReview === true ? { autoReview: true } : {}),
-          ...(bot.dreaming === true ? { dreaming: true } : {}),
-          ...(bot.mcpServers === undefined ? {} : { mcpServers: bot.mcpServers }),
-        });
-      }
+      for (const bot of homeBots.bots) opened.apply(bot);
       return opened;
     });
     const adaptersFor = (names: readonly string[], settings: typeof agents.settings) =>

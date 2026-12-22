@@ -519,7 +519,7 @@ export function changeBotInHome(ctx: BotManageContext, id: string, change: BotCh
       if (mcp !== undefined) await writeMcpSecrets(ctx.home, id, mcp.secrets);
       await writeFileState(ctx.home, state, { ...state.entries, [id]: entryOf(next, ctx.home) });
     } catch (error) {
-      ctx.bots.apply({ ...before, skillPaths: before.skillPaths, ...(before.mcpServers === undefined ? {} : { mcpServers: before.mcpServers }) });
+      ctx.bots.apply(before);
       if (secretsBefore !== undefined) await writeMcpSecrets(ctx.home, id, secretsBefore).catch(() => undefined);
       throw error;
     }
@@ -564,7 +564,7 @@ export function removeBotFromHome(ctx: BotManageContext, id: string): Promise<Bo
       const rest = Object.fromEntries(Object.entries(state.entries).filter(([key]) => key !== id));
       await writeFileState(ctx.home, state, rest);
     } catch (error) {
-      ctx.bots.apply({ ...bot, skillPaths: bot.skillPaths });
+      ctx.bots.apply(bot);
       throw error;
     }
     // Its secrets go with it; a failure here leaves a value nobody reads.

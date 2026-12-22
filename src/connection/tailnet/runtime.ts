@@ -6,11 +6,10 @@
 
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { writeFileAtomicSync } from "../../platform/atomic-write.ts";
 import { systemClock, type Clock } from "../../platform/index.ts";
 import { isRecord, messageOf } from "../../platform/support.ts";
-import { waitForChange } from "../../platform/watch.ts";
 import type { Store } from "../../store/index.ts";
 import type {
   TailscaleBinding,
@@ -52,7 +51,7 @@ const CONTROL_FILE = "tailnet-control.json";
 /** The answer the running source leaves for the action that asked. */
 const CONTROL_REPLY_FILE = "tailnet-control-reply.json";
 
-/** How long a CLI action waits for the running source's answer. */
+/** How long an answer to an action is kept for it to be read. */
 export const CONTROL_TIMEOUT_MS = 5_000;
 
 /** How long a failed logout waits before the first retry; each failure doubles it. */
@@ -60,9 +59,6 @@ const LOGOUT_BACKOFF_MS = 1_000;
 
 /** The longest a failed logout waits before another try. */
 const LOGOUT_BACKOFF_MAX_MS = 60_000;
-
-/** How often a waiting CLI action checks for the answer. */
-const CONTROL_POLL_MS = 50;
 
 /**
  * How often a node that is not settled yet (waiting for a login, or starting)
@@ -192,39 +188,6 @@ export function readControlReply(home: string, action: "logout"): ControlReply |
   }
 }
 
-/** What a waiting action may inject: its deadline, timer and clock. */
-export interface ControlWaitOptions {
-  readonly timeoutMs?: number | undefined;
-  readonly pollMs?: number | undefined;
-  readonly clock?: (() => number) | undefined;
-  readonly wait?: ((ms: number) => Promise<void>) | undefined;
-}
-
-/**
- * Waits for the running source to answer an action, for a limited time. An
- * action that gets no answer says the request is still pending and leaves it
- * for a later source pass.
- */
-export async function waitForControlReply(
-  home: string,
-  action: "logout",
-  options: ControlWaitOptions = {},
-): Promise<ControlReply | undefined> {
-  const clock = options.clock ?? (() => Date.now());
-  const timeoutMs = options.timeoutMs ?? CONTROL_TIMEOUT_MS;
-  const pollMs = options.pollMs ?? CONTROL_POLL_MS;
-  const wait =
-    options.wait ??
-    ((ms: number) => waitForChange(home, basename(controlReplyPath(home)), ms));
-  const deadline = clock() + timeoutMs;
-  for (;;) {
-    const reply = readControlReply(home, action);
-    if (reply !== undefined) return reply;
-    if (clock() >= deadline) return undefined;
-    await wait(Math.max(1, Math.min(pollMs, deadline - clock())));
-  }
-}
-
 /** What the running source records, for an action or `pair` in another process. */
 interface RuntimeMarker {
   readonly pid: number;
@@ -350,8 +313,6 @@ export class TailscaleRuntime {
   /** The id of the request those failures belong to. */
   private logoutRequestId: string | undefined;
   private serial: Promise<unknown> = Promise.resolve();
-  private syncSoonRun: Promise<void> | undefined;
-  private syncSoonSettings: Promise<TailscaleSettings> | undefined;
   /** The owner's secrets that must never appear in a log line or an error. */
   private readonly secrets: string[] = [];
 
@@ -457,34 +418,6 @@ export class TailscaleRuntime {
     });
   }
 
-  /**
-   * Follows a config edit without making the caller wait on the node, and
-   * keeps at most one more sync pending: a tick that arrives while a sync is
-   * slow replaces the settings the next pass reads instead of adding a sync
-   * to the queue.
-   */
-  syncSoon(settings: Promise<TailscaleSettings>): Promise<void> {
-    this.syncSoonSettings = settings;
-    if (this.syncSoonRun !== undefined) return this.syncSoonRun;
-    const run = (async () => {
-      try {
-        while (this.syncSoonSettings !== undefined) {
-          const next = this.syncSoonSettings;
-          this.syncSoonSettings = undefined;
-          try {
-            await this.sync(await next);
-          } catch (error) {
-            await this.say(`tailscale: could not follow the settings: ${messageOf(error)}`);
-          }
-        }
-      } finally {
-        this.syncSoonRun = undefined;
-      }
-    })();
-    this.syncSoonRun = run;
-    return run;
-  }
-
   /** Closes the serve config, the proxy and the node. */
   async stop(): Promise<void> {
     this.closing = true;
@@ -499,45 +432,6 @@ export class TailscaleRuntime {
         }),
       );
       this.clearMarker();
-    });
-  }
-
-  /** The line the login action shows. */
-  async login(): Promise<string> {
-    return this.queue(async () => {
-      if (this.node === undefined) {
-        return this.status.authUrl === undefined
-          ? "Tailscale is off."
-          : `Log in to Tailscale: ${this.status.authUrl}`;
-      }
-      const node = this.node;
-      let status: TailscaleStatus | undefined;
-      try {
-        status = await node.status();
-        await this.publishStatus(status);
-        if (stateOfStatus(status) === "needs login" && status.authUrl === undefined) {
-          // Recorded as asked, so a follow read does not ask again while the link is on its way.
-          this.loginAskedOf = node;
-          await node.loginInteractive();
-          status = await node.status();
-          await this.publishStatus(status);
-        }
-        if (stateOfStatus(status) === "running") {
-          // A login that expires later asks for a new link.
-          if (this.loginAskedOf === node) this.loginAskedOf = undefined;
-          await this.configureServe(node, status);
-        }
-        this.follow(node, status);
-        if (status.authUrl !== undefined) return `Log in to Tailscale: ${status.authUrl}`;
-        return this.status.state === "needs login"
-          ? "Tailscale is waiting for a login; open its item in the inbox."
-          : `Tailscale is ${this.status.state}.`;
-      } catch (error) {
-        const reason = this.redact(messageOf(error));
-        this.follow(node, status);
-        await this.say(`tailscale: could not show a login link: ${reason}`);
-        return `Tailscale could not show a login link: ${reason}`;
-      }
     });
   }
 

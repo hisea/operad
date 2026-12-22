@@ -70,7 +70,6 @@ import { chainProgress } from "../tasks/chain-progress.ts";
 import { execRuns } from "../tasks/exec-link.ts";
 import { taskLinks, type TaskLink } from "../tasks/links.ts";
 import { offeredMessages, replyToTask } from "../tasks/reply.ts";
-import { isFullQueueReason } from "../tasks/rules.ts";
 import { noteLine, taskReasonLine } from "./lines.ts";
 import { readStart } from "../tasks/schedule.ts";
 import { listScheduled, scheduledRuns, scheduledView, type ScheduledView } from "../tasks/scheduled.ts";
@@ -95,7 +94,21 @@ import { DreamingRefused, type BotDreaming } from "./bot-dreaming.ts";
 import type { BotReviews } from "./bot-review.ts";
 import { listNodeKeys, removeNodeKey } from "./node-keys.ts";
 import type { NodeState } from "./node-link.ts";
-import { answerFor, reviewView, startWaiting, type ServedProject } from "./tools.ts";
+import {
+  answerFor,
+  list,
+  openAsk,
+  optionalText,
+  projectTask,
+  refusedAs,
+  reviewView,
+  showsReason,
+  startDue,
+  startWaiting,
+  ToolRefused,
+  type FoundTask,
+  type ServedProject,
+} from "./tools.ts";
 import { closeTopic, listTopics, makeTopic, renameTopic, topicJson, type TopicSync } from "./topics.ts";
 import { copyMcpServer } from "../bots/mcp.ts";
 
@@ -281,30 +294,12 @@ function memoryHome(options: ResourcesOptions): string {
   return options.home;
 }
 
-/** A refusal of the memory functions, as a person reads it. */
-function memoryRefusing<T>(run: () => T): T {
-  try {
-    return run();
-  } catch (error) {
-    if (error instanceof BotError) throw new HttpRefusal(409, error.message);
-    throw error;
-  }
-}
-
-interface FoundTask {
-  readonly task: Task;
-  readonly tasks: Tasks;
-  /** The project of a project's task; undefined for a bot's task. */
-  readonly project?: ServedProject | undefined;
-}
+/** A refusal of a module as a person reads it, with this status. */
+const refusedWith = (status: number) => (message: string) => new HttpRefusal(status, message);
 
 export function findTask(options: ResourcesOptions, id: string): FoundTask | undefined {
-  for (const project of options.projects) {
-    const task = project.projects.tasks.get(id);
-    if (task?.owner.type === "project" && task.owner.id === project.id) {
-      return { task, tasks: project.projects.tasks, project };
-    }
-  }
+  const found = projectTask(options.projects, id);
+  if (found !== undefined) return found;
   const tasks = options.tasks;
   const task = tasks?.get(id);
   if (tasks !== undefined && task?.owner.type === "bot" && options.bots?.find(task.owner.id) !== undefined) {
@@ -380,11 +375,6 @@ function stepsJson(tasks: Tasks, task: Task): Json {
 }
 
 export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bots"], models?: ModelCatalog): Json {
-  const reason =
-    task.reason !== undefined &&
-    (task.state === "queued" ||
-      task.state === "pending" ||
-      (task.state === "working" && isFullQueueReason(task.reason)));
   const offered = offeredMessages(task);
   const agent = tasks.agentOf(task) ?? (task.owner.type === "bot" ? bots?.find(task.owner.id)?.agent : undefined);
   const model = tasks.modelOf(task);
@@ -393,7 +383,7 @@ export function taskSummary(tasks: Tasks, task: Task, bots: ResourcesOptions["bo
     ...optional("title", task.title),
     owner: { type: task.owner.type, id: task.owner.id },
     state: task.state,
-    ...(reason ? { ...optional("reason", task.reason), reasonLine: taskReasonLine(task.reason ?? "") } : {}),
+    ...(showsReason(task) ? { reason: task.reason, reasonLine: taskReasonLine(task.reason) } : {}),
     ...(task.state === "working" ? optional("step", task.step) : {}),
     queue: task.rules.queue,
     ...optional("agent", agent),
@@ -447,14 +437,8 @@ function botContext(options: ResourcesOptions): BotManageContext {
 
 /** The settings a body names; the schema has checked their types. */
 function botSettingsOf(given: Json): BotChange {
-  const text = (key: string): string | undefined => {
-    const value = given[key];
-    return typeof value === "string" ? value : undefined;
-  };
+  const text = (key: string): string | undefined => optionalText(given[key]);
   const nullable = (key: string): string | null | undefined => (given[key] === null ? null : text(key));
-  const paths = Array.isArray(given.skillPaths)
-    ? given.skillPaths.filter((item): item is string => typeof item === "string")
-    : undefined;
   const access = text("access");
   return {
     name: text("name"),
@@ -463,7 +447,7 @@ function botSettingsOf(given: Json): BotChange {
     effort: nullable("effort"),
     folder: text("folder"),
     ...(isBotAccess(access) ? { access } : {}),
-    skillPaths: paths,
+    skillPaths: list(given.skillPaths),
     ...(typeof given.autoReview === "boolean" ? { autoReview: given.autoReview } : {}),
     ...(typeof given.dreaming === "boolean" ? { dreaming: given.dreaming } : {}),
     ...mcpOf(given),
@@ -715,8 +699,7 @@ function scheduleAction(options: ResourcesOptions, id: string, change: (tasks: T
   const found = taskNamed(options, id);
   change(found.tasks, found.task.id);
   // A task that starts once, let go on after its time, starts at once.
-  if (found.project !== undefined) startWaiting(options, found.project);
-  else found.tasks.startQueued(undefined, { owner: found.task.owner });
+  startDue(options, found);
   const all = found.tasks.list({ owner: found.task.owner });
   const task = found.tasks.get(found.task.id);
   const view = task === undefined ? undefined : scheduledView(task, all, (item) => found.tasks.modelOf(item), (item, model) => {
@@ -848,7 +831,7 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
   const id = param(input, "chat");
   const given = body(input);
   const text = typeof given.text === "string" ? given.text : "";
-  const uploads = Array.isArray(given.uploads) ? given.uploads.filter((item): item is string => typeof item === "string") : [];
+  const uploads = list(given.uploads) ?? [];
   const target = chatTarget(options, id);
   if (target.kind === "task") {
     if (uploads.length > 0) throw new HttpRefusal(409, "a reply to a task takes no files");
@@ -860,10 +843,14 @@ async function sendMessage(input: HandlerInput, options: ResourcesOptions): Prom
     return { chat: after.id, delivered: false, task: taskSummary(tasks, tasks.get(after.id) ?? after, options.bots, options.models) };
   }
   await ensureOwnChat(options, id, target);
-  // A message sent while a reply runs waits for it to end, with its files.
-  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, { text, uploads }));
+  return postToChat(options, id, { text, uploads });
+}
+
+/** Posts a message to a chat that is open and starts the reply; one sent while a reply runs waits for it to end, with its files. */
+async function postToChat(options: ResourcesOptions, id: string, given: Parameters<Chats["post"]>[1]): Promise<Json> {
+  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, given));
   if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await refusingMissingAgent(() => options.chats.post(id, { text, uploads }));
+  const message = await refusingMissingAgent(() => options.chats.post(id, given));
   void options.chats.run(id).catch((error: unknown) => {
     options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
   });
@@ -876,14 +863,7 @@ async function saveMemory(input: HandlerInput, options: ResourcesOptions): Promi
   const target = chatTarget(options, id);
   if (target.kind !== "bot") throw new HttpRefusal(409, SAVE_MEMORY_REFUSED);
   await ensureOwnChat(options, id, target);
-  const given = { text: SAVE_MEMORY_TEXT, saveMemory: true };
-  const waiting = await refusingMissingAgent(() => options.chats.enqueue(id, given));
-  if (waiting !== undefined) return { chat: id, delivered: false, waiting: messageJson(waiting) };
-  const message = await refusingMissingAgent(() => options.chats.post(id, given));
-  void options.chats.run(id).catch((error: unknown) => {
-    options.log(`the reply in chat ${id} failed: ${messageOf(error)}`);
-  });
-  return { chat: id, delivered: false, message: messageJson(message) };
+  return postToChat(options, id, { text: SAVE_MEMORY_TEXT, saveMemory: true });
 }
 
 /** The refusal of Save memory in a chat that is not a bot's, in the words of ADR 0002 D2; the apps show it in their language. */
@@ -1154,12 +1134,7 @@ async function answerQuestion(input: HandlerInput, options: ResourcesOptions): P
   const chat = await options.chats.get(id);
   const question = chat?.pending.find((item) => item.id === questionId);
   if (question === undefined) throw new HttpRefusal(404, `there is no open question "${questionId}" in chat "${id}"`);
-  let answer;
-  try {
-    answer = answerFor(question, body(input));
-  } catch (error) {
-    throw new HttpRefusal(400, messageOf(error));
-  }
+  const answer = refusedAs(() => answerFor(question, body(input)), [ToolRefused], refusedWith(400));
   // The person's own answer: nobody relayed it.
   if (!(await options.chats.answerQuestion(id, questionId, answer))) {
     throw new HttpRefusal(409, `the question "${questionId}" is no longer open`);
@@ -1326,17 +1301,7 @@ function listTasks(input: HandlerInput, options: ResourcesOptions): Json {
 async function openTask(input: HandlerInput, options: ResourcesOptions): Promise<Json> {
   const project = projectNamed(options, param(input, "project"));
   const given = body(input);
-  const list = (value: unknown): string[] | undefined =>
-    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
-  const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
-  const after = list(given.after);
-  const checks = list(given.checks);
-  const queue = text(given.queue);
-  const done = given.done === "accept" || given.done === "checks" ? given.done : undefined;
-  const model = text(given.model);
-  const kind = text(given.kind);
-  const then = list(given.then);
-  const start = given.start === undefined ? undefined : readStart(given.start);
+  const { start, named } = openAsk(given);
   // The project's chat is the task's opener, so it exists, before the task, for what the task tells its opener.
   const chat = projectChatId(project.id);
   await ensureOwnChat(options, chat, { kind: "project", project });
@@ -1347,16 +1312,7 @@ async function openTask(input: HandlerInput, options: ResourcesOptions): Promise
       opener: { type: "chat", id: chat },
       title: String(given.title),
       message: String(given.text),
-      ...optional("model", model),
-      ...optional("kind", kind),
-      ...optional("then", then),
-      rules: {
-        ...optional("after", after),
-        ...optional("queue", queue),
-        ...optional("checks", checks),
-        ...optional("doneBy", done),
-        ...optional("start", start),
-      },
+      ...named,
     },
     // The person asked for it, so a repeating task needs no confirming.
     start === undefined ? {} : { confirmed: true },
@@ -1455,7 +1411,6 @@ async function logOutTailnet(input: HandlerInput, options: ResourcesOptions): Pr
   try {
     return await tailnetFor(options).logOut();
   } catch (error) {
-    if (error instanceof TailnetSettingsError) throw new HttpRefusal(409, error.message);
     throw new HttpRefusal(409, messageOf(error));
   }
 }
@@ -1545,7 +1500,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   },
   listMemoryBackups: (input, options) => {
     const bot = botNamed(options, param(input, "bot"));
-    const found = memoryRefusing(() => memoryBackupsOf(memoryHome(options), bot, input.query.get("path") ?? ""));
+    const found = refusedAs(() => memoryBackupsOf(memoryHome(options), bot, input.query.get("path") ?? ""), [BotError], refusedWith(409));
     return {
       path: found.path,
       version: found.version,
@@ -1555,12 +1510,15 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   restoreMemoryBackup: (input, options) => {
     const bot = botNamed(options, param(input, "bot"));
     const given = body(input);
-    const restored = memoryRefusing(() =>
-      restoreMemoryBackup(memoryHome(options), bot, String(given.path), String(given.backup), {
-        version: String(given.version),
-        log: options.log,
-        ...(options.now === undefined ? {} : { clock: options.now }),
-      }),
+    const restored = refusedAs(
+      () =>
+        restoreMemoryBackup(memoryHome(options), bot, String(given.path), String(given.backup), {
+          version: String(given.version),
+          log: options.log,
+          ...(options.now === undefined ? {} : { clock: options.now }),
+        }),
+      [BotError],
+      refusedWith(409),
     );
     if (restored.written) options.memoryWritten?.(bot.id, [restored.path]);
     return { path: restored.path, version: restored.version, ...optional("backup", restored.backup?.id) };
@@ -1576,12 +1534,8 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   startDreaming: (input, options) => {
     const bot = botNamed(options, param(input, "bot"));
     if (options.dreaming === undefined) throw new HttpRefusal(409, "this server has no Dreaming");
-    try {
-      return { started: options.dreaming.request(bot.id) };
-    } catch (error) {
-      if (error instanceof DreamingRefused) throw new HttpRefusal(409, error.message);
-      throw error;
-    }
+    const dreaming = options.dreaming;
+    return { started: refusedAs(() => dreaming.request(bot.id), [DreamingRefused], refusedWith(409)) };
   },
   listTopics: (input, options) => listTopics(options, botNamed(options, param(input, "bot"))),
   makeTopic: (input, options) => makeTopic(options, botNamed(options, param(input, "bot")), body(input).title),

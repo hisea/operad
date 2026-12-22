@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import {
   answerProposalWith,
   brokenMemoryLinks,
-  createBot,
+  saveBot,
   DREAMING_TOPICS_BYTES,
   dreamingMayChange,
   dreamingPrompt,
@@ -46,7 +46,7 @@ async function rig(): Promise<Rig> {
   const root = await tempRoot();
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
-  const bot = createBot({ store, home }, { name: "ada", agent: "fake" });
+  const bot = saveBot({ store, home }, { name: "ada", agent: "fake" });
   return {
     home,
     store,

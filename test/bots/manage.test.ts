@@ -596,7 +596,7 @@ describe("changing a bot", () => {
 
   test("a bot the file does not name gets its entry on its first change", async () => {
     const w = await world();
-    w.ctx.bots.create({ name: "lone", agent: "claude" });
+    w.ctx.bots.apply({ name: "lone", agent: "claude" });
     await changeBotInHome(w.ctx, "lone", { model: "m" });
     expect(w.file()).toEqual({ bots: { lone: { name: "lone", agent: "claude", model: "m" } } });
     w.close();
@@ -607,7 +607,8 @@ describe("removing a bot", () => {
   test("it leaves bots.json and the lists and its reply is stopped; the folder stays", async () => {
     const before = { bots: { keep: { agent: "claude" }, gone: { agent: "claude" } } };
     const w = await world(JSON.stringify(before));
-    const gone = w.ctx.bots.get("gone");
+    const gone = w.ctx.bots.find("gone");
+    if (gone === undefined) throw new Error("the bot was not read");
     mkdirSync(gone.folder, { recursive: true });
     writeFileSync(join(gone.ownFolder, "note.md"), "x");
     const answer = await removeBotFromHome(w.ctx, "gone");

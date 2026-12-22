@@ -21,15 +21,11 @@ import {
   readMemoryCaps,
   sharedProfilePath,
   TOPICS_DIR,
-  botMemorySnapshot,
-  createBot,
   ensureMemoryLayout,
   knowledgeBaseOfSettings,
   listTopics,
   loadMemorySnapshot,
-  readTopic,
-  sessionMemoryFor,
-  sessionMemoryPrompt,
+  sessionMemoryPrefix,
   topicNamedInText,
   topicsNamedInMessage,
   type Bot,
@@ -56,7 +52,7 @@ function rig(): Rig {
   const home = join(root, "home");
   const store = openStore({ path: join(root, "store.sqlite") });
   stores.push(store);
-  const bot = createBot({ store, home }, { name: "default", agent: "pi" });
+  const bot = saveBot({ store, home }, { name: "default", agent: "pi" });
   return { root, home, store, bot };
 }
 
@@ -74,7 +70,7 @@ describe("a bot on the store", () => {
     const home = join(root, "home");
     const store = openStore({ path: join(root, "store.sqlite") });
     stores.push(store);
-    const bot = createBot(
+    const bot = saveBot(
       { store, home, clock: () => 1000 },
       { name: "reader", agent: "pi", model: "m1" },
     );
@@ -96,17 +92,14 @@ describe("a bot on the store", () => {
     const stored = store.get("bot", "reader");
     expect(stored?.data["folder"]).toBe(bot.folder);
     expect(stored?.data["ownFolder"]).toBe(bot.ownFolder);
-    expect(() => createBot({ store, home }, { name: "reader", agent: "pi" })).toThrow(
-      "already a bot",
-    );
-    expect(() => createBot({ store, home }, { name: "Bad Name", agent: "pi" })).toThrow();
-    expect(() => createBot({ store, home }, { name: "noagent", agent: "  " })).toThrow();
+    expect(() => saveBot({ store, home }, { name: "Bad Name", agent: "pi" })).toThrow();
+    expect(() => saveBot({ store, home }, { name: "noagent", agent: "  " })).toThrow();
   });
 
   test("its folder defaults under the home and can be outside it", () => {
     const r = rig();
     const outside = join(r.root, "elsewhere", "notes");
-    const second = createBot(
+    const second = saveBot(
       { store: r.store, home: r.home },
       { name: "second", agent: "claude", folder: outside },
     );
@@ -170,7 +163,7 @@ describe("the memory snapshot at the start of a session", () => {
     writeFileSync(sharedProfilePath(r.home), "p".repeat(DEFAULT_MEMORY_CAPS.profile + 100));
     writeMemory(r.bot, BOT_TEXT_FILE, "b".repeat(DEFAULT_MEMORY_CAPS.botText + 100));
     writeMemory(r.bot, MAIN_MEMORY_FILE, "m".repeat(DEFAULT_MEMORY_CAPS.mainMemory + 100));
-    const snapshot = botMemorySnapshot(r.bot, { home: r.home });
+    const snapshot = loadMemorySnapshot(r.bot, { home: r.home });
     for (const layer of snapshot.layers) {
       expect(layer.cut).toBe(true);
       expect(Buffer.byteLength(layer.text)).toBeLessThanOrEqual(layer.maxBytes);
@@ -198,7 +191,7 @@ describe("the memory snapshot at the start of a session", () => {
 
   test("the person's profile is the home's, shared by every bot; without one the bot's own from before is read", () => {
     const r = rig();
-    const other = createBot({ store: r.store, home: r.home }, { name: "other", agent: "pi" });
+    const other = saveBot({ store: r.store, home: r.home }, { name: "other", agent: "pi" });
     writeFileSync(sharedProfilePath(r.home), "SHARED PROFILE\n");
     writeMemory(r.bot, PROFILE_FILE, "OLD OWN PROFILE\n");
     expect(loadMemorySnapshot(r.bot, { home: r.home }).profile.text).toBe("SHARED PROFILE\n");
@@ -257,7 +250,7 @@ describe("the memory snapshot at the start of a session", () => {
     expect(earlierProfiles(home)).toEqual([join(home, "bot", "memory", PROFILE_FILE)]);
     const store = openStore({ path: join(root, "store.sqlite") });
     stores.push(store);
-    createBot({ store, home }, { name: "ada", agent: "pi" });
+    saveBot({ store, home }, { name: "ada", agent: "pi" });
     expect(readFileSync(sharedProfilePath(home), "utf8")).toBe("THE SINGLE BOT KNEW THE PERSON\n");
   });
 
@@ -315,16 +308,6 @@ describe("the memory snapshot at the start of a session", () => {
     expect(loadMemorySnapshot(r.bot).mainMemory.text).toBe("AFTER\n");
   });
 
-  test("gives the agents module the prompt and snapshot for a new session", () => {
-    const r = rig();
-    writeMemory(r.bot, PROFILE_FILE, "PROFILE TEXT\n");
-    const memory = sessionMemoryFor(r.bot, { clock: () => 10 });
-    expect(memory.bot).toBe("default");
-    expect(memory.folder).toBe(r.bot.ownFolder);
-    expect(memory.prompt).toBe(memory.snapshot.prompt);
-    expect(memory.prompt).toContain("PROFILE TEXT");
-  });
-
   test("ensureMemoryLayout makes the folders and files without overwriting them", () => {
     const root = mkdtempSync(join(tmpdir(), "bots-layout-"));
     roots.push(root);
@@ -377,7 +360,7 @@ describe("the topic index (L1)", () => {
     expect(loadMemorySnapshot(r.bot, { caps: { topicIndex: 100_000 } }).topicIndex).not.toContain("was cut");
   });
 
-  test("a dormant topic is not in the index, never loads by itself and is not read as a topic", () => {
+  test("a dormant topic is not in the index and never loads by itself", () => {
     const r = rig();
     topicAt(r, "awake", 1_000);
     writeMemory(r.bot, `${DORMANT_DIR}/sleepy.md`, "# Sleepy\n\nSLEEPING BODY\n");
@@ -385,7 +368,6 @@ describe("the topic index (L1)", () => {
     expect(snapshot.topics.map((topic) => topic.name)).toEqual(["awake"]);
     expect(snapshot.prompt).not.toContain("Sleepy");
     expect(topicsNamedInMessage(r.bot, "tell me about sleepy")).toEqual([]);
-    expect(() => readTopic(r.bot, "sleepy")).toThrow("no topic");
   });
 });
 
@@ -393,13 +375,14 @@ describe("topic loading on demand", () => {
   test("a topic's whole text is cut at the topic cap and says so", () => {
     const r = rig();
     writeMemory(r.bot, `${TOPICS_DIR}/long.md`, `# Long\n\n${"z".repeat(DEFAULT_MEMORY_CAPS.topic + 50)}\n`);
-    const topic = readTopic(r.bot, "long");
+    const [topic] = topicsNamedInMessage(r.bot, "the long one");
+    if (topic === undefined) throw new Error("the topic was not named");
     expect(topic.cut).toBe(true);
     expect(Buffer.byteLength(topic.text)).toBeLessThanOrEqual(DEFAULT_MEMORY_CAPS.topic);
     expect(topic.text).toContain("[memory/topics/long.md was cut at 16384 bytes.]");
-    const small = readTopic(r.bot, "long", { topic: 300 });
-    expect(Buffer.byteLength(small.text)).toBeLessThanOrEqual(300);
-    expect(topicsNamedInMessage(r.bot, "the long one", { topic: 300 })[0]?.text).toBe(small.text);
+    const small = topicsNamedInMessage(r.bot, "the long one", { topic: 300 })[0];
+    expect(Buffer.byteLength(small?.text ?? "")).toBeLessThanOrEqual(300);
+    expect(small?.cut).toBe(true);
   });
 
   test("a topic's whole text loads only when the message names it", () => {
@@ -414,36 +397,22 @@ describe("topic loading on demand", () => {
     expect(named[0]?.text).toContain("Green tea brews at 80 degrees.");
     expect(named[0]?.text).not.toContain("Lisbon in May.");
 
-    const prompt = sessionMemoryPrompt(r.bot, "tell me about my tea");
+    const prompt = sessionMemoryPrefix(r.bot, "tell me about my tea");
     expect(prompt).toContain("[memory/topics/tea.md]");
     expect(prompt).toContain("Green tea brews at 80 degrees.");
     expect(prompt).not.toContain("Lisbon in May.");
-    const plain = sessionMemoryPrompt(r.bot, "just say hello");
+    const plain = sessionMemoryPrefix(r.bot, "just say hello");
     expect(plain).not.toContain("Green tea brews at 80 degrees.");
-    expect(plain).toContain("just say hello");
   });
 
-  test("the agent can ask for a topic by name, title or path and unsafe names are refused", () => {
-    const r = rig();
-    writeMemory(r.bot, `${TOPICS_DIR}/tea.md`, "---\ntitle: Tea Time\n---\n# Tea\n\nBrewing notes.\n");
-    expect(readTopic(r.bot, "tea").text).toContain("Brewing notes.");
-    expect(readTopic(r.bot, "Tea Time").name).toBe("tea");
-    expect(readTopic(r.bot, "topics/tea.md").name).toBe("tea");
-    expect(() => readTopic(r.bot, "missing")).toThrow("no topic");
-    expect(() => readTopic(r.bot, "../profile.md")).toThrow("not a topic name");
-    expect(() => readTopic(r.bot, "/etc/passwd")).toThrow("not a topic name");
-  });
-
-  test("a topic name cannot reach outside the bot's memory by traversal, an absolute path or a symlink", () => {
+  test("a symlinked topic cannot reach outside the bot's memory", () => {
     const r = rig();
     writeMemory(r.bot, `${TOPICS_DIR}/inside.md`, "# Inside\n\nSafe text.\n");
-    expect(() => readTopic(r.bot, "../x")).toThrow("not a topic name");
-    expect(() => readTopic(r.bot, "/tmp/x")).toThrow("not a topic name");
     const outside = join(r.root, "outside.md");
     writeFileSync(outside, "OUTSIDE_SECRET\n");
     symlinkSync(outside, join(r.bot.ownFolder, "memory", TOPICS_DIR, "escaped.md"));
     expect(listTopics(r.bot).map((topic) => topic.name)).toEqual(["inside"]);
-    expect(() => readTopic(r.bot, "escaped")).toThrow("no topic");
+    expect(topicsNamedInMessage(r.bot, "escaped")).toEqual([]);
     expect(JSON.stringify(listTopics(r.bot))).not.toContain("OUTSIDE_SECRET");
   });
 
@@ -457,7 +426,6 @@ describe("topic loading on demand", () => {
     symlinkSync(outside, topics);
     expect(listTopics(r.bot)).toEqual([]);
     expect(topicsNamedInMessage(r.bot, "secret")).toEqual([]);
-    expect(() => readTopic(r.bot, "secret")).toThrow("no topic");
     const snapshot = loadMemorySnapshot(r.bot);
     expect(snapshot.topics).toEqual([]);
     expect(snapshot.prompt).not.toContain("OUTSIDE_FOLDER_SECRET");

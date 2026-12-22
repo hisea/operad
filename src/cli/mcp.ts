@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { runBridge } from "../connection/bridge.ts";
 
-function option(args: readonly string[], name: string): string | undefined {
+export function option(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
   return at < 0 ? undefined : args[at + 1];
 }
