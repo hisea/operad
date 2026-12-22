@@ -10951,6 +10951,27 @@ test("the Notifications section in Chinese", async () => {
   expect(app.accessibility("id:notifications-switch")?.label).toBe("通知");
 });
 
+test("a task that changed files only the person accepts is short in the Inbox and Tasks, and names the files when opened", async () => {
+  const reason = "changes files only the person accepts: docs/adr/0002-core-boundary.md";
+  const short = "waiting for you to accept the task";
+  const w = running();
+  const waiting = task("t1", "pending", { title: "Keep the core fixed", reason });
+  w.inbox = [{ kind: "task", task: waiting }];
+  w.tasks = [waiting];
+  w.taskDetails.set("t1", detailOf(waiting, {}));
+  const app = await openApp(w, { width: 1500 });
+  await app.waitFor("id:row:task:t1");
+  expect(says(app, "row:task:t1", short)).toBe(true);
+  expect(says(app, "row:task:t1", reason)).toBe(false);
+  await app.press("id:row:task:t1");
+  await app.waitFor("id:state-line:t1");
+  expect(says(app, "state-line:t1", `Pending, ${reason}`)).toBe(true);
+  await app.press("id:nav:tasks");
+  await app.waitFor("id:subline:t1");
+  expect(says(app, "subline:t1", short)).toBe(true);
+  expect(says(app, "subline:t1", reason)).toBe(false);
+});
+
 test("leaving a bot's chat while its turn runs and coming back keeps the turn's time", async () => {
   const w = running();
   w.chats.set("chat-b1", turnChat());

@@ -383,6 +383,17 @@ describe("a question of the server in the menu bar", () => {
   });
 });
 
+describe("a task that changed files only the person accepts", () => {
+  test("the panel's row and the native menu's entry say only that it waits for acceptance", () => {
+    const item: InboxItem = {
+      kind: "task",
+      task: { ...WORKING_TASK, state: "pending", reason: "changes files only the person accepts: docs/adr/0002-core-boundary.md" },
+    };
+    expect(panelItem(item, T0).line).toBe("waiting for you to accept the task");
+    expect(itemEntry(item)).toMatchObject({ label: "Phone: pair again · waiting for you to accept the task" });
+  });
+});
+
 describe("what a choice does, and the native menu", () => {
   test("each choice opens its page, and the login opens the browser from a fresh read", async () => {
     const t = setup({ inbox: () => Promise.resolve(INBOX) });
