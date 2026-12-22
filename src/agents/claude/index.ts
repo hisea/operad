@@ -27,6 +27,7 @@ export { EFFORT_LEVELS, DEFAULT_BASH_TIMEOUT_SECS, claudeContextWindow } from ".
 export type { WorkerEffort, WorkerInput, WorkerLine } from "./protocol.ts";
 export { findClaude, DEFAULT_CLAUDE_COMMAND, ClaudeNotFoundError } from "./claude-install.ts";
 export * from "./access.ts";
+export * from "./sdk-install.ts";
 
 function effortOf(value: string | undefined): WorkerEffort | undefined {
   return EFFORT_LEVELS.find((level) => level === value);
@@ -34,6 +35,8 @@ function effortOf(value: string | undefined): WorkerEffort | undefined {
 
 /** What an adapter may configure for every claude session it starts. */
 export interface ClaudeAdapterOptions {
+  /** The operad home: outside a source checkout, its downloaded SDK is used. */
+  readonly home?: string | undefined;
   /** The claude command: a name on PATH or a path; unset means `claude`. */
   readonly command?: string | undefined;
   readonly model?: string | undefined;
@@ -93,6 +96,7 @@ export class ClaudeAdapter implements AgentAdapter {
       access: request.access,
       ...(mcpServers.length === 0 ? {} : { mcpServers }),
       ...(options.command === undefined ? {} : { command: options.command }),
+      ...(options.home === undefined ? {} : { home: options.home }),
       ...(resumeSession === undefined ? {} : { resumeSession }),
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),

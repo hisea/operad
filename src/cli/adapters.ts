@@ -39,7 +39,10 @@ export function makeAdapter(name: string, config: AdapterConfig = {}): AgentAdap
   const model = config.model === undefined ? {} : { model: config.model };
   switch (name) {
     case "claude":
-      return new ClaudeAdapter(model);
+      return new ClaudeAdapter({
+        ...model,
+        ...(config.home === undefined ? {} : { home: config.home }),
+      });
     case "codex":
       return new CodexAdapter(model);
     case "grok":

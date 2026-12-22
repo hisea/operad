@@ -152,6 +152,7 @@ switch (mode) {
         marker,
         JSON.stringify({
           cwd: process.cwd(),
+          home: input["home"] ?? null,
           dotenv: process.env["OPERAD_TEST_DOTENV"] ?? null,
           inherited: process.env["OPERAD_TEST_INHERITED"] ?? null,
           profile: process.env["OPERAD_TEST_PROFILE"] ?? null,
