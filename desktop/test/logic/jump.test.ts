@@ -9,6 +9,7 @@ import {
   jumpPlaced,
   jumpPressed,
   jumpRemade,
+  jumpReplaced,
   jumpShown,
   newestOfChat,
   newestOfText,
@@ -81,6 +82,13 @@ describe("the dot", () => {
     expect(jumpDot(back(true))).toBe(true);
     expect(jumpDot(back(false))).toBe(false);
     expect(jumpShown(jumpRemade(fresh, true))).toBe(false);
+  });
+
+  test("another run's output in the same place is a new start, not something new", () => {
+    const fresh = jumpArrived(at(900, jumpArrived(JUMP_START, newestOfText("one"))), newestOfText("two"));
+    const other = jumpReplaced(fresh, newestOfText("other"));
+    expect(jumpDot(other)).toBe(false);
+    expect(jumpDot(jumpArrived(other, newestOfText("other, longer")))).toBe(true);
   });
 
   test("a command's output is new when its text changes", () => {

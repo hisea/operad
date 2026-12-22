@@ -4,7 +4,7 @@
 // shows (./theme.ts), or the built-in theme of the appearance before it has.
 import { colorScheme, signal } from "nsh";
 import { builtInThemes } from "../src/logic/builtin-themes";
-import { loadThemes, luminance, parseColor, type ResolvedTheme, type ThemeSet } from "../src/logic/theme";
+import { loadThemes, luminance, over, parseColor, type ResolvedTheme, type ThemeSet } from "../src/logic/theme";
 
 const shown = signal<ResolvedTheme | undefined>(undefined);
 const builtIns: ThemeSet = loadThemes(builtInThemes(), new Map());
@@ -23,6 +23,17 @@ export function jumpShadow(): string {
   const ring = (alpha: number): string => `0 0 0 1px rgba(${channel(ink.r)},${channel(ink.g)},${channel(ink.b)},${alpha})`;
   // A dark theme's ink is light.
   return luminance(ink) > 0.5 ? `${ring(0.11)},0 1px 2px rgba(0,0,0,.45)` : `${ring(0.09)},0 1px 2px rgba(20,20,30,.07),0 3px 8px rgba(20,20,30,.04)`;
+}
+
+/** The ground of that button, as the boards draw it: the sheet, and in a dark theme the sheet with 8% of the ink on it. Opaque, as the list passes under it. */
+export function jumpGround(): string {
+  const theme = shown() ?? builtIns.themes.get(colorScheme());
+  const ink = theme === undefined ? undefined : parseColor(theme.color.ink);
+  const sheet = theme === undefined ? undefined : parseColor(theme.color.sheet);
+  if (ink === undefined || sheet === undefined) throw new Error("no built-in theme");
+  const ground = luminance(ink) > 0.5 ? over({ ...ink, a: 0.08 }, sheet) : sheet;
+  const channel = (part: number): number => Math.round(part * 255);
+  return `rgb(${channel(ground.r)},${channel(ground.g)},${channel(ground.b)})`;
 }
 
 /** A shadow of the theme shown, as CSS `box-shadow` text: `lift` for controls and the selected row, `card` for cards and raised blocks that hold other things; `pri` for the primary button; `soft` only for the message field and the question card; `pop` for menus, popovers and dialogs. */

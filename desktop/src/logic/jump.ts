@@ -70,6 +70,11 @@ export function jumpArrived(state: JumpState, newest: Newest): JumpState {
   return { ...state, newest, byPerson: false, fresh: state.fresh || (came && distanceToEnd(state) > AT_END) };
 }
 
+/** The page shows something else now, such as another run's output: nothing of it is new yet. */
+export function jumpReplaced(state: JumpState, newest: Newest): JumpState {
+  return { ...state, newest, fresh: false, byPerson: false };
+}
+
 /** The list was made again. One that goes back to a place keeps what was new below it; one that opens at its end has nothing new. */
 export function jumpRemade(state: JumpState, restored: boolean): JumpState {
   return { ...state, offset: undefined, viewport: 0, content: 0, fresh: restored && state.fresh, held: false, restoring: restored, byPerson: false };

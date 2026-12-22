@@ -11050,6 +11050,18 @@ test("jump: nothing at the end or within one screen of it, the button from more 
   await app.waitFor("id:jump", { state: "gone" });
 });
 
+for (const [id, ground] of [["light", "#ffffffff"], ["dark", "#2d2d32ff"], ["paper", "#fbf8f2ff"], ["paper-dark", "#332e28ff"]] as const) {
+  test(`jump: ${id}: the button's face has the ground the board draws`, async () => {
+    const theme = FOUR.find((one) => one.id === id);
+    const made = jumpWorld();
+    made.w.files.set(SETTINGS, JSON.stringify({ askedService: true, ...(theme?.choice === undefined ? {} : { theme: theme.choice }) }));
+    const app = await openStripWorld(made, { time: 100_000, colorScheme: theme?.scheme ?? "light" });
+    await app.scroll("id:messages", -100_000);
+    await app.waitFor("id:jump");
+    expect(app.viewStyle("id:jump-face")?.backgroundColor).toBe(ground);
+  });
+}
+
 test("jump: 32 round, on the reading column's centre, 12 above the message field, with a tooltip", async () => {
   const app = await openStripWorld(jumpWorld());
   await app.scroll("id:messages", -100_000);

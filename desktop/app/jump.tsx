@@ -6,7 +6,7 @@ import { Button as BaseButton } from "nsh/base";
 import { WORDS } from "../src/logic/words";
 import type { Jumping } from "./jumping";
 import { jumpPresence } from "./motion";
-import { jumpShadow } from "./raised";
+import { jumpGround, jumpShadow } from "./raised";
 import { Icon } from "./ui";
 
 /** One thing the button takes to its end. A page with an output box in it has two. */
@@ -42,7 +42,7 @@ export function JumpButton(props: {
               class="size-8 rounded-full focus-visible:ring-2 focus-visible:ring-now"
             >
               {/* The face carries the raised look, so that the button's own ring is not drawn over by it. */}
-              <View testID="jump-face" style={{ boxShadow: jumpShadow() }} class="size-8 items-center justify-center rounded-full bg-sheet">
+              <View testID="jump-face" style={{ boxShadow: jumpShadow(), backgroundColor: jumpGround() }} class="size-8 items-center justify-center rounded-full">
                 <Icon name="arrow-down" color={token("mid")} />
                 {() => (dot() ? <View testID="jump-dot" class="absolute top-[calc(var(--u)*-3)] right-[calc(var(--u)*-3)] size-3 rounded-full border-2 border-sheet bg-now" /> : null)}
               </View>

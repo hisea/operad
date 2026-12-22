@@ -188,3 +188,46 @@ test("a long page of a step, at its top as it opens, has the button, and the pre
   const runs = app.layout("id:step-chat");
   expect(runs !== null && panel !== null && runs.y + runs.height <= panel.y + panel.height).toBe(true);
 });
+
+test("a running command's page: a press goes to the end, new output is followed there, and a reader above gets the dot and is not moved", async () => {
+  const w = makeStandIn();
+  // Commands long enough above the output that the page scrolls; the check still runs.
+  const commands = Array.from({ length: 200 }, (_, i) => `bun test part-${i}`);
+  const sent = chained(w, "done");
+  chained(w, "done", {
+    chain: sent.chain.map((step) => (step.kind === "check" ? { ...step, commands } : step)),
+    links: sent.links.map((link) => (link.number === 2 ? { ...link, state: "open", endedAt: undefined } : link)),
+    state: "working",
+  });
+  const wrote = (lines: number): void => {
+    const output = Array.from({ length: lines }, (_, i) => `out ${i}`).join("\n");
+    w.details["t1/links/2/output"] = { number: 2, kind: "check", state: "open", output };
+  };
+  wrote(2);
+  const app = await openTask(w);
+  await app.press("id:step:check");
+  await app.waitFor("id:link-log");
+  await app.waitFor("id:jump");
+  expect(app.shows("id:jump-dot")).toBe(false);
+  const atEnd = (): boolean => {
+    const box = app.layout("id:link-output");
+    const panel = app.layout("id:step-panel");
+    return box !== null && panel !== null && !box.clipped && box.y + box.height <= panel.y + panel.height + 0.5;
+  };
+  await app.press("id:jump");
+  await app.waitFor("id:jump", { state: "gone" });
+  expect(atEnd()).toBe(true);
+  wrote(8);
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => app.texts().some((line) => line.includes("out 7")));
+  expect(atEnd()).toBe(true);
+  expect(app.shows("id:jump")).toBe(false);
+  await app.scroll("id:step-panel", -900);
+  await app.waitFor("id:jump");
+  expect(app.shows("id:jump-dot")).toBe(false);
+  const place = app.layout("id:step-command")?.y;
+  wrote(20);
+  await app.clock?.runFor(1_000);
+  await app.waitFor("id:jump-dot");
+  expect(app.layout("id:step-command")?.y).toBe(place);
+});
