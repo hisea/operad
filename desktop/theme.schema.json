@@ -17,6 +17,7 @@
       "properties": {
         "io.operad.desktop": {
           "type": "object",
+          "description": "What the operad desktop app reads of the theme besides its tokens.",
           "additionalProperties": false,
           "properties": {
             "name": {
@@ -510,7 +511,7 @@
               "type": "object"
             }
           },
-          "description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
+          "description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
         },
         "well": {
           "type": "object",
@@ -1599,7 +1600,7 @@
               "type": "object"
             }
           },
-          "description": "Between the blocks of a chat: message, question, facts."
+          "description": "Between the blocks of a chat: message, question, details."
         },
         "32": {
           "type": "object",
@@ -1668,7 +1669,7 @@
               "type": "object"
             }
           },
-          "description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of facts, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
+          "description": "A raised surface, one opaque ground for controls and cards: a secondary button, a choice, the selected row or pill, a card of details, the message field, the question card. A control has lift-shadow, a card has card-shadow. Hosts ink, mid, weak, err and ok text."
         },
         "well": {
           "type": "object",
@@ -1884,10 +1885,12 @@
   },
   "$defs": {
     "color": {
+      "description": "`#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` in hexadecimal digits; `oklch(0.62 0.12 250)`, with an opacity as `oklch(62% 0.12 250 / 0.5)`; or another token of the same group, such as `{color.now}`.",
       "type": "string",
       "pattern": "^(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|oklch\\(\\s*[0-9]*\\.?[0-9]+%?\\s+[0-9]*\\.?[0-9]+%?\\s+[0-9]*\\.?[0-9]+(deg)?\\s*(/\\s*[0-9]*\\.?[0-9]+%?\\s*)?\\)|\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\})$"
     },
     "fontFamily": {
+      "description": "The name of a font, such as `\"Inter\"`; a list of names in the order they are tried, such as `[\"Inter\", \"sans-serif\"]`; or another token of the same group, such as `{font.sans}`.",
       "anyOf": [
         {
           "type": "string",
@@ -1908,6 +1911,7 @@
       ]
     },
     "dimension": {
+      "description": "0 or more pixels: `{ \"value\": 12, \"unit\": \"px\" }`, the text `12px`, or another token of the same group, such as `{size.control}`.",
       "anyOf": [
         {
           "type": "object",
@@ -1919,12 +1923,14 @@
           "properties": {
             "value": {
               "type": "number",
-              "minimum": 0
+              "minimum": 0,
+              "description": "The number of the size."
             },
             "unit": {
               "enum": [
                 "px"
-              ]
+              ],
+              "description": "The unit of the size: always px."
             }
           }
         },
@@ -1935,6 +1941,7 @@
       ]
     },
     "number": {
+      "description": "A number from 0 to 1. The format also takes another token of the same group, but opacity has no other one.",
       "anyOf": [
         {
           "type": "number",
@@ -1948,9 +1955,9 @@
       ]
     },
     "shadow": {
+      "description": "One or more layers with commas between them, as CSS box-shadow has them: `inset` for an inner one, then x, y, blur and spread in pixels (the last two may be left out) and a color as `#rrggbb` (or its other hexadecimal forms), `rgb()` or `rgba()`, such as `0 1px 2px rgba(0,0,0,.2)`; or another token of the same group, such as `{shadow.lift}`.",
       "type": "string",
-      "pattern": "^(\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}|(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\))(\\s*,\\s*(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\)))*)$",
-      "description": "CSS box-shadow layers, `inset` first in a layer: `0 1px 2px rgba(0,0,0,.2)`."
+      "pattern": "^(\\{[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+\\}|(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\))(\\s*,\\s*(inset\\s+)?-?[0-9]*\\.?[0-9]+(px)?\\s+-?[0-9]*\\.?[0-9]+(px)?(\\s+[0-9]*\\.?[0-9]+(px)?){0,2}\\s+(#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|rgba?\\(\\s*[0-9.%]+(\\s*,\\s*[0-9.%]+){2,3}\\s*\\)))*)$"
     }
   }
 }

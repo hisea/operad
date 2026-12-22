@@ -38,7 +38,7 @@
         "properties": {
           "hold": {
             "enum": ["asks", "settings", "unheld", "inert"],
-            "description": "asks: the call asks the ACP client, so the profile judges it. settings: it does not ask, but the settings' deny rules stop it. unheld: nothing operad controls stops it. inert: it neither runs a command nor changes a file."
+            "description": "asks: the call asks operad first, so the access rules judge it. settings: it does not ask, but the settings' deny rules stop it. unheld: nothing operad controls stops it. inert: it neither runs a command nor changes a file."
           },
           "reason": { "$ref": "#/$defs/reason" }
         }

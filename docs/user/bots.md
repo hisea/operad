@@ -1,0 +1,49 @@
+# Bots
+
+Answers: how a bot is made, changed and removed, what it can and cannot do, how topics work, and where it keeps things.
+
+## Make, change or remove one
+
+Only in the desktop app. The plus beside **Bots** in the sidebar opens **New bot**; it needs a name and an agent, then **Create**. **Settings** on the bot's page changes these later. A change counts at once; a reply being written goes on as it began.
+
+- **Name**: 1 to 60 characters, in any language. The bot's id is made from its first name and never changes.
+- **Agent**, **Model** and, for an agent that has it, **Effort**. Changing the agent starts a new chat; the bot keeps its memory.
+- **Access**: how far it may act without asking. See [What an agent may do](access.md).
+- **Folder**: where it works. Without one, it works in the folder that all such bots share.
+- **Skills**: folders of instructions. Only bots on claude and pi take them.
+- **Tool servers**, only after it was made: see [Tool servers](tool-servers.md). Only bots on claude and pi take them.
+- **Memory**, only after it was made: **Reflect automatically** and **Reflect now**. See [Memory and reflecting](memory.md).
+- **Remove**, the last row, takes the bot out of the list. Its folder stays.
+
+For one chat only, the model, the effort and the access are chosen in the desktop app from the model's name in the message field. On the iPhone they open from the ring beside **Add a file**, or from the chevron that stands there when the agent does not say how much of its room is used.
+
+The settings are in `bots.json`, which no agent may write: see [Bots settings](settings-bots.md).
+
+## What a bot can do
+
+Besides its agent's own tools:
+
+- read and open tasks in the projects, reply to them, rename them and close them;
+- list the inbox;
+- manage its scheduled tasks;
+- search its own chats and memory, search and read the wiki, and add notes to it;
+- search and read this manual;
+- propose changes to its memory and skills, a tool server, or adding or removing a project. The person decides each.
+
+It cannot accept a task, answer a question for the person, or change its own settings.
+
+## Topics
+
+A topic is another chat of the same bot. It has the bot's memory, but not what was said in its other chats.
+
+- **New topic**, the plus beside the open bot in the sidebar, or `/new` in the message field, opens one. **Rename** gives it a title.
+- **All topics**, under the bot in the sidebar, lists the open and the closed ones; the sidebar shows the three used last. On the iPhone the bot's page lists them, with the closed ones under **Closed**.
+- **Close topic** puts one away and keeps what was said. **Open again** brings it back.
+
+A topic made in [Telegram](telegram.md) is a topic here too.
+
+## Where it keeps things
+
+In the home (`~/.operad`): `bots/` is the folder bots share for their work, `bots/<bot>/memory/` a bot's memory and `bots/<bot>/skills/` its skills. A bot with a folder of its own works there and keeps its `memory/` and `skills/` there.
+
+When a file of a bot's memory or skills changed in another way than through its proposals or its memory tools, a line in the chat names the file.

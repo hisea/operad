@@ -15,6 +15,7 @@ import { iconSource } from "../../desktop/src/logic/icons";
 import { httpsLink } from "../../desktop/src/logic/links";
 import { barPulses } from "../../desktop/src/logic/steps";
 import { messagePieces, runWords, type CallLine, type LiveStep, type Piece, type Run, type RunLine } from "../../desktop/src/logic/transcript";
+import { messageLineText, serverLineText } from "../../desktop/src/logic/serverlines";
 import { severityWord, WORDS } from "../../desktop/src/logic/words";
 import { turnLine, workingLine } from "../../desktop/src/logic/working";
 import { pulseOpacity } from "../../desktop/app/pulse";
@@ -415,9 +416,9 @@ export function MessageRow(props: {
   const { message } = props;
   const chips = props.env === undefined ? {} : { env: props.env };
   const kind = speakerKindOf(message);
-  if (kind === "note") return <Text class="text-sm text-weak">{message.text}</Text>;
+  if (kind === "note") return <Text class="text-sm text-weak">{messageLineText(message)}</Text>;
 
-  const split = splitMessageBrief(message, { isFirst: props.first, isTask: props.view.isTask, ...(props.detail === undefined ? {} : { detail: props.detail }) });
+  const split = splitMessageBrief(kind === "server" && message.line !== undefined ? { ...message, text: serverLineText(message.line) } : message, { isFirst: props.first, isTask: props.view.isTask, ...(props.detail === undefined ? {} : { detail: props.detail }) });
   const brief =
     split.brief === undefined ? null : <BriefFold id={message.id} added={split.brief} folds={props.folds} {...chips} {...(split.briefFile === undefined ? {} : { file: split.briefFile })} />;
   const attachments = message.attachments.map((attachment) => <Text class="text-xs text-weak">{attachment.name}</Text>);

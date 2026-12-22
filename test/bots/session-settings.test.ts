@@ -312,6 +312,26 @@ describe("a change of agent", () => {
   });
 });
 
+describe("the user manual", () => {
+  test("a bot's chat is told to look it up, and a task of the bot, which has no tools for it, is not", async () => {
+    const h = await openHome();
+    const made = await createBotInHome(h.ctx, { name: "Helper", agent: "claude" });
+    await say(h, made, "claude", "one");
+    expect(h.adapters["claude"]?.starts[0]?.prompt).toContain("look it up with search_manual and read_manual");
+    const task = h.runner.tasks.open({
+      owner: { type: "bot", id: made.id },
+      opener: { type: "chat", id: `bot-${made.id}` },
+      message: "work",
+      rules: { checks: ["true"] },
+    });
+    await until(h.store, () => h.runner.tasks.get(task.id), (t) => t.state === "working");
+    await h.adapters["claude"]?.session();
+    expect(h.adapters["claude"]?.starts).toHaveLength(2);
+    expect(h.adapters["claude"]?.starts[1]?.prompt).toContain("work");
+    expect(h.adapters["claude"]?.starts[1]?.prompt).not.toContain("search_manual");
+  });
+});
+
 describe("a bot's access level", () => {
   test("its chat and its tasks start with the level in its settings", async () => {
     const h = await openHome();

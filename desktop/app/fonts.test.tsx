@@ -19,7 +19,7 @@ test("the app cannot list the installed families: nsh has a font scale and a way
 
 test("a changed font token changes a running window", async () => {
   const app = await open("./fonts-check.tsx", options);
-  expect(app.spanStyle("text:from the theme").fontFamily).toBe("Geist, 'PingFang SC', 'Noto Sans SC', sans-serif");
+  expect(app.spanStyle("text:from the theme").fontFamily).toBe("Geist, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif");
   await app.press("id:theme");
   expect(app.spanStyle("text:from the theme").fontFamily).toBe("Courier New");
   // The text that named its family is not the theme's.

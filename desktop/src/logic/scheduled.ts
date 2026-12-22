@@ -102,11 +102,11 @@ export function ruleText(start: StartRule, reading: Reading = {}): string {
     if (every % 60_000 === 0) return WORDS.everyUnit(every / 60_000, "minute");
     return WORDS.everyUnit(Math.round(every / 1000), "second");
   }
-  return WORDS.onceAt(start.at === undefined ? "" : dateTime(start.at, reading));
+  return WORDS.onceAt(start.at === undefined ? "" : dateTimeText(start.at, reading));
 }
 
 /** `22 Dec, 09:00`. */
-function dateTime(at: number, reading: Reading): string {
+export function dateTimeText(at: number, reading: Reading): string {
   return dateAndTime(dateText(at, reading, false), at, reading);
 }
 
@@ -115,7 +115,7 @@ function dateTime(at: number, reading: Reading): string {
  * said as a person reads a time: `next at 22 Dec, 09:00`, in the app's language and the computer's zone. Other text is as it was.
  */
 export function withTimesRead(text: string, reading: Reading = {}): string {
-  return text.replace(/\bat (\d{12,13})\b/g, (_whole, ms: string) => `at ${dateTime(Number(ms), reading)}`);
+  return text.replace(/\bat (\d{12,13})\b/g, (_whole, ms: string) => `at ${dateTimeText(Number(ms), reading)}`);
 }
 
 /** The zone of a rule that is not the computer's, so a person reads its time as the rule means it; none for any other rule. */
@@ -134,7 +134,7 @@ export function ruleLine(start: StartRule, reading: Reading = {}): string {
 export function nextLine(next: number | undefined, now: number, reading: Reading = {}): string | undefined {
   if (next === undefined) return undefined;
   const days = dayNumber(next, reading) - dayNumber(now, reading);
-  if (days < 0 || days >= 7) return WORDS.nextLine(dateTime(next, reading));
+  if (days < 0 || days >= 7) return WORDS.nextLine(dateTimeText(next, reading));
   const time = timeOfDay(next, reading);
   if (days === 0) return WORDS.nextLine(WORDS.dayAt(WORDS.today, time));
   if (days === 1) return WORDS.nextLine(WORDS.dayAt(WORDS.tomorrow, time));
