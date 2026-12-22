@@ -49,7 +49,7 @@ More: [Agents and queues](queues.md), [Checks](checks.md), [Review](review.md), 
 - `queues.<queue>.agents[].agent` (text; required; not empty): The agent's name.
 - `queues.<queue>.agents[].models` (list of text; required; at least 1; each once): The models the agent may run in this queue. The first is used when a task names none.
 - `queues.<queue>.places` (whole number; default `1`; 1 or more): How many tasks of this queue run at once.
-- `queues.<queue>.workerNode` (text; no default; not empty): The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be pi, signed in on that machine. Absent means the server's machine.
+- `queues.<queue>.workerNode` (text; no default; not empty): The worker node this queue's checks, command steps and agents run on, by the name it joined with. Its agents may only be claude and pi, installed and signed in on that machine. Absent means the server's machine.
 - `defaultQueue` (text; default `default`; not empty): The queue a task belongs to when it names none.
 - `checksQueue` (text; no default; not empty): The queue the project's check commands that name no queue of their own take a place in while they run. Absent means those check runs take no place and are not bounded.
 - `openerMayAccept` (true or false; default `false`): Whether the chat or session that opened a task may accept it as done once its checks passed.

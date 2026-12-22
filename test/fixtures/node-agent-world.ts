@@ -4,11 +4,16 @@ import { existsSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { nodeTasksKey } from "../../src/projects/node-session.ts";
 import { tempRoot, waitUntil } from "../support.ts";
-import { FAKE_MODEL, piHome, startFakeModel, type FakeModel, type ModelRequest } from "./fake-model.ts";
+import { agentHome, FAKE_MODEL, startFakeModel, type FakeModel, type ModelRequest } from "./fake-model.ts";
 import { stopNodeWorld, type Daemon, type Served } from "./node-world.ts";
 import { makeProject } from "./runner-world.ts";
 
 export const SERVER = resolve(import.meta.dir, "node-agent-server.ts");
+
+/** The agents a node runs, each a column of the tables, with the model a queue names for it. */
+export type Agent = "pi" | "claude";
+export const AGENTS: Agent[] = ["pi", "claude"];
+export const MODELS: Readonly<Record<Agent, string>> = { pi: FAKE_MODEL, claude: "claude-scripted" };
 const models: FakeModel[] = [];
 
 /** Ends the children and the model services of a test; call it after each. */
@@ -49,6 +54,7 @@ export interface ChatLine {
   readonly role: string;
   readonly text: string;
   readonly sessionId?: string;
+  readonly usage?: { readonly input?: number; readonly output?: number };
   readonly failed?: boolean;
   readonly failureMessage?: string;
 }
@@ -69,11 +75,11 @@ export interface World {
 }
 
 /** A project whose reviews, and whose queue `node`, run on worker node `linux`. */
-export async function world(settings: Readonly<Record<string, unknown>> = {}): Promise<World> {
+export async function world(settings: Readonly<Record<string, unknown>> = {}, agent: Agent = "pi"): Promise<World> {
   const root = await tempRoot("operad-agents-");
   const repo = join(root, "p1");
   const home = join(root, "operad");
-  const onNode = { agents: [{ agent: "pi", models: [FAKE_MODEL] }], places: 5, workerNode: "linux" };
+  const onNode = { agents: [{ agent, models: [MODELS[agent]] }], places: 5, workerNode: "linux" };
   makeProject(repo, {
     checks: ["true"],
     doneBy: "accept",
@@ -86,7 +92,7 @@ export async function world(settings: Readonly<Record<string, unknown>> = {}): P
   await Bun.write(join(home, "keep"), "");
   const model = startFakeModel();
   models.push(model);
-  return { home, repo, model, env: piHome(root, model) };
+  return { home, repo, model, env: agentHome(root, model) };
 }
 
 export async function connected(served: Served, from = 0): Promise<void> {

@@ -285,6 +285,7 @@ describe("the daemon's backoff", () => {
       clock,
       log: (line) => void lines.push(line),
       signal: stop.signal,
+      agentVersions: () => Promise.resolve({}),
     });
     const waits: number[] = [];
     for (let attempt = 0; attempt < 8; attempt += 1) {

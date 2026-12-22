@@ -5169,3 +5169,17 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-ewxs-M14 | src/agents/claude/sdk-install.ts | a successful load leaves the old failure line recorded | `a download from the registry > wrong hash: refuses before unpacking, keeps one clear line for doctor, and the next try starts clean` |
 | 261222-ewxs-M15 | src/agents/claude/sdk-install.ts | the pinned version differs from package.json and bun.lock | `the pinned package > the version and integrity are the lock file's, and the SDK is not a runtime dependency` |
 | 261222-ewxs-M16 | src/cli/adapters.ts | the claude adapter is made without the home | `making an agent adapter > passes the configured model to each adapter and the home to pi and claude` |
+| 261222-ea3r-M1 | src/tasks/runner.ts | only pi may run on a worker node, as before | `a review on a worker node, with claude > a dropped connection is resumed: the agent works on, nothing runs twice, and a message sent meanwhile reaches it` |
+| 261222-ea3r-M2 | src/projects/node-agent.ts | the refusal joins the agents with a comma | `what the manual says > quotes the reasons a task waits as the server says them` |
+| 261222-ea3r-M3 | src/agents/claude/index.ts | a profile's account variables are sent to the node | `a session of claude on a worker node > a variable of the profile reaches it` |
+| 261222-ea3r-M4 | src/agents/claude/index.ts | the server's claude command and home are sent to the node | `a session of claude on a worker node > is given no path, no command and no secret of this machine` |
+| 261222-ea3r-M5 | src/agents/worker/environment.ts | the variables of a Vertex region are kept | `a session of claude on a worker node > a variable of the profile reaches it` |
+| 261222-ea3r-M6 | src/cli/node-runs.ts | claude's credentials file is not closed to the agent | `the agent may read neither sign-in file nor the daemon's key, whatever the project's read list says` |
+| 261222-ea3r-M7 | src/cli/node-runs.ts | the daemon's plugin folder is not closed to the agent | `the agent may read neither sign-in file nor the daemon's key, whatever the project's read list says` |
+| 261222-ea3r-M8 | src/cli/node-runs.ts | a read entry that holds a closed file is kept | `the agent may read neither sign-in file nor the daemon's key, whatever the project's read list says` |
+| 261222-ea3r-M9 | src/cli/node-runs.ts | claude gets the daemon's account variables | `claude gets no API key and no account variable of the daemon's environment` |
+| 261222-ea3r-M10 | src/cli/node-runs.ts | claude's session counts as kept when the task's folder is gone | `with claude > a node that lost the task's folder gets the work again and the agent starts from the whole brief` |
+| 261222-ea3r-M11 | src/cli/node-agents.ts | claude is not looked for in the usual folders of the home | `is looked for on the daemon's PATH and then in the usual folders of the person's home` |
+| 261222-ea3r-M12 | src/cli/node-agents.ts | the link to claude is not followed | `is the real file behind what is found, and none when no folder has one` |
+| 261222-ea3r-M13 | src/connection/node-link.ts | the log does not say which agents the node has | `the server's log says which agents the node has, with their versions` |
+| 261222-ea3r-M14 | src/connection/node-work.ts | the node is always told to run pi | `a claude that is not signed in says what to run, and on which node` |

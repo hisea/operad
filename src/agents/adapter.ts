@@ -198,6 +198,15 @@ export interface AgentStartRequest {
   readonly node?: AgentNode | undefined;
 }
 
+/** The agents a worker node runs (ADR 0002 D8). */
+export const NODE_AGENTS = ["claude", "pi"] as const;
+
+export type NodeAgentName = (typeof NODE_AGENTS)[number];
+
+export function isNodeAgent(name: unknown): name is NodeAgentName {
+  return NODE_AGENTS.some((agent) => agent === name);
+}
+
 /**
  * A worker node with the work ready on it (ADR 0002 D8). The folder, the
  * agent's program, its sessions and its sign-in are the node's own, so a
@@ -223,6 +232,7 @@ export interface AgentNodeFailure {
 }
 
 export interface AgentNodeRequest {
+  readonly agent: NodeAgentName;
   /** What the agent's program reads first, without any path: the node adds its own. */
   readonly input: Readonly<Record<string, unknown>>;
   /** The node's own name for the earlier session to go on with. */

@@ -24,22 +24,26 @@
  * left it in. The tree keeps work the server did not get: a bring that names
  * the state it gave last changes nothing in it.
  *
- * An agent is pi, run by this copy's own `src/agents/pi/child.ts` as on the
- * server's machine. pi signs itself in with the node's own files: nothing here
- * opens or sends `~/.pi/agent/auth.json`, and the agent may not read it.
+ * An agent is claude or pi, run by this copy's own `src/agents/<agent>/child.ts`
+ * as on the server's machine. Each signs itself in with the node's own files:
+ * nothing here opens or sends a login, and no agent may read one. claude gets
+ * no variable that names a provider or an account, and the Claude Agent SDK as
+ * the server does, kept in this folder's `plugins`.
  */
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { workerEnvironment } from "../agents/worker/environment.ts";
+import { isNodeAgent, type NodeAgentName } from "../agents/adapter.ts";
+import { withoutAccountNames, workerEnvironment } from "../agents/worker/environment.ts";
 import { NODE_PATHS, NODE_SESSION_HEADER } from "../connection/node-crypto.ts";
 import { BUN_SCRIPT_FLAGS } from "../platform/command-program.ts";
 import { runLine } from "../platform/process-group.ts";
 import { enterStep, reapStale, reapStep, withStepMarker, type StepMarker } from "../platform/step-reap.ts";
 import type { StepLogger } from "../platform/support.ts";
 import { askGit, moveTree, readTreeState, runGit, saveTreeState } from "../platform/tree-state.ts";
+import { claudePath, findNodeClaude } from "./node-agents.ts";
 
 /** The most output one request carries. */
 export const OUTPUT_PART_BYTES = 64 * 1024;
@@ -113,11 +117,53 @@ async function holdsWork(bare: string, tree: string, { has, branch }: TaskRecord
 /** How much of what an agent's program wrote to stderr goes to the server when it ends. */
 const STDERR_TAIL = 4096;
 
-/** The program that runs one pi session, in this same copy of operad. */
-const PI_CHILD = fileURLToPath(new URL("../agents/pi/child.ts", import.meta.url));
+/** The program that runs one session of each agent, in this same copy of operad. */
+const AGENT_CHILD: Readonly<Record<NodeAgentName, string>> = {
+  claude: fileURLToPath(new URL("../agents/claude/child.ts", import.meta.url)),
+  pi: fileURLToPath(new URL("../agents/pi/child.ts", import.meta.url)),
+};
 
 /** The files of the daemon's own folder an agent has no business with. */
-const DAEMON_FILES = ["node-key.pem", "node.json", "current", "previous", "runs", "tmp", "daemon.lock"] as const;
+const DAEMON_FILES = ["node-key.pem", "node.json", "current", "previous", "next", "plugins", "runs", "tmp", "daemon.lock", "daemon.log"] as const;
+
+/** Where the agents keep their logins on this machine; no agent may read either's. */
+function loginFiles(home: string): readonly string[] {
+  return [
+    join(home, ".pi", "agent", "auth.json"),
+    join(home, ".claude", ".credentials.json"),
+    // Holds the account, and the key of a sign-in that made one.
+    join(home, ".claude.json"),
+  ];
+}
+
+/**
+ * The profile with `closed` denied and nothing that lifts that: a `readPaths`
+ * or `writePaths` entry that is one of them, or holds one, is left out.
+ */
+function closedAccess(access: Readonly<Record<string, unknown>>, closed: readonly string[], cwd: string, home: string): Record<string, unknown> {
+  const full = (path: string): string => resolve(cwd, path === "~" || path.startsWith("~/") ? `${home}${path.slice(1)}` : path).toLowerCase();
+  const holds = (entry: unknown): boolean =>
+    typeof entry === "string" && closed.some((file) => `${file.toLowerCase()}/`.startsWith(`${full(entry).replace(/\/$/, "")}/`));
+  const lifting = Object.fromEntries(
+    (["readPaths", "writePaths"] as const).flatMap((name) => {
+      const list: unknown = access[name];
+      return Array.isArray(list) ? [[name, (list as readonly unknown[]).filter((entry) => !holds(entry))]] : [];
+    }),
+  );
+  const denied: unknown = access.denyPaths;
+  return { ...access, ...lifting, denyPaths: [...(Array.isArray(denied) ? (denied as readonly unknown[]) : []), ...closed] };
+}
+
+/** A session of claude is a file of the node's own claude, named by the session's id. */
+function hasClaudeSession(id: string, home: string): boolean {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return false;
+  const projects = join(home, ".claude", "projects");
+  try {
+    return readdirSync(projects).some((project) => existsSync(join(projects, project, `${id}.jsonl`)));
+  } catch {
+    return false;
+  }
+}
 
 /** A run the server waits for, with how much of its output it got. */
 export interface WaitedRun {
@@ -422,12 +468,15 @@ export class NodeRuns {
     const base = join(this.work, project);
     const bare = join(base, "repo.git");
     const tree = join(base, spot.tree);
-    const sessionLost = typeof message.session === "string" && !existsSync(message.session);
     try {
       // A run still going in this tree ends first, as a place is given to one run at a time.
       await this.stopTree(tree);
       // A new folder holds nothing yet. One that is there without a record stays so until a bring succeeds.
       const isNewFolder = typeof task === "string" && !existsSync(dirname(tree));
+      // pi names a session by its file, claude by an id; either is lost with the task's folder.
+      const sessionLost =
+        typeof message.session === "string" &&
+        (isAbsolute(message.session) ? !existsSync(message.session) : isNewFolder || !hasClaudeSession(message.session, homedir()));
       mkdirSync(dirname(tree), { recursive: true });
       if (isNewFolder) writeTaskRecord(dirname(tree), {});
       if (!existsSync(bare)) {
@@ -597,38 +646,25 @@ export class NodeRuns {
     else input.write(`${line}\n`);
   }
 
-  /** Starts pi in a task's tree, with the node's own sign-in, models and session folder. */
+  /** Starts an agent in a task's tree, with the node's own sign-in and, for pi, its models and session folder. */
   private startAgent(message: Record<string, unknown>): void {
-    const { id, resume } = message;
+    const { id, resume, agent } = message;
     const given = record(message.input);
-    if (typeof id !== "string" || !RUN_ID.test(id) || this.runs.has(id) || given === undefined) return;
+    if (typeof id !== "string" || !RUN_ID.test(id) || this.runs.has(id) || given === undefined || !isNodeAgent(agent)) return;
     const tree = this.treeOf(message.tree);
     const task = tree === undefined ? "" : dirname(tree);
-    const sessions = join(task, SESSIONS);
-    const pi = join(homedir(), ".pi", "agent");
-    const access = record(given.access) ?? {};
-    const denied = Array.isArray(access.denyPaths) ? (access.denyPaths as readonly unknown[]) : [];
+    const closed = [...loginFiles(homedir()), ...DAEMON_FILES.map((name) => join(this.options.dir, name))];
     const input: Record<string, unknown> = {
       ...given,
       cwd: tree,
-      // The path goes to pi, which signs itself in; operad opens the file nowhere on a node.
-      authPath: join(pi, "auth.json"),
-      authFileClosed: true,
-      modelsPath: join(pi, "models.json"),
-      agentDir: join(task, "agent"),
-      sessionDir: sessions,
-      piHome: this.options.dir,
+      ...(agent === "pi" ? this.piInput(task) : this.claudeInput()),
       ...(typeof resume === "string" ? { resumeSession: resume } : {}),
-      access: {
-        ...access,
-        denyPaths: [...denied, join(pi, "auth.json"), ...DAEMON_FILES.map((name) => join(this.options.dir, name))],
-      },
+      access: closedAccess(record(given.access) ?? {}, closed, tree ?? this.options.dir, homedir()),
     };
     this.launch(id, tree ?? "", { taken: 0, write: undefined, early: [`${JSON.stringify(input)}\n`] }, (folder, stdin) => {
       const stderr = join(folder, "stderr");
-      const env = workerEnvironment(undefined, input);
-      env.PATH = this.pathWith(env.PATH);
-      const words = [process.execPath, ...BUN_SCRIPT_FLAGS, PI_CHILD, tree ?? ""];
+      const env = this.agentEnvironment(agent, input);
+      const words = [process.execPath, ...BUN_SCRIPT_FLAGS, AGENT_CHILD[agent], tree ?? ""];
       return {
         line: `exec ${words.map(shellWord).join(" ")} 2>>${shellWord(stderr)}`,
         cwd: folder,
@@ -637,6 +673,32 @@ export class NodeRuns {
         ...(stdin === undefined ? {} : { agent: { input: stdin, stderr } }),
       };
     });
+  }
+
+  /** What pi reads of this machine. */
+  private piInput(task: string): Record<string, unknown> {
+    const pi = join(homedir(), ".pi", "agent");
+    return {
+      // The path goes to pi, which signs itself in; operad opens the file nowhere on a node.
+      authPath: join(pi, "auth.json"),
+      authFileClosed: true,
+      modelsPath: join(pi, "models.json"),
+      agentDir: join(task, "agent"),
+      sessionDir: join(task, SESSIONS),
+      piHome: this.options.dir,
+    };
+  }
+
+  /** This machine's claude, when it has one, and where the SDK is kept. */
+  private claudeInput(): Record<string, unknown> {
+    const command = findNodeClaude(claudePath(process.env.PATH ?? ""));
+    return { home: this.options.dir, ...(command === undefined ? {} : { command }) };
+  }
+
+  private agentEnvironment(agent: NodeAgentName, input: Readonly<Record<string, unknown>>): Record<string, string> {
+    const given = workerEnvironment(undefined, input);
+    if (agent === "pi") return { ...given, PATH: this.pathWith(given.PATH) };
+    return { ...withoutAccountNames(given), PATH: this.pathWith(claudePath(given.PATH ?? "")) };
   }
 
   /** Keeps what a piece of work gives and its end in a folder, until the server has both. */

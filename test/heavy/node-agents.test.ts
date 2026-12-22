@@ -1,11 +1,13 @@
-/** An agent on a worker node, through its daemon: a real server child, a real daemon child and a real pi, with a model service of the test's own. */
+/** An agent on a worker node, through its daemon: a real server child, a real daemon child and a real pi or the scripted claude, with a model service of the test's own. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { SCRIPTED_CLAUDE_VERSION } from "../fixtures/scripted-claude.ts";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { workerNodeDoesNotAnswer } from "../../src/projects/worker-nodes.ts";
-import { chatOf, connected, dropped, findings, MINOR, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world } from "../fixtures/node-agent-world.ts";
+import { AGENTS, chatOf, connected, dropped, findings, MINOR, noRuns, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
 import { holdingScript, joinedFolder, startDaemon, startProxy, startServer } from "../fixtures/node-world.ts";
 import { git } from "../fixtures/runner-world.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
@@ -15,7 +17,12 @@ afterAll(cleanupTempRoots);
 
 afterEach(stopAgentWorld);
 
-describe("a review on a worker node", () => {
+/** What differs between the agents' columns: the sign-in file of the node, and where a session is named. */
+const LOGIN = { pi: [".pi", "agent", "auth.json"], claude: [".claude", ".credentials.json"] } as const;
+
+describe.each(AGENTS)("a review on a worker node, with %s", (agent) => {
+  const world = (settings: Readonly<Record<string, unknown>> = {}): Promise<World> => worldOf(settings, agent);
+
   test("runs there with pi on the task's commit, and its findings come back; its folder goes when the task ends", async () => {
     const where = await world();
     const served = await startServer(SERVER, where, 0, "linux");
@@ -39,7 +46,11 @@ describe("a review on a worker node", () => {
     expect(done.findings).toEqual([MINOR]);
     await reach(served, (task) => task.id === "a" && task.state === "done");
     const chat = await chatOf(served, review.id);
-    expect(chat.at(-1)?.sessionId).toStartWith(`worker-node:linux:${join(tasksFolder(dir, where), nodeTaskKey(review.id), "sessions")}`);
+    // What it used comes back with the reply.
+    expect(chat.at(-1)?.usage?.input).toBeGreaterThan(0);
+    // pi names a session by its file in the task's folder, claude by an id.
+    const sessions = `worker-node:linux:${join(tasksFolder(dir, where), nodeTaskKey(review.id), "sessions")}`;
+    expect(chat.at(-1)?.sessionId).toMatch(agent === "pi" ? new RegExp(`^${sessions}`) : /^worker-node:linux:[0-9a-f-]{36}$/);
     await noRuns(dir);
     await waitUntil(() => readdirSync(tasksFolder(dir, where)).length === 0, 10_000);
   });
@@ -293,9 +304,9 @@ describe("a review on a worker node", () => {
     await waitUntil(() => readdirSync(tasksFolder(dir, where)).length === 0, 10_000);
   });
 
-  test("a queue that names no model has pi use one it is signed in for, without operad looking in its sign-in file", async () => {
+  test("a queue that names no model has the agent use one of its own, without operad looking in its sign-in file", async () => {
     const where = await world({
-      queues: { default: { agents: ["fake"], places: 5 }, review: { agents: ["pi"], places: 5, workerNode: "linux" } },
+      queues: { default: { agents: ["fake"], places: 5 }, review: { agents: [agent], places: 5, workerNode: "linux" } },
     });
     const served = await startServer(SERVER, where, 0, "linux");
     const dir = await joinedFolder(served);
@@ -306,34 +317,131 @@ describe("a review on a worker node", () => {
     await reach(served, (task) => task.id === review.id && task.findings !== undefined);
   });
 
-  test("a queue of a worker node with another agent than pi stops the review and says why", async () => {
-    const where = await world({
+  test("the agent may read neither sign-in file nor the daemon's key, whatever the project's read list says", async () => {
+    const where = await world({ access: { readPaths: ["~/.claude", "~/.pi"] } });
+    const served = await startServer(SERVER, where, 0, "linux");
+    const dir = await joinedFolder(served);
+    const daemon = startDaemon(dir, where.env);
+    await connected(served);
+    const auth = join(where.env.HOME ?? "", ...LOGIN[agent]);
+    writeFileSync(auth, '{"token":"kept-secret"}');
+    const other = join(where.env.HOME ?? "", ...LOGIN[agent === "pi" ? "claude" : "pi"]);
+    writeFileSync(other, '{"token":"kept-secret"}');
+
+    // What the daemon fetched for claude is its own too.
+    mkdirSync(join(dir, "plugins"), { recursive: true });
+    const fetched = join(realpathSync(dir), "plugins", "fetched");
+    writeFileSync(fetched, "kept-secret");
+
+    const { review, asked } = await reviewing(where, served);
+    let next = asked;
+    for (const path of [auth, other, fetched]) {
+      next.call("read", { path });
+      next = await where.model.next();
+      expect(next.text.slice(next.text.lastIndexOf('"role":"tool"'))).toContain("denyPaths");
+    }
+    next.call("bash", { command: `cat '${join(realpathSync(dir), "node-key.pem")}'` });
+    next = await where.model.next();
+    expect(next.text).not.toContain("PRIVATE KEY");
+    expect(next.text).not.toContain("kept-secret");
+    next.say(findings([]));
+    await reach(served, (task) => task.id === review.id && task.findings !== undefined);
+    expect(daemon.err.seen.join("\n")).not.toContain(LOGIN[agent].at(-1) ?? "");
+  });
+
+  test("a denied path under the server's home folder is denied under the node's", async () => {
+    const where = await world({ access: { denyPaths: [join(homedir(), "private")] } });
+    const served = await startServer(SERVER, where, 0, "linux");
+    startDaemon(await joinedFolder(served), where.env);
+    await connected(served);
+    const secret = join(where.env.HOME ?? "", "private");
+    writeFileSync(secret, "not-for-the-agent");
+
+    const { review, asked } = await reviewing(where, served);
+    asked.call("read", { path: secret });
+    const second = await where.model.next();
+    expect(second.text).toContain("denyPaths");
+    expect(second.text).not.toContain("not-for-the-agent");
+    second.say(findings([]));
+    await reach(served, (task) => task.id === review.id && task.findings !== undefined);
+  });
+});
+
+describe("what only one of the node's agents has", () => {
+  test("a queue of a worker node with another agent than claude or pi stops the review and says why", async () => {
+    const where = await worldOf({
       queues: { default: { agents: ["fake"], places: 5 }, review: { agents: ["fake"], places: 5, workerNode: "linux" } },
     });
     const served = await startServer(SERVER, where, 0, "linux");
     served.say("open a default");
     const review = await reach(served, (task) => task.of === "a" && task.state === "pending");
-    expect(review.reason).toBe('step failed: queue "review" names worker node "linux", which runs only the agent pi');
+    expect(review.reason).toBe('step failed: queue "review" names worker node "linux", which runs only the agents claude and pi');
   });
 
-  test("the agent may not read pi's sign-in file nor the daemon's key, and operad opens the sign-in file nowhere", async () => {
-    const where = await world();
+  test("the server's log says which agents the node has, with their versions", async () => {
+    const where = await worldOf();
     const served = await startServer(SERVER, where, 0, "linux");
-    const dir = await joinedFolder(served);
-    const daemon = startDaemon(dir, where.env);
+    startDaemon(await joinedFolder(served), where.env);
+    const online = await served.out.next((line) => line.startsWith("worker node linux: online"), 0);
+    expect(online).toMatch(new RegExp(`, with claude ${SCRIPTED_CLAUDE_VERSION.replaceAll(".", "\\.")} and pi \\d+\\.\\d+\\.\\d+$`));
+  });
+
+  test("claude gets no API key and no account variable of the daemon's environment", async () => {
+    const where = await worldOf({}, "claude");
+    const served = await startServer(SERVER, where, 0, "linux");
+    startDaemon(await joinedFolder(served), {
+      ...where.env,
+      ANTHROPIC_API_KEY: "from-the-daemon",
+      CLAUDE_CODE_OAUTH_TOKEN: "from-the-daemon",
+      CLAUDE_CONFIG_DIR: "/from-the-daemon",
+    });
     await connected(served);
-    const auth = join(where.env.HOME ?? "", ".pi", "agent", "auth.json");
-    writeFileSync(auth, "{}");
 
     const { review, asked } = await reviewing(where, served);
-    asked.call("read", { path: auth });
+    asked.call("bash", { command: "env; echo env-end" });
     const second = await where.model.next();
-    expect(second.text).toContain("denyPaths");
-    second.call("bash", { command: `cat '${join(realpathSync(dir), "node-key.pem")}'` });
+    expect(second.text).toContain("env-end");
+    expect(second.text).not.toContain("from-the-daemon");
+    second.say(findings([]));
+    await reach(served, (task) => task.id === review.id && task.findings !== undefined);
+  });
+
+  test("a claude that is not signed in says what to run, and on which node", async () => {
+    const where = await worldOf({}, "claude");
+    rmSync(join(where.env.HOME ?? "", ".claude", ".credentials.json"));
+    const served = await startServer(SERVER, where, 0, "linux");
+    startDaemon(await joinedFolder(served), where.env);
+    await connected(served);
+    served.say("open a default");
+    const review = await reach(served, (task) => task.of === "a" && task.state === "pending");
+    expect(review.reason).toContain('(on worker node "linux", run: claude auth login)');
+  });
+
+  test("a command the project asks about is put to the person, and runs as they answer", async () => {
+    const where = await worldOf({ access: { askCommands: ["touch"] } }, "claude");
+    // claude reports the mode in which a task's asks wait for the person.
+    writeFileSync(join(where.env.HOME ?? "", ".claude", "permission-mode"), "default");
+    const served = await startServer(SERVER, where, 0, "linux");
+    startDaemon(await joinedFolder(served), where.env);
+    await connected(served);
+    const folder = await tempRoot("operad-run-");
+
+    const { review, asked } = await reviewing(where, served);
+    let from = served.out.seen.length;
+    asked.call("bash", { command: `touch '${folder}/yes' && echo touched` });
+    await served.out.next((line) => line === `asks ${review.id}`, from);
+    expect(existsSync(join(folder, "yes"))).toBe(false);
+    served.say(`answer ${review.id} allow_once`);
+    const second = await where.model.next();
+    expect(existsSync(join(folder, "yes"))).toBe(true);
+
+    from = served.out.seen.length;
+    second.call("bash", { command: `touch '${folder}/no'` });
+    await served.out.next((line) => line === `asks ${review.id}`, from);
+    served.say(`answer ${review.id} deny`);
     const third = await where.model.next();
-    expect(third.text).not.toContain("PRIVATE KEY");
+    expect(existsSync(join(folder, "no"))).toBe(false);
     third.say(findings([]));
     await reach(served, (task) => task.id === review.id && task.findings !== undefined);
-    expect(daemon.err.seen.join("\n")).not.toContain("auth.json");
   });
 });

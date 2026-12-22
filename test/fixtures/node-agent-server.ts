@@ -1,7 +1,7 @@
 /**
  * A server with the worker node endpoint and a runner over one project, as a
  * child a test can kill. Agent `fake` works here: it commits `<title>.txt` and
- * is done. Agent `pi` is the real adapter. It prints `ready <port>`, a join
+ * is done. Agents `pi` and `claude` are the real adapters. It prints `ready <port>`, a join
  * code when `NODE_JOIN` names a node, every line it logs, and on each change
  * of a task `task <id> <json>`.
  *
@@ -10,6 +10,8 @@
  * - `open <task> [<queue>]`: opens a task, in that queue.
  * - `reply <task> <text>`, `close <task>`, `accept <task>`: the person's.
  * - `remove <node>`: removes the node, as Remove in the apps does.
+ * - `answer <task> <choice>`: answers the task's open question; `asks <task>` is
+ *   said when one is put to the person.
  * - `chat <task>`: prints `chat <task> <json>` with the task's messages.
  * - `fire <ms>`: ends the waits of that length, which no real time ends.
  * - `stop`: stops the runner as the server does, then ends.
@@ -17,7 +19,7 @@
 
 import { join } from "node:path";
 import { AwaitedAdapter, commitFile } from "./runner-world.ts";
-import { PiAdapter, openRunner, openStore, type AgentsSettings, type Clock, type Task } from "../../src/index.ts";
+import { ClaudeAdapter, PiAdapter, openRunner, openStore, type AgentsSettings, type Clock, type Task } from "../../src/index.ts";
 import { createJoinCode, loadServerKey, removeNodeKey } from "../../src/connection/node-keys.ts";
 import { startNodeLink } from "../../src/connection/node-link.ts";
 import { systemClock } from "../../src/platform/process-group.ts";
@@ -61,11 +63,11 @@ const link = startNodeLink({
   log: say,
 });
 const limits = { sessions: 20, wallTimeSecs: 6000, stallSecs: 6000 };
-const agents: AgentsSettings = { agents: { fake: limits, pi: limits } };
+const agents: AgentsSettings = { agents: { fake: limits, pi: limits, claude: limits } };
 const fake = new AwaitedAdapter("fake");
 const runner = openRunner({
   store,
-  adapters: [fake, new PiAdapter({ home })],
+  adapters: [fake, new PiAdapter({ home }), new ClaudeAdapter({})],
   agents,
   projects: [{ id: "p1", path: repo }],
   home,
@@ -80,6 +82,7 @@ function shown(task: Task): string {
   return `task ${id} ${JSON.stringify({ state, step, reason, result, findings, of: review?.of, title, head, lastFailure })}`;
 }
 store.watch((fact) => {
+  if (fact.kind === "chat.question" && fact.object !== undefined) say(`asks ${fact.object.id}`);
   if (fact.object?.type !== "task") return;
   const task = runner.tasks.get(fact.object.id);
   if (task !== undefined) say(shown(task));
@@ -114,6 +117,11 @@ async function command(line: string): Promise<void> {
   else if (verb === "accept") runner.done(id, { by: "person" });
   else if (verb === "remove") removeNodeKey(store, id);
   else if (verb === "fire") fire(Number(id));
+  else if (verb === "answer") {
+    const [question] = await runner.chats.pending(id);
+    if (question === undefined) throw new Error("no question is open");
+    await runner.chats.answerQuestion(id, question.id, { choices: [text] });
+  }
   else if (verb === "chat") say(`chat ${id} ${JSON.stringify(await runner.chats.messages(id))}`);
   else if (verb === "stop") {
     await runner.stop();
