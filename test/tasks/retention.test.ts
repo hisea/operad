@@ -57,10 +57,10 @@ describe("which runs have been kept long enough", () => {
     const parts = (state: Task["state"]): Task[] => [
       run("a", 1),
       run("z", 9),
-      task("review", { review: { of: "a", commit: "c" } }),
       task("link", { treeOf: "a", state }),
+      task("review", { review: { of: "a", commit: "c" } }),
     ];
-    expect(removed(parts("done"), 100 * DAY)).toEqual([["link", "review", "a"]]);
+    expect(removed(parts("done"), 100 * DAY)).toEqual([["review", "link", "a"]]);
     expect(removed(parts("working"), 100 * DAY)).toEqual([]);
   });
 

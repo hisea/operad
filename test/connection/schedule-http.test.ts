@@ -165,9 +165,10 @@ describe("a scheduled task a person opened over HTTP", () => {
   test("a project's task that starts once, given a time already past, starts at once", async () => {
     const f = await httpFixture();
     const id = (await f.api.openTask("alpha", { title: "Later", text: "later", start: { at: 90_000_000 } })).id;
-    // The answer says the task is not scheduled any more: it has started.
+    // It starts, so it is no longer among the scheduled tasks.
     await f.api.changeSchedule(id, { start: { kind: "at", at: 500 } });
     expect(f.alpha.tasks.get(id)?.state).toBe("working");
+    expect((await f.api.listScheduled()).scheduled.map((task) => task.id)).not.toContain(id);
     await f.stop();
   });
 
@@ -184,6 +185,20 @@ describe("a scheduled task a person opened over HTTP", () => {
     );
     await f.api.changeSchedule(id, { start: { kind: "at", at: 500 } });
     expect(f.alpha.tasks.get(id)?.state).toBe("working");
+    expect((await f.api.listScheduled()).scheduled.map((task) => task.id)).not.toContain(id);
+    await f.stop();
+  });
+
+  test("a paused task that starts once, let go on after its time, starts at once", async () => {
+    const f = await httpFixture();
+    const id = (await f.api.openTask("alpha", { title: "Later", text: "later", start: { at: 90_000_000 } })).id;
+    await f.api.pauseTask(id);
+    await f.api.changeSchedule(id, { start: { kind: "at", at: 500 } });
+    // Paused, it waits although its time has passed.
+    expect(f.alpha.tasks.get(id)?.state).toBe("queued");
+    await f.api.resumeTask(id);
+    expect(f.alpha.tasks.get(id)?.state).toBe("working");
+    expect((await f.api.listScheduled()).scheduled.map((task) => task.id)).not.toContain(id);
     await f.stop();
   });
 });

@@ -211,7 +211,8 @@ function othersOf(ctx: BotManageContext, state: FileState, except: string | unde
 function checkName(raw: unknown, others: readonly Others[]): string {
   if (displayNameProblem(raw) !== undefined) return refuse("name", NAME_LINE);
   const name = String(raw).trim();
-  const same = others.find((bot) => sameName(bot.name, name) || sameName(bot.id, name));
+  // Names only: another bot's key is never in the way, since a new bot gets a key no bot has.
+  const same = others.find((bot) => sameName(bot.name, name));
   if (same !== undefined) return refuse("name", `there is already a bot named "${same.name}"`);
   return name;
 }

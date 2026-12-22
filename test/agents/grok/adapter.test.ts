@@ -502,7 +502,7 @@ describe("the grok adapter", () => {
 
     const other = await setup("done", { vars: { FAKE_GROK_LOAD_SESSION: "fresh-session" } });
     const failed = await runSession(
-      await other.adapter.resume({ ...request(other, { level: "full" }), sessionId: "session-7" }),
+      await other.adapter.resume({ ...request(other, { level: "full" }), model: "task-model", sessionId: "session-7" }),
     );
     expect(failed.end.reason).toBe("failed");
     expect(failed.end.message).toBe("grok did not continue the session session-7; it answered with fresh-session");

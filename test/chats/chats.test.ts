@@ -324,6 +324,32 @@ describe("chats and their messages", () => {
     }
   });
 
+  test("a question of a chat whose last message is cached follows the newest message stored when it is written", async () => {
+    const f = await setup();
+    try {
+      f.chats.addServerQuestions({ owns: () => true, answer: () => false, settle: () => undefined });
+      const landed = new Set<boolean>();
+      // The message is stored a different number of steps into each question's taking, each time in a new chat.
+      for (let steps = 0; steps < 60; steps += 1) {
+        const chat = f.chats.open({ agent: "fake", folder: "/work" });
+        await f.chats.post(chat.id, { text: "first" });
+        await f.chats.ask(chat.id, { id: "sq1", prompt: "Add it?" });
+        const posted = f.chats.post(chat.id, { text: "second" });
+        for (let step = 0; step < steps; step += 1) await null;
+        const asked = await f.chats.ask(chat.id, { id: "sq2", prompt: "Add it?" });
+        const message = await posted;
+        const facts = f.store.readSync({ object: { type: "chat", id: chat.id }, kinds: ["chat.message"] });
+        const newest = facts.filter((fact) => fact.seq < asked.seq).at(-1)?.payload as { id: string };
+        expect(asked.after).toBe(newest.id);
+        landed.add(message.seq < asked.seq);
+      }
+      // Both orders happened, so the steps went past the moment the question is written.
+      expect(landed.size).toBe(2);
+    } finally {
+      f.store.close();
+    }
+  });
+
   test("a question whose chat is still being read takes the message stored meanwhile as the one it follows", async () => {
     const f = await setup();
     try {

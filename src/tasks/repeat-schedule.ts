@@ -59,7 +59,7 @@ export class RepeatSchedule {
   private openRun(
     template: Task,
     now: number,
-    recorded: { readonly repeatAfter?: number | undefined },
+    recorded: { readonly repeatAfter?: number | undefined; readonly reason?: string | undefined },
     cause: string,
   ): { readonly run: Task; readonly template: Task } {
     const { input, seeded } = runOpening(template, now);
@@ -145,7 +145,12 @@ export class RepeatSchedule {
     // The next time it is due stays where it was: only the last run changes,
     // and what an earlier run had covered without the template recording it.
     const covered = unrecordedRun(template, map, now);
-    const recorded = covered === undefined ? {} : { repeatAfter: covered.repeatAfter };
+    let recorded = {};
+    if (covered !== undefined) {
+      // The record moves here, so the line that names the next time is said again.
+      const repaired = changeTask(template, now, { repeatAfter: covered.repeatAfter });
+      recorded = { repeatAfter: covered.repeatAfter, reason: this.scheduledReason(repaired, now) };
+    }
     return this.openRun(template, now, recorded, "tasks:run-now").run;
   }
 

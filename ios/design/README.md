@@ -16,8 +16,8 @@ dark, paper and paper dark.
 Where the phone differs from the desktop:
 
 - **Frame.** Five tabs at the bottom, on the system's translucent material:
-  Inbox, Bots, Projects, Tasks, Settings (owner, 2026-12-20; Bots stood
-  after Projects before). Projects' icon is `stack`.
+  Inbox, Tasks, Bots, Projects, Settings (owner, 2026-12-22). Projects' icon
+  is `stack`.
   List pages and opened pages are all on `sheet`. The phone has no selected
   row.
 - **The top bar** of an opened page (261221-s2sk; where this differs from the

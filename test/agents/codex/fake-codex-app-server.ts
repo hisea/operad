@@ -21,7 +21,9 @@
  *
  * `FAKE_CODEX_BIG_IMAGE` (`1`: `thread/resume` carries the thread's earlier
  * turns, one with a 9 MiB base64 image, unless the client asks to leave them
- * out, and the turn's image generation carries the same image in its result).
+ * out, and the turn's image generation carries the same image in its result);
+ * `FAKE_CODEX_RESUME_THREAD` (the thread id `thread/resume` answers with
+ * instead of the one asked for).
  *
  * Modes: `done`, `images` (two image generations), `permission`,
  * `permission-gate` (waits for the release before it asks), `permission-network`,
@@ -33,6 +35,7 @@
  * `exited-early` (the process exits after the turn starts), `no-app-server`
  * (the help/check probe fails), `question` (asks `FAKE_CODEX_QUESTIONS`, a
  * JSON list, with `item/tool/requestUserInput`, then ends the turn),
+ * `no-status` (the turn's end carries no status),
  * `question-silent` (the same, but the turn never ends after the answer).
  */
 
