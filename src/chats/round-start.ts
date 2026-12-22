@@ -44,16 +44,6 @@ export function promptFor(
   return parts.filter((part) => part.length > 0).join("\n\n---\n\n");
 }
 
-/**
- * Whether a person wrote one of the messages, in an app or in Telegram, with
- * Save memory too. An old message names no sender: it was the person's.
- */
-export function personWrote(messages: readonly ChatMessage[]): boolean {
-  return messages.some(
-    (message) => message.role === "person" && (message.sender === undefined || message.sender.type === "person"),
-  );
-}
-
 /** The agent a chat's next round runs: the one chosen for the chat, else its owner's. */
 export function agentOfChat(meta: ChatMeta): string {
   return meta.chosen?.agent ?? meta.agent;

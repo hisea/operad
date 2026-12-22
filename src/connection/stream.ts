@@ -92,8 +92,6 @@ export interface ChatStreamInput {
   readonly lastEventId: string | null;
   /** The client asked for the events of waiting messages; one that did not never gets them. */
   readonly waiting?: boolean | undefined;
-  /** The client asked to be told whether the round waits for a place; one that did not never is. */
-  readonly place?: boolean | undefined;
   /** True while the client's token still works. */
   readonly authorised: () => boolean;
   /** Called with the stream once it is open, and its forget when it ends. */
@@ -361,7 +359,6 @@ export function chatEventStream(options: ResourcesOptions, input: ChatStreamInpu
         stream.send({ type: "task", task: taskSummary(found.tasks, task, options.bots) }, fact.seq);
       }
     });
-    if (input.place === true) stream.own(options.chats.watchPlace(chat, (place) => stream.send({ type: "place", ...place })));
     stream.own(
       options.chats.watchOutput(chat, (output) => {
         const frames: string[] = [];

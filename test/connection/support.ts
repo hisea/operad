@@ -4,8 +4,6 @@ import { expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  AgentLimiter,
-  AgentSessions,
   FakeAdapter,
   createSessionToken,
   openChats,
@@ -40,8 +38,6 @@ export interface FixtureOptions {
   readonly ownSearch?: (store: Store, root: string) => OwnSearch;
   /** The one set of secret values every chat and call is masked with. */
   readonly mask?: SecretMask;
-  /** Sessions of the agent that may run at once; one without it. */
-  readonly sessions?: number;
   /** Told when a bot wrote files of its own memory directly. */
   readonly memoryWritten?: (bot: string, paths: readonly string[]) => void;
   /** The store's time, which a message's time is; the real time without it. */
@@ -64,9 +60,6 @@ export async function fixture(options: FixtureOptions = {}) {
     store,
     adapters: [adapter],
     ...(options.mask === undefined ? {} : { mask: options.mask }),
-    ...(options.sessions === undefined
-      ? {}
-      : { sessions: new AgentSessions({ limiter: new AgentLimiter({ limitsOf: () => ({ sessions: options.sessions ?? 1, wallTimeSecs: 0, stallSecs: 0 }) }) }) }),
   });
   const alpha = openProjects({
     store,

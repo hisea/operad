@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
-  AgentLimiter,
   openStore,
   openTasks,
   type AgentsSettings,
@@ -23,10 +22,10 @@ function queueSettings(places = 1): ProjectSettings {
   return { defaultQueue: "q", queues: { q: { agents: ["fake"], places } } };
 }
 
-function agentSettings(sessions = 1): AgentsSettings {
+function agentSettings(): AgentsSettings {
   return {
     agents: {
-      fake: { sessions, wallTimeSecs: 100, stallSecs: 10 },
+      fake: { wallTimeSecs: 100, stallSecs: 10 },
     },
   };
 }
@@ -34,7 +33,6 @@ function agentSettings(sessions = 1): AgentsSettings {
 interface Fixture {
   readonly tasks: Tasks;
   readonly store: ReturnType<typeof openStore>;
-  readonly limiter: AgentLimiter;
   readonly now: { value: number };
 }
 
@@ -43,18 +41,21 @@ async function setup(options: Partial<TasksOptions> = {}): Promise<Fixture> {
   const store = openStore({ path });
   const now = { value: 1_000 };
   const settings = agentSettings();
-  const limiter = new AgentLimiter({ settings });
   let next = 1;
   const tasks = openTasks({
     store,
     clock: () => now.value,
     newId: () => `t${next++}`,
     projectSettings: queueSettings(),
-    agentLimiter: limiter,
     agents: settings,
     ...options,
   });
-  return { tasks, store, limiter, now };
+  return { tasks, store, now };
+}
+
+/** How many tasks hold a claim on a session: a merge takes none. */
+function claims(tasks: Tasks): number {
+  return tasks.list().filter((task) => tasks.sessionClaim(task.id) !== undefined).length;
 }
 
 function openTask(
@@ -87,7 +88,7 @@ function driveToPending(tasks: Tasks, id: string): Task {
 describe("a task's merge takes no queue place or agent", () => {
   test("with every place of the queue taken by working tasks, an accepted task merges at once", async () => {
     const merger: TaskMerger = { merge: () => ({ ok: true }) };
-    const { tasks, store, limiter } = await setup({ merge: merger });
+    const { tasks, store } = await setup({ merge: merger });
     try {
       openTask(tasks, "a");
       openTask(tasks, "b");
@@ -95,20 +96,20 @@ describe("a task's merge takes no queue place or agent", () => {
 
       tasks.start("a");
       expect(tasks.queuePlacesUsed("q")).toBe(1);
-      expect(limiter.used("fake")).toBe(1);
+      expect(claims(tasks)).toBe(1);
 
       const accepted = tasks.accept("b", "person");
       expect(accepted.state).toBe("working");
       expect(accepted.step).toBe("merge");
       expect(accepted.agent).toBeUndefined();
       expect(tasks.queuePlacesUsed("q")).toBe(1);
-      expect(limiter.used("fake")).toBe(1);
+      expect(claims(tasks)).toBe(1);
 
       const done = await tasks.runMerge("b");
       expect(done.state).toBe("done");
       expect(done.merged).toBe(1);
       expect(tasks.queuePlacesUsed("q")).toBe(1);
-      expect(limiter.used("fake")).toBe(1);
+      expect(claims(tasks)).toBe(1);
       expect(tasks.get("a")?.state).toBe("working");
     } finally {
       store.close();
@@ -214,7 +215,7 @@ describe("a task's merge takes no queue place or agent", () => {
 
   test("a merge conflict or a failed merged check goes back to the queue and starts when the queue has a place", async () => {
     for (const failure of ["conflict", "merged check"] as const) {
-      const { tasks, store, limiter } = await setup();
+      const { tasks, store } = await setup();
       try {
         openTask(tasks, "a");
         openTask(tasks, "b");
@@ -254,7 +255,7 @@ describe("a task's merge takes no queue place or agent", () => {
           agent: "fake",
         });
         expect(tasks.queuePlacesUsed("q")).toBe(1);
-        expect(limiter.used("fake")).toBe(1);
+        expect(claims(tasks)).toBe(1);
       } finally {
         store.close();
       }
@@ -274,7 +275,7 @@ describe("a task's merge takes no queue place or agent", () => {
         });
       },
     };
-    const { tasks, store, limiter } = await setup({ merge: merger });
+    const { tasks, store } = await setup({ merge: merger });
     try {
       openTask(tasks, "a");
       openTask(tasks, "b");
@@ -318,7 +319,7 @@ describe("a task's merge takes no queue place or agent", () => {
       });
       expect(tasks.queuePlacesUsed("q")).toBe(1);
       expect(tasks.queuePlacesUsed("q")).toBeLessThanOrEqual(1);
-      expect(limiter.used("fake")).toBe(1);
+      expect(claims(tasks)).toBe(1);
     } finally {
       store.close();
     }

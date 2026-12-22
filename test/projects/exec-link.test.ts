@@ -79,7 +79,7 @@ async function nodeWorld(output: (line: string) => string = () => "") {
     projectId: "p",
     home,
     nodes: fakeNode(calls, output),
-    agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
   });
   const id = projects.openTask({
     id: "t",

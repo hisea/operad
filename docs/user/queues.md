@@ -1,29 +1,29 @@
 # Agents and queues
 
-Answers: which agents operad uses, how many run at once, which agent a task gets, how work is limited or put in order, and why a task waits.
+Answers: which agents operad uses, how many tasks run at once, which agent a task gets, how work is limited or put in order, and why a task waits.
 
 ## Agents
 
 The agents are programs on the server's computer, with the person's own logins: `claude` (Claude Code), `codex` (Codex), `pi` (runs inside the server), `grok` (Grok) and `agy` (Antigravity). pi can also run on [a worker node](worker-nodes.md).
 
-`agents.json` in the home (`~/.operad`) names the ones to use and how many sessions of each the tasks may run at once, over all projects:
+`agents.json` in the home (`~/.operad`) names the ones to use, with the model and the time limits of each:
 
 ```json agents.json
 {
   "agents": {
-    "claude": { "sessions": 2, "model": "sonnet" },
-    "pi": { "sessions": 3, "wallTimeSecs": 7200 }
+    "claude": { "model": "sonnet" },
+    "pi": { "wallTimeSecs": 7200 }
   }
 }
 ```
 
-A message of the person in a chat of a bot or a project is not counted: it is answered at once, also while tasks use every session.
+An agent has no limit of its own on how many sessions of it run at once: the places of the queues limit the tasks, and a message in a chat is answered at once. What runs without anyone asking, the automatic reflection and the nightly Dreaming of the bots, runs one at a time.
 
-Only the agents named there are used. With no file, those are claude, pi and codex, one session each. Every field and name is in [Agents settings](settings-agents.md).
+Only the agents named there are used. With no file, those are claude, pi and codex. Every field and name is in [Agents settings](settings-agents.md).
 
 ## Queues
 
-Every task of a project is in one queue, set in `.operad/project.json`. `agents` are tried in their order; `places` is how many of its tasks run at once, default 1.
+Every task of a project is in one queue, set in `.operad/project.json`. a task takes the first of its `agents` whose program is on the server's computer; `places` is how many of its tasks run at once, default 1.
 
 ```json .operad/project.json
 {
@@ -46,9 +46,9 @@ A change to either file counts at once. Every field is in [Project settings](set
 
 ## Why a task waits
 
-A task starts when the tasks it comes after are done, its time has come, and its queue has a free place with a free agent. Until then it is queued and says why:
+A task starts when the tasks it comes after are done, its time has come, and its queue has a free place. Until then it is queued and says why:
 
-- `queue "default" is full`: raise `places` of the queue, or `sessions` of the agent.
+- `queue "default" is full`: raise `places` of the queue.
 - `queue "checks" has no agents`: the queue is for commands. Name another for the task.
 
 A task holds its place while its agent works, not while it waits for the person, for a review or for its merge. At its checks it depends on where they run:

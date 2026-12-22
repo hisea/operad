@@ -26,7 +26,7 @@ async function withHome(models: ModelCatalog) {
 }
 
 describe("what an agent's models are", () => {
-  const settings = { agents: { fake: { sessions: 1, wallTimeSecs: 60, stallSecs: 60, model: "small" } } };
+  const settings = { agents: { fake: { wallTimeSecs: 60, stallSecs: 60, model: "small" } } };
 
   test("what the agent says, in its order, then the settings' model and the bot's own when they are not among them; none twice", () => {
     const catalog = said({ fake: { kind: "listed", models: ["huge", "small", "large"] } });

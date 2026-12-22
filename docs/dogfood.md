@@ -75,21 +75,19 @@ JSON
 ```
 
 Give the home its agents and their models. This is the new form of the old
-`workers` and `reviewer` settings: `sessions` is the machine-wide limit,
-`model` is what every session of that agent runs:
+`workers` and `reviewer` settings: `model` is what every session of that agent
+runs, and the two time limits end a session:
 
 ```sh
 cat > ~/.operad/agents.json <<'JSON'
 {
   "agents": {
     "pi": {
-      "sessions": 3,
       "wallTimeSecs": 7200,
       "stallSecs": 900,
       "model": "opencode-go/deepseek-v4.1-flash"
     },
     "claude": {
-      "sessions": 2,
       "wallTimeSecs": 7200,
       "stallSecs": 900,
       "model": "sonnet"

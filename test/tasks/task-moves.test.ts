@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { AgentLimiter, openStore, openTasks, type Tasks, type TasksOptions } from "../../src/index.ts";
+import { openStore, openTasks, type Tasks, type TasksOptions } from "../../src/index.ts";
 import {
   doneWith,
   inReview,
@@ -105,7 +105,7 @@ describe("the changes of a task's state that several events make", () => {
   });
 });
 
-const AGENTS = { agents: { fake: { sessions: 5, wallTimeSecs: 100, stallSecs: 10 } } };
+const AGENTS = { agents: { fake: { wallTimeSecs: 100, stallSecs: 10 } } };
 
 /** The tasks module over one store, opened again as after a restart; `checksQueue` gives checks places of their own. */
 async function service(checksQueue: boolean) {
@@ -115,16 +115,14 @@ async function service(checksQueue: boolean) {
     ? { defaultQueue: "code", checksQueue: "checks", queues: { code, checks: { agents: [], places: 1 } } }
     : { defaultQueue: "code", queues: { code } };
   const openAgain = (served?: readonly string[]) => {
-    const limiter = new AgentLimiter({ settings: AGENTS });
     const options: TasksOptions = {
       store,
       clock: () => NOW,
       agents: AGENTS,
-      agentLimiter: limiter,
       projectSettings: { p: settings },
       ...(served === undefined ? {} : { servedProjects: served }),
     };
-    return { tasks: openTasks(options), limiter };
+    return { tasks: openTasks(options) };
   };
   return { store, openAgain, ...openAgain() };
 }
@@ -239,12 +237,11 @@ const WAYS_OUT: readonly WayOut[] = [
   },
 ];
 
-function whatIsLeft(tasks: Tasks, limiter: AgentLimiter): Record<string, unknown> {
+function whatIsLeft(tasks: Tasks): Record<string, unknown> {
   const task = tasks.get("t");
   if (task === undefined) throw new Error("no task");
   const { state, step, reason, agent, agentModel, checkUnplaced } = task;
-  const held = limiter.holders("fake").includes("t");
-  expect(tasks.agentPlace("t") !== undefined).toBe(held);
+  const held = tasks.sessionClaim("t") !== undefined;
   return { state, step, reason, agent, agentModel, checkUnplaced, held };
 }
 
@@ -254,11 +251,11 @@ describe("every way out of working", () => {
     try {
       opened(w.tasks, "t");
       w.tasks.start("t", { prepare: row.prepare === true });
-      expect(w.limiter.holders("fake")).toEqual(["t"]);
+      expect(w.tasks.sessionClaim("t")).toBeDefined();
       row.go(w.tasks);
-      expect(whatIsLeft(w.tasks, w.limiter)).toMatchObject(row.left);
+      expect(whatIsLeft(w.tasks)).toMatchObject(row.left);
       const again = w.openAgain();
-      expect(whatIsLeft(again.tasks, again.limiter)).toMatchObject(row.left);
+      expect(whatIsLeft(again.tasks)).toMatchObject(row.left);
     } finally {
       w.store.close();
     }
@@ -330,7 +327,7 @@ describe("a task whose project is not served", () => {
       opened(w.tasks, "t");
       go(w.tasks);
       const again = w.openAgain([]);
-      expect(whatIsLeft(again.tasks, again.limiter)).toMatchObject({ ...GIVEN_UP, state: "queued", reason: LINE });
+      expect(whatIsLeft(again.tasks)).toMatchObject({ ...GIVEN_UP, state: "queued", reason: LINE });
       expect(again.tasks.startQueued()).toEqual([]);
       const served = w.openAgain(["p"]);
       const step = at === "queued" ? "work" : at;

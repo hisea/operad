@@ -1213,7 +1213,7 @@ describe("projects rework fixes", () => {
     });
     const store = openStore({ path: join(root, "store.sqlite") });
     hookTaskSaves(store);
-    const agent = { sessions: 10, wallTimeSecs: 100, stallSecs: 10 };
+    const agent = { wallTimeSecs: 100, stallSecs: 10 };
     const projects = openProjects({
       store,
       projectPath: repo,

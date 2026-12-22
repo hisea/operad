@@ -3,8 +3,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  AgentLimiter,
-  DEFAULT_AGENT_SESSIONS,
   TaskRuleError,
   TaskStartRefusedError,
   defaultProjectSettings,
@@ -37,24 +35,8 @@ function projectSettings(overrides: Partial<ProjectSettings> = {}): ProjectSetti
   };
 }
 
-function agentSettings(
-  agents: Record<string, { sessions?: number }> = {
-    claude: { sessions: 1 },
-    pi: { sessions: 1 },
-  },
-): AgentsSettings {
-  return {
-    agents: Object.fromEntries(
-      Object.entries(agents).map(([name, value]) => [
-        name,
-        {
-          sessions: value.sessions ?? DEFAULT_AGENT_SESSIONS,
-          wallTimeSecs: 100,
-          stallSecs: 10,
-        },
-      ]),
-    ),
-  };
+function agentSettings(names: readonly string[] = ["claude", "pi"]): AgentsSettings {
+  return { agents: Object.fromEntries(names.map((name) => [name, { wallTimeSecs: 100, stallSecs: 10 }])) };
 }
 
 interface Fixture {
@@ -327,7 +309,7 @@ describe("queue places, order and agents", () => {
   test("a queue gives places in its task order, move to front puts a task first, and pending holds no place", async () => {
     const { tasks, store } = await setup({
       projectSettings: projectSettings({ defaultQueue: "one" }),
-      agents: agentSettings({ pi: { sessions: 1 } }),
+      agents: agentSettings(["pi"]),
     });
     try {
       openTask(tasks, "a", { queue: "one", doneBy: "accept" });
@@ -370,99 +352,54 @@ describe("queue places, order and agents", () => {
     }
   });
 
-  test("a queue tries its agents in order and skips a full agent; pending gives the agent place back", async () => {
+  test("a queue gives every task its first agent, however many that agent runs, and passes over one that is not here", async () => {
+    const here = new Set(["claude", "pi"]);
     const { tasks, store } = await setup({
-      projectSettings: projectSettings({
-        defaultQueue: "default",
-        queues: {
-          default: { agents: ["claude", "pi"], places: 3 },
-          one: { agents: ["pi"], places: 1 },
-        },
-      }),
-      agents: agentSettings({ claude: { sessions: 1 }, pi: { sessions: 1 } }),
+      projectSettings: projectSettings({ queues: { default: { agents: ["claude", "pi"], places: 3 } } }),
+      agents: agentSettings(),
+      installed: (agent) => here.has(agent),
     });
     try {
-      openTask(tasks, "a", { doneBy: "accept" });
-      openTask(tasks, "b");
-      openTask(tasks, "c");
-
-      const first = tasks.tick();
-      expect(first.started.map((task) => [task.id, task.agent])).toEqual([
-        ["a", "claude"],
-        ["b", "pi"],
-      ]);
-      const blocked = tasks.canStart("c");
-      expect(blocked.ok).toBe(false);
-      if (!blocked.ok) {
-        expect(blocked.blockedBy).toBe("agent");
-        expect(blocked.reason).toContain('queue "default"');
-        expect(blocked.reason).toContain("claude");
-        expect(blocked.reason.includes("\n")).toBe(false);
-      }
-      expect(() => tasks.start("c")).toThrow(TaskStartRefusedError);
-      expect(tasks.get("c")?.reason).toBe(blocked.ok ? "" : blocked.reason);
-
-      tasks.finishWork("a");
-      expect(tasks.checkPassed("a").state).toBe("pending");
-      expect(tasks.get("a")?.agent).toBeUndefined();
-      const afterPending = tasks.tick();
-      expect(afterPending.started.map((task) => [task.id, task.agent])).toEqual([
-        ["c", "claude"],
-      ]);
+      for (const id of ["a", "b", "c", "d", "e"]) openTask(tasks, id);
+      expect(tasks.tick().started.map((task) => [task.id, task.agent])).toEqual([["a", "claude"], ["b", "claude"], ["c", "claude"]]);
+      expect(tasks.canStart("d")).toEqual({ ok: false, reason: 'queue "default" is full', blockedBy: "queue" });
+      here.delete("claude");
+      tasks.close("a");
+      expect(tasks.tick().started.map((task) => [task.id, task.agent])).toEqual([["d", "pi"]]);
+      // With none of them here the first is taken, and its round says why it cannot run.
+      here.clear();
+      tasks.close("b");
+      expect(tasks.tick().started.map((task) => [task.id, task.agent])).toEqual([["e", "claude"]]);
     } finally {
       store.close();
     }
   });
 
-  test("a task naming a model waits for the busy agent that lists it, not a free agent that does not", async () => {
-    const settings: ProjectSettings = {
-      defaultQueue: "default",
-      queues: {
-        default: {
-          agents: [
-            { agent: "claude", models: ["claude-model"] },
-            { agent: "fake", models: ["fake-model"] },
-          ],
-          places: 2,
+  test("a task naming a model starts on the agent that lists it, though that agent works already", async () => {
+    const { tasks, store } = await setup({
+      projectSettings: {
+        defaultQueue: "default",
+        queues: {
+          default: {
+            agents: [
+              { agent: "claude", models: ["claude-model"] },
+              { agent: "fake", models: ["fake-model"] },
+            ],
+            places: 3,
+          },
         },
       },
-    };
-    const { tasks, store } = await setup({
-      projectSettings: settings,
-      agents: agentSettings({ claude: { sessions: 1 }, fake: { sessions: 1 } }),
+      agents: agentSettings(["claude", "fake"]),
     });
     try {
-      openTask(tasks, "busy");
-      const first = tasks.tick().started;
-      expect(first.map((task) => [task.id, task.agent, task.agentModel])).toEqual([
-        ["busy", "claude", "claude-model"],
-      ]);
-      tasks.open({
-        id: "waiting",
-        owner: PROJECT,
-        opener: OPENER,
-        message: "do waiting",
-        model: "claude-model",
-        rules: { queue: "default", checks: ["check"], doneBy: "checks" },
-      });
-      const decision = tasks.canStart("waiting");
-      expect(decision.ok).toBe(false);
-      if (!decision.ok) {
-        expect(decision.blockedBy).toBe("agent");
-        expect(decision.reason).toContain('queue "default"');
-        expect(decision.reason).toContain("claude");
-        expect(decision.reason).not.toContain("fake");
-        expect(decision.reason.includes("\n")).toBe(false);
+      openTask(tasks, "first");
+      for (const [id, model] of [["second", "claude-model"], ["third", "fake-model"]] as const) {
+        tasks.open({ id, owner: PROJECT, opener: OPENER, message: id, model, rules: { queue: "default", checks: ["check"], doneBy: "checks" } });
       }
-      expect(tasks.tick().started).toEqual([]);
-      expect(tasks.get("waiting")?.state).toBe("queued");
-      expect(tasks.get("waiting")?.agent).toBeUndefined();
-      expect(tasks.get("waiting")?.reason).toContain("claude");
-
-      tasks.close("busy");
-      const next = tasks.tick().started;
-      expect(next.map((task) => [task.id, task.agent, task.agentModel])).toEqual([
-        ["waiting", "claude", "claude-model"],
+      expect(tasks.tick().started.map((task) => [task.id, task.agent, task.agentModel])).toEqual([
+        ["first", "claude", "claude-model"],
+        ["second", "claude", "claude-model"],
+        ["third", "fake", "fake-model"],
       ]);
     } finally {
       store.close();
@@ -480,7 +417,7 @@ describe("queue places, order and agents", () => {
           },
         },
       },
-      agents: agentSettings({ claude: { sessions: 1 } }),
+      agents: agentSettings(["claude"]),
     });
     try {
       tasks.open({
@@ -516,45 +453,24 @@ describe("queue places, order and agents", () => {
     }
   });
 
-  test("a shared agent limiter caps sessions across task services and releases them when done", async () => {
-    const limiter = new AgentLimiter({
-      settings: agentSettings({ claude: { sessions: 1 } }),
-    });
-    const settings: ProjectSettings = {
-      defaultQueue: "claude",
-      queues: { claude: { agents: ["claude"], places: 1 } },
+  test("after a restart every working task holds its claim again, more of one agent than a queue once allowed, and nothing else starts", async () => {
+    const options = {
+      projectSettings: projectSettings({ queues: { default: { agents: ["claude"], places: 3 } } }),
+      agents: agentSettings(["claude"]),
     };
-    const one = await setup({ projectSettings: settings, agentLimiter: limiter });
-    const twoTasks = openTasks({
-      store: one.store,
-      clock: () => one.now.value,
-      newId: (() => {
-        let next = 10;
-        return () => `u${next++}`;
-      })(),
-      projectSettings: settings,
-      agentLimiter: limiter,
-    });
+    const { tasks, store, now } = await setup(options);
     try {
-      openTask(one.tasks, "a", { queue: "claude" });
-      twoTasks.open({
-        id: "b",
-        owner: { type: "project", id: "p2" },
-        opener: OPENER,
-        message: "do b",
-        rules: { queue: "claude", checks: ["check"], doneBy: "checks" },
-      });
-      expect(one.tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      expect(limiter.used("claude")).toBe(1);
-      expect(twoTasks.tick().started).toEqual([]);
-      finishToDone(one.tasks, "a");
-      expect(limiter.used("claude")).toBe(0);
-      expect(twoTasks.tick().started.map((task) => task.id)).toEqual(["b"]);
-      expect(limiter.used("claude")).toBe(1);
-      twoTasks.close("b");
-      expect(limiter.used("claude")).toBe(0);
+      for (const id of ["a", "b", "c", "d"]) openTask(tasks, id);
+      tasks.tick();
+      const again = openTasks({ store, clock: () => now.value, ...options });
+      expect(["a", "b", "c", "d"].map((id) => again.sessionClaim(id)?.agent)).toEqual(["claude", "claude", "claude", undefined]);
+      expect(again.tick().started).toEqual([]);
+      const claim = again.sessionClaim("a");
+      again.close("a");
+      expect(claim?.held).toBe(false);
+      expect(again.tick().started.map((task) => task.id)).toEqual(["d"]);
     } finally {
-      one.store.close();
+      store.close();
     }
   });
 });
@@ -575,7 +491,9 @@ describe("the agent of a task", () => {
 
   test("is the first in line before a run, then the one that takes it, and stays after the place is given up", async () => {
     const path = join(await tempRoot(), "agent-of.sqlite");
-    const options = { clock: () => 1_000, projectSettings: settings(), agents: agentSettings() };
+    const missing = new Set<string>();
+    const installed = (agent: string): boolean => !missing.has(agent);
+    const options = { clock: () => 1_000, projectSettings: settings(), agents: agentSettings(), installed };
     let next = 1;
     const tasks = openTasks({ store: openStore({ path }), newId: () => `t${next++}`, ...options });
     openTask(tasks, "first");
@@ -583,6 +501,7 @@ describe("the agent of a task", () => {
     expect(tasks.agentOf(second)).toBe("claude");
 
     tasks.start("first");
+    missing.add("claude");
     tasks.start("second");
     expect(tasks.get("second")?.agent).toBe("pi");
     const left = tasks.agentLinkFinished("second", "failed", undefined, "stopped");

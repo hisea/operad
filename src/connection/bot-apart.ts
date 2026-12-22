@@ -112,6 +112,26 @@ export interface BotApart {
   run(bot: Bot, chat: string, prompt: string, startedAt: number, mine: (proposal: BotProposal) => boolean): Promise<ApartOutcome>;
 }
 
+type OneAtATime = <T>(run: () => Promise<T>) => Promise<T>;
+
+// By the chats of a server, which its reviews and its Dreaming share.
+const LINES = new WeakMap<Chats, OneAtATime>();
+
+// Where what nobody asked for runs: one session at a time on a server, in the order it came.
+export function unaskedLine(chats: Chats): OneAtATime {
+  let line = LINES.get(chats);
+  if (line === undefined) {
+    let last: Promise<unknown> = Promise.resolve();
+    line = <T>(run: () => Promise<T>): Promise<T> => {
+      const next = last.then(run);
+      last = next.catch(() => undefined);
+      return next;
+    };
+    LINES.set(chats, line);
+  }
+  return line;
+}
+
 export function openBotApart(options: BotApartOptions): BotApart {
   const { store, chats, home, log } = options;
   const clock = { clock: options.clock ?? Date.now };

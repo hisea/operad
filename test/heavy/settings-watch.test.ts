@@ -58,8 +58,8 @@ function logCollector(): {
   return { lines, log, next };
 }
 
-const fakeAgents = (sessions = 10): AgentsSettings => ({
-  agents: { fake: { sessions, wallTimeSecs: 600, stallSecs: 600 } },
+const fakeAgents = (): AgentsSettings => ({
+  agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } },
 });
 
 function writeProjectSettings(
@@ -275,7 +275,7 @@ describe("live settings changes", () => {
     const agentsPath = agentsSettingsPath(home);
     const agents = (model: string): Record<string, unknown> => ({
       agents: {
-        fake: { sessions: 2, wallTimeSecs: 600, stallSecs: 600, model },
+        fake: { wallTimeSecs: 600, stallSecs: 600, model },
       },
     });
     writeFileSync(agentsPath, JSON.stringify(agents("first")));
@@ -930,47 +930,6 @@ describe("live settings changes", () => {
         await w.runner.stop();
         w.store.close();
       }
-    }
-  });
-
-  test("raising an agent's session count lets a waiting task start", async () => {
-    const root = await tempRoot();
-    const folder = join(root, "p");
-    const home = join(root, "home");
-    mkdirSync(home, { recursive: true });
-    makeProject(folder, {
-      checks: ["true"],
-      doneBy: "accept",
-      queues: { default: { agents: ["fake"], places: 2 } },
-    });
-    const agentsPath = agentsSettingsPath(home);
-    const agentFile = (sessions: number): Record<string, unknown> => ({
-      agents: { fake: { sessions, wallTimeSecs: 600, stallSecs: 600 } },
-    });
-    writeFileSync(agentsPath, JSON.stringify(agentFile(1)));
-    const read = await readAgentsSettings(home);
-    if (!read.ok) throw new Error(read.message);
-    const watch = injectedWatch();
-    const w = openSettingsWorld({
-      root,
-      home,
-      agents: read.settings,
-      watchOptions: watch.watchOptions,
-    });
-    try {
-      w.open("a");
-      w.open("b");
-      await w.adapter.session();
-      expect(w.runner.tasks.get("b")?.state).toBe("queued");
-
-      writeFileSync(agentsPath, JSON.stringify(agentFile(2)));
-      watch.fire(agentsPath);
-      await w.nextLog((item) => item.includes(agentsPath));
-      await w.adapter.session();
-      expect(w.runner.tasks.get("b")?.state).toBe("working");
-    } finally {
-      await w.runner.stop();
-      w.store.close();
     }
   });
 });

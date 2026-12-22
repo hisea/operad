@@ -11,7 +11,7 @@ import { waitLine } from "../fixtures/wait-line.ts";
 afterAll(cleanupTempRoots);
 
 /** One agent session in all, so a place kept at a check would keep the next task from working. */
-const ONE_SESSION = { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } };
+const ONE_SESSION = { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } };
 
 const FULL_CHECKS = 'queue "checks" is full';
 const FULL_DEFAULT = 'queue "default" is full';

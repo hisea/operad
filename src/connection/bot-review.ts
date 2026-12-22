@@ -10,7 +10,8 @@
  *
  * The person starts one at any time; a bot with `autoReview` also starts one
  * by itself on the server's tick, when `automaticReviewDue` says so and no chat
- * of the bot writes a reply.
+ * of the bot writes a reply. The automatic ones of all bots, and the nightly
+ * Dreaming, run one at a time (`unaskedLine`).
  */
 
 import {
@@ -28,7 +29,7 @@ import {
   type Bot,
 } from "../bots/index.ts";
 import { messageOf } from "../platform/support.ts";
-import { messagesSince, openBotApart, replyingNow, type BotApartOptions } from "./bot-apart.ts";
+import { messagesSince, openBotApart, replyingNow, unaskedLine, type BotApartOptions } from "./bot-apart.ts";
 
 /** How a review came to start. */
 export type ReviewStart = "person" | "automatic";
@@ -54,6 +55,8 @@ export interface BotReviews {
   check(): Promise<void>;
   /** Whether a review of the bot runs. */
   running(bot: string): boolean;
+  /** Ends the running ones and starts no other: the server stops. */
+  stop(): Promise<void>;
 }
 
 // --- the lines the bot's chat shows --------------------------------------------
@@ -80,6 +83,10 @@ export function openBotReviews(options: BotReviewsOptions): BotReviews {
   const now = options.clock ?? Date.now;
   const apart = openBotApart(options);
   const runs = new Map<string, Promise<ReviewOutcome>>();
+  /** The automatic ones waiting for their turn, each with the mark of that wait. */
+  const waiting = new Map<string, symbol>();
+  const unasked = unaskedLine(chats);
+  let stopped = false;
 
   const botNamed = (id: string): Bot | undefined => options.bots().find((bot) => bot.id === id);
 
@@ -118,17 +125,35 @@ export function openBotReviews(options: BotReviewsOptions): BotReviews {
     return { ...ended, expired, read: messages.length };
   };
 
+  const begin = (bot: Bot, how: ReviewStart): Promise<ReviewOutcome> => {
+    const run = review(bot, how).finally(() => runs.delete(bot.id));
+    runs.set(bot.id, run);
+    return run;
+  };
+
   const start = (id: string, how: ReviewStart): Promise<ReviewOutcome> | undefined => {
     const bot = botNamed(id);
-    if (bot === undefined || runs.has(id)) return undefined;
-    const run = review(bot, how).finally(() => runs.delete(id));
-    runs.set(id, run);
-    return run;
+    if (bot === undefined || stopped || runs.has(id)) return undefined;
+    if (how === "person") {
+      // The person's does not wait, and stands for the automatic one that did.
+      waiting.delete(id);
+      return begin(bot, how);
+    }
+    if (waiting.has(id)) return undefined;
+    const turn = Symbol(id);
+    waiting.set(id, turn);
+    return unasked(async () => {
+      // It is left for a later look when the bot writes a reply by the time of its turn.
+      const nothing = { proposed: 0, expired: 0, read: 0 };
+      if (waiting.get(id) !== turn) return nothing;
+      waiting.delete(id);
+      return stopped || replyingNow(chats, id) ? nothing : await begin(bot, how);
+    });
   };
 
   /** Whether an automatic review of the bot is due now. */
   const due = async (bot: Bot): Promise<boolean> => {
-    if (bot.autoReview !== true || runs.has(bot.id)) return false;
+    if (bot.autoReview !== true || runs.has(bot.id) || waiting.has(bot.id)) return false;
     const state = readReviewState(store, bot.id);
     // Time is checked first, so a bot reviewed lately reads no messages.
     if (!reviewTimeAllows(state, now())) return false;
@@ -139,7 +164,11 @@ export function openBotReviews(options: BotReviewsOptions): BotReviews {
 
   return {
     start,
-    running: (bot) => runs.has(bot),
+    running: (bot) => runs.has(bot) || waiting.has(bot),
+    async stop() {
+      stopped = true;
+      await Promise.all([...runs.keys()].map((id) => chats.stop(reviewChatId(id))));
+    },
     async check() {
       for (const bot of options.bots()) {
         try {

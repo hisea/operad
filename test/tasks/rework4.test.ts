@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
-  AgentLimiter,
   AgentSessions,
   FakeAdapter,
   openStore,
@@ -122,14 +121,13 @@ function delayedStopAdapter(name: string): {
 describe("rework 4 findings", () => {
   test("a stop asked while the session is still being created stops it once it starts", async () => {
     const settings = agentSettings({ claude: 1 });
-    const limiter = new AgentLimiter({ settings });
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
-    const { tasks, store } = await setup({ projectSettings: queue, agentLimiter: limiter });
+    const { tasks, store } = await setup({ projectSettings: queue });
     try {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      const place = tasks.agentPlace("a");
-      if (place === undefined) throw new Error("no place");
+      const claim = tasks.sessionClaim("a");
+      if (claim === undefined) throw new Error("no claim");
 
       const base = new FakeAdapter("claude");
       let releaseStart: (() => void) | undefined;
@@ -145,19 +143,19 @@ describe("rework 4 findings", () => {
         },
         resume: () => Promise.reject(new Error("not used")),
       };
-      const sessions = new AgentSessions({ settings, limiter });
+      const sessions = new AgentSessions({ settings });
       const starting = sessions.start(
         adapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { place },
+        { claim },
       );
       await settle();
       expect(releaseStart).toBeDefined();
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
 
       tasks.close("a");
       await settle();
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
       const fake = base.lastSession;
       if (fake === undefined) throw new Error("no fake");
       expect(fake.stopCalls).toBe(0);
@@ -169,7 +167,7 @@ describe("rework 4 findings", () => {
       await events.done;
       expect(fake.stopCalls).toBe(1);
       expect(fake.stopped).toBe(true);
-      expect(limiter.used("claude")).toBe(0);
+      expect(claim.held).toBe(false);
       expect(tasks.get("a")?.state).toBe("closed");
     } finally {
       store.close();
@@ -178,20 +176,19 @@ describe("rework 4 findings", () => {
 
   test("a rule change that leaves the work unaffected keeps the working session", async () => {
     const settings = agentSettings({ claude: 1 });
-    const limiter = new AgentLimiter({ settings });
     const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
-    const { tasks, store } = await setup({ projectSettings: queue, agentLimiter: limiter });
+    const { tasks, store } = await setup({ projectSettings: queue });
     try {
       openTask(tasks, "a", { queue: "claude" });
       expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-      const place = tasks.agentPlace("a");
-      if (place === undefined) throw new Error("no place");
+      const claim = tasks.sessionClaim("a");
+      if (claim === undefined) throw new Error("no claim");
       const control = delayedStopAdapter("claude");
-      const sessions = new AgentSessions({ settings, limiter });
+      const sessions = new AgentSessions({ settings });
       const session = await sessions.start(
         control.adapter,
         { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-        { place },
+        { claim },
       );
       if (session === undefined) throw new Error("no session");
       const events = collect(session);
@@ -206,18 +203,18 @@ describe("rework 4 findings", () => {
       await settle();
       expect(control.stops()).toBe(0);
       expect(fake.running).toBe(true);
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
       expect(tasks.get("a")?.state).toBe("working");
       expect(tasks.get("a")?.step).toBe(step);
 
       tasks.updateRules("a", { checks: ["different check"] });
       await settle();
       expect(control.stops()).toBe(1);
-      expect(limiter.used("claude")).toBe(1);
+      expect(claim.held).toBe(true);
       fake.end("cancelled");
       await events.done;
       await settle();
-      expect(limiter.used("claude")).toBe(0);
+      expect(claim.held).toBe(false);
       expect(tasks.get("a")?.state).toBe("working");
     } finally {
       store.close();

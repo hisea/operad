@@ -64,19 +64,19 @@ function projectWithQueues(queues: Readonly<Record<string, UsageQueue>>): UsageP
 
 const ANSWER_SETTINGS: AgentsSettings = {
   agents: {
-    claude: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-    pi: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
+    claude: { wallTimeSecs: 3600, stallSecs: 600 },
+    pi: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
   },
 };
 
 const HOME_AGENTS: AgentsSettings = {
   agents: {
-    claude: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-    codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-    pi: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
-    grok: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-    agy: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600 },
-    radian: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
+    claude: { wallTimeSecs: 3600, stallSecs: 600 },
+    codex: { wallTimeSecs: 3600, stallSecs: 600 },
+    pi: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
+    grok: { wallTimeSecs: 3600, stallSecs: 600 },
+    agy: { wallTimeSecs: 3600, stallSecs: 600 },
+    radian: { wallTimeSecs: 3600, stallSecs: 600, model: "opencode-go/deepseek" },
   },
 };
 
@@ -377,7 +377,6 @@ describe("project queues add the models their agents may run", () => {
   const PI_OPENCODE: AgentsSettings = {
     agents: {
       pi: {
-        sessions: 1,
         wallTimeSecs: 3600,
         stallSecs: 600,
         model: "opencode-go/deepseek-v4.1-flash",
@@ -445,12 +444,11 @@ describe("project queues add the models their agents may run", () => {
     const settings: AgentsSettings = {
       agents: {
         pi: {
-          sessions: 1,
           wallTimeSecs: 3600,
           stallSecs: 600,
           model: "opencode-go/deepseek-v4.1-flash",
         },
-        codex: { sessions: 1, wallTimeSecs: 3600, stallSecs: 600, model: "openai-codex/gpt-5" },
+        codex: { wallTimeSecs: 3600, stallSecs: 600, model: "openai-codex/gpt-5" },
       },
     };
     const reader = readerOf({

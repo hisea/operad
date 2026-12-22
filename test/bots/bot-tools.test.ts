@@ -68,7 +68,7 @@ async function openHome(
     adapters: Object.values(adapters),
     bots,
     agents: {
-      agents: Object.fromEntries(names.map((name) => [name, { sessions: 10, wallTimeSecs: 600, stallSecs: 600 }])),
+      agents: Object.fromEntries(names.map((name) => [name, { wallTimeSecs: 600, stallSecs: 600 }])),
     },
     clock,
     watchOptions: { watch: () => () => undefined, pollMs: 60_000 },

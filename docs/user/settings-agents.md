@@ -1,6 +1,6 @@
 # Agents settings
 
-Answers: every setting of `agents.json`: which agents run, how many sessions of each at once, their models and time limits; and the list of agy's tools.
+Answers: every setting of `agents.json`: which agents run, their models and time limits; and the list of agy's tools.
 
 In the lists, a name in angle brackets stands for a chosen one, and `[]` for each entry of a list.
 
@@ -13,7 +13,7 @@ The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agen
 ```json agents.json
 {
   "agents": {
-    "claude": { "sessions": 2, "model": "sonnet" },
+    "claude": { "model": "sonnet" },
     "codex": {}
   }
 }
@@ -21,8 +21,8 @@ The names are `claude`, `codex`, `pi`, `grok`, `agy` and `radian`. Only the agen
 
 <!-- settings: src/agents/agents.schema.json -->
 
-- `agents` (group; default `{}`): Agents keyed by name, each with its session count and time limits.
-- `agents.<agent>.sessions` (whole number; default `1`; 1 or more): How many sessions of this agent the tasks may run at once across every project: their work, their reviews and every other agent link. A message of the person in a chat of a bot or a project is answered at once and is not counted.
+- `agents` (group; default `{}`): Agents keyed by name, each with its time limits and model.
+- `agents.<agent>.sessions` (whole number; no default): No longer used: operad sets no limit on how many sessions run at once. A file that has it is read, and it has no effect.
 - `agents.<agent>.wallTimeSecs` (number; default `3600`; 1 to 28500): The longest one session of this agent may take, in seconds.
 - `agents.<agent>.stallSecs` (number; default `600`; 1 or more): How long one session may go without an event while no tool call is open, in seconds.
 - `agents.<agent>.model` (text; no default; not empty): The model every session of this agent uses, such as opencode-go/deepseek-v4.1-flash for pi or sonnet for claude. Unset uses the agent's own default.

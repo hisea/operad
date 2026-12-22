@@ -433,6 +433,7 @@ export async function startServe(options: ServeOptions): Promise<RunningServe> {
       ...(clockFunction(options.clock) === undefined ? {} : { clock: clockFunction(options.clock) }),
     });
     undo.push(() => dreaming.stop());
+    undo.push(() => reviews.stop());
     undo.push(
       time("repeating tasks", () =>
         tickTimer(options.clock, () => {

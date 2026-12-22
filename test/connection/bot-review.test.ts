@@ -27,6 +27,7 @@ import {
   type BotReviews,
   type ChatMessage,
 } from "../../src/index.ts";
+import { unaskedLine } from "../../src/connection/bot-apart.ts";
 import { cleanupTempRoots, waitUntil } from "../support.ts";
 import { call, fixture, ok, refused, type Fixture } from "./support.ts";
 
@@ -132,7 +133,7 @@ describe("a review the person starts", () => {
     expect((await f.chats.pending("bot-ada")).map((question) => question.id)).toEqual([proposals[0]?.id ?? ""]);
   });
 
-  test("its round is the server's, under the limit of sessions, and in a new session each time", async () => {
+  test("its round is the server's, and in a new session each time", async () => {
     const f = await world();
     await talk(f, 1);
     for (let time = 0; time < 2; time += 1) {
@@ -289,5 +290,74 @@ describe("an automatic review", () => {
     await running;
     await f.reviews.check();
     expect(f.reviews.running("ada")).toBe(true);
+  });
+});
+
+describe("what nobody asked for runs one at a time", () => {
+  /** A second bot with `autoReview`, and both with a review due. */
+  async function two(): Promise<World> {
+    const f = await world({ autoReview: true });
+    const bea: Bot = { ...saveBot({ store: f.store, home: f.homeDir }, { name: "bea", agent: "fake" }), autoReview: true };
+    f.bots.push(bea);
+    f.chats.open({ id: "bot-bea", agent: "fake", folder: bea.folder });
+    await talk(f, 5);
+    for (let at = 0; at < 5; at += 1) {
+      const sessions = f.adapter.sessions.length;
+      await f.chats.post("bot-bea", { text: `person ${at}` });
+      const running = f.chats.run("bot-bea");
+      await waitUntil(() => f.adapter.sessions.length > sessions);
+      f.adapter.lastSession?.end("done");
+      await running;
+    }
+    return f;
+  }
+
+  const started = async (f: World, bot: string): Promise<boolean> =>
+    ((await f.chats.get(`bot-${bot}`))?.messages ?? []).some((message) => message.text === "Reflection started: reading the recent chats.");
+
+  /** Ends the review session that runs and waits for that bot's review. */
+  async function end(f: World, bot: string): Promise<void> {
+    f.adapter.lastSession?.end("done");
+    await waitUntil(() => !f.reviews.running(bot));
+  }
+
+  test("the second bot's automatic review starts when the first has ended", async () => {
+    const f = await two();
+    await f.reviews.check();
+    await waitUntil(() => reviewStarts(f) === 1);
+    expect([await started(f, "ada"), await started(f, "bea")]).toEqual([true, false]);
+    expect(f.reviews.running("bea")).toBe(true);
+    await end(f, "ada");
+    await waitUntil(() => reviewStarts(f) === 2);
+    await end(f, "bea");
+  });
+
+  test("the person's start does not wait, and the automatic one it stands for is not run", async () => {
+    const f = await two();
+    await f.reviews.check();
+    await waitUntil(() => reviewStarts(f) === 1);
+    const first = f.adapter.lastSession;
+    const asked = f.reviews.start("bea", "person");
+    expect(asked).toBeDefined();
+    await waitUntil(() => reviewStarts(f) === 2);
+    f.adapter.lastSession?.end("done");
+    await asked;
+    first?.end("done");
+    await waitUntil(() => !f.reviews.running("ada"));
+    // Behind the turn of the one that waited, so it has been taken by now: bea's chat tells of one reflection.
+    await unaskedLine(f.chats)(() => Promise.resolve());
+    const told = (await f.chats.messages("bot-bea")).filter((message) => message.text === "Reflection started: reading the recent chats.");
+    expect([told.length, reviewStarts(f)]).toEqual([1, 2]);
+  });
+
+  test("a server that stops ends the running one and starts no other", async () => {
+    const f = await two();
+    await f.reviews.check();
+    await waitUntil(() => reviewStarts(f) === 1);
+    await f.reviews.stop();
+    await waitUntil(() => !f.reviews.running("ada") && !f.reviews.running("bea"));
+    expect(reviewStarts(f)).toBe(1);
+    expect(await started(f, "bea")).toBe(false);
+    expect(f.reviews.start("bea", "person")).toBeUndefined();
   });
 });

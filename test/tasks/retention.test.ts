@@ -169,7 +169,7 @@ async function fixture(): Promise<Fixture> {
   const runner = openRunner({
     store,
     adapters: [new FakeAdapter("fake")],
-    agents: { agents: { fake: { sessions: 5, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
     projects: [{ id: "p1", path: repo }],
     home,
     attachmentsDir: join(root, "attachments"),
@@ -214,7 +214,7 @@ async function unserved(f: Fixture): Promise<Fixture> {
   const runner = openRunner({
     store: f.store,
     adapters: [new FakeAdapter("fake")],
-    agents: { agents: { fake: { sessions: 5, wallTimeSecs: 600, stallSecs: 600 } } },
+    agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } },
     projects: [],
     home: f.home,
     attachmentsDir: join(f.home, "attachments"),

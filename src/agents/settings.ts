@@ -1,7 +1,7 @@
 /**
- * The home's settings for agents, in `$OPERAD_HOME/agents.json`: how many
- * sessions of each agent may run at once and their time limits. The file's
- * shape and bounds are in `agents.schema.json` beside this module.
+ * The home's settings for agents, in `$OPERAD_HOME/agents.json`: their time
+ * limits and models. The file's shape and bounds are in `agents.schema.json`
+ * beside this module.
  */
 
 import { readFile } from "node:fs/promises";
@@ -10,9 +10,6 @@ import { isMissingFile, isRecord, messageOf } from "../platform/support.ts";
 
 /** The file name of the agents settings under the operad home. */
 export const AGENTS_SETTINGS_FILE = "agents.json";
-
-/** How many sessions of an agent may run at once when its settings do not say. */
-export const DEFAULT_AGENT_SESSIONS = 1;
 
 /** How long one session may run before it is stopped, when its settings do not say. */
 export const DEFAULT_AGENT_WALL_TIME_SECS = 3600;
@@ -25,7 +22,6 @@ export const MAX_AGENT_WALL_TIME_SECS = 8 * 3600 - 300;
 
 /** The validated settings of one agent, with every default filled. */
 export interface AgentSettings {
-  readonly sessions: number;
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
   /** The model every session of this agent uses; unset uses the agent's own default. */
@@ -44,7 +40,11 @@ export interface AgentsSettings {
 
 /** What reading the home settings returned. */
 export type AgentsSettingsRead =
-  | { readonly ok: true; readonly settings: AgentsSettings }
+  | {
+      readonly ok: true;
+      readonly settings: AgentsSettings;
+      readonly oldSessions?: readonly string[] | undefined;
+    }
   | { readonly ok: false; readonly settings: AgentsSettings; readonly message: string };
 
 /** The file of the agents settings in an operad home. */
@@ -71,7 +71,6 @@ export function emptyAgentsSettings(): AgentsSettings {
 
 function defaultAgentSettings(): AgentSettings {
   return {
-    sessions: DEFAULT_AGENT_SESSIONS,
     wallTimeSecs: DEFAULT_AGENT_WALL_TIME_SECS,
     stallSecs: DEFAULT_AGENT_STALL_SECS,
   };
@@ -109,14 +108,6 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
     }
   }
   const defaults = defaultAgentSettings();
-  let sessions = defaults.sessions;
-  if (value["sessions"] !== undefined) {
-    const found = value["sessions"];
-    if (typeof found !== "number" || !Number.isInteger(found) || found < 1) {
-      return `${at}.sessions must be an integer of 1 or more`;
-    }
-    sessions = found;
-  }
   let wallTimeSecs = defaults.wallTimeSecs;
   if (value["wallTimeSecs"] !== undefined) {
     const found = value["wallTimeSecs"];
@@ -159,7 +150,6 @@ function readAgentSettings(name: string, value: unknown): AgentSettings | string
     readOnlyTools = found;
   }
   return {
-    sessions,
     wallTimeSecs,
     stallSecs,
     ...(model === undefined ? {} : { model }),
@@ -195,11 +185,14 @@ export async function readAgentsSettings(home: string): Promise<AgentsSettingsRe
   if (rawAgents === undefined) return { ok: true, settings: emptyAgentsSettings() };
   if (!isRecord(rawAgents)) return invalid(path, "agents must be an object");
   const agents: Record<string, AgentSettings> = {};
+  // `sessions` is from an older version: it is read, has no effect, and `doctor` names who has it.
+  const oldSessions: string[] = [];
   for (const [name, value] of Object.entries(rawAgents)) {
     if (name.length === 0) return invalid(path, "an agent name must be a non-empty string");
     const read = readAgentSettings(name, value);
     if (typeof read === "string") return invalid(path, read);
     agents[name] = read;
+    if (isRecord(value) && value["sessions"] !== undefined) oldSessions.push(name);
   }
-  return { ok: true, settings: { agents } };
+  return { ok: true, settings: { agents }, ...(oldSessions.length === 0 ? {} : { oldSessions }) };
 }

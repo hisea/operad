@@ -42,7 +42,6 @@ describe("a task's model", () => {
     const agents: AgentsSettings = {
       agents: {
         fake: {
-          sessions: 1,
           wallTimeSecs: 600,
           stallSecs: 600,
           model: "agents-fallback",
@@ -148,7 +147,6 @@ describe("a task's model", () => {
     const agents: AgentsSettings = {
       agents: {
         fake: {
-          sessions: 1,
           wallTimeSecs: 600,
           stallSecs: 600,
           model: "agents-fallback",
@@ -229,7 +227,7 @@ describe("a task's model", () => {
           },
         },
       },
-      { agents: { agents: { fake: { sessions: 1, wallTimeSecs: 600, stallSecs: 600 } } } },
+      { agents: { agents: { fake: { wallTimeSecs: 600, stallSecs: 600 } } } },
     );
     try {
       const task = w.open("queued", { start: { kind: "at", at: 2_000 } });

@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
-  AgentLimiter,
   AgentSessions,
   FakeAdapter,
   openStore,
@@ -63,12 +62,11 @@ function collect(session: { events: AsyncIterable<AgentEvent> }): Promise<void> 
 }
 
 describe("rework 5 findings", () => {
-  test("a stop before any session claimed the place does not stop the next session", async () => {
+  test("a stop before any session took the claim does not stop the next session", async () => {
     for (const change of ["reply", "rules"] as const) {
       const settings = agentSettings({ claude: 1 });
-      const limiter = new AgentLimiter({ settings });
       const queue = queueSettings({ claude: { agents: ["claude"], places: 1 } });
-      const { tasks, store } = await setup({ projectSettings: queue, agentLimiter: limiter });
+      const { tasks, store } = await setup({ projectSettings: queue });
       try {
         tasks.open({
           id: "a",
@@ -78,9 +76,9 @@ describe("rework 5 findings", () => {
           rules: { queue: "claude", checks: ["check"], doneBy: "checks" },
         });
         expect(tasks.tick().started.map((task) => task.id)).toEqual(["a"]);
-        const place = tasks.agentPlace("a");
-        if (place === undefined) throw new Error("no place");
-        expect(limiter.used("claude")).toBe(1);
+        const claim = tasks.sessionClaim("a");
+        if (claim === undefined) throw new Error("no claim");
+        expect(claim.held).toBe(true);
 
         if (change === "reply") {
           tasks.reply("a", "also X");
@@ -88,14 +86,14 @@ describe("rework 5 findings", () => {
           tasks.updateRules("a", { checks: ["y"] });
         }
 
-        expect(tasks.agentPlace("a")).toBe(place);
-        expect(limiter.used("claude")).toBe(1);
+        expect(tasks.sessionClaim("a")).toBe(claim);
+        expect(claim.held).toBe(true);
         const adapter = new FakeAdapter("claude");
-        const sessions = new AgentSessions({ settings, limiter });
+        const sessions = new AgentSessions({ settings });
         const session = await sessions.start(
           adapter,
           { cwd: "/work", prompt: "do a", access: { level: "edits" } },
-          { place },
+          { claim },
         );
         if (session === undefined) throw new Error("no session");
         const fake = adapter.lastSession;
@@ -103,12 +101,12 @@ describe("rework 5 findings", () => {
         expect(adapter.starts).toHaveLength(1);
         expect(fake.stopCalls).toBe(0);
         expect(fake.running).toBe(true);
-        expect(limiter.used("claude")).toBe(1);
+        expect(claim.held).toBe(true);
 
         const draining = collect(session);
         fake.end("done");
         await draining;
-        expect(limiter.used("claude")).toBe(0);
+        expect(claim.held).toBe(false);
       } finally {
         store.close();
       }

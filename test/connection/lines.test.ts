@@ -1186,15 +1186,6 @@ describe("the codes and data of task waiting reasons", () => {
       queue: "q",
       node: "linux",
     });
-    expect(taskReasonLine('waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a)')).toEqual({
-      code: "waiting-for-agent",
-      text: 'waiting for an agent in queue "q": waiting for claude: 1 of 1 session in use (running: a)',
-      queue: "q",
-      agent: "claude",
-      used: 1,
-      limit: 1,
-      holders: ["a"],
-    });
     expect(taskReasonLine('no agent in queue "q" allows model "m"; allowed models: a, b')).toEqual({
       code: "no-agent-for-model",
       text: 'no agent in queue "q" allows model "m"; allowed models: a, b',
