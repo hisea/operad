@@ -330,6 +330,8 @@ export function packageDesktop(options: PackageOptions): Packaged {
   const archiveName = readdirSync(options.out).find((entry) => entry.startsWith(`${name}-${stage.version}-macos-`) && entry.endsWith(".tar.gz"));
   if (!existsSync(app) || archiveName === undefined) throw new Error(`nsh package made no ${name}.app with an update archive in ${options.out}`);
   if (release !== undefined) {
+    // The linker's debug map names the object files by their folders.
+    mustRun(["strip", "-S", join(app, "Contents", "MacOS", name)]);
     addServer(app, server);
     signServer(app, options.sign);
   }
