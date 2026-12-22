@@ -37,7 +37,7 @@ When no update comes, look at `logs/<project>/desktop-updates.log` in the home.
 
 ## The server
 
-A server installed by the app is updated with the app: a newer app copies its server and restarts it when it is opened, or at the next `operad` command.
+A server installed by the app publishes no updates of the desktop app, whatever `desktop-updates.json` says. It is updated with the app: a newer app copies its server and restarts it when it is opened, or at the next `operad` command.
 
 A server from source runs from a clone of the repository. Pull the new version there, then:
 

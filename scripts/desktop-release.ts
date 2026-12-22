@@ -57,6 +57,7 @@ export function operadScript(): string {
 # operad's command line, run with the Bun this app carries, from the copy of
 # the server the app keeps outside itself. brew links it as \`operad\`.
 set -e
+# readlink -f needs macOS 12.3; the app needs 14.
 server=$(dirname "$(readlink -f "$0")")/../server
 program=$("$server/bun" --no-env-file --config=/dev/null "$server/src/cli/app-server.ts" --from "$server" --lines)
 bun=$(printf '%s\\n' "$program" | sed -n 1p)
@@ -321,16 +322,16 @@ function entitlementsPlist(): string {
 }
 
 /** Signs every Mach-O file of the server with the Hardened Runtime; only Bun gets entitlements. The app is signed after. */
-export function signServer(app: string, identity: string): void {
+export function signServer(app: string, identity: string, run: (cmd: readonly string[]) => unknown = mustRun): void {
   const server = join(app, "Contents", "Resources", "server");
   const folder = mkdtempSync(join(tmpdir(), "operad-entitlements-"));
   try {
     const plist = join(folder, "bun.plist");
     writeFileSync(plist, entitlementsPlist());
     const timestamp = identity === "-" ? "--timestamp=none" : "--timestamp";
-    for (const file of filesUnder(server).filter(isMachO)) {
+    for (const file of filesUnder(server).filter(isMachO).sort()) {
       const entitlements = file === join(server, "bun") ? ["--entitlements", plist] : [];
-      mustRun(["codesign", "--force", "--options", "runtime", timestamp, ...entitlements, "--sign", identity, file]);
+      run(["codesign", "--force", "--options", "runtime", timestamp, ...entitlements, "--sign", identity, file]);
     }
   } finally {
     rmSync(folder, { recursive: true, force: true });

@@ -1,7 +1,20 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { BUN_VERSION, noticesText, placeBun, reachablePackages, releaseProblems } from "../../scripts/desktop-release.ts";
+import { launchPathModule } from "../../scripts/desktop-package.ts";
+import {
+  addServer,
+  BUN_ENTITLEMENTS,
+  BUN_VERSION,
+  buildEnvironment,
+  installPackages,
+  noticesText,
+  placeBun,
+  reachablePackages,
+  releaseProblems,
+  signServer,
+  sizeReport,
+} from "../../scripts/desktop-release.ts";
 import { cleanupTempRoots, tempRoot } from "../support.ts";
 
 afterAll(cleanupTempRoots);
@@ -131,5 +144,138 @@ describe("the SDK that is not shipped", () => {
     const app = join(await tempRoot(), "fixture.app");
     mkdirSync(join(app, "Contents", "Resources", "server"), { recursive: true });
     expect(releaseProblems(app, "-", [])).toContain("the server has no node_modules");
+  });
+});
+
+/** Writes `text` at `file` under `root`, its folders made. */
+function writeAt(root: string, file: string, text: string | Uint8Array): void {
+  mkdirSync(dirname(join(root, file)), { recursive: true });
+  writeFileSync(join(root, file), text);
+}
+
+describe("what a release build is given", () => {
+  test("only the flags that map this machine's folders away: nothing else of its environment, and no PATH", () => {
+    expect(buildEnvironment("/Users/someone", "/work/out")).toEqual({
+      RUSTFLAGS: "--remap-path-prefix=/Users/someone=/builder --remap-path-prefix=/work/out=/build",
+      CFLAGS: "-ffile-prefix-map=/Users/someone=/builder -ffile-prefix-map=/work/out=/build",
+    });
+    expect(launchPathModule(undefined)).toContain("LAUNCH_PATH: string | undefined = undefined;");
+  });
+});
+
+describe("the size report", () => {
+  test("gives the app and the archive, then what makes the app up", async () => {
+    const root = await tempRoot();
+    const app = join(root, "fixture.app");
+    const sizes: Record<string, number> = {
+      "Contents/Resources/server/bun": 3_000_000,
+      "Contents/Resources/server/node_modules/a/index.js": 2_000_000,
+      "Contents/Resources/server/src/connection/tailnet/native/darwin-arm64/libtailscale.dylib": 1_000_000,
+      "Contents/Resources/server/src/index.ts": 500_000,
+      "Contents/MacOS/fixture": 4_000_000,
+    };
+    for (const [file, size] of Object.entries(sizes)) writeAt(app, file, new Uint8Array(size));
+    writeAt(root, "fixture.tar.gz", new Uint8Array(1_500_000));
+    expect(sizeReport(app, join(root, "fixture.tar.gz"))).toEqual([
+      "app 10.5 MB, archive 1.5 MB",
+      "  Bun: 3.0 MB",
+      "  packages (pi and what it needs): 2.0 MB",
+      "  tailscale library: 1.0 MB",
+      "  server code, manual, skills and notices: 0.5 MB",
+      "  the app itself: 4.0 MB",
+    ]);
+  });
+});
+
+describe("the operad script of the app", () => {
+  test.skipIf(process.platform === "win32")("runs the copy's command line through a link and through a link to a link", async () => {
+    const root = await tempRoot("operad script ");
+    // A stand-in Bun: asked for the installer it names itself and a script, else it says what it was given.
+    const bun = `#!/bin/sh\ncase "$*" in\n*app-server.ts*) printf '%s\\n%s\\n' "$0" /copy/bin/operad.ts ;;\n*) echo "$@" ;;\nesac\n`;
+    const server = join(root, "staged");
+    writeAt(server, "bun", bun);
+    chmodSync(join(server, "bun"), 0o755);
+    const app = join(root, "fixture.app");
+    addServer(app, server);
+    mkdirSync(join(root, "bin"));
+    symlinkSync(join(app, "Contents", "Resources", "bin", "operad"), join(root, "bin", "operad"));
+    symlinkSync(join("bin", "operad"), join(root, "second"));
+    for (const link of [join(root, "bin", "operad"), join(root, "second")]) {
+      const done = Bun.spawnSync({ cmd: [link, "doctor", "--port", "1"], env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      expect([done.stderr.toString(), done.stdout.toString()]).toEqual(["", "--no-env-file --config=/dev/null /copy/bin/operad.ts doctor --port 1\n"]);
+    }
+  });
+});
+
+/** A package as an archive, so it is installed as a folder of its own, the way one from a registry is. */
+async function packed(into: string, name: string, manifest: Record<string, unknown>, files: readonly string[] = []): Promise<string> {
+  const root = await tempRoot();
+  writeAt(root, "package/package.json", JSON.stringify({ name, version: "1.0.0", ...manifest }));
+  for (const file of files) writeAt(root, join("package", file), "x");
+  const archive = `${name.replace("/", "-").replace("@", "")}.tgz`;
+  mkdirSync(into, { recursive: true });
+  const made = Bun.spawnSync({ cmd: ["tar", "-czf", join(into, archive), "-C", root, "package"], stdout: "ignore", stderr: "pipe" });
+  expect(made.stderr.toString()).toBe("");
+  return `file:./vendor/${archive}`;
+}
+
+describe("the packages a release installs", () => {
+  test.skipIf(process.platform === "win32")("leave out the SDK and what only it needs, development packages, maps and other platforms' programs", async () => {
+    const server = await tempRoot();
+    const vendor = join(server, "vendor");
+    const tui = await packed(vendor, "@earendil-works/pi-tui", {}, [
+      "native/win32/a.node",
+      "native/darwin/prebuilds/darwin-x64/a.node",
+      "native/darwin/prebuilds/darwin-arm64/a.node",
+    ]);
+    const kept = await packed(vendor, "kept", { bin: { kept: "index.js" } }, ["index.js", "index.js.map"]);
+    const sdk = await packed(vendor, "@anthropic-ai/claude-agent-sdk", {}, ["index.js"]);
+    const development = await packed(vendor, "development", {}, ["index.js"]);
+    writeFileSync(
+      join(server, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        dependencies: { "@anthropic-ai/claude-agent-sdk": sdk, "@earendil-works/pi-tui": tui, kept },
+        devDependencies: { development },
+      }),
+    );
+    const locked = Bun.spawnSync({ cmd: [process.execPath, "install", "--lockfile-only"], cwd: server, stdout: "ignore", stderr: "ignore" });
+    expect(locked.exitCode).toBe(0);
+    installPackages(server);
+    const modules = join(server, "node_modules");
+    const left = readdirSync(modules, { recursive: true, encoding: "utf8" })
+      .filter((path) => lstatSync(join(modules, path)).isFile() && !path.endsWith("package.json"))
+      .sort();
+    expect(left).toEqual(["@earendil-works/pi-tui/native/darwin/prebuilds/darwin-arm64/a.node", "kept/index.js"]);
+    expect(existsSync(join(modules, "@anthropic-ai", "claude-agent-sdk"))).toBe(false);
+    expect(existsSync(join(modules, "development"))).toBe(false);
+    expect(existsSync(join(modules, ".bin"))).toBe(false);
+  });
+});
+
+describe("the signatures of a release's server", () => {
+  test.each([
+    { identity: "-", timestamp: "--timestamp=none" },
+    { identity: "Developer ID Application: A (T)", timestamp: "--timestamp" },
+  ])("sign each Mach-O file, in the order of their paths, for $identity", async ({ identity, timestamp }) => {
+    const app = join(await tempRoot(), "fixture.app");
+    const server = join(app, "Contents", "Resources", "server");
+    const machO = new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0, 0]);
+    for (const file of ["node_modules/a/a.node", "bun", "src/lib.dylib"]) writeAt(server, file, machO);
+    writeAt(server, "src/index.ts", "not a program");
+    const calls: string[][] = [];
+    let entitlements = "";
+    signServer(app, identity, (command) => {
+      const at = command.indexOf("--entitlements");
+      if (at >= 0) entitlements = readFileSync(command[at + 1] ?? "", "utf8");
+      calls.push(command.map((word, index) => (at >= 0 && index === at + 1 ? "<plist>" : word)));
+    });
+    const options = ["codesign", "--force", "--options", "runtime", timestamp];
+    expect(calls).toEqual([
+      [...options, "--entitlements", "<plist>", "--sign", identity, join(server, "bun")],
+      [...options, "--sign", identity, join(server, "node_modules/a/a.node")],
+      [...options, "--sign", identity, join(server, "src/lib.dylib")],
+    ]);
+    expect([...entitlements.matchAll(/<key>([^<]+)<\/key>/g)].map((match) => match[1])).toEqual([...BUN_ENTITLEMENTS]);
   });
 });
