@@ -263,8 +263,12 @@ export interface AgentSession {
   /** The stream of events in order, ending with one `end` event. */
   readonly events: AsyncIterable<AgentEvent>;
   /**
-   * Sends the person's message to a running session. False when this agent
-   * cannot take mid-run messages, or the session can no longer take one.
+   * Sends the person's message to a running session, and resolves once it is
+   * known whether it was taken. True: the agent's program took it into the
+   * running turn, which does not say the model obeyed it. False: this agent
+   * cannot take mid-run messages, it refused it, the turn ended first, the run
+   * was stopped, or the agent is gone. It may resolve only at the agent's next
+   * step; the run's end settles it at the latest.
    */
   sendMessage(text: string): Promise<boolean>;
   /**

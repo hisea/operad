@@ -13,7 +13,8 @@
 #      for ios/app, the phone app (`nsh check`, `nsh test headless.test.tsx`, `nsh test connection.test.tsx`, `nsh test task.test.tsx`, `nsh test pages.test.tsx`, `nsh test scheduled.test.tsx`, `nsh test topics.test.tsx`, `nsh test scanner.test.tsx`, `nsh test tailnet.test.tsx`,
 #      `nsh test botchat.test.tsx`, `nsh test botmenu.test.tsx`, `nsh test taskchip.test.tsx`, `nsh test wiki.test.tsx`, `nsh test navbar.test.tsx`),
 #      and for ios/native/nsh-tailnet/check (`nsh check`, `nsh test App.test.tsx`).
-#   3. Simulator tests, one at a time under the simulator lock: ios/app
+#   3. Simulator tests, one at a time under the simulator lock: desktop/native/nsh-keychain's real keychain
+#      (`cargo test --target aarch64-apple-ios-sim`, when that target is installed), ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
 #      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when
 #      libtailscale_ios_sim_arm64.a is present too.
@@ -108,6 +109,37 @@ if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
   (cd ios/app && nsh test simulator.test.tsx --target ios --device "$OPERAD_IOS_DEVICE")
 else
   (cd ios/app && nsh test simulator.test.tsx --target ios)
+fi
+
+# The keychain module against a simulator's real keychain (./desktop/native/nsh-keychain): the test binary is
+# started in the simulator, and carries the entitlement the keychain asks for in a section of its own, as a
+# simulator build does. Without a booted simulator it boots the newest iPhone and shuts it down again.
+if rustup target list --installed 2>/dev/null | grep -qx aarch64-apple-ios-sim; then
+  devices=$(xcrun simctl list devices available)
+  if [ -n "${OPERAD_IOS_DEVICE:-}" ]; then
+    line=$(grep -F -e "    $OPERAD_IOS_DEVICE (" -e "($OPERAD_IOS_DEVICE)" <<<"$devices" | tail -n 1 || true)
+  else
+    line=$(grep -E '^    iPhone .*\(Booted\)' <<<"$devices" | head -n 1 || true)
+    [ -n "$line" ] || line=$(grep -E '^    iPhone ' <<<"$devices" | tail -n 1 || true)
+  fi
+  udid=$(sed -nE 's/.*\(([0-9A-F-]{36})\).*/\1/p' <<<"$line")
+  if [ -z "$udid" ]; then
+    echo "verify-ios-nsh: no iOS simulator for the keychain's test" >&2
+    exit 1
+  fi
+  if ! grep -qF '(Booted)' <<<"$line"; then
+    xcrun simctl boot "$udid"
+    xcrun simctl bootstatus "$udid" >/dev/null
+    trap 'xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; rm -rf "$lock"' EXIT
+  fi
+  echo "verify-ios-nsh: running nsh-keychain's test on the simulator"
+  entitlements="$PWD/desktop/native/nsh-keychain/tests/simulator.entitlements"
+  (cd desktop/native/nsh-keychain &&
+    CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $udid" \
+      RUSTFLAGS="-C link-arg=-Wl,-sectcreate,__TEXT,__entitlements,$entitlements" \
+      cargo test --locked --target aarch64-apple-ios-sim --lib simulator)
+else
+  echo "verify-ios-nsh: skipped the keychain's simulator test: the aarch64-apple-ios-sim target is not installed"
 fi
 
 if [ ! -s ios/native/nsh-tailnet/vendor/libtailscale_ios_sim_arm64.a ]; then

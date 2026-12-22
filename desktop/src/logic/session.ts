@@ -6,10 +6,12 @@
  * after the server takes it.
  */
 import { OperadApiError, operadClient, type OperadClient } from "../api/operad-api";
+import { needsHttps, type PlainHttpRule } from "./address";
 import { messageOf, type Choice, type PairInput, type ServerState } from "./host";
 import { readPairing, tokensOf, withoutTokens } from "./pairing";
 import { serverFetch, type Fetch } from "./request";
 import type { Keychain, LocalResult } from "./service";
+import { WORDS } from "./words";
 
 export interface SessionPorts {
   /** The saved choice of server. */
@@ -19,11 +21,19 @@ export interface SessionPorts {
   /** This computer's server with the app's token (`ensureService`); `ask` says whether the person may be asked. */
   readonly local: (ask: boolean) => Promise<LocalResult>;
   readonly fetch: Fetch;
+  /** What this app takes in plain HTTP beyond the shared rule; nothing when left out. */
+  readonly plainHttp?: PlainHttpRule;
 }
 
 interface Target {
   readonly url: string;
   readonly token: string;
+}
+
+/** The line the pairing page shows for a state, in the language in use; undefined when it has none. */
+export function problemOf(state: ServerState | undefined): string | undefined {
+  if (state === undefined || state.state === "running") return undefined;
+  return state.state === "unpaired" && state.plainHttp === true ? WORDS.plainHttp : state.message;
 }
 
 export class Session {
@@ -35,13 +45,13 @@ export class Session {
   client(): OperadClient | undefined {
     const target = this.target;
     if (target === undefined) return undefined;
-    return operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch) });
+    return operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, this.ports.fetch, this.ports.plainHttp) });
   }
 
   /** The server the app is saved as paired with (an address and a token), read without any network; undefined when there is none. */
   async saved(): Promise<string | undefined> {
     const choice = await this.ports.readChoice();
-    if (choice.kind !== "remote") return undefined;
+    if (choice.kind !== "remote" || needsHttps(choice.address, this.ports.plainHttp)) return undefined;
     const token = await this.ports.keychain.get(choice.address).catch(() => null);
     return token === null ? undefined : choice.address;
   }
@@ -50,6 +60,11 @@ export class Session {
   async start(ask: boolean, signal?: AbortSignal): Promise<ServerState> {
     const choice = await this.ports.readChoice();
     if (choice.kind === "local") return this.connectLocal(ask);
+    // Saved before the rule: nothing is sent to it.
+    if (needsHttps(choice.address, this.ports.plainHttp)) {
+      this.target = undefined;
+      return { state: "unpaired", address: choice.address, plainHttp: true };
+    }
     const token = await this.ports.keychain.get(choice.address).catch(() => null);
     if (token === null) {
       this.target = undefined;
@@ -76,7 +91,7 @@ export class Session {
     const secrets = tokensOf(input);
     let pairing: Target;
     try {
-      pairing = readPairing(input);
+      pairing = readPairing(input, this.ports.plainHttp);
     } catch (error) {
       return { state: "failed", message: withoutTokens(messageOf(error), secrets) };
     }
@@ -101,7 +116,7 @@ export class Session {
   private async check(target: Target, signal?: AbortSignal): Promise<ServerState> {
     const send: Fetch = signal === undefined ? this.ports.fetch : (url, init) => this.ports.fetch(url, { ...init, signal });
     try {
-      await operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, send) }).listProjects();
+      await operadClient({ baseUrl: target.url, token: target.token, fetch: serverFetch(target.url, send, this.ports.plainHttp) }).listProjects();
       return { state: "running", kind: "remote", url: target.url };
     } catch (error) {
       if (error instanceof OperadApiError && error.status === 401) {

@@ -1,9 +1,50 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { TaskSummary } from "../../src/api/operad-api";
+import { setWordsLanguage } from "../../src/logic/words";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText } from "../../src/logic/tasks";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
+
+describe("a task that waits for acceptance because of the files it changed", () => {
+  const reason = "changes files only the person accepts: docs/adr/0002-core-boundary.md, src/agents/access/index.ts";
+  const sample = (extra: Partial<TaskSummary> = {}): TaskSummary => ({
+    id: "t1",
+    owner: { type: "project", id: "p1" },
+    state: "pending",
+    queue: "default",
+    chat: "c-t1",
+    createdAt: 1,
+    updatedAt: 1,
+    reason,
+    ...extra,
+  });
+  const chain = sample({ progress: [{ kind: "code", doer: "agent", state: "passed", runs: 1, sentBack: 0, failures: 0 }] });
+  afterEach(() => setWordsLanguage("en"));
+
+  test("a list says only that it waits for acceptance, in both languages", () => {
+    for (const task of [sample(), chain]) expect(taskNote(task)).toBe("waiting for you to accept the task");
+    setWordsLanguage("zh-Hans");
+    for (const task of [sample(), chain]) expect(taskNote(task)).toBe("等你验收任务");
+  });
+
+  test("a list says the same when the server's line carries the files", () => {
+    const reasonLine = { code: "changes-files-only-person-accepts", text: reason, files: ["docs/adr/0002-core-boundary.md"] };
+    // The first one's text does not start as the server's does: only the code says why it waits.
+    for (const task of [sample({ reason: "another wording", reasonLine }), { ...chain, reasonLine }]) {
+      expect(taskNote(task)).toBe("waiting for you to accept the task");
+      setWordsLanguage("zh-Hans");
+      expect(taskNote(task)).toBe("等你验收任务");
+      expect(taskStateLine(task)).toContain("docs/adr/0002-core-boundary.md");
+      setWordsLanguage("en");
+    }
+  });
+
+  test("the opened task's state line still names the files", () => {
+    for (const task of [sample(), chain]) expect(taskStateLine(task)).toBe(`Pending, ${reason}`);
+  });
+});
 
 /** The server's two refusals of Done that a person may confirm, as its source writes them. */
 const CHECKS_SOURCE = '`task "${id}" has not passed its checks on the latest work${\n          failed ? "; a person can confirm to merge it without them" : ""\n        }`';

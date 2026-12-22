@@ -1,4 +1,5 @@
 import {
+  OperadStreamTooLargeError,
   readEvents,
   type AnsweredQuestion,
   type Chat,
@@ -273,13 +274,17 @@ export function followChat(options: FollowOptions): Promise<void> {
 /**
  * Follows a stream until `signal` stops it. Each event goes to
  * `onEvent` in order; when the stream ends or fails it reconnects with the
- * last event id it saw, so no event is applied twice or missed.
+ * last event id it saw, so no event is applied twice or missed. An event too
+ * large to keep comes again on every connect, after events that would put the
+ * wait back to its shortest, so those waits grow on their own count.
  */
 export async function followStream<T>(options: FollowStreamOptions<T>): Promise<void> {
   const wait = options.wait ?? sleep;
   let last = options.from;
   let attempt = 0;
+  let tooLarge = 0;
   while (!options.signal.aborted) {
+    let overLimit = false;
     try {
       const response = await options.open(last === "" ? undefined : last, options.signal);
       options.onState?.("live");
@@ -289,11 +294,14 @@ export async function followStream<T>(options: FollowStreamOptions<T>): Promise<
         if (event.id !== undefined) last = event.id;
         options.onEvent(event);
       }
-    } catch {
+    } catch (error) {
       // The stream failed: reconnect below.
+      overLimit = error instanceof OperadStreamTooLargeError;
     }
     if (options.signal.aborted) return;
     options.onState?.("reconnecting");
+    if (overLimit) attempt = tooLarge;
+    tooLarge = overLimit ? tooLarge + 1 : 0;
     await wait(reconnectDelay(attempt), options.signal);
     attempt += 1;
   }

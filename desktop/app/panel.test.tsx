@@ -5,7 +5,7 @@ import { expect, open, test } from "nsh/test";
 
 const said = (app: { texts(): string[] }, text: string): boolean => app.texts().some((line) => line.includes(text));
 
-type Scenario = "full" | "empty" | "failed" | "long" | "waiting" | "usage";
+type Scenario = "full" | "empty" | "failed" | "long" | "waiting" | "usage" | "accepts";
 
 function openPanel(scenario: Scenario, options: { languages?: string[]; colorScheme?: "light" | "dark"; maxHeight?: number } = {}) {
   return open("./panel-check.tsx", {
@@ -315,6 +315,18 @@ for (const scheme of ["light", "dark"] as const) {
     expect(app.layout("id:panel")?.width).toBe(392);
   });
 }
+
+test("a task that changed files only the person accepts says only that it waits for acceptance", async () => {
+  for (const [languages, line] of [
+    ["en-US", "waiting for you to accept the task"],
+    ["zh-CN", "等你验收任务"],
+  ] as const) {
+    const app = await openPanel("accepts", { languages: [languages] });
+    await app.waitFor("id:waiting:task:t4");
+    expect(app.shows(`id:waiting:task:t4 >> text:${line}`)).toBe(true);
+    expect(said(app, "docs/adr")).toBe(false);
+  }
+});
 
 test("the usage rows use the panel's columns: 88px name, bar, 88px share, 88px time, 8px gaps, 10px inset", async () => {
   const app = await openPanel("full");

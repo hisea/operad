@@ -1350,7 +1350,7 @@ class TaskRunner implements Runner {
       sent !== undefined &&
       (task?.state !== "working" ||
         task.step !== "work" ||
-        task.messages.slice(sent).some((item) => item.note !== true && item.delivered !== true))
+        task.messages.slice(sent).some((item) => item.note !== true && item.delivered !== true && item.offered !== true))
     ) {
       void this.chats.stop(id).catch((error: unknown) => {
         this.log(`stopping the reply of task ${id} failed: ${messageOf(error)}`);
@@ -1451,11 +1451,18 @@ class TaskRunner implements Runner {
   private async forwardAgentReply(id: string, message: TaskMessage): Promise<void> {
     const child = this.tasks.get(id);
     if (child === undefined || child.state === "done" || child.state === "closed") return;
-    let delivered = false;
-    if (child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined) {
-      delivered = await this.chats.deliver(id, message.text, { sender: message.sender });
+    const offered = child.state === "working" && child.step === "work" && (await this.chats.get(id)) !== undefined;
+    // Stored on the link before its agent is waited for: the person was already told the reply is in.
+    const replied = this.tasks.reply(id, message.text, { offered, sender: message.sender });
+    // A task's messages only grow, so the index stays this message's.
+    const at = replied.messages.length - 1;
+    if (replied.messages[at]?.offered !== true) return;
+    let taken = false;
+    try {
+      taken = await this.chats.deliver(id, message.text, { sender: message.sender });
+    } finally {
+      this.tasks.settleOffer(id, at, taken);
     }
-    this.tasks.reply(id, message.text, { delivered, sender: message.sender });
   }
 
   private changedTree(id: string, projects: Projects): boolean {
