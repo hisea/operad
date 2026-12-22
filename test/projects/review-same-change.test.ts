@@ -98,6 +98,12 @@ const CASES: readonly {
     then: (folder) => commitFile(folder, "agent.txt", "agent\n"),
     same: false,
   },
+  {
+    name: "a later commit adds a file that sorts after the reviewed ones",
+    work: ["one.txt", "one\n"],
+    then: (folder) => commitFile(folder, "two.txt", "two\n"),
+    same: false,
+  },
 ];
 
 describe("whether a task's branch still makes the change a review read", () => {
