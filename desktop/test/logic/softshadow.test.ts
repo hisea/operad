@@ -45,11 +45,11 @@ describe("the soft shadow", () => {
 
   test("only the message field and the question card use it", () => {
     const uses: string[] = [];
-    for (const file of ["app/chat.tsx", "app/pages.tsx", "app/ui.tsx", "app/settings.tsx", "app/terminal.tsx", "app/App.tsx"]) {
+    for (const file of ["app/chat.tsx", "app/messagefield.tsx", "app/pages.tsx", "app/ui.tsx", "app/settings.tsx", "app/terminal.tsx", "app/App.tsx"]) {
       for (const line of text(file).split("\n")) if (line.includes('shadow("soft")')) uses.push(`${file}: ${line.trim()}`);
     }
     expect(uses).toEqual([
-      'app/chat.tsx: style={{ boxShadow: shadow("soft") }}',
+      'app/messagefield.tsx: const boxShadow = inCard() && !onCorner() ? `0 0 0 2px ${token("now")}, ${shadow("soft")}` : shadow("soft");',
       'app/pages.tsx: style={{ boxShadow: shadow("soft") }}',
     ]);
   });

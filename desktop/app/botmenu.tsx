@@ -269,7 +269,13 @@ export function ModelMenu(props: {
 }
 
 /** The commands "/" at the start of the line lists, the chosen one marked; arrows, Return and Esc are the field's. */
-export function CommandList(props: { readonly commands: () => readonly Command[]; readonly selected: () => number; readonly onChoose: (index: number) => void }) {
+export function CommandList(props: {
+  readonly commands: () => readonly Command[];
+  readonly selected: () => number;
+  readonly onChoose: (index: number) => void;
+  /** How tall the list may be; its rows scroll inside when they need more. */
+  readonly room?: () => number | undefined;
+}) {
   // The list comes in and goes out as a menu does (a view of its own, not an nsh popup): it keeps the commands it showed while it goes.
   const presence = popupPresence(() => props.commands().length > 0);
   let last: readonly Command[] = [];
@@ -279,6 +285,10 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
     const at = props.selected();
     void Promise.resolve().then(() => rows.get(at)?.reveal({ vertical: "nearest", animated: false }));
   });
+  const roomStyle = () => {
+    const room = props.room?.();
+    return room === undefined ? {} : { maxHeight: room };
+  };
   return (
     <>
       {() => {
@@ -291,10 +301,10 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
             testID="commands"
             role="listbox"
             accessibilityLabel={WORDS.commands}
-            style={[{ boxShadow: shadow("pop") }, presence.style()]}
+            style={[{ boxShadow: shadow("pop") }, roomStyle(), presence.style()]}
             class="absolute bottom-full left-0 z-10 mb-2 w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
           >
-            <Scroll testID="command-rows" class="max-h-[calc(var(--u)*240)]">
+            <Scroll testID="command-rows" class="max-h-[calc(var(--u)*240)] min-h-0 shrink">
               {commands.map((command, index) => (
                 <BaseButton
                   testID={`command:${command.name}`}
@@ -309,7 +319,7 @@ export function CommandList(props: { readonly commands: () => readonly Command[]
                 </BaseButton>
               ))}
             </Scroll>
-            <View class="mt-[calc(var(--u)*4)] flex-row gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
+            <View testID="command-keys" class="mt-[calc(var(--u)*4)] shrink-0 flex-row gap-[calc(var(--u)*12)] border-t border-edge px-[calc(var(--u)*10)] pt-2 pb-1">
               <Text class="text-xs text-weak">{`↑↓ ${WORDS.select}`}</Text>
               <Text class="text-xs text-weak">{`↵ ${WORDS.confirm}`}</Text>
               <Text class="text-xs text-weak">{`Esc ${WORDS.close}`}</Text>

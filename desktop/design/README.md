@@ -355,7 +355,10 @@ Differences from the boards:
 
 `ComposerExpand`, `ComposerSkills` and `ChatJump` (each in light, `Dark`,
 `Paper` and `PaperDark`) are design boards. `ComposerSkills` is built in
-`app/skillsmenu.tsx` and `ChatJump` is built; `ComposerExpand` is not yet. `ComposerExpand`
+`app/skillsmenu.tsx`, `ChatJump` is built, and `ComposerExpand` is built in
+`app/messagefield.tsx`, the one part of every message field. Over a tall field
+the list "/" and the skills menu are no taller than the room over the card and
+scroll inside, which no board draws. `ComposerExpand`
 draws the line on the top right corner of the message field that expands it to
 half the height of the chat; `ComposerSkills` draws the skills menu and its
 list of tool servers; `ChatJump` draws the round button that jumps to the

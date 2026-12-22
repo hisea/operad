@@ -11580,6 +11580,27 @@ test("jump: a long page of a link, at its top as it opens, has the button, and t
   expect(near((panel?.y ?? 0) + (panel?.height ?? 0) + 12, (list?.y ?? 0) + (list?.height ?? 0))).toBe(true);
 });
 
+for (const height of [800, 560]) {
+  test(`over an expanded message field the skills menu still opens 8 above it and stays in the chat area, in a window ${height} high`, async () => {
+    const many = Array.from({ length: 8 }, (_, at) => ({ name: `server-${at}`, state: "on" }));
+    const w = skillWorld(SKILLS, many);
+    const app = await openBotChat(w);
+    await app.setViewport(1100, height);
+    await app.waitFor("id:skills-menu");
+    await app.press("id:expand");
+    await app.press("id:skills-menu");
+    await app.waitFor("id:skills-popup");
+    await app.wait(MOTION_MS.popupIn);
+    const popup = box(app, "id:skills-popup");
+    const field = box(app, "id:message-field");
+    expect(popup.y + popup.height + 6 + 8).toBe(field.y);
+    expect(popup.y - 6).toBeGreaterThanOrEqual(box(app, "id:chat-area").y);
+    expect(popup.x).toBe(field.x + 22 + 6);
+    // What gives way scrolls: the way to the bot's settings stays in the menu.
+    expect(app.layout("id:manage-skills")?.clipped).toBe(false);
+  });
+}
+
 test("what is written while a message is sent stays; a refused message comes back in front of it, in a task's field and in a bot's with its files", async () => {
   const w = running();
   const own = task("t9", "working", { title: "Agent task", owner: { type: "bot", id: "b1" } });

@@ -30,6 +30,8 @@ export function SkillsMenu(props: {
   readonly data: ToolsMenuData;
   /** The place over the message field the menu opens at. */
   readonly anchor: () => ViewRef | undefined;
+  /** How tall the menu may be, so that it stays over the field also when the field is tall. */
+  readonly room: () => number | undefined;
   readonly open: () => boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** A skill was chosen. */
@@ -98,7 +100,7 @@ export function SkillsMenu(props: {
     if (shown().length <= untracked(active)) active.set(0);
   });
   const content = () => (
-    <View testID="skills-popup" role="dialog" accessibilityLabel={WORDS.skills}>
+    <View testID="skills-popup" role="dialog" accessibilityLabel={WORDS.skills} class="min-h-0 shrink">
       {() =>
         searching() ? (
           <View class="mb-[calc(var(--u)*6)] h-[calc(var(--u)*32)] shrink-0 flex-row items-center gap-[calc(var(--u)*8)] rounded-(--radius-10) bg-well px-[calc(var(--u)*10)] focus-within:ring-2 focus-within:ring-now">
@@ -124,7 +126,7 @@ export function SkillsMenu(props: {
         shown().length === 0 ? (
           <Nothing testID="skills-empty" />
         ) : (
-          <Scroll testID="skill-rows" class="max-h-[calc(var(--u)*252)]">
+          <Scroll testID="skill-rows" class="max-h-[calc(var(--u)*252)] min-h-[calc(var(--u)*34)] shrink">
             <View role="listbox" accessibilityLabel={WORDS.skills} class="gap-[calc(var(--u)*2)]">
               {shown().map((skill, at) => (
                 <BaseButton
@@ -154,8 +156,9 @@ export function SkillsMenu(props: {
           </Scroll>
         )
       }
-      <View class={PART}>
+      <View class={`${PART} min-h-0 shrink`}>
         <Text class={HEADING}>{WORDS.toolServers}</Text>
+        <Scroll testID="tool-server-rows" class="min-h-[calc(var(--u)*32)] shrink">
         {() => {
           firstServer = undefined;
           const servers = tools().toolServers;
@@ -182,8 +185,9 @@ export function SkillsMenu(props: {
             </BaseButton>
           ));
         }}
+        </Scroll>
       </View>
-      <View class={PART}>
+      <View class={`${PART} shrink-0`}>
         <BaseButton
           testID="manage-skills"
           ref={(el: ViewRef) => {
@@ -218,7 +222,7 @@ export function SkillsMenu(props: {
         next = undefined;
       }}
       popupClass="w-[360px] rounded-(--radius-16) bg-menu p-[calc(var(--u)*6)]"
-      popupStyle={popupMotion("top", "start").popupStyle}
+      popupStyle={popupMotion("top", "start", props.room()).popupStyle}
       popupStartingStyle={popupMotion("top", "start").popupStartingStyle}
       popupEndingStyle={popupMotion("top", "start").popupEndingStyle}
       trigger={

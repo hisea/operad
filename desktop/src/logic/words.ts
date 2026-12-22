@@ -333,6 +333,9 @@ const en = {
 
   // ADR 0002 D2: the message field of a bot's chat, files and Stop (not yet approved by the owner). "Send" and "Remove" are the words above.
   addFile: "Add a file",
+  // The line on the corner of every message field (owner, 2026-12-22).
+  expandMessageBox: "Expand the message box",
+  collapseMessageBox: "Collapse the message box",
   stop: "Stop",
   jumpLatest: "Jump to the latest",
   jumpLatestNew: "Jump to the latest, new messages below",
@@ -677,6 +680,8 @@ const zhHans: Words = {
   tomorrow: "明天",
   today: "今天",
   addFile: "添加文件",
+  expandMessageBox: "放大输入框",
+  collapseMessageBox: "收起输入框",
   stop: "停止",
   jumpLatest: "跳到最新",
   jumpLatestNew: "跳到最新，下面有新消息",

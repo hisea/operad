@@ -86,6 +86,7 @@ import { chippedDocument, chipRenderer, type ChipEnv } from "./taskchip";
 import { codeStyle, headingStyle, readStyle } from "./typeface";
 import { Button, Icon, IconButton, LoadFailed, Notice, StateMark, Steps, Toolbar, Weak } from "./ui";
 import { BotField, ContextRing } from "./composer";
+import { collapseMessageBox, MessageCard } from "./messagefield";
 import { SentFiles } from "./sentfiles";
 import { addFiles, heldOf, incomingOfDrop } from "./botfiles";
 import { takeForSend } from "../src/logic/sendfield";
@@ -843,47 +844,32 @@ function ChatFoot(props: {
   readonly refusal: () => string | undefined;
   readonly quietSend: boolean;
   readonly columnClass: string;
+  readonly areaHeight: () => number;
 }) {
-  let inputRef: InputRef | undefined;
   const placeholder = props.agent === undefined || props.agent === "" ? WORDS.send : WORDS.messageAgent(props.agent);
   return (
     <View class="shrink-0 px-[calc(var(--u)*32)] pb-[calc(var(--u)*24)] pt-[calc(var(--u)*8)]">
       <View class={`w-full self-center gap-[calc(var(--u)*6)] ${props.columnClass}`}>
-        <View
-          testID="message-field"
-          onPress={() => inputRef?.focus()}
-          style={{ boxShadow: shadow("soft") }}
-          class="rounded-(--radius-20) bg-lift pt-[calc(var(--u)*12)] pr-[calc(var(--u)*10)] pb-[calc(var(--u)*10)] pl-[calc(var(--u)*16)] focus-within:ring-2 focus-within:ring-now"
+        <MessageCard
+          areaHeight={props.areaHeight}
+          placeholder={placeholder}
+          value={props.draft()}
+          onChange={props.onChange}
+          onCompositionChange={props.onCompositionChange}
+          onSubmit={props.onSend}
         >
-          <Input
-            ref={(el) => {
-              inputRef = el;
-            }}
-            testID="draft"
-            multiline
-            submitBehavior="submit"
-            accessibilityLabel={WORDS.send}
-            placeholder={placeholder}
-            value={props.draft()}
-            onChange={({ value }) => props.onChange(value)}
-            onCompositionChange={({ composing }) => props.onCompositionChange(composing)}
-            onSubmit={props.onSend}
-            class="mt-[calc(var(--u)*-12)] mb-[calc(var(--u)*-8)] w-full pt-[calc(var(--u)*12)] pb-[calc(var(--u)*8)] text-(length:--fs-ui-15) leading-5 text-ink placeholder:text-weak"
-          />
-          <View class="mt-[calc(var(--u)*12)] flex-row items-center gap-[calc(var(--u)*4)]">
-            {shortModel(props.model) === "" ? null : (
-              <Text testID="model-name" class="mr-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
-                {shortModel(props.model)}
-              </Text>
-            )}
-            <ContextRing context={props.context} />
-            <View class="flex-1" />
-            {() => {
-              const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
-              return <IconButton icon="send" label={WORDS.send} testID="send" big kind={kind} onPress={props.onSend} />;
-            }}
-          </View>
-        </View>
+          {shortModel(props.model) === "" ? null : (
+            <Text testID="model-name" class="mr-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
+              {shortModel(props.model)}
+            </Text>
+          )}
+          <ContextRing context={props.context} />
+          <View class="flex-1" />
+          {() => {
+            const kind = props.draft().trim() === "" ? "well" : props.quietSend ? "quiet" : "pri";
+            return <IconButton icon="send" label={WORDS.send} testID="send" big kind={kind} onPress={props.onSend} />;
+          }}
+        </MessageCard>
         {() => {
           const line = props.refusal();
           return line === undefined ? null : <Refusal text={line} />;
@@ -1097,6 +1083,7 @@ export function ChatPage(props: ChatPageProps) {
     const now = untracked(view);
     const out = outgoing(held.text(), composing(), held.chips());
     if (now === undefined || out === undefined || sending()) return;
+    collapseMessageBox();
     sending.set(true);
     refusal.set(undefined);
     // What is sent leaves the field at once, and comes back only if the server does not take it, the page left or not.
@@ -1243,6 +1230,7 @@ export function ChatPage(props: ChatPageProps) {
   const send = async (): Promise<void> => {
     const text = draftToSend(draft(), composing());
     if (text === undefined || sending()) return;
+    collapseMessageBox();
     sending.set(true);
     refusal.set(undefined);
     const wasPending = view()?.task?.state === "pending";
@@ -1307,6 +1295,8 @@ export function ChatPage(props: ChatPageProps) {
   };
 
   const columnClass = "max-w-(--size-chat-column)";
+  // The chat area, below the toolbar to the window's bottom: the expanded message field is half of it.
+  const areaHeight = signal(0);
   // Which briefs, long messages, runs, call groups and thoughts are open.
   const openBlocks = signal<ReadonlySet<string>>(new Set());
   const isOpen = (key: string): boolean => openBlocks().has(key);
@@ -1951,6 +1941,7 @@ export function ChatPage(props: ChatPageProps) {
           </View>
         );
       }}
+      <View testID="chat-area" class="flex-1 min-h-0 flex-col" onLayout={({ bounds }) => areaHeight.set(bounds.size.height)}>
       <View class="flex-1 min-h-0 flex-col">
         {() => {
           if (props.inChain?.body !== undefined) return props.inChain.body();
@@ -2098,6 +2089,7 @@ export function ChatPage(props: ChatPageProps) {
               onStop={() => void stopReply()}
               refusal={refusal}
               columnClass={columnClass}
+              areaHeight={areaHeight}
               settings={() => view()?.settings}
               onChoose={choose}
               onNewChat={newChat}
@@ -2126,9 +2118,11 @@ export function ChatPage(props: ChatPageProps) {
             refusal={refusal}
             quietSend={now.hasTask && controls.hasPrimaryAction()}
             columnClass={columnClass}
+            areaHeight={areaHeight}
           />
         );
       }}
+      </View>
     </View>
   );
 }
