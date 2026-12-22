@@ -36,37 +36,46 @@ function world(options: { readonly choice?: Choice; readonly kept?: [string, str
     gate.arrive();
     await gate.open;
   };
+  const saved = () => ({ choice, items: Object.fromEntries(items) });
+  /** What was saved after each write. */
+  const states: ReturnType<typeof saved>[] = [];
+  const logs: string[] = [];
+  /** One call of the choice or the keychain: it takes effect unless told to fail, then waits where it is held. */
+  const call = async (name: string, effect?: () => void): Promise<void> => {
+    const failure = failing.get(name);
+    if (failure === undefined && effect !== undefined) {
+      effect();
+      states.push(saved());
+    }
+    await pass(name);
+    if (failure !== undefined) throw new Error(failure);
+  };
   const ports: SessionPorts = {
     readChoice: () => Promise.resolve(choice),
     writeChoice: async (next) => {
       const name = next.kind === "remote" ? next.address : "local";
-      const failure = failing.get(`choice ${name}`);
-      if (failure !== undefined) throw new Error(failure);
-      choice = next;
-      writes.push(`choice ${name}`);
-      await pass(`choice ${name}`);
+      await call(`choice ${name}`, () => {
+        choice = next;
+        writes.push(`choice ${name}`);
+      });
     },
     keychain: {
-      get: (server) => {
-        const failure = failing.get(`get ${server}`);
-        failing.delete(`get ${server}`);
-        return failure === undefined ? Promise.resolve(items.get(server) ?? null) : Promise.reject(new Error(failure));
+      get: async (server) => {
+        await call(`get ${server}`);
+        return items.get(server) ?? null;
       },
-      set: async (server, token) => {
-        const failure = failing.get(server);
-        if (failure !== undefined) throw new Error(failure);
-        items.set(server, token);
-        writes.push(`set ${server} ${token}`);
-        await pass(`set ${server}`);
-      },
-      delete: async (server) => {
-        const failure = failing.get(`delete ${server}`);
-        if (failure !== undefined) throw new Error(failure);
-        items.delete(server);
-        writes.push(`delete ${server}`);
-        await pass(`delete ${server}`);
-      },
+      set: (server, token) =>
+        call(`set ${server}`, () => {
+          items.set(server, token);
+          writes.push(`set ${server} ${token}`);
+        }),
+      delete: (server) =>
+        call(`delete ${server}`, () => {
+          items.delete(server);
+          writes.push(`delete ${server}`);
+        }),
     },
+    log: (line) => void logs.push(line),
     local: async (_ask, keep) => {
       await pass("local");
       await keep(LOCAL, "good-local");
@@ -91,10 +100,9 @@ function world(options: { readonly choice?: Choice; readonly kept?: [string, str
     const last = requests.at(-1);
     return `${last?.origin} ${last?.token?.slice("Bearer ".length)}`;
   };
-  const saved = () => ({ choice, items: Object.fromEntries(items) });
-  /** Fails the storing of a server's token; `choice <name>` the saving of a choice, `delete <server>` a removal, `get <server>` one reading. */
-  const failSet = (server: string, message: string): void => void failing.set(server, message);
-  return { session, hold, failSet, writes, requests, shown, saved };
+  /** Fails every call named `name`: `get`, `set` or `delete` and a server, or `choice` and an address or `local`. */
+  const fail = (name: string, message: string): void => void failing.set(name, message);
+  return { session, hold, fail, writes, requests, shown, saved, states, logs };
 }
 
 const remote = (address: string): Choice => ({ kind: "remote", address });
@@ -180,24 +188,6 @@ describe("the newest action wins", () => {
     await b;
     expect(w.saved()).toEqual({ choice: remote(A), items: { [A]: "good-b" } });
   });
-
-  for (const [when, step] of [
-    ["its choice", `choice ${A}`],
-    ["the removal of the token before", `delete ${OLD}`],
-  ] as const) {
-    test(`B is refused after A wrote ${when}: what was saved before is what is saved`, async () => {
-      const w = world();
-      const written = w.hold(step);
-      const a = pairOf(w.session, A);
-      await written.reached;
-      const b = pairOf(w.session, B, "bad");
-      written.release();
-      expect(await a).toBeUndefined();
-      expect(await b).toMatchObject({ state: "unpaired", address: B });
-      expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
-      expect(w.session.client()).toBeUndefined();
-    });
-  }
 
   test("a new token for the saved address that is overtaken gives way to the one before", async () => {
     const w = world();
@@ -297,98 +287,102 @@ describe("this computer and a pairing", () => {
     expect(w.saved()).toEqual({ choice: remote(B), items: { [B]: "good-b" } });
   });
 
-  for (const [when, step] of [
-    ["the other token is removed", `delete ${OLD}`],
-    ["the choice is written", "choice local"],
-  ] as const) {
-    test(`a pairing overtakes this computer while ${when}: the token made for this computer is taken away too`, async () => {
-      const w = world();
-      const written = w.hold(step);
-      const local = w.session.useLocal();
-      await written.reached;
-      const b = pairOf(w.session, B, "bad");
-      written.release();
-      expect(await local).toBeUndefined();
-      await b;
-      expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
-    });
-  }
-
-  test("a token for this computer that cannot be stored is shown as a failure, and the choice stays", async () => {
-    const w = world();
-    w.failSet(LOCAL, "the keychain is locked");
-    expect(await w.session.useLocal()).toEqual({ state: "failed", message: "the keychain is locked" });
-    expect(w.saved()).toEqual({ choice: remote(OLD), items: { [OLD]: "good-old" } });
-    expect(w.session.client()).toBeUndefined();
-  });
-
-  test("a pairing overtakes this computer while the other token is removed: it comes back before the pairing's writes", async () => {
-    const w = world();
-    const removed = w.hold(`delete ${OLD}`);
-    const local = w.session.useLocal();
-    await removed.reached;
-    const b = pairOf(w.session, B, "bad");
-    removed.release();
-    expect(await local).toBeUndefined();
-    await b;
-    expect(w.saved().choice).toEqual(remote(OLD));
-    expect(w.saved().items[OLD]).toBe("good-old");
-  });
 });
 
-describe("a save that fails or stops part of the way", () => {
+
+// Every step of a save (the new server's token, the choice, the old server's token) and what goes wrong at it. The rule
+// checked after each write and at the end: the stored choice has its token, and at most one token more is left.
+describe("a stored choice always has its token", () => {
   type World = ReturnType<typeof world>;
-  const before = { choice: remote(OLD), items: { [OLD]: "good-old" } };
-  const useLocal = (w: World) => w.session.useLocal();
-  const pairA = (w: World) => pairOf(w.session, A);
+  type Saved = ReturnType<World["saved"]>;
+  const holds = ({ choice, items }: Saved): boolean => {
+    const chosen = choice.kind === "remote" ? choice.address : LOCAL;
+    return items[chosen]?.startsWith("good") === true && Object.keys(items).length <= 2;
+  };
 
-  for (const { name, run, choice, also, left } of [
-    { name: "this computer", run: useLocal, choice: "choice local", also: undefined, left: before },
-    { name: "a pairing", run: pairA, choice: `choice ${A}`, also: undefined, left: before },
-    { name: "a new token for the saved address", run: (w: World) => pairOf(w.session, OLD), choice: `choice ${OLD}`, also: undefined, left: before },
-    { name: "a new token for the saved address, whose earlier one could not be read", run: (w: World) => pairOf(w.session, OLD), choice: `choice ${OLD}`, also: `get ${OLD}`, left: { choice: remote(OLD), items: { [OLD]: "good-a" } } },
-    { name: "this computer, and its token cannot be taken back", run: useLocal, choice: "choice local", also: `delete ${LOCAL}`, left: { choice: remote(OLD), items: { [OLD]: "good-old", [LOCAL]: "good-local" } } },
-  ]) {
-    test(`${name}: the choice cannot be saved, so the choice before stays with a token and that failure is the one shown`, async () => {
-      const w = world();
-      w.failSet(choice, "the disk is full");
-      if (also !== undefined) w.failSet(also, "the keychain is locked");
-      expect(await run(w)).toEqual({ state: "failed", message: "the disk is full" });
-      expect(w.saved()).toEqual(left);
-      // The app started again connects to the server it still has chosen.
-      expect(await w.session.start(false)).toMatchObject({ state: "running", url: OLD });
-    });
+  interface Row {
+    readonly name: string;
+    /** The calls that fail, each with a message of its own. */
+    readonly fails?: readonly string[];
+    /** The call during which a newer action chooses another server. */
+    readonly overruledAt?: string;
+    readonly left: Saved;
+    /** The call whose failure is the one shown; the action succeeds without it. */
+    readonly shows?: string;
+    /** Whether a token too many is told to the log. */
+    readonly logs?: true;
   }
 
-  for (const { name, run, steps, url } of [
-    { name: "this computer", run: useLocal, steps: [`set ${LOCAL}`, "choice local", `delete ${OLD}`], url: LOCAL },
-    { name: "a pairing", run: pairA, steps: [`set ${A}`, `choice ${A}`, `delete ${OLD}`], url: A },
-  ]) {
-    test(`${name}: a stop after any step leaves a choice with its token`, async () => {
-      for (const [place, step] of steps.entries()) {
+  const both = (server: string, token: string, run: (w: World) => Promise<unknown>) => {
+    const name = server === LOCAL ? "local" : server;
+    const choice: Choice = server === LOCAL ? { kind: "local" } : remote(server);
+    const before = { choice: remote(OLD), items: { [OLD]: "good-old" } };
+    const after = { choice, items: { [server]: token } };
+    const spareNew = { choice: remote(OLD), items: { [OLD]: "good-old", [server]: token } };
+    const spareOld = { choice, items: { [OLD]: "good-old", [server]: token } };
+    const step = { read: `get ${server}`, write: `set ${server}`, unwrite: `delete ${server}`, choice: `choice ${name}`, unchoice: `choice ${OLD}`, readOld: `get ${OLD}`, forget: `delete ${OLD}`, unforget: `set ${OLD}` };
+    const rows: readonly Row[] = [
+      { name: "nothing fails", left: after },
+      { name: "new token: the read fails", fails: [step.read], left: after },
+      { name: "new token: the write fails", fails: [step.write], left: before, shows: step.write },
+      { name: "new token: overruled during the read", overruledAt: step.read, left: before },
+      { name: "new token: overruled during the write", overruledAt: step.write, left: before },
+      { name: "new token: overruled during the write, and the undo fails", overruledAt: step.write, fails: [step.unwrite], left: spareNew },
+      { name: "choice: the write fails", fails: [step.choice], left: before, shows: step.choice },
+      { name: "choice: the write fails, and the new token's undo", fails: [step.choice, step.unwrite], left: spareNew, shows: step.choice },
+      { name: "choice: the write fails after the new token's read did", fails: [step.read, step.choice], left: spareNew, shows: step.choice },
+      { name: "choice: overruled during the write", overruledAt: step.choice, left: before },
+      { name: "choice: overruled during a write that fails", overruledAt: step.choice, fails: [step.choice], left: before },
+      { name: "choice: overruled during the write, and the undo fails", overruledAt: step.choice, fails: [step.unchoice], left: spareOld },
+      { name: "old token: the read fails", fails: [step.readOld], left: spareOld, logs: true },
+      { name: "old token: the delete fails", fails: [step.forget], left: spareOld, logs: true },
+      { name: "old token: overruled during the read", overruledAt: step.readOld, left: before },
+      { name: "old token: overruled during a read that fails", overruledAt: step.readOld, fails: [step.readOld], left: before, logs: true },
+      { name: "old token: overruled during the delete", overruledAt: step.forget, left: before },
+      { name: "old token: overruled during a delete that fails", overruledAt: step.forget, fails: [step.forget], left: before, logs: true },
+      { name: "old token: overruled during the delete, and its undo fails", overruledAt: step.forget, fails: [step.unforget], left: after },
+      { name: "old token: overruled during the delete, and the choice's undo fails", overruledAt: step.forget, fails: [step.unchoice], left: spareOld },
+      { name: "old token: overruled during the delete, and the new token's undo fails", overruledAt: step.forget, fails: [step.unwrite], left: spareNew },
+    ];
+    return { run, rows };
+  };
+
+  const again = { choice: remote(OLD), items: { [OLD]: "good-a" } };
+  const kept = { choice: remote(OLD), items: { [OLD]: "good-old" } };
+  const sameAddress: readonly Row[] = [
+    { name: "nothing fails", left: again },
+    { name: "the token's write fails", fails: [`set ${OLD}`], left: kept, shows: `set ${OLD}` },
+    { name: "the choice's write fails", fails: [`choice ${OLD}`], left: kept, shows: `choice ${OLD}` },
+    { name: "the choice's write fails after the token's read did", fails: [`get ${OLD}`, `choice ${OLD}`], left: again, shows: `choice ${OLD}` },
+    { name: "overruled during the token's write", overruledAt: `set ${OLD}`, left: kept },
+    { name: "overruled during the choice's write", overruledAt: `choice ${OLD}`, left: kept },
+  ];
+
+  for (const [action, { run, rows }] of [
+    ["this computer", both(LOCAL, "good-local", (w) => w.session.useLocal())],
+    ["a pairing", both(A, "good-a", (w) => pairOf(w.session, A))],
+    ["a pairing with the saved address", { run: (w: World) => pairOf(w.session, OLD), rows: sameAddress }],
+  ] as const) {
+    for (const row of rows) {
+      test(`${action}: ${row.name}`, async () => {
         const w = world();
-        const written = w.hold(step);
+        for (const call of row.fails ?? []) w.fail(call, `failed: ${call}`);
+        const gate = row.overruledAt === undefined ? undefined : w.hold(row.overruledAt);
         const running = run(w);
-        await written.reached;
-        // What a stop here leaves on the disk: the chosen server's token is there.
-        const { choice, items } = w.saved();
-        expect(choice).toEqual(place === 0 ? remote(OLD) : url === LOCAL ? { kind: "local" } : remote(url));
-        expect(items[place === 0 ? OLD : url]).toStartWith("good");
-        written.release();
-        await running;
-      }
-    });
+        if (gate === undefined) {
+          expect(await running).toMatchObject(row.shows === undefined ? { state: "running" } : { state: "failed", message: `failed: ${row.shows}` });
+        } else {
+          await gate.reached;
+          const newer = pairOf(w.session, B, "bad");
+          gate.release();
+          expect(await running).toBeUndefined();
+          await newer;
+        }
+        expect(w.saved()).toEqual(row.left);
+        // What a stop after any of the writes would have left, and what is left now.
+        expect([...w.states, w.saved()].filter((state) => !holds(state))).toEqual([]);
+        expect(w.logs.map((line) => line.includes(OLD) && !line.includes("good"))).toEqual(row.logs === true ? [true] : []);
+      });
+    }
   }
-
-  test("an overruled pairing whose old token cannot be put back keeps the choice that has one", async () => {
-    const w = world();
-    const removed = w.hold(`delete ${OLD}`);
-    const a = pairA(w);
-    await removed.reached;
-    w.failSet(OLD, "the keychain is locked");
-    const b = pairOf(w.session, B, "bad");
-    removed.release();
-    await Promise.all([a, b]);
-    expect(w.saved()).toEqual({ choice: remote(A), items: { [A]: "good-a" } });
-  });
 });

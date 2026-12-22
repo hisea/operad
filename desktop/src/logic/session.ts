@@ -32,6 +32,8 @@ export interface SessionPorts {
   readonly fetch: Fetch;
   /** What this app takes in plain HTTP beyond the shared rule; nothing when left out. */
   readonly plainHttp?: PlainHttpRule;
+  /** Where a token that had to be left is told; the app's output when left out. */
+  readonly log?: (line: string) => void;
 }
 
 interface Target {
@@ -133,7 +135,7 @@ export class Session {
     return this.settle(action, local, async () => {
       if (local.state.state !== "running") return [];
       const previous = await this.ports.readChoice();
-      const forget = previous.kind === "remote" ? [this.token(previous.address, null)] : [];
+      const forget = previous.kind === "remote" ? [this.forget(previous.address)] : [];
       return [this.choice({ kind: "local" }), ...forget];
     });
   }
@@ -158,7 +160,7 @@ export class Session {
     try {
       return await this.write(async () => {
         const previous = await this.ports.readChoice();
-        const forget = previous.kind === "remote" && previous.address !== pairing.url ? [this.token(previous.address, null)] : [];
+        const forget = previous.kind === "remote" && previous.address !== pairing.url ? [this.forget(previous.address)] : [];
         const changes = [this.token(pairing.url, pairing.token), this.choice({ kind: "remote", address: pairing.url }), ...forget];
         await this.change(action, changes);
         if (!action.newest()) return undefined;
@@ -224,15 +226,32 @@ export class Session {
     }
   }
 
-  /** Stores a server's token, or removes it (null; a failure to remove is left). */
-  private token(server: string, token: string | null): Change {
-    const put = (value: string | null): Promise<void> => (value === null ? this.ports.keychain.delete(server) : this.ports.keychain.set(server, value));
+  /** Stores a server's token. */
+  private token(server: string, token: string): Change {
     return async () => {
       const before = await this.ports.keychain.get(server).catch(() => undefined);
-      if (token === null) await put(null).catch(() => undefined);
-      else await put(token);
-      // One that could not be read may be there: taking back does not remove it.
-      return () => (before === undefined ? Promise.resolve() : put(before));
+      await this.ports.keychain.set(server, token);
+      return async () => {
+        // One that could not be read may have been there: taking back does not remove it.
+        if (before === null) await this.ports.keychain.delete(server);
+        else if (before !== undefined) await this.ports.keychain.set(server, before);
+      };
+    };
+  }
+
+  /** Removes the token of the server chosen before. One that cannot be read could not be put back, so it stays; that, or a failure to remove, is only logged. */
+  private forget(server: string): Change {
+    return async () => {
+      let before: string | null = null;
+      try {
+        before = await this.ports.keychain.get(server);
+        if (before !== null) await this.ports.keychain.delete(server);
+      } catch (error) {
+        (this.ports.log ?? console.log)(`session: the token of ${server} is left in the keychain: ${messageOf(error)}`);
+      }
+      return async () => {
+        if (before !== null) await this.ports.keychain.set(server, before);
+      };
     };
   }
 
