@@ -31,7 +31,8 @@ refuses `CFBundleIcons` in `ios.infoPlist`, so **package the app with
 an `xcrun` of its own first on `PATH`, which adds the three looks to the asset
 catalog nsh compiles, before nsh signs. A package made by `nsh package` alone,
 like the development host of `nsh run` and `nsh test`, has no alternate icons:
-iOS refuses a choice there and Settings says so.
+iOS refuses a choice there and Settings says so. A `package` through the script
+fails when the app it made lacks one of the four: do not install that one.
 
 In the simulator (`bun scripts/ios-stand-in.ts` prints a made-up address and
 token to pair with; the simulator has no camera, so Pair shows only the fields):

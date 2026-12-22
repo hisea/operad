@@ -1,10 +1,10 @@
-// scripts/ios-nsh.ts: what it adds to the call that compiles the phone app's icon, and that a package without the
-// icons fails.
+// scripts/ios-nsh.ts: what it adds to the call that compiles the phone app's icon, what it looks for in a packaged app,
+// and that a package without the icons fails.
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { withAlternateIcons } from "../../scripts/ios-nsh.ts";
+import { missingIcons, nsh, withAlternateIcons } from "../../scripts/ios-nsh.ts";
 
 const made: string[] = [];
 const folder = (): string => {
@@ -62,4 +62,38 @@ test("a package that nsh made without compiling the icon fails; another command 
   expect(packaged.code).toBe(1);
   expect(packaged.said).toContain("do not install it");
   expect((await run("check")).code).toBe(0);
+});
+
+/** What plutil and assetutil print of an app that holds these alternate icons. */
+function printed(inPlist: readonly string[], inCatalog: readonly string[]): (command: readonly string[]) => Promise<string> {
+  const icons = { CFBundlePrimaryIcon: { CFBundleIconName: "AppIcon" }, CFBundleAlternateIcons: Object.fromEntries(inPlist.map((name) => [name, {}])) };
+  return (command) =>
+    Promise.resolve(JSON.stringify(command[0] === "plutil" ? { CFBundleIcons: icons, "CFBundleIcons~ipad": icons } : ["AppIcon", ...inCatalog].map((Name) => ({ Name }))));
+}
+
+test("a packaged app is whole only with every icon in Info.plist, for iPhone and iPad, and in the catalog", async () => {
+  const all = ["light", "paper", "paper-dark"];
+  expect(await missingIcons("x.app", printed(all, all))).toEqual([]);
+  expect(await missingIcons("x.app", printed(["light", "paper-dark"], all))).toEqual(["CFBundleIcons: paper", "CFBundleIcons~ipad: paper"]);
+  expect(await missingIcons("x.app", printed(all, ["light", "paper"]))).toEqual(["Assets.car: paper-dark"]);
+});
+
+test("a package looks into the app the icons went into, and fails when it lacks one or cannot be read", async () => {
+  const bin = folder();
+  writeFileSync(join(bin, "nsh"), '#!/bin/sh\nprintf /made/operad.app >"$OPERAD_IOS_ICONS_ADDED"\n');
+  chmodSync(join(bin, "nsh"), 0o755);
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}` };
+  const looked: string[] = [];
+  const run = (check: () => Promise<readonly string[]>): Promise<number> =>
+    nsh(["package"], {
+      env,
+      check: (app) => {
+        looked.push(app);
+        return check();
+      },
+    });
+  expect(await run(() => Promise.resolve([]))).toBe(0);
+  expect(await run(() => Promise.resolve(["Assets.car: paper"]))).toBe(1);
+  expect(await run(() => Promise.reject(new Error("no Info.plist")))).toBe(1);
+  expect(looked).toEqual(["/made/operad.app", "/made/operad.app", "/made/operad.app"]);
 });

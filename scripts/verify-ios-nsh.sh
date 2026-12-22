@@ -18,8 +18,8 @@
 #      (`cargo test --target aarch64-apple-ios-sim`, when that target is installed), ios/app
 #      (`nsh test simulator.test.tsx --target ios`) when Xcode is there, and
 #      ios/tailnet-probe (`nsh test probe.test.tsx --target ios`) when
-#      libtailscale_ios_sim_arm64.a is present too. Then ios/app is packaged for the simulator with
-#      scripts/ios-nsh.ts and scripts/test/ios-packaged.test.ts looks for its four icons.
+#      libtailscale_ios_sim_arm64.a is present too. With OPERAD_PACKAGE_TEST=1, ios/app is also packaged for the
+#      simulator with scripts/ios-nsh.ts and scripts/test/ios-packaged.test.ts looks for its four icons.
 #
 # Set OPERAD_IOS_NSH_PACKAGE=1 to also build the unsigned device .app
 # (`nsh package --target ios`), which needs libtailscale_ios.a.
@@ -120,10 +120,15 @@ else
   (cd ios/app && nsh test simulator.test.tsx --target ios)
 fi
 
-# The app as it is packaged, with its alternate icons added before nsh signs it (scripts/ios-nsh.ts).
-echo "verify-ios-nsh: packaging ios/app for the simulator and checking its icons"
-(cd ios/app && bun ../../scripts/ios-nsh.ts package --target ios-simulator)
-bun test ./scripts/test/ios-packaged.test.ts
+# The app as it is packaged, with its alternate icons added before nsh signs it (scripts/ios-nsh.ts). A packaging test
+# belongs to the release (owner, 2026-12-22); scripts/ios-nsh.ts checks the icons of every package it makes.
+if [ "${OPERAD_PACKAGE_TEST:-}" = "1" ]; then
+  echo "verify-ios-nsh: packaging ios/app for the simulator and checking its icons"
+  (cd ios/app && bun ../../scripts/ios-nsh.ts package --target ios-simulator)
+  bun test ./scripts/test/ios-packaged.test.ts
+else
+  echo "verify-ios-nsh: the packaging test is off: set OPERAD_PACKAGE_TEST=1 to run it"
+fi
 
 # The keychain module against a simulator's real keychain (./desktop/native/nsh-keychain): the test binary is
 # started in the simulator, and carries the entitlement the keychain asks for in a section of its own, as a

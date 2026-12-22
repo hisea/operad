@@ -175,7 +175,6 @@ test("a look the system does not have is refused by UIKit: the choice goes back 
     await app.waitFor("id:app-icon-refused", { timeout: 15000 });
     expect(app.accessibility("id:app-icon:dark")?.checked).toBe("true");
     expect(app.accessibility("id:app-icon:light")?.checked).toBe("false");
-    await app.screenshot(".nsh/out/app-icon-refused.png");
     app.dispose();
   } finally {
     await forget();
