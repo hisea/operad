@@ -9,7 +9,6 @@
 import { TASK_MESSAGE_OBJECT_TYPE, taskMessageId } from "../store/schema.ts";
 import { basename } from "node:path";
 import { CHAT_OBJECT_TYPE } from "../chats/types.ts";
-import type { SecretMask } from "../chats/secret-mask.ts";
 import {
   AgentLimiter,
   AgentSessions,
@@ -129,7 +128,7 @@ import {
 } from "./chain-run.ts";
 import { nextLinkToRun, reviewLinkToOpen, taskLinks, waitsForReview } from "./links.ts";
 import { serverCommitLink, serverCommitMessage } from "./server-commit.ts";
-import type { Task, TaskAcceptActor, TaskMessage, Tasks } from "./types.ts";
+import type { Task, TaskMessage, Tasks } from "./types.ts";
 import { isWaitingReason, WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 import {
   clearStopMarker,
@@ -141,6 +140,9 @@ import {
   unsent,
   writeRecord,
 } from "./run-record.ts";
+import type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
+
+export type { Runner, RunnerDoneOptions, RunnerOptions, RunnerProject } from "./runner-types.ts";
 
 /** A project that has had work on a worker node: its id and folder, and the node's name. */
 const NODE_PROJECT_TYPE = "worker-node-project";
@@ -171,86 +173,6 @@ const NETWORK_CONTINUE_PROMPT =
 const COMMIT_LINE = "Work in this folder, and commit your changes before you finish.";
 /** What an agent is told when the server commits what it leaves. */
 const SERVER_COMMITS_LINE = "Work in this folder.";
-
-export interface RunnerProject {
-  readonly id: string;
-  readonly path: string;
-}
-
-export interface RunnerOptions {
-  readonly store: Store;
-  /** The one set of secret values every chat and task of this home is masked with. */
-  readonly mask?: SecretMask | undefined;
-  /** The projects of the home. */
-  readonly projects: readonly RunnerProject[];
-  readonly adapters: readonly AgentAdapter[];
-  /** Builds the adapters from new home settings when they change. */
-  readonly adaptersFor?:
-    | ((names: readonly string[], settings: AgentsSettings) => readonly AgentAdapter[])
-    | undefined;
-  /** The home's agent settings: one limit for each agent across all projects. */
-  readonly agents?: AgentsSettings | undefined;
-  /** The home's bots, or a bot service; without it the bots in the store are used. */
-  readonly bots?: Bots | readonly Bot[] | undefined;
-  readonly home: string;
-  readonly watchOptions?: FileWatchOptions | undefined;
-  readonly attachmentsDir?: string | undefined;
-  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
-  /** The task timestamps' clock, or a clock with timers for the watches too. */
-  readonly clock?: (() => number) | Clock | undefined;
-  readonly maxCheckFailures?: number | undefined;
-  readonly log?: ((message: string) => void) | undefined;
-  /** Told the files of a bot's memory put back at a session's start, by their paths under `memory/`. */
-  readonly memoryRepaired?: ((bot: string, paths: readonly string[]) => void) | undefined;
-  /**
-   * Times a step of opening the runner. Only the server start passes it, so a
-   * test that opens a runner does not write start lines.
-   */
-  readonly timeStep?: (<T>(name: string, run: () => T) => T) | undefined;
-  /** Replaces ssh, so a test can use a fake worker node. */
-  readonly nodes?: WorkerNodeHost | undefined;
-  /**
-   * The server's own tools for one session of a bot's chat, by bot id: they end
-   * with the session. Unset, or undefined for a bot, leaves its session without.
-   */
-  readonly botTools?: ((bot: string, chat: string) => ChatSessionTools | undefined) | undefined;
-}
-
-export interface RunnerDoneOptions {
-  /** Who accepts; only a person's client passes "person". */
-  readonly by: TaskAcceptActor;
-  /** The person confirmed merging although the checks failed. */
-  readonly pastFailedChecks?: boolean | undefined;
-  /** The person confirmed accepting past a critical or major review finding. */
-  readonly pastReviewFindings?: boolean | undefined;
-}
-
-export interface Runner {
-  readonly tasks: Tasks;
-  readonly chats: Chats;
-  /** The projects as the connection module serves them. */
-  readonly served: readonly { readonly id: string; readonly projects: Projects }[];
-  /** The home's agent settings as last read. */
-  currentAgentsSettings(): AgentsSettings;
-  /** Where a session of a bot's chat gets the servers of other makers, once the one that looks at them is open. */
-  setMcpSource(source: (chatId: string, agent: string) => Promise<ChatMcp | undefined>): void;
-  /** What the HTTP changes to a bot do besides writing `bots.json`. */
-  readonly botEffects: BotEffects;
-  /** A reply to a task: to its running session when the agent takes it. */
-  reply(taskId: string, text: string): Promise<Task>;
-  /** Accept a pending task as done, which merges it. */
-  done(taskId: string, options: RunnerDoneOptions): Task;
-  /** Opens due repeat runs and starts what can start now. */
-  tick(): void;
-  /** Cleans up ended tasks after the server is listening. */
-  sweepEnded(): Promise<void>;
-  /** Removes the runs kept long enough now; `tick` starts it once an hour. */
-  expireRuns(): Promise<void>;
-  /** Resolves when every settings reload queued or running now has finished. */
-  settled(): Promise<void>;
-  /** Stops running commands and sessions without recording them as failed. */
-  stop(): Promise<void>;
-}
 
 function sessionOf(messages: readonly ChatMessage[]): string | undefined {
   return messages.findLast((item) => item.role === "agent" && item.sessionId !== undefined)
