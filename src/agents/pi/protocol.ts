@@ -19,6 +19,8 @@ export interface WorkerInput {
   readonly prompt: string;
   readonly cwd: string;
   readonly authPath: string;
+  /** Set on a worker node: only pi itself opens its sign-in file, operad's own code never does (ADR 0002 D8). */
+  readonly authFileClosed?: boolean | undefined;
   readonly modelsPath: string;
   readonly agentDir: string;
   /** The pi command (a name on PATH or a path); unset means `pi`. */

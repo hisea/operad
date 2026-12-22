@@ -1,10 +1,13 @@
 /**
- * The check commands a worker node's daemon runs for the server (ADR 0002
- * D8), over the connection the daemon dialled (`node-link.ts`).
+ * The check commands and agents a worker node's daemon runs for the server
+ * (ADR 0002 D8), over the connection the daemon dialled (`node-link.ts`).
  *
  * The server sends work on the connection's stream: `bring` (a commit to a
- * place's tree), `run` (a shell line in that tree, with its environment) and
- * `stop`. The daemon answers with short requests on the same session:
+ * place's or a task's tree), `run` (a shell line in that tree, with its
+ * environment), `agent` (pi in a task's tree, with its input), `input` (a
+ * line for a running agent, numbered, so one sent twice is taken once),
+ * `keep` (the tasks whose folders stay) and `stop`. The daemon answers with
+ * short requests on the same session:
  *
  * - `pack`: the git objects of the commit that the node lacks. The daemon
  *   names the commits it has; the server packs the commit without what those
@@ -27,11 +30,13 @@
 
 import { findGit } from "../platform/git-program.ts";
 import { messageOf } from "../platform/support.ts";
+import { workerNodeDoesNotAnswer } from "../projects/worker-nodes.ts";
 import type {
-  BringRequest,
-  BringResult,
   NodeRunRequest,
   NodeRunResult,
+  TaskBringRequest,
+  TaskBringResult,
+  WorkerNodeAgents,
   WorkerNodeHost,
   WorkerNodeSession,
 } from "../projects/node-session.ts";
@@ -85,6 +90,8 @@ export const WORK_PATHS = {
 
 interface RunWork {
   readonly kind: "run";
+  /** The lines an agent was sent after its start; all go again when the node is back, which leaves out what it has. */
+  readonly inputs: string[];
   readonly id: string;
   readonly node: string;
   received: number;
@@ -99,7 +106,7 @@ interface BringWork {
   readonly node: string;
   readonly repository: string;
   readonly commit: string;
-  readonly resolve: (result: BringResult) => void;
+  readonly resolve: (result: TaskBringResult) => void;
 }
 
 type Work = RunWork | BringWork;
@@ -167,7 +174,11 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     return work?.node === node ? work : undefined;
   };
 
-  const bring = (node: string, request: BringRequest): Promise<BringResult> =>
+  const bring = (
+    node: string,
+    request: Pick<TaskBringRequest, "projectKey" | "repository" | "commit" | "signal">,
+    where: { readonly place: number } | { readonly task: string; readonly session: string | undefined },
+  ): Promise<TaskBringResult> =>
     new Promise((resolve) => {
       if (request.signal.aborted) {
         resolve({ ok: false, kind: "failed", detail: "cancelled" });
@@ -175,7 +186,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
       }
       const id = randomId();
       const onAbort = (): void => finish({ ok: false, kind: "failed", detail: "cancelled" });
-      const finish = (result: BringResult): void => {
+      const finish = (result: TaskBringResult): void => {
         if (works.get(id) === undefined) return;
         works.delete(id);
         request.signal.removeEventListener("abort", onAbort);
@@ -187,19 +198,25 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         type: "bring",
         id,
         project: request.projectKey,
-        place: request.place,
+        ...where,
         commit: request.commit,
       });
       if (!sent) finish({ ok: false, kind: "unreachable", detail: "the worker node is not connected" });
     });
 
-  const run = (node: string, request: NodeRunRequest): Promise<NodeRunResult> =>
-    new Promise((resolve) => {
+  /** Has the node start something and waits for its end; `send` reaches its stdin. */
+  const start = (
+    node: string,
+    request: Pick<NodeRunRequest, "signal" | "onOutput">,
+    message: Readonly<Record<string, unknown>>,
+  ): { readonly ended: Promise<NodeRunResult>; send(line: string): void } => {
+    const id = randomId();
+    const inputs: string[] = [];
+    const ended = new Promise<NodeRunResult>((resolve) => {
       if (request.signal.aborted) {
         resolve({ exitCode: null, signal: null, dropped: false });
         return;
       }
-      const id = randomId();
       const onAbort = (): void => {
         // The node stops it now, or when it is back: it is no longer among the runs the server waits for.
         link.send(node, { type: "stop", id });
@@ -213,6 +230,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
       };
       works.set(id, {
         kind: "run",
+        inputs,
         id,
         node,
         received: 0,
@@ -221,25 +239,60 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         resolve: finish,
       });
       request.signal.addEventListener("abort", onAbort, { once: true });
-      const sent = link.ready(node) && link.send(node, {
-        type: "run",
-        id,
-        tree: request.tree,
-        line: request.line,
-        env: request.env ?? {},
-      });
+      const sent = link.ready(node) && link.send(node, { ...message, id });
       if (!sent) finish({ exitCode: null, signal: null, dropped: true });
     });
+    return {
+      ended,
+      send: (line) => {
+        if (!works.has(id)) return;
+        inputs.push(line);
+        link.send(node, { type: "input", id, at: inputs.length - 1, line });
+      },
+    };
+  };
+
+  const run = (node: string, request: NodeRunRequest): Promise<NodeRunResult> =>
+    start(node, request, { type: "run", tree: request.tree, line: request.line, env: request.env ?? {} }).ended;
 
   const session = (node: string): WorkerNodeSession => ({
     probe: () => Promise.resolve(link.ready(node) ? { ok: true } : { ok: false, kind: "unreachable" }),
-    bring: (request) => bring(node, request),
+    bring: (request) => bring(node, request, { place: request.place }),
     run: (request) => run(node, request),
+  });
+
+  const agents = (node: string): WorkerNodeAgents => ({
+    ready: () => link.ready(node),
+    bring: (request) => bring(node, request, { task: request.task, session: request.session }),
+    run: (request) => {
+      const started = start(node, request, {
+        type: "agent",
+        tree: request.tree,
+        input: request.input,
+        ...(request.resume === undefined ? {} : { resume: request.resume }),
+      });
+      return {
+        send: (line) => started.send(line),
+        ended: started.ended.then((end) => ({
+          exitCode: end.exitCode,
+          lost: end.dropped,
+          ...(end.dropped
+            ? { problem: workerNodeDoesNotAnswer(node) }
+            : end.spawnError === undefined
+              ? {}
+              : { problem: end.spawnError }),
+        })),
+      };
+    },
+    keep: (projectKey, tasks) => {
+      if (link.ready(node)) link.send(node, { type: "keep", project: projectKey, tasks });
+    },
   });
 
   const host: WorkerNodeHost = {
     known: () => link.known(),
     open: session,
+    agents,
     changed: (signal) =>
       new Promise((resolve) => {
         if (signal.aborted) {
@@ -274,7 +327,7 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
     const work = take(body?.id, node);
     if (work?.kind !== "bring") return json(410, { message: "the server no longer waits for this" });
     const tree = body?.tree;
-    if (body?.ok === true && typeof tree === "string") work.resolve({ ok: true, tree });
+    if (body?.ok === true && typeof tree === "string") work.resolve({ ok: true, tree, sessionLost: body.sessionLost === true });
     else {
       const detail = typeof body?.detail === "string" ? body.detail : "the worker node did not say why";
       log(`worker node ${node}: could not take ${work.commit.slice(0, 12)}: ${detail}`);
@@ -329,7 +382,11 @@ export function createNodeWork(link: WorkLink, log: (line: string) => void): Nod
         work.kind === "run" && work.node === node ? [{ id: work.id, from: work.received }] : [],
       );
     },
-    connected() {
+    connected(node) {
+      for (const work of works.values()) {
+        if (work.kind !== "run" || work.node !== node) continue;
+        for (const [at, line] of work.inputs.entries()) link.send(node, { type: "input", id: work.id, at, line });
+      }
       for (const waiter of [...waiters]) waiter();
     },
     disconnected(node, removed) {

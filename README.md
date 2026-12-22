@@ -31,8 +31,9 @@ may name a `workerNode`), `defaultQueue`, `checksQueue`, `review`, `doneBy`,
 runs take while they run; absent, check runs are not bounded. A queue's
 `workerNode` names a worker node that joined the server (`operad serve
 join-code --node <name>`, then `operad node join` on the node). A checks
-queue that names one runs its checks there, through the node's daemon; a
-queue that names none runs on the server's machine.
+queue that names one runs its checks there, through the node's daemon, and so
+does a review queue its reviews, with pi and the node's own sign-in; a queue
+that names none runs on the server's machine.
 
 ## Check
 

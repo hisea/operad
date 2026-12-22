@@ -194,6 +194,44 @@ export interface AgentStartRequest {
    * compaction operad starts (pi) takes it; the others compact on their own and ignore it.
    */
   readonly compact?: AgentCompactRequest | undefined;
+  /** The worker node this session runs on, in a folder of the node's; unset runs it on this machine in `cwd`. */
+  readonly node?: AgentNode | undefined;
+}
+
+/**
+ * A worker node with the work ready on it (ADR 0002 D8). The folder, the
+ * agent's program, its sessions and its sign-in are the node's own, so a
+ * request to it names no path of this machine.
+ */
+export interface AgentNode {
+  readonly name: string;
+  /** Starts the agent's program there. */
+  run(request: AgentNodeRequest): AgentNodeRun;
+}
+
+export interface AgentNodeRequest {
+  /** What the agent's program reads first, without any path: the node adds its own. */
+  readonly input: Readonly<Record<string, unknown>>;
+  /** The node's own name for the earlier session to go on with. */
+  readonly resume?: string | undefined;
+  /** Aborting ends every process the session started there. */
+  readonly signal: AbortSignal;
+  /** The program's output, each piece once and in order, across dropped connections. */
+  readonly onOutput: (text: string) => void;
+}
+
+export interface AgentNodeRun {
+  /** Sends the program one line on its stdin; a line sent while the node is away reaches it when it is back. */
+  send(line: string): void;
+  readonly ended: Promise<AgentNodeEnd>;
+}
+
+export interface AgentNodeEnd {
+  readonly exitCode: number | null;
+  /** The node lost the run, or does not answer: its daemon ended while the agent worked, or the node was removed. */
+  readonly lost: boolean;
+  /** Why there is no result, as the program or the server says it. */
+  readonly problem?: string | undefined;
 }
 
 /** When a session compacts after a turn, and the turn that runs before it. */

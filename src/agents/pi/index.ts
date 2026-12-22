@@ -9,6 +9,7 @@ import { isAbsolute, join } from "node:path";
 import type {
   AgentAdapter,
   AgentMcpServer,
+  AgentNode,
   AgentResumeRequest,
   AgentSession,
   AgentStartRequest,
@@ -22,6 +23,7 @@ import {
   createWorkerProcessSession,
   type WorkerProcessProgram,
 } from "../worker/process-session.ts";
+import { accessForNode, createNodeSession } from "../worker/node-session.ts";
 import { runWorker, type WorkerHooks } from "./worker.ts";
 import type { WorkerIo } from "./worker.ts";
 import type { ImageInput } from "../worker/images.ts";
@@ -143,7 +145,41 @@ export class PiAdapter implements AgentAdapter {
     return true;
   }
 
+  /**
+   * A session on a worker node: the node adds its own folder, sign-in, models
+   * file and session folder, so nothing here names a secret of this machine,
+   * nor the pi command its settings name.
+   */
+  private openOnNode(request: AgentStartRequest, node: AgentNode, resume?: string): AgentSession {
+    const options = this.options;
+    if ((request.skills ?? []).length > 0 || mcpServersOf(request).length > 0) {
+      return createRefusedSession(`an agent on worker node "${node.name}" takes no skills and no tool servers`, resume ?? null);
+    }
+    const model = request.model ?? options.model;
+    const thinkingLevel = THINKING_LEVELS.find((level) => level === request.effort) ?? options.thinkingLevel;
+    const input: Omit<WorkerInput, "cwd" | "authPath" | "modelsPath" | "agentDir" | "sessionDir"> = {
+      prompt: request.prompt,
+      access: accessForNode(request.access),
+      ...(model === undefined ? {} : { model }),
+      ...(options.preferProvider === undefined ? {} : { preferProvider: options.preferProvider }),
+      ...(options.offeredModels === undefined ? {} : { offeredModels: options.offeredModels }),
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+      ...(options.bashTimeoutSecs === undefined ? {} : { bashTimeoutSecs: options.bashTimeoutSecs }),
+      ...(options.useOwnSettings === undefined ? {} : { useOwnSettings: options.useOwnSettings }),
+      ...(options.retry === undefined ? {} : { retry: options.retry }),
+      ...(options.compact === undefined ? {} : { compact: options.compact }),
+      ...(options.prune === undefined ? {} : { prune: options.prune }),
+    };
+    return createNodeSession({
+      node,
+      input: { ...input },
+      ...(resume === undefined ? {} : { resume }),
+      useGrant: (waitId) => this.grantUsed(waitId),
+    });
+  }
+
   private open(request: AgentStartRequest, resumeSession?: string): AgentSession {
+    if (request.node !== undefined) return this.openOnNode(request, request.node, resumeSession);
     // The servers the caller names are the only ones pi connects; its own
     // `mcp.json` is never read (see the worker).
     let mcpServers: readonly AgentMcpServer[];

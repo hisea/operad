@@ -6,6 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
+import type { AgentNodeRequest, AgentNodeRun } from "../agents/adapter.ts";
 import { canonicalPath } from "./git.ts";
 
 /** A stable folder name for one project on a worker node. */
@@ -61,11 +62,64 @@ export interface WorkerNodeSession {
   run(request: NodeRunRequest): Promise<NodeRunResult>;
 }
 
+/** The folder name of a project's tasks on a worker node; apart from its checks' so neither holds the other up. */
+export function nodeTasksKey(projectPath: string): string {
+  return createHash("sha256").update(`${canonicalPath(projectPath)}\nagents`).digest("hex").slice(0, 16);
+}
+
+/** The folder name of one task on a worker node. */
+export function nodeTaskKey(taskId: string): string {
+  return createHash("sha256").update(taskId).digest("hex").slice(0, 16);
+}
+
+export interface TaskBringRequest {
+  readonly projectKey: string;
+  /** The task's folder, from `nodeTaskKey`. */
+  readonly task: string;
+  /** The node's own id of the session that is to go on, if one is. */
+  readonly session?: string | undefined;
+  /** The local git directory that holds `commit`. */
+  readonly repository: string;
+  readonly commit: string;
+  readonly signal: AbortSignal;
+}
+
+export type TaskBringResult =
+  | {
+      readonly ok: true;
+      readonly tree: string;
+      /** The node no longer has the session the bring named. */
+      readonly sessionLost: boolean;
+    }
+  | { readonly ok: false; readonly kind: "unreachable" | "failed"; readonly detail: string };
+
+export interface NodeAgentRequest extends AgentNodeRequest {
+  /** The tree a bring of the task returned. */
+  readonly tree: string;
+}
+
+/**
+ * What the agent links of a project ask of one worker node: each task has a
+ * folder of its own there, with its work tree and its agent's sessions, which
+ * stays until the task ends.
+ */
+export interface WorkerNodeAgents {
+  /** Whether the node is connected and runs the server's version. */
+  ready(): boolean;
+  bring(request: TaskBringRequest): Promise<TaskBringResult>;
+  /** Runs pi in the tree with the node's own sign-in. */
+  run(request: NodeAgentRequest): AgentNodeRun;
+  /** Names every task of the project whose folder stays; the node removes the others. */
+  keep(projectKey: string, tasks: readonly string[]): void;
+}
+
 /** The worker nodes the server knows. A test replaces the whole host. */
 export interface WorkerNodeHost {
   /** The names of the nodes that joined. */
   known(): readonly string[];
   open(name: string): WorkerNodeSession;
+  /** The node as agent links use it; a host without it has no node that answers one. */
+  agents?(name: string): WorkerNodeAgents;
   /** Settles when a node connects, or when `signal` aborts. */
   changed?(signal: AbortSignal): Promise<void>;
 }

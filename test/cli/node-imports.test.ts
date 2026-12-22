@@ -26,6 +26,8 @@ describe("the worker node's command", () => {
     const { files, packages } = graph(resolve(ROOT, "src/cli/node.ts"));
     expect(packages.every((name) => name.startsWith("node:") || name.startsWith("bun:"))).toBe(true);
     expect(files).toEqual([
+      // What an agent's program gets of the environment: the same choice as on the server's machine.
+      "src/agents/worker/environment.ts",
       "src/cli/node-daemon.ts",
       "src/cli/node-runs.ts",
       "src/cli/node.ts",
@@ -33,6 +35,7 @@ describe("the worker node's command", () => {
       "src/connection/node-crypto.ts",
       "src/connection/node-version.ts",
       // Process groups and the sweep of what a run left: the same the server's own checks use.
+      "src/platform/command-program.ts",
       "src/platform/git-program.ts",
       "src/platform/job-object.ts",
       "src/platform/process-group.ts",
@@ -42,6 +45,11 @@ describe("the worker node's command", () => {
       "src/platform/watch.ts",
       "src/platform/windows-run.ts",
     ]);
+  });
+
+  test("the program that runs pi there needs no packages either: pi itself is the node's own", () => {
+    const { packages } = graph(resolve(ROOT, "src/agents/pi/child.ts"));
+    expect(packages.filter((name) => !name.startsWith("node:") && !name.startsWith("bun:"))).toEqual([]);
   });
 
   test("bin/operad.ts loads it without the server's code", () => {

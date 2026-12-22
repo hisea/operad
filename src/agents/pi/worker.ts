@@ -246,8 +246,8 @@ async function signedInModel(
     readonly log: (message: string) => void;
   },
 ): Promise<ReturnType<ModelRuntime["getModel"]>> {
-  const signedIn = await authFileProviders(input.authPath);
-  if (signedIn.length === 0) return undefined;
+  const listed = input.authFileClosed === true ? undefined : await authFileProviders(input.authPath);
+  if (listed?.length === 0) return undefined;
   let available: Awaited<ReturnType<ModelRuntime["getAvailable"]>>;
   try {
     available = await runtime.getAvailable();
@@ -255,6 +255,8 @@ async function signedInModel(
     known.log(`pi could not list the models it can use: ${messageOf(error)}`);
     return undefined;
   }
+  // With the file closed to operad, pi says which providers it can use: those of its available models, in its order.
+  const signedIn = listed ?? [...new Set(available.map((model) => model.provider))].toReversed();
   const usable = (provider: string | undefined, id: string | undefined): boolean =>
     available.some((model) => model.provider === provider && model.id === id);
   if (known.saved !== null && usable(known.saved.provider, known.saved.modelId)) return undefined;

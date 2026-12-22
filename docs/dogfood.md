@@ -26,6 +26,8 @@ folder name (and port `8765`): a folder that still has its layout (a
   server's machine, then `operad node join` on the node, whose daemon dials the
   server). A queue that names one runs the checks that use it on that worker
   node, through its daemon, in the daemon's folder (`~/.operad-node/work`);
+  the reviews of a task whose `review.queue` names such a queue run there too, so
+  that queue may list only the agent `pi`, which must be installed and signed in on the node;
   a queue that names none runs on the server's machine. An entry of `checks` may also name its own queue, one with
   no agents (`{ "run": "bash scripts/verify.sh server", "queue": "linux" }`);
   entries that name none use `checksQueue`. A check runs each entry on its own

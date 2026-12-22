@@ -4336,3 +4336,26 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-d37f-M24 | ios/app/wiki.tsx | Linked from is not in the app's language | ios/app/wiki.test.tsx: in Chinese the wiki's words are Chinese |
 | 261221-d37f-M25 | desktop/src/logic/phonewiki.ts | the ! of an embed is left in the text | desktop/test/logic/phonewiki.test.ts: a note's images > embedded with |
 | 261221-ka6q-M1 | ios/Operad/App/AppModel.swift | after a pairing, the pages got a newly made server instead of the one the pairing checked | PairingTests.testThePagesUseTheServerThePairingChecked |
+| 261221-5naq-M1 | src/chats/chats.ts | a session is resumed whatever machine it is on | test/chats/session-place.test.ts: goes on in a session only on the machine it is on |
+| 261221-5naq-M2 | src/chats/chats.ts | a new session the server's own message asks for is ignored | test/chats/session-place.test.ts: starts a new session when the server's own message asks for one |
+| 261221-5naq-M3 | src/agents/worker/node-session.ts | the result is given before the node says the run ended | test/agents/node-session.test.ts: its result waits |
+| 261221-5naq-M4 | src/agents/worker/node-session.ts | the session's id does not name the node | test/agents/node-session.test.ts: its result waits |
+| 261221-5naq-M5 | src/agents/worker/node-session.ts | a run the node lost is not tried again | test/agents/node-session.test.ts: a run the node lost |
+| 261221-5naq-M6 | src/agents/worker/node-session.ts | the sign-in command is offered as one of this machine | test/agents/node-session.test.ts: a missing sign-in |
+| 261221-5naq-M7 | src/agents/worker/node-session.ts | paths of this machine's home folder go to the node as they are | test/agents/node-session.test.ts: a rule on a path of this machine's home folder |
+| 261221-5naq-M8 | src/agents/pi/index.ts | the paths and secrets of this machine go to the node | test/agents/node-session.test.ts: is given no path |
+| 261221-5naq-M9 | src/platform/process-group.ts | a line of a live run is logged only at its end | test/heavy/process-group.test.ts: a line given a stdin |
+| 261221-5naq-M10 | src/platform/process-group.ts | a run with its own environment gets the server's too | test/heavy/process-group.test.ts: a line given a stdin |
+| 261221-5naq-M11 | src/agents/pi/index.ts | tool servers and skills are not refused on a node | test/agents/node-session.test.ts: a session of another machine |
+| 261221-5naq-M12 | src/connection/node-work.ts | what an agent was sent while the node was away does not go again | test/heavy/node-agents.test.ts: a dropped connection is resumed |
+| 261221-5naq-M13 | src/cli/node-runs.ts | a line that comes again is given to the agent twice | test/heavy/node-agents.test.ts: a dropped connection is resumed |
+| 261221-5naq-M14 | src/cli/node-runs.ts | the folder of an ended task stays on the node | test/heavy/node-agents.test.ts: runs there with pi on the task's commit |
+| 261221-5naq-M15 | src/tasks/runner.ts | the server names no folder to keep | test/heavy/node-agents.test.ts: a daemon that was killed loses the run |
+| 261221-5naq-M16 | src/cli/node-runs.ts | the agent may read pi's sign-in file | test/heavy/node-agents.test.ts: the agent may not read pi's sign-in file |
+| 261221-5naq-M17 | src/cli/node-runs.ts | the agent may read the daemon's key | test/heavy/node-agents.test.ts: the agent may not read pi's sign-in file |
+| 261221-5naq-M18 | src/agents/pi/worker.ts | operad opens the sign-in file on a node to find a model | test/heavy/node-agents.test.ts: a queue that names no model |
+| 261221-5naq-M19 | src/tasks/runner.ts | another agent than pi is accepted on a node | test/heavy/node-agents.test.ts: a queue of a worker node with another agent than pi |
+| 261221-5naq-M20 | src/tasks/runner.ts | the wait for the node is still shown once the review runs | test/heavy/node-agents.test.ts: a node that is away holds the review |
+| 261221-5naq-M21 | src/tasks/runner.ts | closing a review does not end its wait for the node | test/heavy/node-agents.test.ts: a review closed while it waits for the node |
+| 261221-5naq-M22 | src/tasks/runner.ts | a session the node lost is resumed all the same | test/heavy/node-agents.test.ts: a node that lost the task's folder |
+| 261221-5naq-M23 | src/cli/node-runs.ts | the brings of a project's tasks run at the same time | test/heavy/node-agents.test.ts: several reviews go to the node at once |

@@ -80,7 +80,7 @@ export type QueueAgentEntry = string | QueueAgent;
 export interface QueueSettings {
   readonly agents: readonly QueueAgentEntry[];
   readonly places: number;
-  /** The worker node this queue's checks run on; absent means the server's machine. */
+  /** The worker node this queue's checks, exec links and reviews run on; absent means the server's machine. */
   readonly workerNode?: string | undefined;
 }
 
