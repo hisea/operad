@@ -32,7 +32,8 @@ export const FILL = FILL_STYLE;
 /** The styles of a menu or a popover that comes in and goes out, from the corner of its anchor, with the pop shadow; `maxHeight` limits it. */
 export function popupMotion(side?: PopupSide, align?: PopupAlign, maxHeight?: number) {
   const styles = popupStyles(rules().menu, popupOrigin(side, align));
-  return { ...styles, popupStyle: [{ boxShadow: shadow("pop"), ...(maxHeight === undefined ? {} : { maxHeight }) }, styles.popupStyle] };
+  const popup = { ...styles, popupStyle: [{ boxShadow: shadow("pop") }, styles.popupStyle] };
+  return maxHeight === undefined ? popup : { ...popup, popupStyle: [...popup.popupStyle, { maxHeight }] };
 }
 
 // The block a person just opened, so that its content fades in once, as it is made; a block made again (a row of a list that comes
