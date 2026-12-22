@@ -521,4 +521,13 @@ describe("the wait of a check with two entries", () => {
     second?.onStart?.();
     expect(events).toEqual(["wait node", "wait node", "start"]);
   });
+
+  test("says that one entry has its place while another still waits", () => {
+    let begun = 0;
+    const [first, second] = groupWaitHooks({ onBegun: () => (begun += 1) }, 2);
+    second?.onWait?.("full");
+    expect(begun).toBe(0);
+    first?.onStart?.();
+    expect(begun).toBe(1);
+  });
 });

@@ -17,6 +17,7 @@ imported. The old app is retired.
 | `operad-path-check/` | the check that `app/operad.ts` finds `operad` through PATH's absolute folders |
 | `native/nsh-mermaid/` | the nsh module (Rust) that draws mermaid diagrams as SVG |
 | `native/nsh-keychain/` | the nsh module (Rust) that keeps secrets in the system keychain |
+| `native/nsh-appicon/` | the nsh module (Rust) that sets the running app's icon |
 | `test/` | `bun:test`: `test/logic/` the logic's tests, and `test/fake.ts`, the fake of the generated client shared by the tests |
 
 ## The Native Shell app
@@ -164,12 +165,16 @@ From `desktop/`:
 cd app && nsh run App.tsx         # the app, in a development host
 ```
 
-The app icon is `assets/icon/AppIcon-macos-1024.png`, named by `icon` in
-`app/nsh.json`. macOS does not mask an app's icon, so the file has Apple's icon
+The app icon is the operad mark in four looks, `assets/icon/<look>/` for
+`light`, `dark`, `paper` and `paper-dark`. The packaged app's own icon is the
+dark one, named by `icon` in `app/nsh.json`. In Settings > App icon a person
+chooses the look that the Dock and the app switcher show while the app runs
+(`appIcon` in `desktop.json`, dark at first); `native/nsh-appicon` sets it at
+each start and at once when it changes, as nsh sets the icon only once. macOS does not mask an app's icon, so the file has Apple's icon
 grid itself (an 824×824 body with continuous corners and a shadow on a
-1024×1024 canvas). `bun scripts/macos-icon.ts` makes it from the full-bleed
-`AppIcon-1024.png`; run it after a change to that. nsh takes one image, so the
-dark and tinted files are not used.
+1024×1024 canvas), `AppIcon-macos-1024.png`. `bun scripts/macos-icon.ts` makes
+it from the full-bleed `AppIcon-1024.png` beside it, for each look, with the copy
+in `app/icons/` that the app ships; run it after a change to one.
 
 `src/api/operad-api.ts` is also compiled by the root `tsconfig.json`, because
 the server's tests use the generated client.
