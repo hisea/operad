@@ -77,122 +77,120 @@ describe("finding a command", () => {
     expect(WINDOWS_PATHEXT_DEFAULT).toContain(".CMD");
   });
 
-  test("a shim's text resolves a script entry with the interpreter before it", () => {
-    expect(
-      parseShimProgram('"C:\\Program Files\\bun\\bun.exe" "%~dp0\\agent.js" %*', "C:\\tools"),
-    ).toEqual({
+  test.each([
+    {
+      names: "a script entry with the interpreter before it",
+      text: '"C:\\Program Files\\bun\\bun.exe" "%~dp0\\agent.js" %*',
+      env: {},
       path: "C:\\tools\\agent.js",
       argv: ["C:\\Program Files\\bun\\bun.exe", "C:\\tools\\agent.js"],
-    });
-  });
-
-  test("a shim's text that names only an executable resolves to that executable", () => {
-    expect(parseShimProgram('"C:\\Program Files\\Tool\\tool.exe" %*', "C:\\tools")).toEqual({
+    },
+    {
+      names: "only an executable",
+      text: '"C:\\Program Files\\Tool\\tool.exe" %*',
+      env: {},
       path: "C:\\Program Files\\Tool\\tool.exe",
       argv: ["C:\\Program Files\\Tool\\tool.exe"],
-    });
+    },
+    {
+      names: "a variable of the environment it runs in",
+      text: '"%TOOLS%\\agent.exe" %*',
+      env: { TOOLS: "C:\\tools" },
+      path: "C:\\tools\\agent.exe",
+      argv: ["C:\\tools\\agent.exe"],
+    },
+    {
+      // A variable that is not in the environment names no file.
+      names: "a variable that is not set",
+      text: '"%MISSING%\\agent.exe" %*',
+      env: {},
+      path: "\\agent.exe",
+      argv: ["\\agent.exe"],
+    },
+  ])("a shim's text that names $names is read so", ({ text, env, path, argv }) => {
+    expect(parseShimProgram(text, "C:\\tools", env)).toEqual({ path, argv });
   });
 
-  test("an npm .cmd shim is followed to the script entry it starts, never run itself", () => {
-    const shim = "C:\\bin\\agent.cmd";
-    const script = "C:\\bin\\node_modules\\agent\\cli.js";
-    const text = [
-      "@ECHO off",
-      "SETLOCAL",
-      'SET "dp0=%~dp0"',
-      'IF EXIST "%dp0%\\node.exe" (',
-      '  SET "_prog=%dp0%\\node.exe"',
-      ") ELSE (",
-      "  SET \"_prog=node\"",
-      ")",
-      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\agent\\cli.js" %*',
-    ].join("\r\n");
-    const found = findProgram("agent", {
-      host: host({
-        platform: "win32",
-        path: "C:\\bin",
-        files: [shim, script, "C:\\bin\\node.exe"],
-        text: { [shim]: text },
-        env: { PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-      }),
-    });
-    expect(found).toEqual({
-      path: script,
-      argv: ["C:\\bin\\node.exe", script],
-    });
-  });
+  const SHIM = "C:\\bin\\agent.cmd";
+  const SCRIPT = "C:\\bin\\node_modules\\agent\\cli.js";
+  const NATIVE = "C:\\Program Files\\Tool\\tool.exe";
+  /** The shim npm writes. */
+  const NPM_SHIM = [
+    "@ECHO off",
+    "SETLOCAL",
+    'SET "dp0=%~dp0"',
+    'IF EXIST "%dp0%\\node.exe" (',
+    '  SET "_prog=%dp0%\\node.exe"',
+    ") ELSE (",
+    '  SET "_prog=node"',
+    ")",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\agent\\cli.js" %*',
+  ].join("\r\n");
 
-  test("a shim's node.exe is used only when that file exists", () => {
-    const shim = "C:\\bin\\agent.cmd";
-    const script = "C:\\bin\\node_modules\\agent\\cli.js";
-    const text = [
-      "@ECHO off",
-      "SETLOCAL",
-      'SET "dp0=%~dp0"',
-      'IF EXIST "%dp0%\\node.exe" (',
-      '  SET "_prog=%dp0%\\node.exe"',
-      ") ELSE (",
-      '  SET "_prog=node"',
-      ")",
-      'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\agent\\cli.js" %*',
-    ].join("\r\n");
-    const found = findProgram("agent", {
-      host: host({
-        platform: "win32",
-        path: "C:\\bin",
-        files: [shim, script],
-        text: { [shim]: text },
-        env: { PATHEXT: ".COM;.EXE;.BAT;.CMD" },
-      }),
-    });
-    expect(found).toEqual({
-      path: script,
-      argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, script],
-    });
-  });
+  interface Shim {
+    readonly name: string;
+    readonly text: string;
+    /** The files there are beside the shim. */
+    readonly files: readonly string[];
+    readonly pathext?: string;
+    /** Nothing when the shim is not a program. */
+    readonly found: { readonly path: string; readonly argv: readonly string[] } | undefined;
+  }
 
-  test("a shim that names Bun itself gets the flags node files need", () => {
-    const shim = "C:\\bin\\agent.cmd";
-    const script = "C:\\bin\\agent.js";
-    const found = findProgram("agent", {
-      host: host({
-        platform: "win32",
-        path: "C:\\bin",
-        files: [shim, script, "C:\\bun\\bun.exe"],
-        text: { [shim]: '"C:\\bun\\bun.exe" "%~dp0\\agent.js" %*' },
-        env: { PATHEXT: ".CMD" },
-      }),
-    });
-    expect(found).toEqual({
-      path: script,
-      argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, script],
-    });
-  });
+  const shims: readonly Shim[] = [
+    {
+      name: "an npm .cmd shim is followed to the script entry it starts, never run itself",
+      text: NPM_SHIM,
+      files: [SCRIPT, "C:\\bin\\node.exe"],
+      pathext: ".COM;.EXE;.BAT;.CMD",
+      found: { path: SCRIPT, argv: ["C:\\bin\\node.exe", SCRIPT] },
+    },
+    {
+      name: "a shim's node.exe is used only when that file exists",
+      text: NPM_SHIM,
+      files: [SCRIPT],
+      pathext: ".COM;.EXE;.BAT;.CMD",
+      found: { path: SCRIPT, argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, SCRIPT] },
+    },
+    {
+      name: "a shim that names Bun itself gets the flags node files need",
+      text: '"C:\\bun\\bun.exe" "%~dp0\\agent.js" %*',
+      files: ["C:\\bin\\agent.js", "C:\\bun\\bun.exe"],
+      pathext: ".CMD",
+      found: { path: "C:\\bin\\agent.js", argv: ["C:\\bun\\bun.exe", ...BUN_SCRIPT_FLAGS, "C:\\bin\\agent.js"] },
+    },
+    {
+      name: "a .cmd shim to a native program is followed to that program",
+      text: `"${NATIVE}" %*`,
+      files: [NATIVE],
+      found: { path: NATIVE, argv: [NATIVE] },
+    },
+    {
+      name: "a shim that names no program that exists is not a program",
+      text: '"C:\\missing\\tool.exe" %*',
+      files: [],
+      found: undefined,
+    },
+    {
+      name: "a shim whose script target is missing does not fall back to node.exe",
+      text: '@ECHO off\r\n"%dp0%\\node.exe" "%~dp0%\\missing.js" %*\r\n',
+      files: ["C:\\bin\\node.exe"],
+      pathext: ".CMD",
+      found: undefined,
+    },
+  ];
 
-  test("a .cmd shim to a native program is followed to that program", () => {
-    const shim = "C:\\bin\\tool.cmd";
-    const program = "C:\\Program Files\\Tool\\tool.exe";
-    const found = findProgram("tool", {
-      host: host({
-        platform: "win32",
-        path: "C:\\bin",
-        files: [shim, program],
-        text: { [shim]: `"${program}" %*` },
-      }),
-    });
-    expect(found).toEqual({ path: program, argv: [program] });
-  });
-
-  test("a shim that names no program that exists is not a program", () => {
-    const shim = "C:\\bin\\tool.cmd";
-    const broken = host({
+  test.each([...shims])("$name", ({ text, files, pathext, found }) => {
+    const windows = host({
       platform: "win32",
       path: "C:\\bin",
-      files: [shim],
-      text: { [shim]: '"C:\\missing\\tool.exe" %*' },
+      files: [SHIM, ...files],
+      text: { [SHIM]: text },
+      env: pathext === undefined ? {} : { PATHEXT: pathext },
     });
-    expect(programBehindShim(shim, broken)).toBeUndefined();
-    expect(findProgram("tool", { host: broken })).toBeUndefined();
+    const program = findProgram("agent", { host: windows });
+    expect(program).toEqual(found === undefined ? undefined : { path: found.path, argv: [...found.argv] });
+    if (found === undefined) expect(programBehindShim(SHIM, windows)).toBeUndefined();
   });
 
   test("a script given as a path runs on Bun on Windows", () => {
@@ -207,68 +205,12 @@ describe("finding a command", () => {
     expect(findProgramPath(script, { host: host({ platform: "win32", files: [script] }) })).toBe(script);
   });
 
-  test("a shim's variables come from the environment it runs in", () => {
-    expect(
-      parseShimProgram('"%TOOLS%\\agent.exe" %*', "C:\\dir", {
-        TOOLS: "C:\\tools",
-      }),
-    ).toEqual({
-      path: "C:\\tools\\agent.exe",
-      argv: ["C:\\tools\\agent.exe"],
-    });
-    // A variable that is not in the environment names no file.
-    expect(parseShimProgram('"%MISSING%\\agent.exe" %*', "C:\\dir")).toEqual({
-      path: "\\agent.exe",
-      argv: ["\\agent.exe"],
-    });
-  });
-
-  test("a shim whose script target is missing does not fall back to node.exe", () => {
-    const shim = "C:\\bin\\agent.cmd";
-    const text = '@ECHO off\r\n"%dp0%\\node.exe" "%~dp0%\\missing.js" %*\r\n';
-    const found = findProgram("agent", {
-      host: host({
-        platform: "win32",
-        path: "C:\\bin",
-        files: [shim, "C:\\bin\\node.exe"],
-        text: { [shim]: text },
-        env: { PATHEXT: ".CMD" },
-      }),
-    });
-    expect(found).toBeUndefined();
-  });
-
-  test("PATH is case-sensitive off Windows", () => {
-    expect(
-      realCommandHost({ platform: "darwin", env: { Path: "/wrong", PATH: "/right" } }).path,
-    ).toBe("/right");
-    expect(
-      realCommandHost({ platform: "darwin", env: { Path: "/wrong" } }).path,
-    ).toBe("");
-    expect(
-      findProgram("tool", {
-        host: host({
-          platform: "darwin",
-          path: "/right",
-          files: ["/right/tool"],
-        }),
-      })?.path,
-    ).toBe("/right/tool");
-  });
-
-  test("the PATH variable is matched without case on Windows only", () => {
-    expect(
-      realCommandHost({ platform: "win32", env: { Path: "C:\\bin" } }).path,
-    ).toBe("C:\\bin");
-    expect(
-      realCommandHost({
-        platform: "darwin",
-        env: { Path: "/wrong", PATH: "/right" },
-      }).path,
-    ).toBe("/right");
-    expect(
-      realCommandHost({ platform: "darwin", env: { Path: "/wrong" } }).path,
-    ).toBe("");
+  test.each([
+    { given: "Windows, Path", platform: "win32" as const, env: { Path: "C:\\bin" }, path: "C:\\bin" },
+    { given: "macOS, Path and PATH", platform: "darwin" as const, env: { Path: "/wrong", PATH: "/right" }, path: "/right" },
+    { given: "macOS, only Path", platform: "darwin" as const, env: { Path: "/wrong" }, path: "" },
+  ])("the PATH variable is matched without case on Windows only: $given", ({ platform, env, path }) => {
+    expect(realCommandHost({ platform, env }).path).toBe(path);
   });
 
   test("a POSIX name and path are found as before", () => {
@@ -280,5 +222,7 @@ describe("finding a command", () => {
       }),
     });
     expect(found).toEqual({ path: "/opt/bin/agent", argv: ["/opt/bin/agent"] });
+    const alone = host({ platform: "darwin", path: "/right", files: ["/right/tool"] });
+    expect(findProgram("tool", { host: alone })?.path).toBe("/right/tool");
   });
 });
