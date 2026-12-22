@@ -6,6 +6,7 @@
 
 import { chainInput } from "./chain-run.ts";
 import { TaskStateError } from "./errors.ts";
+import { latestStartTime } from "./rules.ts";
 import type { OpenTaskInput, Task, TaskMessage } from "./types.ts";
 
 /** What a person reads when run now is refused because the last run has not ended. */
@@ -15,18 +16,37 @@ function ended(task: Task): boolean {
   return task.state === "done" || task.state === "closed";
 }
 
-/** The run a repeating task opened last, from all the tasks by id. */
+function compareOpened(left: Task, right: Task): number {
+  if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
+  const order = (left.createdOrder ?? 0) - (right.createdOrder ?? 0);
+  if (order !== 0) return order;
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/**
+ * The run a repeating task opened last, from all the tasks by id: the newest
+ * of its runs and the one it names. A server that stopped between saving a run
+ * and naming it left the name on an older one.
+ */
 export function lastRunOf(template: Task, map: ReadonlyMap<string, Task>): Task | undefined {
-  if (template.lastRunId !== undefined) {
-    const named = map.get(template.lastRunId);
-    if (named !== undefined) return named;
-  }
-  const runs = [...map.values()].filter((task) => task.seriesId === template.id);
-  runs.sort((left, right) => {
-    if (left.createdAt !== right.createdAt) return left.createdAt - right.createdAt;
-    return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-  });
-  return runs.at(-1);
+  const runs = [...map.values()].filter((task) => task.seriesId === template.id || task.id === template.lastRunId);
+  return runs.sort(compareOpened).at(-1);
+}
+
+/**
+ * What a repeating task has not recorded of a run it opened: the run is its
+ * last one but not the one it names, and the times that had come due when the
+ * run was made are that run's. A time that came due later is not.
+ */
+export function unrecordedRun(
+  template: Task,
+  map: ReadonlyMap<string, Task>,
+  at: number,
+): { readonly repeatAfter: number; readonly lastRunId: string } | undefined {
+  const last = lastRunOf(template, map);
+  if (last === undefined || last.id === template.lastRunId) return undefined;
+  const due = latestStartTime(template, Math.min(last.createdAt, at));
+  return due === undefined ? undefined : { repeatAfter: due.time, lastRunId: last.id };
 }
 
 /** Whether the last run has not ended, so a new run is not opened. */

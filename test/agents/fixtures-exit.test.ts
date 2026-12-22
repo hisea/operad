@@ -15,6 +15,7 @@ import {
   waitForPid,
   waitUntil,
 } from "../support.ts";
+import { STARTER_VARIABLE } from "../fixtures/waiting.ts";
 
 afterAll(cleanupTempRoots);
 
@@ -82,7 +83,7 @@ async function assertEndsWhenParentGone(
   const hostScript = [
     'const { spawn } = require("node:child_process");',
     'const { writeFileSync } = require("node:fs");',
-    `const child = spawn(process.execPath, [${JSON.stringify(fixture)}], { env: { ...process.env, ...${JSON.stringify(environment)} }, cwd: ${JSON.stringify(process.cwd())}, stdio: ["pipe", "ignore", "ignore"] });`,
+    `const child = spawn(process.execPath, [${JSON.stringify(fixture)}], { env: { ...process.env, ...${JSON.stringify(environment)}, ${STARTER_VARIABLE}: String(process.pid) }, cwd: ${JSON.stringify(process.cwd())}, stdio: ["pipe", "ignore", "ignore"] });`,
     `child.stdin.write(${JSON.stringify(RPC)});`,
     `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
     "setInterval(() => undefined, 1000);",
@@ -190,7 +191,7 @@ describe("the release wait helper", () => {
     const ready = join(root, "ready");
     const release = join(root, "release");
     const child = Bun.spawn([process.execPath, "-e", script], {
-      env: { ...process.env, WAIT_READY: ready, WAIT_RELEASE: release },
+      env: { ...process.env, [STARTER_VARIABLE]: String(process.pid), WAIT_READY: ready, WAIT_RELEASE: release },
       cwd: process.cwd(),
       stdin: "ignore",
       stdout: "ignore",
@@ -218,7 +219,7 @@ describe("the release wait helper", () => {
     const hostScript = [
       'const { spawn } = require("node:child_process");',
       'const { writeFileSync } = require("node:fs");',
-      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(script)}], { env: { ...process.env, WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)} }, stdio: "ignore" });`,
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(script)}], { env: { ...process.env, ${STARTER_VARIABLE}: String(process.pid), WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)} }, stdio: "ignore" });`,
       `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
       "setInterval(() => undefined, 1000);",
     ].join("\n");
@@ -273,7 +274,7 @@ describe("the release wait helper", () => {
     const hostScript = [
       'const { spawn } = require("node:child_process");',
       'const { writeFileSync } = require("node:fs");',
-      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(heldScript)}], { env: { ...process.env, WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)}, WAIT_GO: ${JSON.stringify(go)} }, stdio: "ignore" });`,
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(heldScript)}], { env: { ...process.env, ${STARTER_VARIABLE}: String(process.pid), WAIT_READY: ${JSON.stringify(ready)}, WAIT_RELEASE: ${JSON.stringify(release)}, WAIT_GO: ${JSON.stringify(go)} }, stdio: "ignore" });`,
       `writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));`,
       "setInterval(() => undefined, 1000);",
     ].join("\n");

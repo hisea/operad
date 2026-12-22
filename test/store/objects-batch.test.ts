@@ -87,6 +87,44 @@ describe("objects by id prefix", () => {
     expect(() => store.list("row", { prefix: "" })).toThrow(InvalidPayloadError);
     store.close();
   });
+
+  test("a cursor belongs to its prefix: with another one, or none, it is refused", async () => {
+    const { store } = await opened();
+    for (const id of ["a/1", "a/2", "b/1"]) store.put("row", id, {}, "seed");
+    const first = store.list("row", { prefix: "a/", limit: 1 });
+    const cursor = first.next ?? "";
+    expect(store.list("row", { prefix: "a/", limit: 1, cursor }).objects.map((object) => object.id)).toEqual(["a/2"]);
+    expect(() => store.list("row", { prefix: "b/", cursor })).toThrow();
+    expect(() => store.list("row", { cursor })).toThrow();
+    store.close();
+  });
+
+  test("a prefix that ends in U+D7FF lists its ids and not those from U+E000 on", async () => {
+    const { store } = await opened();
+    const prefix = "a\u{d7ff}";
+    for (const id of [prefix, `${prefix}z`, "a\u{e000}", "a\u{fffd}"]) store.put("row", id, {}, "seed");
+    expect(ids(store, "row", { prefix })).toEqual([prefix, `${prefix}z`]);
+    store.close();
+  });
+});
+
+describe("a snapshot", () => {
+  test("reads inside it see one state while another connection writes; a read after it sees the new one", async () => {
+    const { store, path } = await opened();
+    const other = openStore({ path });
+    store.put("row", "one", { n: 1 }, "seed");
+    const seen = store.snapshot(() => {
+      const before = store.get("row", "one")?.data;
+      other.put("row", "one", { n: 2 }, "test");
+      other.put("row", "two", { n: 2 }, "test");
+      return { before, after: store.get("row", "one")?.data, listed: ids(store, "row") };
+    });
+    expect(seen).toEqual({ before: { n: 1 }, after: { n: 1 }, listed: ["one"] });
+    expect(store.get("row", "one")?.data).toEqual({ n: 2 });
+    expect(ids(store, "row")).toEqual(["one", "two"]);
+    other.close();
+    store.close();
+  });
 });
 
 describe("several objects in one write", () => {

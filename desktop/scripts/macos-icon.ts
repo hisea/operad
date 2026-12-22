@@ -1,6 +1,6 @@
-// Writes assets/icon/AppIcon-macos-1024.png, the desktop app's icon on macOS,
-// from the full-bleed assets/icon/AppIcon-1024.png. macOS does not mask an app's
-// icon, so the file itself has Apple's icon grid: a 1024×1024 canvas, an 824×824
+// Writes assets/icon/<look>/AppIcon-macos-1024.png, the desktop app's icon on
+// macOS, from the full-bleed AppIcon-1024.png beside it, for each of the four
+// looks, and its copy in app/icons/. macOS does not mask an app's icon, so the file itself has Apple's icon grid: a 1024×1024 canvas, an 824×824
 // body in its middle, continuous corners and the drop shadow of Apple's
 // template. Run `bun scripts/macos-icon.ts` in desktop/ after a change to the
 // source; test/logic/appicons.test.ts fails while the icon is behind.
@@ -16,8 +16,12 @@ import { join } from "node:path";
 import { deflateSync, inflateSync } from "node:zlib";
 
 const icons = join(import.meta.dir, "..", "assets", "icon");
-export const SOURCE = join(icons, "AppIcon-1024.png");
-export const SHAPED = join(icons, "AppIcon-macos-1024.png");
+export const LOOKS = ["light", "dark", "paper", "paper-dark"] as const;
+export type Look = (typeof LOOKS)[number];
+export const sourceOf = (look: Look): string => join(icons, look, "AppIcon-1024.png");
+export const shapedOf = (look: Look): string => join(icons, look, "AppIcon-macos-1024.png");
+/** The copy the app ships, for the running app's icon and for Settings: nsh packs only files of the app's own folder. */
+export const shippedOf = (look: Look): string => join(import.meta.dir, "..", "app", "icons", `${look}.png`);
 
 const CANVAS = 1024;
 const BODY = 824;
@@ -237,4 +241,10 @@ function png({ width, height, pixels }: Image): Buffer {
   ]);
 }
 
-if (import.meta.main) writeFileSync(SHAPED, png(macosIcon(readPng(SOURCE))));
+if (import.meta.main) {
+  for (const look of LOOKS) {
+    const made = png(macosIcon(readPng(sourceOf(look))));
+    writeFileSync(shapedOf(look), made);
+    writeFileSync(shippedOf(look), made);
+  }
+}

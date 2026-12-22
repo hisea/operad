@@ -8,6 +8,7 @@ import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { AlertDialog } from "nsh/base";
 import { Keychain as NativeKeychain } from "nsh-keychain";
+import type { AppIconLook } from "../src/logic/appicon";
 import type { Choice } from "../src/logic/host";
 import type { FontChoice, Scale } from "../src/logic/fonts";
 import type { LanguageChoice } from "../src/logic/language";
@@ -16,6 +17,7 @@ import type { SessionPorts } from "../src/logic/session";
 import { listWidthOf, withListWidth } from "../src/logic/listwidth";
 import type { GroupKey, GroupsOpen } from "../src/logic/sidegroups";
 import {
+  appIconOf,
   askedOf,
   choiceOf,
   fontChoiceOf,
@@ -27,6 +29,7 @@ import {
   settingsFolderOf,
   sidebarClosedOf,
   transparencyOf,
+  withAppIcon,
   withAsked,
   withChoice,
   withFontChoice,
@@ -219,6 +222,16 @@ export async function readTransparency(): Promise<number> {
 /** Persists the sidebar's transparency in `desktop.json`, keeping every other key. */
 export async function writeTransparency(transparency: number): Promise<void> {
   await updateSettings((current) => withTransparency(current, transparency));
+}
+
+/** The app icon's look chosen in `desktop.json`, dark when it holds none. */
+export async function readAppIcon(): Promise<AppIconLook> {
+  return appIconOf(await readSettings());
+}
+
+/** Persists the app icon's look in `desktop.json`, keeping every other key. */
+export async function writeAppIcon(look: AppIconLook): Promise<void> {
+  await updateSettings((current) => withAppIcon(current, look));
 }
 
 /** Whether notifications are turned on in `desktop.json`; off when it does not say. */

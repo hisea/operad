@@ -245,6 +245,19 @@ describe("backups", () => {
     const backups = listMemoryBackups(r.home, "ada", "topics/tea.md");
     expect(backups.map((backup) => readFileSync(backup.file, "utf8"))).toEqual(["green\n"]);
   });
+
+  test("an accepted proposal puts damaged memory back first and says which files", () => {
+    const r = rig();
+    put(r.ada, "index.md", "- likes oolong\n");
+    backUpMemoryFile(r.home, r.ada, "index.md");
+    put(r.ada, "index.md", new Uint8Array(100));
+    const proposal = proposeMemoryChange(r.store, "ada", [{ path: "topics/tea.md", content: "oolong\n" }]);
+    answerProposalWith(r.store, proposal, true, [], r.clock);
+    const repaired: (readonly string[])[] = [];
+    finishProposal(r.store, proposal.id, { clock: r.clock, home: r.home, repaired: (_bot, paths) => repaired.push(paths) });
+    expect(text(r.ada, "index.md")).toBe("- likes oolong\n");
+    expect(repaired).toEqual([["index.md"]]);
+  });
 });
 
 describe("the daily snapshot", () => {

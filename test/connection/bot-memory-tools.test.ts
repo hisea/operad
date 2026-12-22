@@ -162,6 +162,24 @@ describe("anything else stays a proposal", () => {
   });
 });
 
+describe("putting a backup back through the bot's chat", () => {
+  test("the backup read_memory_file lists is restored by write_memory, and the server is told", async () => {
+    const f = await world();
+    const end = await round(f, { text: "Please remember that I like oolong." });
+    const said = "remember that I like oolong";
+    const first = await ok(f, "read_memory_file", { path: "index.md" }, f.token);
+    const before = readFileSync(index(f.ada), "utf8");
+    await ok(f, "write_memory", { path: "index.md", op: "add", text: "- likes oolong", version: first.version, said }, f.token);
+    const read = await ok(f, "read_memory_file", { path: "index.md" }, f.token);
+    const [backup] = read.backups as { readonly id: string }[];
+    const result = await ok(f, "write_memory", { path: "index.md", op: "restore", backup: backup?.id, version: read.version, said }, f.token);
+    await end();
+    expect(result.written).toBe(true);
+    expect(readFileSync(index(f.ada), "utf8")).toBe(before);
+    expect(f.written).toHaveLength(2);
+  });
+});
+
 describe("the check after a round", () => {
   test("takes a direct write as accepted, so the chat says nothing of it", async () => {
     const f = await world();
