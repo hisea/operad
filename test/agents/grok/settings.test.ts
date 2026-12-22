@@ -70,6 +70,17 @@ describe("grok's per-run deny rules", () => {
     expect(rules).not.toContain(`Read(${vault})`);
   });
 
+  test("a write path below a denied directory keeps the write deny of what lies beside it only", async () => {
+    const root = await tempRoot();
+    const vault = join(root, "vault");
+    const open = join(vault, "notes");
+    const rulesFile = join(vault, "RULES.md");
+    await Bun.write(rulesFile, "rules");
+    await Bun.write(join(open, "a.md"), "a");
+    const rules = await grokDenyRules({ denyPaths: [vault], readPaths: [vault], writePaths: [open] }, root);
+    expect(rules).toEqual([`Edit(${rulesFile})`, `Edit(${rulesFile}/**)`]);
+  });
+
   test("two read paths beside each other do not deny each other", async () => {
     const root = await tempRoot();
     const vault = join(root, "vault");

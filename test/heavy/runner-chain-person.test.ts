@@ -33,7 +33,7 @@ describe("a chain at a person link", () => {
       const second = w.open("second");
       commits(image, "a.txt", "Drawn.");
       const asked = await w.asked(first.id);
-      expect(asked).toMatchObject({ state: "pending", reason: "waiting for acceptance", chainRun: { position: 1 } });
+      expect(asked).toMatchObject({ state: "pending", reason: "waiting for you to approve the look link", chainRun: { position: 1 } });
       expect(asked.agent).toBeUndefined();
       expect(asked.step).toBeUndefined();
       expect(w.links(first.id)).toEqual(["1 image passed", "2 look open"]);
@@ -63,7 +63,7 @@ describe("a chain at a person link", () => {
       commits(await w.adapter.session(), "b.txt", "Written.");
       // It approved only the next link: the chain's end still waits for acceptance.
       const end = await w.reach(task.id, (item) => item.state === "pending" && item.links?.length === 4);
-      expect(end).toMatchObject({ accepted: false, reason: "waiting for acceptance", chainRun: { position: 4 } });
+      expect(end).toMatchObject({ accepted: false, reason: "waiting for you to accept the task", chainRun: { position: 4 } });
       w.accept(task.id);
       await w.done(task.id);
       expect(git(w.path, ["ls-tree", "--name-only", "main"]).split("\n")).toEqual([".gitignore", "a.txt", "b.txt"]);
@@ -368,7 +368,7 @@ describe("a server killed while the chain waits for the person", () => {
     const w = openChainWorld(root);
     try {
       await w.runner.sweepEnded();
-      expect(w.task(id)).toMatchObject({ state: "pending", reason: "waiting for acceptance" });
+      expect(w.task(id)).toMatchObject({ state: "pending", reason: "waiting for you to approve the look link" });
       expect(w.links(id)).toEqual(["1 code passed", "2 look open"]);
       expect(w.adapter.sessions).toHaveLength(0);
       w.accept(id);

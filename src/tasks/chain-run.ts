@@ -28,9 +28,7 @@ import {
 import type { ProjectSettings } from "./project-settings.ts";
 import { failureReturnTarget, personReplyReturnTarget } from "./rules.ts";
 import type { ChainRun, OpenTaskInput, Task, WorkResult } from "./types.ts";
-
-/** The reason a task shows while its chain's end is decided. */
-const WAITING = "waiting for acceptance";
+import { WAITING_FOR_ACCEPTANCE } from "./waiting.ts";
 
 const NO_PLACE = { agent: undefined, mergingRevision: undefined } as const;
 
@@ -164,7 +162,7 @@ function goOn(task: Task, run: ChainRun, now: number): Task {
   if (link === undefined && moved.changed !== true) {
     return { ...moved, state: "done", step: undefined, changed: false, result: moved.result ?? "" };
   }
-  if (link === undefined) return { ...moved, state: "pending", step: undefined, reason: WAITING };
+  if (link === undefined) return { ...moved, state: "pending", step: undefined, reason: WAITING_FOR_ACCEPTANCE };
   if (link.doer === "person") return waitForPerson(moved, now);
   if (link.reviews) return enterReview(moved, now);
   if (link.doer === "exec") {
@@ -348,7 +346,7 @@ export function withoutCheck(task: Task, wasAccepted: boolean, now: number): Tas
   if (!wasAccepted) return task;
   if (endsApproved(task)) return askPersonAgain(task, now);
   if (currentLink(task)?.reviews === true) return enterReview(task, now);
-  return { ...task, state: "pending", step: undefined, reason: WAITING, updatedAt: now };
+  return { ...task, state: "pending", step: undefined, reason: WAITING_FOR_ACCEPTANCE, updatedAt: now };
 }
 
 /** The text a separate link's task gets: the first message and the last result, or only what is new. */

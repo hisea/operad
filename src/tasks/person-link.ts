@@ -9,9 +9,7 @@ import type { ChainLink } from "./chain.ts";
 import { beginPersonLink, linkChainOf, taskLinks, type TaskLink } from "./links.ts";
 import { personLinkApprovesMerge, personReplyReturnTarget } from "./rules.ts";
 import type { Task } from "./types.ts";
-
-/** The reason a task shows while it waits for the person at a person link. */
-const WAITING = "waiting for acceptance";
+import { WAITING_FOR_ACCEPTANCE, waitingForApproval } from "./waiting.ts";
 
 /** The person link a chain stands at, whether it was opened yet or not. */
 export function personLinkAt(task: Task): ChainLink | undefined {
@@ -28,11 +26,12 @@ export function openPersonLink(task: Task): TaskLink | undefined {
 
 /** The chain waiting at the person link it stands at: its record opens here, unless it is open. */
 export function waitForPerson(task: Task, now: number): Task {
+  const kind = personLinkAt(task)?.kind;
   const waiting: Task = {
     ...task,
     state: "pending",
     step: undefined,
-    reason: WAITING,
+    reason: kind === undefined ? WAITING_FOR_ACCEPTANCE : waitingForApproval(kind),
     agent: undefined,
     agentModel: undefined,
     mergingRevision: undefined,

@@ -79,13 +79,30 @@ refuses to start at it.
 ## The knowledge base
 
 The knowledge base (the wiki) is shared by every bot and changes only by the
-person, but for new notes in its inbox (ADR 0002 D12). `botAccessProfile` puts
+person, but for new notes in its inbox and the folders the person lists in
+`knowledgeBase.writable` of `bots.json` (ADR 0002 D12). `botAccessProfile` puts
 its folder, and the folder it really is when a link leads to it, in `denyPaths`
 and `readPaths`: a bot's session reads it and no file tool or command of it
-writes there, the inbox included. The one way in is `add_knowledge_note`, which
-creates a new file and never opens one that is there. The table above holds for
-what each agent enforces; codex at `full` cannot write a knowledge base outside
-the folder it works in. The check after a round does not watch the knowledge
+writes there, the inbox included. The one way into the inbox is
+`add_knowledge_note`, which creates a new file and never opens one that is
+there.
+
+The listed folders are in the profile's `writePaths`, which lifts the deny of
+the folder that holds them and no other rule: a deny inside one (a bot's memory)
+still holds. The file tools write there without asking at `edits` and `full` and
+ask first at `plan`. A shell command is judged as anywhere else: at `edits` one
+that does more than read asks, at `full` it runs. Deleting has no rule of its
+own: a deletion is a command, so `rm` goes where a command that writes goes. A
+listed folder with `..`, a part that starts with a dot, or a symbolic link on
+its path (one that stays inside the knowledge base too) is refused when the
+settings are read; while the file is refused, bots write in no folder of the
+knowledge base. The limits below the table hold here too: a program started in a
+listed folder is not seen to change files outside it (`git` there can change the
+whole repository), and a link made later inside a listed folder is not followed.
+
+The table above holds for what each agent enforces; codex at `full` asks before
+it writes a knowledge base outside the folder it works in, and the profile
+answers. The check after a round does not watch the knowledge
 base.
 
 ## The tool servers of other makers
