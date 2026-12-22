@@ -271,6 +271,19 @@ export type ChatRow =
   /** The working line of a running task or turn: after the last message, a view of its own that reads the chat itself. */
   | { readonly kind: "working"; readonly key: string };
 
+/**
+ * The row where a run of a step begins, of rows from the oldest; -1 when there is none. It is the first message that is
+ * not before the run's start, with the messages just before it that have no reply: the time of a run that waited for a
+ * place begins after the messages it answers came.
+ */
+export function runBeginsAt(rows: readonly ChatRow[], start: number): number {
+  const first = rows.findIndex((row) => row.kind === "message" && row.message.time >= start);
+  const after = first >= 0 ? first : rows.findLastIndex((row) => row.kind === "message") + 1;
+  let at = after;
+  for (let row = rows[at - 1]; row?.kind === "message" && row.message.from !== "agent"; row = rows[at - 1]) at -= 1;
+  return first < 0 && at === after ? -1 : at;
+}
+
 /** What sits at the chat's foot: the open question(s) while any wait for an answer, otherwise the message field. */
 export type ChatFootKind = "question" | "message";
 

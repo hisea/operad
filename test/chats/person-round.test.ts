@@ -5,6 +5,7 @@
  */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AgentLimiter,
@@ -30,6 +31,7 @@ const SERVER: ChatMessageSender = { type: "server" };
 
 interface Extra {
   readonly mcpFor?: () => Promise<ChatMcp | undefined>;
+  readonly newMessageId?: () => string;
 }
 
 /** A bot's chat "c" and a task's chat "t" on one agent with one place, which a task "T-1" holds when `full`. */
@@ -44,6 +46,7 @@ async function world(full: boolean, extra: Extra = {}) {
     adapters: [adapter],
     sessions: new AgentSessions({ limiter }),
     taskChat: (id) => id === "t",
+    attachmentsDir: join(root, "attachments"),
     ...extra,
   });
   chats.open({ id: "c", agent: "fake", folder: root });
@@ -75,7 +78,7 @@ async function world(full: boolean, extra: Extra = {}) {
   };
   const texts = async (chat = "c"): Promise<string[]> =>
     (await chats.messages(chat)).map((message) => `${message.role}: ${message.text}`);
-  return { adapter, limiter, chats, task, follow, texts };
+  return { root, adapter, limiter, chats, task, follow, texts };
 }
 
 const waits = (place: ChatRoundPlace): boolean => place.waits;
@@ -218,6 +221,75 @@ describe("the person writes while a round of the same chat waits for a place", (
     expect(await f.chats.waiting("c")).toEqual([]);
     session.end("done");
     await told;
+  });
+
+  /** A background round held while it is made ready, and a message the person left waiting for its reply. */
+  async function held(extra: Extra = {}) {
+    const reached = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<undefined>();
+    let asked = 0;
+    const f = await world(true, {
+      mcpFor: () => {
+        asked += 1;
+        if (asked > 1) return Promise.resolve(undefined);
+        reached.resolve();
+        return gate.promise;
+      },
+      ...extra,
+    });
+    const place = f.follow("c");
+    const told = f.chats.sendMessage("c", { text: "task done" }, { sender: SERVER });
+    await reached.promise;
+    return { ...f, place, told, ready: () => gate.resolve(undefined) };
+  }
+
+  /** One round answers both messages, each once, and the round that waited never started its agent. */
+  async function answersBoth(f: Awaited<ReturnType<typeof held>>): Promise<void> {
+    const session = await f.adapter.session();
+    expect(session.request.prompt).toStartWith("task done\n\n---\n\nhello");
+    expect(f.limiter.holders("fake")).toEqual(["T-1"]);
+    expect(f.limiter.waiting("fake")).toBe(0);
+    session.text("both");
+    session.end("done");
+    await f.told;
+    expect(await f.texts()).toEqual(["person: task done", "person: hello", "agent: both"]);
+    expect(await f.chats.waiting("c")).toEqual([]);
+    expect(f.adapter.sessions).toHaveLength(1);
+  }
+
+  test("a waiting message sent now while the round is made ready is sent when the round comes to wait", async () => {
+    const f = await held();
+    const message = await f.chats.enqueue("c", { text: "hello" });
+    const sent = f.chats.sendWaitingNow("c", message?.id ?? "");
+    // It is being sent, and waits to hear of the round's agent.
+    expect(await f.chats.withdrawWaiting("c", message?.id ?? "")).toEqual({ ok: false, why: "sending" });
+    f.ready();
+    expect(await sent).toMatchObject({ ok: true });
+    await answersBoth(f);
+  });
+
+  test("a message stored while the round comes to wait starts it, though it was to wait for a reply", async () => {
+    const named = Promise.withResolvers<void>();
+    let ids = 0;
+    const f = await held({
+      newMessageId: () => {
+        ids += 1;
+        // The second message is the person's: it is named once it is known that it waits for a reply.
+        if (ids === 2) named.resolve();
+        return `m${ids}`;
+      },
+    });
+    // The file is a pipe: the message is kept only when it was written, after the round came to wait without seeing it.
+    const pipe = join(f.root, "pipe.txt");
+    expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+    const stored = f.chats.enqueue("c", { text: "hello", attachments: [{ path: pipe }] });
+    await named.promise;
+    f.ready();
+    await f.place.reaches(waits);
+    expect(f.adapter.sessions).toHaveLength(0);
+    await writeFile(pipe, "note");
+    expect((await stored)?.text).toBe("hello");
+    await answersBoth(f);
   });
 
   test("another message of the server does not move it, and it gets the next free place", async () => {

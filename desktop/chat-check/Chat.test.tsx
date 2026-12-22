@@ -1762,6 +1762,40 @@ test("a task whose round waits for a place says so with no time beside a still d
   expect(app.count("id:working-time")).toBe(1);
 });
 
+test("while a round waits for a place no clock of the task runs: not the working line's, the step's or its run's; then each counts from the agent's start", async () => {
+  const progress = [{ kind: "code", doer: "agent", state: "running", runs: 2, failures: 0, sentBack: 1, startedAt: 700_000 }];
+  const running = task("working", { step: "work", progress });
+  const detail = (start: number) => ({
+    ...running,
+    after: [],
+    checks: [],
+    doneBy: "accept",
+    openerMayAccept: false,
+    instructions: [],
+    reports: [],
+    chain: [{ kind: "code", doer: "agent", changes: true, reviews: false }],
+    links: [{ number: 1, kind: "code", state: "open", startedAt: 100_000, reenteredAt: [start] }],
+  });
+  const w = world(chat({ kind: "task", owner: "t9", task: running, waiting: [], waitsForPlace: true }));
+  w.answers["readTask"] = () => ({ value: detail(700_000) });
+  const { app, push } = await openChat(w, undefined, { time: 1_000_000 });
+  await app.waitFor("id:working-line >> text:waiting for a place");
+  await app.waitFor("id:link-line");
+  const times = (): readonly string[] => app.texts().filter((text) => /^(\d+m )?\d+s$/.test(text));
+  // The run was entered five minutes ago: it has no time while it waits, and none comes.
+  expect(times()).not.toContain("5m 0s");
+  await app.clock?.runFor(2_000);
+  expect(times().filter((text) => text.startsWith("5m"))).toEqual([]);
+  // The server moves the start of the step to when the agent began.
+  w.answers["readTask"] = () => ({ value: detail(1_002_000) });
+  await push(1, { type: "task", task: { ...running, updatedAt: 9 } }, "9");
+  await push(1, { type: "place", waits: false, runs: true });
+  await app.waitFor("id:working-line >> text:Thinking");
+  await app.clock?.runFor(3_000);
+  await app.waitUntil(() => times().filter((text) => text === "3s").length >= 2);
+  expect(times().filter((text) => text.startsWith("5m"))).toEqual([]);
+});
+
 test("an opened running task ends with a working line: action, object and time, hidden while words arrive and when not running", async () => {
   const running = task("working", { step: "work" });
   const w = world(chat({ kind: "task", owner: "t9", task: running }));
