@@ -7,6 +7,7 @@ import {
   DESKTOP_PACKAGE_COMMAND,
   HEAVY_LOCK_WAIT_LINE,
   LOCK_WAIT_LINE_MS,
+  PACKAGE_TEST_ENV,
   PHONE_COMMAND,
   REQUIRE_TOOLS_FLAG,
   SERVER_COMMAND,
@@ -65,6 +66,7 @@ const HEAVY_ROWS: {
   readonly files: readonly string[];
   readonly side?: "server" | "apps" | undefined;
   readonly all?: boolean | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
   readonly heavy: readonly string[];
 }[] = [
   { name: "documents", files: ["docs/a.md"], heavy: [] },
@@ -79,9 +81,21 @@ const HEAVY_ROWS: {
     heavy: [DESKTOP_PACKAGE_COMMAND],
   },
   {
+    name: "desktop packaging input off",
+    files: ["desktop/native/README.md"],
+    env: { [PACKAGE_TEST_ENV]: "0" },
+    heavy: [],
+  },
+  {
     name: "packaging script",
     files: ["scripts/check.ts"],
     heavy: [SERVER_COMMAND],
+  },
+  {
+    name: "packaging script off",
+    files: ["scripts/check.ts"],
+    env: { [PACKAGE_TEST_ENV]: "0" },
+    heavy: [],
   },
   { name: "apps server only", files: ["src/a.ts"], side: "apps", heavy: [] },
   {
@@ -100,10 +114,11 @@ const HEAVY_ROWS: {
 describe("the machine lock of the check", () => {
   test.each(HEAVY_ROWS)(
     "the plan names the heavy commands: $name",
-    ({ files, side, all, heavy }) => {
+    ({ files, side, all, env, heavy }) => {
       const plan = planForClassification(classifyChanges(files), {
         ...(side === undefined ? {} : { side }),
         ...(all === true ? { all: true, allReason: "forced" } : {}),
+        env: env ?? { [PACKAGE_TEST_ENV]: "1" },
       });
       expect(plan.commands.filter((entry) => entry.heavy).map((entry) => entry.command)).toEqual([
         ...heavy,

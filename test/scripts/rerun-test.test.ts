@@ -166,7 +166,7 @@ describe("scripts/rerun-test.ts", () => {
       const lines: string[] = [];
       const running = rerunTest("^packages the real desktop app$", {
         cwd: root,
-        env: { ...process.env },
+        env: { ...process.env, OPERAD_PACKAGE_TEST: "1" },
         lockPath,
         writeError: () => undefined,
         log: (line) => {
@@ -192,6 +192,42 @@ describe("scripts/rerun-test.ts", () => {
       release.resolve();
       releaseWait.resolve();
       await holder.catch(() => undefined);
+    }
+  });
+
+  test("a rerun of a packaging test with the variable unset does not take the heavy lock", async () => {
+    const root = await tempRoot();
+    const lockPath = join(root, "check.lock");
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = withLockFile(lockPath, async () => {
+      entered.resolve();
+      await release.promise;
+    }, { timeoutMs: Number.POSITIVE_INFINITY });
+    try {
+      await entered.promise;
+      const file = join(root, "test", "heavy", "desktop-package.test.ts");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(
+        file,
+        'import { expect, test } from "bun:test";\ntest("packages the real desktop app", () => { expect(1).toBe(1); });\n',
+      );
+      let touched = false;
+      const code = await rerunTest("^packages the real desktop app$", {
+        cwd: root,
+        env: { ...process.env, OPERAD_PACKAGE_TEST: "0" },
+        lockPath,
+        log: () => undefined,
+        lockWait: async () => {
+          touched = true;
+          throw new Error("the lock was touched");
+        },
+      });
+      expect(code).toBe(0);
+      expect(touched).toBe(false);
+    } finally {
+      release.resolve();
+      await holder;
     }
   });
 

@@ -157,6 +157,15 @@ export const SERIAL_TEST_FILES: readonly string[] = [
   DESKTOP_PACKAGE_TEST_FILE,
 ];
 
+/** The environment variable that lets the packaging test run before a release. */
+export const PACKAGE_TEST_ENV = "OPERAD_PACKAGE_TEST";
+/** Whether the packaging test's cases are on (off unless OPERAD_PACKAGE_TEST=1). */
+export function packageTestEnabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env[PACKAGE_TEST_ENV] === "1";
+}
+
 /** The environment variable that names the heavy check lock, for a test or a child run. */
 export const CHECK_LOCK_ENV = "OPERAD_CHECK_LOCK";
 /** How often a check waiting for a machine lock says again that it waits. */
@@ -267,7 +276,12 @@ function testTitlesIn(source: string): string[] {
 }
 
 /** Whether `pattern` names a test in a heavy Mac test file. */
-export function patternMatchesHeavyTest(cwd: string, pattern: string): boolean {
+export function patternMatchesHeavyTest(
+  cwd: string,
+  pattern: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (!packageTestEnabled(env)) return false;
   let wanted: RegExp;
   try {
     wanted = new RegExp(pattern);
@@ -527,6 +541,7 @@ export interface PlanOptions {
   readonly all?: boolean | undefined;
   readonly allReason?: string | undefined;
   readonly base?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
 export function planForClassification(
@@ -548,6 +563,7 @@ export function planForClassification(
   }
   const packagingChanged = classification.files.filter(isDesktopPackageInput);
   const packagingTestRuns = all || packagingChanged.length > 0;
+  const packageTest = packageTestEnabled(options.env);
   const packagingTestReason = all
     ? forcedReason
     : `packaging inputs changed: ${packagingChanged.join(", ")}`;
@@ -599,7 +615,7 @@ export function planForClassification(
     SERVER_COMMAND,
     all ? forcedReason : `server files changed${sharedNote}`,
     "no server files changed",
-    side !== "server" && packagingTestRuns,
+    side !== "server" && packagingTestRuns && packageTest,
   );
   if (apps && selected.has("server")) {
     left.push({
@@ -621,7 +637,7 @@ export function planForClassification(
     });
   }
   if (side !== "server" && packagingTestRuns && !selected.has("server")) {
-    commands.push({ command: DESKTOP_PACKAGE_COMMAND, reason: packagingTestReason, heavy: true });
+    commands.push({ command: DESKTOP_PACKAGE_COMMAND, reason: packagingTestReason, heavy: packageTest });
   }
   if (!packagingTestRuns) {
     skipped.push({ command: DESKTOP_PACKAGE_TEST_FILE, reason: packagingTestSkipReason });
@@ -684,6 +700,7 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: override ? `${CHECK_ALL_ENV} is set` : changed.reason,
       side: options.side,
+      env,
     });
   }
   const classification = classifyChanges(changed.files);
@@ -693,11 +710,13 @@ export function decideCheck(options: DecideOptions): CheckPlan {
       all: true,
       allReason: `${CHECK_ALL_ENV} is set`,
       side: options.side,
+      env,
     });
   }
   return planForClassification(classification, {
     base: changed.base,
     side: options.side,
+    env,
   });
 }
 

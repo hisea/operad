@@ -143,7 +143,7 @@ export async function rerunTest(pattern: string, options: RerunOptions): Promise
       removeScratch(scratch);
     }
   };
-  if (!patternMatchesHeavyTest(options.cwd, pattern)) return await run();
+  if (!patternMatchesHeavyTest(options.cwd, pattern, options.env)) return await run();
   return await withHeavyLock(run, {
     ...(options.lockPath === undefined ? {} : { lockPath: options.lockPath }),
     ...(options.lockClock === undefined ? {} : { clock: options.lockClock }),
