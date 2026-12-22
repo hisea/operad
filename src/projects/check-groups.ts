@@ -213,6 +213,8 @@ export interface PlacedChecksOptions {
   readonly kind: "task" | "merge";
   /** Whether each group takes a place in its queue (and a worker node's tree); false runs here without one. */
   readonly takesPlace: boolean;
+  /** Every task whose check runs in this placed check, such as a merge batch. */
+  readonly taskIds?: readonly string[] | undefined;
   /** The tree entries run in on this machine. */
   readonly localTree: string | undefined;
   readonly commands: readonly CheckCommand[];
@@ -336,6 +338,7 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
         ...(options.nodes === undefined ? {} : { nodes: options.nodes }),
         ...(options.env === undefined ? {} : { env: options.env }),
         ...(options.check.taskId === undefined ? {} : { taskId: options.check.taskId }),
+        taskIds: options.taskIds ?? (options.check.taskId === undefined ? [] : [options.check.taskId]),
         commands: commandLines,
       });
       if (ready.kind === "cancelled") return { kind: "cancelled" };
@@ -355,6 +358,7 @@ export async function runPlacedChecks(options: PlacedChecksOptions): Promise<Pla
         kind: options.kind,
         signal,
         ...(options.check.taskId === undefined ? {} : { taskId: options.check.taskId }),
+        taskIds: options.taskIds ?? (options.check.taskId === undefined ? [] : [options.check.taskId]),
         commands: commandLines,
         onAcquired: (token) => {
           placeToken = token;

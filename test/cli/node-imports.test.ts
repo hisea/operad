@@ -27,7 +27,10 @@ describe("the worker node's command", () => {
     expect(packages.every((name) => name.startsWith("node:") || name.startsWith("bun:"))).toBe(true);
     expect(files).toEqual([
       // What an agent's program gets of the environment: the same choice as on the server's machine.
+      "src/agents/adapter.ts",
+      "src/agents/pi/pi-install.ts",
       "src/agents/worker/environment.ts",
+      "src/cli/node-agents.ts",
       "src/cli/node-daemon.ts",
       "src/cli/node-runs.ts",
       "src/cli/node.ts",
@@ -35,12 +38,24 @@ describe("the worker node's command", () => {
       "src/connection/node-crypto.ts",
       "src/connection/node-version.ts",
       // Process groups, the sweep of what a run left and the lock that keeps a second daemon out: the server uses the same.
+      "src/platform/atomic-write.ts",
       "src/platform/command-program.ts",
+      "src/platform/detached.ts",
       "src/platform/file-lock.ts",
+      "src/platform/folder-holds.ts",
       "src/platform/git-program.ts",
+      "src/platform/index.ts",
       "src/platform/job-object.ts",
+      "src/platform/load.ts",
+      "src/platform/path-program.ts",
       "src/platform/process-group.ts",
+      "src/platform/process-tree.ts",
       "src/platform/process-watch.ts",
+      "src/platform/pty-start-gate.ts",
+      "src/platform/pty.ts",
+      "src/platform/serve-presence.ts",
+      "src/platform/sqlite-open.ts",
+      "src/platform/start-program.ts",
       "src/platform/step-reap.ts",
       "src/platform/support.ts",
       // The state of a work tree as a commit: the server puts the same one in the task's tree.
@@ -52,6 +67,11 @@ describe("the worker node's command", () => {
 
   test("the program that runs pi there needs no packages either: pi itself is the node's own", () => {
     const { packages } = graph(resolve(ROOT, "src/agents/pi/child.ts"));
+    expect(packages.filter((name) => !name.startsWith("node:") && !name.startsWith("bun:"))).toEqual([]);
+  });
+
+  test("nor does the program that runs claude there: its SDK is fetched when first needed", () => {
+    const { packages } = graph(resolve(ROOT, "src/agents/claude/child.ts"));
     expect(packages.filter((name) => !name.startsWith("node:") && !name.startsWith("bun:"))).toEqual([]);
   });
 

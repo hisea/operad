@@ -558,6 +558,7 @@ async function attemptLand(
         commit: headOf(gate),
         kind: "merge",
         takesPlace: runsCommands,
+        taskIds: entries.map((entry) => entry.task.id),
         localTree: gate,
         commands: checkCommands,
         prepare: prepareCommands,

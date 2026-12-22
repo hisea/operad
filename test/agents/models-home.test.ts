@@ -105,13 +105,13 @@ test("a new pi release is asked for its models again", async () => {
     expect(catalog.read("pi")).toEqual({ kind: "waiting" });
     await called(1);
     for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-    expect(catalog.read("pi")).toEqual({ kind: "listed", models: ["google/gemini-2.5-flash"] });
+    expect(catalog.read("pi")).toEqual({ kind: "listed", models: [{ value: "google/gemini-2.5-flash" }] });
     writeRelease("1.6.0");
     writeFileSync(join(agent, "install", "current-version"), "1.6.0\n");
     expect(catalog.read("pi")).toEqual({ kind: "waiting" });
     await called(2);
     for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-    expect(catalog.read("pi")).toEqual({ kind: "listed", models: ["google/gemini-2.5-flash"] });
+    expect(catalog.read("pi")).toEqual({ kind: "listed", models: [{ value: "google/gemini-2.5-flash" }] });
     expect(ran).toHaveLength(2);
   } finally {
     if (path === undefined) delete process.env.PATH;

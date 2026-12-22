@@ -95,7 +95,7 @@ function queueUnserved(store: Store, clock: () => number, places: QueuePlaces): 
 function reconcileWorkingAgents(store: Store, places: QueuePlaces): void {
   for (const task of listTasks(store, { state: "working" })) {
     if (task.agent === undefined || task.step === "merge" || task.step === "review") continue;
-    places.restore(task.id, task.agent);
+    places.restore(task.id, task.agent, task.owner);
   }
 }
 

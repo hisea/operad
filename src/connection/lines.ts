@@ -5,6 +5,9 @@
  * ServerLine beside each one (ADR 0002 D2).
  */
 
+import { localZone } from "../tasks/schedule.ts";
+import type { Task } from "../tasks/types.ts";
+
 export interface ServerLine {
   readonly code: string;
   readonly text: string;
@@ -244,6 +247,19 @@ function feedTaskLine(text: string, zone?: string): ServerLine | undefined {
   if (tail === "") return line("task-status", text, base);
   if (!tail.startsWith("\n\n")) return undefined;
   return line("task-status", text, { ...base, detail: tail.slice(2) });
+}
+
+/** The zone of a task's calendar rule when it is not this computer's. */
+export function scheduleZone(task: Pick<Task, "rules">): string | undefined {
+  const start = task.rules.start;
+  if (start?.kind !== "calendar" || start.zone === undefined || start.zone === localZone()) return undefined;
+  return start.zone;
+}
+
+/** The waiting reason line of a task, with its schedule's zone when it is not this computer's. */
+export function taskReasonLineFor(task: Pick<Task, "rules" | "reason">): ServerLine | undefined {
+  if (task.reason === undefined) return undefined;
+  return taskReasonLine(task.reason, scheduleZone(task));
 }
 
 /** The waiting reason of a task as a line a person reads, with the schedule's zone when it is not this computer's. */

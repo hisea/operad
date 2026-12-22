@@ -545,10 +545,12 @@ export interface Tasks {
   queuePlacesUsed(queue: string): number;
   /** How many places of one queue the tasks of one owner hold now. */
   queuePlacesUsedFor(owner: TaskOwner, queue: string): number;
+  /** The tasks of one owner that hold a place of their own queue now. */
+  activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[];
   /** Whether this task holds a place of its queue now. */
   taskHoldsPlace(id: string): boolean;
-  /** How many sessions of each agent the tasks run now, on every machine. */
-  agentSessionCounts(): Readonly<Record<string, number>>;
+  /** How many sessions of each agent the tasks run now, on every machine, for the owners named. */
+  agentSessionCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>>;
   /** Opens due repeat runs and starts every task that can start now. */
   tick(now?: number): TickResult;
   /** Alias of tick. */

@@ -39,8 +39,9 @@ export interface NodeCheckTarget {
   readonly timerClock?: Clock | undefined;
   readonly nodes?: WorkerNodeHost | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
-  /** The task whose check or command step this place belongs to. */
+  /** The tasks whose check or command step this place belongs to. */
   readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
   /** The commands that run in this place. */
   readonly commands?: readonly string[] | undefined;
 }
@@ -280,6 +281,7 @@ async function openReadyNode(
     signal: target.signal,
     line: checks.line,
     ...(target.taskId === undefined ? {} : { taskId: target.taskId }),
+    ...(target.taskIds === undefined ? {} : { taskIds: target.taskIds }),
     ...(target.commands === undefined ? {} : { commands: target.commands }),
     onAcquired: (granted) => {
       token = granted;

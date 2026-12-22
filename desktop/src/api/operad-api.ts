@@ -15,6 +15,11 @@ export interface Bot {
   readonly name: string;
   readonly agent: string;
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   readonly effort?: string;
   /**
    * The folder the bot works in: the shared bot folder unless the bot names its own. Its
@@ -170,6 +175,14 @@ export interface BotUpdate {
   readonly dreaming?: boolean;
 }
 
+/** One model an agent lists: its value and, when the agent gives one, the name to show. */
+export interface ModelOption {
+  /** What is stored, sent and passed to the agent. */
+  readonly value: string;
+  /** The name to show, when the agent gives one; absent when it gave none. */
+  readonly displayName?: string;
+}
+
 export interface AgentOption {
   readonly name: string;
   /** The access levels the agent can carry. */
@@ -187,6 +200,11 @@ export interface AgentOption {
    * the settings name.
    */
   readonly models: readonly string[];
+  /**
+   * The same models in the same order, each with the name the agent gave when it gave one.
+   * Absent from older servers.
+   */
+  readonly modelOptions?: readonly ModelOption[];
   /**
    * True when the agent has no way to list its models, or did not answer: a model may then be
    * typed, and the server does not refuse one.
@@ -381,6 +399,11 @@ export interface TaskSummary {
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   /** The id of the task's chat. */
   readonly chat: string;
   /** The id of the task this task reviews, when this task is a review. */
@@ -579,6 +602,11 @@ export interface TaskDetail {
   /** The agent that has the task, had it last, or is first in line for it. */
   readonly agent?: string;
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   readonly chat: string;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -784,6 +812,11 @@ export interface Scheduled {
   readonly runCount: number;
   /** The model its runs use, when one is named or resolved. */
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   /** How many of all its runs went wrong, however old. */
   readonly failedCount?: number;
   /** The latest five runs, newest first. */
@@ -1003,6 +1036,11 @@ export interface Chat {
   readonly owner: string;
   readonly agent?: string;
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   readonly context?: Context;
   readonly settings?: ChatSettings;
   /** True when the next message starts a new session. Absent otherwise, and from older servers. */
@@ -1035,6 +1073,11 @@ export interface ChatSettingValue {
   /** The value in force; absent when the agent's own is used. */
   readonly value?: string;
   /**
+   * The name to show of a model value, when its agent gives one; absent otherwise and from
+   * older servers.
+   */
+  readonly displayName?: string;
+  /**
    * True when none is chosen for this chat: it is the bot's own, or on another agent than the
    * bot's that agent's own.
    */
@@ -1057,6 +1100,11 @@ export interface ChatChoices {
    * bot's agent the bot's own, when they are not among them.
    */
   readonly models: readonly string[];
+  /**
+   * The same models in the same order, each with the name the agent gave when it gave one.
+   * Absent from older servers.
+   */
+  readonly modelOptions?: readonly ModelOption[];
   /**
    * True when the agent has no way to list its models, or did not answer: any model's name is
    * accepted.
@@ -1383,6 +1431,11 @@ export interface AgentSetting {
   readonly wallTimeSecs: number;
   readonly stallSecs: number;
   readonly model?: string;
+  /**
+   * The name to show of the model, when its agent gives one; absent otherwise and from older
+   * servers.
+   */
+  readonly modelDisplayName?: string;
   /** The ids of the usage rows of this agent's subscriptions. */
   readonly usage: readonly string[];
 }

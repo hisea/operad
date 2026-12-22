@@ -747,13 +747,17 @@ class TaskService implements Tasks {
     return this.places.queuePlacesUsedFor(owner, queue);
   }
 
+  activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[] {
+    return this.places.activeTaskPlaces(owner);
+  }
+
   taskHoldsPlace(id: string): boolean {
     const task = this.get(id);
     return task !== undefined && this.places.takesPlace(task);
   }
 
-  agentSessionCounts(): Readonly<Record<string, number>> {
-    return this.places.runningAgentCounts();
+  agentSessionCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>> {
+    return this.places.runningAgentCounts(owners);
   }
 
   tick(now?: number): TickResult {

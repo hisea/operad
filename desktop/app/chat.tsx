@@ -44,10 +44,11 @@ import type { Review } from "../src/api/operad-api";
 import { rememberAnswer, type ChatView, type FollowState } from "../src/logic/chatstate";
 import { ChatSession, type DetailLoad, type Sent } from "../src/logic/chatsession";
 import { chatRefusalLine, type MenuList } from "../src/logic/botmenu";
+import { modelTextFrom, modelTextOf } from "../src/logic/modelnames";
 import type { WaitingActions } from "./waiting";
 import type { Schedule } from "../src/logic/frames";
 import { memoryCard, saveMemoryRefusal } from "../src/logic/memoryhint";
-import { barPulses, formatDuration, checkDuration, checksFailed, shortModel, visibleCheck, workingDotPulses } from "../src/logic/steps";
+import { barPulses, formatDuration, checkDuration, checksFailed, visibleCheck, workingDotPulses } from "../src/logic/steps";
 import { stateIcon } from "../src/logic/stateicon";
 import { placeLine, workingLine, stepElapsedChangeIn, turnElapsedChangeIn, turnLine } from "../src/logic/working";
 import { taskIsAsking } from "../src/logic/tasks";
@@ -614,6 +615,7 @@ interface FootState {
   /** A bot's chat: the bot's name, which the message field names instead of the agent. */
   readonly botName?: string;
   readonly model?: string;
+  readonly modelDisplayName?: string;
   readonly context?: Context;
   readonly questions: readonly Question[];
   readonly hasTask: boolean;
@@ -622,7 +624,7 @@ interface FootState {
 }
 
 const sameFoot = (a: FootState | undefined, b: FootState | undefined): boolean =>
-  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.botName === b.botName && a.model === b.model && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask && a.bot === b.bot);
+  a === b || (a !== undefined && b !== undefined && a.kind === b.kind && a.agent === b.agent && a.botName === b.botName && a.model === b.model && a.modelDisplayName === b.modelDisplayName && a.context === b.context && a.questions === b.questions && a.hasTask === b.hasTask && a.bot === b.bot);
 
 const labelView = (context: RowContext): Parameters<typeof senderLabel>[1] => ({
   owner: context.owner,
@@ -824,6 +826,7 @@ function WorkingLineView(props: { readonly source: () => WorkingSource | undefin
 function ChatFoot(props: {
   readonly agent?: string;
   readonly model?: string;
+  readonly modelDisplayName?: string;
   readonly context?: Context;
   readonly draft: () => string;
   readonly onChange: (value: string) => void;
@@ -846,9 +849,13 @@ function ChatFoot(props: {
           onCompositionChange={props.onCompositionChange}
           onSubmit={props.onSend}
         >
-          {shortModel(props.model) === "" ? null : (
-            <Text testID="model-name" class="mr-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak">
-              {shortModel(props.model)}
+          {modelTextOf(props.model, props.modelDisplayName) === "" ? null : (
+            <Text
+              testID="model-name"
+              {...(props.model === undefined || props.model === "" ? {} : { tooltip: <Text class="text-xs text-ink">{props.model}</Text> })}
+              class="mr-[calc(var(--u)*6)] text-(length:--fs-ui-13) text-weak"
+            >
+              {modelTextOf(props.model, props.modelDisplayName)}
             </Text>
           )}
           <ContextRing context={props.context} />
@@ -1197,7 +1204,7 @@ export function ChatPage(props: ChatPageProps) {
     (): FootState | undefined => {
       const now = view();
       if (now === undefined) return undefined;
-      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, bot: now.kind === "bot", ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}), ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.context === undefined ? {} : { context: now.context }) };
+      return { kind: chatFootKind(now), questions: now.questions, hasTask: now.task !== undefined, bot: now.kind === "bot", ...(now.kind === "bot" ? { botName: ownerLabel({ type: "bot", id: now.owner }) } : {}), ...(now.agent === undefined ? {} : { agent: now.agent }), ...(now.model === undefined ? {} : { model: now.model }), ...(now.modelDisplayName === undefined ? {} : { modelDisplayName: now.modelDisplayName }), ...(now.context === undefined ? {} : { context: now.context }) };
     },
     { equals: sameFoot },
   );
@@ -1390,7 +1397,7 @@ export function ChatPage(props: ChatPageProps) {
   };
   const runsView = (): JSX.Element => (
     <StepRuns
-      agent={shortModel(untracked(taskNow)?.model)}
+      agent={modelTextFrom(untracked(taskNow))}
       open={runsAreOpen}
       scrollOffset={() => untracked(scrollOffset)}
       onToggle={() => {
@@ -1827,6 +1834,7 @@ export function ChatPage(props: ChatPageProps) {
               {...(now.agent === undefined ? {} : { agent: now.agent })}
               {...(now.botName === undefined ? {} : { name: now.botName })}
               {...(now.model === undefined ? {} : { model: now.model })}
+              {...(now.modelDisplayName === undefined ? {} : { modelDisplayName: now.modelDisplayName })}
               {...(now.context === undefined ? {} : { context: now.context })}
               running={running}
               onCompositionChange={(state) => composing.set(state)}
@@ -1855,6 +1863,7 @@ export function ChatPage(props: ChatPageProps) {
           <ChatFoot
             {...(now.agent === undefined ? {} : { agent: now.agent })}
             {...(now.model === undefined ? {} : { model: now.model })}
+            {...(now.modelDisplayName === undefined ? {} : { modelDisplayName: now.modelDisplayName })}
             {...(now.context === undefined ? {} : { context: now.context })}
             draft={draft}
             onChange={(value) => draft.set(value)}

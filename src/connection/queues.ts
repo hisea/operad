@@ -5,7 +5,7 @@
  * Places are asked of the scheduler, never counted again from the tasks.
  */
 
-import { checkQueueEntries, checkQueueUsed } from "../projects/check-queue.ts";
+import { checkQueueEntries } from "../projects/check-queue.ts";
 import { groupChecks } from "../projects/check-groups.ts";
 import { mergeRunPlan } from "../projects/merge.ts";
 import type { Store } from "../store/index.ts";
@@ -18,7 +18,7 @@ import { compareQueueTasks } from "../tasks/queue-places.ts";
 import { unfinishedAfter } from "../tasks/task-waits.ts";
 import type { Task, Tasks } from "../tasks/types.ts";
 import type { NodeState } from "./node-link.ts";
-import { taskReasonLine } from "./lines.ts";
+import { taskReasonLineFor } from "./lines.ts";
 import type { ServedProject } from "./tools.ts";
 import { workerNodeJson, workerNodesOf } from "./worker-nodes.ts";
 
@@ -90,7 +90,7 @@ function checkPlacements(
 
 function waitsFor(task: Task, map: ReadonlyMap<string, Task>): readonly string[] {
   if (task.state !== "queued" && task.state !== "pending") return [];
-  return unfinishedAfter(task, map);
+  return unfinishedAfter(task, map).filter((id) => map.has(id));
 }
 
 function taskEntry(
@@ -112,7 +112,7 @@ function taskEntry(
     since: task.stepAt ?? task.updatedAt,
     ...(task.reason === undefined
       ? {}
-      : { reason: task.reason, reasonLine: taskReasonLine(task.reason) }),
+      : { reason: task.reason, reasonLine: taskReasonLineFor(task) }),
     waitsFor: [...waits],
     ...(commands.length === 0 ? {} : { checks: [...commands] }),
   };
@@ -126,12 +126,9 @@ function projectQueues(
 ): Json {
   const settings = project.projects.settings();
   const path = project.projects.projectPath;
-  const active = checkQueueEntries(path);
-  const activeByQueue = new Map<string, readonly (typeof active)[number][]>();
-  for (const entry of active) {
-    activeByQueue.set(entry.queue, [...(activeByQueue.get(entry.queue) ?? []), entry]);
-  }
-  const usedChecks = checkQueueUsed(path);
+  const owner = { type: "project" as const, id: project.id };
+  const activeOwn = tasks.activeTaskPlaces(owner);
+  const activeChecks = checkQueueEntries(path);
   const placements = new Map<string, Map<string, { readonly task: Task; readonly placement: Placement }>>();
   const add = (queue: string, task: Task, placement: Placement): void => {
     if (settings.queues[queue] === undefined) return;
@@ -148,23 +145,36 @@ function projectQueues(
     });
     placements.set(queue, inQueue);
   };
+  for (const place of activeOwn) {
+    const task = map.get(place.taskId);
+    if (task === undefined || task.state === "done" || task.state === "closed") continue;
+    add(place.queue, task, { queue: place.queue, holds: true });
+  }
+  for (const entry of activeChecks) {
+    if (settings.queues[entry.queue] === undefined) continue;
+    const ids = entry.taskIds ?? (entry.taskId === undefined ? [] : [entry.taskId]);
+    for (const id of ids) {
+      const task = map.get(id);
+      if (task === undefined || task.state === "done" || task.state === "closed") continue;
+      add(entry.queue, task, {
+        queue: entry.queue,
+        holds: true,
+        ...(entry.commands === undefined ? {} : { commands: entry.commands }),
+      });
+    }
+  }
   for (const task of map.values()) {
     if (task.state === "done" || task.state === "closed") continue;
-    const own = task.rules.queue;
-    const ownHolds = tasks.taskHoldsPlace(task.id);
-    const checks = checkPlacements(task, settings, path, store);
-    let added = false;
-    for (const placement of checks) {
-      const held =
-        activeByQueue.get(placement.queue)?.some((entry) => entry.taskId === task.id) === true;
-      add(placement.queue, task, { ...placement, holds: held });
-      added = true;
+    const heldQueues = new Set<string>();
+    for (const [queue, inQueue] of placements) {
+      if (inQueue.get(task.id)?.placement.holds === true) heldQueues.add(queue);
     }
-    if (ownHolds) {
-      add(own, task, { queue: own, holds: true });
-      added = true;
+    const waiting = checkPlacements(task, settings, path, store).filter((item) => !heldQueues.has(item.queue));
+    if (waiting.length > 0) {
+      for (const placement of waiting) add(placement.queue, task, { ...placement, holds: false });
+    } else if (heldQueues.size === 0) {
+      add(task.rules.queue, task, { queue: task.rules.queue, holds: false });
     }
-    if (!added) add(own, task, { queue: own, holds: false });
   }
   const queues: Json[] = [];
   for (const [name, queue] of Object.entries(settings.queues)) {
@@ -178,8 +188,8 @@ function projectQueues(
       name,
       places: queue.places,
       used:
-        tasks.queuePlacesUsedFor({ type: "project", id: project.id }, name) +
-        (usedChecks[name] ?? 0),
+        activeOwn.filter((place) => place.queue === name).length +
+        activeChecks.filter((entry) => entry.queue === name).length,
       ...(queue.workerNode === undefined ? {} : { workerNode: queue.workerNode }),
       tasks: entries,
     });
@@ -189,17 +199,17 @@ function projectQueues(
 
 /** The queues answer shared by the HTTP read and the queue_status tool. */
 export function queueStatus(options: QueueStatusOptions): Json {
-  const projectTasks = new Map<string, Tasks>();
-  for (const project of options.served) projectTasks.set(project.id, project.projects.tasks);
+  const owners = options.served.map((project) => ({ type: "project" as const, id: project.id }));
+  const projectTasks = new Set<Tasks>();
+  for (const project of options.served) projectTasks.add(project.projects.tasks);
   const projects = options.served.map((project) =>
     projectQueues(project, project.projects.tasks, new Map(project.projects.tasks.list({
       owner: { type: "project", id: project.id },
     }).map((task) => [task.id, task])), options.store),
   );
   const counts: Record<string, number> = {};
-  const allTasks = new Set<Tasks>([...projectTasks.values(), ...(options.tasks === undefined ? [] : [options.tasks])]);
-  for (const tasks of allTasks) {
-    for (const [agent, used] of Object.entries(tasks.agentSessionCounts())) {
+  for (const tasks of projectTasks) {
+    for (const [agent, used] of Object.entries(tasks.agentSessionCounts(owners))) {
       counts[agent] = (counts[agent] ?? 0) + used;
     }
   }
@@ -208,7 +218,14 @@ export function queueStatus(options: QueueStatusOptions): Json {
     name,
     used: counts[name] ?? 0,
   }));
-  const nodes = workerNodesOf(options.store, options.workerNodes).map(workerNodeJson);
+  const wantedNodes = new Set<string>();
+  for (const project of options.served) {
+    for (const queue of Object.values(project.projects.settings().queues)) {
+      if (queue.workerNode !== undefined) wantedNodes.add(queue.workerNode);
+    }
+  }
+  const nodes = workerNodesOf(options.store, options.workerNodes)
+    .filter((state) => wantedNodes.has(state.node))
+    .map(workerNodeJson);
   return { projects, agents, nodes };
 }
-

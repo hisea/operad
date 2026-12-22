@@ -5,7 +5,8 @@
  * The desktop's own list keeps its own copy of these rules in its page.
  */
 import type { Inbox, InboxItem, Owner, TaskSummary } from "../api/operad-api";
-import { ago, shortModel } from "./steps";
+import { modelTextFrom } from "./modelnames";
+import { ago } from "./steps";
 import { questionHeading } from "./serverquestion";
 import { taskNote } from "./tasks";
 import { WORDS } from "./words";
@@ -84,6 +85,6 @@ export function inboxItems(inbox: Inbox | undefined): readonly InboxItem[] {
  * short name, then the step's word (or the reason), joined as the words join.
  */
 export function workingLine(task: TaskSummary, now: number = Date.now()): string {
-  const parts = [shortModel(task.model), taskNote(task, now) ?? ""].filter((part) => part !== "");
+  const parts = [modelTextFrom(task), taskNote(task, now) ?? ""].filter((part) => part !== "");
   return WORDS.joined(parts);
 }

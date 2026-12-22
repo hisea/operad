@@ -5,7 +5,7 @@
  */
 
 import type { SecretMask } from "../chats/secret-mask.ts";
-import type { AgentAnswer } from "../agents/index.ts";
+import type { AgentAnswer, ModelCatalog } from "../agents/index.ts";
 import type { ChatMessage, Chats, PendingQuestion } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import { BotError } from "../bots/index.ts";
@@ -70,6 +70,8 @@ export interface ToolContext {
   readonly home?: string | undefined;
   /** The agents this server can run, for the agent of a project a bot proposes. */
   readonly agentNames?: readonly string[] | undefined;
+  /** What the agents say of their models, for the names shown in the project questions. */
+  readonly models?: ModelCatalog | undefined;
   readonly clock?: (() => number) | undefined;
   /** Told when a bot wrote these files of its own memory directly, so the check after a round takes them as accepted. */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;

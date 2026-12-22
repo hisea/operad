@@ -22,6 +22,7 @@
  * stream, and the node answers with short requests on its session.
  */
 
+import { NODE_AGENTS } from "../agents/adapter.ts";
 import { randomId, serverProofText, nodeProofText, signText, verifyText, isPublicKey, NODE_HEARTBEAT_MS, NODE_MISSED_HEARTBEATS, NODE_PATHS, NODE_SESSION_HEADER, type Challenge } from "./node-crypto.ts";
 import { dropExpiredJoinCodes, JOIN_CODE_TTL_MS, JoinRefusal, listNodeKeys, markNodeSeen, nodeKey, NODE_KEY_OBJECT_TYPE, NODE_REMOVED_CAUSE, useJoinCode, type ServerKey } from "./node-keys.ts";
 import type { Clock } from "../platform/process-group.ts";
@@ -117,6 +118,16 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | undef
   } catch {
     return undefined;
   }
+}
+
+/** What a node says it has, for the log: ", with claude 2.1.355 and pi 1.10.0". */
+export function agentsSaid(value: unknown): string {
+  if (typeof value !== "object" || value === null) return "";
+  const said = NODE_AGENTS.flatMap((agent) => {
+    const version: unknown = Reflect.get(value, agent);
+    return typeof version === "string" && /^[\w.+-]{1,40}$/.test(version) ? [`${agent} ${version}`] : [];
+  });
+  return said.length === 0 ? ", with no agent" : `, with ${said.join(" and ")}`;
 }
 
 function gitArchive(version: ServerVersion): ReadableStream<Uint8Array> {
@@ -282,7 +293,7 @@ export function startNodeLink(options: NodeLinkOptions): NodeLink {
           }, heartbeatMs);
         };
         ping();
-        log(`worker node ${node}: online, version ${commit.slice(0, 12)}${commit === serverCommit ? "" : ` (the server runs ${serverCommit.slice(0, 12)})`}`);
+        log(`worker node ${node}: online, version ${commit.slice(0, 12)}${commit === serverCommit ? "" : ` (the server runs ${serverCommit.slice(0, 12)})`}${agentsSaid(body?.agents)}`);
         // A node on another version is never sent work: it takes the server's version and starts again.
         const current = commit === serverCommit;
         send({ type: "welcome", session: made.id, commit: serverCommit, heartbeatMs, runs: current ? work.runsOf(node) : [] });

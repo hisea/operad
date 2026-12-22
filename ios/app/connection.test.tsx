@@ -1,6 +1,7 @@
 // The connection on its own (`nsh test connection.test.tsx`): the ports are
 // maps and a made-up fetch; the server is never reached.
 import { expect, test } from "nsh/test";
+import { READ_GAP_MS } from "../../desktop/src/logic/changes";
 import { ATTEMPT_MS, Connection, LINE_AFTER_MS, RETRY_MS, type ConnectionPorts } from "./connection";
 import { SERVER, TOKEN } from "./stand-in";
 
@@ -338,4 +339,44 @@ test("a request through the node counts its limit from when the node runs", asyn
   expect(h.requests[0]?.ended).toBe(false);
   await h.clock.advance(1);
   expect(h.requests[0]?.ended).toBe(true);
+});
+
+test("a wiki list read asked for before the client is there reads once the client is", async () => {
+  const clock = new HandClock();
+  let wikiReads = 0;
+  const connection = new Connection(
+    {
+      readChoice: () => Promise.resolve({ kind: "remote", address: SERVER }),
+      writeChoice: () => Promise.resolve(),
+      keychain: {
+        get: () => Promise.resolve(TOKEN),
+        set: () => Promise.resolve(),
+        delete: () => Promise.resolve(),
+      },
+      local: () => Promise.resolve({ state: "declined" }),
+      fetch: (url) => {
+        if (String(url).endsWith("/v1/events")) return new Promise<Response>(() => undefined);
+        if (String(url).endsWith("/v1/wiki")) {
+          wikiReads += 1;
+          return Promise.resolve(json(200, { notes: [{ path: "a.md", name: "a" }] }));
+        }
+        return Promise.resolve(okAnswer(String(url)));
+      },
+      forget: () => Promise.resolve(),
+    },
+    clock,
+  );
+  const release = connection.holdWikiView();
+  connection.wikiNotes.reload();
+  await settle();
+  expect(wikiReads).toBe(0);
+  expect(connection.wikiNotes.value()).toBeUndefined();
+  await connection.start();
+  await settle();
+  await clock.advance(READ_GAP_MS);
+  await settle();
+  expect(wikiReads).toBe(1);
+  expect(connection.wikiNotes.value()?.notes).toHaveLength(1);
+  release();
+  connection.wikiNotes.dispose();
 });

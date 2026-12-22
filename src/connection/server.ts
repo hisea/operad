@@ -7,6 +7,7 @@
  */
 
 import type { SecretMask } from "../chats/secret-mask.ts";
+import type { ModelCatalog } from "../agents/index.ts";
 import type { OwnSearch } from "../bots/index.ts";
 import type { Chats } from "../chats/index.ts";
 import type { Store } from "../store/index.ts";
@@ -83,6 +84,8 @@ export interface McpServerOptions {
   readonly home?: string | undefined;
   /** The agents this server can run; defaults to the resources'. */
   readonly agentNames?: readonly string[] | undefined;
+  /** What the agents say of their models; defaults to the resources'. */
+  readonly models?: ModelCatalog | undefined;
   /** Told when a bot wrote files of its own memory directly (`bot-memory-tools.ts`). */
   readonly memoryWritten?: ((bot: string, paths: readonly string[]) => void) | undefined;
   /** The worker node endpoint (`node-link.ts`); without it no node can connect. */
@@ -111,6 +114,10 @@ function homeOf(options: McpServerOptions): string | undefined {
 
 function agentNamesOf(options: McpServerOptions): readonly string[] | undefined {
   return options.agentNames ?? options.resources?.agentNames;
+}
+
+function modelsOf(options: McpServerOptions): ModelCatalog | undefined {
+  return options.models ?? options.resources?.models;
 }
 
 export function startMcpServer(options: McpServerOptions): McpServer {
@@ -231,6 +238,7 @@ export function startMcpServer(options: McpServerOptions): McpServer {
       ...(options.mask === undefined ? {} : { mask: options.mask }),
       ...(homeOf(options) === undefined ? {} : { home: homeOf(options) }),
       ...(agentNamesOf(options) === undefined ? {} : { agentNames: agentNamesOf(options) }),
+      ...(modelsOf(options) === undefined ? {} : { models: modelsOf(options) }),
       ...(options.now === undefined ? {} : { clock: options.now }),
       ...(options.memoryWritten === undefined ? {} : { memoryWritten: options.memoryWritten }),
       ...((options.tasks ?? options.resources?.tasks) === undefined

@@ -108,6 +108,7 @@ export interface CheckPlaceEntry {
   readonly queue: string;
   readonly kind: CheckRunKind;
   readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
   readonly commands?: readonly string[] | undefined;
 }
 
@@ -120,6 +121,7 @@ interface PlaceMeta {
   readonly queue: string;
   readonly kind: CheckRunKind;
   readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
   readonly commands?: readonly string[] | undefined;
   readonly onAcquired?: ((token: number) => void) | undefined;
 }
@@ -161,12 +163,13 @@ function notifyChange(): void {
 }
 
 function addEntry(state: CheckQueueState, meta: PlaceMeta): void {
+  const taskIds = meta.taskIds ?? (meta.taskId === undefined ? [] : [meta.taskId]);
   const entry: ActiveEntry = {
     token: nextToken++,
     projectPath: state.projectPath,
     queue: meta.queue,
     kind: meta.kind,
-    ...(meta.taskId === undefined ? {} : { taskId: meta.taskId }),
+    ...(taskIds.length === 0 ? {} : { taskId: taskIds[0], taskIds }),
     ...(meta.commands === undefined ? {} : { commands: meta.commands }),
   };
   state.entries.push(entry);
@@ -203,8 +206,9 @@ export interface AcquireCheckPlaceOptions extends CheckWaitHooks {
   readonly signal?: AbortSignal | undefined;
   /** The queue's own line, when it is not the project's checks queue. */
   readonly line?: string | undefined;
-  /** The task whose check or command step takes this place, for the queues answer. */
+  /** The tasks whose check or command step takes this place, for the queues answer. */
   readonly taskId?: string | undefined;
+  readonly taskIds?: readonly string[] | undefined;
   /** The commands that run in this place, for the queues answer. */
   readonly commands?: readonly string[] | undefined;
   /** Receives the place's token, to give back this exact place. */
@@ -248,6 +252,7 @@ export function acquireCheckPlace(options: AcquireCheckPlaceOptions): Promise<bo
     queue: options.queue,
     kind: options.kind,
     ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+    ...(options.taskIds === undefined ? {} : { taskIds: options.taskIds }),
     ...(options.commands === undefined ? {} : { commands: options.commands }),
     ...(options.onAcquired === undefined ? {} : { onAcquired: options.onAcquired }),
   };
@@ -306,6 +311,7 @@ export function checkQueueEntries(projectPath: string): readonly CheckPlaceEntry
         queue: entry.queue,
         kind: entry.kind,
         ...(entry.taskId === undefined ? {} : { taskId: entry.taskId }),
+        ...(entry.taskIds === undefined ? {} : { taskIds: entry.taskIds }),
         ...(entry.commands === undefined ? {} : { commands: entry.commands }),
       });
     }

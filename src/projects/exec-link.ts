@@ -92,6 +92,7 @@ async function takePlace(
       kind: "task",
       signal,
       taskId: options.task.id,
+      taskIds: [options.task.id],
       commands,
       onAcquired: (granted) => {
         token = granted;
@@ -116,6 +117,7 @@ async function takePlace(
     nodes: options.nodes,
     env: options.env,
     taskId: options.task.id,
+    taskIds: [options.task.id],
     commands,
   });
   if (ready.kind === "cancelled") return CANCELLED;

@@ -78,6 +78,7 @@ export class QueuePlaces {
   private readonly limiter: AgentLimiter;
   private homeAgents: AgentsSettings;
   private readonly agentPlaces = new Map<string, AgentPlace>();
+  private readonly agentOwners = new Map<string, TaskOwner>();
   private readonly projectSettingsByOwner = new Map<string, ProjectSettings>();
   private readonly unservedProjects = new Set<string>();
   private globalProjectSettings: ProjectSettings | undefined;
@@ -114,9 +115,10 @@ export class QueuePlaces {
   }
 
   /** Counts the agent a task had before a restart as its own again. */
-  restore(id: string, agent: string): void {
+  restore(id: string, agent: string, owner?: TaskOwner): void {
     const place = this.limiter.restore(agent, id);
     this.agentPlaces.set(id, place);
+    if (owner !== undefined) this.agentOwners.set(id, owner);
   }
 
   private applyProjectSource(source: ProjectSettingsSource): void {
@@ -254,11 +256,26 @@ export class QueuePlaces {
     return listTasks(this.store, { owner, queue }).filter((task) => this.takesPlace(task)).length;
   }
 
-  /** How many sessions of each agent the tasks run now, on every machine. */
-  runningAgentCounts(): Readonly<Record<string, number>> {
+  /** The tasks of one owner that hold a place of their own queue now. */
+  activeTaskPlaces(owner: TaskOwner): readonly { readonly queue: string; readonly taskId: string }[] {
+    return listTasks(this.store, { owner }).filter((task) => this.takesPlace(task)).map((task) => ({
+      queue: task.rules.queue,
+      taskId: task.id,
+    }));
+  }
+
+  /** How many sessions of each agent the tasks run now, on every machine, for the owners named. */
+  runningAgentCounts(owners?: readonly TaskOwner[]): Readonly<Record<string, number>> {
+    const allowed = owners === undefined
+      ? undefined
+      : new Set(owners.map((owner) => `${owner.type}:${owner.id}`));
     const counts: Record<string, number> = {};
-    for (const place of this.agentPlaces.values()) {
+    for (const [id, place] of this.agentPlaces) {
       if (!place.held) continue;
+      if (allowed !== undefined) {
+        const owner = this.agentOwners.get(id);
+        if (owner === undefined || !allowed.has(`${owner.type}:${owner.id}`)) continue;
+      }
       counts[place.agent] = (counts[place.agent] ?? 0) + 1;
     }
     return counts;
@@ -439,6 +456,7 @@ export class QueuePlaces {
       const place = this.limiter.tryAcquire(entry.agent, { holder: task.id });
       if (place !== undefined) {
         this.agentPlaces.set(task.id, place);
+        this.agentOwners.set(task.id, task.owner);
         const model = this.modelForAgent(task, entry.agent, all);
         return {
           agent: entry.agent,
@@ -473,10 +491,14 @@ export class QueuePlaces {
     if (place === undefined) return;
     this.stopTaskSession(id);
     if (agentPlaceClaimed(place)) {
-      if (!place.held) this.agentPlaces.delete(id);
+      if (!place.held) {
+        this.agentPlaces.delete(id);
+        this.agentOwners.delete(id);
+      }
       return;
     }
     place.release();
     this.agentPlaces.delete(id);
+    this.agentOwners.delete(id);
   }
 }

@@ -1,4 +1,4 @@
-/** Which folders a worker node keeps: a real server child, a real daemon child and a real pi, with a model service of the test's own. */
+/** Which folders a worker node keeps: a real server child, a real daemon child and a real pi or the scripted claude, with a model service of the test's own. */
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { nodeTaskKey } from "../../src/projects/node-session.ts";
 import { WAITING_FOR_ACCEPTANCE } from "../../src/tasks/waiting.ts";
 import type { ModelRequest } from "../fixtures/fake-model.ts";
-import { connected, findings, MINOR, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world, type World } from "../fixtures/node-agent-world.ts";
+import { AGENTS, connected, findings, MINOR, reach, reviewing, SERVER, stopAgentWorld, tasksFolder, world as worldOf, type World } from "../fixtures/node-agent-world.ts";
 import { joinedFolder, startDaemon, startServer, type Daemon, type Served } from "../fixtures/node-world.ts";
 import { git } from "../fixtures/runner-world.ts";
 import { waitLine } from "../fixtures/wait-line.ts";
@@ -67,7 +67,9 @@ async function saidKept(served: Served, from: number): Promise<string> {
   return await served.out.next((line) => line.startsWith("worker node linux: kept "), from);
 }
 
-describe("the folders of a worker node", () => {
+describe.each(AGENTS)("the folders of a worker node, with %s", (agent) => {
+  const world = (settings: Readonly<Record<string, unknown>> = {}): Promise<World> => worldOf(settings, agent);
+
   test("a review's folder goes once the review is done, while the task it reviewed is still open", async () => {
     const go = join(await tempRoot("operad-run-"), "go");
     // What the prepare commands make on the node is no work of the review's.

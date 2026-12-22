@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import type { AgentAnswer, QuestionDetail } from "../agents/index.ts";
+import type { AgentAnswer, ModelCatalog, QuestionDetail } from "../agents/index.ts";
 import type { Chats, ServerQuestions } from "../chats/index.ts";
 import { messageOf } from "../platform/support.ts";
 import {
@@ -54,10 +54,12 @@ export function requestWorld(
   home: string,
   served: () => readonly ServedProject[],
   agentNames: readonly string[],
+  models?: ModelCatalog,
 ): ProjectRequestWorld {
   return {
     home,
     agentNames,
+    ...(models === undefined ? {} : { models }),
     served: () =>
       served().map((project) => ({
         id: project.id,
@@ -76,7 +78,7 @@ export function requestWorld(
 
 function worldOf(context: ToolContext): ProjectRequestWorld {
   if (context.home === undefined) throw new ToolRefused("projects cannot be added on this server");
-  return requestWorld(context.home, () => context.served, context.agentNames ?? []);
+  return requestWorld(context.home, () => context.served, context.agentNames ?? [], context.models);
 }
 
 /** `~` is the person's own home folder; any other folder is named whole. */
@@ -230,6 +232,8 @@ export interface ProjectQuestionsOptions {
   readonly served: () => readonly ServedProject[];
   readonly home: string;
   readonly agentNames: readonly string[];
+  /** What the agents say of their models, for the names the questions show. */
+  readonly models?: ModelCatalog | undefined;
   readonly log: (message: string) => void;
   readonly clock?: (() => number) | undefined;
   /** Runs after an answer is stored and before a file is written. A test kills the process here. */
@@ -269,7 +273,7 @@ export function openProjectQuestions(options: ProjectQuestionsOptions): ProjectQ
   const deps = {
     store,
     get world() {
-      return requestWorld(options.home, options.served, options.agentNames);
+      return requestWorld(options.home, options.served, options.agentNames, options.models);
     },
     ...(options.clock === undefined ? {} : { clock: options.clock }),
     ...(options.beforeWrite === undefined ? {} : { beforeWrite: options.beforeWrite }),
