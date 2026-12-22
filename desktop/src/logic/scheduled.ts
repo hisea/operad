@@ -8,7 +8,7 @@
 import type { Owner, Scheduled, ScheduledRun, StartRule, TaskSummary } from "../api/operad-api";
 import type { StateIconName } from "./icons";
 import type { ColorToken } from "./theme";
-import { STATE_WORDS, WORDS, wordsLanguage, type Language } from "./words";
+import { STATE_WORDS, WORD_TABLES, WORDS, wordsLanguage, type Language } from "./words";
 
 const DAY = 86_400_000;
 
@@ -22,10 +22,11 @@ export function computerZone(): string {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-/** What a time is read in: the language in use and the computer's zone, unless a test gives others. */
+/** What a time is read in: the language in use, the computer's zone and now, unless a test gives others. */
 export interface Reading {
   readonly language?: Language;
   readonly zone?: string;
+  readonly now?: number;
 }
 
 function formatter(options: Intl.DateTimeFormatOptions, reading: Reading): Intl.DateTimeFormat {
@@ -118,10 +119,16 @@ export function withTimesRead(text: string, reading: Reading = {}): string {
   return text.replace(/\bat (\d{12,13})\b/g, (_whole, ms: string) => `at ${dateTimeText(Number(ms), reading)}`);
 }
 
+/** A zone to say beside a time when it is not the computer's. */
+export function shownZone(zone: string | undefined, reading: Reading = {}): string | undefined {
+  if (zone === undefined) return undefined;
+  return zone === (reading.zone ?? computerZone()) ? undefined : zone;
+}
+
 /** The zone of a rule that is not the computer's, so a person reads its time as the rule means it; none for any other rule. */
 export function zoneNote(start: StartRule, reading: Reading = {}): string | undefined {
-  if (start.kind !== "calendar" || start.zone === undefined) return undefined;
-  return start.zone === (reading.zone ?? computerZone()) ? undefined : start.zone;
+  if (start.kind !== "calendar") return undefined;
+  return shownZone(start.zone, reading);
 }
 
 /** The rule with its zone when it has another: `Every day at 09:00 (Europe/Paris)`. */
@@ -130,16 +137,24 @@ export function ruleLine(start: StartRule, reading: Reading = {}): string {
   return zone === undefined ? ruleText(start, reading) : `${ruleText(start, reading)} (${zone})`;
 }
 
+/** `today at 09:00`, `tomorrow at 09:00`, `Saturday at 18:30`, `28 Dec, 18:30`; in Chinese `今天 09:00`, `明天 09:00`, `周六 18:30`, `12月28日 18:30`. */
+export function whenText(at: number, now: number, reading: Reading = {}): string {
+  const days = dayNumber(at, reading) - dayNumber(now, reading);
+  if (days < 0 || days >= 7) return dateTimeText(at, reading);
+  const time = timeOfDay(at, reading);
+  const language = reading.language ?? wordsLanguage();
+  const words = WORD_TABLES[language];
+  if (days === 0) return words.dayAt(words.today, time);
+  if (days === 1) return words.dayAt(words.tomorrow, time);
+  const weekday = formatter({ weekday: language === "zh-Hans" ? "short" : "long" }, reading).format(at);
+  return words.dayAt(weekday, time);
+}
+
 /** `Next: tomorrow at 09:00`, `Next: Monday at 18:30`, `Next: 28 Dec, 09:00` beyond the week; undefined when no time is coming. */
 export function nextLine(next: number | undefined, now: number, reading: Reading = {}): string | undefined {
   if (next === undefined) return undefined;
-  const days = dayNumber(next, reading) - dayNumber(now, reading);
-  if (days < 0 || days >= 7) return WORDS.nextLine(dateTimeText(next, reading));
-  const time = timeOfDay(next, reading);
-  if (days === 0) return WORDS.nextLine(WORDS.dayAt(WORDS.today, time));
-  if (days === 1) return WORDS.nextLine(WORDS.dayAt(WORDS.tomorrow, time));
-  const weekday = formatter({ weekday: (reading.language ?? wordsLanguage()) === "zh-Hans" ? "short" : "long" }, reading).format(next);
-  return WORDS.nextLine(WORDS.dayAt(weekday, time));
+  const words = WORD_TABLES[reading.language ?? wordsLanguage()];
+  return words.nextLine(whenText(next, now, reading));
 }
 
 /** The line a scheduled task's row or page says beside its rule: when it runs next, or that it is paused. */

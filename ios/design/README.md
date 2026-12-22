@@ -148,7 +148,7 @@ tab's text is 15; the fade is the native one of `fadingEdgeLength` (28), shown o
 
 ## The kinds of raised things and their shadows, 2026-12-20
 
-The owner chose "a border, almost no shadow" (the fourth way of the board `DarkShadows`) for all four themes (owner,
+The owner chose "a border, almost no shadow" for all four themes (owner,
 2026-12-20). The phone takes the desktop's themes, so the values are the desktop's (`desktop/design/README.md`). On the
 phone: a card (the task's card of facts) has `card`; the message field and the question card have `soft`; a control (the
 chosen filter, a button) has `lift`; the menu of the three dots lies on `menu` with `pop`.

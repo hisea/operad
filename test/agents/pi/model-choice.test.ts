@@ -7,6 +7,7 @@ import { loadPi, findPi, type PiLibrary } from "../../../src/agents/pi/pi-instal
 import type { WorkerInput } from "../../../src/agents/pi/protocol.ts";
 import { runWorker, settleRuntimeCredentials, type WorkerHooks } from "../../../src/agents/pi/worker.ts";
 import { FakeProvider } from "./fake-provider.ts";
+import { registerSettled } from "./support.ts";
 
 const madeRoots: string[] = [];
 
@@ -61,28 +62,22 @@ async function providerHooks(asked: string[]): Promise<WorkerHooks> {
   } as unknown as Parameters<FakeProvider["register"]>[0]);
   return {
     async registerProviders(runtime) {
-      const refreshes: Promise<unknown>[] = [];
-      const refresh = Reflect.get(runtime, "refresh") as (options: unknown) => Promise<unknown>;
-      Reflect.set(runtime, "refresh", (options: unknown) => {
-        const started = refresh.call(runtime, options);
-        refreshes.push(started.catch(() => undefined));
-        return started;
+      await registerSettled(runtime, () => {
+        for (const [provider, api] of [
+          ["openai-codex", "openai-codex-responses"],
+          ["anthropic", "anthropic-messages"],
+        ] as const) {
+          runtime.registerProvider(provider, {
+            api,
+            streamSimple: (model, context, options) => {
+              asked.push(`${model.provider}/${model.id}`);
+              const stream = taken.config?.streamSimple;
+              if (stream === undefined) throw new Error("no fake stream");
+              return stream(model, context, options);
+            },
+          });
+        }
       });
-      for (const [provider, api] of [
-        ["openai-codex", "openai-codex-responses"],
-        ["anthropic", "anthropic-messages"],
-      ] as const) {
-        runtime.registerProvider(provider, {
-          api,
-          streamSimple: (model, context, options) => {
-            asked.push(`${model.provider}/${model.id}`);
-            const stream = taken.config?.streamSimple;
-            if (stream === undefined) throw new Error("no fake stream");
-            return stream(model, context, options);
-          },
-        });
-      }
-      await Promise.all(refreshes);
     },
   };
 }

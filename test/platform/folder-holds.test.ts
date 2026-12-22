@@ -11,11 +11,11 @@ import {
   spawnPty,
   type FolderHold,
   type JobHandle,
-  type JobKernel,
   type Pty,
 } from "../../src/platform/index.ts";
 import { checkedPid } from "../support.ts";
 import { leftJob } from "./left-job.ts";
+import { FakeKernel } from "./windows-fakes.ts";
 
 const started: Pty[] = [];
 const directories: string[] = [];
@@ -159,47 +159,11 @@ describe("after the shell exited", () => {
   });
 });
 
-class HoldJobKernel implements JobKernel {
-  readonly jobs = new Set<string>();
-  readonly terminated: string[] = [];
-  readonly closed: string[] = [];
-  readonly live = new Set<number>();
-
-  create(name: string): JobHandle {
-    this.jobs.add(name);
-    return { name };
-  }
-  open(name: string): JobHandle | undefined {
-    return this.jobs.has(name) ? { name } : undefined;
-  }
-  assign(job: JobHandle, pid: number): void {
-    this.jobs.add(job.name);
-    this.live.add(pid);
-  }
-  terminate(job: JobHandle): boolean {
-    this.terminated.push(job.name);
-    this.live.clear();
-    return true;
-  }
-  members(job: JobHandle): readonly { readonly pid: number; readonly image: string | undefined }[] {
-    return [...this.live].map((pid) => ({ pid, image: undefined }));
-  }
-  close(job: JobHandle): void {
-    this.closed.push(job.name);
-  }
-  isProcessLive(pid: number): boolean {
-    return this.live.has(pid);
-  }
-  taskkillTree(): boolean {
-    return false;
-  }
-}
-
 describe("a hold on Windows names the tree's job", () => {
   test("a release opens the job by name, ends it and drops the hold", async () => {
     const home = directory();
     const folder = directory();
-    const kernel = new HoldJobKernel();
+    const kernel = new FakeKernel();
     kernel.create("Global\\operad-held");
     kernel.assign({ name: "Global\\operad-held" }, 4321);
     const hold = holdFolder({
@@ -225,7 +189,7 @@ describe("a hold on Windows names the tree's job", () => {
   test("a job name that does not open means the tree is gone, and the hold is removed", async () => {
     const home = directory();
     const folder = directory();
-    const kernel = new HoldJobKernel();
+    const kernel = new FakeKernel();
     const hold = holdFolder({ home, folder, pid: 4321, job: "Global\\operad-gone" });
 
     expect(await releaseFolder(home, folder, { jobKernel: kernel, platform: "win32" })).toBe(1);
@@ -239,20 +203,14 @@ describe("a hold on Windows names the tree's job", () => {
     const folder = directory();
     let releasedDuringTerminate: boolean | undefined;
     let hold: FolderHold | undefined;
-    const kernel: JobKernel = {
-      create: (name) => ({ name }),
-      open: (name) => ({ name }),
-      assign: () => undefined,
-      terminate: () => {
+    const kernel = new (class extends FakeKernel {
+      override terminate(job: JobHandle): boolean {
         releasedDuringTerminate = hold?.released();
         hold?.drop();
-        return true;
-      },
-      members: () => [],
-      close: () => undefined,
-      isProcessLive: () => false,
-      taskkillTree: () => false,
-    };
+        return super.terminate(job);
+      }
+    })();
+    kernel.create("Global\\operad-race");
     hold = holdFolder({ home, folder, pid: 4321, job: "Global\\operad-race" });
     expect(await releaseFolder(home, folder, { jobKernel: kernel, platform: "win32" })).toBe(1);
     expect(releasedDuringTerminate).toBe(true);
