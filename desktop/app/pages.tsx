@@ -8,16 +8,16 @@ import { AgentIcon } from "./agentmark";
 import { FILL, openClose, popupMotion, revealed } from "./motion";
 import { Button as BaseButton, Input, Menu, MenuItem } from "nsh/base";
 import type { InputRef, JSX, ScrollRef, ViewRef } from "nsh/types";
-import type { ApprovalAsked, CheckResult, Done, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
-import { OperadApiError } from "../src/api/operad-api";
+import type { ApprovalAsked, CheckResult, Inbox, InboxItem, OperadClient, Owner, Question, Review, TaskDetail, TaskList, TaskState, TaskSummary } from "../src/api/operad-api";
 import { messageOf } from "../src/logic/host";
+import { taskControls, type DoneAsk } from "../src/logic/taskcontrols";
 import { httpsLink } from "../src/logic/links";
 import { clampListWidth, listMax } from "../src/logic/listwidth";
 import { ago, checkDuration, checksFailed, filterTasks, groupByState, shortModel, TASKS_FILTERS, tasksTableColumns, visibleCheck, type TasksFilter } from "../src/logic/steps";
 import { askedApproval, chainFailed, chainLineChangeIn, chainRowLinksChangeIn, chainRows } from "../src/logic/chain";
 import { orderFindings } from "../src/logic/chatpage";
 import { stateIcon } from "../src/logic/stateicon";
-import { inboxItemKey, inboxWithout, itemChat, answerFor, confirmationFor, isReviewStep, reviewIsOpen, taskActions, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
+import { inboxItemKey, inboxWithout, itemChat, answerFor, isReviewStep, reviewIsOpen, taskIsAsking, taskListRows, taskNote, taskStateLine, waitingForTask, waitingIndex, waitingTasksText, withoutReviews, type TaskAction } from "../src/logic/tasks";
 import { STATE_WORDS, STEP_WORDS, WORDS } from "../src/logic/words";
 import { Approval, ChainRowLinks } from "./chain";
 import { changes, readClock } from "./changes";
@@ -503,7 +503,7 @@ export type TaskMemory = Map<
   {
     readonly refusal: Signal<string | undefined>;
     readonly status: Signal<string | undefined>;
-    readonly confirmDone: Signal<{ readonly reason: string | undefined; readonly body: Done } | undefined>;
+    readonly confirmDone: Signal<DoneAsk | undefined>;
     readonly confirmClose: Signal<boolean>;
   }
 >;
@@ -525,20 +525,30 @@ export function useTaskControls(options: {
   const kept = options.memory?.get(options.task().id);
   const refusal = kept?.refusal ?? signal<string | undefined>(undefined);
   const status = kept?.status ?? signal<string | undefined>(undefined);
-  const confirmDone = kept?.confirmDone ?? signal<{ readonly reason: string | undefined; readonly body: Done } | undefined>(undefined);
+  const confirmDone = kept?.confirmDone ?? signal<DoneAsk | undefined>(undefined);
   const confirmClose = kept?.confirmClose ?? signal(false);
   if (kept === undefined) options.memory?.set(options.task().id, { refusal, status, confirmDone, confirmClose });
 
-  const actionsOf = (task: TaskSummary): readonly TaskAction[] =>
-    taskActions(task.state, task.step, {
-      ...(task.progress === undefined ? {} : { progress: task.progress }),
-      mayAccept: options.mayAccept?.() === true,
-    });
-  /** Done is the one solid button where the person's word is what the task waits for. */
-  const doneKind = (task: TaskSummary): "pri" | "fill" =>
-    checksFailed(task, options.check?.()) || chainFailed(task) || task.state === "working" ? "fill" : "pri";
-  /** Why a Done goes past failed checks: a chain's own reason, as an older check may say another. */
-  const knownReason = (task: TaskSummary): string | undefined => (task.progress === undefined ? options.check?.()?.reason : taskReasonText(task));
+  const calls = taskControls({
+    client: options.client,
+    task: options.task,
+    check: () => options.check?.(),
+    mayAccept: () => options.mayAccept?.() === true,
+    dependents: () => options.dependents?.() ?? [],
+    holds: { refusal, confirmDone, confirmClose },
+    ...(options.onOpenRisk === undefined ? {} : { onOpenRisk: options.onOpenRisk }),
+    onCall: () => status.set(undefined),
+    done: (changed, line) => {
+      if (line !== undefined) {
+        if (options.onStatus !== undefined) options.onStatus(line);
+        else status.set(line);
+      }
+      options.onChange(changed);
+    },
+  });
+  const { actionsOf, knownReason, requestDone, requestClose } = calls;
+  const showingRisk = calls.asking;
+  const doneKind = (task: TaskSummary): "pri" | "fill" => (calls.doneIsPrimary(task) ? "pri" : "fill");
 
   if (options.initialRisk === "close") {
     confirmClose.set(true);
@@ -549,79 +559,13 @@ export function useTaskControls(options: {
     });
   }
 
-  const showingRisk = (): boolean => confirmClose() || confirmDone() !== undefined;
-
-  const act = async (call: () => Promise<TaskSummary>, sent?: Done): Promise<void> => {
-    refusal.set(undefined);
-    status.set(undefined);
-    confirmDone.set(undefined);
-    confirmClose.set(false);
-    try {
-      const changed = await call();
-      if (sent !== undefined) {
-        const next = options.dependents?.()[0];
-        if (next !== undefined) {
-          const line = WORDS.mergingStarts(next.title ?? next.id);
-          if (options.onStatus !== undefined) options.onStatus(line);
-          else status.set(line);
-        }
-      }
-      options.onChange(changed);
-    } catch (error) {
-      const message = messageOf(error);
-      if (sent !== undefined && error instanceof OperadApiError) {
-        const next = confirmationFor(message, sent);
-        if (next !== undefined) {
-          confirmDone.set({ reason: message, body: next });
-          return;
-        }
-      }
-      refusal.set(message);
-    }
-  };
-
-  const requestDone = (): void => {
-    const task = options.task();
-    const check = options.check?.();
-    if (checksFailed(task, check)) {
-      if (options.onOpenRisk !== undefined) {
-        options.onOpenRisk("failedChecks");
-        return;
-      }
-      refusal.set(undefined);
-      confirmClose.set(false);
-      confirmDone.set({
-        reason: knownReason(task),
-        body: { pastFailedChecks: true },
-      });
-      return;
-    }
-    void act(() => options.client.doneTask(task.id, {}), {});
-  };
-
-  const requestClose = (): void => {
-    if (options.onOpenRisk !== undefined) {
-      options.onOpenRisk("close");
-      return;
-    }
-    refusal.set(undefined);
-    confirmDone.set(undefined);
-    confirmClose.set(true);
-  };
-
-  const runImmediate = (action: "runChecksAgain" | "moveToFront"): void => {
-    const task = options.task();
-    if (action === "runChecksAgain") void act(() => options.client.runChecksAgain(task.id));
-    else void act(() => options.client.moveTaskToFront(task.id));
-  };
-
   const toolbarActions = (): JSX.Element | null => {
     const task = options.task();
     const available = actionsOf(task);
     if (available.length === 0) return null;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("moveToFront")) {
-      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: () => runImmediate("moveToFront") });
+      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: calls.moveToFront });
     }
     if (available.includes("close")) {
       moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
@@ -633,7 +577,7 @@ export function useTaskControls(options: {
       <View class="flex-row items-center gap-[calc(var(--u)*6)]">
         <MoreMenu taskId={task.id} items={moreItems} edge={lastIsDots} />
         {available.includes("runChecksAgain") ? (
-          <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={() => runImmediate("runChecksAgain")} />
+          <UiButton label={WORDS.runChecksAgain} testID={`runChecksAgain:${task.id}`} kind="fill" onPress={calls.runChecksAgain} />
         ) : null}
         {doneShown ? (
           <UiButton label={WORDS.done} testID={`done:${task.id}`} kind={kind} onPress={requestDone} />
@@ -648,10 +592,10 @@ export function useTaskControls(options: {
     if (available.length === 0) return <View class="w-[84px] shrink-0" />;
     const moreItems: { readonly action: TaskAction; readonly label: string; readonly onSelect: () => void }[] = [];
     if (available.includes("runChecksAgain")) {
-      moreItems.push({ action: "runChecksAgain", label: ACTION_WORDS.runChecksAgain, onSelect: () => runImmediate("runChecksAgain") });
+      moreItems.push({ action: "runChecksAgain", label: ACTION_WORDS.runChecksAgain, onSelect: calls.runChecksAgain });
     }
     if (available.includes("moveToFront")) {
-      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: () => runImmediate("moveToFront") });
+      moreItems.push({ action: "moveToFront", label: ACTION_WORDS.moveToFront, onSelect: calls.moveToFront });
     }
     if (available.includes("close")) {
       moreItems.push({ action: "close", label: ACTION_WORDS.close, onSelect: requestClose });
@@ -673,12 +617,12 @@ export function useTaskControls(options: {
         if (confirmClose()) {
           return (
             <Notice text={WORDS.closeNotice} risk testID={`risk-close:${task.id}`}>
-              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel-close:${task.id}`} onPress={() => confirmClose.set(false)} />
+              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel-close:${task.id}`} onPress={calls.cancelClose} />
               <UiButton
                 label={WORDS.close}
                 kind="dng"
                 testID={`confirm-close:${task.id}`}
-                onPress={() => void act(() => options.client.closeTask(task.id))}
+                onPress={calls.confirmCloseNow}
               />
             </Notice>
           );
@@ -688,12 +632,12 @@ export function useTaskControls(options: {
           const reason = pendingDone.reason ?? knownReason(task) ?? WORDS.checksFailed;
           return (
             <Notice text={reason} risk testID={`risk-done:${task.id}`}>
-              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={() => confirmDone.set(undefined)} />
+              <UiButton label={WORDS.cancel} kind="gho" testID={`cancel:${task.id}`} onPress={calls.cancelDone} />
               <UiButton
                 label={WORDS.confirmDone}
                 kind="dng"
                 testID={`confirm:${task.id}`}
-                onPress={() => void act(() => options.client.doneTask(task.id, pendingDone.body), pendingDone.body)}
+                onPress={calls.confirmDoneAnyway}
               />
             </Notice>
           );
