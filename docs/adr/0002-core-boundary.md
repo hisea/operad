@@ -413,6 +413,27 @@ The platform layer (process groups, file locks, directory watches, pseudo termin
 | merge failed: boom | 合并失败：boom |
 | step failed: boom | 步骤失败：boom |
 | waiting for review: boom | 等待审查：boom |
+| The task conflicts with the latest main.\n\nMerge the latest main into the task branch, resolve the conflict, and continue. | 任务与最新的 main 冲突。把最新的 main 合并进任务分支，解决冲突，然后继续。 |
+| The task conflicts with the latest main in these files: a.txt, b.txt\n\nMerge the latest main into the task branch, resolve the conflict, and continue. | 任务与最新的 main 在以下文件中冲突：a.txt, b.txt。把最新的 main 合并进任务分支，解决冲突，然后继续。 |
+| The check of the merged branch failed: boom\n\nLog: log\n\nFix the failure and continue. | 合并后的分支测试失败：boom\n\n日志：log\n\n修复失败并继续。 |
+| The task worktree has uncommitted changes. Commit them and continue. | 任务工作树有未提交的改动。提交后继续。 |
+| The task cannot merge until its checks passed on the latest work. | 任务在最新改动通过测试之前无法合并。 |
+| The approval was for another commit. | 批准的是另一个提交。 |
+| The task's checks did not pass on the revision to merge; run them again. | 任务的测试没有在要合并的版本上通过；请重新测试。 |
+| The task's checks did not pass on the revision to merge: boom | 任务的测试没有在要合并的版本上通过：boom |
+| The task has no commit to merge. | 任务没有可合并的提交。 |
+| cancelled | 已取消 |
+| Continue the task. | 继续任务。 |
+| The last round stopped on a network error. Go on from what is in the worktree. | 上一轮因网络错误停止了。从工作树里已有的内容继续。 |
+| Work in this folder, and commit your changes before you finish. | 在这个文件夹里工作，完成前提交你的改动。 |
+| Work in this folder. | 在这个文件夹里工作。 |
+| Read only: change no file. The commit to review is abc123. | 只读：不要改动任何文件。要审查的提交是 abc123。 |
+| Commit: abc123 | 提交：abc123 |
+| Please review this task's whole change against its brief and messages (task t1). (the rest follows as the server wrote it) | 请对照任务的说明和消息审查任务 t1 的全部改动。 |
+| These are findings from the review of task t1: (the findings follow as the server wrote them) | 这些是对任务 t1 的审查发现： |
+| a failure's words with Fix it. / Fix it and commit. (a task's failure) | 任务失败：<failure>。修复它。/ 修复它并提交。 |
+| The checks failed: boom. Fix it. / Fix it and commit. | 测试失败：boom。修复它。/ 修复它并提交。 |
+| The end of the log: (after a failure) | 日志末尾： |
 | worker node "linux" does not answer | Worker 节点 “linux” 没有应答 |
 | worker node "linux" could not take the content | Worker 节点 “linux” 无法接收要检查的内容 |
 | the agent stopped (failed): detail | Agent 已停止：failed: detail |
