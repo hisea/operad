@@ -81,7 +81,7 @@ import { createMergeAttempts, type MergeAttempts } from "../projects/merge.ts";
 import { runCheckCommands } from "../projects/commands.ts";
 import { projectLogDirectory, removeBatchLogs, removeTaskLogs } from "../projects/log.ts";
 import { taskRecordRefs } from "../projects/state.ts";
-import { expiredRuns, KEEP_RUNS_DAYS } from "./retention.ts";
+import { KEEP_RUNS_DAYS, RunRelations } from "./retention.ts";
 import { CHECK_WAIT_TYPE } from "./check-wait.ts";
 import { existsSync } from "node:fs";
 import {
@@ -1147,10 +1147,6 @@ class TaskRunner implements Runner {
     return this.expiry;
   }
 
-  private expiredNow(): readonly (readonly Task[])[] {
-    return expiredRuns(this.tasks.list(), (run) => this.keptDays(run), this.nowMs());
-  }
-
   /** How long an ended run is kept: the default once its project is not served or its bot is removed. */
   private keptDays(run: Task): number {
     const said =
@@ -1161,12 +1157,21 @@ class TaskRunner implements Runner {
   }
 
   private async removeExpired(): Promise<void> {
-    const due = this.expiredNow().flatMap((family) => family.at(-1)?.id ?? []);
+    // Every task is read once; after that only those the log says have changed.
+    let seen = this.store.lastSeq();
+    const tasks = this.tasks.list();
+    const relations = new RunRelations(tasks);
+    const expired = (id: string) => relations.expired(id, (run) => this.keptDays(run), this.nowMs());
+    const due = tasks.filter((task) => expired(task.id) !== undefined).map((task) => task.id);
     for (const id of due) {
       if (this.closed) return;
       try {
         // Looked at afresh, and nothing is awaited until it is gone from the store: no reply or new task comes between.
-        const family = this.expiredNow().find((found) => found.at(-1)?.id === id);
+        const facts = this.store.readSync({ after: seen });
+        const changed = facts.flatMap((fact) => (fact.object?.type === TASK_OBJECT_TYPE ? [fact.object.id] : []));
+        for (const other of new Set(changed)) relations.set(other, this.tasks.get(other));
+        seen = facts.at(-1)?.seq ?? seen;
+        const family = expired(id);
         if (family !== undefined && !this.inUse(family)) this.forgetRun(id, family);
       } catch (error) {
         this.log(`task ${id}: could not be removed: ${messageOf(error)}`);

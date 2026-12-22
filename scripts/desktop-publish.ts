@@ -77,10 +77,14 @@ function writeAtomic(file: string, text: string): void {
   renameSync(`${file}.tmp`, file);
 }
 
-/** The files changed between two commits (all of `desktop/` when there is no earlier one). */
+/**
+ * The files changed between two commits (all of `desktop/` when there is no
+ * earlier one). A moved file is named by both its paths, and every name is as
+ * it is, whatever the person's git settings are.
+ */
 export function changedFiles(repo: string, from: string | undefined, to: string): string[] {
-  const args = from === undefined ? ["ls-tree", "-r", "--name-only", to, "--", "desktop"] : ["diff", "--name-only", from, to];
-  return mustRun(["git", "-C", repo, ...args]).split("\n").filter((line) => line !== "");
+  const args = from === undefined ? ["ls-tree", "-r", "-z", "--name-only", to, "--", "desktop"] : ["diff", "--no-renames", "-z", "--name-only", from, to];
+  return mustRun(["git", "-C", repo, ...args]).split("\0").filter((name) => name !== "");
 }
 
 export function nshVersion(): string {
