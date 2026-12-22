@@ -180,6 +180,27 @@ describe("a pi session on a worker node", () => {
     expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "done" });
   });
 
+  test("a run the node lost after it failed or was cancelled brings its work back too, and keeps its own end", async () => {
+    for (const [result, reason] of [["failed", "failed"], ["cancelled", "cancelled"]] as const) {
+      for (const failure of [undefined, { message: "it does not answer", retryable: true }]) {
+        const node = new PlayedNode();
+        const order: string[] = [];
+        node.bringBack = async () => {
+          await Promise.resolve();
+          order.push("back");
+          return failure;
+        };
+        const session = await start(node);
+        node.write({ ...RESULT, result, message: "its own words" });
+        node.end({ exitCode: null, lost: true, problem: "it does not answer" });
+        const end = (await eventsOf(session)).at(-1);
+        order.push("end");
+        expect(order).toEqual(["back", "end"]);
+        expect(end).toMatchObject({ reason, message: "its own words" });
+      }
+    }
+  });
+
   test("a stopped agent's work comes back before its stop is over, without waiting for a node that is away", async () => {
     const node = new PlayedNode();
     const order: string[] = [];
@@ -212,6 +233,13 @@ describe("a pi session on a worker node", () => {
     expect((await eventsOf(other)).at(-1)).toMatchObject({ reason: "failed", message: 'the session is not on worker node "linux"' });
     const tools = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, mcpServers: [{ name: "x", command: "x", args: [] }] });
     expect((await eventsOf(tools)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
+    expect(node.request).toBeUndefined();
+  });
+
+  test("a session that names skills is refused, and nothing runs on the node", async () => {
+    const node = new PlayedNode();
+    const session = await adapter.start({ cwd: "/server/tree", prompt: "go", access: {}, node, skills: ["x"] });
+    expect((await eventsOf(session)).at(-1)).toMatchObject({ reason: "failed", message: 'an agent on worker node "linux" takes no skills and no tool servers' });
     expect(node.request).toBeUndefined();
   });
 });

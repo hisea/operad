@@ -84,9 +84,9 @@ export function createNodeSession(options: NodeSessionOptions): LocalSession {
         io.onMessage?.((text) => run.send(JSON.stringify({ type: "message", text })));
         const end = await run.ended;
         lines.end();
-        // A node can lose the run after its result came: what the agent did is still in its tree there, so a
-        // result that says done counts only once that work is here.
-        if (!end.lost || result?.["result"] === "done") {
+        // A node can lose the run after its result came: what the agent did is still in its tree there, so it
+        // comes back whatever the result, and one that says done counts only once that work is here.
+        if (!end.lost || result !== undefined) {
           const failure = cancel.aborted ? undefined : await node.bringBack?.(cancel);
           // A stopped agent's work comes back too, as a stopped local agent leaves it in the tree.
           if (cancel.aborted) await node.bringBack?.(undefined);

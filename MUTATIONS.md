@@ -4374,7 +4374,7 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-5naq-M8 | src/agents/pi/index.ts | the paths and secrets of this machine go to the node | test/agents/node-session.test.ts: is given no path |
 | 261221-5naq-M9 | src/platform/process-group.ts | a line of a live run is logged only at its end | test/heavy/process-group.test.ts: a line given a stdin |
 | 261221-5naq-M10 | src/platform/process-group.ts | a run with its own environment gets the server's too | test/heavy/process-group.test.ts: a line given a stdin |
-| 261221-5naq-M11 | src/agents/pi/index.ts | tool servers and skills are not refused on a node | test/agents/node-session.test.ts: a session of another machine |
+| 261221-5naq-M11 | src/agents/pi/index.ts | tool servers and skills are not refused on a node | test/agents/node-session.test.ts: a session that names skills is refused; a session of another machine |
 | 261221-5naq-M12 | src/connection/node-work.ts | what an agent was sent while the node was away does not go again | test/heavy/node-agents.test.ts: a dropped connection is resumed |
 | 261221-5naq-M13 | src/cli/node-runs.ts | a line that comes again is given to the agent twice | test/heavy/node-agents.test.ts: a dropped connection is resumed |
 | 261221-5naq-M14 | src/cli/node-runs.ts | the folder of an ended task stays on the node | test/heavy/node-agents.test.ts: runs there with pi on the task's commit |
@@ -4419,3 +4419,4 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261221-s2sk-M3 | ios/app/ui.tsx | the width of what stands at the right is not measured | ios/app/navbar.test.tsx: a wider right side keeps the title centred and clear of it |
 | 261221-sqcb-M1 | desktop/app/chat.tsx | coming back from another link's page to the chat drops the saved place again (the `fromChat` condition removed) | desktop/app/App.test.tsx: a press on Review in the strip shows the review at its top, and Code returns to the place in the chat where the person was, from the header's pills too |
 | 261221-5naq-M51 | src/agents/worker/node-session.ts | a result of a run the node lost counts as done although its work is not back | test/agents/node-session.test.ts: a run the node lost after its result; test/heavy/node-code.test.ts: a daemon killed after the agent's result came |
+| 261221-5naq-M52 | src/agents/worker/node-session.ts | the work of a run the node lost after it failed or was cancelled stays on the node | test/agents/node-session.test.ts: a run the node lost after it failed or was cancelled |
