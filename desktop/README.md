@@ -222,7 +222,10 @@ login. The first inbox after a start or of another server is not told, nor an
 item that comes while the app's window is in front with the inbox or the item's
 chat. One change of the inbox shows at most three, then one line for the rest.
 An item that leaves the inbox takes its notification away, and one that is back
-is told again. The Dock icon has the count while the switch is on. Turning the
+is told again. The line for the rest is taken away once any item it counts
+leaves: macOS alerts again for a notification that replaces another, so its
+number cannot be corrected quietly. The Dock icon has the count while the switch
+is on. Turning the
 switch on asks for the system's permission when it was never asked; when the
 system refuses, a line under the switch says so, read again each time the app
 comes to the front.
