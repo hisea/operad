@@ -9,6 +9,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isMissingFile, isRecord, messageOf, trimmedText } from "../../platform/support.ts";
 import { Secret } from "../../store/index.ts";
+import { readSettingsObject } from "../settings-file.ts";
 
 /** The file name of the Telegram settings under the operad home. */
 export const TELEGRAM_SETTINGS_FILE = "telegram.json";
@@ -96,25 +97,9 @@ function invalid(path: string, detail: string): TelegramSettingsRead {
  */
 export async function readTelegramSettings(home: string): Promise<TelegramSettingsRead> {
   const path = telegramSettingsPath(home);
-  let rawText: string;
-  try {
-    rawText = await readFile(path, "utf8");
-  } catch (error) {
-    if (isMissingFile(error)) return { ok: true, settings: telegramSettings({}) };
-    return invalid(path, `cannot be read: ${messageOf(error)}`);
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawText);
-  } catch (error) {
-    return invalid(path, `is not valid JSON: ${messageOf(error)}`);
-  }
-  if (!isRecord(raw)) return invalid(path, "must be a JSON object");
-  for (const key of Object.keys(raw)) {
-    if (key !== "$schema" && key !== "users" && key !== "bot") {
-      return invalid(path, `has unknown field "${key}"`);
-    }
-  }
+  const raw = await readSettingsObject(path, ["$schema", "users", "bot"]);
+  if (raw === undefined) return { ok: true, settings: telegramSettings({}) };
+  if (typeof raw === "string") return invalid(path, raw);
   if (raw["$schema"] !== undefined && typeof raw["$schema"] !== "string") {
     return invalid(path, "$schema must be a string");
   }

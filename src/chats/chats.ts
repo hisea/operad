@@ -413,41 +413,30 @@ class ChatService implements Chats {
     const appended = options.appended;
     // The person's request for a new session waits for a message of the person; the server's own is for its own message.
     const fresh = input.newSession === true || (sender.type === "person" && this.freshWanted(id, input));
-    const payload = messageFactPayload({
+    const written = {
       id: messageId,
-      role: "person",
+      role: "person" as const,
       text,
       attachments,
       sender,
       ...(appended === undefined ? {} : { appended }),
       ...(fresh ? { newSession: true } : {}),
       ...(input.saveMemory === true ? { saveMemory: true } : {}),
-    });
+    };
     // The person's next message takes the waiting ones before it, in the same write.
     const released = sender.type === "person" && !this.busy(id) ? this.releaseFacts(id) : [];
     const result = this.appendFacts([
       ...released,
       {
         kind: MESSAGE_FACT,
-        payload,
+        payload: messageFactPayload(written),
         cause: "chats:send",
         object: { type: CHAT_OBJECT_TYPE, id },
       },
     ]);
     const fact = result.facts[result.facts.length - 1];
     if (fact === undefined) throw new ChatError("the message fact was not stored");
-    const message: ChatMessage = {
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(appended === undefined ? {} : { appended }),
-      ...(fresh ? { newSession: true } : {}),
-      ...(input.saveMemory === true ? { saveMemory: true } : {}),
-      time: fact.time,
-      seq: fact.seq,
-    };
+    const message: ChatMessage = { ...written, time: fact.time, seq: fact.seq };
     options.stored?.();
     // Stored first, then given to the reply that runs: not waited for, since the agent may read it much later.
     // A message that asks for a new session is not the running one's.
@@ -518,17 +507,7 @@ class ChatService implements Chats {
       ]);
       return true;
     })();
-    // The round waits for this before it writes its reply.
-    const waited = attempt.then(
-      () => undefined,
-      () => undefined,
-    );
-    active.delivering.add(waited);
-    try {
-      return await attempt;
-    } finally {
-      active.delivering.delete(waited);
-    }
+    return await whileDelivering(active, attempt);
   }
 
   async waiting(id: string): Promise<readonly ChatMessage[]> {
@@ -548,18 +527,19 @@ class ChatService implements Chats {
     // A message that waits carries the request with it: it is taken here, and the round that sends it starts the session.
     const fresh = this.freshWanted(id, input);
     if (fresh) this.clearFresh(id);
+    const written = {
+      id: messageId,
+      role: "person" as const,
+      text,
+      attachments,
+      sender,
+      ...(fresh ? { newSession: true } : {}),
+      ...(input.saveMemory === true ? { saveMemory: true } : {}),
+    };
     const result = this.appendFacts([
       {
         kind: WAITING_FACT,
-        payload: messageFactPayload({
-          id: messageId,
-          role: "person",
-          text,
-          attachments,
-          sender,
-          ...(fresh ? { newSession: true } : {}),
-          ...(input.saveMemory === true ? { saveMemory: true } : {}),
-        }),
+        payload: messageFactPayload(written),
         cause: "chats:waiting",
         object: { type: CHAT_OBJECT_TYPE, id },
       },
@@ -568,17 +548,7 @@ class ChatService implements Chats {
     if (fact === undefined) throw new ChatError("the waiting message was not stored");
     // The reply may have ended while the files were kept: nothing is left to send it, so a round starts.
     if (!this.active.has(id)) void this.ensureDrain(id, true).catch(() => undefined);
-    return {
-      id: messageId,
-      role: "person",
-      text,
-      attachments,
-      sender,
-      ...(fresh ? { newSession: true } : {}),
-      ...(input.saveMemory === true ? { saveMemory: true } : {}),
-      time: fact.time,
-      seq: fact.seq,
-    };
+    return { ...written, time: fact.time, seq: fact.seq };
   }
 
   async changeWaiting(id: string, messageId: string, text: string): Promise<WaitingOutcome> {
@@ -643,17 +613,7 @@ class ChatService implements Chats {
         this.appendFacts(this.releasedFacts(id, [message]));
         return true;
       })();
-      // The round waits for this before it writes its reply.
-      const waited = attempt.then(
-        () => undefined,
-        () => undefined,
-      );
-      active.delivering.add(waited);
-      try {
-        return (await attempt) ? found : { ok: false, why: "refused" };
-      } finally {
-        active.delivering.delete(waited);
-      }
+      return (await whileDelivering(active, attempt)) ? found : { ok: false, why: "refused" };
     } finally {
       this.sending.delete(key);
     }
@@ -1836,6 +1796,20 @@ class ChatService implements Chats {
       if (this.isQuestionClaimed(chatId, questionId)) continue;
       this.endQuestion(chatId, active, questionId, "closed");
     }
+  }
+}
+
+/** A message on its way to the round's session: the round waits for it before it writes its reply. */
+async function whileDelivering<T>(active: ActiveRun, attempt: Promise<T>): Promise<T> {
+  const waited = attempt.then(
+    () => undefined,
+    () => undefined,
+  );
+  active.delivering.add(waited);
+  try {
+    return await attempt;
+  } finally {
+    active.delivering.delete(waited);
   }
 }
 
