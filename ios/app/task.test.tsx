@@ -1116,8 +1116,37 @@ test("a report of the task's agent stands among the messages at its time, with i
   await app.waitFor(`id:message:${REPORT}`);
   expect(app.texts()).toContain("Report");
   expect(app.shows("id:code-block")).toBe(true);
+  await app.press("text:the notes");
+  expect(app.openedUrls()).toEqual(["https://example.test/notes"]);
   expect(above(app, "id:message:m1", `id:message:${REPORT}`)).toBe(true);
   expect(above(app, `id:message:${REPORT}`, "id:message:m2")).toBe(true);
+});
+
+test("in a report and in the result a task's id is a chip that opens the task, and a web link opens outside", async () => {
+  const w = makeStandIn();
+  const named = "261220-3zrd";
+  const other = task(named, { title: "Fix the pairing", state: "done", chat: "chat-named" });
+  w.tasks = [other];
+  w.chats["chat-named"] = { id: "chat-named", kind: "task", owner: "p1", agent: "claude", task: other, messages: [agent("n1", "Paired.")], questions: [], answered: [], lastEventId: "5" };
+  w.details[named] = detailOf(named, other);
+  reporting(w, {
+    reports: [report(`Waits for ${named}.\n\nSee [the notes](https://example.test/notes).`)],
+    result: `Follows ${named}.\n\nSee [the log](https://example.test/log).`,
+  });
+  const app = await openTask(w, "t1");
+  const rows = [
+    { row: `id:message:${REPORT}`, link: "text:the notes" },
+    { row: "id:message:result", link: "text:the log" },
+  ];
+  for (const { row, link } of rows) {
+    await app.waitFor(`${row} >> id:chip:${named}`);
+    await app.press(link);
+    await app.press(`${row} >> id:chip:${named}`);
+    await app.waitFor("id:message:n1");
+    await app.press("id:back");
+    await app.waitFor(row);
+  }
+  expect(app.openedUrls()).toEqual(["https://example.test/notes", "https://example.test/log"]);
 });
 
 test("a silent report is shown too, in the quieter type", async () => {

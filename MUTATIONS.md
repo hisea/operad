@@ -4982,3 +4982,6 @@ Not covered by a test (decision of the lead, task 261220-2ewp): the drawing of t
 | 261222-6xb8-M9 | ios/app/chat.ts | the task is read again when a message arrives | ios/app/task.test.tsx: a report is read when a message arrives, and the result when the task changes |
 | 261222-6xb8-M10 | ios/app/chat.ts | a detail that differs in its reports or result is shown | ios/app/task.test.tsx: a report made while the page is open is shown when the agent's report call ends |
 | 261222-6xb8-M11 | ios/app/chat.ts | the reports stay when a reply is sent | ios/app/task.test.tsx: the reports stay when a reply is sent |
+| 261222-6xb8-M12 | ios/app/transcript.tsx | a task's id in a report is a chip | ios/app/task.test.tsx: in a report and in the result a task's id is a chip that opens the task, and a web link opens outside |
+| 261222-6xb8-M13 | ios/app/transcript.tsx | a task's id in the result is a chip | ios/app/task.test.tsx: in a report and in the result a task's id is a chip that opens the task, and a web link opens outside |
+| 261222-6xb8-M14 | ios/app/transcript.tsx | a web link in a report or result opens outside | ios/app/task.test.tsx: in a report and in the result a task's id is a chip that opens the task, and a web link opens outside |
